@@ -208,3 +208,53 @@ T::run('Doku: relative Markdown-Links der Übersichtsdokumente', static function
     }
     T::check($checked > 50, 'Links wurden gefunden', (string) $checked);
 });
+
+T::run('Doku: Verweise auf Ordner im Repository-Wurzelverzeichnis (Audit 4.3.6 DEPS-03, REFS-23)', static function (): void {
+    $root = dirname(__DIR__, 2);
+    $documents = ['README.md'];
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/DOC', FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        if ($file->isFile() && str_ends_with($file->getFilename(), '.md')) {
+            $documents[] = substr($file->getPathname(), strlen($root) + 1);
+        }
+    }
+    sort($documents);
+
+    // Ordner, die die Doku als Quell-/Staging-Ort nennt, die aber nicht (mehr) im Repository liegen. Eine Zeile, die sie
+    // nennt, muss das sagen (früher, nicht mehr, privat …); sonst sucht der Leser vergeblich danach.
+    $external = array_values(array_filter(['CMS_ASSETS', 'ASSETS', '.github/deps'], static fn (string $dir): bool => !is_dir($root . '/' . $dir)));
+    T::check($external !== [], 'mindestens ein externer Ordner ist zu prüfen', implode(', ', $external));
+    // Nur Formulierungen, die den Ordner selbst als außerhalb des Repositorys beschreiben. „nicht im Repository-Ordner
+    // `ASSETS/`“, „not the repository `ASSETS/` folder“ oder „keine automatische Runtime“ beschreiben ihn als vorhanden.
+    $marker = '/früher|nicht mehr|privat(?:e|es|en)? (?:Repository|Asset-Repository|`CMS_ASSETS)|nicht Teil|gehören nicht'
+        . '|nicht (?:mehr )?im Repository(?!-)|aus dem Repository entfernt|formerly|no longer|private (?:asset )?repository'
+        . '|not part of|removed from the repository/iu';
+    foreach ([
+        'nicht im Repository-Ordner `ASSETS/`',
+        'not the repository `ASSETS/` folder',
+        'der Top-Level-Ordner `ASSETS/` sind keine automatische Runtime',
+        'the top-level `ASSETS/` folder are not automatic runtime',
+        'private Notizen liegen in `ASSETS/`',
+    ] as $phrase) {
+        T::check(preg_match($marker, $phrase) !== 1, 'Markierung greift nicht bei „' . $phrase . '“');
+    }
+    $unmarked = [];
+    foreach ($documents as $document) {
+        foreach (preg_split('/\R/', docRefRead($document)) ?: [] as $number => $line) {
+            foreach ($external as $dir) {
+                if (preg_match('#`/?' . preg_quote($dir, '#') . '(?:/[^`]*)?`#', $line) === 1 && preg_match($marker, $line) !== 1) {
+                    $unmarked[] = $document . ':' . ($number + 1) . ' (' . $dir . ')';
+                }
+            }
+        }
+    }
+    T::same([], $unmarked, 'jede Nennung von ' . implode(', ', $external) . ' sagt, dass der Ordner nicht (mehr) im Repository liegt');
+
+    $assets = docRefRead('DOC/assets/README.md');
+    T::check(!str_contains($assets, 'stehen in `.github/deps'), 'DOC/assets/README.md: Stände stehen nicht mehr „in `.github/deps/…`“');
+    T::check(preg_match('/(?<!früher )Build-Skript in `\.github\/deps\/`/u', $assets) !== 1, 'DOC/assets/README.md: kein „Build-Skript in `.github/deps/`“ als vorhanden');
+
+    // Der lokal gebaute Link-Build ist keinem Upstream-Build zuzuordnen; nachprüfbar ist nur seine dokumentierte Prüfsumme.
+    $hash = hash_file('sha256', ABSPATH . 'assets/editorjs/link.umd.js');
+    T::check(str_contains(docRefRead('DOC/assets/editorjs/README.md'), 'SHA-256 `' . $hash . '`'), 'DOC/assets/editorjs/README.md nennt die SHA-256 von link.umd.js', (string) $hash);
+});

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\Content\HtmlNestingGuard;
 use CMS\Services\Content\LinkRelPolicy;
 
 if (!defined('ABSPATH')) {
@@ -35,6 +36,15 @@ final class EditorJsHtmlSanitizer
         'meta' => true,
         'link' => true,
         'base' => true,
+        // Rohtext-/RCDATA-Hüllen: ihr Inhalt ist nie Markup, darf aber beim Auspacken nicht als Markup zurückkommen.
+        'xmp' => true,
+        'noembed' => true,
+        'noframes' => true,
+        'plaintext' => true,
+        'title' => true,
+        'template' => true,
+        'frameset' => true,
+        'frame' => true,
     ];
 
     /** @var array<string,bool> */
@@ -101,10 +111,13 @@ final class EditorJsHtmlSanitizer
         'iframe' => true,
     ];
 
-    private const ROOT_ID = 'cms-editorjs-sanitize-root';
+    private const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
     /** Link-`title` ist reiner Text mit höchstens 160 Zeichen (Sicherheitsvertrag, gleich wie im Editor-Panel). */
     private const LINK_TITLE_MAX_LENGTH = 160;
+
+    /** Höchstzahl der Durchläufe, bis die Ausgabe stabil ist (siehe sanitizeFragment()). */
+    private const MAX_PASSES = 4;
 
     public static function sanitizeInline(string $html): string
     {
@@ -148,6 +161,21 @@ final class EditorJsHtmlSanitizer
     }
 
     /**
+     * Parst das Fragment mit dem HTML5-Parser (`Dom\HTMLDocument`, Fragment-Kontext `<body>`) und serialisiert es mit
+     * dem HTML5-Serializer. Anders als die alte libxml-API (`\DOMDocument::loadHTML`), deren Verhalten bei Rohtext-
+     * Elementen (`xmp`, `noembed`, `noframes`, `plaintext`, `title`) je nach libxml-Version wechselt, ist das Ergebnis
+     * spec-konform und unabhängig von libxml.
+     *
+     * Die Ausgabe ist idempotent: `sanitize(sanitize(x)) === sanitize(x)`. Entfernte oder ausgepackte Elemente, das
+     * „Foster Parenting“ bei Tabellen und falsch verschachtelte Überschriften können einen Baum ergeben, den der Parser
+     * beim erneuten Lesen anders aufbaut. Weicht die Ausgabe von der Eingabe ab, wird sie deshalb erneut bereinigt, bis
+     * sie stabil ist. Bereits bereinigte Inhalte (Render-Pfade) brauchen so nur einen Durchlauf.
+     *
+     * Verschachtelungstiefe (Audit 4.3.6, XSS-01): Der Parser wird bei tief verschachtelten Block-Elementen mehr als
+     * quadratisch langsam (40 000 `<div>` ≈ 2 s). Liegt die in linearer Zeit geschätzte Tiefe über
+     * `HtmlNestingGuard::MAX_DEPTH` (512), wird das Fragment vor dem Parsen wohlgeformt neu geschrieben; Elemente
+     * unterhalb von Ebene 256 entfallen, ihr Text bleibt. Liegt auch das Ergebnis noch darüber, wird es reiner Text.
+     *
      * @param array<string,bool> $allowedTags
      */
     private static function sanitizeFragment(string $html, array $allowedTags, bool $allowRichBlocks): string
@@ -156,37 +184,89 @@ final class EditorJsHtmlSanitizer
             return '';
         }
 
-        if (!class_exists(\DOMDocument::class)) {
+        if (!class_exists(\Dom\HTMLDocument::class)) {
             return htmlspecialchars(strip_tags($html), ENT_QUOTES, 'UTF-8');
         }
 
-        $doc = new \DOMDocument('1.0', 'UTF-8');
-        $previousState = libxml_use_internal_errors(true);
-        $documentHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div id="' . self::ROOT_ID . '">' . $html . '</div></body></html>';
-        @$doc->loadHTML($documentHtml, LIBXML_HTML_NODEFDTD | LIBXML_COMPACT);
-        libxml_clear_errors();
-        libxml_use_internal_errors($previousState);
+        $input = HtmlNestingGuard::exceeds($html)
+            ? HtmlNestingGuard::rebuild($html, intdiv(HtmlNestingGuard::MAX_DEPTH, 2))
+            : $html;
+        $output = null;
+        for ($pass = 0; $pass < self::MAX_PASSES; $pass++) {
+            $next = self::sanitizePass($input, $allowedTags, $allowRichBlocks);
+            if ($next === $input) {
+                $output = $next;
+                break;
+            }
+            $input = $next;
+        }
+        // Nicht stabil geworden (nur bei konstruierten Eingaben denkbar): als reinen Text ausgeben.
+        $output ??= self::textOnly($input);
 
-        $xpath = new \DOMXPath($doc);
-        $root = $xpath->query('//*[@id="' . self::ROOT_ID . '"]')->item(0);
-        if (!$root instanceof \DOMElement) {
-            return '';
+        // Ein zweiter Aufruf darf nicht neu schreiben (Idempotenz) und der Render-Pfad nicht tiefer parsen.
+        return HtmlNestingGuard::exceeds($output) ? self::flatText($output) : $output;
+    }
+
+    /** Text ohne Parser (für zu tief verschachtelte Fragmente), escaped wie vom HTML5-Serializer. */
+    private static function flatText(string $html): string
+    {
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
+        $text = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], $text);
+
+        return trim(str_replace("\u{00A0}", '&nbsp;', htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8')));
+    }
+
+    /** Textinhalt des Fragments, escaped wie vom HTML5-Serializer (damit ebenfalls idempotent). */
+    private static function textOnly(string $html): string
+    {
+        try {
+            $document = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><head></head><body></body></html>', LIBXML_NOERROR);
+            $root = $document->body;
+            if ($root === null) {
+                return '';
+            }
+            $root->innerHTML = $html;
+            $text = (string) $root->textContent;
+        } catch (\Throwable) {
+            $text = strip_tags($html);
         }
 
-        self::sanitizeChildren($root, $allowedTags, $allowRichBlocks);
-
-        $htmlParts = [];
-        foreach ($root->childNodes as $childNode) {
-            $htmlParts[] = $doc->saveHTML($childNode) ?: '';
-        }
-
-        return trim(implode('', $htmlParts));
+        return trim(str_replace("\u{00A0}", '&nbsp;', htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8')));
     }
 
     /**
      * @param array<string,bool> $allowedTags
      */
-    private static function sanitizeChildren(\DOMNode $node, array $allowedTags, bool $allowRichBlocks): void
+    private static function sanitizePass(string $html, array $allowedTags, bool $allowRichBlocks): string
+    {
+        if (trim($html) === '') {
+            return '';
+        }
+
+        try {
+            $document = \Dom\HTMLDocument::createFromString(
+                '<!DOCTYPE html><html><head></head><body></body></html>',
+                LIBXML_NOERROR
+            );
+            $root = $document->body;
+            if ($root === null) {
+                return '';
+            }
+
+            // Fragment-Parser mit <body> als Kontext: verirrte </div>, </body> o. Ä. verlassen den Container nicht.
+            $root->innerHTML = $html;
+            self::sanitizeChildren($root, $allowedTags, $allowRichBlocks);
+
+            return trim($root->innerHTML);
+        } catch (\Throwable) {
+            return self::textOnly($html);
+        }
+    }
+
+    /**
+     * @param array<string,bool> $allowedTags
+     */
+    private static function sanitizeChildren(\Dom\Node $node, array $allowedTags, bool $allowRichBlocks): void
     {
         $children = [];
         foreach ($node->childNodes as $childNode) {
@@ -194,12 +274,12 @@ final class EditorJsHtmlSanitizer
         }
 
         foreach ($children as $childNode) {
-            if ($childNode instanceof \DOMComment || $childNode instanceof \DOMProcessingInstruction) {
+            if ($childNode instanceof \Dom\Comment || $childNode instanceof \Dom\ProcessingInstruction || $childNode instanceof \Dom\DocumentType) {
                 $node->removeChild($childNode);
                 continue;
             }
 
-            if (!$childNode instanceof \DOMElement) {
+            if (!$childNode instanceof \Dom\Element) {
                 continue;
             }
 
@@ -210,13 +290,21 @@ final class EditorJsHtmlSanitizer
     /**
      * @param array<string,bool> $allowedTags
      */
-    private static function sanitizeElement(\DOMElement $element, array $allowedTags, bool $allowRichBlocks): void
+    private static function sanitizeElement(\Dom\Element $element, array $allowedTags, bool $allowRichBlocks): void
     {
-        $tagName = strtolower($element->tagName);
+        $tagName = strtolower($element->localName);
 
-        if (isset(self::BLOCKED_TAGS[$tagName])) {
+        // Fremde Namensräume (SVG/MathML-Inhalt) und gesperrte Elemente samt Inhalt verwerfen.
+        if ($element->namespaceURI !== self::HTML_NAMESPACE || isset(self::BLOCKED_TAGS[$tagName])) {
             self::removeElement($element);
             return;
+        }
+
+        // Der Inhalt eines <iframe> ist Rohtext ohne Bedeutung (der Browser zeigt `src`); er wird nie übernommen.
+        if ($tagName === 'iframe') {
+            while ($element->firstChild !== null) {
+                $element->removeChild($element->firstChild);
+            }
         }
 
         self::sanitizeChildren($element, $allowedTags, $allowRichBlocks);
@@ -227,9 +315,27 @@ final class EditorJsHtmlSanitizer
         }
 
         self::sanitizeAttributes($element, $tagName, $allowRichBlocks);
+
+        if ($tagName === 'pre') {
+            self::protectLeadingNewline($element);
+        }
     }
 
-    private static function sanitizeAttributes(\DOMElement $element, string $tagName, bool $allowRichBlocks): void
+    /**
+     * Der HTML5-Parser verwirft einen Zeilenumbruch direkt nach `<pre>`, der Serializer schreibt ihn aber nicht doppelt.
+     * Beginnt der Inhalt mit einem Umbruch, wird deshalb einer vorangestellt, sonst ginge er bei jedem erneuten
+     * Bereinigen verloren (Idempotenz).
+     */
+    private static function protectLeadingNewline(\Dom\Element $element): void
+    {
+        $element->normalize();
+        $first = $element->firstChild;
+        if ($first instanceof \Dom\Text && str_starts_with($first->data, "\n")) {
+            $first->data = "\n" . $first->data;
+        }
+    }
+
+    private static function sanitizeAttributes(\Dom\Element $element, string $tagName, bool $allowRichBlocks): void
     {
         $originalAttributes = [];
         foreach ($element->attributes as $attribute) {
@@ -376,7 +482,7 @@ final class EditorJsHtmlSanitizer
     }
 
     /** @param array<string,string> $attributes */
-    private static function setIntegerAttribute(\DOMElement $element, array $attributes, string $name, int $min, int $max): void
+    private static function setIntegerAttribute(\Dom\Element $element, array $attributes, string $name, int $min, int $max): void
     {
         $value = (int) ($attributes[$name] ?? 0);
         if ($value < $min || $value > $max) {
@@ -437,7 +543,7 @@ final class EditorJsHtmlSanitizer
         return LinkRelPolicy::normalizeRel($rel, $forceBlankSafety);
     }
 
-    private static function unwrapElement(\DOMElement $element): void
+    private static function unwrapElement(\Dom\Element $element): void
     {
         $parent = $element->parentNode;
         if ($parent === null) {
@@ -451,7 +557,7 @@ final class EditorJsHtmlSanitizer
         $parent->removeChild($element);
     }
 
-    private static function removeElement(\DOMElement $element): void
+    private static function removeElement(\Dom\Element $element): void
     {
         if ($element->parentNode !== null) {
             $element->parentNode->removeChild($element);

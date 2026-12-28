@@ -36,6 +36,9 @@ if (!defined('ABSPATH')) {
 class PurifierService
 {
     private static ?self $instance = null;
+
+    /** Warnung „Cache nicht beschreibbar“ nur einmal je Prozess. */
+    private static bool $cacheWarningLogged = false;
     private const HTML_DEFINITION_REVISION = 2026112001;
 
     /** Profile für nutzergenerierte Inhalte: externe Links erhalten rel="nofollow ugc". */
@@ -175,9 +178,12 @@ class PurifierService
 
         $config = \HTMLPurifier_Config::createDefault();
 
-        // Cache-Verzeichnis für Serializer
+        // Cache-Verzeichnis für Serializer; ohne nutzbares CMS-Cache-Verzeichnis wird nicht gecacht
+        // (sonst schriebe HTMLPurifier in sein Bibliotheksverzeichnis oder läse fremde Dateien).
         if ($this->cacheDir !== '') {
             $config->set('Cache.SerializerPath', $this->cacheDir);
+        } else {
+            $config->set('Cache.DefinitionImpl', null);
         }
 
         // Encoding
@@ -567,31 +573,42 @@ class PurifierService
         return $result;
     }
 
+    /**
+     * Cache-Verzeichnis der HTMLPurifier-Definitionen: nur `ABSPATH/cache/htmlpurifier`.
+     *
+     * Seit 4.3.6 kein Rückfall mehr auf `sys_get_temp_dir()`: HTMLPurifier liest die Definition dort per
+     * `unserialize()` ohne Integritätsprüfung, und ein gemeinsames Temp-Verzeichnis kann ein anderer lokaler Benutzer
+     * vorab anlegen und befüllen (Definition mit `<script>`, Objektinjektion). Ist das Verzeichnis nicht nutzbar, wird
+     * nicht gecacht (`Cache.DefinitionImpl = null`, kostet nur Rechenzeit) und einmal je Prozess gewarnt.
+     */
     private function resolveCacheDirectory(): string
     {
-        $candidates = [];
-
-        if (defined('ABSPATH')) {
-            $candidates[] = rtrim(ABSPATH, '\\/') . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'htmlpurifier';
+        if (!defined('ABSPATH')) {
+            return '';
         }
 
-        $candidates[] = rtrim(sys_get_temp_dir(), '\\/') . DIRECTORY_SEPARATOR . '365cms-htmlpurifier';
-
-        foreach ($candidates as $candidate) {
-            if ($this->ensureDirectory($candidate)) {
-                return $candidate;
-            }
+        $candidate = rtrim((string) ABSPATH, '\\/') . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'htmlpurifier';
+        if ($this->ensureDirectory($candidate)) {
+            return $candidate;
         }
 
-        \CMS\Logger::instance()->withChannel('purifier')->warning('No writable cache directory is available for HTMLPurifier.', [
-            'candidates' => $candidates,
-        ]);
+        if (!self::$cacheWarningLogged) {
+            self::$cacheWarningLogged = true;
+            \CMS\Logger::instance()->withChannel('purifier')->warning('HTMLPurifier cache directory is not writable; definitions are not cached.', [
+                'directory' => $candidate,
+            ]);
+        }
+
         return '';
     }
 
     private function ensureDirectory(string $dir): bool
     {
-        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+        if (is_link($dir)) {
+            return false;
+        }
+
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
             return false;
         }
 

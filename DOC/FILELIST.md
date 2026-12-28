@@ -243,7 +243,7 @@ Besondere Dateien: `cms-loginpage.php`, `cms-logs.php`, AI-Admin-Skripte (`ai-se
 
 **English**
 
-Runtime assets are under `CMS/assets/`, not the repository `ASSETS/` folder.
+Runtime assets are under `CMS/assets/`, not in the former `ASSETS/` folder (no longer in the repository).
 
 - `assets/css/`. Admin, content, media, member, public and Community stylesheets; use the directory inventory in [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md) rather than a copied total.
 - `assets/js/`. Top-level scripts plus local ES modules in `admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/` and `post-editor/` (no build step)
@@ -254,7 +254,7 @@ Runtime assets are under `CMS/assets/`, not the repository `ASSETS/` folder.
 
 **Deutsch**
 
-Runtime-Assets liegen unter `CMS/assets/`, nicht im Repository-Ordner `ASSETS/`.
+Runtime-Assets liegen unter `CMS/assets/`, nicht im früheren Ordner `ASSETS/` (nicht mehr im Repository).
 
 - `assets/css/`. Stylesheets für Admin, Inhalte, Medien, Mitglieder, Öffentlichkeit und Community; statt kopierter Zahlen gilt das Inventar in [CMSFILESTRUCTUR.md](CMSFILESTRUCTUR.md).
 - `assets/js/`. Skripte auf oberster Ebene plus lokale ES-Module in `admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/` und `post-editor/` (ohne Build-Schritt)
@@ -383,7 +383,7 @@ Read 365CMS along the runtime:
 
 `config/` sets rules → `core/` is the foundation → `admin/` is the backend → `member/` is the member area → `assets/` is UI and libraries → `plugins/` and `themes/` are the real extension runtime → `DOC/` explains it.
 
-**The path that is actually loaded under `CMS/` wins.** Sibling source repos and the top-level `ASSETS/` folder are not automatic runtime.
+**The path that is actually loaded under `CMS/` wins.** Sibling source repos and the former `ASSETS/` folder (no longer in the repository) are not runtime.
 
 **Deutsch**
 
@@ -391,4 +391,4 @@ Read 365CMS along the runtime:
 
 `config/` setzt Regeln → `core/` ist das Fundament → `admin/` das Backend → `member/` der Benutzerbereich → `assets/` UI und Bibliotheken → `plugins/` und `themes/` die echte Erweiterungs-Runtime → `DOC/` erklärt das Ganze.
 
-**Entscheidend ist der tatsächlich geladene Runtime-Pfad unter `CMS/`.** Nachbar-Quellrepos und der Top-Level-Ordner `ASSETS/` sind keine automatische Runtime.
+**Entscheidend ist der tatsächlich geladene Runtime-Pfad unter `CMS/`.** Nachbar-Quellrepos und der frühere Ordner `ASSETS/` (nicht mehr im Repository) sind keine Runtime.
