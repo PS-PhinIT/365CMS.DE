@@ -14,7 +14,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 |---|---|---|---|
 | GET | `/api/v1/status` | öffentlich | `{"status":"ok"}`; das Feld `version` (z. B. `"4.3.5"`) nur für angemeldete Administratoren |
 | GET | `/api/v1/pages?q=<suche>` | angemeldet | `{"data":[…]}`: Seitensuche (`PageManager::search()`, leere Suche → leere Liste) |
-| GET | `/api/v1/pages/:slug` | angemeldet | `{"data":{…}}` oder `404 {"error":"Page not found"}` |
+| GET | `/api/v1/pages/:slug` | angemeldet | `{"data":{…}}` oder `404 {"error":"Page not found"}`. Ohne `manage_pages` nur veröffentlichte Seiten und nur die Spalten der Suche (`Api::PUBLIC_PAGE_COLUMNS`: `id`, `slug`, `slug_en`, `title`, `title_en`, `excerpt`, `content`, `content_en`, `featured_image`, `meta_title`, `meta_description`, `status`, `created_at`, `updated_at`, `published_at`); interne Spalten wie `page_meta_json`, `author_id`, Fristen und Papierkorbdaten nur für die Redaktion |
 | POST | `/api/v1/analytics/web-vitals` | gleiche Herkunft | `204` |
 | GET | `/api/v1/admin/posts` | Admin + `edit_all_posts` | `{"data":[…],"total":n,"page":p,"limit":l}` |
 | GET | `/api/v1/admin/pages` | Admin + `manage_pages` | wie oben |

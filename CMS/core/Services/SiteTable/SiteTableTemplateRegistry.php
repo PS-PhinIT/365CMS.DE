@@ -16,7 +16,7 @@ final class SiteTableTemplateRegistry
         'style_theme' => 'default',
         'caption' => '',
         'aria_label' => '',
-        'allow_export_csv' => true,
+        'allow_export_csv' => false,
         'allow_export_json' => false,
         'content_mode' => 'table',
         'hub_slug' => '',

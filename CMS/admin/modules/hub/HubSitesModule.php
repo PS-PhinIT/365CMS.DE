@@ -350,6 +350,7 @@ class HubSitesModule
                 $params[] = $id;
 
                 $this->db->execute($sql, $params);
+                \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
 
                 Hooks::doAction('cms_after_hub_save', $id, $settings, $normalizedCards, $post);
 
@@ -381,10 +382,12 @@ class HubSitesModule
                  VALUES (" . implode(', ', $placeholders) . ")",
                 $params
             );
+            $newHubId = (int)$this->db->insert_id();
+            \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
 
-            Hooks::doAction('cms_after_hub_save', (int)$this->db->insert_id(), $settings, $normalizedCards, $post);
+            Hooks::doAction('cms_after_hub_save', $newHubId, $settings, $normalizedCards, $post);
 
-            return ['success' => true, 'id' => (int)$this->db->insert_id(), 'slug' => $slug, 'message' => 'Routing / Hub Site erstellt.'];
+            return ['success' => true, 'id' => $newHubId, 'slug' => $slug, 'message' => 'Routing / Hub Site erstellt.'];
         } catch (\Throwable $e) {
             return $this->failResult(
                 'hub.save.failed',
@@ -420,6 +423,7 @@ class HubSitesModule
         if ($trash instanceof \CMS\Services\Trash\HubSiteTrashProvider) {
             $result = $trash->trash($id, (int) (\CMS\Auth::instance()->currentUser()->id ?? 0));
             $this->resetHubDomainAssignmentsCache();
+            \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
 
             return $result->ok
                 ? ['success' => true, 'message' => $result->message]
@@ -429,6 +433,7 @@ class HubSitesModule
         try {
             $this->db->execute("DELETE FROM {$this->prefix}site_tables WHERE id = ?", [$id]);
             $this->resetHubDomainAssignmentsCache();
+            \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
             return ['success' => true, 'message' => 'Routing / Hub Site gelöscht.'];
         } catch (\Throwable $e) {
             return $this->failResult('hub.delete.failed', 'Hub-Site konnte nicht gelöscht werden.', $e, ['site_id' => $id]);

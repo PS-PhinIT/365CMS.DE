@@ -3,8 +3,9 @@
  * Export/Import von Hub-Sites und Site-Tabellen (`site_tables`, Typ `hub_site`).
  *
  * Konfliktschlüssel ist die Adresse (`table_slug`). Domains werden nicht übernommen (sie gehören zur Ziel-Installation
- * und würden sonst Anfragen umleiten); der Import meldet entfernte Domains. Medienadressen in Karten und Einstellungen
- * werden umgeschrieben.
+ * und würden sonst Anfragen umleiten); der Import meldet entfernte Domains. Beim Überschreiben behält die bestehende
+ * Hub-Site ihre Domains (AIHUB-02). Ungültige JSON-Felder im Paket lassen den Datensatz scheitern, das Ziel bleibt
+ * unverändert. Medienadressen in Karten und Einstellungen werden umgeschrieben.
  *
  * @package CMSv2\Core\Services
  */
@@ -124,18 +125,23 @@ final class HubSiteExchangeProvider implements ExchangeProvider
             }
         }
 
+        // AIHUB-02: Ungültige JSON-Felder brechen den Datensatz ab, statt beim Überschreiben vorhandene Daten mit NULL zu
+        // ersetzen. Fehlende Felder (NULL im Paket, so exportiert) bleiben NULL.
+        foreach (['columns_json', 'rows_json', 'settings_json'] as $field) {
+            if (!self::isValidJsonField($record[$field] ?? null)) {
+                return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.invalid_record') . ' (' . $field . ')');
+            }
+        }
+
         $settings = Json::decodeArray(is_string($record['settings_json'] ?? null) ? $record['settings_json'] : '', []);
         $droppedDomains = array_values(array_filter(array_map('strval', (array) ($settings['hub_domains'] ?? []))));
-        $settings['hub_domains'] = [];
+        // Domains gehören zur Ziel-Installation: neue Einträge bekommen keine, beim Überschreiben behält das Ziel seine.
+        $settings['hub_domains'] = $targetId > 0 ? $this->targetDomains($targetId) : [];
         if (($settings['content_mode'] ?? '') === 'hub') {
             $settings['hub_slug'] = $slug;
         }
         $jsonField = static function (mixed $value) use ($context): ?string {
-            if (!is_string($value) || !is_array(json_decode($value, true))) {
-                return null;
-            }
-
-            return ExchangeSupport::rewriteMedia($value, $context);
+            return is_string($value) ? ExchangeSupport::rewriteMedia($value, $context) : null;
         };
 
         $values = [
@@ -158,6 +164,7 @@ final class HubSiteExchangeProvider implements ExchangeProvider
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.save'));
         }
         $context->map(self::TYPE, $oldId, $newId);
+        \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
 
         $messages = [];
         if ($status === ImportResult::RENAMED) {
@@ -168,6 +175,28 @@ final class HubSiteExchangeProvider implements ExchangeProvider
         }
 
         return new ImportResult($status, $newId, implode(' ', $messages));
+    }
+
+    /** NULL (nicht gesetzt) oder ein String mit einem JSON-Array/-Objekt. */
+    private static function isValidJsonField(mixed $value): bool
+    {
+        if ($value === null) {
+            return true;
+        }
+
+        return is_string($value) && is_array(json_decode($value, true));
+    }
+
+    /**
+     * Domains der bestehenden Zeile (Ziel-Installation), die beim Überschreiben erhalten bleiben.
+     *
+     * @return list<string>
+     */
+    private function targetDomains(int $targetId): array
+    {
+        $current = Json::decodeArray((string) ($this->db->get_var("SELECT settings_json FROM {$this->table} WHERE id = ? LIMIT 1", [$targetId]) ?? ''), []);
+
+        return array_values(array_filter(array_map('strval', (array) ($current['hub_domains'] ?? []))));
     }
 
     private function idBySlug(string $slug): ?int

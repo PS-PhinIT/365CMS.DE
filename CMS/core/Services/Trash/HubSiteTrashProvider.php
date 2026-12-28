@@ -415,6 +415,8 @@ final class HubSiteTrashProvider implements TrashableProvider
      */
     private function afterVisibilityChange(array $hub, string $reason): void
     {
+        // AIHUB-13: Zuordnung Domain → Hub-Site neu aufbauen lassen.
+        \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
         try {
             Hooks::doAction('cms_after_hub_save', $hub['id'], $hub['settings'], $hub['cards'], ['trash_action' => $reason]);
         } catch (\Throwable $e) {

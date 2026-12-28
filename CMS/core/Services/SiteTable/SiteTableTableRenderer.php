@@ -173,7 +173,7 @@ final class SiteTableTableRenderer
         $settings = $this->getSettings($table);
         if ($respectFrontendPermissions) {
             $allowed = match ($format) {
-                'csv' => (bool) ($settings['allow_export_csv'] ?? true),
+                'csv' => (bool) ($settings['allow_export_csv'] ?? false),
                 'json' => (bool) ($settings['allow_export_json'] ?? false),
                 default => false,
             };
