@@ -1,5 +1,5 @@
 # 365CMS Asset-Dokumentation
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Aktuell | **Update:** 2026-11-23
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Aktuell | **Update:** 2026-11-23
 
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>

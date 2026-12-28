@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dashboard
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin` | **Zugang:** Rolle `admin` | **CSRF-Aktion:** `admin_dashboard`
 
 ## English (summary)

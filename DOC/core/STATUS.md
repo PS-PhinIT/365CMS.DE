@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: Implementierungsstatus
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Schema:** v28 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Schema:** v29 | **Status:** Stable
 
 ## English (summary)
 
-Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the Editor.js blocks “Zeitleiste” (timeline) and “Vorfallsanzeige” (incidents) without a schema change; 4.2.24 only updates documentation. 4.3.0 (2026-12-14) adds the console `cli.php`, shared locks, a common preflight and alerts; schema `v28` adds the table `alert_state`. 4.3.1 (2026-12-20), 4.3.2 (2026-12-22) and 4.3.3 (2026-12-27) fix the medium findings, the low findings and the remaining points of the audit of 4.3.0 without a schema change. 4.3.4 (2026-12-27) fixes the remaining points of the audit of 4.2.0 and trims the bundled libraries; 4.3.5 (2026-12-27) adds link properties in the editor and the “Anzeige” label for sponsored posts, both without a schema change. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
+Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12-13) add the audit fixes of 4.2.1 to 4.2.20, the legal-text fixes and the Editor.js blocks “Zeitleiste” (timeline) and “Vorfallsanzeige” (incidents) without a schema change; 4.2.24 only updates documentation. 4.3.0 (2026-12-14) adds the console `cli.php`, shared locks, a common preflight and alerts; schema `v28` adds the table `alert_state`. 4.3.1 (2026-12-20), 4.3.2 (2026-12-22) and 4.3.3 (2026-12-27) fix the medium findings, the low findings and the remaining points of the audit of 4.3.0 without a schema change. 4.3.4 (2026-12-27) fixes the remaining points of the audit of 4.2.0 and trims the bundled libraries; 4.3.5 (2026-12-27) adds link properties in the editor and the “Anzeige” label for sponsored posts, both without a schema change. 4.3.6 (2026-12-28) implements all findings of the audit of the 4.3.x line; schema `v29` adds the tables `spam_blacklist` and `monitoring_trends`, the column `post_tag_rel.sort_at`, new indexes and one-time data migrations. The Community module is implemented as a core module with public and member routes, admin management, Community-specific access/moderation services, retention/privacy integration and schema `v27`. Lists use keyset pagination without `OFFSET`; Community values are stored in UTC and access decisions fail closed.
 
 ## Deutsch
 
@@ -12,11 +12,11 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Merkmal | Wert | Quelle |
 |---|---|---|
-| Core-Version | `4.3.5`, Release `2026-12-27`, Status `stable` (Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“; davor Korrekturen aus den Audits von 4.2.0 und 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren und Vorprüfung, Alarme) | `CMS/core/Version.php`, `CMS/update.json` |
-| Schema | `v28` im Release 4.3.0 (119 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, und `alert_state` aus `FEATURE_TABLES_V28`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
+| Core-Version | `4.3.6`, Release `2026-12-28`, Status `stable` (alle Befunde aus dem Audit der Linie 4.3.x; davor Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ und Korrekturen aus den Audits von 4.2.0 und 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren und Vorprüfung, Alarme) | `CMS/core/Version.php`, `CMS/update.json` |
+| Schema | `v29` im Release 4.3.6 (121 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, `alert_state` aus `FEATURE_TABLES_V28` sowie `spam_blacklist` und `monitoring_trends` aus `FEATURE_TABLES_V29`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, `SchemaManager::FEATURE_TABLES_V29`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
-| Standard-Theme | `cms-default` 1.1.1 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
+| Standard-Theme | `cms-default` 1.2.0 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |
 | Mitgeliefertes Plugin | `cms-importer` 3.2.2 | `CMS/plugins/cms-importer/cms-importer.php` |
 | Änderungshistorie | alle Releases | [../../Changelog.md](../../Changelog.md) |
 
@@ -54,7 +54,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Signierte Update-Pakete (OFFEN-27) | Signaturprüfung seit 4.2.9 im Code ([SECURITY.md](SECURITY.md) §8a); noch kein Vertrauensanker hinterlegt, die Pakete sind unsigniert, geprüft wird die SHA-256-Prüfsumme | [SECURITY.md](SECURITY.md) §8a |
 | E-Rechnung (ZUGFeRD/XRechnung) | nicht enthalten | [../admin/subscription/INVOICES.md](../admin/subscription/INVOICES.md) |
 
-Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle Stand 4.3.5/v28 wird durch diese Statusseite, das Schema und die Tests verifiziert.
+Behobene Befunde früherer Prüfungen stehen im [Changelog](../../Changelog.md). Der aktuelle Stand 4.3.6/v29 wird durch diese Statusseite, das Schema und die Tests verifiziert.
 
 ### Community 4.2.0 – umgesetzte Architektur
 

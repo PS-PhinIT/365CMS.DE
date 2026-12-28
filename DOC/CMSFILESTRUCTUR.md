@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -50,7 +50,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 419 |
-| `CMS/assets/` | 2758 (mostly bundled libraries) |
+| `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 589 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
@@ -159,7 +159,7 @@ Root-Klassen in `CMS/core/`:
 - `PageManager.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v28'` seit 4.3.0; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v29'` seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`

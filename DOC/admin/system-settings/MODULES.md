@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Core-Module (Feature-Schalter)
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **Route:** `/admin/modules` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_modules`
 
 ## English (summary)

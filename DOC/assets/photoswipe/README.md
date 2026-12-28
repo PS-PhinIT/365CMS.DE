@@ -1,6 +1,6 @@
 # PhotoSwipe
 
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable
 > **English summary:** PhotoSwipe provides the lightbox and gallery function in the frontend. Details in German below.
 
 ## Kurzbeschreibung

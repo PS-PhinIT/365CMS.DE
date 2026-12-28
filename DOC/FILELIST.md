@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.3.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Product version in code: `4.3.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.3.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v28`.
+Produktversion im Code: `4.3.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v29`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INDEX
-> **Stand:** 2026-12-27 | **Version:** 4.3.5 | **Status:** Stable | **Schema:** v28
+> **Stand:** 2026-12-28 | **Version:** 4.3.6 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -23,11 +23,11 @@
 
 **English**
 
-This index lists every document under `DOC/`. The current version is `4.3.5` (link properties in the editor, “Anzeige” label for sponsored posts, gaps from the review of 4.3.4; since 4.3.0 console `cli.php`, shared locks, alerts; schema `v28`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
+This index lists every document under `DOC/`. The current version is `4.3.6` (all findings of the audit of the 4.3.x line; since 4.3.0 console `cli.php`, shared locks, alerts; schema `v29`). Runtime code lives in [`CMS/`](../CMS/). The overview with the recommended reading order is [README.md](README.md).
 
 **Deutsch**
 
-Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.5` (Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ für Beiträge, Lücken aus der Nachprüfung von 4.3.4; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v28`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
+Dieser Index führt jedes Dokument unter `DOC/`. Aktuell ist Version `4.3.6` (alle Befunde aus dem Audit der Linie 4.3.x; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren, Alarme; Schema `v29`). Der Code liegt in [`CMS/`](../CMS/). Den Überblick mit Lesereihenfolge enthält [README.md](README.md).
 
 | Task / Aufgabe | Start / Einstieg | Next / danach |
 |---|---|---|
@@ -95,7 +95,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v28`; the definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v29`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
@@ -323,11 +323,11 @@ Abläufe Schritt für Schritt, die mehrere Bereiche berühren.
 
 **English**
 
-Version `4.3.5` (2026-12-27) adds link properties in the editor (URL, title, target, link relation) and the “Anzeige” label for sponsored posts and closes the gaps found in the review of 4.3.4, without a schema change. Version `4.3.4` (2026-12-27) fixed the remaining points of the audit of 4.2.0 and updated and trimmed the bundled libraries (all under `CMS/assets/`, no `CMS/vendor/` any more), without a schema change. Version `4.3.3` (2026-12-27) implements the remaining points of the audit of 4.3.0, version `4.3.2` (2026-12-22) fixed its low findings and notes, version `4.3.1` (2026-12-20) its medium findings, all without a schema change. Version `4.3.0` (2026-12-14) added the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release notes are in `RELEASE/README-<version>.md`, the packages of the current release in `RELEASE/PUBLIC/core/365cms/`.
+Version `4.3.6` (2026-12-28) implements all 179 findings of the audit of the 4.3.x line (security, abuse protection, performance, privacy, backups and core updates, default theme `cms-default` 1.2.0); schema `v29` adds the tables `spam_blacklist` and `monitoring_trends`, the column `post_tag_rel.sort_at`, new indexes and one-time data migrations. Version `4.3.5` (2026-12-27) added link properties in the editor (URL, title, target, link relation) and the “Anzeige” label for sponsored posts and closed the gaps found in the review of 4.3.4, without a schema change. Version `4.3.4` (2026-12-27) fixed the remaining points of the audit of 4.2.0 and updated and trimmed the bundled libraries (all under `CMS/assets/`, no `CMS/vendor/` any more), without a schema change. Version `4.3.3` (2026-12-27) implements the remaining points of the audit of 4.3.0, version `4.3.2` (2026-12-22) fixed its low findings and notes, version `4.3.1` (2026-12-20) its medium findings, all without a schema change. Version `4.3.0` (2026-12-14) added the console `CMS/cli.php`, shared locks for background jobs and alerts by admin notice, mail and webhook; schema `v28` adds the table `alert_state`. Changes per release are in [../Changelog.md](../Changelog.md); release notes are in `RELEASE/README-<version>.md`, the packages of the current release in `RELEASE/PUBLIC/core/365cms/`.
 
 **Deutsch**
 
-Version `4.3.5` (27.12.2026) bringt Link-Eigenschaften im Editor (Adresse, Titel, Ziel, Linkbeziehung) und die Kennzeichnung „Anzeige“ für Beiträge und schließt die Lücken aus der Nachprüfung von 4.3.4, ohne Schemaänderung. Version `4.3.4` (27.12.2026) behob die Restpunkte aus dem Audit von 4.2.0 und aktualisierte und bereinigte die mitgelieferten Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), ohne Schemaänderung. Version `4.3.3` (27.12.2026) setzt die restlichen Punkte aus dem Audit von 4.3.0 um, Version `4.3.2` (22.12.2026) behob dessen Befunde „niedrig“ und Hinweise, Version `4.3.1` (20.12.2026) die Befunde „mittel“, alle ohne Schemaänderung. Version `4.3.0` (14.12.2026) brachte die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Hinweise unter `RELEASE/README-<Version>.md`, die Pakete des aktuellen Release unter `RELEASE/PUBLIC/core/365cms/`.
+Version `4.3.6` (28.12.2026) setzt alle 179 Befunde aus dem Audit der Linie 4.3.x um (Sicherheit, Missbrauchsschutz, Leistung, Datenschutz, Sicherungen und Core-Update, Standard-Theme `cms-default` 1.2.0); das Schema `v29` ergänzt die Tabellen `spam_blacklist` und `monitoring_trends`, die Spalte `post_tag_rel.sort_at`, neue Indizes und einmalige Datenübernahmen. Version `4.3.5` (27.12.2026) brachte Link-Eigenschaften im Editor (Adresse, Titel, Ziel, Linkbeziehung) und die Kennzeichnung „Anzeige“ für Beiträge und schloss die Lücken aus der Nachprüfung von 4.3.4, ohne Schemaänderung. Version `4.3.4` (27.12.2026) behob die Restpunkte aus dem Audit von 4.2.0 und aktualisierte und bereinigte die mitgelieferten Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), ohne Schemaänderung. Version `4.3.3` (27.12.2026) setzt die restlichen Punkte aus dem Audit von 4.3.0 um, Version `4.3.2` (22.12.2026) behob dessen Befunde „niedrig“ und Hinweise, Version `4.3.1` (20.12.2026) die Befunde „mittel“, alle ohne Schemaänderung. Version `4.3.0` (14.12.2026) brachte die Konsole `CMS/cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook; das Schema `v28` ergänzt die Tabelle `alert_state`. Änderungen je Release stehen in [../Changelog.md](../Changelog.md), Release-Hinweise unter `RELEASE/README-<Version>.md`, die Pakete des aktuellen Release unter `RELEASE/PUBLIC/core/365cms/`.
 
 | Document / Dokument | Purpose / Zweck |
 |---|---|
