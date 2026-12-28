@@ -2654,15 +2654,9 @@ class MediaModule
         }
 
         try {
-            $table = $this->prefix . 'media';
-            $quotedTable = $this->db->getPdo()->quote($table);
-            if (!is_string($quotedTable)) {
-                $this->mediaTableExistsCache = false;
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $this->mediaTableExistsCache = $result !== false && $result->fetchColumn() !== false;
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (dort ist `_` ein Platzhalter: `cms_media` traf auch
+            // `cmsxmedia` einer anderen Anwendung in derselben Datenbank).
+            $this->mediaTableExistsCache = $this->db->tableExists($this->prefix . 'media');
         } catch (\Throwable) {
             $this->mediaTableExistsCache = false;
         }

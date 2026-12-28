@@ -58,7 +58,7 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 
 ### Datenbank-Wartung
 
-- `optimize_database` → `OPTIMIZE TABLE` für alle CMS-Tabellen (Präfix), `repair_tables` → `REPAIR TABLE` für unterstützte Engines.
+- `optimize_database` → `OPTIMIZE TABLE` für alle CMS-Tabellen (Präfix), `repair_tables` → `REPAIR TABLE` für unterstützte Engines. Seit 4.3.6 gilt das Präfix exakt: `_` im Präfix ist kein Platzhalter mehr, Tabellen einer zweiten Installation (`cms2_…`) oder einer anderen Anwendung in derselben Datenbank erscheinen weder in den Kennzahlen und der Wartungsvorschau noch in OPTIMIZE und REPAIR.
 - Vorher wird ein Snapshot angelegt; `rollback_database_maintenance` stellt ihn innerhalb von **60 Minuten** wieder her.
 - Bei laufenden Queue-Sperren (z. B. Mail-Queue, max. 15 Minuten alt) warnt die Seite vor Wartungsaktionen.
 - Seit 4.3.4 laufen `optimize_database` und `repair_tables` unter der Betriebssperre `schema`, dieselbe wie Datenbank-Update, Wiederherstellung und die Diagnose-Aktionen. Die Sperre wird vor Vorschau und Snapshot genommen: Läuft ein Datenbank-Update oder eine Wiederherstellung, meldet die Aktion „… läuft bereits seit …“, legt kein Snapshot-Backup an und ändert nichts; später erneut ausführen. Ist die Sperrdatei nicht anlegbar, bricht sie mit Ursache und Abhilfe ab (`lock_unavailable`).

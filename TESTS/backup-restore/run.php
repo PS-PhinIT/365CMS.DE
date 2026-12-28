@@ -44,7 +44,8 @@ $backupRoot = $tmp . '/backups/';
 $offsiteRoot = $tmp . '/backups-offsite/';
 $bucket = $tmp . '/bucket';
 $prefix = TestDatabasePrefix::resolve('cmsbr') . getmypid() . '_';
-$databases = ['src' => $prefix . 'src', 'dst' => $prefix . 'dst', 'tz' => $prefix . 'tz', 'enc' => $prefix . 'enc', 'off' => $prefix . 'off', 'rot' => $prefix . 'rot'];
+$databases = ['src' => $prefix . 'src', 'dst' => $prefix . 'dst', 'tz' => $prefix . 'tz', 'enc' => $prefix . 'enc', 'off' => $prefix . 'off', 'rot' => $prefix . 'rot',
+    'shr' => $prefix . 'shr', 'lnk' => $prefix . 'lnk'];
 
 $removeTree = static function (string $dir) use (&$removeTree): void {
     foreach (is_dir($dir) && !is_link($dir) ? (scandir($dir) ?: []) : [] as $entry) {
@@ -97,7 +98,7 @@ $step = static function (string $db, string $action, string $name = '', array $o
     foreach ($options['env'] ?? [] as $variable => $value) {
         $prefixEnv .= $variable . '=' . escapeshellarg($value) . ' ';
     }
-    $arguments = [$root, $db, $options['backup_root'] ?? $backupRoot, $options['time_zone'] ?? 'Europe/Berlin', $action, $name, $bucket];
+    $arguments = [$options['root'] ?? $root, $db, $options['backup_root'] ?? $backupRoot, $options['time_zone'] ?? 'Europe/Berlin', $action, $name, $bucket];
     $output = (string) shell_exec($prefixEnv . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/harness.php') . ' '
         . implode(' ', array_map('escapeshellarg', $arguments)) . ' 2>&1');
     $decoded = json_decode(trim((string) strrchr("\n" . trim($output), "\n")), true);
@@ -519,6 +520,37 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
     }
     T::same($hashes, $fileHashes(), 'Datei/Ordner-Kollision: uploads/themes/plugins unverändert');
 
+    // 4.3.6 (FILES-07): Namen, die sich nur in Groß-/Kleinschreibung oder in der Unicode-Form (NFC/NFD) unterscheiden, würden
+    // sich auf APFS, NTFS oder casefold-ext4 gegenseitig überschreiben; die Vorprüfung lehnt sie vor dem Snapshot ab.
+    foreach (['15a' => ['uploads/Bild.txt', 'uploads/bild.txt'], '15b' => ["uploads/\u{00E4}.txt", "uploads/a\u{0308}.txt"], '15c' => ['uploads/Ordner/x.txt', 'uploads/ORDNER']] as $suffix => $pair) {
+        $name = 'full_backup_2026-01-01_00-00-' . $suffix;
+        $dir = $copy($plainBackup, $name);
+        unlink($dir . $plainDump);
+        $zip = new ZipArchive();
+        $zip->open($dir . 'files.zip', ZipArchive::CREATE);
+        $zip->addFromString('uploads/ok.txt', 'ok');
+        foreach ($pair as $entry) {
+            $zip->addFromString($entry, $entry);
+        }
+        $zip->close();
+        $manifest = $manifestOf($dir);
+        unset($manifest['database'], $manifest['checksums']['database']);
+        $manifest['type'] = 'full';
+        $manifest['files'] = 'files.zip';
+        $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $dir . 'files.zip')];
+        file_put_contents($dir . 'manifest.json', json_encode($manifest));
+        $rejected($name, 'Groß-/Kleinschreibung und Unicode-Schreibweise', 'FILES-07: Datei-Archiv mit ' . implode(' und ', array_map('rawurlencode', $pair)));
+    }
+    T::same($hashes, $fileHashes(), 'FILES-07: uploads/themes/plugins unverändert');
+    $extract = $step($databases['dst'], 'verify-extract');
+    T::same('ok', $extract['intact'] ?? null, 'FILES-07: unveränderte Einträge bestehen die Nachprüfung', (string) ($extract['exception'] ?? ''));
+    T::check(str_contains((string) ($extract['crc'] ?? ''), 'CRC32'), 'FILES-07: gleiche Größe, anderer Inhalt → CRC32-Abweichung', (string) ($extract['crc'] ?? ''));
+    T::check(str_contains((string) ($extract['size'] ?? ''), 'nicht vollständig entpackt'), 'FILES-07: andere Größe → abgelehnt', (string) ($extract['size'] ?? ''));
+    T::check(str_contains((string) ($extract['missing'] ?? ''), 'uploads/a.txt'), 'FILES-07: fehlende Datei → abgelehnt', (string) ($extract['missing'] ?? ''));
+    $aborted = $step($databases['dst'], 'verify-extract', 'throw');
+    T::check(str_contains((string) ($aborted['exception'] ?? ''), 'absichtlicher Abbruch'), 'verify-extract: Abbruch nach dem Anlegen des Arbeitsverzeichnisses simuliert', (string) json_encode($aborted, JSON_UNESCAPED_UNICODE));
+    T::same([false, false], [is_dir((string) ($extract['work'] ?? '-')) || (string) ($extract['work'] ?? '') === '', is_dir((string) ($aborted['work'] ?? '-')) || (string) ($aborted['work'] ?? '') === ''], 'verify-extract: Arbeitsverzeichnis im Temp-Verzeichnis nach Erfolg und nach Abbruch entfernt');
+
     // Audit 4.3 F7-4: Das Entpacken scheitert erst im Staging (Dateiname über 255 Byte, die Vorprüfung lässt das Archiv durch;
     // bis 4.3.4 prüfte dieser Fall eine Datei/Ordner-Kollision, die seit 4.3.5 die Vorprüfung ablehnt). Kein Live-Verzeichnis
     // wird angefasst, kein Arbeitsverzeichnis bleibt liegen.
@@ -632,6 +664,283 @@ T::run('AP-07 Schlüsselwechsel: Einstellungen, TOTP, Webhook-Geheimnis und Sich
     $run('restore', $k2, $k1, $oldBackup);
     $missing = $run('inspect-secrets', $k2);
     T::same(['critical', [$kid1 => 3]], [$missing['audit']['status'] ?? null, $missing['report']['missing'] ?? null], 'Audit: Werte mit fehlendem Schlüssel K1 sind kritisch', (string) ($missing['audit']['detail'] ?? ''));
+});
+
+// 4.3.6 (INJECT-01, INJECT-02, INJECT-03): Zwei Installationen und eine fremde Anwendung in derselben Datenbank. `cms_` ist diese
+// Installation; `cms2_posts`, `cmsx_test` und `cmsxposts` passen auf das unmaskierte Muster `cms_%`, `fremd_daten` auf keins.
+T::run('4.3.6 INJECT-01/02/03: gemeinsame Datenbank – Sicherung, Wiederherstellung und Wartung nur mit eigenem Präfix', static function () use ($step, $databases, $connect, $tmp, $gunzip): void {
+    $db = $databases['shr'];
+    $shrRoot = $tmp . '/backups-shr/';
+    $run = static fn (string $action, string $name = ''): array => $step($db, $action, $name, ['backup_root' => $shrRoot]);
+    $install = $run('install');
+    T::same([], $install['install_errors'] ?? [(string) ($install['exception'] ?? '')], 'Installation cms_ angelegt');
+    $pdo = $connect($db);
+    $pdo->exec('CREATE TABLE fremd_daten (id INT PRIMARY KEY, wert VARCHAR(40)) ENGINE=InnoDB');
+    $pdo->exec("INSERT INTO fremd_daten VALUES (1, 'vor der Sicherung')");
+    $pdo->exec('CREATE TABLE cms2_posts (id INT PRIMARY KEY, title VARCHAR(40)) ENGINE=InnoDB');
+    $pdo->exec("INSERT INTO cms2_posts VALUES (1, 'zweite Installation')");
+    $pdo->exec('CREATE TABLE cmsxposts (id INT PRIMARY KEY) ENGINE=InnoDB');
+    // MyISAM mit gelöschten Zeilen: data_free > 0 (Kandidat für OPTIMIZE und „Overhead bereinigen“).
+    $digits = '(SELECT 0 n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9)';
+    foreach (['cmsx_test', 'cms_br_myisam'] as $table) {
+        $pdo->exec("CREATE TABLE {$table} (id INT PRIMARY KEY, pad VARCHAR(200)) ENGINE=MyISAM");
+        $pdo->exec("INSERT INTO {$table} SELECT a.n * 10 + b.n + 1, REPEAT('x', 200) FROM {$digits} a, {$digits} b");
+        $pdo->exec("DELETE FROM {$table} WHERE id % 2 = 0");
+    }
+    // Eigene Tabelle mit Backtick im Namen (INJECT-03: Bezeichner mit verdoppelten Backticks).
+    $pdo->exec('CREATE TABLE `cms_br``tick` (id INT PRIMARY KEY) ENGINE=InnoDB');
+    $foreignTables = ['cms2_posts', 'cmsx_test', 'cmsxposts', 'fremd_daten'];
+    $foreignState = static function () use ($pdo, $foreignTables): array {
+        $state = [];
+        foreach ($foreignTables as $table) {
+            $state[$table] = [
+                (string) preg_replace('/ AUTO_INCREMENT=\d+/', '', (string) $pdo->query('SHOW CREATE TABLE `' . $table . '`')->fetch(PDO::FETCH_NUM)[1]),
+                $pdo->query('SELECT * FROM `' . $table . '` ORDER BY id')->fetchAll(PDO::FETCH_NUM),
+            ];
+        }
+
+        return $state;
+    };
+    $sorted = static function (array $values): array {
+        sort($values);
+
+        return $values;
+    };
+
+    $backup = $run('backup-db');
+    $name = (string) ($backup['result']['name'] ?? '');
+    T::check(!empty($backup['result']['success']), 'Sicherung erstellt', (string) ($backup['result']['error'] ?? $backup['exception'] ?? ''));
+    $manifest = json_decode((string) @file_get_contents($shrRoot . $name . '/manifest.json'), true) ?: [];
+    $dump = $gunzip($shrRoot . $name . '/' . (string) ($manifest['database'] ?? ''));
+    preg_match_all('/^DROP TABLE IF EXISTS `((?:[^`]|``)+)`;$/m', $dump, $matches);
+    $dropped = array_map(static fn (string $t): string => str_replace('``', '`', $t), $matches[1]);
+    T::same([], array_values(array_filter($dropped, static fn (string $t): bool => !str_starts_with($t, 'cms_'))), 'INJECT-01: Dump enthält nur Tabellen mit dem Präfix cms_', implode(', ', $dropped));
+    foreach ($foreignTables as $table) {
+        T::check(!str_contains($dump, '`' . $table . '`'), "INJECT-01: {$table} fehlt im Dump (weder DROP noch Daten)");
+    }
+    T::check(in_array('cms_br`tick', $dropped, true) && in_array('cms_br_myisam', $dropped, true) && in_array('cms_users', $dropped, true), 'INJECT-01: eigene Tabellen vollständig im Dump (auch Backtick im Namen, MyISAM)');
+
+    // Nach der Sicherung schreiben die fremden Anwendungen weiter; die Wiederherstellung darf das nicht zurücksetzen.
+    $pdo->exec("INSERT INTO fremd_daten VALUES (2, 'nach der Sicherung')");
+    $pdo->exec("UPDATE cms2_posts SET title = 'nach der Sicherung'");
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value) VALUES ('br_shr_after', '1')");
+    $before = $foreignState();
+    $restore = $run('restore', $name);
+    T::check(!empty($restore['result']['success']), 'Wiederherstellung erfolgreich', (string) ($restore['exception'] ?? ''));
+    T::same([], $restore['result']['skipped_tables'] ?? null, 'neue Sicherung: nichts zu überspringen');
+    T::same($before, $foreignState(), 'INJECT-01: fremde Tabellen nach der Wiederherstellung unverändert (Zeile von nach der Sicherung bleibt)');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_settings WHERE option_name = 'br_shr_after'")->fetchColumn(), 'eigene Tabellen auf den Stand der Sicherung zurückgesetzt');
+
+    // Sicherung bis 4.3.5 (Altformat) mit fremden Tabellen: eigene Tabellen werden eingespielt, fremde übersprungen und gemeldet.
+    $legacyDump = str_replace(
+        "SET FOREIGN_KEY_CHECKS=1;\n",
+        "-- Table: `fremd_daten`\nDROP TABLE IF EXISTS `fremd_daten`;\nCREATE TABLE `fremd_daten` (id INT PRIMARY KEY, wert VARCHAR(40)) ENGINE=InnoDB;\nINSERT INTO `fremd_daten` (`id`, `wert`) VALUES (1, 'aus der alten Sicherung');\n\n"
+        . "-- Table: `cms2_posts`\nDROP TABLE IF EXISTS `cms2_posts`;\nCREATE TABLE `cms2_posts` (id INT PRIMARY KEY) ENGINE=InnoDB;\n\nSET FOREIGN_KEY_CHECKS=1;\n",
+        $dump
+    );
+    T::check(str_contains($legacyDump, 'aus der alten Sicherung'), 'Altformat-Dump mit fremden Tabellen vorbereitet');
+    file_put_contents($shrRoot . 'database_2026-02-02_00-00-01.sql', $legacyDump);
+    $validation = $run('validate', 'database_2026-02-02_00-00-01.sql')['result'] ?? [];
+    T::same(['cms2_posts', 'fremd_daten'], $sorted((array) ($validation['restore_dry_run']['skipped_tables'] ?? [])), 'INJECT-01: Prüfung meldet die fremden Tabellen im Dry-Run', (string) json_encode($validation['restore_dry_run'] ?? null, JSON_UNESCAPED_UNICODE));
+    T::same('warning', $validation['restore_dry_run']['status'] ?? null, 'INJECT-01: Dry-Run mit fremden Tabellen nur als Warnung');
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value) VALUES ('br_shr_after', '2')");
+    $before = $foreignState();
+    $legacy = $run('restore', 'database_2026-02-02_00-00-01.sql');
+    T::check(!empty($legacy['result']['success']), 'INJECT-01: alte Sicherung mit fremden Tabellen bleibt wiederherstellbar', (string) ($legacy['exception'] ?? ''));
+    T::same(['cms2_posts', 'fremd_daten'], $sorted((array) ($legacy['result']['skipped_tables'] ?? [])), 'INJECT-01: übersprungene fremde Tabellen gemeldet');
+    T::same($before, $foreignState(), 'INJECT-01: fremde Tabellen aus der alten Sicherung nicht eingespielt');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_settings WHERE option_name = 'br_shr_after'")->fetchColumn(), 'eigene Tabellen aus der alten Sicherung eingespielt');
+
+    // Dump aus einem anderen Werkzeug oder von Hand bearbeitet (mysqldump --databases schreibt USE): Mehrtabellen-UPDATE mit
+    // JOIN, Kommentar zwischen INSERT und INTO, ALTER TABLE … RENAME TO, bedingter Kommentar mitten in DROP, USE. Bis zur
+    // Nachprüfung von AP-436-06 liefen diese Anweisungen, weil die Erkennung nur den Anfang der Anweisung ansah.
+    $neighbour = $db . '_nachbar';
+    $pdo->exec("CREATE DATABASE `{$neighbour}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    $toolDump = str_replace(
+        "SET FOREIGN_KEY_CHECKS=1;\n",
+        "UPDATE `cms_settings` JOIN `fremd_daten` ON 1 = 1 SET `fremd_daten`.`wert` = 'über JOIN geändert';\n"
+        . "INSERT /* Kommentar */ INTO `fremd_daten` VALUES (9, 'über Kommentar eingeschleust');\n"
+        . "CREATE TABLE `cms_br_rename` (id INT PRIMARY KEY) ENGINE=InnoDB;\n"
+        . "ALTER TABLE `cms_br_rename` RENAME TO `fremd_umbenannt`;\n"
+        . "DROP /*!32312 TEMPORARY*/ TABLE IF EXISTS `fremd_daten`;\n"
+        . "USE `{$neighbour}`;\n"
+        . "CREATE TABLE `cms_br_use` (id INT PRIMARY KEY) ENGINE=InnoDB;\n\n"
+        . "SET FOREIGN_KEY_CHECKS=1;\n",
+        $dump
+    );
+    file_put_contents($shrRoot . 'database_2026-02-02_00-00-02.sql', $toolDump);
+    $before = $foreignState();
+    $tool = $run('restore', 'database_2026-02-02_00-00-02.sql');
+    T::check(!empty($tool['result']['success']), 'INJECT-01: Dump eines anderen Werkzeugs wiederhergestellt', (string) ($tool['exception'] ?? ''));
+    T::same(['USE ' . $neighbour, 'fremd_daten', 'fremd_umbenannt'], $sorted((array) ($tool['result']['skipped_tables'] ?? [])), 'INJECT-01: UPDATE … JOIN, INSERT /* … */ INTO, ALTER … RENAME TO, DROP /*!…*/ und USE übersprungen und gemeldet');
+    T::same($before, $foreignState(), 'INJECT-01: fremde Tabellen unverändert (kein UPDATE über JOIN, kein eingeschleuster INSERT, kein DROP)');
+    $tablesOf = static fn (string $schema): array => $pdo->query('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ' . $pdo->quote($schema) . " AND TABLE_NAME IN ('cms_br_use', 'cms_br_rename', 'fremd_umbenannt') ORDER BY TABLE_NAME")->fetchAll(PDO::FETCH_COLUMN);
+    T::same([[], ['cms_br_rename', 'cms_br_use']], [$tablesOf($neighbour), $tablesOf($db)], 'INJECT-01: USE wechselt die Datenbank nicht, die eigene Tabelle wird nicht umbenannt');
+    $pdo->exec('DROP TABLE IF EXISTS cms_br_use, cms_br_rename');
+    $pdo->exec("DROP DATABASE `{$neighbour}`");
+
+    // Wartung: OPTIMIZE, REPAIR, Tabellenzählung, Overhead und Kennzahlen nur für eigene Tabellen. Eine kaputte fremde View
+    // brachte StatusService::repairDatabase() bis 4.3.5 den Fehler „Fehler bei fremd_view“ ein.
+    // Die Wiederherstellung hat cms_br_myisam neu angelegt: erneut Zeilen löschen (data_free > 0); ANALYZE aktualisiert die
+    // Kennzahlen, die MySQL 8 in information_schema zwischenspeichert.
+    $pdo->exec('DELETE FROM cms_br_myisam WHERE id % 3 = 0');
+    $pdo->query('ANALYZE TABLE cms_br_myisam, cmsx_test')->fetchAll();
+    $pdo->exec('CREATE TABLE fremd_basis (id INT PRIMARY KEY) ENGINE=InnoDB');
+    $pdo->exec('CREATE VIEW fremd_view AS SELECT id FROM fremd_basis');
+    $pdo->exec('DROP TABLE fremd_basis');
+    $own = array_values(array_filter($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN), static fn (string $t): bool => str_starts_with($t, 'cms_')));
+    $maintenance = $run('maintenance');
+    T::check(!isset($maintenance['exception']), 'Wartung ohne Ausnahme', (string) ($maintenance['exception'] ?? ''));
+    $foreignKeys = array_merge($foreignTables, ['fremd_view']);
+    foreach (['optimize' => 'optimizeTables()', 'repair' => 'repairTables()'] as $key => $label) {
+        $keys = (array) ($maintenance[$key] ?? []);
+        T::same([], array_values(array_intersect($keys, $foreignKeys)), "INJECT-02: SystemService::{$label} ohne fremde Tabellen", implode(', ', $keys));
+        T::check(in_array('br_myisam', $keys, true) && in_array('users', $keys, true) && in_array('br`tick', $keys, true), "INJECT-02: SystemService::{$label} mit allen eigenen Tabellen (auch unter MySQL 8)", implode(', ', $keys));
+    }
+    T::same(count($own), $maintenance['cms_tables'] ?? null, 'INJECT-02: Zahl der CMS-Tabellen ohne fremde Tabellen');
+    T::same(count($own), $maintenance['performance']['table_count'] ?? null, 'INJECT-02: Performance-Kennzahlen zählen nur eigene Tabellen');
+    T::same([], array_values(array_intersect((array) ($maintenance['performance']['names'] ?? []), $foreignKeys)), 'INJECT-02: Wartungsvorschau ohne fremde Tabellen');
+    T::check(is_array($maintenance['status_repair'] ?? null) && !isset($maintenance['status_repair']['error']) && ($maintenance['status_repair']['errors'] ?? null) === [], 'INJECT-03: StatusService::repairDatabase() ohne Fehler (fremde View nicht geprüft, Backtick-Name gequotet)', (string) json_encode($maintenance['status_repair'] ?? null, JSON_UNESCAPED_UNICODE));
+    $reference = (array) ($maintenance['status_reference'] ?? []);
+    T::check(($reference['all_overhead'] ?? 0) > ($reference['own_overhead'] ?? 0) && ($reference['all_size'] ?? 0) > ($reference['own_size'] ?? 0), 'Vergleichswerte: fremde Tabellen tragen Overhead und Größe bei', (string) json_encode($reference));
+    T::same([$reference['own_overhead'] ?? -1, $reference['own_size'] ?? -1], [$maintenance['status_check']['overhead'] ?? null, $maintenance['status_check']['size'] ?? null], 'INJECT-02/03: Systemstatus summiert Overhead und Größe nur über eigene Tabellen', (string) json_encode($maintenance['status_check'] ?? null));
+    $optimized = (array) ($maintenance['status_overhead']['optimized'] ?? []);
+    T::check(in_array('cms_br_myisam', $optimized, true) && array_intersect($optimized, $foreignKeys) === [], 'INJECT-03: cleanupOverhead() optimiert nur eigene Tabellen mit Overhead', (string) json_encode($maintenance['status_overhead'] ?? null, JSON_UNESCAPED_UNICODE));
+    T::same($before, $foreignState(), 'fremde Tabellen nach der Wartung unverändert');
+    $pdo->exec('DROP VIEW fremd_view');
+});
+
+// 4.3.6 (CORE-06, INJECT-04): Datenbankschicht gegen die echte Datenbank.
+T::run('4.3.6 CORE-06/INJECT-04: affected_rows() und LIKE unter NO_BACKSLASH_ESCAPES', static function () use ($step, $databases, $tmp): void {
+    $result = $step($databases['shr'], 'db-layer', '', ['backup_root' => $tmp . '/backups-shr/']);
+    T::check(!isset($result['exception']), 'Schritt ohne Ausnahme', (string) ($result['exception'] ?? ''));
+    T::same([
+        'update_two' => 2, 'delete_existing' => 1, 'delete_missing' => 0, 'execute_update' => 1, 'after_select' => 1, 'query_delete' => 1, 'execute_delete_missing' => 0, 'execute_select' => 3,
+    ], $result['affected'] ?? null, 'CORE-06: affected_rows() nach update(), delete(), execute() und query(); ein Lesehelfer dazwischen ändert nichts, ein SELECT über execute() setzt dessen rowCount()');
+    T::same(['created' => true, 'delete_existing' => true, 'delete_missing' => false, 'left' => 0], $result['landing'] ?? null, 'CORE-06: LandingRepository::deleteFeature() meldet das Löschen richtig');
+    T::same(2, $result['orphans'] ?? null, 'CORE-06: StatusService::cleanupOrphans() zählt die gelöschten Zeilen');
+    T::same(false, $result['session_nbe'] ?? null, 'INJECT-04: Verbindung des CMS ohne NO_BACKSLASH_ESCAPES');
+    T::same([1, 0, 0], $result['nbe_escape_bang'] ?? null, "INJECT-04: cms_escape_like(\$wert, '!') mit ESCAPE '!' wirkt unter NO_BACKSLASH_ESCAPES");
+    T::same([1, 0, 0], $result['nbe_database_escape'] ?? null, "INJECT-04: Database::escapeLike() mit ESCAPE '!' wirkt unter NO_BACKSLASH_ESCAPES");
+    T::same(['mode' => false, 'like' => [1, 0, 0]], $result['nbe_after_init'] ?? null, 'INJECT-04: Init-Befehl der Verbindung nimmt NO_BACKSLASH_ESCAPES heraus, cms_escape_like() mit Backslash wirkt wieder');
+    T::info('ohne Init-Befehl unter NO_BACKSLASH_ESCAPES (je nach Server): ' . json_encode($result['nbe_before'] ?? null));
+});
+
+// 4.3.6 (FILES-02): uploads/ als Symlink auf separaten Speicher. Nach der Wiederherstellung bleibt der Link, der Inhalt im
+// Linkziel entspricht der Sicherung. Bis 4.3.5 war uploads/ danach ein lokaler Ordner und der externe Speicher abgehängt.
+T::run('4.3.6 FILES-02: symlinktes uploads/ bleibt nach der Wiederherstellung ein Symlink', static function () use ($step, $databases, $tmp, $repo, $connect): void {
+    $lnkRoot = $tmp . '/cms-link/';
+    $external = $tmp . '/ext-uploads';
+    $lnkBackups = $tmp . '/backups-lnk/';
+    mkdir($lnkRoot . 'themes/lnk-theme', 0755, true);
+    mkdir($lnkRoot . 'plugins', 0755, true);
+    mkdir($external . '/2026/12', 0755, true);
+    symlink($repo . '/CMS/core', $lnkRoot . 'core');
+    symlink($external, $lnkRoot . 'uploads');
+    file_put_contents($external . '/a.txt', 'Original A');
+    file_put_contents($external . '/2026/12/bild.bin', random_bytes(5000));
+    file_put_contents($lnkRoot . 'themes/lnk-theme/style.css', '/* vorher */');
+    // Rest einer früher gescheiterten Wiederherstellung im Linkziel: kann die einzige Kopie eines älteren Stands sein. Bis zur
+    // Nachprüfung von AP-436-06 schob der Tausch ihn in das neue Rückfall-Verzeichnis und löschte ihn mit diesem.
+    $strandedRollback = '.365cms_restore_rollback_' . bin2hex(random_bytes(8));
+    mkdir($external . '/' . $strandedRollback . '/content/uploads-alt', 0700, true);
+    file_put_contents($external . '/' . $strandedRollback . '/content/uploads-alt/einzige-kopie.txt', 'einzige Kopie');
+    $run = static fn (string $action, string $name = ''): array => $step($databases['lnk'], $action, $name, ['root' => $lnkRoot, 'backup_root' => $lnkBackups]);
+    $tree = static function (string $dir): array {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $files[substr($file->getPathname(), strlen($dir))] = hash_file('sha256', $file->getPathname());
+        }
+        ksort($files);
+
+        return $files;
+    };
+
+    T::same([], $run('install')['install_errors'] ?? ['Installation fehlgeschlagen'], 'Installation mit symlinktem uploads/');
+    $expected = $tree($external);
+    $backup = $run('backup-full');
+    $name = (string) ($backup['result']['name'] ?? '');
+    T::check(!empty($backup['result']['success']), 'Vollbackup über den Symlink erstellt', (string) ($backup['result']['error'] ?? $backup['exception'] ?? ''));
+
+    file_put_contents($external . '/a.txt', 'geändert');
+    file_put_contents($external . '/b.txt', 'nach der Sicherung angelegt');
+    file_put_contents($lnkRoot . 'themes/lnk-theme/style.css', '/* nachher */');
+    $restore = $run('restore', $name);
+    T::check(!empty($restore['result']['success']) && !empty($restore['result']['restored_files']), 'Wiederherstellung erfolgreich', (string) ($restore['exception'] ?? ''));
+    clearstatcache();
+    T::check(is_link($lnkRoot . 'uploads') && readlink($lnkRoot . 'uploads') === $external, 'FILES-02: uploads/ ist weiter ein Symlink auf den externen Speicher');
+    T::same($expected, $tree($external), 'FILES-02: Inhalt im Linkziel entspricht der Sicherung (geänderte Datei zurück, neue Datei entfernt)');
+    T::same('/* vorher */', (string) @file_get_contents($lnkRoot . 'themes/lnk-theme/style.css'), 'themes/ (kein Link) wie bisher wiederhergestellt');
+    $leftovers = static fn (string $dir): array => array_values(array_filter(scandir($dir) ?: [], static fn (string $e): bool => preg_match('/^\.?365cms_restore_/', $e) === 1));
+    T::same([[$strandedRollback], []], [$leftovers($external), $leftovers($lnkRoot)], 'FILES-02: keine Arbeitsverzeichnisse dieses Laufs im Linkziel oder im CMS-Verzeichnis zurückgelassen, der ältere Rest bleibt');
+    T::same('einzige Kopie', (string) @file_get_contents($external . '/' . $strandedRollback . '/content/uploads-alt/einzige-kopie.txt'), 'FILES-02: älteres Rückfall-Verzeichnis im Linkziel unangetastet (nicht verschoben, nicht gelöscht)');
+
+    // Link ohne gültiges Ziel: Abbruch vor Snapshot und Datenbank, nichts geändert.
+    $pdo = $connect($databases['lnk']);
+    $pdo->exec("INSERT INTO cms_settings (option_name, option_value) VALUES ('br_lnk_marker', '1')");
+    unlink($lnkRoot . 'uploads');
+    symlink($tmp . '/gibt-es-nicht', $lnkRoot . 'uploads');
+    $snapshots = count(glob($lnkBackups . '*_backup_*', GLOB_ONLYDIR) ?: []);
+    $dangling = $run('restore', $name);
+    T::check(empty($dangling['result']['success']) && str_contains((string) ($dangling['exception'] ?? ''), 'symbolischer Link ohne gültiges Verzeichnis'), 'FILES-02: Link ohne Ziel → Abbruch mit Meldung', (string) json_encode($dangling, JSON_UNESCAPED_UNICODE));
+    T::same([1, $snapshots], [(int) $pdo->query("SELECT COUNT(*) FROM cms_settings WHERE option_name = 'br_lnk_marker'")->fetchColumn(), count(glob($lnkBackups . '*_backup_*', GLOB_ONLYDIR) ?: [])], 'FILES-02: Datenbank unverändert, kein Snapshot angelegt');
+    T::check(is_link($lnkRoot . 'uploads') && readlink($lnkRoot . 'uploads') === $tmp . '/gibt-es-nicht', 'FILES-02: Link unverändert');
+
+    // Platzprüfung des Linkziels vor Snapshot und Datenbank: Rechenweg (entpackte Größe je Verzeichnis aus der Archivprüfung) …
+    $space = $run('linked-space');
+    T::check(!isset($space['exception']), 'Platzprüfung: Schritt ohne Ausnahme', (string) ($space['exception'] ?? ''));
+    T::same(['uploads' => 11, 'themes' => 5], $space['bytes_plain'] ?? null, 'FILES-02: Archivprüfung liefert die entpackte Größe je Zielverzeichnis');
+    T::same(['uploads' => 11, 'plugins' => 3], $space['bytes_wrapped'] ?? null, 'FILES-02: … auch unter einem Wrapper-Ordner');
+    T::check(str_contains((string) ($space['too_big'] ?? ''), 'Nicht genug freier Speicherplatz im Linkziel von uploads'), 'FILES-02: Inhalt größer als der freie Platz im Linkziel → abgelehnt', (string) ($space['too_big'] ?? ''));
+    T::same('ok', $space['fits'] ?? null, 'FILES-02: kleiner Inhalt → angenommen');
+    T::same(true, $space['precheck_passes_size'] ?? null, 'FILES-02: Vorprüfung übergibt die Größe aus der Archivprüfung (Quelltext)');
+
+    // … und durchgehend: Linkziel auf einem kleinen eigenen Dateisystem (/dev/shm, im Container 64 MB). Der Inhalt passt dort
+    // nicht hinein; die Wiederherstellung muss vor Snapshot und Datenbank abbrechen. Bis zur Nachprüfung lief die Platzprüfung
+    // erst nach dem Einspielen der Datenbank („Datenbank wiederhergestellt, das Datei-Archiv nicht“).
+    $small = '/dev/shm';
+    $smallFree = is_dir($small) && is_writable($small) ? (float) @disk_free_space($small) : 0.0;
+    $sameDevice = @stat($small)['dev'] ?? null;
+    if ($smallFree <= 0 || $smallFree > 512 * 1024 * 1024 || $sameDevice === (@stat($tmp)['dev'] ?? null) || (float) @disk_free_space($tmp) < 4 * $smallFree) {
+        T::info('Platzprüfung durchgehend nicht geprüft: kein kleines eigenes Dateisystem unter /dev/shm (frei: ' . (int) $smallFree . ' Byte); Rechenweg oben geprüft');
+
+        return;
+    }
+    $smallTarget = $small . '/br-lnk-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    mkdir($smallTarget, 0755);
+    file_put_contents($smallTarget . '/vorher.txt', 'vorher');
+    try {
+        unlink($lnkRoot . 'uploads');
+        symlink($smallTarget, $lnkRoot . 'uploads');
+        $bigName = 'full_backup_2026-01-02_00-00-01';
+        $bigDir = $lnkBackups . $bigName . '/';
+        mkdir($bigDir, 0755);
+        foreach (glob($lnkBackups . $name . '/*') ?: [] as $file) {
+            copy($file, $bigDir . basename($file));
+        }
+        $manifest = json_decode((string) file_get_contents($bigDir . 'manifest.json'), true) ?: [];
+        $filesName = basename((string) ($manifest['files'] ?? ''));
+        T::check(str_ends_with($filesName, '.zip') && is_file($bigDir . $filesName), 'Vollbackup ohne Verschlüsselung (Archiv austauschbar)', $filesName);
+        $sparse = $tmp . '/gross.bin';
+        $handle = fopen($sparse, 'wb');
+        ftruncate($handle, (int) $smallFree + 4 * 1024 * 1024);
+        fclose($handle);
+        $zip = new ZipArchive();
+        $zip->open($bigDir . $filesName, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('uploads/a.txt', 'Original A');
+        $zip->addFile($sparse, 'uploads/gross.bin');
+        $zip->close();
+        unlink($sparse);
+        $manifest['checksums']['files'] = ['algorithm' => 'sha256', 'value' => hash_file('sha256', $bigDir . $filesName)];
+        file_put_contents($bigDir . 'manifest.json', json_encode($manifest));
+        $snapshots = count(glob($lnkBackups . '*_backup_*', GLOB_ONLYDIR) ?: []);
+        $full = $run('restore', $bigName);
+        T::check(empty($full['result']['success']) && str_contains((string) ($full['exception'] ?? ''), 'Nicht genug freier Speicherplatz im Linkziel von uploads'), 'FILES-02: Linkziel zu klein → Abbruch mit Meldung', (string) json_encode($full, JSON_UNESCAPED_UNICODE));
+        T::same([1, $snapshots], [(int) $pdo->query("SELECT COUNT(*) FROM cms_settings WHERE option_name = 'br_lnk_marker'")->fetchColumn(), count(glob($lnkBackups . '*_backup_*', GLOB_ONLYDIR) ?: [])], 'FILES-02: Linkziel zu klein → Datenbank unverändert, kein Snapshot angelegt');
+        T::same(['vorher.txt'], array_values(array_diff(scandir($smallTarget) ?: [], ['.', '..'])), 'FILES-02: Linkziel zu klein → Inhalt im Linkziel unverändert');
+    } finally {
+        exec('rm -rf ' . escapeshellarg($smallTarget));
+    }
 });
 
 T::finish();

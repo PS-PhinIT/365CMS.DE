@@ -141,12 +141,14 @@ final class LandingRepository
     public function deleteFeature(int $id): bool
     {
         try {
-            $this->db->execute(
+            // 4.3.6 (CORE-06): Zeilenzahl der DELETE-Anweisung selbst; affected_rows() lieferte bis 4.3.5 nach execute() den Wert
+            // des letzten insert()/update(), der Admin sah „konnte nicht gelöscht werden“, obwohl die Zeile weg war.
+            $statement = $this->db->execute(
                 "DELETE FROM {$this->db->getPrefix()}landing_sections WHERE id = ? AND type = 'feature'",
                 [$id]
             );
 
-            return $this->db->affected_rows() > 0;
+            return $statement->rowCount() > 0;
         } catch (\Throwable) {
             return false;
         }

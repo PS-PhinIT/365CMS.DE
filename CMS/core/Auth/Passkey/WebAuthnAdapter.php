@@ -551,16 +551,16 @@ final class WebAuthnAdapter
         $table = $db->getPrefix() . 'passkey_credentials';
 
         try {
-            $stmt = $db->getPdo()->query("SHOW TABLES LIKE " . $db->getPdo()->quote($table));
-            if ($stmt !== false && $stmt->fetchColumn() !== false) {
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (`_` wäre dort ein Platzhalter: `cms_passkey_credentials`
+            // traf auch `cmsxpasskey_credentials` einer anderen Installation, und die eigene Tabelle wurde nie angelegt).
+            if ($db->tableExists($table)) {
                 $this->credentialsTableAvailable = $this->synchronizeCredentialsSchema($table);
                 return $this->credentialsTableAvailable;
             }
 
             $this->createTable();
 
-            $stmt = $db->getPdo()->query("SHOW TABLES LIKE " . $db->getPdo()->quote($table));
-            $tableExists = $stmt !== false && $stmt->fetchColumn() !== false;
+            $tableExists = $db->tableExists($table);
             $this->credentialsTableAvailable = $tableExists && $this->synchronizeCredentialsSchema($table);
 
             if (!$this->credentialsTableAvailable) {

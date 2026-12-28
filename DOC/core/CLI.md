@@ -234,10 +234,14 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
    `--keep-maintenance` gesetzt ist, sonst aus. Bricht der Prozess während des Imports hart ab, bleibt die Sperre
    höchstens eine Stunde bestehen (oder bis `cache/.update.lock` gelöscht ist).
 6. Weicht das Schema danach vom Core ab (ältere Sicherung), erscheint der Hinweis, `schema:update` auszuführen.
+7. Seit 4.3.6 spielt der Import nur Tabellen mit dem Präfix dieser Installation ein. Enthält eine ältere Sicherung
+   Tabellen anderer Anwendungen in derselben Datenbank, bleiben diese unverändert; eine Warnung nennt sie, `data.skipped_tables`
+   listet sie. Anweisungen, die Dumps dieses CMS nicht schreiben (z. B. `USE andere_db`, `DROP DATABASE`, Trigger), werden
+   ebenfalls übersprungen und dort genannt (siehe [BACKUP.md](../admin/system-settings/BACKUP.md#wiederherstellung)).
 
 | Ergebnis | Status, Code | Exit | Wartungsmodus danach |
 |---|---|---|---|
-| wiederhergestellt; `data`: `name`, `restored_database`, `restored_files`, `rollback_backup`, `maintenance` | `ok` | 0 | wie vorher bzw. `--keep-maintenance` |
+| wiederhergestellt; `data`: `name`, `restored_database`, `restored_files`, `rollback_backup`, `skipped_tables` (seit 4.3.6), `maintenance` | `ok` | 0 | wie vorher bzw. `--keep-maintenance` |
 | Sicherung unbekannt | `error`, `backup_not_found` | 1 | unverändert |
 | neuere Core-Version | `blocked`, `backup_newer` | 3 | unverändert |
 | Sperre `backup` oder (seit 4.3.3) `schema` belegt | `busy`, `lock_active` | 75 | unverändert (nicht umgeschaltet, auch mit `--keep-maintenance`) |

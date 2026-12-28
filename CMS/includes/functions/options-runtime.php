@@ -370,11 +370,23 @@ function cms_get_archive_url(string $type, string $slug = '', ?string $locale = 
 
 if (!function_exists('cms_escape_like')) {
 /**
- * Maskiert LIKE-Platzhalter (`%`, `_`) und den Standard-Escape `\` für Suchbegriffe aus Benutzereingaben.
+ * Maskiert LIKE-Platzhalter (`%`, `_`) und das Escape-Zeichen für Suchbegriffe aus Benutzereingaben.
  * Ohne Maskierung findet die Suche nach `%` alle Datensätze, und Muster wie `%_%_%_` erzeugen teure Scans.
+ *
+ * Standard ist der Backslash (`LIKE ?` ohne ESCAPE-Klausel). 4.3.6 (INJECT-04): Unter dem sql_mode NO_BACKSLASH_ESCAPES wirkt
+ * der Backslash in MySQL nicht als Escape; die Verbindungen des CMS nehmen den Modus deshalb aus der Sitzung
+ * (`Database::sessionInitCommand()`). Für Abfragen, die unabhängig vom sql_mode gleich wirken sollen (eigene Verbindungen,
+ * Plugins), `cms_escape_like($wert, '!')` zusammen mit `LIKE ? ESCAPE '!'` verwenden.
+ *
+ * @param string $escape Escape-Zeichen der Abfrage: `\` (Standard, ohne ESCAPE-Klausel) oder ein anderes einzelnes Zeichen
+ *                       aus der ESCAPE-Klausel (z. B. `!`). Ungültige Angaben fallen auf `\` zurück.
  */
-function cms_escape_like(string $value): string {
-    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+function cms_escape_like(string $value, string $escape = '\\'): string {
+    if (strlen($escape) !== 1 || $escape === '%' || $escape === '_' || $escape === "'") {
+        $escape = '\\';
+    }
+
+    return str_replace([$escape, '%', '_'], [$escape . $escape, $escape . '%', $escape . '_'], $value);
 }
 }
 

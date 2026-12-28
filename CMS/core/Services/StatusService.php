@@ -95,27 +95,38 @@ class StatusService {
             $checks['charset'] = ['status' => 'warning', 'message' => "Empfohlen: utf8mb4, aktuell: {$charset}"];
         }
         
-        // Overhead
-        $overhead_query = "SELECT SUM(data_free) as overhead 
-                          FROM information_schema.TABLES 
-                          WHERE table_schema = DATABASE()";
-        $overhead = (int)$this->db->get_var($overhead_query);
+        // Overhead und Größe: 4.3.6 (INJECT-02/03, Nachprüfung AP-436-06) nur Tabellen dieser Installation, wie
+        // cleanupOverhead(). Bis dahin summierte die Prüfung data_free über die ganze Datenbank; auf einer gemeinsamen
+        // Datenbank blieb die Warnung „Overhead bereinigen“ durch fremde Tabellen stehen, die die Aktion nie anfasst.
+        $overhead = 0;
+        $size = 0;
+        $table_stats = $this->db->get_results(
+            "SELECT TABLE_NAME AS table_name, TABLE_TYPE AS table_type, DATA_FREE AS data_free, DATA_LENGTH AS data_length, INDEX_LENGTH AS index_length
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME LIKE ? ESCAPE '!'",
+            [Database::prefixLikePattern($this->prefix)]
+        );
+        foreach ($table_stats as $table_stat) {
+            if (!Database::hasTablePrefix((string) ($table_stat->table_name ?? ''), $this->prefix)) {
+                continue;
+            }
+            if ((string) ($table_stat->table_type ?? '') === 'BASE TABLE') {
+                $overhead += (int) ($table_stat->data_free ?? 0);
+            }
+            $size += (int) ($table_stat->data_length ?? 0) + (int) ($table_stat->index_length ?? 0);
+        }
         
         if ($overhead > 10 * 1024 * 1024) { // > 10 MB
             $checks['overhead'] = [
                 'status' => 'warning',
                 'message' => $this->formatBytes($overhead) . ' Overhead (sollte optimiert werden)',
-                'action' => 'cleanup_overhead'
+                'action' => 'cleanup_overhead',
+                'raw' => $overhead
             ];
         } else {
-            $checks['overhead'] = ['status' => 'ok', 'message' => $this->formatBytes($overhead) . ' Overhead'];
+            $checks['overhead'] = ['status' => 'ok', 'message' => $this->formatBytes($overhead) . ' Overhead', 'raw' => $overhead];
         }
-        
-        // Größe
-        $size_query = "SELECT SUM(data_length + index_length) as size 
-                      FROM information_schema.TABLES 
-                      WHERE table_schema = DATABASE()";
-        $size = (int)$this->db->get_var($size_query);
         
         $checks['size'] = [
             'status' => 'info',
@@ -412,19 +423,19 @@ class StatusService {
         $errors = [];
         
         try {
-            $tables = $this->db->get_results("SHOW TABLES");
-            
-            foreach ($tables as $table) {
-                $table_name = array_values((array)$table)[0];
-                
+            // 4.3.6 (INJECT-03): nur Tabellen dieser Installation (Präfix, `_` maskiert); bis 4.3.5 liefen CHECK und REPAIR über
+            // `SHOW TABLES` auf jede Tabelle der Datenbank, also auch auf Tabellen anderer Anwendungen.
+            foreach ($this->db->prefixedTableNames() as $table_name) {
+                $quoted = $this->quoteTableIdentifier($table_name);
+
                 // CHECK TABLE
-                $check_result = $this->db->get_row("CHECK TABLE `{$table_name}`");
+                $check_result = $this->db->get_row('CHECK TABLE ' . $quoted);
                 
-                if ($check_result && stripos($check_result->Msg_text, 'OK') === false) {
+                if ($check_result && stripos((string) ($check_result->Msg_text ?? ''), 'OK') === false) {
                     // REPAIR TABLE
-                    $repair_result = $this->db->get_row("REPAIR TABLE `{$table_name}`");
+                    $repair_result = $this->db->get_row('REPAIR TABLE ' . $quoted);
                     
-                    if ($repair_result && stripos($repair_result->Msg_text, 'OK') !== false) {
+                    if ($repair_result && stripos((string) ($repair_result->Msg_text ?? ''), 'OK') !== false) {
                         $repaired[] = $table_name;
                     } else {
                         $errors[] = "Fehler bei {$table_name}: " . ($repair_result->Msg_text ?? 'Unbekannter Fehler');
@@ -441,7 +452,7 @@ class StatusService {
                     : 'Keine Reparaturen notwendig'
             ];
             
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return new WP_Error('repair_failed', $e->getMessage(), ['status' => 500]);
         }
     }
@@ -460,16 +471,26 @@ class StatusService {
             $optimized = [];
             $freed_space = 0;
             
-            $overhead_query = "SELECT table_name, data_free 
-                              FROM information_schema.TABLES 
-                              WHERE table_schema = DATABASE() 
-                              AND data_free > 0";
-            
-            $tables = $this->db->get_results($overhead_query);
+            // 4.3.6 (INJECT-03): nur Tabellen dieser Installation (Präfix mit maskiertem `_`, danach exakt in PHP geprüft); bis
+            // 4.3.5 lief OPTIMIZE auf jede Tabelle der Datenbank mit `data_free > 0`. Spaltennamen mit Alias, weil MySQL 8 die
+            // Spalten von information_schema sonst großgeschrieben liefert.
+            $tables = $this->db->get_results(
+                "SELECT TABLE_NAME AS table_name, DATA_FREE AS data_free
+                 FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_TYPE = 'BASE TABLE'
+                   AND TABLE_NAME LIKE ? ESCAPE '!'
+                   AND DATA_FREE > 0",
+                [Database::prefixLikePattern($this->prefix)]
+            );
             
             foreach ($tables as $table) {
-                $this->db->query("OPTIMIZE TABLE `{$table->table_name}`");
-                $optimized[] = $table->table_name;
+                $tableName = (string) ($table->table_name ?? '');
+                if (!Database::hasTablePrefix($tableName, $this->prefix)) {
+                    continue;
+                }
+                $this->db->query('OPTIMIZE TABLE ' . $this->quoteTableIdentifier($tableName))->closeCursor();
+                $optimized[] = $tableName;
                 $freed_space += (int)$table->data_free;
             }
             
@@ -481,9 +502,14 @@ class StatusService {
                 'message' => count($optimized) . ' Tabelle(n) optimiert, ' . $this->formatBytes($freed_space) . ' freigegeben'
             ];
             
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return new WP_Error('cleanup_failed', $e->getMessage(), ['status' => 500]);
         }
+    }
+
+    /** 4.3.6 (INJECT-03): Tabellenname als Bezeichner, Backticks verdoppelt (`a`b` → `a``b`). */
+    private function quoteTableIdentifier(string $table): string {
+        return '`' . str_replace('`', '``', $table) . '`';
     }
     
     /**
@@ -492,26 +518,25 @@ class StatusService {
     public function cleanupOrphans(): array {
         $deleted = 0;
         
+        // 4.3.6 (CORE-06): gezählt wird über rowCount() der jeweiligen Anweisung; bis 4.3.5 lieferte affected_rows() hier den
+        // Wert des letzten insert()/update() und die Summe war falsch.
         // Verwaiste User-Meta
-        $result = $this->db->query(
+        $deleted += $this->db->query(
             "DELETE FROM {$this->prefix}user_meta 
              WHERE user_id NOT IN (SELECT id FROM {$this->prefix}users)"
-        );
-        $deleted += $this->db->affected_rows();
+        )->rowCount();
         
         // Verwaiste Sessions
-        $result = $this->db->query(
+        $deleted += $this->db->query(
             "DELETE FROM {$this->prefix}sessions 
              WHERE user_id NOT IN (SELECT id FROM {$this->prefix}users)"
-        );
-        $deleted += $this->db->affected_rows();
+        )->rowCount();
         
         // Alte Login-Attempts (> 90 Tage)
-        $result = $this->db->query(
+        $deleted += $this->db->query(
             "DELETE FROM {$this->prefix}login_attempts 
              WHERE attempted_at < DATE_SUB(NOW(), INTERVAL 90 DAY)"
-        );
-        $deleted += $this->db->affected_rows();
+        )->rowCount();
         
         return [
             'success' => true,

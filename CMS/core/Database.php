@@ -114,7 +114,8 @@ class Database implements DatabaseInterface
                 // sodass MariaDB diese korrekt akzeptiert (keine String-Quotierung wie bei Emulation).
                 PDO::ATTR_EMULATE_PREPARES   => false,
                 // Seit PHP 8.5 ist PDO::MYSQL_ATTR_INIT_COMMAND veraltet; Pdo\Mysql gibt es ab PHP 8.4.
-                self::mysqlAttribute('ATTR_INIT_COMMAND') => "SET NAMES " . DB_CHARSET
+                // 4.3.6 (INJECT-04): zusammen mit dem Zeichensatz NO_BACKSLASH_ESCAPES aus dem sql_mode der Sitzung nehmen.
+                self::mysqlAttribute('ATTR_INIT_COMMAND') => self::sessionInitCommand((string) DB_CHARSET),
             ];
             
             $this->pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
@@ -345,6 +346,8 @@ class Database implements DatabaseInterface
             $statement = $this->pdo->query($sql);
         }
         $this->logQueryTelemetry($sql, null, $startedAt);
+        // 4.3.6 (CORE-06): auch query() bestimmt affected_rows().
+        $this->lastStatement = $statement instanceof \PDOStatement ? $statement : null;
 
         return $statement;
     }
@@ -423,6 +426,8 @@ class Database implements DatabaseInterface
 
     /**
      * Execute query with parameters (prepared statement)
+     *
+     * 4.3.6 (CORE-06): Die Anweisung gilt danach für affected_rows() (wie insert(), update() und delete()).
      */
     public function execute(string $sql, array $params = []): \PDOStatement
     {
@@ -430,8 +435,23 @@ class Database implements DatabaseInterface
         $stmt = $this->prepare($sql);
         $this->bindParams($stmt, $params);
         $stmt->execute();
+        $this->lastStatement = $stmt;
         $this->logQueryTelemetry($sql, $params, $startedAt);
         return $stmt;
+    }
+
+    /**
+     * 4.3.6 (CORE-06): Lesehelfer (get_row(), get_var(), get_results(), get_col()) laufen über execute(), ändern
+     * affected_rows() aber nicht: ein SELECT dazwischen überschreibt die Zahl der zuletzt geänderten Zeilen nicht.
+     */
+    private function executeRead(string $sql, array $params): \PDOStatement
+    {
+        $previous = $this->lastStatement;
+        try {
+            return $this->execute($sql, $params);
+        } finally {
+            $this->lastStatement = $previous;
+        }
     }
 
     /**
@@ -558,6 +578,8 @@ class Database implements DatabaseInterface
         $sql  = "DELETE FROM `{$table}` WHERE " . implode(' AND ', $whereClauses);
         $stmt = $this->prepare($sql);
         $this->bindParams($stmt, $values);
+        // 4.3.6 (CORE-06): bis 4.3.5 lieferte affected_rows() nach delete() den Wert des letzten insert()/update().
+        $this->lastStatement = $stmt;
         $result = $stmt->execute();
         if ($result) {
             $this->logQueryTelemetry($sql, $values, $startedAt);
@@ -570,7 +592,7 @@ class Database implements DatabaseInterface
      */
     public function get_row(string $query, array $params = []): ?object
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_OBJ);
         return $result ?: null;
     }
@@ -580,7 +602,7 @@ class Database implements DatabaseInterface
      */
     public function get_var(string $query, array $params = []): mixed
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         $result = $stmt->fetchColumn();
         return $result !== false ? $result : null;
     }
@@ -590,7 +612,7 @@ class Database implements DatabaseInterface
      */
     public function get_results(string $query, array $params = []): array
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_OBJ);
     }
 
@@ -599,12 +621,16 @@ class Database implements DatabaseInterface
      */
     public function get_col(string $query, array $params = []): array
     {
-        $stmt = $this->execute($query, $params);
+        $stmt = $this->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /**
-     * Get affected rows from last operation
+     * Zeilenzahl der letzten über execute(), query(), insert(), update() oder delete() (auch die statische Kurzform exec())
+     * ausgeführten Anweisung. Läuft ein SELECT über execute() oder query() (`$db->execute('SELECT …')->fetch()`), gilt danach
+     * dessen rowCount(). Die Lesehelfer get_row(), get_var(), get_results(), get_col(), fetchAll() und fetchOne() ändern den
+     * Wert nicht; Statements aus prepare(), die der Aufrufer selbst ausführt, zählen nicht (dort `rowCount()` des Statements
+     * verwenden).
      */
     public function affected_rows(): int
     {
@@ -849,7 +875,7 @@ class Database implements DatabaseInterface
     public static function fetchAll(string $query, array $params = []): array
     {
         $db = self::instance();
-        $stmt = $db->execute($query, $params);
+        $stmt = $db->executeRead($query, $params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
@@ -859,7 +885,7 @@ class Database implements DatabaseInterface
     public static function fetchOne(string $query, array $params = []): ?array
     {
         $db = self::instance();
-        $stmt = $db->execute($query, $params);
+        $stmt = $db->executeRead($query, $params);
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
         return $result ?: null;
     }
@@ -875,6 +901,69 @@ class Database implements DatabaseInterface
         }
         $stmt = $db->execute($query, $params);
         return $stmt->rowCount() >= 0;
+    }
+
+    /**
+     * 4.3.6 (INJECT-04): Init-Befehl jeder Verbindung. Setzt den Zeichensatz und nimmt `NO_BACKSLASH_ESCAPES` aus dem sql_mode
+     * der Sitzung: `cms_escape_like()`, `PDO::quote()` und die Dumps der Sicherung maskieren mit Backslash. Steht der Modus
+     * in der Serverkonfiguration, wirkten Suchbegriffe mit `%` oder `_` unter MySQL sonst als Platzhalter. Strikte Modi
+     * bleiben unverändert.
+     */
+    public static function sessionInitCommand(string $charset): string
+    {
+        $charset = preg_replace('/[^A-Za-z0-9_]/', '', $charset) ?: 'utf8mb4';
+
+        return 'SET NAMES ' . $charset . ", @@SESSION.sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', @@SESSION.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))";
+    }
+
+    /**
+     * 4.3.6 (INJECT-04): Maskiert `%`, `_` und das Escape-Zeichen für `LIKE ? ESCAPE '!'`. Das Ausrufezeichen wirkt unabhängig
+     * vom sql_mode (auch unter NO_BACKSLASH_ESCAPES) gleich.
+     */
+    public static function escapeLike(string $value): string
+    {
+        return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $value);
+    }
+
+    /**
+     * 4.3.6 (INJECT-02): LIKE-Muster für alle Tabellen mit dem Präfix, für `LIKE ? ESCAPE '!'`. Ohne Maskierung ist `_` im
+     * Präfix ein Platzhalter: `cms_%` traf auch `cms2_posts` oder `cmsold_users` einer anderen Installation.
+     */
+    public static function prefixLikePattern(string $prefix): string
+    {
+        return self::escapeLike($prefix) . '%';
+    }
+
+    /**
+     * 4.3.6 (INJECT-01/02): Gehört die Tabelle zur Installation mit diesem Präfix? Groß-/Kleinschreibung zählt nicht
+     * (lower_case_table_names = 1 speichert `CMS_users` als `cms_users`). Ohne Präfix gehört jede Tabelle dazu.
+     */
+    public static function hasTablePrefix(string $table, string $prefix): bool
+    {
+        return $table !== '' && ($prefix === '' || strncasecmp($table, $prefix, strlen($prefix)) === 0);
+    }
+
+    /**
+     * 4.3.6 (INJECT-01/02/03): Tabellen dieser Installation (Präfix DB_PREFIX), sortiert. Ohne `$baseTablesOnly` auch Views.
+     *
+     * @return list<string>
+     */
+    public function prefixedTableNames(bool $baseTablesOnly = true): array
+    {
+        $names = $this->get_col(
+            "SELECT TABLE_NAME AS table_name
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME LIKE ? ESCAPE '!'" . ($baseTablesOnly ? "
+               AND TABLE_TYPE = 'BASE TABLE'" : '') . '
+             ORDER BY TABLE_NAME ASC',
+            [self::prefixLikePattern($this->prefix)]
+        );
+
+        return array_values(array_filter(
+            array_map('strval', $names),
+            fn (string $name): bool => self::hasTablePrefix($name, $this->prefix)
+        ));
     }
 
     /**

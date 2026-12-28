@@ -126,8 +126,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 
 | Service | Aufgabe |
 |---|---|
-| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung; `optimizeTables()`/`repairTables()` seit 4.3.4 unter der Sperre `schema` (belegt oder nicht anlegbar → `RuntimeException`; hält der Aufrufer sie schon, kein zweiter Versuch) |
-| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance); `repairDatabase()`/`cleanupOverhead()` seit 4.3.4 unter der Sperre `schema` (belegt → `WP_Error` `lock_active`) |
+| `SystemService` | Systeminfo, Tabellenprüfung, Logs, Wartung; `optimizeTables()`/`repairTables()` seit 4.3.4 unter der Sperre `schema` (belegt oder nicht anlegbar → `RuntimeException`; hält der Aufrufer sie schon, kein zweiter Versuch). Seit 4.3.6 nur für Tabellen mit dem eigenen Präfix (`_` im Präfix maskiert, exakte Prüfung) und auch unter MySQL 8 mit den Tabellennamen als Schlüssel; ebenso die Zahl der CMS-Tabellen in `getDatabaseStatus()` |
+| `StatusService` | Health-Checks (DB, Dateisystem, PHP, Sicherheit, Performance); `repairDatabase()`/`cleanupOverhead()` seit 4.3.4 unter der Sperre `schema` (belegt → `WP_Error` `lock_active`). Seit 4.3.6 nur für Tabellen mit dem eigenen Präfix (bis 4.3.5 jede Tabelle der Datenbank) und mit gequoteten Bezeichnern; ebenso summiert `checkDatabase()` Overhead und Größe nur über eigene Tabellen, damit die Empfehlung `cleanup_overhead` auf einer gemeinsamen Datenbank nach dem Bereinigen verschwindet; `cleanupOrphans()` zählt die gelöschten Zeilen je Anweisung |
 | `DashboardService` | Kennzahlen für das Admin-Dashboard |
 | `AnalyticsService`, `TrackingService`, `CoreWebVitalsService` | Seitenaufrufe, Besucher, Web Vitals |
 | `FeatureUsageService` | Nutzung von Admin-Funktionen |
