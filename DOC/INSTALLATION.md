@@ -29,7 +29,7 @@ Two practical install paths exist:
 2. **Repository checkout / manual setup**  
    Edit `CMS/config/app.php` directly. Replace every placeholder and every security key.
 
-The installer is the preferred path for a fresh deployment. After a successful install it writes `config/install.lock` and answers further calls with HTTP 403; remove `install.php` from public deployments anyway or block it in the web server.
+The installer is the preferred path for a fresh deployment. After a successful install it writes `config/install.lock` and answers further calls with HTTP 403; remove `install.php` from public deployments anyway or block it in the web server. Only signed-in administrators with the capability `manage_settings` can still open it; since 4.3.6 the MFA requirement and an expired password apply there as on `update.php`, and a reinstall over the web (steps 2 to 5) first asks for the administrator's password (valid for 15 minutes).
 
 The installer has six steps:
 
@@ -55,7 +55,7 @@ Für neue Installationen gibt es zwei praktikable Wege:
 2. **Repository-Checkout / manuelle Einrichtung**  
    `CMS/config/app.php` direkt bearbeiten. Alle Platzhalterwerte und Security-Keys müssen ersetzt werden.
 
-Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation schreibt er `config/install.lock` und beantwortet weitere Aufrufe mit HTTP 403; `install.php` trotzdem aus öffentlichen Deployments entfernen oder per Webserver sperren.
+Der bevorzugte Einstieg für frische Deployments ist der Installer. Nach erfolgreicher Installation schreibt er `config/install.lock` und beantwortet weitere Aufrufe mit HTTP 403; `install.php` trotzdem aus öffentlichen Deployments entfernen oder per Webserver sperren. Danach öffnen ihn nur angemeldete Administratoren mit dem Recht `manage_settings`; seit 4.3.6 gelten dort wie bei `update.php` der MFA-Zwang und ein abgelaufenes Passwort, und eine Neuinstallation über das Web (Schritte 2 bis 5) fragt vorher das Passwort des Administrators ab (gültig 15 Minuten).
 
 Der Installer hat sechs Schritte:
 
@@ -415,7 +415,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files, nor the working directories of a file restore (`.365cms_restore_*`, up to 4.3.2 without the dot). Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
+Do not serve `config/`, `logs/`, `cache/`, `backups/`, `private/` or `core/` as static files, nor the working directories of a file restore (`.365cms_restore_*`, up to 4.3.2 without the dot) or of a running update (`365cms_upd_stage_*`, `365cms_upd_backup_*` in `plugins/`, `themes/` and next to the CMS directory), nor the version manifest `update.json` of a Git checkout. Nginx ignores `.htaccess`, so the private paths must be mirrored explicitly:
 
 ```nginx
 # Private runtime paths, bundled libraries and installer internals
@@ -424,6 +424,8 @@ location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 4
 location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
+location ~ /365cms_upd_(?:stage|backup)_ { return 403; }
+location = /update.json { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
@@ -452,7 +454,7 @@ location ~ ^/uploads/ {
 }
 ```
 
-Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule. A regular expression containing `{` or `}` must be quoted, otherwise `nginx -t` rejects the configuration. Static files get no security headers from 365CMS (only PHP responses do), so the upload location sets `nosniff` and a Content Security Policy without scripts itself, as `.htaccess` does on Apache.
+Nginx evaluates regex locations in order: keep these rules above your `location ~ \.php$` FastCGI handler and the `cache/optimized-assets` rule before the generic private-path rule. A regular expression containing `{` or `}` must be quoted, otherwise `nginx -t` rejects the configuration. Static files get no security headers from 365CMS (only PHP responses do), so the upload location sets `nosniff` and a Content Security Policy without scripts itself. On Apache, `.htaccess` sets the same policy for static files under `uploads/` since 4.3.6 (up to 4.3.5 they only got the general fallback policy with `script-src 'self'`).
 
 Compression and browser caching: on Apache, `.htaccess` enables Brotli/Deflate and sets `Cache-Control`/`Expires`. Nginx ignores both, and stock Nginx compresses only `text/html` and sends no `Cache-Control` for static files. Without the following rules `style.css` is sent as about 97 KB instead of about 17 KB, and every page view revalidates each asset. Put the compression directives in the `server` (or `http`) block and use the two cache locations in place of the `assets|themes|plugins` location above; the uploads cache location goes before the general `^/uploads/` location:
 
@@ -555,7 +557,7 @@ location ~ ^/(?:admin|member)(?:/|$) {
 }
 ```
 
-`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern, ebenso wenig die Arbeitsverzeichnisse einer Datei-Wiederherstellung (`.365cms_restore_*`, bis 4.3.2 ohne Punkt). Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
+`config/`, `logs/`, `cache/`, `backups/`, `private/` und `core/` nicht als statische Dateien ausliefern, ebenso wenig die Arbeitsverzeichnisse einer Datei-Wiederherstellung (`.365cms_restore_*`, bis 4.3.2 ohne Punkt) und eines laufenden Updates (`365cms_upd_stage_*`, `365cms_upd_backup_*` in `plugins/`, `themes/` und neben dem CMS-Verzeichnis) sowie das Versionsmanifest `update.json` eines Git-Checkouts. Nginx wertet keine `.htaccess` aus, deshalb müssen die privaten Pfade ausdrücklich nachgebildet werden:
 
 ```nginx
 # Private Runtime-Pfade, gebündelte Libraries und Installer-Interna
@@ -564,6 +566,8 @@ location ~ ^/(?:config|core|logs|backups|cache|private|vendor)(?:/|$) { return 4
 location ~* ^/(?:config\.php|cli\.php|update-recover\.php|composer\.(?:json|lock)|package(?:-lock)?\.json|phpunit\.xml(?:\.dist)?|README(?:\.md)?|Changelog(?:_old)?\.md)$ { return 403; }
 location ~ ^/install/.+\.php$ { return 403; }
 location ~ ^/\.?365cms_restore_ { return 403; }
+location ~ /365cms_upd_(?:stage|backup)_ { return 403; }
+location = /update.json { return 403; }
 location ~ /\.(?!well-known/) { return 403; }
 location ~ (?:\.(?:bak|old|orig|save|swp|swo|tmp|dist)|~)$ { return 403; }
 
@@ -592,7 +596,7 @@ location ~ ^/uploads/ {
 }
 ```
 
-Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel. Reguläre Ausdrücke mit `{` oder `}` müssen in Anführungszeichen stehen, sonst lehnt `nginx -t` die Konfiguration ab. Statische Dateien erhalten keine Sicherheits-Header vom CMS (nur PHP-Antworten), deshalb setzt die Upload-Location `nosniff` und eine Content Security Policy ohne Skripte selbst, wie die `.htaccess` unter Apache.
+Nginx prüft Regex-Locations in Reihenfolge: Diese Regeln über dem `location ~ \.php$`-FastCGI-Handler platzieren und die `cache/optimized-assets`-Regel vor der allgemeinen Sperrregel. Reguläre Ausdrücke mit `{` oder `}` müssen in Anführungszeichen stehen, sonst lehnt `nginx -t` die Konfiguration ab. Statische Dateien erhalten keine Sicherheits-Header vom CMS (nur PHP-Antworten), deshalb setzt die Upload-Location `nosniff` und eine Content Security Policy ohne Skripte selbst. Unter Apache setzt die `.htaccess` seit 4.3.6 dieselbe Policy für statische Dateien unter `uploads/` (bis 4.3.5 galt dort nur die allgemeine Fallback-Policy mit `script-src 'self'`).
 
 Komprimierung und Browser-Cache: Unter Apache aktiviert die `.htaccess` Brotli/Deflate und setzt `Cache-Control`/`Expires`. Nginx wertet beides nicht aus, und ein Standard-Nginx komprimiert nur `text/html` und sendet für statische Dateien kein `Cache-Control`. Ohne die folgenden Regeln geht `style.css` mit rund 97 KB statt rund 17 KB über die Leitung, und jeder Seitenaufruf prüft jedes Asset erneut. Die Komprimierung gehört in den `server`- (oder `http`-)Block, die beiden Cache-Locations ersetzen die `assets|themes|plugins`-Location oben; die Upload-Cache-Location steht vor der allgemeinen `^/uploads/`-Location:
 
@@ -688,7 +692,7 @@ Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admi
 
 **English**
 
-Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. A typical crontab (`crontab -u www-data -e`):
+Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. Since 4.3.6 a run as root writes a warning to the log channel `cron`, `status` and `check` (row `cron_user`) report it and the alert `cron.as_root` is raised until the next run as another user; 4.4 will refuse to run the cron as root unless the constant `CMS_CRON_ALLOW_ROOT` is set. The admin pages *Cron status* and *Mail settings* show the commands with `sudo -u <web server user>`. A typical crontab (`crontab -u www-data -e`):
 
 ```cron
 # mail queue every minute (also starts due hourly and daily runs)
@@ -701,7 +705,7 @@ Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `c
 
 **Deutsch**
 
-Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Eine übliche Crontab (`crontab -u www-data -e`):
+Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Seit 4.3.6 schreibt ein Lauf als root eine Warnung in den Log-Kanal `cron`, `status` und `check` (Zeile `cron_user`) melden ihn, und der Alarm `cron.as_root` bleibt offen, bis der Cron wieder als anderer Benutzer läuft. Ab 4.4 verweigert der Cron den Lauf als root, außer die Konstante `CMS_CRON_ALLOW_ROOT` ist gesetzt. Die Admin-Seiten *Cron-Status* und *Mail-Einstellungen* zeigen die Befehle mit `sudo -u <Webserver-Benutzer>`. Eine übliche Crontab (`crontab -u www-data -e`):
 
 ```cron
 # Mail-Warteschlange jede Minute (stößt auch fällige Hourly- und Daily-Läufe an)
@@ -760,7 +764,7 @@ Core updates run in the admin under `/admin/updates` (capability `manage_setting
 
 Since 4.3.4 the packages of the current release are in `RELEASE/PUBLIC/core/365cms/` (the content of `https://365cms.de/marketplace/core/365cms/`): `365CMS-<version>-update.zip` (code without runtime data), `365CMS-<version>-full.zip` (complete `CMS/` tree for new installs and manual updates, without `config/app.php`, which the installer writes) and the manifest `update.json` (`sha256` of the update package, `full_package_sha256` of the full package). The checksums of all published files are in `RELEASE/PUBLIC/SHA256SUMS`, the update notes in `RELEASE/README-<version>.md`. Since 4.2.21 the packages are not signed; the updater checks the allowed host, the SHA-256 checksum and that the version is newer than the installed one. The signature check from 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) only applies once a trust anchor is configured.
 
-Order: backup, `check_updates`, install core, run the database update, then plugins and theme. Core updates keep `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` and `uploads/`; in `plugins/` and `themes/` only the shipped `cms-importer` and `cms-default` are replaced. For a manual update, verify the package (in `RELEASE/PUBLIC/`: `sha256sum -c --ignore-missing SHA256SUMS`; a single downloaded package against `sha256` or `full_package_sha256` in `update.json`), copy the files without these runtime paths and run the database update afterwards, in the admin under `/admin/updates` or with `php CMS/cli.php schema:update --backup` (since 4.3.0). The first request after copying already creates missing tables; `schema:update` then records the new version ([core/CLI.md](core/CLI.md#datenbank-und-update)).
+Order: backup, `check_updates`, install core, run the database update, then plugins and theme. Core updates keep `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` and `uploads/`; in `plugins/` and `themes/` only the shipped `cms-importer` and `cms-default` are replaced. Since 4.3.6 a core update also leaves other files in the CMS directory alone (`.well-known/`, `.user.ini`, `robots.txt`, verification files and the like; only entries listed in `core/core-root-entries.json` are removed) and keeps a customised `.htaccess` as `.htaccess.bak-<version>`; carry your changes over to the new `.htaccess`, then delete the backup ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md)). For a manual update, verify the package (in `RELEASE/PUBLIC/`: `sha256sum -c --ignore-missing SHA256SUMS`; a single downloaded package against `sha256` or `full_package_sha256` in `update.json`), copy the files without these runtime paths and run the database update afterwards, in the admin under `/admin/updates` or with `php CMS/cli.php schema:update --backup` (since 4.3.0). The first request after copying already creates missing tables; `schema:update` then records the new version ([core/CLI.md](core/CLI.md#datenbank-und-update)).
 
 Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) and [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
@@ -770,7 +774,7 @@ Core-Updates laufen im Admin unter `/admin/updates` (Capability `manage_settings
 
 Seit 4.3.4 liegen die Pakete des aktuellen Release unter `RELEASE/PUBLIC/core/365cms/` (Inhalt von `https://365cms.de/marketplace/core/365cms/`): `365CMS-<Version>-update.zip` (Code ohne Laufzeitdaten), `365CMS-<Version>-full.zip` (vollständiger `CMS/`-Baum für Neuinstallation und manuelles Update, ohne `config/app.php`, die der Installer schreibt) und das Manifest `update.json` (`sha256` des Update-Pakets, `full_package_sha256` des Vollpakets). Die Prüfsummen aller veröffentlichten Dateien stehen in `RELEASE/PUBLIC/SHA256SUMS`, die Hinweise zum Update in `RELEASE/README-<Version>.md`. Seit 4.2.21 sind die Pakete nicht signiert; der Updater prüft den erlaubten Host, die SHA-256-Prüfsumme und dass die Version neuer als die installierte ist. Die Signaturprüfung aus 4.2.9 (`CMS_UPDATE_SIGNATURE_MODE`, `CMS_UPDATE_TRUST_ANCHORS`) greift erst, wenn ein Vertrauensanker eingetragen ist.
 
-Reihenfolge: Backup, `check_updates`, Core installieren, Datenbank-Update ausführen, danach Plugins und Theme. Core-Updates lassen `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; in `plugins/` und `themes/` werden nur die mitgelieferten `cms-importer` und `cms-default` ersetzt. Bei einem manuellen Update das Paket prüfen (in `RELEASE/PUBLIC/`: `sha256sum -c --ignore-missing SHA256SUMS`; ein einzeln geladenes Paket gegen `sha256` bzw. `full_package_sha256` aus `update.json`), die Dateien ohne diese Laufzeitpfade übertragen und danach das Datenbank-Update ausführen, im Admin unter `/admin/updates` oder mit `php CMS/cli.php schema:update --backup` (seit 4.3.0). Schon der erste Aufruf nach dem Kopieren legt fehlende Tabellen an; `schema:update` setzt danach den Versionsstand ([core/CLI.md](core/CLI.md#datenbank-und-update)).
+Reihenfolge: Backup, `check_updates`, Core installieren, Datenbank-Update ausführen, danach Plugins und Theme. Core-Updates lassen `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/` und `uploads/` unangetastet; in `plugins/` und `themes/` werden nur die mitgelieferten `cms-importer` und `cms-default` ersetzt. Seit 4.3.6 bleiben auch andere Dateien im CMS-Verzeichnis stehen (`.well-known/`, `.user.ini`, `robots.txt`, Verifizierungsdateien u. Ä.; entfernt wird nur, was `core/core-root-entries.json` nennt), und eine angepasste `.htaccess` bleibt als `.htaccess.bak-<Version>` erhalten; eigene Anpassungen in die neue `.htaccess` übernehmen und die Sicherung danach löschen ([admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md)). Bei einem manuellen Update das Paket prüfen (in `RELEASE/PUBLIC/`: `sha256sum -c --ignore-missing SHA256SUMS`; ein einzeln geladenes Paket gegen `sha256` bzw. `full_package_sha256` aus `update.json`), die Dateien ohne diese Laufzeitpfade übertragen und danach das Datenbank-Update ausführen, im Admin unter `/admin/updates` oder mit `php CMS/cli.php schema:update --backup` (seit 4.3.0). Schon der erste Aufruf nach dem Kopieren legt fehlende Tabellen an; `schema:update` setzt danach den Versionsstand ([core/CLI.md](core/CLI.md#datenbank-und-update)).
 
 Details: [admin/system-settings/UPDATES.md](admin/system-settings/UPDATES.md) und [workflow/UPDATE-DEPLOYMENT-WORKFLOW.md](workflow/UPDATE-DEPLOYMENT-WORKFLOW.md).
 
@@ -831,7 +835,7 @@ Weiterführend:
 ## Weitere Hinweise
 
 - **Konfigurationsreihenfolge:** `CMS/index.php` lädt `config/app.php` vor `config.php`. Eigene Konstanten (z. B. `JWT_SECRET`, Debug-Schalter) gehören deshalb in `config/app.php`; nach jedem erneuten Installer-Lauf prüfen, ob sie erhalten geblieben sind (siehe [core/STATUS.md](core/STATUS.md)).
-- **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
+- **Installer-Sperre:** Existiert bereits eine Konfiguration, schreibt der Installer eine Lock-Datei und beantwortet weitere Aufrufe mit HTTP 403 („blocked“), außer für angemeldete Administratoren mit `manage_settings` (seit 4.3.6 nach MFA-Zwang und Passwort-Ablauf wie `update.php`; Neuinstallation nur nach erneuter Passworteingabe). `install.php` trotzdem nach der Installation entfernen oder per Webserver sperren.
 - **Mindest-PHP:** `CMS_MIN_PHP_VERSION = 8.4.1` (Prüfung im Willkommensschritt).
 - **Cron:** `php CMS/cron.php --task=all` (CLI, seit 4.3.0 auch `php CMS/cli.php cron:run`) oder HTTP-Aufruf mit Token (`?token=…&task=…`); Tasks `all`, `mail-queue`, `hourly`, `daily`, `feeds`, `cms_cron_*`. Crontab: [Cron und Konsole](#cron-and-console--cron-und-konsole), Details: [admin/system-settings/MONITORING.md](admin/system-settings/MONITORING.md#cron).
 - **Nach der Installation:** Mailversand testen ([admin/system-settings/MAIL.md](admin/system-settings/MAIL.md)), erstes Backup anlegen ([admin/system-settings/BACKUP.md](admin/system-settings/BACKUP.md)), Sicherheits-Audit ausführen ([admin/security/SECURITY-AUDIT.md](admin/security/SECURITY-AUDIT.md)).

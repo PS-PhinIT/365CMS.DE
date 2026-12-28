@@ -222,4 +222,8 @@ if (function_exists('sodium_crypto_sign_verify_detached')) {
     }
 }
 
+// Audit 4.3.6 UPD-08/UPD-09: Verhalten der Release-Werkzeuge (eigener Prozess, arbeitet mit Kopien in einem Temp-Ordner).
+passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/build-tools.php'), $buildToolsExit);
+release340Assert($buildToolsExit === 0, 'Release-Werkzeuge: TESTS/release-package/build-tools.php meldet Fehler.');
+
 echo "365CMS release package tests passed (" . $release . ", " . $signatureNote . ").\n";

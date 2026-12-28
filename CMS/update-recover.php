@@ -18,8 +18,9 @@
  * Exitcodes: 0 erledigt bzw. nichts zu tun, 1 Fehler (Journal bleibt liegen), 4 als root ohne --allow-root,
  * 64 unbekannte Option, 75 ein Update läuft noch (Sperre update-install belegt).
  *
- * Notausgang ohne Shell (nur FTP): Inhalt von `365cms_upd_backup_*` (neben dem CMS-Verzeichnis) zurück nach CMS/
- * kopieren, danach `cache/.update-swap.json` und `cache/.update.lock` löschen. Details: DOC/admin/system-settings/UPDATES.md.
+ * Notausgang ohne Shell (nur FTP): Inhalt von `365cms_upd_backup_<hex>/root` (neben dem CMS-Verzeichnis; bei Updates von
+ * Versionen bis 4.3.5 direkt im Ordner, ohne `root`) zurück nach CMS/ kopieren, danach `cache/.update-swap.json` und
+ * `cache/.update.lock` löschen. Details: DOC/admin/system-settings/UPDATES.md.
  *
  * @package 365CMS
  */
@@ -121,7 +122,10 @@ exit((static function (array $args): int {
     $backup = (string) ($journal['backup'] ?? '');
     $stage = (string) ($journal['stage'] ?? '');
     $source = (string) ($journal['source'] ?? '');
-    if (!$sibling($backup, '365cms_upd_backup_') || !$sibling($stage, '365cms_upd_stage_')) {
+    // Seit 4.3.6 (Audit FILES-08) liegen die alten Einträge in `<Rollback-Container>/root`; der Container trägt die Sperrdatei.
+    // Journale bis 4.3.5 nennen den Container selbst.
+    $backupContainer = basename($backup) === 'root' && !is_link($backup) ? dirname($backup) : $backup;
+    if (!$sibling($backupContainer, '365cms_upd_backup_') || !$sibling($stage, '365cms_upd_stage_')) {
         return $fail('Rollback- oder Staging-Verzeichnis im Journal liegt nicht direkt neben dem CMS-Verzeichnis oder hat einen fremden Namen.');
     }
     $sourceRelative = $source === $stage ? '' : (str_starts_with($source, $stage . '/') ? substr($source, strlen($stage) + 1) : null);
@@ -346,7 +350,7 @@ exit((static function (array $args): int {
         return $fail('Tauschjournal konnte nicht gelöscht werden: ' . $journalFile);
     }
     @unlink($root . '/cache/.update.lock');
-    $removeTree($backup);
+    $removeTree($backupContainer);
     $removeTree($stage);
     if (function_exists('opcache_reset')) {
         @opcache_reset();

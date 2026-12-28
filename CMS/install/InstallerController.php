@@ -27,9 +27,8 @@ final class InstallerController
 
     public function handle(): void
     {
-        $this->guardInstalledInstaller();
-
         $step = (string) ($_POST['step'] ?? $_GET['step'] ?? '1');
+        $this->guardInstalledInstaller($step);
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$this->verifyCsrfToken((string) ($_POST['csrf_token'] ?? ''))) {
             http_response_code(403);
@@ -52,7 +51,7 @@ final class InstallerController
         };
     }
 
-    private function guardInstalledInstaller(): void
+    private function guardInstalledInstaller(string $step): void
     {
         // Als installiert gilt: lesbare Konfiguration, vorhandene Sperrdatei oder eine bereits
         // angepasste config/app.php (z. B. Zugangsdaten per Umgebungsvariable, die der Parser nicht erkennt).
@@ -71,6 +70,50 @@ final class InstallerController
                 'blockedHint' => 'Die Installation ist gesperrt (config/install.lock bzw. angepasste config/app.php). Für eine bewusste Neuinstallation die Sperrdatei per SFTP/SSH entfernen und eine unveränderte Konfigurationsvorlage verwenden.',
             ] : []);
         }
+
+        $this->requireReauthForReinstall($step);
+    }
+
+    /**
+     * Audit 4.3.6 UPD-02: Eine Neuinstallation über das Web (Schritte 2 bis 5, leert auf Wunsch die Datenbank) verlangt
+     * das Passwort des angemeldeten Admins; die Bestätigung gilt 15 Minuten für dieses Konto.
+     */
+    private function requireReauthForReinstall(string $step): void
+    {
+        if (isset($_SESSION['install_success'])) {
+            return;
+        }
+        $userId = $this->service->currentAdminId();
+        if (!InstallerService::reauthRequired($step, PHP_SAPI === 'cli', $_SESSION, $userId, time())) {
+            return;
+        }
+
+        $reauthError = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['installer_reauth'])) {
+            if (!$this->verifyCsrfToken((string) ($_POST['csrf_token'] ?? ''))) {
+                $reauthError = 'Der Formular-Token fehlt oder ist abgelaufen. Bitte erneut versuchen.';
+            } else {
+                $verified = $this->service->verifyAdminPassword($userId, (string) ($_POST['reauth_password'] ?? ''));
+                if ($verified === true) {
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        session_regenerate_id(true);
+                    }
+                    $_SESSION[InstallerService::REAUTH_SESSION_KEY] = ['user_id' => $userId, 'until' => time() + InstallerService::REAUTH_TTL_SECONDS];
+                    if (($_POST['reinstall'] ?? '') === '1') {
+                        $_SESSION['is_reinstall'] = true;
+                    }
+                    $this->redirect('?step=' . $step);
+                }
+                $reauthError = is_string($verified) ? $verified : 'Das Passwort ist nicht korrekt.';
+            }
+        }
+
+        http_response_code(403);
+        $this->render('reauth', [
+            'reauthStep' => $step,
+            'reauthError' => $reauthError,
+            'reauthReinstall' => ($_POST['reinstall'] ?? '') === '1' || !empty($_SESSION['is_reinstall']),
+        ]);
     }
 
     private function renderWelcome(): void

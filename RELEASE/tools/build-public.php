@@ -23,6 +23,11 @@
  *   php RELEASE/tools/build-public.php --seed=<pfad zu cms-marketplace/seed> [--core-version=4.2.24]
  *       [--site=https://365cms.de] [--out=RELEASE/PUBLIC]
  *   php RELEASE/tools/build-public.php --keep-catalog [--core-version=…] [--site=…] [--out=…]
+ *   weitere Optionen: --release-dir=<ordner mit 365CMS-<version>-*> (Standard RELEASE/), --no-full (ohne Vollpaket)
+ *
+ * Seit 4.3.6 (UPD-08) prüft das Werkzeug zuerst alle Eingaben (Seed-Katalog mit Paketen, Core-Manifest, Prüfsumme des
+ * Update-Pakets, Vollpaket) und baut in `<out>.build-<zufall>`; der Ausgabeordner wird erst am Ende getauscht. Bei einem
+ * Fehler bleibt er unverändert. Fehlt das Vollpaket, bricht es ab (außer mit --no-full).
  *
  * --keep-catalog (seit 4.3.0) übernimmt Plugins und Themes unverändert aus dem vorhandenen Ausgabeordner (Feeds
  * plugins/index.json und themes/index.json mit ihren Paketen, SHA-256 geprüft) statt aus dem Seed, etwa für ein
@@ -231,17 +236,19 @@ function seedFromPublic(string $publicDir): string
 // ---------------------------------------------------------------------------------------------------------
 
 $repoRoot = dirname(__DIR__, 2);
-$options = getopt('', ['seed:', 'keep-catalog', 'core-version:', 'site:', 'out:']);
+$options = getopt('', ['seed:', 'keep-catalog', 'core-version:', 'site:', 'out:', 'release-dir:', 'no-full']);
 
 $site = rtrim((string) ($options['site'] ?? 'https://365cms.de'), '/');
 $marketplaceUrl = $site . '/marketplace';
-$outDir = (string) ($options['out'] ?? $repoRoot . '/RELEASE/PUBLIC');
+$finalOutDir = rtrim((string) ($options['out'] ?? $repoRoot . '/RELEASE/PUBLIC'), '/\\');
+$releaseDir = rtrim((string) ($options['release-dir'] ?? $repoRoot . '/RELEASE'), '/\\');
+$withFull = !isset($options['no-full']);
 
 $keepCatalog = isset($options['keep-catalog']);
 if ($keepCatalog && isset($options['seed'])) {
     fail('--seed und --keep-catalog schließen sich aus.');
 }
-$seedDir = $keepCatalog ? seedFromPublic($outDir) : (isset($options['seed']) ? rtrim((string) $options['seed'], '/\\') : '');
+$seedDir = $keepCatalog ? seedFromPublic($finalOutDir) : (isset($options['seed']) ? rtrim((string) $options['seed'], '/\\') : '');
 if ($seedDir === '' || !is_file($seedDir . '/catalog.json')) {
     fail('--seed=<pfad zu cms-marketplace/seed> fehlt oder enthält keine catalog.json (oder --keep-catalog angeben).');
 }
@@ -253,15 +260,44 @@ if (preg_match('/^\d+\.\d+\.\d+$/', $coreVersion) !== 1) {
     fail('Ungültige Core-Version: ' . $coreVersion);
 }
 
-// Vorherigen Stand entfernen; README.md bleibt.
-foreach (['index.json', 'SHA256SUMS', 'plugins', 'themes', 'core'] as $name) {
-    removeTree($outDir . '/' . $name);
+// Audit 4.3.6 UPD-08: Erst alle Eingaben prüfen (Seed-Katalog und seine Pakete, Core-Manifest, Update- und Vollpaket),
+// dann in ein temporäres Verzeichnis neben dem Ziel bauen und erst am Ende tauschen. Bis 4.3.5 löschte das Werkzeug
+// PUBLIC/ vor der Prüfung; fehlte das Core-Manifest, blieb ein leerer Upload-Ordner zurück, ein fehlendes Vollpaket fiel
+// gar nicht auf.
+$catalog = readJson($seedDir . '/catalog.json');
+foreach ((array) ($catalog['items'] ?? []) as $item) {
+    if (!empty($item['is_published']) && empty($item['is_paid'])) {
+        $package = $seedDir . '/' . (string) ($item['package'] ?? '');
+        if (!is_file($package) || !hash_equals((string) ($item['package_sha256'] ?? ''), (string) hash_file('sha256', $package))) {
+            fail('Paket aus dem Seed-Katalog fehlt oder SHA-256 passt nicht: ' . (string) ($item['package'] ?? ''));
+        }
+    }
+}
+$release = readJson($releaseDir . '/365CMS-' . $coreVersion . '-update.json');
+$updateSource = $releaseDir . '/365CMS-' . $coreVersion . '-update.zip';
+$fullSource = $releaseDir . '/365CMS-' . $coreVersion . '-full.zip';
+if (!is_file($updateSource)) {
+    fail('Update-Paket fehlt: ' . $updateSource);
+}
+if (!hash_equals(strtolower((string) ($release['checksum_sha256'] ?? $release['sha256'] ?? '')), (string) hash_file('sha256', $updateSource))) {
+    fail('checksum_sha256 in 365CMS-' . $coreVersion . '-update.json passt nicht zum Update-Paket.');
+}
+if ($withFull && !is_file($fullSource)) {
+    fail('Vollpaket fehlt: ' . $fullSource . ' (ohne Vollpaket nur mit --no-full).');
+}
+
+$outDir = $finalOutDir . '.build-' . bin2hex(random_bytes(6));
+if (!mkdir($outDir, 0775, true)) {
+    fail('Arbeitsverzeichnis konnte nicht angelegt werden: ' . $outDir);
+}
+register_shutdown_function(static fn () => is_dir($outDir) ? removeTree($outDir) : null);
+if (is_file($finalOutDir . '/README.md')) {
+    copy($finalOutDir . '/README.md', $outDir . '/README.md');
 }
 
 $collections = ['plugin' => [], 'theme' => [], 'cms' => []];
 
 // Plugins und Themes aus dem Seed-Katalog
-$catalog = readJson($seedDir . '/catalog.json');
 foreach ((array) ($catalog['items'] ?? []) as $item) {
     $type = (string) ($item['type'] ?? '');
     $slug = (string) ($item['slug'] ?? '');
@@ -288,8 +324,7 @@ foreach ((array) ($catalog['items'] ?? []) as $item) {
     }
 }
 
-// Core-Paket aus RELEASE/
-$release = readJson($repoRoot . '/RELEASE/365CMS-' . $coreVersion . '-update.json');
+// Core-Paket aus RELEASE/ (bzw. --release-dir)
 if ((string) ($release['version'] ?? '') !== $coreVersion) {
     fail('Version in 365CMS-' . $coreVersion . '-update.json passt nicht.');
 }
@@ -300,9 +335,8 @@ if ((string) ($release['download_url'] ?? '') !== $coreBaseUrl . '/' . $updateFi
     fail('download_url in 365CMS-' . $coreVersion . '-update.json zeigt nicht auf ' . $coreBaseUrl . '/' . $updateFile);
 }
 $updateSha = strtolower((string) ($release['checksum_sha256'] ?? $release['sha256'] ?? ''));
-$fullSource = $repoRoot . '/RELEASE/' . $fullFile;
-$fullSha = is_file($fullSource) ? (string) hash_file('sha256', $fullSource) : '';
-copyVerified($repoRoot . '/RELEASE/' . $updateFile, $outDir . '/core/' . PUBLIC_CMS_SLUG . '/' . $updateFile, $updateSha);
+$fullSha = $withFull ? (string) hash_file('sha256', $fullSource) : '';
+copyVerified($updateSource, $outDir . '/core/' . PUBLIC_CMS_SLUG . '/' . $updateFile, $updateSha);
 if ($fullSha !== '') {
     copyVerified($fullSource, $outDir . '/core/' . PUBLIC_CMS_SLUG . '/' . $fullFile, $fullSha);
 }
@@ -316,7 +350,7 @@ $coreEntry = catalogEntry([
     'category' => 'core',
     'package_file_name' => $updateFile,
     'package_sha256' => $updateSha,
-    'package_size' => (int) filesize($repoRoot . '/RELEASE/' . $updateFile),
+    'package_size' => (int) filesize($updateSource),
     'homepage_url' => $site,
     'docs_url' => 'https://github.com/PS-PhinIT/365CMS.DE/tree/main/DOC',
     'changelog_url' => (string) ($release['changelog_url'] ?? ''),
@@ -422,6 +456,31 @@ foreach ($files as $relative => $hash) {
     $sums .= $hash . '  ' . $relative . "\n";
 }
 file_put_contents($outDir . '/SHA256SUMS', $sums);
+
+// Tausch: alte Einträge beiseite, neue hinein, alte löschen. README.md und unbekannte Dateien im Ziel bleiben.
+$previous = $finalOutDir . '.old-' . bin2hex(random_bytes(6));
+if (!is_dir($finalOutDir) && !mkdir($finalOutDir, 0775, true) && !is_dir($finalOutDir)) {
+    fail('Ausgabeordner konnte nicht angelegt werden: ' . $finalOutDir);
+}
+mkdir($previous, 0775, true);
+$moved = [];
+foreach (['index.json', 'SHA256SUMS', 'plugins', 'themes', 'core'] as $name) {
+    if (file_exists($finalOutDir . '/' . $name) && !rename($finalOutDir . '/' . $name, $previous . '/' . $name)) {
+        foreach ($moved as $back) {
+            rename($previous . '/' . $back, $finalOutDir . '/' . $back);
+        }
+        removeTree($previous);
+        fail('Vorheriger Stand konnte nicht beiseitegelegt werden: ' . $finalOutDir . '/' . $name);
+    }
+    $moved[] = $name;
+}
+foreach (['index.json', 'SHA256SUMS', 'plugins', 'themes', 'core'] as $name) {
+    if (file_exists($outDir . '/' . $name) && !rename($outDir . '/' . $name, $finalOutDir . '/' . $name)) {
+        fail('Neuer Stand konnte nicht übernommen werden: ' . $name . ' (vorheriger Stand liegt in ' . $previous . ').');
+    }
+}
+removeTree($previous);
+removeTree($outDir);
 
 printf(
     "PUBLIC gebaut: %d Plugins, %d Themes, Core %s, %d Dateien, Stand %s\n",

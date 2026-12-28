@@ -14,7 +14,8 @@
  * Alle Einträge tragen das Veröffentlichungsdatum (`released` im Manifest, 00:00 Uhr) und keine Verzeichniseinträge; zwei
  * Läufe mit demselben Stand ergeben dieselben Inhalte. Vor dem Schreiben prüft das Werkzeug den Stand: Version in
  * `Version::CURRENT`, `CMS/update.json` und Changelog gleich, Schema in SchemaManager, MigrationManager und Manifest gleich,
- * `cli.php` im Paket und von `CMS/.htaccess` gesperrt, `RELEASE/README-<version>.md` vorhanden. CMS/update.json bekommt
+ * `cli.php` im Paket und von `CMS/.htaccess` gesperrt, `RELEASE/README-<version>.md` vorhanden, seit 4.3.6
+ * `CMS/core/core-root-entries.json` = oberste Ebene des Update-Pakets. CMS/update.json bekommt
  * danach die Prüfsumme (die Datei ist nicht Teil des Update-Pakets).
  *
  * Aufruf (nur CLI, aus dem Repository-Root):
@@ -23,7 +24,9 @@
  *
  * Seit 4.3.4 werden nur die Kopien in RELEASE/PUBLIC/core/365cms/ (build-public.php) und RELEASE/README-<version>.md
  * committet, die Dateien 365CMS-<version>-* unter RELEASE/ nicht (.gitignore). Fehlen sie, prüft --check die Pakete in
- * RELEASE/PUBLIC/core/365cms/ und liest das Manifest aus dem Vollpaket.
+ * RELEASE/PUBLIC/core/365cms/ und liest das Manifest aus dem Vollpaket. Seit 4.3.6 vergleicht --check immer die
+ * SHA-256 des Update-Pakets mit `checksum_sha256` aller vorhandenen Manifeste der Version (RELEASE/, Vollpaket,
+ * RELEASE/PUBLIC/core/365cms/update.json und manifest.json, CMS/update.json).
  */
 
 declare(strict_types=1);
@@ -150,6 +153,23 @@ function releaseValidate(array $files, string $root, string $out): array
     if (!is_file($out . '/README-' . $version . '.md')) {
         throw new RuntimeException('RELEASE/README-' . $version . '.md fehlt.');
     }
+    // Audit 4.3.6 UPD-01: core/core-root-entries.json nennt genau die oberste Ebene des Update-Pakets; nur diese Einträge
+    // (und die unter `obsolete`) entfernt der Updater im CMS-Root.
+    $rootManifest = json_decode($need('CMS/core/core-root-entries.json'), true);
+    $packaged = [];
+    foreach (array_keys($files) as $path) {
+        if (releaseInUpdate($path)) {
+            $packaged[explode('/', substr($path, 4), 2)[0]] = true;
+        }
+    }
+    $listed = is_array($rootManifest) && is_array($rootManifest['entries'] ?? null) ? array_map('strval', $rootManifest['entries']) : [];
+    $packaged = array_keys($packaged);
+    sort($packaged);
+    sort($listed);
+    if ($listed !== $packaged) {
+        throw new RuntimeException('CMS/core/core-root-entries.json (entries) passt nicht zum Update-Paket: fehlt '
+            . (implode(', ', array_diff($packaged, $listed)) ?: '–') . ', zusätzlich ' . (implode(', ', array_diff($listed, $packaged)) ?: '–') . '.');
+    }
 
     return ['version' => $version, 'schema' => $schema, 'manifest' => $manifest, 'released' => $released];
 }
@@ -232,6 +252,48 @@ function releaseBuild(string $root, string $ref, string $out): string
     return sprintf('365CMS %s (Schema %s, %s): update.zip %d Dateien, full.zip %d Dateien, SHA-256 update %s', $version, $state['schema'], $state['released'], count($entries['update']), count($entries['full']), $updateHash);
 }
 
+/**
+ * Audit 4.3.6 UPD-09: `checksum_sha256` jedes vorhandenen Manifests der Version muss die SHA-256 des Update-Pakets sein.
+ * Geprüft werden das Manifest, gegen das das Vollpaket verglichen wird, `RELEASE/365CMS-<version>-update.json`,
+ * `RELEASE/PUBLIC/core/365cms/update.json` und `manifest.json` sowie `CMS/update.json` (jeweils nur, wenn sie diese
+ * Version nennen).
+ *
+ * @return list<string>
+ */
+function releaseChecksumProblems(string $root, string $out, string $version, string $updateHash, string $manifestJson): array
+{
+    $sources = ['Manifest des Vollpakets' => $manifestJson];
+    foreach ([
+        basename($out) . '/365CMS-' . $version . '-update.json' => $out . '/365CMS-' . $version . '-update.json',
+        'PUBLIC/core/365cms/update.json' => $out . '/PUBLIC/core/365cms/update.json',
+        'PUBLIC/core/365cms/manifest.json' => $out . '/PUBLIC/core/365cms/manifest.json',
+        'CMS/update.json' => $root . '/CMS/update.json',
+    ] as $label => $file) {
+        if (is_file($file)) {
+            $sources[$label] = (string) file_get_contents($file);
+        }
+    }
+    $problems = [];
+    foreach ($sources as $label => $json) {
+        $manifest = json_decode($json, true);
+        if (!is_array($manifest)) {
+            $problems[] = $label . ': kein gültiges JSON';
+            continue;
+        }
+        if (($manifest['version'] ?? null) !== $version) {
+            if ($label === 'Manifest des Vollpakets') {
+                $problems[] = $label . ': nennt nicht die Version ' . $version;
+            }
+            continue;
+        }
+        if (!hash_equals($updateHash, strtolower((string) ($manifest['checksum_sha256'] ?? '')))) {
+            $problems[] = $label . ': checksum_sha256 passt nicht zu 365CMS-' . $version . '-update.zip';
+        }
+    }
+
+    return $problems;
+}
+
 /** Vergleicht vorhandene Pakete mit dem Stand: gleiche Dateiliste, gleiche Inhalte (README.md und Changelog.md ausgenommen). */
 function releaseCheck(string $root, string $ref, string $version, string $out): string
 {
@@ -260,7 +322,10 @@ function releaseCheck(string $root, string $ref, string $version, string $out): 
         }
     }
     $entries = releaseEntries($files, $version, $manifestJson, (string) @file_get_contents($out . '/README-' . $version . '.md'));
-    $problems = [];
+    // Audit 4.3.6 UPD-09: Prüfsumme des Update-Pakets immer gegen alle Manifeste dieser Version prüfen (lokales
+    // RELEASE-Manifest, Manifest im Vollpaket, Marketplace-Feed RELEASE/PUBLIC, CMS/update.json). Bis 4.3.5 entfiel der
+    // Vergleich, sobald das lokale Manifest vorlag.
+    $problems = releaseChecksumProblems($root, $out, $version, (string) hash_file('sha256', $base . '-update.zip'), $manifestJson);
     foreach (['update' => $base . '-update.zip', 'full' => $base . '-full.zip'] as $type => $file) {
         $zip = new ZipArchive();
         if ($zip->open($file) !== true) {

@@ -15,7 +15,7 @@
 |---|---|
 | HTTPS aktiv | Aktuelle Anfrage über HTTPS (`HTTPS`, Port 443 oder die Proxy-Header `X-Forwarded-Proto`, `X-Forwarded-SSL`, `Front-End-Https`). Dashboard und `StatusService` verwenden seit 4.0.0 dieselbe Erkennung |
 | PHP-Version | Seit 3.4.12 `ok` ab `Version::minimumPhp()` (8.4.1), `warning` ab 8.2 bis darunter, sonst `critical`. |
-| `install.php` entfernt / gesperrt | OK, wenn der Installer gelöscht ist oder `config/install.lock` ihn sperrt (nur angemeldete Admins); Warnung, wenn `install.php` ohne Sperrdatei vorhanden ist. Updates liefern `install.php` wieder mit aus |
+| `install.php` entfernt / gesperrt | OK, wenn der Installer gelöscht ist oder `config/install.lock` ihn sperrt (nur angemeldete Admins mit `manage_settings`, seit 4.3.6 mit MFA-Zwang und Passwortabfrage vor einer Neuinstallation); Warnung, wenn `install.php` ohne Sperrdatei vorhanden ist. Updates liefern `install.php` wieder mit aus |
 | Debug-Modus | `CMS_DEBUG` in Produktion aus |
 | Uploads-Schutz (.htaccess) | `CMS/uploads/.htaccess` vorhanden (siehe [../media/MEDIA.md](../media/MEDIA.md)) |
 | Passwort-Policy | Mindestlänge und Zeichenklassen aktiv |

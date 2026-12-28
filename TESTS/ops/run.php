@@ -1136,6 +1136,27 @@ T::run('W1.3: Preflight – Profil status, Wartungssperre, Sicherung, Wartungsmo
         T::same(['ok', ''], $swapRow($profile), 'update_swap im Profil ' . $profile . ': ok ohne Journal und Reste');
     }
     T::same(null, $swapRow('status'), 'Profil status ohne update_swap');
+    // Audit 4.3.6 UPD-01: gesicherte angepasste .htaccess (Profile general und update; update speist die Warnzentrale).
+    T::same(['ok', ''], [Preflight::htaccessBackupRow([])['status'], Preflight::htaccessBackupRow([])['code']], 'htaccess_backup ohne Sicherung: ok');
+    $bak = Preflight::htaccessBackupRow(['.htaccess.bak-4.3.5', '.htaccess.bak-4.3.4']);
+    T::same(['warning', 'htaccess_customized', '.htaccess.bak-4.3.5'], [$bak['status'], $bak['code'], $bak['path']], 'htaccess_backup mit Sicherung: Hinweis mit neuester Datei');
+    T::check(str_contains($bak['instruction'], 'RewriteBase') && str_contains($bak['instruction'], '.htaccess.bak-4.3.5'), 'Anleitung nennt Datei und Anpassungen');
+    $rowOf = static function (string $profile, string $key): ?array {
+        foreach (Preflight::run($profile)->checks as $row) {
+            if ($row['key'] === $key) {
+                return $row;
+            }
+        }
+
+        return null;
+    };
+    T::same('ok', $rowOf('update', 'htaccess_backup')['status'] ?? null, 'Profil update mit htaccess_backup (ohne Sicherung ok)');
+    T::same('ok', $rowOf('general', 'htaccess_backup')['status'] ?? null, 'Profil general mit htaccess_backup');
+    file_put_contents(ABSPATH . '.htaccess.bak-4.3.5', "RewriteBase /sub/\n");
+    T::same(['warning', 'htaccess_customized'], [$rowOf('update', 'htaccess_backup')['status'] ?? null, $rowOf('update', 'htaccess_backup')['code'] ?? null], 'liegt .htaccess.bak-* im CMS-Root: Hinweis im Profil update (Warnzentrale)');
+    unlink(ABSPATH . '.htaccess.bak-4.3.5');
+    // Audit 4.3.6 UPD-04: Zeile cron_user nur in general (check); ohne Datenbank kein zusätzlicher Fehler.
+    T::check($rowOf('general', 'cron_user') !== null && $rowOf('update', 'cron_user') === null, 'cron_user nur im Profil general');
     // 4.3.5: Sicherheits-Audit (Zeile „Reste abgebrochener Updates“) und Konsolenbefehl status (Feld update_leftovers).
     require_once dirname(__DIR__, 2) . '/CMS/admin/modules/security/SecurityAuditModule.php';
     require_once dirname(__DIR__, 2) . '/CMS/includes/functions/escaping.php'; // cms_truncate_text() für die Audit-Zeile
@@ -1426,6 +1447,91 @@ T::run('Audit 4.3 OPS-02: Redactor und Logger maskieren Zugangsdaten mit denselb
     T::same('Authorization: Basic ***', CMS\Logger::maskCredentialsInText('Authorization: Basic ***'), 'Logger ist idempotent');
     $audit = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/AuditLogger.php');
     T::check(str_contains($audit, 'return Logger::maskCredentialsInText($value);'), 'AuditLogger nutzt dieselben Muster');
+});
+
+T::run('Audit 4.3.6 UPD-05: Freitext-Maskierung deckt kurze Namen, Kopfzeilen, define() und Token-Formate ab', static function (): void {
+    $pairs = [
+        'smtp_pass=Geheim-21 weiter' => ['smtp_pass=[entfernt] weiter', 'Geheim-21'],
+        'DB_PASS=Geheim-22' => ['DB_PASS=[entfernt]', 'Geheim-22'],
+        "define('DB_PASS', 'Geheim-23');" => ["define('DB_PASS', '[entfernt]');", 'Geheim-23'],
+        'define("CMS_ENCRYPTION_KEY","base64:Geheim-24")' => ['define("CMS_ENCRYPTION_KEY","[entfernt]")', 'Geheim-24'],
+        'pwd: Geheim-25' => ['pwd: [entfernt]', 'Geheim-25'],
+        'Cookie: PHPSESSID=Geheim-26; theme=Geheim-26b' => ['Cookie: [entfernt]', 'Geheim-26'],
+        'Set-Cookie: sid=Geheim-27; Path=/; HttpOnly' => ['Set-Cookie: [entfernt]', 'Geheim-27'],
+        'Stripe-Schlüssel sk_live_51HGeheim28abcdef im Text' => ['Stripe-Schlüssel [entfernt] im Text', 'Geheim28'],
+        'rk_test_Geheim29abcdefgh' => ['[entfernt]', 'Geheim29'],
+        'Webhook-Secret whsec_Geheim30abcdefgh' => ['Webhook-Secret [entfernt]', 'Geheim30'],
+        'Zugang AKIAIOSFODNN7GEHEIM1 aktiv' => ['Zugang [entfernt] aktiv', 'AKIAIOSFODNN7GEHEIM1'],
+        'Slack xoxb-1234-Geheim31abc' => ['Slack [entfernt]', 'Geheim31'],
+        'otp=123456' => ['otp=[entfernt]', '123456'],
+        'hmac=abcdef0123Geheim' => ['hmac=[entfernt]', 'abcdef0123Geheim'],
+        '{"pass":"Geheim-32","x":1}' => ['{"pass":"[entfernt]","x":1}', 'Geheim-32'],
+        'POST https://hooks.slack.com/services/T000/B000/Geheim33 fehlgeschlagen' => ['POST https://hooks.slack.com/services/[entfernt] fehlgeschlagen', 'Geheim33'],
+        'X-Webhook-Signature: t=1700000000,v1=Geheim34' => ['X-Webhook-Signature: [entfernt]', 'Geheim34'],
+        'X-Hub-Signature-256: sha256=Geheim35' => ['X-Hub-Signature-256: [entfernt]', 'Geheim35'],
+        'api_key Hunter2' => ['api_key [entfernt]', 'Hunter2'],
+    ];
+    foreach ($pairs as $input => [$expected, $secret]) {
+        T::same($expected, Redactor::redactText($input), 'Redactor: ' . $input);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        T::check(!str_contains($logged, $secret), 'Logger: ' . $input, $logged);
+        T::same($logged, CMS\Logger::maskCredentialsInText($logged), 'Logger idempotent: ' . $input);
+    }
+    foreach (['bypass=aktiv compass: nord', "define('DB_NAME', 'cms')", 'cache_key abc setting_key xyz', 'Passwort-Richtlinie geändert', 'sk_live ohne Wert'] as $plain) {
+        T::same($plain, CMS\Logger::maskCredentialsInText($plain), 'Logger unverändert: ' . $plain);
+    }
+});
+
+T::run('Audit 4.3.6 UPD-05 (Nachprüfung): Freitext-Namen nach isSensitiveKey(), PHP-Array-Ausgaben, verschachtelte Namen', static function (): void {
+    $pairs = [
+        'hmac_key=Geheim-50' => 'hmac_key=[entfernt]',
+        'otp_code=Geheim-51' => 'otp_code=[entfernt]',
+        'mfa_code=Geheim-52 ok' => 'mfa_code=[entfernt] ok',
+        'jwt=eyGeheim-53' => 'jwt=[entfernt]',
+        '{"jwt":"Geheim-54","otp_code":"Geheim-55"}' => '{"jwt":"[entfernt]","otp_code":"[entfernt]"}',
+        'nonce=Geheim-56 csrf=Geheim-57' => 'nonce=[entfernt] csrf=[entfernt]',
+        'session_id=Geheim-58 sessionid=Geheim-59' => 'session_id=[entfernt] sessionid=[entfernt]',
+        'encryption_key=Geheim-60 license_key=Geheim-61' => 'encryption_key=[entfernt] license_key=[entfernt]',
+        'credit_card=Geheim-62' => 'credit_card=[entfernt]',
+        "'db_pass' => 'Geheim-63'," => "'db_pass' => '[entfernt]',",
+        "[db_pass] => Geheim-64\n[db_host] => localhost" => "[db_pass] => [entfernt]\n[db_host] => localhost",
+        '["smtp_password"]=> "Geheim-65"' => '["smtp_password"]=> "[entfernt]"',
+        'Fehler: password=Geheim-66' => 'Fehler: password=[entfernt]',
+        'status=fehler:smtp_pass=Geheim-67' => 'status=fehler:smtp_pass=[entfernt]',
+        'x_sig=Geheim-68 accesskey=Geheim-69' => 'x_sig=[entfernt] accesskey=[entfernt]',
+        'cache_key db_password Geheim-70' => 'cache_key db_password [entfernt]',
+    ];
+    foreach ($pairs as $input => $expected) {
+        T::same($expected, Redactor::redactText($input), 'Redactor: ' . $input);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        T::check(!preg_match('/Geheim-\d+/', $logged), 'Logger: ' . $input, $logged);
+        T::same($logged, CMS\Logger::maskCredentialsInText($logged), 'Logger idempotent: ' . $input);
+    }
+    foreach (['token_count=5 tokenizer=x', 'cookie_banner: an', 'CMS\\Auth\\Session::start() fehlgeschlagen', 'Authorization: Bearer ***', 'https://example.org/a?b=1', '[db_host] => localhost'] as $plain) {
+        T::same($plain, CMS\Logger::maskCredentialsInText($plain), 'Logger unverändert: ' . $plain);
+    }
+});
+
+T::run('Audit 4.3.6 UPD-05 (Nachprüfung): Freitext-Maskierung in linearer Zeit und ohne Durchlass bei PCRE-Fehlern', static function (): void {
+    $secrets = ' smtp_pass=Geheim-80 X-Hub-Signature: Geheim-81 db_password Geheim-82 {"otp_code":"Geheim-83"}';
+    foreach (['a-', 'a_', 'A-b_', 'a=', 'a: ', 'x://a:', '[a] => ', '"a":', 'sk_live_'] as $unit) {
+        $input = str_repeat($unit, (int) ceil(40000 / strlen($unit))) . $secrets;
+        $start = hrtime(true);
+        $logged = CMS\Logger::maskCredentialsInText($input);
+        $ms = (hrtime(true) - $start) / 1e6;
+        T::check($ms < 50, sprintf('40 KB %s… + Geheimnisse: %.1f ms (< 50 ms)', $unit, $ms));
+        T::check(!preg_match('/Geheim-\d+/', $logged), sprintf('40 KB %s…: Geheimnisse maskiert', $unit), substr($logged, -160));
+    }
+    $limit = (string) ini_get('pcre.backtrack_limit');
+    ini_set('pcre.backtrack_limit', '1');
+    try {
+        $failed = CMS\Logger::maskCredentialsInText('Fehler smtp_pass=Geheim-84');
+        $redacted = Redactor::redactText('Fehler smtp_pass=Geheim-85');
+    } finally {
+        ini_set('pcre.backtrack_limit', $limit);
+    }
+    T::same('***', $failed, 'PCRE-Fehler: ganzer Text wird ersetzt statt unmaskiert weitergegeben');
+    T::check(!str_contains($redacted, 'Geheim-85'), 'PCRE-Fehler: Redactor gibt das Geheimnis nicht weiter', $redacted);
 });
 
 T::run('W1.4: RunResult – Exitcodes, Ausgabe, Übersetzung alter Rückgaben', static function (): void {

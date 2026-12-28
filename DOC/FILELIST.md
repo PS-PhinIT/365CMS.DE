@@ -312,7 +312,7 @@ Geladen durch `PluginManager` aus `CMS/plugins/<slug>/`. Derzeit installiert: nu
 | `CMS/logs/` | `LOG_PATH`: not `var/logs/` (that directory does not exist here) |
 | `CMS/uploads/` | public uploads; `.gitkeep` and `.htaccess` in git |
 | `CMS/cache/` | runtime-created cache, when enabled |
-| `CMS/install/` | 10 installer files (six steps, including "Admin layout") |
+| `CMS/install/` | 11 installer files (six steps, including "Admin layout"; since 4.3.6 also `views/reauth.php`, password prompt before a web reinstall) |
 | `CMS/assets/dompdf/` | Dompdf: **no TCPDF** |
 | `CMS/views/` | extra views: `auth/`, `community/`, `downloads/`, `feeds/`, `knowledgebase/`, `member/`, `newsletter/`, `partials/` |
 | `CMS/private/` | private storage (`CMS_PRIVATE_PATH`), created at runtime |

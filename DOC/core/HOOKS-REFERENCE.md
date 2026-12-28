@@ -261,6 +261,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cron_callback_failed` | Action | `string $hook, string $exceptionClass`; seit 4.3.0: ein Listener eines Cron-Hooks hat geworfen (ohne Meldungstext); ein werfender Listener dieses Hooks bricht den Cron-Lauf nicht ab |
 | `cms_cron_hook_finished` | Action | `string $hook, int $failed`; seit 4.3.0: ein Cron-Hook ist durchgelaufen, `$failed` = Anzahl geworfener Listener (0 entwarnt `cron.callback_failed:<hook>`) |
 | `cms_cron_run_finished` | Action | `string $task, bool $success`; seit 4.3.0: nach jedem Cron-Lauf, auch wenn der Status nicht gespeichert werden konnte |
+| `cms_cron_ran_as_root` | Action | `string $task, string $source`; seit 4.3.6: der Cron-Lauf läuft als root (Alarm `cron.as_root`) |
+| `cms_cron_ran_as_user` | Action | `string $user`; seit 4.3.6: erster Lauf als anderer Benutzer nach einem Lauf als root (entwarnt `cron.as_root`) |
 | `cms_backup_created` | Action | `string $backupName, string $type` (`full` oder `database`; das zweite Argument seit 4.3.0); nach jedem erfolgreichen vollen oder Datenbank-Backup; nicht für den Rollback-Snapshot vor einer Wiederherstellung (seit 4.3.2) |
 | `cms_backup_database_restored` | Action | `string $backupName, bool $withFiles` (seit 4.3.1); nach dem gelungenen Datenbank-Import einer Wiederherstellung, vor dem Datei-Archiv. Der Wartungsmodus von vorher gilt zu diesem Zeitpunkt wieder |
 | `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
@@ -301,7 +303,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 
 Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen. Die sofortige Webhook-Zustellung eines `critical`-Alarms läuft seit 4.3.2 erst nach dem Alarm und nach `cms_alert_raised`; schaltet sie einen Empfänger ab, löst `cms_webhook_endpoint_disabled` seinen Alarm deshalb aus.
 
-Die Core-Quellen hängen an den Betriebs-Hooks oben (`Alerts\Sources\EventSources`, registriert über `FeatureHooks\AlertHooks`): `cms_cron_run_finished`, `cms_cron_callback_failed`/`cms_cron_hook_finished`, `cms_backup_failed`/`cms_backup_created`, `cms_backup_offsite_failed`/`cms_backup_offsite_uploaded`, `cms_update_core_checked`, `cms_update_install_failed`/`cms_update_installed`, `cms_schema_update_failed`/`cms_schema_updated` und `cms_webhook_endpoint_disabled`/`cms_webhook_endpoint_enabled`/`cms_webhook_endpoint_deleted`. Schlüssel und Schwere je Quelle: [MONITORING.md](../admin/system-settings/MONITORING.md#quellen).
+Die Core-Quellen hängen an den Betriebs-Hooks oben (`Alerts\Sources\EventSources`, registriert über `FeatureHooks\AlertHooks`): `cms_cron_run_finished`, `cms_cron_ran_as_root`/`cms_cron_ran_as_user` (seit 4.3.6), `cms_cron_callback_failed`/`cms_cron_hook_finished`, `cms_backup_failed`/`cms_backup_created`, `cms_backup_offsite_failed`/`cms_backup_offsite_uploaded`, `cms_update_core_checked`, `cms_update_install_failed`/`cms_update_installed`, `cms_schema_update_failed`/`cms_schema_updated` und `cms_webhook_endpoint_disabled`/`cms_webhook_endpoint_enabled`/`cms_webhook_endpoint_deleted`. Schlüssel und Schwere je Quelle: [MONITORING.md](../admin/system-settings/MONITORING.md#quellen).
 
 ### Beispiele
 

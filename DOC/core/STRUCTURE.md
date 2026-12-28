@@ -18,7 +18,8 @@ CMS/core/
 ├── Security.php  Auth.php  Totp.php
 ├── CacheManager.php  Logger.php  AuditLogger.php  Debug.php  Json.php  Slug.php
 ├── PageManager.php  TableOfContents.php  ThemeManager.php  PluginManager.php  SubscriptionManager.php
-├── VendorRegistry.php  Version.php  WP_Error.php
+├── VendorRegistry.php  Version.php  WP_Error.php  ConfigCustomConstants.php
+├── core-root-entries.json     # Core-Einträge im CMS-Root (Core-Update entfernt nur diese, seit 4.3.6)
 ├── Auth/
 │   ├── AuthManager.php
 │   ├── LDAP/LdapAuthProvider.php

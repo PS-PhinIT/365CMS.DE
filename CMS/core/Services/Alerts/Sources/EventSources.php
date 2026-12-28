@@ -18,6 +18,7 @@ if (!defined('ABSPATH')) {
  * | Hook | Alarm | Entwarnung |
  * |---|---|---|
  * | `cms_cron_run_finished` (`task`, `success`) | `cron.failed:<task>` (error) | nächster erfolgreicher Lauf |
+ * | `cms_cron_ran_as_root` (`task`, Quelle) / `cms_cron_ran_as_user` (Benutzer) | `cron.as_root` (warning, Audit 4.3.6 UPD-04) | nächster Lauf als anderer Benutzer |
  * | `cms_cron_callback_failed` (`hook`, Klasse) / `cms_cron_hook_finished` (`hook`, Anzahl) | `cron.callback_failed:<hook>` (warning) | Lauf des Hooks ohne Fehler |
  * | `cms_backup_failed` (`typ`, Fehlercode) / `cms_backup_created` (Name, `typ`) | `backup.failed:<typ>` (error) | nächste Sicherung des Typs |
  * | `cms_backup_offsite_failed` / `cms_backup_offsite_uploaded` | `offsite.failed` (error) | nächster Upload |
@@ -46,6 +47,8 @@ final class EventSources
     {
         $sources ??= new self();
         Hooks::addAction('cms_cron_run_finished', $sources->cronRunFinished(...));
+        Hooks::addAction('cms_cron_ran_as_root', $sources->cronRanAsRoot(...));
+        Hooks::addAction('cms_cron_ran_as_user', $sources->cronRanAsUser(...));
         Hooks::addAction('cms_cron_callback_failed', $sources->cronCallbackFailed(...));
         Hooks::addAction('cms_cron_hook_finished', $sources->cronHookFinished(...));
         Hooks::addAction('cms_backup_failed', $sources->backupFailed(...));
@@ -80,6 +83,27 @@ final class EventSources
             'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Monitoring → Cron-Status.',
             ['task' => $task]
         ));
+    }
+
+    /** Audit 4.3.6 UPD-04: Cron als root gestartet (4.3.6 nur Warnung; ab 4.4 Sperre mit Ausnahme CMS_CRON_ALLOW_ROOT). */
+    public function cronRanAsRoot(mixed $task = '', mixed $source = ''): void
+    {
+        $this->raise(new Alert(
+            'cron.as_root',
+            'cron',
+            'warning',
+            'Cron läuft als root',
+            'Der Cron („' . self::part($task, 'all') . '“, ' . self::part($source, 'cron') . ') ist als root gelaufen. Neue Dateien in cache/, '
+            . 'Sicherungen und Logs gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des '
+            . 'Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. Ab 4.4 verweigert '
+            . 'der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
+            ['task' => self::part($task, 'all'), 'source' => self::part($source, 'cron')]
+        ));
+    }
+
+    public function cronRanAsUser(mixed $user = ''): void
+    {
+        $this->resolve('cron.as_root', 'Der Cron läuft wieder als ' . self::part($user, 'anderer Benutzer') . '.');
     }
 
     public function cronCallbackFailed(mixed $hook = '', mixed $exceptionClass = ''): void

@@ -3079,4 +3079,59 @@ T::run('cli.php im Web: 404 ohne Inhalt', static function () use ($cliRoot): voi
     T::check(!str_contains($log, 'KONFIGURATION GELADEN'), 'ohne REQUEST_METHOD: Konfiguration nicht geladen');
 });
 
+T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und zeigt den Befehl für den Webserver-Benutzer', static function (): void {
+    T::same('sudo -u www-data php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'www-data'), 'Befehl mit sudo -u <Webserver-Benutzer>');
+    T::same('php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'root'), 'als root ermittelt: kein Vorschlag „sudo -u root“');
+    T::same('php /srv/cron.php --quiet', CMS\Services\MailQueueService::cronCommandForWebserverUser('php /srv/cron.php --quiet', 'unknown'), 'unbekannter Benutzer: Befehl unverändert');
+    T::same('', CMS\Services\MailQueueService::webserverUser('evil; rm -rf /'), 'ungültiger Benutzername wird nicht angezeigt');
+    T::same(['ok', ''], [CMS\Ops\Preflight::cronUserRow(0)['status'], CMS\Ops\Preflight::cronUserRow(0)['code']], 'Vorprüfung: kein Lauf als root = ok');
+    T::same(['warning', 'cron_as_root'], [CMS\Ops\Preflight::cronUserRow(time())['status'], CMS\Ops\Preflight::cronUserRow(time())['code']], 'Vorprüfung: Lauf als root = Hinweis cron_as_root');
+
+    $site = cliSite('upd04');
+    if ($site === null) {
+        return;
+    }
+    ['root' => $root, 'cli' => $cli] = $site;
+    // Simulierter Lauf als root bzw. www-data über die Hook-Datei des Testplugins (der Container läuft ohnehin als root).
+    $as = static function (?int $uid) use ($root): void {
+        @mkdir($root . 'plugins', 0775, true);
+        if ($uid === null) {
+            @unlink($root . 'plugins/cli-hooks.php');
+
+            return;
+        }
+        file_put_contents($root . 'plugins/cli-hooks.php', "<?php\n\\CMS\\Services\\CronRunnerService::recordRunUser(" . $uid . ", " . var_export($uid === 0 ? 'root' : 'www-data', true) . ", 'all', 'cron.php');\n");
+    };
+    $status = $cli('status', '--json');
+    T::same('', $status['json']['data']['cron']['last_root_run_at'] ?? null, 'status vorher: kein Lauf als root', $status['stdout'] . $status['stderr']);
+
+    $as(0);
+    $status = $cli('status', '--json');
+    $as(null);
+    T::check(($status['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'status: last_root_run_at gesetzt', $status['stdout'] . $status['stderr']);
+    T::check((bool) array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Der Cron ist als root gelaufen') && str_contains($w, 'CMS_CRON_ALLOW_ROOT')), 'status: Warnung mit Ankündigung der Sperre', T::export($status['json']['warnings'] ?? null));
+    $check = $cli('check', '--json');
+    T::check(str_starts_with((string) ($check['json']['data']['checks']['cron_user'] ?? ''), 'warning'), 'check: cron_user warning', $check['stdout'] . $check['stderr']);
+    $alert = $site['pdo']->query("SELECT severity, resolved_at IS NULL AS open FROM cms_alert_state WHERE alert_key = 'cron.as_root'")->fetch(PDO::FETCH_ASSOC) ?: [];
+    T::same(['warning', 1], [$alert['severity'] ?? null, (int) ($alert['open'] ?? 0)], 'Alarm cron.as_root offen');
+    T::check(str_contains((string) @file_get_contents($root . 'logs/cron.log') . implode('', array_map('file_get_contents', glob($root . 'logs/*.log') ?: [])), 'Cron läuft als root'), 'Log-Kanal cron: Warnung');
+
+    $as(33);
+    $status = $cli('status', '--json');
+    $as(null);
+    T::same('', $status['json']['data']['cron']['last_root_run_at'] ?? null, 'Lauf als www-data setzt die Warnung zurück');
+    T::check(str_starts_with((string) ($cli('check', '--json')['json']['data']['checks']['cron_user'] ?? ''), 'ok'), 'check: cron_user wieder ok');
+    T::same(0, (int) $site['pdo']->query("SELECT COUNT(*) FROM cms_alert_state WHERE alert_key = 'cron.as_root' AND resolved_at IS NULL")->fetchColumn(), 'Alarm entwarnt');
+
+    // Echter Lauf (cron:run) prüft die Kennung selbst.
+    $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CronRunnerService.php');
+    T::check(str_contains($runner, 'self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);'), 'CronRunnerService::run() meldet die effektive Kennung');
+    if (CMS\Ops\OpsContext::effectiveUid() === 0) {
+        $run = $cli('cron:run', '--task=feeds', '--json');
+        T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'cron:run als root setzt last_root_run_at', $run['stdout'] . $run['stderr']);
+    } else {
+        T::info('Prozess läuft nicht als root: echter Lauf als root übersprungen');
+    }
+});
+
 T::finish();

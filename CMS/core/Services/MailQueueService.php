@@ -107,9 +107,34 @@ class MailQueueService
             'cron_url_with_token' => $cronUrlWithToken,
             'cron_header_name' => 'X-CMS-Cron-Token',
             'cron_header_value' => $token,
-            'cli_command' => 'php ' . escapeshellarg($cronFilePath) . ' --task=mail-queue --limit=' . $batchSize . ' --quiet',
+            'cli_command' => self::cronCommandForWebserverUser('php ' . escapeshellarg($cronFilePath) . ' --task=mail-queue --limit=' . $batchSize . ' --quiet'),
+            'cron_user' => self::webserverUser(),
             'last_run' => is_array($lastRun) ? $lastRun : [],
         ];
+    }
+
+    /**
+     * Audit 4.3.6 UPD-04: Benutzer, unter dem PHP gerade läuft (im Admin = Webserver- bzw. PHP-FPM-Benutzer); leer, wenn
+     * nicht ermittelbar oder root (dann ist er nicht der richtige Vorschlag für den Cron).
+     */
+    public static function webserverUser(?string $user = null): string
+    {
+        $user ??= \CMS\Ops\OpsContext::detectOsUser();
+
+        return $user !== \CMS\Ops\OpsContext::UNKNOWN_USER && $user !== 'root' && preg_match('/^[a-z_][a-z0-9_.-]{0,31}\z/i', $user) === 1
+            ? $user
+            : '';
+    }
+
+    /**
+     * Audit 4.3.6 UPD-04: angezeigter Cron-Befehl für die Crontab des Webserver-Benutzers (`sudo -u <Benutzer> …`), damit
+     * Dateien aus dem Cron nicht root gehören. Ohne erkennbaren Benutzer bleibt der Befehl unverändert.
+     */
+    public static function cronCommandForWebserverUser(string $command, ?string $user = null): string
+    {
+        $user = self::webserverUser($user);
+
+        return $user !== '' ? 'sudo -u ' . $user . ' ' . $command : $command;
     }
 
     /**

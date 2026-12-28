@@ -16,6 +16,7 @@ use CMS\Services\Backup\OffsiteBackupService;
 use CMS\Services\BackupService;
 use CMS\Services\Community\Support\CommunityModule;
 use CMS\Services\Community\Support\RecountHint;
+use CMS\Services\CronRunnerService;
 use CMS\Services\MailQueueService;
 use CMS\Services\SettingsService;
 use CMS\Services\UpdateService;
@@ -158,11 +159,17 @@ final class StatusCommand extends AbstractCommand
         if ($hourly === 0 || time() - $hourly > self::CRON_STALE_SECONDS) {
             $this->warnings[] = 'Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.';
         }
+        // Audit 4.3.6 UPD-04: Lauf als root (4.3.6 Warnung, ab 4.4 Sperre mit Ausnahme CMS_CRON_ALLOW_ROOT).
+        $rootRunAt = CronRunnerService::lastRootRunAt();
+        if ($rootRunAt > 0) {
+            $this->warnings[] = 'Der Cron ist als root gelaufen (' . date('Y-m-d H:i', $rootRunAt) . '); in der Crontab des Webserver-Benutzers eintragen. Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: CMS_CRON_ALLOW_ROOT).';
+        }
 
         return [
             'last_run_at' => $lastRunAt > 0 ? date('Y-m-d H:i:s', $lastRunAt) : '',
             'last_run_status' => $status,
             'hourly_last_run' => $hourly > 0 ? date('Y-m-d H:i:s', $hourly) : '',
+            'last_root_run_at' => $rootRunAt > 0 ? date('Y-m-d H:i:s', $rootRunAt) : '',
         ];
     }
 

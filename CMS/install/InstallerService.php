@@ -331,6 +331,12 @@ final class InstallerService
         file_put_contents($lockPath, $json);
     }
 
+    /** Audit 4.3.6 UPD-02: Gültigkeit der Passwortbestätigung für eine Neuinstallation über das Web. */
+    public const REAUTH_TTL_SECONDS = 900;
+    public const REAUTH_SESSION_KEY = 'installer_reauth';
+    /** Schritte der Neuinstallation (Datenbank, Website, Layout, Admin + Datenbank leeren). */
+    public const REINSTALL_STEPS = ['2', '3', '4', '5'];
+
     public function canAccessInstalledInstaller(): bool
     {
         if (PHP_SAPI === 'cli') {
@@ -340,11 +346,86 @@ final class InstallerService
         try {
             require_once $this->rootDir . '/config.php';
             require_once $this->rootDir . '/core/autoload.php';
+            if (!class_exists('CMS\\Auth')) {
+                return false;
+            }
 
-            return class_exists('CMS\\Auth') && \CMS\Auth::isAdmin();
+            // Audit 4.3.6 UPD-02: dieselbe Kette wie update.php: Konto-Weiche (MFA-Zwang, abgelaufenes Passwort; leitet um
+            // und beendet), dann Admin mit Recht manage_settings. Bis 4.3.5 genügte Auth::isAdmin().
+            return self::decideInstalledAccess(
+                false,
+                static fn (): mixed => \CMS\Services\Security\MfaEnforcementService::enforceOnEntryPoint('/install.php'),
+                static fn (): bool => \CMS\Auth::isAdmin(),
+                static fn (string $capability): bool => \CMS\Auth::instance()->hasCapability($capability)
+            );
         } catch (Throwable $e) {
             error_log('install.php admin-guard failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
             return false;
+        }
+    }
+
+    /**
+     * Audit 4.3.6 UPD-02: Zugriff auf den Installer einer bestehenden Installation. Konsole immer; im Web erst die
+     * Konto-Weiche (`$enforceAccountGates`, leitet bei fehlender MFA bzw. abgelaufenem Passwort um), dann Admin mit
+     * `manage_settings`.
+     *
+     * @param \Closure(): mixed $enforceAccountGates
+     * @param \Closure(): bool $isAdmin
+     * @param \Closure(string): bool $hasCapability
+     */
+    public static function decideInstalledAccess(bool $isCli, \Closure $enforceAccountGates, \Closure $isAdmin, \Closure $hasCapability): bool
+    {
+        if ($isCli) {
+            return true;
+        }
+        $enforceAccountGates();
+
+        return $isAdmin() && $hasCapability('manage_settings');
+    }
+
+    /**
+     * Audit 4.3.6 UPD-02: Verlangt ein Schritt der Neuinstallation im Web eine (erneute) Passwortbestätigung? Gilt für
+     * die Schritte 2 bis 5 einer bestehenden Installation, solange keine Bestätigung desselben Kontos aus den letzten
+     * 15 Minuten in der Sitzung liegt. Konsole nie.
+     *
+     * @param array<string, mixed> $session
+     */
+    public static function reauthRequired(string $step, bool $isCli, array $session, int $userId, int $now): bool
+    {
+        if ($isCli || !in_array($step, self::REINSTALL_STEPS, true)) {
+            return false;
+        }
+        $entry = $session[self::REAUTH_SESSION_KEY] ?? null;
+
+        return !is_array($entry)
+            || $userId <= 0
+            || (int) ($entry['user_id'] ?? 0) !== $userId
+            || (int) ($entry['until'] ?? 0) < $now;
+    }
+
+    /** Audit 4.3.6 UPD-02: Kennung des angemeldeten Admins (nach canAccessInstalledInstaller()), sonst 0. */
+    public function currentAdminId(): int
+    {
+        if (!class_exists('CMS\\Auth')) {
+            return 0;
+        }
+        $user = \CMS\Auth::instance()->currentUser();
+
+        return is_object($user) ? (int) ($user->id ?? 0) : 0;
+    }
+
+    /**
+     * Audit 4.3.6 UPD-02: aktuelles Passwort des angemeldeten Admins prüfen (mit Fehlversuchsgrenze und Audit wie bei
+     * anderen Passwortbestätigungen).
+     */
+    public function verifyAdminPassword(int $userId, string $password): bool|string
+    {
+        try {
+            return \CMS\Auth::instance()->verifyCurrentPassword($userId, $password);
+        } catch (Throwable $e) {
+            error_log('install.php reauth failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+
+            return 'Das Passwort konnte nicht geprüft werden.';
         }
     }
 
@@ -555,6 +636,18 @@ final class InstallerService
         }
 
         $content = $this->buildConfigContent($data);
+        // Audit 4.3.6 UPD-03: Konstanten der bisherigen config/app.php, die die Vorlage nicht kennt (z. B.
+        // CMS_UPDATE_TRUST_ANCHORS, CMS_UPDATE_SIGNATURE_MODE, CMS_LOCK_PATH), im Block „Eigene Konstanten“ übernehmen.
+        if (is_file($configPath)) {
+            if (!class_exists(\CMS\ConfigCustomConstants::class)) {
+                require_once dirname(__DIR__) . '/core/ConfigCustomConstants.php';
+            }
+            $merged = \CMS\ConfigCustomConstants::merge((string) @file_get_contents($configPath), $content);
+            if ($merged['error'] !== '') {
+                return $merged['error'];
+            }
+            $content = $merged['content'];
+        }
 
         // Rechte vor dem Schreiben der Geheimnisse setzen: Datenbankpasswort, AUTH_KEY, SECURE_AUTH_KEY und JWT_SECRET
         // dürfen nie kurz oder dauerhaft mit Standardrechten (meist 0644, für alle lesbar) auf der Platte liegen.
