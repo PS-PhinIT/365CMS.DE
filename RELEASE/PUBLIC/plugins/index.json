@@ -141,9 +141,9 @@
             "price": "",
             "contact_form_slug": "",
             "purchase_type": "download",
-            "sha256": "8d63de78683d5f777c85a0f3da09417b6a06064f7d9cb9d046ddcc8ec511df48",
-            "checksum_sha256": "8d63de78683d5f777c85a0f3da09417b6a06064f7d9cb9d046ddcc8ec511df48",
-            "package_size": 130589,
+            "sha256": "2626d9623e884ed20a5296fd9ecd3cec105136670e524c2b0203a2ece4debd2d",
+            "checksum_sha256": "2626d9623e884ed20a5296fd9ecd3cec105136670e524c2b0203a2ece4debd2d",
+            "package_size": 132063,
             "homepage_url": "https://github.com/PS-PhinIT/365CMS.DE-PLUGINS/tree/main/cms-booking",
             "docs_url": "https://github.com/PS-PhinIT/365CMS.DE-PLUGINS/blob/main/cms-booking/README.md",
             "changelog_url": "https://github.com/PS-PhinIT/365CMS.DE-PLUGINS/blob/main/cms-booking/CHANGELOG.md",
@@ -156,7 +156,7 @@
             "tested_up_to": "4.3.6",
             "integrated_in_core": "",
             "released": "2026-12-28",
-            "notes": "Getestet mit 365CMS 4.3.6, weiterhin lauffähig ab 4.0.0. Neu: Meldet die früheren Admin-Adressen (/admin/plugins/booking/booking-dashboard, booking-bookings, booking-providers …) selbst über den Filter cms_plugin_admin_page_fallback (365CMS 4.3.6). Bisher funktionierten sie nur über eine feste, vorläufige Zuordnung im Core; booking-availability funktioniert jetzt ebenfalls. Der Systemhinweis zu unbearbeiteten Anfragen verlangt die Berechtigung manage_options, wie die verlinkte Seite (wirksam ab 365CMS 4.3.5).",
+            "notes": "Getestet mit 365CMS 4.3.6, weiterhin lauffähig ab 4.0.0. Datenschutz: DSGVO-Auskunft und Selbstauskunft enthalten jetzt auch die Daten von Personen, die selbst Anbieter sind. Die DSGVO-Löschung entfernt E-Mail, Telefon und Kontoverknüpfung des Anbieters. Name, Bild, Biografie, Leistungen und Termine bleiben, damit bestehende Buchungen weiterlaufen; der Anbieter erhält danach keine Benachrichtigungen mehr. Ein Eintrag im Audit-Log weist darauf hin. Neu: Meldet die früheren Admin-Adressen (/admin/plugins/booking/booking-dashboard, booking-bookings, booking-providers …) selbst über den Filter cms_plugin_admin_page_fallback (365CMS 4.3.6). Bisher funktionierten sie nur über eine feste, vorläufige Zuordnung im Core; booking-availability funktioniert jetzt ebenfalls. Der Systemhinweis zu unbearbeiteten Anfragen verlangt die Berechtigung manage_options, wie die verlinkte Seite (wirksam ab 365CMS 4.3.5).",
             "submission_source": "admin"
         },
         {
