@@ -98,12 +98,14 @@ Whether a type is actually translated is controlled by `supported_block_types`. 
 Translations are split into compact provider batches:
 
 - maximum 2,400 characters per batch;
-- maximum 12 segments per batch;
-- a single segment above 2,400 characters is rejected and must be split in the editor;
+- maximum 40 segments per batch (short segments such as table cells are bundled; until 4.3.5: 12);
+- a single segment above 2,400 characters is sent alone, one above 8,000 characters is rejected and must be split in the editor;
 - unsupported blocks are preserved when configured;
 - a warning is returned when no supported text segment is found.
 
-These limits reduce provider timeouts and make partial failures easier to understand.
+Since 4.3.6 every translation has a provider call limit: at most three times the planned batches and at most 40 calls per request, including halving after an incomplete response, the retry of segments returned untranslated (one call per batch, no longer one call per segment), whole-operation retries and the fallback provider. If the plan alone needs more than 40 calls, the request is rejected before any provider call. The planned calls are reserved against the provider and user quotas before the start; unused reservations are released afterwards. If the limit stops a retry, the result carries a warning that some segments may be untranslated.
+
+These limits reduce provider timeouts and costs and make partial failures easier to understand.
 
 #### 5.3a Block-by-block translation in the editor
 
@@ -242,7 +244,9 @@ Quotas may limit:
 - retries;
 - daily requests per user;
 - daily characters per user;
-- monthly requests per provider.
+- daily provider calls per user (since 4.3.6, every actual call including batches and retries; default 1,000);
+- monthly requests per provider;
+- provider calls per request (fixed at 40, since 4.3.6).
 
 Retries and fallback calls are controlled by the execution service and are reserved atomically so that usage accounting cannot be bypassed by repeated failures.
 
@@ -256,7 +260,7 @@ Retries and fallback calls are controlled by the execution service and are reser
 | Translation is unavailable | Global translation and Editor.js gates, provider scopes, locale allowlist, and user capability |
 | Content draft is rejected | Briefing or context is missing, content gate/provider scope is disabled, or quota is exhausted |
 | SEO response is rejected | Primary page/post text is empty, SEO gate/scope is disabled, or provider returned invalid JSON |
-| Large translation fails | Split the long block; the hard batch limit is 2,400 characters and 12 segments |
+| Large translation fails | Split the long block; batches hold up to 2,400 characters and 40 segments, a request may use at most 40 provider calls |
 | Provider call times out | Check endpoint reachability, timeout quota, provider load, and fallback configuration |
 | Recent run is not visible | Request metrics/logging may be disabled or the retention window may have expired |
 
@@ -333,6 +337,7 @@ The central executor applies policy and quota checks before a provider operation
 - `CMS/core/Services/AI/AiExecutionService.php`
 - `CMS/core/Services/AI/AiQuotaService.php`
 - `CMS/core/Services/AI/QuotaAwareAiProvider.php`
+- `CMS/core/Services/AI/AiCallBudget.php`
 - `CMS/core/Services/AI/EditorJsTranslationPipeline.php`
 - `CMS/core/Services/AI/ContentDraftGenerationPipeline.php`
 - `CMS/core/Services/AI/SeoMetadataGenerationPipeline.php`
@@ -413,6 +418,8 @@ Provider entries contain, among other fields:
 
 Secrets are stored separately using provider-specific secret keys such as `provider_secret_<providerId>`. The UI exposes only whether a secret is configured.
 
+Since 4.3.6 a changed endpoint host (scheme, host or port) discards the stored secret of that provider unless a new secret is entered in the same save; the admin sees a notice and enters the key again. This keeps a stored API key from being sent to a new host. A legacy key of the type (e.g. `openai_api_key`) serves as fallback only for providers that already used it before the save with the same type and host. As soon as another provider of that type would fall back to it (host or type changed, or newly added, each without its own or a new secret), it is copied as own secret to exactly those unchanged providers and then removed; a newly added provider never inherits it and needs its own key. The secrets are discarded before the new endpoints are stored: if discarding fails, the save is reported as failed and the old endpoint stays in place.
+
 Important global feature keys:
 
 `ai_services_enabled`, `ai_translation_enabled`, `ai_rewrite_enabled`, `ai_summary_enabled`, `ai_seo_meta_enabled`, `ai_editorjs_enabled`, `ai_beta_providers_enabled`, and `ai_external_provider_data_sharing_enabled`.
@@ -427,7 +434,7 @@ Important logging keys:
 
 Important quota keys:
 
-`max_chars_per_request`, `max_blocks_per_request`, `timeout_seconds`, `retry_count`, `daily_requests_per_user`, `daily_chars_per_user`, and `monthly_requests_per_provider`.
+`max_chars_per_request`, `max_blocks_per_request`, `timeout_seconds`, `retry_count`, `daily_requests_per_user`, `daily_chars_per_user`, `daily_provider_calls_per_user` (since 4.3.6), and `monthly_requests_per_provider`.
 
 ### 18. Provider policy and readiness
 
@@ -455,7 +462,7 @@ The translation pipeline accepts a payload containing editor data plus optional 
 2. identifies supported types;
 3. preserves or drops unsupported blocks according to configuration;
 4. extracts text paths and metadata segments;
-5. batches segments at 2,400 characters/12 segments;
+5. batches segments at 2,400 characters/40 segments and checks the call limit (section 5.3);
 6. calls `translateBatch`;
 7. requires a complete response for each batch;
 8. writes translations into the original nested paths;
@@ -477,7 +484,7 @@ The pipeline never silently reorders blocks. A provider response with the wrong 
 - locale;
 - provider and optional prompt template.
 
-The provider response must decode to `{"content":"..."}`. The result is sanitized draft content and is never persisted by the pipeline. The mock provider returns deterministic local output for testing.
+The provider response must decode to `{"content":"..."}`. The result is sanitized draft content and is never persisted by the pipeline. Since 4.3.6 tags are removed again after entity decoding; for unclosed ones such as `&lt;svg onload=…` without `>` the `<` before a letter, `/`, `!` or `?` is dropped and the rest of the text stays. A comparison such as `Ladezeit &lt;2 s` or `Kosten &lt; 5 Euro` stays as text. The same applies to all text fields of the SEO pipeline and to the title and excerpt of a translation. The mock provider returns deterministic local output for testing.
 
 ### 21. SEO metadata contract
 
@@ -507,9 +514,9 @@ Templates are an editorial control surface, not a security bypass. Runtime code 
 
 ### 23. Quota and execution semantics
 
-`AiExecutionService` reserves user operations and actual provider calls atomically through `AiQuotaService`. A logical operation can contain multiple batches. Retries and fallback provider calls are accounted for according to the quota service rules. Counter rows (`ai_quota_usage`) are created and updated under an exclusive row lock in a fixed order; since 4.2.19 a deadlock between concurrent requests is retried up to three times instead of failing the request.
+`AiExecutionService` reserves user operations and actual provider calls atomically through `AiQuotaService`. A logical operation can contain multiple batches. Retries and fallback provider calls are accounted for according to the quota service rules. Since 4.3.6 every actual provider call also counts against the user's daily provider call quota (`daily_provider_calls_per_user`), and an `AiCallBudget` limits one logical request to 40 provider calls, shared by whole-operation retries and the fallback provider. The table `ai_quota_usage` is created only by installation, migration and the runtime schema check, no longer by every `AiQuotaService` instance. Counter rows (`ai_quota_usage`) are created and updated under an exclusive row lock in a fixed order; since 4.2.19 a deadlock between concurrent requests is retried up to three times instead of failing the request.
 
-Transient failures include timeout-style failures, HTTP 429, and HTTP 5xx responses. The configured retry count is clamped to a maximum of two. Non-transient failures are surfaced immediately. A fallback is attempted only when:
+Transient failures include timeout-style failures, HTTP 429, and HTTP 5xx responses. Provider error messages take only scalar values from the error body; an error object without a message (e.g. `{"error":{"code":500}}`) yields “Fehlercode 500” or the generic message, never “Array” (since 4.3.6). The configured retry count is clamped to a maximum of two. Non-transient failures are surfaced immediately. A fallback is attempted only when:
 
 - a fallback provider is configured;
 - it is different from the primary provider;
@@ -691,12 +698,14 @@ Ob ein Typ tatsächlich übersetzt wird, entscheidet `supported_block_types`. Ni
 Übersetzungen werden in kleine Provider-Batches geteilt:
 
 - maximal 2.400 Zeichen pro Batch;
-- maximal 12 Segmente pro Batch;
-- ein einzelnes Segment über 2.400 Zeichen wird abgelehnt und muss im Editor geteilt werden;
+- maximal 40 Segmente pro Batch (kurze Segmente wie Tabellenzellen werden gebündelt; bis 4.3.5: 12);
+- ein einzelnes Segment über 2.400 Zeichen geht allein an den Provider, eines über 8.000 Zeichen wird abgelehnt und muss im Editor geteilt werden;
 - nicht unterstützte Blöcke bleiben bei entsprechender Konfiguration erhalten;
 - wenn kein unterstütztes Textsegment gefunden wird, kommt eine Warnung zurück.
 
-Die Limits verringern Timeouts und machen Teilfehler nachvollziehbarer.
+Seit 4.3.6 hat jede Übersetzung eine Obergrenze an Provider-Aufrufen: höchstens das Dreifache der geplanten Batches und höchstens 40 Aufrufe je Anfrage. Darin zählen auch das Halbieren nach unvollständiger Antwort, die Wiederholung unübersetzt zurückgegebener Segmente (ein Aufruf je Batch statt wie bisher einer je Segment), Wiederholungen der ganzen Operation und der Fallback-Provider. Braucht schon der Plan mehr als 40 Aufrufe, wird die Anfrage abgelehnt, bevor ein Provider angefragt wird. Die geplanten Aufrufe werden vor dem Start gegen Provider- und Benutzerkontingent reserviert, nicht verbrauchte Reservierungen danach freigegeben. Verhindert die Grenze eine Wiederholung, enthält das Ergebnis eine Warnung, dass einzelne Segmente unübersetzt sein können.
+
+Die Limits verringern Timeouts und Kosten und machen Teilfehler nachvollziehbarer.
 
 #### 5.3a Blockweise Übersetzung im Editor
 
@@ -775,6 +784,8 @@ Ein Provider-Eintrag kann unter anderem Label, ID, Typ, Aktivstatus, Profil, Mod
 
 Beim Löschen werden die zugehörigen Secrets über den Settings-Service entfernt. Vorher aktiven und Fallback-Provider prüfen.
 
+Wird der Endpoint auf einen anderen Host umgestellt, verwirft das CMS den gespeicherten API-Key (seit 4.3.6); den Schlüssel im selben Formular neu eingeben.
+
 ### 9. Feature-Gates und Profile
 
 Ein globales Gate ist der zentrale Schalter; der Provider-Scope ist die zweite Schranke. Erst wenn beide Ebenen erlauben, darf eine Funktion ausgeführt werden.
@@ -830,7 +841,9 @@ Quotas begrenzen unter anderem:
 - Wiederholungen;
 - Requests pro Benutzer und Tag;
 - Zeichen pro Benutzer und Tag;
-- Requests pro Provider und Monat.
+- Provider-Aufrufe pro Benutzer und Tag (seit 4.3.6, jeder echte Aufruf einschließlich Batches und Wiederholungen; Standard 1.000);
+- Requests pro Provider und Monat;
+- Provider-Aufrufe pro Anfrage (fest 40, seit 4.3.6).
 
 Retries und Fallback-Aufrufe werden zentral und atomar berücksichtigt.
 
@@ -844,7 +857,8 @@ Retries und Fallback-Aufrufe werden zentral und atomar berücksichtigt.
 | Übersetzung nicht verfügbar | globale Gates, Provider-Scopes, Locale-Allowlist und Benutzer-Capability |
 | Content-Entwurf abgelehnt | Briefing oder Kontext fehlt, Gate/Scope deaktiviert oder Quota erschöpft |
 | SEO-Antwort abgelehnt | Haupttext leer, Gate/Scope deaktiviert oder ungültiges JSON |
-| Große Übersetzung scheitert | langen Block teilen; Grenze 2.400 Zeichen/12 Segmente |
+| Große Übersetzung scheitert | langen Block teilen; Batches fassen 2.400 Zeichen/40 Segmente, eine Anfrage darf höchstens 40 Provider-Aufrufe auslösen |
+| Gespeicherter API-Key fehlt nach dem Speichern | Endpoint-Host wurde geändert; Schlüssel für den neuen Endpoint neu eingeben |
 | Provider-Timeout | Endpoint, Timeout, Providerlast und Fallback prüfen |
 | Lauf nicht im Verlauf | Request-Metriken deaktiviert oder Aufbewahrungszeit abgelaufen |
 
@@ -921,6 +935,7 @@ Der zentrale Executor prüft Policies und Quotas vor dem Provider-Aufruf. Transi
 - `CMS/core/Services/AI/AiExecutionService.php`
 - `CMS/core/Services/AI/AiQuotaService.php`
 - `CMS/core/Services/AI/QuotaAwareAiProvider.php`
+- `CMS/core/Services/AI/AiCallBudget.php`
 - `CMS/core/Services/AI/EditorJsTranslationPipeline.php`
 - `CMS/core/Services/AI/ContentDraftGenerationPipeline.php`
 - `CMS/core/Services/AI/SeoMetadataGenerationPipeline.php`
@@ -990,6 +1005,8 @@ Provider-Einträge enthalten unter anderem `id`, `type`, `label`, `enabled`, `pr
 
 Secrets werden separat unter Schlüsseln wie `provider_secret_<providerId>` gespeichert. Die Oberfläche zeigt nur den konfigurierten Status.
 
+Seit 4.3.6 verwirft ein geänderter Endpoint-Host (Schema, Host oder Port) das gespeicherte Secret dieses Providers, sofern beim selben Speichern kein neues eingegeben wird; der Admin erhält einen Hinweis und gibt den Schlüssel neu ein. So geht ein gespeicherter API-Key nicht an einen neuen Host. Ein Legacy-Schlüssel des Typs (z. B. `openai_api_key`) dient nur den Providern als Rückfall, die ihn schon vor dem Speichern mit demselben Typ und Host nutzten. Sobald ein anderer Provider dieses Typs auf ihn zurückfiele (Host oder Typ geändert oder neu angelegt, jeweils ohne eigenes und ohne neues Secret), wird er für genau diese unveränderten Provider als eigenes Secret übernommen und danach gelöscht; ein neu angelegter Provider erbt ihn nie und braucht einen eigenen Schlüssel. Die Secrets werden verworfen, bevor die neuen Endpoints gespeichert werden: Scheitert das Verwerfen, meldet das Speichern einen Fehler und der alte Endpoint bleibt bestehen.
+
 ### 18. Policy und Readiness
 
 Jeder Feature-Request muss globale Gates, Provideraktivierung, Profil/Beta, Feature-Scope, Benutzer-Capability, Locale-Allowlist, Endpoint, Modell/Deployment, Secret, Cloud-Egress-Freigabe und Quotas bestehen.
@@ -998,7 +1015,7 @@ Cloud-Endpoints benötigen HTTPS. Private Ollama-Endpoints werden nur bei exakte
 
 ### 19. Editor.js-Vertrag
 
-Die Pipeline verarbeitet Editor-Daten mit optionalem Titel, Excerpt, Slug, Contenttyp sowie Quell- und Zielsprache. Sie klassifiziert Blöcke, erhält oder verwirft nicht unterstützte Blöcke nach Konfiguration, extrahiert Textpfade, batcht mit 2.400 Zeichen/12 Segmenten, verlangt vollständige Antworten, schreibt in verschachtelte Originalpfade zurück, erzeugt einen lokalen Slug und liefert Statistiken.
+Die Pipeline verarbeitet Editor-Daten mit optionalem Titel, Excerpt, Slug, Contenttyp sowie Quell- und Zielsprache. Sie klassifiziert Blöcke, erhält oder verwirft nicht unterstützte Blöcke nach Konfiguration, extrahiert Textpfade, batcht mit 2.400 Zeichen/40 Segmenten und prüft die Aufrufgrenze (Abschnitt 5.3), verlangt vollständige Antworten, schreibt in verschachtelte Originalpfade zurück, erzeugt einen lokalen Slug und liefert Statistiken.
 
 Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen ist ein Fehler. Leere Providertexte fallen auf den Ausgangstext zurück, damit keine leeren Blöcke entstehen.
 
@@ -1008,7 +1025,7 @@ Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen is
 
 `ContentDraftGenerationPipeline` akzeptiert `summary`, `outline` oder `cta`, ein Briefing bis 2.000 Zeichen, Kontext bis 12.000 Zeichen, Tonalität bis 120 Zeichen, Locale, Provider und optionale Vorlage.
 
-Die Providerantwort muss `{"content":"..."}` liefern. Der Pipeline-Output wird sanitisiert und nicht persistiert. Der Mock Provider ermöglicht reproduzierbare lokale Tests.
+Die Providerantwort muss `{"content":"..."}` liefern. Der Pipeline-Output wird sanitisiert und nicht persistiert. Seit 4.3.6 werden nach dem Dekodieren der Entitäten erneut alle Tags entfernt; bei ungeschlossenen wie `&lt;svg onload=…` ohne `>` fällt das `<` vor Buchstabe, `/`, `!` oder `?` weg, der übrige Text bleibt. Ein Vergleich wie `Ladezeit &lt;2 s` oder `Kosten &lt; 5 Euro` bleibt als Text erhalten. Dasselbe gilt für alle Textfelder der SEO-Pipeline und für Titel und Kurzfassung einer Übersetzung. Der Mock Provider ermöglicht reproduzierbare lokale Tests.
 
 ### 21. SEO-Vertrag
 
@@ -1032,9 +1049,9 @@ Vorlagen sind keine Sicherheitsumgehung. Die Runtime ergänzt Regeln für untrus
 
 ### 23. Quota- und Ausführungssemantik
 
-`AiExecutionService` reserviert Benutzeroperationen und reale Provideraufrufe atomar über `AiQuotaService`. Retries und Fallbacks werden nach den Regeln des Quota-Service berücksichtigt. Die Zählerzeilen (`ai_quota_usage`) entstehen und ändern sich unter exklusiver Zeilensperre in fester Reihenfolge; seit 4.2.19 wird ein Deadlock zwischen gleichzeitigen Anfragen bis zu dreimal wiederholt, statt die Anfrage abzubrechen.
+`AiExecutionService` reserviert Benutzeroperationen und reale Provideraufrufe atomar über `AiQuotaService`. Retries und Fallbacks werden nach den Regeln des Quota-Service berücksichtigt. Seit 4.3.6 zählt jeder echte Provideraufruf zusätzlich gegen das Tageskontingent „Provider-Aufrufe pro Nutzer“ (`daily_provider_calls_per_user`), und ein `AiCallBudget` begrenzt eine logische Anfrage auf 40 Provideraufrufe, die sich Wiederholungen der ganzen Operation und der Fallback-Provider teilen. Die Tabelle `ai_quota_usage` legen nur Installation, Migration und die Laufzeit-Schemaprüfung an, nicht mehr jede Instanz von `AiQuotaService`. Die Zählerzeilen (`ai_quota_usage`) entstehen und ändern sich unter exklusiver Zeilensperre in fester Reihenfolge; seit 4.2.19 wird ein Deadlock zwischen gleichzeitigen Anfragen bis zu dreimal wiederholt, statt die Anfrage abzubrechen.
 
-Transiente Fehler umfassen Timeouts, HTTP 429 und HTTP 5xx. Der Retry-Wert wird auf höchstens zwei begrenzt. Nicht-transiente Fehler werden sofort weitergegeben. Ein Fallback ist nur bei konfiguriertem anderem Provider, transientem Primärfehler, erfolgreicher Policy-/Readiness-/Locale-Prüfung und erfolgreicher Quota-Reservierung zulässig.
+Transiente Fehler umfassen Timeouts, HTTP 429 und HTTP 5xx. Fehlermeldungen der Provider übernehmen nur skalare Werte aus der Fehlerantwort; ein Fehlerobjekt ohne Meldung (z. B. `{"error":{"code":500}}`) ergibt „Fehlercode 500“ oder die allgemeine Meldung, nie „Array“ (seit 4.3.6). Der Retry-Wert wird auf höchstens zwei begrenzt. Nicht-transiente Fehler werden sofort weitergegeben. Ein Fallback ist nur bei konfiguriertem anderem Provider, transientem Primärfehler, erfolgreicher Policy-/Readiness-/Locale-Prüfung und erfolgreicher Quota-Reservierung zulässig.
 
 ### 24. Audit und Datenschutz
 

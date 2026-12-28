@@ -158,6 +158,74 @@ T::run('Übersetzung: Titel und Kurzfassung als reiner Text, Editor.js bereinigt
     (new \ReflectionMethod($service, 'sanitizeTranslationResult'))->invokeArgs($service, [&$plain]);
     T::same('Kosten < 5 € & mehr', $plain['title'], 'Titel: Entitäten dekodiert, `<` vor Leerraum bleibt Text');
     T::same([true, false, 2000], [str_starts_with($plain['excerpt'], "Erste Zeile\nZweite Zeile"), str_contains($plain['excerpt'], '<b>'), mb_strlen($plain['excerpt'])], 'Kurzfassung: Zeilenumbruch bleibt, dekodierte Tags entfernt, höchstens 2000 Zeichen');
+    $plain = ['title' => 'Ladezeit &lt;2 s &lt;img src=x onerror=alert(1)', 'excerpt' => "Unter &lt;10 ms.\nZweiter Absatz &lt;/p", 'editor_data' => ['blocks' => []]];
+    (new \ReflectionMethod($service, 'sanitizeTranslationResult'))->invokeArgs($service, [&$plain]);
+    T::same(['Ladezeit <2 s img src=x onerror=alert(1)', "Unter <10 ms.\nZweiter Absatz /p"], [$plain['title'], $plain['excerpt']], 'AIHUB-11: `<` vor Ziffer bleibt Text, der Rest bleibt; ungeschlossene Tag-Anfänge verlieren ihr `<`');
+});
+
+T::run('SEO und Entwurf: entity-kodierte, ungeschlossene Tags werden entfernt (AIHUB-11)', static function () use ($provider): void {
+    $seo = (new SeoMetadataGenerationPipeline())->generate('ENTITY-PROBE Unser Produkt ist gut und hilft Teams bei der Planung.', 'post', 'de', $provider, []);
+    $fields = ['excerpt', 'focus_keyphrase', 'meta_title', 'meta_description', 'og_title', 'og_description', 'twitter_title', 'twitter_description'];
+    $withTag = [];
+    foreach ($fields as $field) {
+        if (preg_match('/<\s*[a-z!\/]/i', (string) ($seo[$field] ?? '')) === 1) {
+            $withTag[] = $field . '=' . (string) $seo[$field];
+        }
+    }
+    foreach ((array) ($seo['keywords'] ?? []) as $keyword) {
+        if (preg_match('/<\s*[a-z!\/]/i', (string) $keyword) === 1) {
+            $withTag[] = 'keywords=' . (string) $keyword;
+        }
+    }
+    T::same([], $withTag, 'kein Tag-Anfang (z. B. „<img src=x onerror=…“ ohne „>“) in den SEO-Textfeldern');
+    T::same('Kosten < 5 Euro', (string) ($seo['twitter_description'] ?? ''), '`<` vor Leerraum bleibt Text');
+    T::same('Ladezeit <2 s. Text iframe src=javascript:alert(1)', (string) ($seo['meta_description'] ?? ''), '`<` vor Ziffer bleibt Text, der Rest der Antwort bleibt erhalten; nur das `<` des Tag-Anfangs fällt weg');
+
+    $draft = (new ContentDraftGenerationPipeline())->generate('summary', 'ENTITY-PROBE Kurzfassung', 'Kontext', 'sachlich', 'de', $provider, []);
+    $text = json_encode($draft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
+    T::check($text !== '' && preg_match('/<\s*[a-z!\/]/i', $text) !== 1 && str_contains($text, 'Erster Satz.'), 'Entwurf: „&lt;svg onload=…“ ohne „>“ entfernt, Text bleibt', $text);
+    T::check(str_contains($text, 'Ladezeit <2 s.') && str_contains($text, 'Zweiter Absatz mit Fazit.'), 'Entwurf: „Ladezeit &lt;2 s“ bleibt Text, der folgende Absatz bleibt erhalten', $text);
+});
+
+T::run('Ollama: Erfolgsantwort ohne Text ergibt keine Warnung und keine Antwort „Array“ (AIHUB-15)', static function () use ($provider): void {
+    foreach (['ARRAY-CONTENT-PROBE' => '{"message":{"content":["x"]}}', 'ARRAY-RESPONSE-PROBE' => '{"response":{"a":1}}'] as $probe => $body) {
+        $warnings = [];
+        $result = null;
+        $error = '';
+        set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+            $warnings[] = $errstr;
+            return true;
+        });
+        try {
+            $result = $provider->complete([['role' => 'system', 'content' => 'probe'], ['role' => 'user', 'content' => $probe]]);
+        } catch (\RuntimeException $e) {
+            $error = $e->getMessage();
+        } finally {
+            restore_error_handler();
+        }
+        T::same([[], null, 'Ollama lieferte keine verwertbare Antwort zurück.'], [$warnings, $result, $error], $body . ': keine PHP-Warnung, Fehler statt Modellausgabe');
+    }
+});
+
+T::run('Übersetzung: Anbieter gibt den Quelltext zurück, Aufrufzahl bleibt begrenzt (AIHUB-08)', static function () use ($provider, $work): void {
+    $logLines = static fn (): int => count(array_filter(explode("\n", (string) @file_get_contents($work . '/requests.log'))));
+    $rows = [];
+    for ($row = 0; $row < 50; $row++) {
+        $rows[] = ['[echo] Zelle ' . $row . ' A mit Text', '[echo] Zelle ' . $row . ' B mit Text', '[echo] Zelle ' . $row . ' C mit Text', '[echo] Zelle ' . $row . ' D mit Text'];
+    }
+    $before = $logLines();
+    $result = EditorJsTranslationPipeline::getInstance()->translate(
+        ['title' => '', 'content_type' => 'post', 'source_locale' => 'de', 'target_locale' => 'en', 'editor_data' => ['blocks' => [['type' => 'table', 'data' => ['withHeadings' => false, 'content' => $rows]]]]],
+        $provider,
+        ['supported_block_types' => ['table'], 'skip_html_blocks' => true, 'preserve_unsupported_blocks' => true],
+        []
+    );
+    $calls = $logLines() - $before;
+    $planned = (int) ($result['stats']['planned_batches'] ?? 0);
+    T::same(200, (int) ($result['stats']['translated_segments'] ?? 0), '200 Tabellenzellen als Segmente');
+    T::check($planned > 0 && $calls <= min(40, 3 * $planned), '200 Zellen, Echo-Antwort: ' . $calls . ' HTTP-Aufrufe für ' . $planned . ' geplante Batches (Grenze ' . min(40, 3 * $planned) . '; vorher 217)');
+    T::same($calls, (int) ($result['stats']['translation_batches'] ?? -1), 'Statistik zählt jeden Provider-Aufruf');
+    T::same('[echo] Zelle 0 A mit Text', (string) ($result['editor_data']['blocks'][0]['data']['content'][0][0] ?? ''), 'unveränderte Segmente bleiben erhalten');
 });
 
 T::run('Keine Schreibaktionen', static function () use ($work): void {

@@ -272,4 +272,87 @@ abstract class AbstractPromptingAiProvider implements AiProviderInterface
 
         return true;
     }
+
+    /**
+     * Fehlermeldung aus einer Transport-Antwort des HTTP-Clients (`error`, `status`, `body`).
+     *
+     * Audit 4.3.6 (AIHUB-15): Anbieter liefern Fehlerobjekte in unterschiedlicher Form, z. B. `{"error":{"code":500}}`.
+     * Übernommen werden nur skalare Werte aus den Pfaden `$messagePaths`; ein Array wird nie in Text umgewandelt
+     * (vorher: PHP-Warnung „Array to string conversion“ und die Meldung „Array“). Ohne skalare Meldung bleibt ein
+     * skalarer Fehlercode (`error.code`, `error.type`, `code`) als Hinweis, sonst die allgemeine Meldung `$fallback`.
+     * Das Format „<Label>: HTTP-Status <n>. <Meldung>“ bleibt, damit Wiederholung und Fallback 429/5xx erkennen.
+     *
+     * @param array<string, mixed> $response
+     * @param list<list<string>> $messagePaths
+     */
+    protected function buildProviderErrorMessage(array $response, string $providerLabel, string $fallback, array $messagePaths): string
+    {
+        $message = self::scalarErrorText($response['error'] ?? null);
+        $status = is_scalar($response['status'] ?? null) ? max(0, (int) $response['status']) : 0;
+        $body = is_string($response['body'] ?? null) ? trim($response['body']) : '';
+
+        if ($body !== '') {
+            try {
+                $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                $decoded = null; // Kein JSON: Meldung des Transports bleibt.
+            }
+
+            if (is_array($decoded)) {
+                $bodyMessage = '';
+                foreach ($messagePaths as $path) {
+                    $bodyMessage = self::scalarErrorText(self::valueAtPath($decoded, $path));
+                    if ($bodyMessage !== '') {
+                        break;
+                    }
+                }
+
+                if ($bodyMessage === '') {
+                    foreach ([['error', 'code'], ['error', 'type'], ['code']] as $path) {
+                        $code = self::scalarErrorText(self::valueAtPath($decoded, $path));
+                        if ($code !== '') {
+                            $bodyMessage = 'Fehlercode ' . (function_exists('mb_substr') ? mb_substr($code, 0, 80, 'UTF-8') : substr($code, 0, 80));
+                            break;
+                        }
+                    }
+                }
+
+                if ($bodyMessage !== '') {
+                    $message = $bodyMessage;
+                }
+            }
+        }
+
+        $message = $message !== '' ? $message : $fallback;
+        if ((function_exists('mb_strlen') ? mb_strlen($message, 'UTF-8') : strlen($message)) > 500) {
+            $message = rtrim(function_exists('mb_substr') ? mb_substr($message, 0, 499, 'UTF-8') : substr($message, 0, 499)) . '…';
+        }
+
+        return $providerLabel . ': ' . ($status > 0 ? 'HTTP-Status ' . $status . '. ' : '') . $message;
+    }
+
+    /** @param list<string> $path */
+    private static function valueAtPath(mixed $value, array $path): mixed
+    {
+        foreach ($path as $key) {
+            if (!is_array($value) || !array_key_exists($key, $value)) {
+                return null;
+            }
+            $value = $value[$key];
+        }
+
+        return $value;
+    }
+
+    /** Skalarer Wert als einzeilige Meldung ohne Steuerzeichen; Arrays, Objekte, `null` und Wahrheitswerte ergeben ''. */
+    private static function scalarErrorText(mixed $value): string
+    {
+        if (!is_string($value) && !is_int($value) && !is_float($value)) {
+            return '';
+        }
+
+        $text = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) $value) ?? '';
+
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    }
 }

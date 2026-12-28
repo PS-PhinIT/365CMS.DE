@@ -521,6 +521,8 @@ final class AiServicesModule
             if (!$this->settings->saveProviders($meta, $providerEntries, $secretValues, $clearSecrets)) {
                 return ['success' => false, 'error' => 'Provider-Einstellungen konnten nicht gespeichert werden.'];
             }
+            // Audit 4.3.6 (AIHUB-09): neuer Endpoint-Host ohne neuen Schlüssel → gespeicherter Schlüssel wurde verworfen.
+            $droppedSecrets = $this->settings->getSecretsDroppedOnEndpointChange();
 
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SETTING,
@@ -534,9 +536,17 @@ final class AiServicesModule
                     'provider_enabled' => !empty($providerEntry['enabled']),
                     'secrets_updated' => count($secretValues),
                     'secrets_cleared' => $clearSecrets,
+                    'secrets_dropped_endpoint_changed' => $droppedSecrets,
                 ],
                 'info'
             );
+
+            if ($droppedSecrets !== []) {
+                return [
+                    'success' => true,
+                    'message' => 'Provider-Einstellungen gespeichert. Der gespeicherte API-Key wurde verworfen, weil sich der Endpoint-Host geändert hat. Bitte den Schlüssel für den neuen Endpoint neu eingeben.',
+                ];
+            }
 
             return ['success' => true, 'message' => 'Provider-Einstellungen gespeichert.'];
         } catch (\Throwable $e) {
@@ -905,6 +915,7 @@ final class AiServicesModule
                 'retry_count' => $this->sanitizeInt((int) ($post['retry_count'] ?? 1), 0, 2),
                 'daily_requests_per_user' => $this->sanitizeInt((int) ($post['daily_requests_per_user'] ?? 40), 1, 5000),
                 'daily_chars_per_user' => $this->sanitizeInt((int) ($post['daily_chars_per_user'] ?? 120000), 500, 2000000),
+                'daily_provider_calls_per_user' => $this->sanitizeInt((int) ($post['daily_provider_calls_per_user'] ?? 1000), 10, 1000000),
                 'monthly_requests_per_provider' => $this->sanitizeInt((int) ($post['monthly_requests_per_provider'] ?? 5000), 10, 1000000),
             ];
 

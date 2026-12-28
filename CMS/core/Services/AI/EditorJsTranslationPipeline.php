@@ -11,8 +11,14 @@ final class EditorJsTranslationPipeline
 {
     private static ?self $instance = null;
     private const int MAX_TRANSLATION_BATCH_CHARACTERS = 2400;
-    private const int MAX_TRANSLATION_BATCH_SEGMENTS = 12;
+    /**
+     * Audit 4.3.6 (AIHUB-08): kurze Segmente (Tabellenzellen, Listenpunkte) werden zu größeren Stapeln gebündelt; das
+     * Zeichenbudget je Aufruf bleibt 2400. Vorher 12 Segmente je Aufruf: 200 Zellen ergaben 17 Batches.
+     */
+    private const int MAX_TRANSLATION_BATCH_SEGMENTS = 40;
     private const int MAX_SINGLE_SEGMENT_CHARACTERS = 8000;
+    /** Obergrenze aller Provider-Aufrufe einer Übersetzung: höchstens das Dreifache der geplanten Batches (Wiederholungen). */
+    private const int MAX_CALLS_PER_PLANNED_BATCH = 3;
 
     public static function getInstance(): self
     {
@@ -99,7 +105,7 @@ final class EditorJsTranslationPipeline
             'target_locale' => (string) ($payload['target_locale'] ?? 'en'),
             'prompt_template' => $promptTemplate,
         ];
-        [$translatedTexts, $translationBatchCount] = $this->translateSegmentsInBatches($segments, $provider, $translationContext);
+        [$translatedTexts, $translationBatchCount, $callStats] = $this->translateSegmentsInBatches($segments, $provider, $translationContext);
 
         foreach ($segments as $segmentIndex => $segment) {
             $translatedText = (string) ($translatedTexts[$segmentIndex] ?? ($segment['text'] ?? ''));
@@ -130,12 +136,16 @@ final class EditorJsTranslationPipeline
             'editor_json' => $editorJson,
             'warnings' => $segments === []
                 ? ['Keine unterstützten Textsegmente für die Übersetzung gefunden. Nicht unterstützte Blöcke wurden unverändert übernommen.']
-                : [],
+                : ($callStats['unretried'] > 0
+                    ? [sprintf('Die Obergrenze von %d Provider-Aufrufen für diese Übersetzung ist erreicht; %d Textsegment(e) wurden nicht erneut angefragt und können unübersetzt sein.', $callStats['limit'], $callStats['unretried'])]
+                    : []),
             'stats' => [
                 'total_blocks' => count($blocks),
                 'translated_blocks' => count($translatedBlockIndexes),
                 'translated_segments' => count($segments),
                 'translation_batches' => $translationBatchCount,
+                'planned_batches' => $callStats['planned'],
+                'provider_call_limit' => $callStats['limit'],
                 'preserved_blocks' => $preservedBlockCount,
                 'dropped_blocks' => $droppedBlockCount,
                 'skipped_block_types' => array_values($skippedBlockTypes),
@@ -146,30 +156,77 @@ final class EditorJsTranslationPipeline
     /**
      * Translates compact batches to avoid response token limits and long-running provider requests.
      *
+     * Audit 4.3.6 (AIHUB-08): Die Batches werden vorab geplant. Alle Provider-Aufrufe der Übersetzung (Batches, Halbierung
+     * nach unvollständiger Antwort, Wiederholung unübersetzter Segmente) sind auf das Dreifache der geplanten Batches und
+     * auf das Aufrufbudget der Anfrage (AiCallBudget, höchstens 40) begrenzt. Braucht schon der Plan mehr Aufrufe, bricht
+     * die Übersetzung ab, bevor ein Provider angefragt wird. Über QuotaAwareAiProvider werden die geplanten Aufrufe vor dem
+     * Start gegen Provider- und Benutzerkontingent reserviert; nicht verbrauchte Reservierungen werden danach freigegeben.
+     *
      * @param list<array<string, mixed>> $segments
      * @param array<string, mixed> $context
-     * @return array{0:list<string>,1:int}
+     * @return array{0:list<string>,1:int,2:array{planned:int,limit:int,unretried:int}}
      */
     private function translateSegmentsInBatches(array $segments, AiProviderInterface $provider, array $context): array
     {
         if ($segments === []) {
-            return [[], 0];
+            return [[], 0, ['planned' => 0, 'limit' => 0, 'unretried' => 0]];
         }
 
+        $batches = $this->planBatches($segments);
+        $plannedBatches = count($batches);
+        $available = AiCallBudget::MAX_CALLS_PER_OPERATION;
+        if ($provider instanceof QuotaAwareAiProvider) {
+            $available = min($available, $provider->getRemainingCalls());
+        }
+
+        if ($plannedBatches > $available) {
+            throw new \InvalidArgumentException(sprintf(
+                'Die Übersetzung bräuchte %d Provider-Aufrufe, erlaubt sind höchstens %d je Anfrage. Bitte den Inhalt in kleinere Blöcke aufteilen oder blockweise übersetzen.',
+                $plannedBatches,
+                $available
+            ));
+        }
+
+        $state = [
+            'calls' => 0,
+            'limit' => min($available, self::MAX_CALLS_PER_PLANNED_BATCH * $plannedBatches),
+            'unretried' => 0,
+            // Noch nicht begonnene geplante Batches: ihre Aufrufe bleiben für sie reserviert, Wiederholungen nehmen sie nicht weg.
+            'pending' => $plannedBatches,
+        ];
         $translatedTexts = [];
+
+        if ($provider instanceof QuotaAwareAiProvider) {
+            $provider->reserveCalls($plannedBatches);
+        }
+
+        try {
+            foreach ($batches as $batch) {
+                $state['pending']--;
+                foreach ($this->translateTextsWithRecovery($batch, $provider, $context, $state) as $translation) {
+                    $translatedTexts[] = $translation;
+                }
+            }
+        } finally {
+            if ($provider instanceof QuotaAwareAiProvider) {
+                $provider->releaseReservedCalls();
+            }
+        }
+
+        return [$translatedTexts, $state['calls'], ['planned' => $plannedBatches, 'limit' => $state['limit'], 'unretried' => $state['unretried']]];
+    }
+
+    /**
+     * Bündelt die Segmente in Reihenfolge zu Batches (Zeichenbudget und Segmentzahl je Aufruf).
+     *
+     * @param list<array<string, mixed>> $segments
+     * @return list<list<string>>
+     */
+    private function planBatches(array $segments): array
+    {
+        $batches = [];
         $batch = [];
         $batchCharacterCount = 0;
-        $batchCount = 0;
-
-        $translateBatch = function (array $texts) use ($provider, $context, &$translatedTexts, &$batchCount): void {
-            if ($texts === []) {
-                return;
-            }
-
-            foreach ($this->translateTextsWithRecovery($texts, $provider, $context, $batchCount) as $translation) {
-                $translatedTexts[] = $translation;
-            }
-        };
 
         foreach ($segments as $segment) {
             $text = (string) ($segment['text'] ?? '');
@@ -182,7 +239,7 @@ final class EditorJsTranslationPipeline
             $wouldExceedSegmentLimit = count($batch) >= self::MAX_TRANSLATION_BATCH_SEGMENTS;
 
             if ($wouldExceedCharacterLimit || $wouldExceedSegmentLimit) {
-                $translateBatch($batch);
+                $batches[] = $batch;
                 $batch = [];
                 $batchCharacterCount = 0;
             }
@@ -191,62 +248,101 @@ final class EditorJsTranslationPipeline
             $batchCharacterCount += $textCharacterCount;
         }
 
-        $translateBatch($batch);
+        if ($batch !== []) {
+            $batches[] = $batch;
+        }
 
-        return [$translatedTexts, $batchCount];
+        return $batches;
+    }
+
+    /**
+     * @param list<string> $texts
+     * @param array<string, mixed> $context
+     * @param array{calls:int,limit:int,unretried:int,pending:int} $state
+     * @return list<string>
+     */
+    private function callProvider(array $texts, AiProviderInterface $provider, array $context, array &$state): array
+    {
+        if ($state['calls'] >= $state['limit']) {
+            throw new \RuntimeException(sprintf('Die Obergrenze von %d Provider-Aufrufen für diese Übersetzung ist erreicht.', $state['limit']));
+        }
+
+        $state['calls']++;
+
+        return $provider->translateBatch($texts, $context);
     }
 
     /**
      * Translates a batch and recovers from partial model failures: an incomplete/invalid batch response is
-     * split into halves, and segments returned unchanged (still in source language) are retried one by one.
-     * This prevents long documents from ending up with mixed source/target language blocks.
+     * split into halves, and segments returned unchanged (still in source language) are retried together in
+     * one further call per batch (AIHUB-08: vorher ein Aufruf je Segment). Recovery only runs while the call
+     * limit of the translation allows it.
      *
      * @param list<string> $texts
      * @param array<string, mixed> $context
+     * @param array{calls:int,limit:int,unretried:int,pending:int} $state
      * @return list<string>
      */
-    private function translateTextsWithRecovery(array $texts, AiProviderInterface $provider, array $context, int &$batchCount): array
+    private function translateTextsWithRecovery(array $texts, AiProviderInterface $provider, array $context, array &$state): array
     {
         try {
-            $translations = $provider->translateBatch($texts, $context);
-            $batchCount++;
+            $translations = $this->callProvider($texts, $provider, $context, $state);
             if (count($translations) !== count($texts)) {
                 throw new \RuntimeException('AI-Provider lieferte keine vollständige Übersetzungsantwort für einen Teilauftrag.');
             }
         } catch (\RuntimeException $e) {
-            if (count($texts) <= 1 || !$this->isRecoverableBatchFailure($e)) {
+            // Halbieren braucht mindestens zwei weitere Aufrufe innerhalb der Obergrenze.
+            if (count($texts) <= 1 || !$this->isRecoverableBatchFailure($e) || $state['calls'] + 2 + $state['pending'] > $state['limit']) {
                 throw $e;
             }
 
             $half = intdiv(count($texts), 2);
 
             return [
-                ...$this->translateTextsWithRecovery(array_slice($texts, 0, $half), $provider, $context, $batchCount),
-                ...$this->translateTextsWithRecovery(array_slice($texts, $half), $provider, $context, $batchCount),
+                ...$this->translateTextsWithRecovery(array_slice($texts, 0, $half), $provider, $context, $state),
+                ...$this->translateTextsWithRecovery(array_slice($texts, $half), $provider, $context, $state),
             ];
         }
 
         $result = [];
+        $untranslated = [];
         foreach (array_values($translations) as $index => $translation) {
-            $source = $texts[$index];
             $translation = is_string($translation) ? $translation : '';
+            $result[$index] = $translation;
+            if (count($texts) > 1 && $this->looksUntranslated($texts[$index], $translation)) {
+                $untranslated[] = $index;
+            }
+        }
 
-            if (count($texts) > 1 && $this->looksUntranslated($source, $translation)) {
+        if ($untranslated !== []) {
+            if ($state['calls'] + 1 + $state['pending'] > $state['limit']) {
+                $state['unretried'] += count($untranslated);
+            } else {
+                $retrySources = array_map(static fn (int $index): string => $texts[$index], $untranslated);
                 try {
-                    $single = $provider->translateBatch([$source], $context);
-                    $batchCount++;
-                    $translation = is_string($single[0] ?? null) ? $single[0] : $translation;
+                    $retried = $this->callProvider($retrySources, $provider, $context, $state);
+                    if (count($retried) === count($retrySources)) {
+                        foreach (array_values($retried) as $position => $translation) {
+                            if (is_string($translation) && trim($translation) !== '') {
+                                $result[$untranslated[$position]] = $translation;
+                            }
+                        }
+                    }
                 } catch (\RuntimeException $e) {
                     if (!$this->isRecoverableBatchFailure($e)) {
                         throw $e;
                     }
                 }
             }
-
-            $result[] = trim($translation) !== '' ? $translation : $source;
         }
 
-        return $result;
+        $output = [];
+        foreach ($texts as $index => $source) {
+            $translation = $result[$index] ?? '';
+            $output[] = trim($translation) !== '' ? $translation : $source;
+        }
+
+        return $output;
     }
 
     private function looksUntranslated(string $source, string $translation): bool
