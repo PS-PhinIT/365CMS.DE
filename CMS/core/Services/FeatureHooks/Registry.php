@@ -46,9 +46,10 @@ final class Registry
         WebhookHooks::class,
         AlertHooks::class,
         InvoiceHooks::class,
-        CommunityHooks::class,
-        // Audit 4.3.6 (PRIV-03): Exportdateien bei Löschung und im täglichen Cron.
+        // Audit 4.3.6 (PRIV-03): Exportdateien bei Löschung und im täglichen Cron (Reihenfolge über Hook-Prioritäten).
         PrivacyHooks::class,
+        // Bleibt zuletzt (Suite community-settings prüft die Reihenfolge).
+        CommunityHooks::class,
     ];
 
     private static bool $registered = false;

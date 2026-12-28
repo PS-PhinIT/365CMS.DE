@@ -692,6 +692,13 @@ T::run('THEME-27: Legacy-Anmeldevorlagen in der Seitensprache', static function 
             T::check(str_contains($main, 'name="terms"'), $path . ': Zustimmung zu den Nutzungsbedingungen weiter abgefragt');
         }
         $pdo->exec("INSERT INTO cms_pages (title, slug, content, status) VALUES ('AGB', 'agb', '<p>Nutzungsbedingungen</p>', 'published')");
+        // Direkt geschrieben, also ohne neue Inhaltsversion wie beim Speichern im Admin: Seit cms-default 1.2.0 (PERF-10) liegt die
+        // Liste der optionalen Seiten im Cache je CacheManager::siteContentVersion().
+        $bumpContentVersion = static function () use ($pdo): void {
+            $current = (int) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'site_content_version'")->fetchColumn();
+            tcSetOption($pdo, 'site_content_version', (string) max(time(), $current + 1));
+        };
+        $bumpContentVersion();
         try {
             foreach (['/register', '/en/register'] as $path) {
                 $main = tcSection(tcRequest($base, $path)['body'], '/<main\b/i', '/<\/main>/i');
@@ -700,6 +707,7 @@ T::run('THEME-27: Legacy-Anmeldevorlagen in der Seitensprache', static function 
             T::same(200, tcRequest($base, '/agb')['status'], '/agb: Status 200');
         } finally {
             $pdo->exec("DELETE FROM cms_pages WHERE slug = 'agb'");
+            $bumpContentVersion();
         }
         $de = tcSection(tcRequest($base, '/login')['body'], '/<main\b/i', '/<\/main>/i');
         T::check(str_contains($de, 'Anmelden'), '/login: deutsche Vorlage weiter deutsch');

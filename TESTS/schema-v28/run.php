@@ -216,7 +216,8 @@ T::run('Recht manage_alerts im Rollen-Katalog', static function () use ($src): v
 });
 
 T::run('Konto-Löschung und Aufbewahrung', static function (): void {
-    T::same(['alert_state' => 'acknowledged_by'], \CMS\Services\UserDataEraser::NULLIFY, 'UserDataEraser: acknowledged_by wird geleert, nicht gelöscht');
+    // Seit 4.3.6 (PRIV-05) leert NULLIFY auch den Kontobezug von Statistikzeilen (Suite privacy-data); hier zählt der Eintrag für alert_state.
+    T::same('acknowledged_by', \CMS\Services\UserDataEraser::NULLIFY['alert_state'] ?? null, 'UserDataEraser: acknowledged_by wird geleert, nicht gelöscht');
     T::check(!in_array('alert_state', \CMS\Services\UserDataEraser::TABLES, true), 'alert_state ist keine Lösch-Tabelle');
     if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
         $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);

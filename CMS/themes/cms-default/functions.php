@@ -1957,7 +1957,8 @@ if (!function_exists('meridian_optional_page_slugs')) {
  */
 function meridian_optional_page_slugs(): array
 {
-    return ['about', 'ueber-uns', 'ueber', 'impressum', 'datenschutz'];
+    // `agb`: Link auf die Nutzungsbedingungen im Registrierungsformular (THEME-11), nur mit veröffentlichter Seite.
+    return ['about', 'ueber-uns', 'ueber', 'impressum', 'datenschutz', 'agb'];
 }
 }
 
