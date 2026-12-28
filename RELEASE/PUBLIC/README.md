@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.3.9, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins neu aus dem Repository 365CMS.DE-PLUGINS, Themes unverändert aus dem Stand vom 13.12.2026).
+Stand: 365CMS 4.3.9, 6 Plugins, 13 Themes, erzeugt am 28.12.2026 (Plugins und Themes neu aus den Repositories 365CMS.DE-PLUGINS und 365CMS.DE-THEME nach dem Audit gegen 365CMS 4.3.8).
 
 ## Aufbau
 
@@ -50,32 +50,32 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.3 |
-| cms-365netexpertsandcompanie | 2.2.3 |
-| cms-beratung | 3.2.3 |
-| cms-booking | 4.2.4 |
-| cms-projects | 4.1.3 |
-| cms-promos | 4.2.3 |
+| cms-365neteventsandspeaker | 4.2.4 |
+| cms-365netexpertsandcompanie | 2.2.4 |
+| cms-beratung | 3.2.4 |
+| cms-booking | 4.2.5 |
+| cms-projects | 4.1.4 |
+| cms-promos | 4.2.4 |
 
 ### Themes
 
 | Slug | Version |
 |---|---|
-| academy365 | 4.1.2 |
-| buildbase | 4.1.2 |
-| business | 4.1.2 |
-| cms-newspaper | 2.1.1 |
-| feder | 2.1.2 |
-| kompass | 2.1.1 |
-| kontor | 2.1.1 |
-| logilink | 2.1.1 |
-| medcarepro | 2.1.1 |
-| personalflow | 2.1.1 |
-| ptc | 4.1.1 |
-| rundschau | 2.1.1 |
-| technexus | 2.1.1 |
+| academy365 | 4.4.0 |
+| buildbase | 4.4.0 |
+| business | 4.4.0 |
+| cms-newspaper | 2.4.0 |
+| feder | 2.4.0 |
+| kompass | 2.4.0 |
+| kontor | 2.4.0 |
+| logilink | 2.5.0 |
+| medcarepro | 2.5.0 |
+| personalflow | 2.5.0 |
+| ptc | 4.4.0 |
+| rundschau | 2.4.0 |
+| technexus | 2.4.0 |
 
-Die Plugins sind mit 365CMS 4.3.8 geprüft, die Themes mit 4.2.24 (`tested_up_to`, mit 4.3.0 bis 4.3.9 nicht erneut geprüft und deshalb unverändert). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+Plugins und Themes sind mit 365CMS 4.3.8 geprüft (`tested_up_to`). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
 
 ## Neu bauen
 
@@ -91,7 +91,7 @@ php RELEASE/tools/build-release.php --check=<version>   # prüft die Pakete gege
 
 Committet werden nur `RELEASE/PUBLIC/`, `RELEASE/README-<version>.md` und `CMS/update.json`. Die Zwischendateien `RELEASE/365CMS-<version>-*` bleiben lokal (`.gitignore`); ohne sie prüft `--check` die Pakete in `RELEASE/PUBLIC/core/365cms/` und liest das Manifest aus dem Vollpaket. Die Pakete früherer Versionen stehen nur in der Git-Historie.
 
-**Stand 28.12.2026:** Die sechs Plugin-Pakete kommen direkt aus dem Repository 365CMS.DE-PLUGINS und stehen noch nicht im Seed-Katalog. Vor dem nächsten Seed-Import den Seed dort neu bauen, sonst schreibt der Sync die Plugins mit den alten Versionen zurück.
+**Stand 28.12.2026:** Die sechs Plugin-Pakete und die 13 Theme-Pakete kommen direkt aus den Repositories 365CMS.DE-PLUGINS und 365CMS.DE-THEME und stehen noch nicht im Seed-Katalog. Vor dem nächsten Seed-Import den Seed dort neu bauen, sonst schreibt der Sync Plugins und Themes mit den alten Versionen zurück.
 
 Sonst stammen die Plugin- und Theme-Pakete unverändert aus dem Seed-Katalog des Plugins cms-marketplace (Repository 365CMS.DE-PhinIT_PLUGINS, `cms-marketplace/seed/`). Die SHA-256 stimmt deshalb mit dem Seed-Import des Marketplace überein. Das Core-Paket kommt aus den Zwischendateien `RELEASE/365CMS-<version>-*` von `build-release.php`.
 
