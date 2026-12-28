@@ -5,10 +5,12 @@
  * (EC P-256, WebAuthn-Assertion und Attestation `none` hier erzeugt). Wird von `run.php` eingebunden.
  *
  *  - AUTH-01: Passwort-Anmeldung × {nur TOTP, nur Passkey mit UV, beides, kein Faktor}; ein Konto unter MFA-Zwang mit Passkey als
- *    einzigem Faktor kommt ohne Passkey-Assertion nicht in den Mitgliederbereich. Assertion ohne UV-Bit, mit fremdem Passkey oder
- *    wiederholt: abgelehnt. Entra-Anmeldung ohne `amr`-Nachweis (Kindprozess, `EntraSsoService::finishLogin()`) für dieselben Konten.
+ *    einzigem Faktor kommt ohne Passkey-Assertion nicht in den Mitgliederbereich. Assertion ohne UV-Bit, mit fremdem Passkey, mit
+ *    eigenem Passkey ohne bekannte User Verification (`user_verified` NULL), mit abgelaufener (> 300 s) oder wiederholter
+ *    Challenge: abgelehnt; nach fünf Fehlversuchen ist die ausstehende Anmeldung verworfen. Entra-Anmeldung ohne `amr`-Nachweis (Kindprozess, `EntraSsoService::finishLogin()`) für dieselben Konten.
  *  - AUTH-03: Passkey-Registrierung bei Schreibfehler der Datenbank meldet einen Fehler, ohne Ausnahmetext.
- *  - REFS-19: Anmeldung und angemeldete Aufrufe von Login, Registrierung und Passwort-Reset mit genau einer Weiterleitung.
+ *  - REFS-19: Anmeldung und angemeldete Aufrufe von Login, Registrierung und Passwort-Reset mit genau einer Weiterleitung;
+ *    Mitglied ruft `/admin` oder `/admin/posts` auf: ein Sprung auf `/member/dashboard`.
  *
  *   CMS_TEST_DB_HOST=127.0.0.1 CMS_TEST_DB_USER=… CMS_TEST_DB_PASS=… php TESTS/mfa-enforcement/run.php [-v]
  *
@@ -170,11 +172,52 @@ T::run('Audit 4.3.6 AUTH-01: Passkey-Assertion als zweiter Schritt', static func
     $audit = $pdo->query("SELECT action FROM cms_audit_log WHERE entity_id = " . (int) $userIds['ed_pk'] . " AND action IN ('mfa_passkey_success', 'mfa_verification_failed') ORDER BY id")->fetchAll(\PDO::FETCH_COLUMN);
     T::same(['mfa_verification_failed', 'mfa_verification_failed', 'mfa_passkey_success'], $audit, 'Audit: zwei Fehlversuche (ohne UV, fremder Passkey), dann Erfolg');
     T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'mfa_verify' AND username = 'user:" . (int) $userIds['ed_pk'] . "'")->fetchColumn(), 'Fehlversuche zählen im Kontolimit mfa_verify, der Erfolg nicht');
+
+    // (b) Passkey des eigenen Kontos ohne bekannte User Verification (user_verified NULL), Assertion mit UV-Bit: abgelehnt.
+    $legacy = new MfaE2eAuthenticator();
+    $pdo->prepare("INSERT INTO cms_passkey_credentials (user_id, credential_id, public_key, sign_count, name, user_verified) VALUES (?, ?, ?, 0, 'Alt', NULL)")
+        ->execute([$userIds['ed_pk'], base64_encode($legacy->credentialId), $legacy->publicKeyPem()]);
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $jar = mfaE2eJar();
+    mfaE2eLogin($base, $jar, 'ed_pk', MFA_E2E_PASSWORD);
+    $page = mfaE2eChallengePage($base, $jar);
+    $unverified = mfaE2eHttp($base, '/mfa-challenge', $jar, ['csrf_token' => $page['csrf']] + $legacy->assertion($page['challenge'], $origin, 0x05, 1));
+    T::same('/mfa-challenge', (string) parse_url($unverified['location'], PHP_URL_PATH), 'eigener Passkey mit user_verified NULL (UV-Bit gesetzt): zurück zur Abfrage');
+    T::same(302, mfaE2eHttp($base, '/member/dashboard', $jar)['status'], 'Passkey ohne bekannte User Verification: keine Sitzung');
+    $reason = $pdo->query("SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.reason')) FROM cms_audit_log WHERE entity_id = " . (int) $userIds['ed_pk'] . " AND action = 'mfa_verification_failed' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    T::same('not_user_verified', $reason, 'Audit: Grund not_user_verified');
+
+    // (a) Challenge älter als 300 s (Zeitstempel in der Sitzungsdatei zurückgesetzt): korrekt signierte UV-Assertion abgelehnt.
+    $page = mfaE2eChallengePage($base, $jar);
+    $aged = mfaE2eSessionSet(mfaE2eSessionId($jar), 'mfa_passkey_challenge_at', '-301'); // Schlüssel Auth::SESSION_MFA_PASSKEY_CHALLENGE_AT
+    T::same(true, $aged, 'Sitzungsdatei: Zeitpunkt der Challenge auf time() - 301 gesetzt', is_string($aged) ? mb_substr($aged, 0, 400) : '');
+    $expired = mfaE2eHttp($base, '/mfa-challenge', $jar, ['csrf_token' => $page['csrf']] + $keys['ed_pk']->assertion($page['challenge'], $origin, 0x05, 20));
+    T::same('/mfa-challenge', (string) parse_url($expired['location'], PHP_URL_PATH), 'abgelaufene Challenge: zurück zur Abfrage');
+    T::check(str_contains(mfaE2eHttp($base, '/mfa-challenge', $jar)['body'], 'Die Passkey-Abfrage ist abgelaufen'), 'abgelaufene Challenge: Meldung „Die Passkey-Abfrage ist abgelaufen“');
+    T::same(302, mfaE2eHttp($base, '/member/dashboard', $jar)['status'], 'abgelaufene Challenge: keine Sitzung');
+    T::same(7, (int) $pdo->query('SELECT sign_count FROM cms_passkey_credentials WHERE user_id = ' . (int) $userIds['ed_pk'] . ' AND user_verified = 1')->fetchColumn(), 'abgelaufene Challenge: Signaturzähler unverändert');
+
+    // (c) Fünf Fehlversuche in einer Anmeldung: ausstehende Anmeldung verworfen, auch ein korrekter Passkey hilft danach nicht.
+    $pdo->exec('DELETE FROM cms_login_attempts');
+    $jar = mfaE2eJar();
+    mfaE2eLogin($base, $jar, 'ed_pk', MFA_E2E_PASSWORD);
+    for ($attempt = 1; $attempt <= 5; $attempt++) {
+        $page = mfaE2eChallengePage($base, $jar);
+        T::check($page['challenge'] !== '', "Fehlversuch {$attempt}: Abfrage noch offen");
+        mfaE2eHttp($base, '/mfa-challenge', $jar, ['csrf_token' => $page['csrf']] + $keys['ed_pk']->assertion($page['challenge'], $origin, 0x01, 30 + $attempt));
+    }
+    $after = mfaE2eHttp($base, '/mfa-challenge', $jar);
+    T::same([302, '/cms-login'], [$after['status'], (string) parse_url($after['location'], PHP_URL_PATH)], 'nach fünf Fehlversuchen: GET /mfa-challenge → /cms-login');
+    $fresh = mfaE2eChallengePage($base, $jar);
+    $late = mfaE2eHttp($base, '/mfa-challenge', $jar, ['csrf_token' => $fresh['csrf'] !== '' ? $fresh['csrf'] : $page['csrf']] + $keys['ed_pk']->assertion($fresh['challenge'] !== '' ? $fresh['challenge'] : $page['challenge'], $origin, 0x05, 40));
+    T::check(!str_starts_with((string) parse_url($late['location'], PHP_URL_PATH), '/member'), 'nach fünf Fehlversuchen: korrekter Passkey schließt die Anmeldung nicht ab', $late['location']);
+    T::same(302, mfaE2eHttp($base, '/member/dashboard', $jar)['status'], 'nach fünf Fehlversuchen: keine Sitzung');
+    T::same(5, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'mfa_verify' AND username = 'user:" . (int) $userIds['ed_pk'] . "'")->fetchColumn(), 'fünf Fehlversuche unter dem Kontolimit (10): die Sperre kam von der Anmeldungsgrenze');
 });
 
 T::run('Audit 4.3.6 AUTH-01: Entra-Anmeldung ohne amr-Nachweis × Faktor', static function () use ($mfaE2e, $userIds): void {
     $data = mfaE2eChild($mfaE2e['site'], str_replace('USER_IDS', var_export($userIds, true), <<<'PHP'
-        ini_set('session.save_path', sys_get_temp_dir());
+        ini_set('session.save_path', ABSPATH . 'private'); // Sitzungsdatei in der Wegwerf-Installation, nicht in /tmp
         ini_set('session.use_cookies', '0');
         session_start();
         $service = \CMS\Auth\SSO\EntraSsoService::getInstance();
@@ -217,6 +260,20 @@ T::run('Audit 4.3.6 REFS-19: Anmeldung und angemeldete Aufrufe ohne Zwischen-Wei
     }
     $form = mfaE2eHttp($base, '/cms-login?redirect=' . rawurlencode('/member/profile'), $jar);
     T::same('/member/profile', (string) parse_url($form['location'], PHP_URL_PATH), 'angemeldet mit ?redirect=/member/profile: Ziel bleibt');
+    // Mitglied ruft den Adminbereich auf: ein Sprung direkt auf die Startseite des Mitgliederbereichs (nicht über /member).
+    foreach (['/admin', '/admin/posts'] as $path) {
+        $response = mfaE2eHttp($base, $path, $jar);
+        T::same([302, '/member/dashboard'], [$response['status'], (string) parse_url($response['location'], PHP_URL_PATH)], "Mitglied GET {$path}: ein Sprung");
+        T::same(200, mfaE2eHttp($base, $response['location'], $jar)['status'], "Mitglied GET {$path}: Ziel antwortet mit 200");
+    }
+    // Anmeldung mit ?redirect=/admin: /admin, dann direkt /member/dashboard (zwei statt drei Sprünge).
+    $jar = mfaE2eJar();
+    $form = mfaE2eHttp($base, '/cms-login?redirect=' . rawurlencode('/admin'), $jar);
+    preg_match('/name="csrf_token" value="([^"]+)"/', $form['body'], $m);
+    $login = mfaE2eHttp($base, '/cms-login', $jar, ['csrf_token' => html_entity_decode($m[1] ?? ''), 'username' => 'mem', 'password' => MFA_E2E_PASSWORD, 'redirect' => '/admin']);
+    $hop = mfaE2eHttp($base, $login['location'], $jar);
+    T::same([302, '/member/dashboard'], [$hop['status'], (string) parse_url($hop['location'], PHP_URL_PATH)], 'Mitglied, Anmeldung mit ?redirect=/admin: zweiter Sprung führt direkt zum Ziel', $login['location']);
+    T::same(200, mfaE2eHttp($base, $hop['location'], $jar)['status'], 'Mitglied, Anmeldung mit ?redirect=/admin: Ziel antwortet mit 200');
 
     $jar = mfaE2eJar();
     $admin = mfaE2eLogin($base, $jar, 'admin', MFA_E2E_ADMIN_PASSWORD);
@@ -274,6 +331,11 @@ T::run('Audit 4.3.6 AUTH-03: Passkey-Registrierung meldet Schreibfehler', static
     $after = $register();
     T::check(str_contains($after, 'Passkey erfolgreich registriert.'), 'ohne Schreibfehler: Erfolgsmeldung');
     T::same([1, 1], array_map('intval', (array) $pdo->query('SELECT COUNT(*), MAX(user_verified) FROM cms_passkey_credentials WHERE user_id = ' . $userId)->fetch(\PDO::FETCH_NUM)), 'ohne Schreibfehler: eine Zeile mit user_verified = 1');
+});
+
+T::run('Testhygiene: Cookie-Dateien liegen in der Wegwerf-Installation (Verifier 4.3.6, 01.3)', static function () use ($mfaE2e): void {
+    $jar = mfaE2eJar();
+    T::check(str_starts_with($jar, $mfaE2e['site'] . '/'), 'mfaE2eJar() legt die Datei unter der Testinstallation an (der Shutdown-Handler löscht sie mit)', $jar);
 });
 
 // ── Hilfen ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -435,9 +497,46 @@ function mfaE2eStartServer(string $siteDir, int $port)
     return $process;
 }
 
+/** Sitzungs-ID aus der Cookie-Datei von curl (Netscape-Format, HttpOnly-Zeilen mit Präfix `#HttpOnly_`). */
+function mfaE2eSessionId(string $jar): string
+{
+    foreach (file($jar, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        $fields = explode("\t", $line);
+        if (count($fields) === 7 && $fields[5] === 'PHPSESSID') {
+            return $fields[6];
+        }
+    }
+
+    return '';
+}
+
+/**
+ * Wert in der Sitzungsdatei des Testservers setzen (gleicher `session.save_path`, der Server läuft im selben System).
+ * `$relativeSeconds` wie '-301': time() plus diesen Wert. Liefert true oder die Ausgabe des Kindprozesses.
+ */
+function mfaE2eSessionSet(string $sessionId, string $key, string $relativeSeconds): bool|string
+{
+    if ($sessionId === '') {
+        return 'keine Sitzungs-ID in der Cookie-Datei';
+    }
+    $result = mfaE2eChild($GLOBALS['mfaE2e']['site'], strtr(<<<'PHP'
+        ini_set('session.use_cookies', '0');
+        ini_set('session.use_strict_mode', '0');
+        session_id(SESSION_ID);
+        session_start();
+        $known = array_key_exists(KEY, $_SESSION);
+        $_SESSION[KEY] = time() + OFFSET;
+        session_write_close();
+        echo json_encode(['known' => $known]);
+        PHP, ['SESSION_ID' => var_export($sessionId, true), 'KEY' => var_export($key, true), 'OFFSET' => (string) (int) $relativeSeconds]));
+
+    return is_array($result) && ($result['known'] ?? false) === true ? true : (is_string($result) ? $result : 'Schlüssel ' . $key . ' fehlte in der Sitzung');
+}
+
+/** Cookie-Datei in der Wegwerf-Installation: wird mit ihr gelöscht (Shutdown-Handler), nichts bleibt in /tmp liegen. */
 function mfaE2eJar(): string
 {
-    return (string) tempnam(sys_get_temp_dir(), 'cms-mfa-jar');
+    return (string) tempnam($GLOBALS['mfaE2e']['site'] . '/private', 'jar');
 }
 
 /**

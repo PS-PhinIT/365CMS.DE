@@ -82,7 +82,7 @@ Alle Änderungen werden im Audit-Log protokolliert (`user_deleted`, `user_deacti
 
 ### Hinweis zum Admin-Zugang
 
-Der Adminbereich (`/admin/*`) ist ausschließlich für Benutzer mit der Rolle **`admin`** zugänglich (`AdminRouter` prüft `Auth::isAdmin()`). Andere Rollen werden nach `/member` umgeleitet. Details: [RBAC.md](RBAC.md).
+Der Adminbereich (`/admin/*`) ist ausschließlich für Benutzer mit der Rolle **`admin`** zugänglich (`AdminRouter` prüft `Auth::isAdmin()`). Andere Rollen werden mit einer Weiterleitung direkt auf die Startseite des Mitgliederbereichs geführt (`/member/dashboard` bzw. `/member/profile`). Details: [RBAC.md](RBAC.md).
 
 ### Konsole (seit 4.3.0)
 

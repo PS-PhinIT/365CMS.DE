@@ -622,6 +622,7 @@ final class AdminRouter
             return;
         }
 
-        $this->router->redirect('/member');
+        // Audit 4.3.6 REFS-19: direkt auf die Startseite des Mitgliederbereichs, nicht über /member (ein Sprung statt zwei).
+        $this->router->redirect(MemberRouter::memberHomePath());
     }
 }

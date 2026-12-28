@@ -36,7 +36,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | Klasse | Datei | Aufgabe |
 |---|---|---|
 | `Security` | `core/Security.php` | Header, CSP-Nonce, Session-Start, CSRF-Tokens, Rate-Limits, Passwort-Hash, Client-IP (`getClientIp()`), Sanitizing |
-| `Auth` | `core/Auth.php` | Login (inkl. Verzögerung je Konto), Registrierung, Session-Benutzer, Rollen/Capabilities, Passwortrichtlinie, MFA (TOTP über `TotpAdapter`), Geräte-Cookie, Logout, „Überall abmelden“ (`revokeAllSessions()`) |
+| `Auth` | `core/Auth.php` | Login (inkl. Verzögerung je Konto), Registrierung, Session-Benutzer, Rollen/Capabilities, Passwortrichtlinie, MFA (TOTP über `TotpAdapter`, Passkey mit User Verification als zweiter Schritt, `requiresSecondFactor()`), Geräte-Cookie, Logout, „Überall abmelden“ (`revokeAllSessions()`) |
 | `Auth\AuthManager` | `core/Auth/AuthManager.php` | Fassade für Passwort-, Passkey-, LDAP-, MFA-Anmeldung; `getAvailableProviders()` |
 | `Auth\Passkey\WebAuthnAdapter` | `core/Auth/Passkey/` | WebAuthn-Registrierung und -Anmeldung |
 | `Auth\LDAP\LdapAuthProvider` | `core/Auth/LDAP/` | LDAP/AD-Anmeldung, Verzeichnis-Sync; seit 4.3.3 Zuordnung über die Verzeichniskennung (`directoryId()`, `uidAttributes()`, `user_meta` `ldap_guid`) und `findDn()` für `user:unlock --ldap` |

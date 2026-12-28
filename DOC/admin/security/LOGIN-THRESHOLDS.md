@@ -88,6 +88,9 @@ Vorher/Nachher). Standard: keine Rolle.
 - **Anerkannte Faktoren:** aktive Authenticator-App (TOTP) oder ein Passkey mit User Verification (PIN/Biometrie,
   `passkey_credentials.user_verified = 1`). Passkeys aus der Zeit vor 4.1.0 zählen nach der nächsten Anmeldung mit
   PIN/Biometrie. Eine Entra-ID-Anmeldung mit MFA-Nachweis (`amr`) gilt nur für die laufende Sitzung ([SSO-ENTRA.md](SSO-ENTRA.md)).
+  Seit 4.3.6 fragen Passwort-, LDAP- und Entra-Anmeldung ohne `amr`-Nachweis diesen Faktor unter `/mfa-challenge` ab
+  (Passkey nur mit `user_verified = 1` und gesetztem UV-Bit, Challenge höchstens 300 Sekunden gültig, nach fünf
+  Fehlversuchen beginnt die Anmeldung von vorn); ohne nutzbaren Passkey bleiben Backup-Codes oder `user:mfa-reset`.
 - **Kein Aussperren:** Die eigene Rolle lässt sich nur wählen, wenn das eigene Konto bereits einen Faktor hat. Bei aktivem
   Zwang lehnen `/mfa-disable`, „2FA deaktivieren“ und „Passkey entfernen“ das Entfernen des letzten Faktors ab.
 - **Reihenfolge der Weiche** (`Router::enforceAccountGates()`, aufgerufen aus `Router::dispatch()` nach dem Wartungsmodus und vor dem CSRF-Block): erst abgelaufenes
