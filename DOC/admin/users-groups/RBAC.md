@@ -18,7 +18,7 @@ The AI capabilities `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` and
 | Rolle | Anzeigename | Kernrechte (Standard) |
 |---|---|---|
 | `admin` | Administrator | **alle** Capabilities (fest in `Auth::hasCapability()`) |
-| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*`, `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten) und `blocks.reusable` |
+| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*` (derzeit nur Admin, siehe unten), `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten) und `blocks.reusable` |
 | `author` | Autor | `edit_own_posts`, `pages.view/create/edit`, `posts.view/create/edit`, `media.view/upload`, `comments.view`, `posts.publish` |
 | `member` | Mitglied | `read`, `edit_profile`, `view_content`, `*.view`, `community.view`, `community.participate` |
 | `moderator` | Moderator (seit 4.2.0, Systemrolle) | wie `member`, zusätzlich `community.moderate`; kein Zugang zu `/admin` |

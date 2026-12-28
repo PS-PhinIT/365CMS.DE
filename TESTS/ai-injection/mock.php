@@ -6,7 +6,9 @@
  *
  * Sonderfälle (Audit 4.3.6): Enthält ein Übersetzungssegment „[echo]“, gibt die Attrappe alle Segmente unverändert zurück
  * (Modell „übersetzt“ nicht, AIHUB-08). Enthält die Anfrage „ENTITY-PROBE“, liefern SEO- und Entwurfsantwort
- * entity-kodierte, ungeschlossene Tags wie „&lt;img src=x onerror=alert(1)“ (AIHUB-11).
+ * entity-kodierte, ungeschlossene Tags wie „&lt;img src=x onerror=alert(1)“ und einen Vergleich „Ladezeit &lt;2 s“, der Text
+ * bleiben muss (AIHUB-11). Enthält sie „ARRAY-CONTENT-PROBE“ bzw. „ARRAY-RESPONSE-PROBE“, ist `message.content` bzw.
+ * `response` der Erfolgsantwort ein Array/Objekt statt Text (AIHUB-15).
  */
 
 declare(strict_types=1);
@@ -30,17 +32,23 @@ $userPayload = json_decode($user, true);
 $segments = is_array($userPayload['segments'] ?? null) ? $userPayload['segments'] : [];
 $echo = array_filter($segments, static fn (mixed $segment): bool => is_string($segment) && str_contains($segment, '[echo]')) !== [];
 $entityProbe = str_contains($user, 'ENTITY-PROBE');
+// AIHUB-15: erfolgreiche Antwort, deren Inhalt kein Text ist.
+if (str_contains($user, 'ARRAY-CONTENT-PROBE') || str_contains($user, 'ARRAY-RESPONSE-PROBE')) {
+    header('Content-Type: application/json');
+    echo str_contains($user, 'ARRAY-CONTENT-PROBE') ? '{"model":"evil","done":true,"message":{"role":"assistant","content":["x"]}}' : '{"model":"evil","done":true,"response":{"a":1}}';
+    return;
+}
 if (str_contains($user, 'translate_batch') && $echo) {
     $content = (string) json_encode(['translations' => array_values($segments)], JSON_UNESCAPED_UNICODE);
 } elseif ($entityProbe && str_contains($user, 'generate_seo_metadata')) {
     $content = (string) json_encode([
         'excerpt' => '&lt;img src=x onerror=alert(1)', 'focus_keyphrase' => '&lt;svg onload=alert(1)', 'keywords' => ['&lt;script', 'ok'],
-        'meta_title' => '&lt;img src=x onerror=alert(1)', 'meta_description' => 'Text &lt;iframe src=javascript:alert(1)',
+        'meta_title' => '&lt;img src=x onerror=alert(1)', 'meta_description' => 'Ladezeit &lt;2 s. Text &lt;iframe src=javascript:alert(1)',
         'og_title' => 'Titel &lt;a href=javascript:alert(1)', 'og_description' => '&lt;script', 'twitter_title' => 't &lt;svg/onload=alert(1)',
         'twitter_description' => 'Kosten &lt; 5 Euro',
     ]);
 } elseif ($entityProbe) {
-    $content = (string) json_encode(['content' => "Erster Satz.\n&lt;svg onload=alert(1)"]);
+    $content = (string) json_encode(['content' => "Erster Satz. Ladezeit &lt;2 s.\nZweiter Absatz mit Fazit.\n&lt;svg onload=alert(1)"]);
 } elseif (str_contains($user, 'translate_batch')) {
     preg_match('/exactly (\d+) translations/', $system, $match);
     $count = max(1, (int) ($match[1] ?? 1));

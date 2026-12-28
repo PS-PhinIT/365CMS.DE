@@ -342,11 +342,13 @@ final class AiSettingsService
             'entries' => $sanitizedEntries,
         ];
 
-        if (!$this->settings->setMany(self::GROUP_PROVIDERS, $payload, [], 0)) {
+        // Audit 4.3.6 (AIHUB-09): erst die Secrets verwerfen, dann die Endpoints speichern. Scheitert das Verwerfen,
+        // bleibt der alte Endpoint gespeichert; nie steht der neue Host neben dem alten Schlüssel.
+        if (!$this->dropSecretsOfMovedEndpoints($previousEntries, $sanitizedEntries, $secretValues)) {
             return false;
         }
 
-        if (!$this->dropSecretsOfMovedEndpoints($previousEntries, $sanitizedEntries, $secretValues)) {
+        if (!$this->settings->setMany(self::GROUP_PROVIDERS, $payload, [], 0)) {
             return false;
         }
 
@@ -390,9 +392,15 @@ final class AiSettingsService
     /**
      * Audit 4.3.6 (AIHUB-09): Ändert sich der Endpoint-Host eines Providers, darf der gespeicherte API-Key nicht an den
      * neuen Host gehen (wie das Passwortfeld beim Wechsel des SMTP-Hosts). Ohne neues Secret wird das gespeicherte
-     * verworfen; der Admin muss den Schlüssel neu eingeben. Ein alter Schlüssel unter dem Legacy-Namen des Typs
-     * (z. B. `openai_api_key`) diente bisher allen Providern dieses Typs ohne eigenes Secret als Rückfall: er wird
-     * für die übrigen Provider mit unverändertem Host als eigenes Secret übernommen und danach gelöscht.
+     * verworfen; der Admin muss den Schlüssel neu eingeben.
+     *
+     * Ein alter Schlüssel unter dem Legacy-Namen des Typs (z. B. `openai_api_key`) dient allen Providern dieses Typs
+     * ohne eigenes Secret als Rückfall. Er gilt nur für die Provider, die ihn schon vor dem Speichern mit demselben Typ
+     * und demselben Host nutzten. Würde ein anderer Provider des Typs ihn erben (Host geändert, Typ geändert oder neu
+     * angelegt, jeweils ohne eigenes und ohne neues Secret), wird er für die unveränderten Provider als eigenes Secret
+     * übernommen und danach gelöscht.
+     *
+     * Läuft vor dem Speichern der Endpoints: braucht nur die alten und neuen Einträge und die gespeicherten Secrets.
      *
      * @param array<string, array<string, mixed>> $previousEntries
      * @param list<array<string, mixed>> $entries
@@ -407,39 +415,44 @@ final class AiSettingsService
             }
         }
 
+        $unchanged = [];
         $moved = [];
+        $legacyTypesToRetire = [];
         foreach ($entries as $entry) {
             $providerId = (string) ($entry['id'] ?? '');
-            $previous = $previousEntries[$providerId] ?? null;
-            if (!is_array($previous) || isset($newSecretIds[$providerId])) {
-                continue;
-            }
-
             $providerType = (string) ($entry['type'] ?? '');
-            $sameType = (string) ($previous['type'] ?? '') === $providerType;
-            if ($sameType && $this->endpointOrigin((string) ($previous['endpoint'] ?? '')) === $this->endpointOrigin((string) ($entry['endpoint'] ?? ''))) {
+            $previous = $previousEntries[$providerId] ?? null;
+            if (is_array($previous)
+                && (string) ($previous['type'] ?? '') === $providerType
+                && $this->endpointOrigin((string) ($previous['endpoint'] ?? '')) === $this->endpointOrigin((string) ($entry['endpoint'] ?? ''))) {
+                $unchanged[$providerId] = true;
                 continue;
             }
 
-            if ($this->getProviderSecret($providerId, $providerType) !== '') {
-                $moved[$providerId] = $providerType;
+            if (isset($newSecretIds[$providerId])) {
+                continue;
             }
-        }
 
-        if ($moved === []) {
-            return true;
-        }
-
-        foreach (array_unique(array_values($moved)) as $providerType) {
+            // Ohne eigenes Secret fiele der Provider auf den Legacy-Schlüssel seines (neuen) Typs zurück.
             $legacyKey = $this->resolveLegacySecretKey($providerType);
-            $legacySecret = $legacyKey !== '' ? $this->settings->getString(self::GROUP_PROVIDERS, $legacyKey) : '';
-            if ($legacySecret === '') {
-                continue;
+            if ($legacyKey !== '' && $this->settings->getString(self::GROUP_PROVIDERS, $legacyKey) !== '') {
+                $legacyTypesToRetire[$providerType] = $legacyKey;
             }
 
+            if ($this->settings->getString(self::GROUP_PROVIDERS, $this->buildProviderSecretKey($providerId)) !== '') {
+                $moved[$providerId] = true;
+            }
+
+            if (is_array($previous) && $this->getProviderSecret($providerId, (string) ($previous['type'] ?? '')) !== '') {
+                $this->secretsDroppedOnEndpointChange[] = $providerId;
+            }
+        }
+
+        foreach ($legacyTypesToRetire as $providerType => $legacyKey) {
+            $legacySecret = $this->settings->getString(self::GROUP_PROVIDERS, $legacyKey);
             foreach ($entries as $entry) {
                 $otherId = (string) ($entry['id'] ?? '');
-                if ((string) ($entry['type'] ?? '') !== $providerType || isset($moved[$otherId])) {
+                if ((string) ($entry['type'] ?? '') !== $providerType || !isset($unchanged[$otherId]) || isset($newSecretIds[$otherId])) {
                     continue;
                 }
                 $ownKey = $this->buildProviderSecretKey($otherId);
@@ -458,7 +471,6 @@ final class AiSettingsService
             if (!$this->settings->forget(self::GROUP_PROVIDERS, $this->buildProviderSecretKey((string) $providerId))) {
                 return false;
             }
-            $this->secretsDroppedOnEndpointChange[] = (string) $providerId;
         }
 
         return true;

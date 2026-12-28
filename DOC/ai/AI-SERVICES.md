@@ -418,7 +418,7 @@ Provider entries contain, among other fields:
 
 Secrets are stored separately using provider-specific secret keys such as `provider_secret_<providerId>`. The UI exposes only whether a secret is configured.
 
-Since 4.3.6 a changed endpoint host (scheme, host or port) discards the stored secret of that provider unless a new secret is entered in the same save; the admin sees a notice and enters the key again. This keeps a stored API key from being sent to a new host. A legacy key of the type (e.g. `openai_api_key`) that served other providers of the same type as fallback is copied to those providers with an unchanged host and then removed.
+Since 4.3.6 a changed endpoint host (scheme, host or port) discards the stored secret of that provider unless a new secret is entered in the same save; the admin sees a notice and enters the key again. This keeps a stored API key from being sent to a new host. A legacy key of the type (e.g. `openai_api_key`) serves as fallback only for providers that already used it before the save with the same type and host. As soon as another provider of that type would fall back to it (host or type changed, or newly added, each without its own or a new secret), it is copied as own secret to exactly those unchanged providers and then removed; a newly added provider never inherits it and needs its own key. The secrets are discarded before the new endpoints are stored: if discarding fails, the save is reported as failed and the old endpoint stays in place.
 
 Important global feature keys:
 
@@ -484,7 +484,7 @@ The pipeline never silently reorders blocks. A provider response with the wrong 
 - locale;
 - provider and optional prompt template.
 
-The provider response must decode to `{"content":"..."}`. The result is sanitized draft content and is never persisted by the pipeline. Since 4.3.6 tags are removed again after entity decoding, including unclosed ones such as `&lt;svg onload=…` without `>`; the same applies to all text fields of the SEO pipeline. The mock provider returns deterministic local output for testing.
+The provider response must decode to `{"content":"..."}`. The result is sanitized draft content and is never persisted by the pipeline. Since 4.3.6 tags are removed again after entity decoding; for unclosed ones such as `&lt;svg onload=…` without `>` the `<` before a letter, `/`, `!` or `?` is dropped and the rest of the text stays. A comparison such as `Ladezeit &lt;2 s` or `Kosten &lt; 5 Euro` stays as text. The same applies to all text fields of the SEO pipeline and to the title and excerpt of a translation. The mock provider returns deterministic local output for testing.
 
 ### 21. SEO metadata contract
 
@@ -1005,7 +1005,7 @@ Provider-Einträge enthalten unter anderem `id`, `type`, `label`, `enabled`, `pr
 
 Secrets werden separat unter Schlüsseln wie `provider_secret_<providerId>` gespeichert. Die Oberfläche zeigt nur den konfigurierten Status.
 
-Seit 4.3.6 verwirft ein geänderter Endpoint-Host (Schema, Host oder Port) das gespeicherte Secret dieses Providers, sofern beim selben Speichern kein neues eingegeben wird; der Admin erhält einen Hinweis und gibt den Schlüssel neu ein. So geht ein gespeicherter API-Key nicht an einen neuen Host. Ein Legacy-Schlüssel des Typs (z. B. `openai_api_key`), der anderen Providern desselben Typs als Rückfall diente, wird für diese Provider mit unverändertem Host als eigenes Secret übernommen und danach gelöscht.
+Seit 4.3.6 verwirft ein geänderter Endpoint-Host (Schema, Host oder Port) das gespeicherte Secret dieses Providers, sofern beim selben Speichern kein neues eingegeben wird; der Admin erhält einen Hinweis und gibt den Schlüssel neu ein. So geht ein gespeicherter API-Key nicht an einen neuen Host. Ein Legacy-Schlüssel des Typs (z. B. `openai_api_key`) dient nur den Providern als Rückfall, die ihn schon vor dem Speichern mit demselben Typ und Host nutzten. Sobald ein anderer Provider dieses Typs auf ihn zurückfiele (Host oder Typ geändert oder neu angelegt, jeweils ohne eigenes und ohne neues Secret), wird er für genau diese unveränderten Provider als eigenes Secret übernommen und danach gelöscht; ein neu angelegter Provider erbt ihn nie und braucht einen eigenen Schlüssel. Die Secrets werden verworfen, bevor die neuen Endpoints gespeichert werden: Scheitert das Verwerfen, meldet das Speichern einen Fehler und der alte Endpoint bleibt bestehen.
 
 ### 18. Policy und Readiness
 
@@ -1025,7 +1025,7 @@ Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen is
 
 `ContentDraftGenerationPipeline` akzeptiert `summary`, `outline` oder `cta`, ein Briefing bis 2.000 Zeichen, Kontext bis 12.000 Zeichen, Tonalität bis 120 Zeichen, Locale, Provider und optionale Vorlage.
 
-Die Providerantwort muss `{"content":"..."}` liefern. Der Pipeline-Output wird sanitisiert und nicht persistiert. Seit 4.3.6 werden nach dem Dekodieren der Entitäten erneut alle Tags entfernt, auch ungeschlossene wie `&lt;svg onload=…` ohne `>`; dasselbe gilt für alle Textfelder der SEO-Pipeline. Der Mock Provider ermöglicht reproduzierbare lokale Tests.
+Die Providerantwort muss `{"content":"..."}` liefern. Der Pipeline-Output wird sanitisiert und nicht persistiert. Seit 4.3.6 werden nach dem Dekodieren der Entitäten erneut alle Tags entfernt; bei ungeschlossenen wie `&lt;svg onload=…` ohne `>` fällt das `<` vor Buchstabe, `/`, `!` oder `?` weg, der übrige Text bleibt. Ein Vergleich wie `Ladezeit &lt;2 s` oder `Kosten &lt; 5 Euro` bleibt als Text erhalten. Dasselbe gilt für alle Textfelder der SEO-Pipeline und für Titel und Kurzfassung einer Übersetzung. Der Mock Provider ermöglicht reproduzierbare lokale Tests.
 
 ### 21. SEO-Vertrag
 

@@ -158,6 +158,9 @@ T::run('Übersetzung: Titel und Kurzfassung als reiner Text, Editor.js bereinigt
     (new \ReflectionMethod($service, 'sanitizeTranslationResult'))->invokeArgs($service, [&$plain]);
     T::same('Kosten < 5 € & mehr', $plain['title'], 'Titel: Entitäten dekodiert, `<` vor Leerraum bleibt Text');
     T::same([true, false, 2000], [str_starts_with($plain['excerpt'], "Erste Zeile\nZweite Zeile"), str_contains($plain['excerpt'], '<b>'), mb_strlen($plain['excerpt'])], 'Kurzfassung: Zeilenumbruch bleibt, dekodierte Tags entfernt, höchstens 2000 Zeichen');
+    $plain = ['title' => 'Ladezeit &lt;2 s &lt;img src=x onerror=alert(1)', 'excerpt' => "Unter &lt;10 ms.\nZweiter Absatz &lt;/p", 'editor_data' => ['blocks' => []]];
+    (new \ReflectionMethod($service, 'sanitizeTranslationResult'))->invokeArgs($service, [&$plain]);
+    T::same(['Ladezeit <2 s img src=x onerror=alert(1)', "Unter <10 ms.\nZweiter Absatz /p"], [$plain['title'], $plain['excerpt']], 'AIHUB-11: `<` vor Ziffer bleibt Text, der Rest bleibt; ungeschlossene Tag-Anfänge verlieren ihr `<`');
 });
 
 T::run('SEO und Entwurf: entity-kodierte, ungeschlossene Tags werden entfernt (AIHUB-11)', static function () use ($provider): void {
@@ -176,10 +179,32 @@ T::run('SEO und Entwurf: entity-kodierte, ungeschlossene Tags werden entfernt (A
     }
     T::same([], $withTag, 'kein Tag-Anfang (z. B. „<img src=x onerror=…“ ohne „>“) in den SEO-Textfeldern');
     T::same('Kosten < 5 Euro', (string) ($seo['twitter_description'] ?? ''), '`<` vor Leerraum bleibt Text');
+    T::same('Ladezeit <2 s. Text iframe src=javascript:alert(1)', (string) ($seo['meta_description'] ?? ''), '`<` vor Ziffer bleibt Text, der Rest der Antwort bleibt erhalten; nur das `<` des Tag-Anfangs fällt weg');
 
     $draft = (new ContentDraftGenerationPipeline())->generate('summary', 'ENTITY-PROBE Kurzfassung', 'Kontext', 'sachlich', 'de', $provider, []);
     $text = json_encode($draft, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
     T::check($text !== '' && preg_match('/<\s*[a-z!\/]/i', $text) !== 1 && str_contains($text, 'Erster Satz.'), 'Entwurf: „&lt;svg onload=…“ ohne „>“ entfernt, Text bleibt', $text);
+    T::check(str_contains($text, 'Ladezeit <2 s.') && str_contains($text, 'Zweiter Absatz mit Fazit.'), 'Entwurf: „Ladezeit &lt;2 s“ bleibt Text, der folgende Absatz bleibt erhalten', $text);
+});
+
+T::run('Ollama: Erfolgsantwort ohne Text ergibt keine Warnung und keine Antwort „Array“ (AIHUB-15)', static function () use ($provider): void {
+    foreach (['ARRAY-CONTENT-PROBE' => '{"message":{"content":["x"]}}', 'ARRAY-RESPONSE-PROBE' => '{"response":{"a":1}}'] as $probe => $body) {
+        $warnings = [];
+        $result = null;
+        $error = '';
+        set_error_handler(static function (int $errno, string $errstr) use (&$warnings): bool {
+            $warnings[] = $errstr;
+            return true;
+        });
+        try {
+            $result = $provider->complete([['role' => 'system', 'content' => 'probe'], ['role' => 'user', 'content' => $probe]]);
+        } catch (\RuntimeException $e) {
+            $error = $e->getMessage();
+        } finally {
+            restore_error_handler();
+        }
+        T::same([[], null, 'Ollama lieferte keine verwertbare Antwort zurück.'], [$warnings, $result, $error], $body . ': keine PHP-Warnung, Fehler statt Modellausgabe');
+    }
 });
 
 T::run('Übersetzung: Anbieter gibt den Quelltext zurück, Aufrufzahl bleibt begrenzt (AIHUB-08)', static function () use ($provider, $work): void {

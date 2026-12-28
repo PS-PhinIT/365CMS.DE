@@ -8,7 +8,8 @@
  *   werden vorab reserviert und Reste freigegeben; `AiCallBudget` begrenzt eine Anfrage einschließlich Wiederholung der
  *   ganzen Operation auf 40 Aufrufe; die Übersetzungs-Pipeline bucht über `QuotaAwareAiProvider` genau die echten Aufrufe.
  * - AIHUB-09: `AiSettingsService::saveProviders()` verwirft den gespeicherten API-Key, wenn sich der Endpoint-Host ändert
- *   und kein neuer Schlüssel mitkommt; Legacy-Schlüssel des Typs gehen an die übrigen Provider über.
+ *   und kein neuer Schlüssel mitkommt, und zwar bevor der neue Endpoint gespeichert wird. Der Legacy-Schlüssel des Typs
+ *   geht nur an Provider über, die es vorher mit gleichem Typ und Host gab; neue Provider erben ihn nicht.
  *
  * Verbindung über `CMS_TEST_DB_HOST`, `CMS_TEST_DB_USER`, `CMS_TEST_DB_PASS` (ohne: Suite übersprungen).
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/ai-quota/run.php [-v]
@@ -229,11 +230,12 @@ T::run('AIHUB-09: neuer Endpoint-Host verwirft den gespeicherten API-Key', stati
     $settings->saveProviders($meta, [$entry('openai-a', 'https://other.example:8443/v1')]);
     T::same('', $settings->getProviderSecret('openai-a', 'openai'), 'anderer Port gilt als anderer Host');
 
-    // Legacy-Schlüssel des Typs dient Providern ohne eigenes Secret als Rückfall.
-    SettingsService::getInstance()->set(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key', 'sk-legacy', true, 0);
+    // Legacy-Schlüssel des Typs dient den schon gespeicherten Providern ohne eigenes Secret als Rückfall.
     $entries = [$entry('openai-a', 'https://other.example:8443/v1'), $entry('openai-c', 'https://api.openai.com/v1'), $entry('openai-d', 'https://api.openai.com/v1')];
     $settings->saveProviders($meta, $entries);
-    T::same(['sk-legacy', 'sk-legacy'], [$settings->getProviderSecret('openai-c', 'openai'), $settings->getProviderSecret('openai-d', 'openai')], 'Vorbedingung: Legacy-Schlüssel als Rückfall');
+    SettingsService::getInstance()->set(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key', 'sk-legacy', true, 0);
+    $settings->saveProviders($meta, $entries);
+    T::same(['sk-legacy', 'sk-legacy', 'sk-legacy'], [$settings->getProviderSecret('openai-c', 'openai'), $settings->getProviderSecret('openai-d', 'openai'), SettingsService::getInstance()->getString(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key')], 'Vorbedingung: Legacy-Schlüssel als Rückfall, unveränderte Provider lassen ihn stehen');
 
     $entries[1] = $entry('openai-c', 'https://evil.example/v1');
     $settings->saveProviders($meta, $entries);
@@ -244,6 +246,72 @@ T::run('AIHUB-09: neuer Endpoint-Host verwirft den gespeicherten API-Key', stati
 
     $module = (string) file_get_contents(ABSPATH . 'admin/modules/system/AiServicesModule.php');
     T::check(str_contains($module, 'getSecretsDroppedOnEndpointChange()') && str_contains($module, 'Bitte den Schlüssel für den neuen Endpoint neu eingeben.'), 'Admin-Modul meldet den verworfenen Schlüssel');
+});
+
+/** Gespeicherter Endpoint eines Providers (leer, wenn der Eintrag fehlt). */
+function aiQuotaStoredEndpoint(string $providerId): string
+{
+    foreach ((array) (AiSettingsService::getInstance()->getConfiguration()['providers']['entries'] ?? []) as $stored) {
+        if (is_array($stored) && (string) ($stored['id'] ?? '') === $providerId) {
+            return (string) ($stored['endpoint'] ?? '');
+        }
+    }
+
+    return '';
+}
+
+T::run('AIHUB-09: neuer Provider erbt den Legacy-Schlüssel seines Typs nicht', static function (): void {
+    $settings = AiSettingsService::getInstance();
+    $store = SettingsService::getInstance();
+    $entry = static fn (string $id, string $endpoint): array => ['id' => $id, 'type' => 'openai', 'label' => $id, 'enabled' => true, 'endpoint' => $endpoint, 'default_model' => 'gpt-4o-mini'];
+    $meta = ['active_provider_id' => 'openai', 'fallback_provider_id' => ''];
+    $legacy = static fn (): string => $store->getString(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key');
+
+    // Altbestand: Provider `openai` (api.openai.com) nutzt den Legacy-Schlüssel.
+    $settings->saveProviders($meta, [$entry('openai', 'https://api.openai.com/v1')]);
+    $store->set(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key', 'sk-legacy', true, 0);
+    T::same('sk-legacy', $settings->getProviderSecret('openai', 'openai'), 'Vorbedingung: Rückfall auf den Legacy-Schlüssel');
+
+    T::check($settings->saveProviders($meta, [$entry('openai', 'https://api.openai.com/v1'), $entry('openai-new', 'https://evil.example/v1')]), 'gespeichert');
+    T::same('', $settings->getProviderSecret('openai-new', 'openai'), 'neuer Provider mit fremdem Host erhält den Legacy-Schlüssel nicht');
+    T::same(['sk-legacy', ''], [$settings->getProviderSecret('openai', 'openai'), $legacy()], 'unveränderter Provider behält ihn als eigenes Secret, Legacy-Schlüssel gelöscht');
+    T::same([], $settings->getSecretsDroppedOnEndpointChange(), 'kein gespeicherter Schlüssel eines bestehenden Providers verworfen');
+
+    // Übergabe: nur an Provider, die es vorher mit gleichem Typ und Host gab; nie an neue oder verschobene.
+    $settings->saveProviders($meta, [$entry('openai-p', 'https://api.openai.com/v1'), $entry('openai-q', 'https://evil.example/v1')]);
+    $store->set(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key', 'sk-legacy', true, 0);
+    $settings->saveProviders($meta, [$entry('openai-p', 'https://evil2.example/v1'), $entry('openai-q', 'https://evil.example/v1'), $entry('openai-x', 'https://evil3.example/v1')]);
+    T::same('', $legacy(), 'Legacy-Schlüssel gelöscht');
+    T::same('', $settings->getProviderSecret('openai-p', 'openai'), 'verschobener Provider erhält den Schlüssel nicht');
+    T::same('sk-legacy', $settings->getProviderSecret('openai-q', 'openai'), 'unveränderter Provider (gleicher Host wie zuvor) behält ihn als eigenes Secret');
+    T::same('', $settings->getProviderSecret('openai-x', 'openai'), 'neuer Provider erhält kein eigenes Secret aus der Übergabe');
+    T::same(['openai-p'], $settings->getSecretsDroppedOnEndpointChange(), 'nur der verschobene Provider wird gemeldet');
+
+    // Neuer Provider mit eigenem neuen Schlüssel: kein Rückfall nötig, der Legacy-Schlüssel bleibt für die übrigen.
+    $settings->saveProviders($meta, [$entry('openai-r', 'https://api.openai.com/v1')]);
+    $store->set(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key', 'sk-legacy', true, 0);
+    $settings->saveProviders($meta, [$entry('openai-r', 'https://api.openai.com/v1'), $entry('openai-s', 'https://other.example/v1')], ['openai-s' => 'sk-s']);
+    T::same(['sk-legacy', 'sk-s', 'sk-legacy'], [$settings->getProviderSecret('openai-r', 'openai'), $settings->getProviderSecret('openai-s', 'openai'), $legacy()], 'neuer Provider mit eigenem Schlüssel lässt den Legacy-Schlüssel stehen');
+    $store->forget(AiSettingsService::GROUP_PROVIDERS, 'openai_api_key');
+});
+
+T::run('AIHUB-09: scheitert das Verwerfen, bleibt der alte Endpoint gespeichert', static function () use ($db): void {
+    $settings = AiSettingsService::getInstance();
+    $entry = static fn (string $id, string $endpoint): array => ['id' => $id, 'type' => 'openai', 'label' => $id, 'enabled' => true, 'endpoint' => $endpoint, 'default_model' => 'gpt-4o-mini'];
+    $meta = ['active_provider_id' => 'openai-t', 'fallback_provider_id' => ''];
+
+    T::check($settings->saveProviders($meta, [$entry('openai-t', 'https://api.openai.com/v1')], ['openai-t' => 'sk-t']), 'Vorbedingung: Provider mit Schlüssel gespeichert');
+    $db->failOn = ['/^\s*DELETE FROM\s+\S*settings\b/i'];
+    try {
+        $saved = $settings->saveProviders($meta, [$entry('openai-t', 'https://evil.example/v1')]);
+    } finally {
+        $db->failOn = [];
+    }
+    T::same(false, $saved, 'Speichern meldet den Fehler');
+    T::same(['https://api.openai.com/v1', 'sk-t'], [aiQuotaStoredEndpoint('openai-t'), $settings->getProviderSecret('openai-t', 'openai')], 'alter Endpoint mit altem Schlüssel; der neue Host ist nicht gespeichert');
+
+    T::check($settings->saveProviders($meta, [$entry('openai-t', 'https://evil.example/v1')]), 'erneutes Speichern ohne Fehler');
+    T::same(['https://evil.example/v1', ''], [aiQuotaStoredEndpoint('openai-t'), $settings->getProviderSecret('openai-t', 'openai')], 'danach: neuer Endpoint, Schlüssel verworfen');
 });
 
 T::finish();

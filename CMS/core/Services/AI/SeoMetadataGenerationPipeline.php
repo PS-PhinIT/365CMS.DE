@@ -289,9 +289,9 @@ final class SeoMetadataGenerationPipeline
     {
         $value = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         // Erst durch das Dekodieren entstandene Tags (z. B. &lt;script&gt;) ebenfalls entfernen. Audit 4.3.6 (AIHUB-11): danach
-        // erneut strip_tags, damit auch ungeschlossene Tags („&lt;img src=x onerror=…“ ohne „>“) verschwinden; ein `<` vor
-        // Leerraum bleibt Text (wie AiService::sanitizeTranslatedPlainText).
-        $value = strip_tags(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
+        // jeden verbliebenen Tag-Anfang entschärfen (ungeschlossen, „&lt;img src=x onerror=…“ ohne „>“): nur das `<` vor
+        // Buchstabe, `/`, `!` oder `?` fällt weg; `< 5` und `<2 s` bleiben Text (wie AiService::sanitizeTranslatedPlainText).
+        $value = self::removeTagOpeners(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
         $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
@@ -346,5 +346,14 @@ final class SeoMetadataGenerationPipeline
         $value = preg_replace('/[^a-z0-9_-]+/', '', $value) ?? '';
 
         return $value !== '' ? $value : 'de';
+    }
+
+    /**
+     * Audit 4.3.6 (AIHUB-11): entfernt das `<` jedes Tag-Anfangs (Buchstabe, `/`, `!` oder `?` dahinter), der nach dem
+     * Entfernen geschlossener Tags übrig ist. Anders als strip_tags bleibt der übrige Text erhalten (`Ladezeit <2 s`).
+     */
+    private static function removeTagOpeners(string $value): string
+    {
+        return preg_replace('/<(?=[a-z!\/?])/i', '', $value) ?? '';
     }
 }

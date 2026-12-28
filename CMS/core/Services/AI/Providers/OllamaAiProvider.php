@@ -105,7 +105,9 @@ final class OllamaAiProvider extends AbstractPromptingAiProvider
             throw new \RuntimeException('Ollama lieferte keine gültige JSON-Antwort zurück.');
         }
 
-        $content = trim((string) (($decoded['message']['content'] ?? $decoded['response'] ?? '')));
+        // Audit 4.3.6 (AIHUB-15): nur Text übernehmen; ein Array/Objekt ergäbe sonst „Array to string conversion“ und „Array“.
+        $content = $decoded['message']['content'] ?? $decoded['response'] ?? '';
+        $content = is_string($content) ? trim($content) : '';
         if ($content === '') {
             throw new \RuntimeException('Ollama lieferte keine verwertbare Antwort zurück.');
         }

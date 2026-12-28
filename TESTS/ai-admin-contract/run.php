@@ -105,8 +105,14 @@ aiAdminContractAssert(str_contains($files['rolesModule'], "'adminOnlyCapabilitie
 aiAdminContractAssert(str_contains($files['rolesView'], 'derzeit nur Admin') && str_contains($files['rolesView'], '$adminOnlyCapabilities[$cap]'), 'Die Rollenmatrix zeigt den Hinweis „derzeit nur Admin“ nicht an.');
 aiAdminContractAssert(preg_match('/derzeit nur Admin.*\n(?:.*\n){0,2}\s*\'use_ai_translation\' => true/u', $files['roleDefinitions']) === 1, 'roles.php kennzeichnet die use_ai_*-Rechte des Redakteurs nicht als „derzeit nur Admin“.');
 aiAdminContractAssert(preg_match('/\| KI \|[^\n]*use_ai_seo_meta[^\n]*derzeit nur Admin/u', $files['rbacDoc']) === 1, 'RBAC.md führt use_ai_* ohne den Hinweis „derzeit nur Admin“.');
+aiAdminContractAssert(
+    preg_match_all('/^\|[^\n]*use_ai_[^\n]*$/mu', $files['rbacDoc'], $rbacAiRows) > 0
+        && array_filter($rbacAiRows[0], static fn (string $row): bool => !str_contains($row, 'derzeit nur Admin')) === [],
+    'RBAC.md: eine Tabellenzeile mit use_ai_* (z. B. Rolle editor) trägt den Hinweis „derzeit nur Admin“ nicht.'
+);
 
 // Audit 4.3.6 (AIHUB-15): Fehlerobjekte ohne Meldung erzeugen keine „Array to string conversion“-Warnung und keine Meldung „Array“.
+// Erfolgsantwort von Ollama mit Array statt Text: Verhaltenstest über HTTP mit der Ollama-Attrappe der Suite ai-injection.
 if (!defined('ABSPATH')) {
     define('ABSPATH', $cms);
 }

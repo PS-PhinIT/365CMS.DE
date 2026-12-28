@@ -206,8 +206,9 @@ final class ContentDraftGenerationPipeline
 
         $value = html_entity_decode(strip_tags((string) $value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         // Erst durch das Dekodieren entstandene Tags (z. B. &lt;script&gt;) ebenfalls entfernen. Audit 4.3.6 (AIHUB-11): danach
-        // erneut strip_tags, damit auch ungeschlossene Tags („&lt;svg onload=…“ ohne „>“) verschwinden; `<` vor Leerraum bleibt.
-        $value = strip_tags(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
+        // jeden verbliebenen Tag-Anfang entschärfen (ungeschlossen, „&lt;svg onload=…“ ohne „>“): nur das `<` vor Buchstabe,
+        // `/`, `!` oder `?` fällt weg. Ein zweites strip_tags schnitte bei „Ladezeit &lt;2 s“ den ganzen Rest ab.
+        $value = self::removeTagOpeners(preg_replace('/<\/?[a-z!][^>]*>/i', '', $value) ?? '');
         $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = trim(preg_replace('/[ \t]+/u', ' ', $value) ?? '');
@@ -234,5 +235,14 @@ final class ContentDraftGenerationPipeline
         return function_exists('mb_substr')
             ? rtrim(mb_substr($value, 0, max(1, $maxLength - 1), 'UTF-8')) . '…'
             : rtrim(substr($value, 0, max(1, $maxLength - 1))) . '…';
+    }
+
+    /**
+     * Audit 4.3.6 (AIHUB-11): entfernt das `<` jedes Tag-Anfangs (Buchstabe, `/`, `!` oder `?` dahinter), der nach dem
+     * Entfernen geschlossener Tags übrig ist. Anders als strip_tags bleibt der übrige Text erhalten (`Ladezeit <2 s`).
+     */
+    private static function removeTagOpeners(string $value): string
+    {
+        return preg_replace('/<(?=[a-z!\/?])/i', '', $value) ?? '';
     }
 }
