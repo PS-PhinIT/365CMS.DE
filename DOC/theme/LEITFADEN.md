@@ -249,7 +249,7 @@ Abmelden geht nur per POST mit einem Token der Aktion `logout` (Vorbild: `header
 | Menüposition anbieten | `functions.php` | Filter `register_menu_locations` (Abschnitt 5); im Admin unter `/admin/menu-editor` füllen |
 | Menü ausgeben | `header.php` | `ThemeManager::instance()->getMenu('primary')` liefert Einträge mit `title`, `url`, `target`, `icon`, `parent_id` |
 | Seiteninhalt ausgeben | `page.php` | `$page['title']` maskieren, `$page['content']` unverändert ausgeben |
-| Beitragsliste | `blog.php` | `$posts` (Objekte), Blättern mit `$currentPage`, `$totalPages` (`?p=N`) |
+| Beitragsliste | `blog.php` | `$posts` (Objekte), Blättern mit `$currentPage`, `$totalPages` (`?page=N`; Seitenlinks mit `buildLocalizedPath('/blog', $locale)`, damit die englische Liste unter `/en/blog` blättert) |
 | Einzelbeitrag | `blog-single.php` | `$post` (Objekt); Links mit `\CMS\Services\PermalinkService::getInstance()->buildPostUrl($post)` |
 | Seitenvorlage zur Auswahl im Editor | `theme.json` + Datei | Eintrag in `page_templates` mit `id`, `label`, `file`, optional `meta_fields`; die Felder stehen dann in `$page['meta']` (Details: [THEME-DEVELOPMENT.md §2](THEME-DEVELOPMENT.md)) |
 | Fehlerseite | `404.php`, `error.php` | `error.php` bekommt `$error_code`, `$error_title`, `$error_message`; für einen Status eigene Datei möglich (`403.php`) |

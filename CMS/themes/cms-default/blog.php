@@ -57,7 +57,8 @@ $tagCloud = meridian_get_tags(20); // [name, slug, count] – Links über den Sl
             <?php if ($totalPages > 1): ?>
             <nav class="pagination" aria-label="<?php echo esc_html(meridian_t('theme.pagination.label')); ?>">
                 <?php
-                $baseUrl = SITE_URL . '/blog';
+                // 4.3.6 (CORE-01): Seitenlinks ?page=N (liest der Router seit 4.3.6 wie in allen Archiven), unter /en mit Sprachpräfix.
+                $baseUrl = rtrim((string) SITE_URL, '/') . \CMS\Services\ContentLocalizationService::getInstance()->buildLocalizedPath('/blog', meridian_current_request_locale());
                 $qParts  = [];
                 if ($activeCategory) {
                     $qParts[] = 'category=' . urlencode($activeCategory);

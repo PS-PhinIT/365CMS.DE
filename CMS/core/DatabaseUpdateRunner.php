@@ -391,6 +391,18 @@ final class DatabaseUpdateRunner
                 }
             }
         }
+        // v29 (4.3.6, PERF-21): Indizes auf den generierten Spalten posts.has_locale_* (SchemaV29::LOCALE_INDEXES), sobald die Spalten
+        // existieren (die Laufzeitprüfung legt sie an; im Web-Request entstehen die Indizes nur bei kleinen Tabellen).
+        foreach (\CMS\Services\Schema\SchemaV29::LOCALE_INDEXES as $table => $required) {
+            foreach ($required as $name => $indexColumns) {
+                if (array_diff($indexColumns, array_keys($columns[$prefix . $table] ?? [])) !== []) {
+                    continue;
+                }
+                if (($indexes[$prefix . $table][$name] ?? null) !== $indexColumns) {
+                    $missing[] = 'index:' . $table . '.' . $name;
+                }
+            }
+        }
         $statusType = $columns[$prefix . 'posts']['status'] ?? '';
         if ($statusType === '' || SchemaManager::postStatusColumnNeedsWidening($statusType)) {
             $missing[] = 'column:posts.status (VARCHAR(20))';

@@ -420,6 +420,8 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     $lpPosts = [];
     $prefix = \CMS\Database::instance()->getPrefix();
     $pdo = \CMS\Database::instance()->getConnection();
+    // 4.3.6 (CORE-07): wie Blog und Startseite nach published_at (bei Beiträgen ohne Datum COALESCE mit created_at), bei Gleichstand nach ID.
+    $lpOrder = (new \CMS\Routing\ThemeArchiveRepository())->postSortKey('p') . ' DESC, p.id DESC';
     try {
         $stmtLp = $pdo->prepare(
             "SELECT p.*, COALESCE(NULLIF(p.author_display_name, ''), NULLIF(u.display_name, ''), NULLIF(u.username, ''), :fallback_author) AS author_name, c.name AS category_name, c.slug AS category_slug
@@ -427,7 +429,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
              LEFT JOIN {$prefix}users u ON p.author_id = u.id
              LEFT JOIN {$prefix}post_categories c ON p.category_id = c.id
              WHERE " . cms_post_publication_where('p') . "
-             ORDER BY p.published_at DESC
+             ORDER BY {$lpOrder}
              LIMIT " . $lpPostsCount
         );
         $stmtLp->execute([':fallback_author' => meridian_t('theme.author.label')]);

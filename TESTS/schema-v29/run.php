@@ -90,6 +90,15 @@ T::run('Indizes und Spalte sort_at', static function () use ($queries): void {
         'post_tag_rel' => ['idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id']],
     ];
     T::same($expected, SchemaV29::DEFERRED_INDEXES, 'SchemaV29::DEFERRED_INDEXES nennt die drei Indizes');
+    // PERF-21 (AP-436-04): Autorenarchiv je Sprache auf den generierten Spalten has_locale_* (erst zur Laufzeit angelegt, daher nicht
+    // im CREATE und nicht in REQUIRED_INDEXES).
+    T::same(['posts' => [
+        'idx_posts_author_locale_de' => ['author_id', 'status', 'has_locale_de', 'published_at'],
+        'idx_posts_author_locale_en' => ['author_id', 'status', 'has_locale_en', 'published_at'],
+    ]], SchemaV29::LOCALE_INDEXES, 'SchemaV29::LOCALE_INDEXES: Autor, Status, Sprache, Datum je Sprache');
+    foreach (SchemaV29::LOCALE_INDEXES['posts'] as $name => $columns) {
+        T::same(null, SchemaManager::REQUIRED_INDEXES['posts'][$name] ?? null, "{$name} nicht in REQUIRED_INDEXES (Spalten fehlen im CREATE)");
+    }
     foreach ($expected as $table => $indexes) {
         $parsed = v27ParseCreate((string) $queries[$table]);
         foreach ($indexes as $name => $columns) {
@@ -461,22 +470,25 @@ try {
             T::same('v29', $boot['schema'] ?? '', 'erster Request hebt die Marke auf v29');
             T::same([], $boot['errors'] ?? ['?'], 'erster Request ohne Fehler (nichts Großes im Web-Request)');
             T::same([], $indexColumns($db, 'posts', 'idx_posts_author_status_published'), 'posts (> 5 000 Zeilen): Index im Web-Request nicht angelegt');
+            T::same([[], []], [$indexColumns($db, 'posts', 'idx_posts_author_locale_de'), $indexColumns($db, 'posts', 'idx_posts_author_locale_en')], 'posts (> 5 000 Zeilen): Indizes je Sprache im Web-Request nicht angelegt');
             T::same(['post_id', 'status', 'post_date'], $indexColumns($db, 'comments', 'idx_comments_post_status_date'), 'comments (klein): Index sofort angelegt');
             T::same([SchemaV29::MARKER_TAG_SORT_AT], $markers($db), 'nur die Übernahme der kleinen Tabelle post_tag_rel lief');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'db_migration_failures'")->fetchColumn(), 'Aufschub ist kein gescheiterter Schritt');
             $status = $step($tmp . '/current', $db, 'status');
-            T::same(['index:posts.idx_posts_author_status_published', 'option:schema_v29_published_at', 'option:schema_v29_legacy_tags', 'option:schema_v29_visitor_keys'], $status['missing'] ?? null, 'Integritätsprüfung meldet Index und offene Übernahmen');
+            T::same(['index:posts.idx_posts_author_status_published', 'index:posts.idx_posts_author_locale_de', 'index:posts.idx_posts_author_locale_en', 'option:schema_v29_published_at', 'option:schema_v29_legacy_tags', 'option:schema_v29_visitor_keys'], $status['missing'] ?? null, 'Integritätsprüfung meldet Indizes und offene Übernahmen');
             T::same(true, $status['update_required'] ?? null, 'Updates-Seite bietet das Datenbank-Update an');
             T::same($rows, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_posts WHERE published_at IS NULL")->fetchColumn(), 'Beiträge im Web-Request nicht angefasst');
             // Ein weiterer Request (Laufzeitprüfung mit neuem Codestand) baut ebenfalls nichts auf großen Tabellen.
             T::same([], $step($tmp . '/current', $db, 'boot')['errors'] ?? ['?'], 'zweiter Request ohne Fehler');
             T::same([], $indexColumns($db, 'posts', 'idx_posts_author_status_published'), 'auch die Laufzeitprüfung legt den Index nicht im Web-Request an');
+            T::same([], $indexColumns($db, 'posts', 'idx_posts_author_locale_de'), 'auch die Laufzeitprüfung legt die Indizes je Sprache nicht im Web-Request an');
 
             $update = $step($tmp . '/current', $db, 'update');
             T::check(!empty($update['success']), 'Datenbank-Update meldet Erfolg', (string) ($update['message'] ?? ''));
             T::same([], $step($tmp . '/current', $db, 'status')['missing'] ?? ['?'], 'danach fehlt nichts');
             T::same($allMarkers, $markers($db), 'alle Marken gesetzt');
             T::same(['author_id', 'status', 'published_at'], $indexColumns($db, 'posts', 'idx_posts_author_status_published'), 'Index im Datenbank-Update angelegt');
+            T::same([['author_id', 'status', 'has_locale_de', 'published_at'], ['author_id', 'status', 'has_locale_en', 'published_at']], [$indexColumns($db, 'posts', 'idx_posts_author_locale_de'), $indexColumns($db, 'posts', 'idx_posts_author_locale_en')], 'Indizes je Sprache im Datenbank-Update angelegt');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_posts WHERE status = 'published' AND published_at IS NULL")->fetchColumn(), 'published_at für alle Beiträge nachgezogen (in Stapeln)');
             T::same(1, (int) $pdo->query("SELECT COUNT(DISTINCT updated_at) FROM `{$db}`.cms_posts WHERE slug LIKE 'massen-%'")->fetchColumn(), 'updated_at unverändert');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_page_views WHERE session_id NOT LIKE 'vk1:%'")->fetchColumn(), 'alle Sitzungskennungen gehasht (über Stapelgrenzen)');

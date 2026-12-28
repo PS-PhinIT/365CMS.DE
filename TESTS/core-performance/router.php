@@ -8,7 +8,8 @@
  *  - `questions`: Anweisungen laut Server (Sitzungszähler `Questions`), zählt auch Anweisungen über `getPdo()->exec()`;
  *  - `ddl`: Schema-Arbeit laut Server (`Com_create_table`, `Com_alter_table`, `Com_drop_table`, `Com_show_fields`, `Com_show_keys`);
  *  - `log`: alle über `prepare()`/`query()` gesendeten SQL-Texte (für Muster, N+1 und DDL);
- *  - `status`: HTTP-Status.
+ *  - `status`: HTTP-Status;
+ *  - `memory_peak`: Speicherspitze der Anfrage in Byte (4.3.6, PERF-19).
  *
  * `CMS_PERF_PHP_XML=1`: XML-Dateien im Wurzelverzeichnis (Sitemap-Bundle) nicht statisch, sondern über `index.php` ausliefern.
  *
@@ -34,6 +35,11 @@ $file = realpath($site . $path);
 $phpXml = getenv('CMS_PERF_PHP_XML') === '1' && str_ends_with($path, '.xml');
 if ($file !== false && is_file($file) && !str_ends_with($file, '.php') && !$phpXml) {
     return false;
+}
+
+// 4.3.6 (PERF-19): Speicherspitze je Anfrage (der eingebaute Server bedient alle Anfragen in einem Prozess).
+if (function_exists('memory_reset_peak_usage')) {
+    memory_reset_peak_usage();
 }
 
 define('ABSPATH', $site . '/');
@@ -104,6 +110,7 @@ if ($perfId !== '') {
                 + ($status['com_show_fields'] ?? 0) + ($status['com_show_keys'] ?? 0),
             'log' => PerfCountingDatabase::$log,
             'status' => http_response_code(),
+            'memory_peak' => memory_get_peak_usage(),
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     };
     // Nach allen Shutdown-Funktionen des CMS zählen (verschachtelt registriert läuft zuletzt).

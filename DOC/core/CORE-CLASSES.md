@@ -86,7 +86,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `SsoRouter` | `/cms-login/sso/entra/start`, `/cms-login/sso/entra/callback` (Zwischenseite wegen `SameSite=Strict`) |
 | `PaymentRouter` | `POST /payments/webhook/{stripe\|mollie}` (ohne Sitzung und CSRF, Signatur bzw. Abruf), `GET /payments/return/{Bestellnummer}?sig=…` (signierter Rücksprung) |
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |
-| `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive |
+| `ThemeArchiveRepository` | Datenabfragen für Kategorie-/Tag-/Autoren-Archive; Übersichten und Gesamtzahlen der Listen im Cache (ungültig bei jedem Schreibzugriff auf Beiträge, nach 10 Minuten oder zur nächsten geplanten Veröffentlichung); `postSortKey()` liefert den Sortierschlüssel der öffentlichen Listen |
 
 ### HTTP & Verträge
 
