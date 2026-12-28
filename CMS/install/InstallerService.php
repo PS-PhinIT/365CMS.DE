@@ -642,9 +642,15 @@ final class InstallerService
             if (!class_exists(\CMS\ConfigCustomConstants::class)) {
                 require_once dirname(__DIR__) . '/core/ConfigCustomConstants.php';
             }
-            $merged = \CMS\ConfigCustomConstants::merge((string) @file_get_contents($configPath), $content);
+            $oldContent = (string) @file_get_contents($configPath);
+            $merged = \CMS\ConfigCustomConstants::merge($oldContent, $content);
             if ($merged['error'] !== '') {
                 return $merged['error'];
+            }
+            // Gegenprobe: Jede Konstante der bisherigen Datei muss in der neuen definiert sein, sonst nicht schreiben.
+            $lost = \CMS\ConfigCustomConstants::missing($oldContent, $merged['content']);
+            if ($lost !== []) {
+                return \CMS\ConfigCustomConstants::lostMessage($lost);
             }
             $content = $merged['content'];
         }

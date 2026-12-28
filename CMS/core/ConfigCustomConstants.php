@@ -219,13 +219,26 @@ final class ConfigCustomConstants
     }
 
     /**
-     * Namen, die die alte Datei definiert und die neue nicht (Gegenprobe nach dem Zusammenführen).
+     * Namen, die die alte Datei definiert und die neue nicht. Installer (`InstallerService::createConfigFile()`) und
+     * Einstellungsmodul (`SettingsModule::updateConfigFile()`) rufen das als Gegenprobe nach einem fehlerfreien
+     * {@see self::merge()} auf und schreiben `config/app.php` nicht, wenn die Liste nicht leer ist ({@see self::lostMessage()}).
      *
      * @return list<string>
      */
     public static function missing(string $oldContent, string $newContent): array
     {
         return array_values(array_diff(array_keys(self::defines($oldContent)), array_keys(self::defines($newContent))));
+    }
+
+    /**
+     * Meldung, wenn die Gegenprobe {@see self::missing()} Konstanten findet, die beim Neuschreiben verloren gingen.
+     *
+     * @param list<string> $lost
+     */
+    public static function lostMessage(array $lost): string
+    {
+        return 'Fehler: Konstante(n) ' . implode(', ', $lost) . ' würden beim Neuschreiben verloren gehen;'
+            . ' config/app.php wurde nicht neu geschrieben, die bisherige Datei bleibt unverändert.';
     }
 
     /**

@@ -296,6 +296,8 @@ T::run('Abschlussprüfung 4.3.6 N1: Installer schreibt keine config/app.php mit 
         T::same(true, $service->createConfigFile(upd03InstallerData()), 'Ausgangskonfiguration geschrieben');
         $before = (string) file_get_contents($dir . '/config/app.php');
         $child = $dir . '/guard-child.php';
+        // Übrige Methoden (Gegenprobe missing(), Meldungen) aus der echten Klasse unter anderem Namensraum.
+        upd03RealCopy($dir);
         file_put_contents($child, '<?php
 declare(strict_types=1);
 namespace CMS {
@@ -305,10 +307,16 @@ namespace CMS {
         {
             return ["content" => $new . "defined(\'MY_FLAG\') || define(\'MY_FLAG\', true // Schalter);\n", "carried" => ["MY_FLAG"], "error" => ""];
         }
+
+        public static function __callStatic(string $name, array $arguments): mixed
+        {
+            return \\Upd03Real\\ConfigCustomConstants::$name(...$arguments);
+        }
     }
 }
 namespace {
     define("ABSPATH", ' . var_export(ABSPATH, true) . ');
+    require ' . var_export($dir . '/real-ccc.php', true) . ';
     require ' . var_export(ABSPATH . 'install/InstallerService.php', true) . ';
     $service = new \CMS\Install\InstallerService(' . var_export($dir, true) . ');
     $data = json_decode(' . var_export(json_encode(upd03InstallerData()), true) . ', true);
@@ -318,6 +326,102 @@ namespace {
         $result = json_decode(trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1')), true);
         T::check(is_string($result) && str_contains($result, 'ungültiges PHP'), 'Abbruch mit Meldung', T::export($result));
         T::same($before, (string) file_get_contents($dir . '/config/app.php'), 'bisherige config/app.php unverändert');
+    } finally {
+        upd03Cleanup($dir);
+    }
+});
+
+/** Echte ConfigCustomConstants unter dem Namensraum Upd03Real (`$dir/real-ccc.php`) für Kindprozesse mit Ersatzklasse. */
+function upd03RealCopy(string $dir): void
+{
+    $real = (string) file_get_contents(ABSPATH . 'core/ConfigCustomConstants.php');
+    file_put_contents($dir . '/real-ccc.php', str_replace("\nnamespace CMS;\n", "\nnamespace Upd03Real;\n", $real));
+}
+
+/**
+ * Verifier 4.3.6 (UPD-03, 07.7): Kindprozess-Vorspann, der ConfigCustomConstants durch eine Fassung ersetzt, deren merge()
+ * die Konstante CMS_LOCK_PATH fallen lässt (steht für jeden künftigen Fehler beim Zusammenführen) und ohne Fehlermeldung
+ * zurückkehrt. Alle übrigen Methoden (missing(), lostMessage() …) kommen aus der echten Klasse unter anderem Namensraum.
+ */
+function upd03LossyMergeStub(string $dir): string
+{
+    upd03RealCopy($dir);
+
+    return '
+namespace CMS {
+    final class ConfigCustomConstants
+    {
+        public static function merge(string $old, string $new): array
+        {
+            $merged = \Upd03Real\ConfigCustomConstants::merge($old, $new);
+            $merged["content"] = (string) preg_replace("/^.*\'CMS_LOCK_PATH\'.*\n/m", "", $merged["content"]);
+
+            return $merged;
+        }
+
+        public static function __callStatic(string $name, array $arguments): mixed
+        {
+            return \Upd03Real\ConfigCustomConstants::$name(...$arguments);
+        }
+    }
+}
+';
+}
+
+T::run('Verifier 4.3.6 UPD-03 (07.7): Gegenprobe missing() nach dem Zusammenführen – Installer und Einstellungsmodul schreiben nicht, wenn eine Konstante fehlt', static function (): void {
+    require_once ABSPATH . 'install/InstallerService.php';
+    $dir = sys_get_temp_dir() . '/cms-upd03-lost-' . getmypid() . '-' . bin2hex(random_bytes(3));
+    @mkdir($dir, 0777, true);
+    symlink(ABSPATH . 'core', $dir . '/core');
+    try {
+        $service = new \CMS\Install\InstallerService($dir);
+        T::same(true, $service->createConfigFile(upd03InstallerData()), 'Ausgangskonfiguration geschrieben');
+        file_put_contents($dir . '/config/app.php', upd03CustomLines(), FILE_APPEND);
+        $before = (string) file_get_contents($dir . '/config/app.php');
+        $stub = upd03LossyMergeStub($dir);
+
+        // Installer (Neuschreiben über createConfigFile(), wie install.php bei Update und Neuinstallation).
+        $child = $dir . '/lost-installer.php';
+        file_put_contents($child, "<?php\ndeclare(strict_types=1);\n" . $stub . '
+namespace {
+    define("ABSPATH", ' . var_export(ABSPATH, true) . ');
+    require ' . var_export($dir . '/real-ccc.php', true) . ';
+    require ' . var_export(ABSPATH . 'install/InstallerService.php', true) . ';
+    $service = new \CMS\Install\InstallerService(' . var_export($dir, true) . ');
+    $data = json_decode(' . var_export(json_encode(upd03InstallerData()), true) . ', true);
+    echo json_encode($service->createConfigFile($data));
+}
+');
+        $output = trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1'));
+        $result = json_decode($output, true);
+        T::check(is_string($result) && str_contains($result, 'CMS_LOCK_PATH') && str_contains($result, 'verloren'), 'Installer: Abbruch mit Meldung, die die verlorene Konstante nennt', $output);
+        T::same($before, (string) file_get_contents($dir . '/config/app.php'), 'Installer: config/app.php byteweise unverändert');
+
+        // Einstellungsmodul (Ersatzvorlage): SITE_NAME über getenv(), damit das gezielte Ersetzen nicht greift.
+        $settingsConfig = "<?php\ndeclare(strict_types=1);\nif (!defined('ABSPATH')) {\n    define('ABSPATH', dirname(__DIR__) . DIRECTORY_SEPARATOR);\n}\n"
+            . "define('CMS_DEBUG', false);\ndefine('DB_HOST', 'localhost');\ndefine('DB_NAME', 'cms');\ndefine('DB_USER', 'cms');\ndefine('DB_PASS', 'geheim');\ndefine('DB_PREFIX', 'cms_');\n"
+            . "define('SITE_NAME', getenv('CMS_SITE_NAME') ?: 'Alt');\ndefine('SITE_URL', 'https://alt.example.test');\ndefine('ADMIN_EMAIL', 'a@example.test');\n" . upd03CustomLines();
+        file_put_contents($dir . '/config/app.php', $settingsConfig);
+        $child = $dir . '/lost-settings.php';
+        file_put_contents($child, "<?php\ndeclare(strict_types=1);\n" . $stub . '
+namespace {
+    define("ABSPATH", ' . var_export($dir . '/', true) . ');
+    require ' . var_export($dir . '/real-ccc.php', true) . ';
+    spl_autoload_register(static function (string $class): void {
+        $file = ' . var_export(dirname(__DIR__, 2) . '/CMS/core/', true) . ' . str_replace("\\\\", "/", substr($class, 4)) . ".php";
+        if (str_starts_with($class, "CMS\\\\") && is_file($file)) { require $file; }
+    });
+    require ' . var_export(dirname(__DIR__, 2) . '/CMS/admin/modules/settings/SettingsModule.php', true) . ';
+    $module = (new ReflectionClass(SettingsModule::class))->newInstanceWithoutConstructor();
+    $existing = ["db_host" => "localhost", "db_name" => "cms", "db_user" => "cms", "db_pass" => "geheim", "db_prefix" => "cms_", "auth_key" => "k1", "secure_auth_key" => "k2", "nonce_key" => "k3", "site_name" => "Alt", "site_url" => "https://alt.example.test", "admin_email" => "a@example.test"];
+    echo json_encode((new ReflectionMethod($module, "updateConfigFile"))->invoke($module, $existing, ["site_name" => "Neu", "site_url" => "https://neu.example.test", "admin_email" => "n@example.test", "debug_mode" => "false"]));
+}
+');
+        $output = trim((string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($child) . ' 2>&1'));
+        $result = json_decode($output, true);
+        T::check(is_string($result) && str_contains($result, 'CMS_LOCK_PATH') && str_contains($result, 'verloren'), 'Einstellungsmodul: Abbruch mit Meldung, die die verlorene Konstante nennt', $output);
+        T::same($settingsConfig, (string) file_get_contents($dir . '/config/app.php'), 'Einstellungsmodul: config/app.php byteweise unverändert');
+        T::same([], glob($dir . '/config/*.tmp*') ?: [], 'Einstellungsmodul: keine temporäre Datei zurückgelassen');
     } finally {
         upd03Cleanup($dir);
     }
