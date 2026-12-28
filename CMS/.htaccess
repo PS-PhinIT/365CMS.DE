@@ -141,9 +141,10 @@ ErrorDocument 429 /index.php
     # Debug-Modus sendet der Core die CSP bewusst nur als Report-Only; dann
     # darf der Fallback keine zweite, erzwungene CSP ohne Nonce ergänzen.
     # Audit 4.3.6 FILES-09: Statische Dateien unter uploads/ bekommen wie im nginx-Beispiel eine CSP ohne Skripte.
-    # Die Regel steht vor dem allgemeinen Fallback, damit dieser für Uploads nicht mehr greift; Antworten des Core
-    # (eigene CSP) bleiben unverändert.
-    Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" env=CMS_UPLOAD_REQUEST
+    # Die Regel steht vor dem allgemeinen Fallback, damit dieser für Uploads nicht mehr greift. Antworten des Core mit
+    # eigener CSP bleiben unverändert; sendet der Core (Debug-Modus) nur Report-Only, etwa die 404-Seite für eine fehlende
+    # Datei unter uploads/, kommt wie beim allgemeinen Fallback keine erzwungene CSP hinzu.
+    Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" "expr=reqenv('CMS_UPLOAD_REQUEST') == '1' && -z resp('Content-Security-Policy-Report-Only')"
     Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 'script'" "expr=-z resp('Content-Security-Policy-Report-Only')"
 
     # ── HSTS – nur über HTTPS aktiv ──────────────────────────────────────────

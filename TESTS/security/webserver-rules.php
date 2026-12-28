@@ -158,8 +158,10 @@ T::run('Audit 4.3.6 FILES-09: Apache setzt für statische Uploads dieselbe CSP o
     $uploadLine = '';
     $globalLine = '';
     foreach (explode("\n", $htaccess) as $number => $line) {
-        if (preg_match('/^\s*Header always (?:set|setifempty) Content-Security-Policy "([^"]*)" env=CMS_UPLOAD_REQUEST\s*$/', $line, $m) === 1) {
+        if (preg_match('/^\s*Header always (?:set|setifempty) Content-Security-Policy "([^"]*)" (?:env=CMS_UPLOAD_REQUEST|"expr=([^"]*)")\s*$/', $line, $m) === 1
+            && (($m[2] ?? '') === '' || str_contains($m[2], "reqenv('CMS_UPLOAD_REQUEST')"))) {
             $uploadLine = $m[1];
+            $uploadCondition = $m[2] ?? '';
             $uploadAt = $number;
         }
         if (preg_match('/^\s*Header always setifempty Content-Security-Policy "default-src \'self\'; script-src \'self\';/', $line) === 1) {
@@ -168,6 +170,10 @@ T::run('Audit 4.3.6 FILES-09: Apache setzt für statische Uploads dieselbe CSP o
     }
     T::same($policy, $uploadLine, '.htaccess: CSP für CMS_UPLOAD_REQUEST entspricht dem nginx-Beispiel');
     T::check(isset($uploadAt, $globalAt) && $uploadAt < $globalAt, '.htaccess: Upload-CSP steht vor dem allgemeinen Fallback (setifempty greift danach nicht mehr)');
+    // Verifier 4.3.6 (07.6): Wie der allgemeine Fallback keine erzwungene CSP neben einer Report-Only-CSP des Core (Debug-Modus),
+    // z. B. auf der 404-Seite für eine fehlende Datei unter uploads/.
+    $uploadCondition ??= '';
+    T::check(str_contains($uploadCondition, "reqenv('CMS_UPLOAD_REQUEST') == '1'") && str_contains($uploadCondition, "-z resp('Content-Security-Policy-Report-Only')"), '.htaccess: Upload-CSP nur für CMS_UPLOAD_REQUEST und nur ohne Report-Only-CSP der Antwort', $uploadCondition);
     T::check(preg_match('/SetEnvIfNoCase Request_URI "\(\^\|\/\)uploads\/" CMS_UPLOAD_REQUEST=1/', $htaccess) === 1, '.htaccess: CMS_UPLOAD_REQUEST für uploads/ gesetzt');
     T::check(!str_contains($doc, 'as `.htaccess` does on Apache.') && !str_contains($doc, 'wie die `.htaccess` unter Apache.'), 'INSTALLATION.md: keine falsche Gleichsetzung mehr');
 });
