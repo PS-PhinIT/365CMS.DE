@@ -183,13 +183,15 @@ class SchemaManager
      * `users.status`, `users.created_at`, `users.last_login`, `form_submissions.created_at`); ohne sie lasen diese Abfragen die ganze
      * Tabelle und sortierten sie (EXPLAIN auf MariaDB 10.11 und MySQL 8.0). v29 (4.3.6) ergänzt das Autorenarchiv
      * (`posts.author_id, status, published_at`), die Kommentarliste eines Beitrags (`comments.post_id, status, post_date`) und
-     * Tag-Archiv/-Feed (`post_tag_rel.tag_id, sort_at, post_id`). Diese drei liegen auf potenziell großen Tabellen und stehen deshalb
+     * Tag-Archiv/-Feed (`post_tag_rel.tag_id, sort_at, post_id`) sowie den Alternativtext eines Bildes nach Dateipfad
+     * (`media.filepath`, Theme-Titelbilder, THEME-15). Diese vier liegen auf potenziell großen Tabellen und stehen deshalb
      * zusätzlich in Services\Schema\SchemaV29::DEFERRED_INDEXES: Im Web-Request entstehen sie nur bei kleinen Tabellen, sonst im
      * Datenbank-Update (bis dahin meldet die Integritätsprüfung sie als fehlend).
      * `ensureFeatureSchema()` behandelt jede Tabelle dieser Liste (nach seinen Spaltennachträgen; eine fehlende Tabelle wird
      * übersprungen): Es legt fehlende Indizes an und ersetzt einen gleichnamigen Index mit anderen Spalten. Ein nachträglicher Index
-     * braucht deshalb nur diesen Eintrag und die Zeile im CREATE von getSchemaQueries() (gewöhnlicher Index, ganze Spalten in
-     * Kleinschreibung; TESTS/schema-v27 prüft beides).
+     * braucht deshalb nur diesen Eintrag und die Zeile im CREATE von getSchemaQueries() (gewöhnlicher Index, Spaltennamen in
+     * Kleinschreibung; TESTS/schema-v27 prüft beides). Eine Präfixlänge (lange VARCHAR-Spalten, höchstens 767 Byte je Indexspalte)
+     * steht nicht hier, sondern in INDEX_PREFIX_LENGTHS: information_schema nennt den Spaltennamen ohne Länge.
      *
      * @var array<string, array<string, list<string>>>
      */
@@ -210,6 +212,9 @@ class SchemaManager
         'post_tag_rel' => [
             'idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id'],
         ],
+        'media' => [
+            'idx_media_filepath' => ['filepath'],
+        ],
         'users' => [
             'idx_users_status' => ['status'],
             'idx_users_created' => ['created_at'],
@@ -223,6 +228,28 @@ class SchemaManager
             'idx_source' => ['source', 'last_raised_at'],
         ],
     ];
+
+    /**
+     * Präfixlängen (Zeichen) einzelner Spalten der Indizes aus REQUIRED_INDEXES, wie im CREATE: `media.filepath` ist VARCHAR(500),
+     * ganz indiziert 2.000 Byte (utf8mb4), über der Grenze von 767 Byte ohne DYNAMIC-Zeilenformat. Für den Vergleich mit
+     * information_schema zählt nur der Spaltenname (REQUIRED_INDEXES).
+     *
+     * @var array<string, array<string, array<string, int>>>
+     */
+    public const INDEX_PREFIX_LENGTHS = [
+        'media' => ['idx_media_filepath' => ['filepath' => 191]],
+    ];
+
+    /** Spaltenliste für `ADD INDEX name (…)` mit den Präfixlängen aus INDEX_PREFIX_LENGTHS, z. B. `filepath(191)`. */
+    public static function indexColumnsSql(string $table, string $indexName, array $columns): string
+    {
+        $prefixes = self::INDEX_PREFIX_LENGTHS[$table][$indexName] ?? [];
+
+        return implode(', ', array_map(
+            static fn (string $column): string => isset($prefixes[$column]) ? $column . '(' . (int) $prefixes[$column] . ')' : $column,
+            $columns
+        ));
+    }
 
     private Database $db;
     private string $prefix;
@@ -744,7 +771,8 @@ class SchemaManager
                 uploaded_by INT UNSIGNED,
                 uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_type (filetype),
-                INDEX idx_uploader (uploaded_by)
+                INDEX idx_uploader (uploaded_by),
+                INDEX idx_media_filepath (filepath(191))
             ) ENGINE=InnoDB DEFAULT CHARSET={$c}",
 
             'page_views' => "CREATE TABLE IF NOT EXISTS {$p}page_views (
@@ -3573,7 +3601,7 @@ class SchemaManager
 
             $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
             try {
-                $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                $this->db->getPdo()->exec("ALTER TABLE {$table} {$replace}ADD INDEX {$name} (" . self::indexColumnsSql($tableName, $name, $columns) . ')');
             } catch (\Throwable $e) {
                 error_log(sprintf('SchemaManager::ensureFeatureSchema(%s.%s) failed: %s', $tableName, $name, $this->sanitizeDiagnosticText($e->getMessage())));
             }

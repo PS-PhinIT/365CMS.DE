@@ -18,6 +18,7 @@ if (!defined('ABSPATH')) {
  * - `posts.idx_posts_author_status_published (author_id, status, published_at)` – Autorenarchiv (PERF-21)
  * - `comments.idx_comments_post_status_date (post_id, status, post_date)` – Kommentarliste eines Beitrags (PERF-07)
  * - `post_tag_rel.idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id)` – Tag-Archiv und Tag-Feed (PERF-18)
+ * - `media.idx_media_filepath (filepath(191))` – Alternativtext eines Bildes nach Dateipfad (Titelbilder im Theme, THEME-15)
  *
  * Datenübernahmen, je eine Marke in `settings` (erst gesetzt, wenn der Schritt vollständig gelaufen ist):
  * - `schema_v29_published_at`: veröffentlichte Beiträge ohne `published_at` erhalten `created_at` (`updated_at` bleibt).
@@ -49,6 +50,7 @@ final class SchemaV29
         'posts' => ['idx_posts_author_status_published' => ['author_id', 'status', 'published_at']],
         'comments' => ['idx_comments_post_status_date' => ['post_id', 'status', 'post_date']],
         'post_tag_rel' => ['idx_post_tag_rel_tag_sort' => ['tag_id', 'sort_at', 'post_id']],
+        'media' => ['idx_media_filepath' => ['filepath']],
     ];
 
     /** Bis zu dieser Zeilenzahl laufen Indexaufbau und Übernahmen auch im Web-Request. */
@@ -154,7 +156,7 @@ final class SchemaV29
                 }
                 $replace = isset($existing[$name]) ? "DROP INDEX {$name}, " : '';
                 try {
-                    $db->getPdo()->exec("ALTER TABLE {$db->getPrefix()}{$table} {$replace}ADD INDEX {$name} (" . implode(', ', $columns) . ')');
+                    $db->getPdo()->exec("ALTER TABLE {$db->getPrefix()}{$table} {$replace}ADD INDEX {$name} (" . \CMS\SchemaManager::indexColumnsSql($table, $name, $columns) . ')');
                     $result[$table . '.' . $name] = 'created';
                 } catch (\Throwable $e) {
                     $result[$table . '.' . $name] = 'failed: ' . mb_substr(trim((string) preg_replace('/\s+/', ' ', $e->getMessage())), 0, 300);
