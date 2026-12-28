@@ -97,6 +97,13 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 }
 \CMS\Bootstrap::instance();
 
+// Audit 4.3.6 (RACE-01): Wartungsmodus wie bei allen Seiten über index.php. Router::dispatch() läuft hier nicht, also vor
+// jeder Bestelllogik selbst prüfen (gleiche Regel und Ausnahmen über den Router): Besucher erhalten 503 mit der
+// Wartungsseite, Admins bestellen weiter. `/order` ist der Routing-Pfad des Checkouts (PublicRouter leitet ihn hierher).
+if (\CMS\Router::maintenanceResponseFor('/order')) {
+    exit;
+}
+
 use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Database;
@@ -139,12 +146,29 @@ function cms_checkout_bool_setting(array $settings, string $key, string $default
  * unbestätigte Adresse; ein Name wie „Ihre Zahlung ist fehlgeschlagen, bitte unter 0123 … anrufen: https://…“ machte sie
  * zum Werkzeug für Phishing im Namen der Website. Erlaubt sind nur Buchstaben (auch Umlaute und Akzente), Leerzeichen,
  * Bindestrich und Apostroph, höchstens 60 Zeichen. Ohne Buchstaben bleibt die Anrede ohne Namen.
+ * Gegen Buchstaben, die wie Satzzeichen aussehen: zuerst NFKC (z. B. „․“ U+2024 → „.“, Vollbreite → ASCII), dann keine
+ * Modifikatorbuchstaben (\p{Lm}, z. B. „ꓸ“ U+A4F8, „ˑ“ U+02D1; die Apostrophe „ʻ“/„ʼ“ werden zu „’“), Wörter aus mehreren
+ * Schriften (z. B. lateinisch mit „ᐟ“ U+141F) fallen weg, höchstens drei kombinierende Zeichen hintereinander.
  */
 function cms_checkout_mail_name(string $name, int $maxLength = 60): string
 {
     // Ränder ohne Leerzeichen, Bindestrich und Apostroph (per Regex: trim() arbeitet byteweise und zerlegte Mehrbyte-Zeichen).
     $edges = static fn (string $value): string => (string) preg_replace("/^[ '’-]+|[ '’-]+$/u", '', $value);
-    $name = (string) preg_replace("/[^\\p{L}\\p{M} '’-]+/u", ' ', $name);
+    if (class_exists(\Normalizer::class)) {
+        $name = (string) (\Normalizer::normalize($name, \Normalizer::FORM_KC) ?: $name);
+    }
+    $name = str_replace(["\u{02BB}", "\u{02BC}"], '’', $name);
+    $name = (string) preg_replace("/[^\\p{Lu}\\p{Ll}\\p{Lt}\\p{Lo}\\p{M} '’-]+/u", ' ', $name);
+    // Zalgo begrenzen; echte Namen brauchen nach NFKC höchstens drei kombinierende Zeichen in Folge (Thai, Devanagari).
+    $name = (string) preg_replace('/(\\p{M}{3})\\p{M}+/u', '$1', $name);
+    // Jedes Wort in einer Schrift (PCRE-Script-Run; Han/Hiragana/Katakana und Hangul/Han gelten als eine Schrift).
+    $parts = preg_split("/([ '’-]+)/u", $name, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [];
+    foreach ($parts as $index => $part) {
+        if ($index % 2 === 0 && $part !== '' && @preg_match('/^(*sr:[\\p{L}\\p{M}]+)$/u', $part) === 0) {
+            $parts[$index] = ' ';
+        }
+    }
+    $name = implode('', $parts);
     $name = $edges((string) preg_replace('/ {2,}/', ' ', $name));
     if (preg_match('/\\p{L}/u', $name) !== 1) {
         return '';
@@ -157,14 +181,47 @@ function cms_checkout_mail_name(string $name, int $maxLength = 60): string
 }
 
 /**
+ * Audit 4.3.6 (ACCESS-07): Kennung der Empfängeradresse für die Grenze je Empfänger. Varianten, die dasselbe Postfach
+ * erreichen, zählen gemeinsam: Groß-/Kleinschreibung, Anführungszeichen um den lokalen Teil („"opfer"@“, auch mit
+ * Escapes), Subadressen („opfer+1@“) und bei gmail.com/googlemail.com Punkte im lokalen Teil. Versendet wird an die
+ * Adresse wie eingegeben.
+ */
+function cms_checkout_confirmation_identifier(string $email): string
+{
+    $email = strtolower(trim($email));
+    $at = strrpos($email, '@');
+    if ($at === false) {
+        return $email;
+    }
+    $local = substr($email, 0, $at);
+    $domain = rtrim(substr($email, $at + 1), '.');
+    if (strlen($local) >= 2 && str_starts_with($local, '"') && str_ends_with($local, '"')) {
+        $local = (string) preg_replace('/\\\\(.)/s', '$1', substr($local, 1, -1));
+    }
+    $plus = strpos($local, '+');
+    if ($plus !== false && $plus > 0) {
+        $local = substr($local, 0, $plus);
+    }
+    if ($domain === 'googlemail.com') {
+        $domain = 'gmail.com';
+    }
+    if ($domain === 'gmail.com') {
+        $local = str_replace('.', '', $local);
+    }
+
+    return $local . '@' . $domain;
+}
+
+/**
  * Audit 4.3.6 (ACCESS-07): Reserviert eine Bestellbestätigung für die Empfängeradresse, höchstens `$limit` je `$window`
  * Sekunden (Standard 3 je 24 Stunden) über alle IPs und Sitzungen. Zählt vor dem Versand und prüft danach erneut
- * (gleichzeitige Bestellungen), wie FormSpamGuard::claimConfirmation(). Groß-/Kleinschreibung der Adresse zählt gleich.
+ * (gleichzeitige Bestellungen), wie FormSpamGuard::claimConfirmation(). Adressvarianten desselben Postfachs zählen
+ * gemeinsam (cms_checkout_confirmation_identifier()).
  */
 function cms_checkout_claim_confirmation(string $email, int $limit = 3, int $window = 86400): bool
 {
-    $identifier = strtolower(trim($email));
-    if ($identifier === '') {
+    $identifier = trim($email) === '' ? '' : cms_checkout_confirmation_identifier($email);
+    if ($identifier === '' || $identifier === '@') {
         return false;
     }
     if (!Security::checkDbIdentifierRateLimit($identifier, 'checkout_confirm', $limit, $window)) {
