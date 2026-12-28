@@ -231,6 +231,11 @@ class SecurityAuditModule
             );
         }
 
+        $elfinderCheck = $this->buildLegacyElfinderCheck([$uploadsDir, defined('UPLOAD_PATH') && is_string(UPLOAD_PATH) ? UPLOAD_PATH : '']);
+        if ($elfinderCheck !== null) {
+            $checks[] = $elfinderCheck;
+        }
+
         $checks[] = $this->buildCheck(
             'Passwort-Policy',
             method_exists('\CMS\Auth', 'validatePasswordPolicy') ? 'ok' : 'critical',
@@ -388,6 +393,42 @@ class SecurityAuditModule
     /**
      * @return array{name:string, status:string, detail:string}
      */
+    /**
+     * Audit 4.3.6 FILES-10: Der elFinder-Connector ist seit 4.3.2 entfernt, seine Vorschaubilder liefert der Core nicht
+     * mehr aus. Ein verbliebener Ordner `.elfinder` im Upload-Verzeichnis (ABSPATH/uploads oder ein abweichendes
+     * UPLOAD_PATH) ist Altbestand und kann gelöscht werden.
+     *
+     * @param list<string> $uploadDirs
+     * @return array<string, string>|null
+     */
+    private function buildLegacyElfinderCheck(array $uploadDirs): ?array
+    {
+        $seen = [];
+        foreach ($uploadDirs as $uploadDir) {
+            if ($uploadDir === '') {
+                continue;
+            }
+            $directory = rtrim(str_replace('\\', '/', $uploadDir), '/') . '/.elfinder';
+            if (isset($seen[$directory])) {
+                continue;
+            }
+            $seen[$directory] = true;
+            if (!is_dir($directory)) {
+                continue;
+            }
+            $abspath = defined('ABSPATH') ? rtrim(str_replace('\\', '/', ABSPATH), '/') . '/' : '';
+            $shown = $abspath !== '' && str_starts_with($directory, $abspath) ? substr($directory, strlen($abspath)) : $directory;
+
+            return $this->buildCheck(
+                'Altbestand uploads/.elfinder',
+                'warning',
+                'Der Ordner ' . $shown . ' stammt vom entfernten Dateimanager elFinder (vor 4.3.2) und wird nicht mehr verwendet. Ordner samt Inhalt löschen.'
+            );
+        }
+
+        return null;
+    }
+
     private function buildBackupCheck(): array
     {
         try {

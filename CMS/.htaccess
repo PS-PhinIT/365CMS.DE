@@ -308,8 +308,8 @@ AddDefaultCharset UTF-8
     # und alle übrigen Antworten bleiben `same-site`.
     Header always set Cross-Origin-Resource-Policy "cross-origin" env=CMS_PUBLIC_IMAGE_REQUEST
 
-    # Statische Bild-Assets – 1 Jahr, immutable (nie geändert ohne neuen Namen)
-    <FilesMatch "\.(jpg|jpeg|gif|png|webp|avif|ico|svg)$">
+    # Statische Bild-Assets – 1 Jahr, immutable (nie geändert ohne neuen Namen). (?i): auch IMG_0001.JPG (Audit 4.3.6 FILES-06)
+    <FilesMatch "(?i)\.(jpg|jpeg|gif|png|webp|avif|ico|svg)$">
         Header set Cache-Control "public, max-age=31536000, immutable"
         # Release-Prüfung 4.1.0 (PERF, cache:4/cwv:3): Medien unter uploads/ behalten beim Ersetzen
         # (Mediathek: Datei ersetzen) dieselbe URL samt WebP/AVIF-Fassungen. Deshalb hier nicht immutable,

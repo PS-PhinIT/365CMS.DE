@@ -734,6 +734,203 @@ T::run('42X-11: Dateiname eines Uploads belegt nie die WebP-Begleitdatei eines a
     T::same('Fehler:file_exists', $name('urlaub.jpg', false), 'ohne Namenszusatz: Ablehnung statt Überschreiben');
 });
 
+// ── Audit 4.3.6 FILES-01: Editor.js-Uploads mit Datumsordnern ───────────────
+
+/**
+ * Vollständiger MediaService ohne Konstruktor (kein Schreiben der uploads/.htaccess), als Singleton eingesetzt, damit
+ * EditorJsUploadService und UploadPathRepairService ihn verwenden. Datumsordner, WebP und strip_exif eingeschaltet.
+ */
+$ejsRoot = $tmp . '/ejs-uploads';
+mkdir($ejsRoot, 0777, true);
+foreach (['UPLOAD_PATH' => $ejsRoot . '/', 'UPLOAD_URL' => 'https://cms.example.test/uploads', 'SITE_URL' => 'https://cms.example.test'] as $constant => $value) {
+    if (!defined($constant)) {
+        define($constant, $value);
+    }
+}
+file_put_contents($tmp . '/ejs-settings.json', json_encode(['organize_month_year' => true, 'auto_webp' => true, 'strip_exif' => true, 'auto_avif' => false]));
+$ejsRepository = new \CMS\Services\Media\MediaRepository($ejsRoot, UPLOAD_URL, $tmp . '/ejs-meta.json', ['themes', 'plugins', 'assets', 'fonts', 'dl-manager', 'form-uploads', 'member'], $logger);
+$ejsMedia = $instance(MediaService::class, [
+    'uploadPath' => $ejsRoot,
+    'uploadUrl' => UPLOAD_URL,
+    'settingsFile' => $tmp . '/ejs-settings.json',
+    'metaFile' => $tmp . '/ejs-meta.json',
+    'logger' => $logger,
+    'imageProcessor' => new ImageProcessor(),
+    'repository' => $ejsRepository,
+]);
+\Closure::bind(function () use ($ejsRoot, $ejsRepository, $logger): void {
+    $this->uploadHandler = new \CMS\Services\Media\UploadHandler($ejsRoot, $ejsRepository, new ImageProcessor(), \Closure::fromCallable([$this, 'validateUploadFile']), $logger);
+}, $ejsMedia, MediaService::class)();
+(new ReflectionProperty(MediaService::class, 'instances'))->setValue(null, ['__default__' => $ejsMedia]);
+(new ReflectionProperty(\CMS\Auth::class, 'instance'))->setValue(null, (new ReflectionClass(\CMS\Auth::class))->newInstanceWithoutConstructor());
+/** Upload-Array wie aus $_FILES (Quelldatei im Arbeitsordner, wird beim Ablegen verschoben). */
+$ejsUpload = static function (string $name, string $content) use ($tmp): array {
+    $source = $tmp . '/src-' . bin2hex(random_bytes(4));
+    file_put_contents($source, $content);
+
+    return ['name' => $name, 'type' => 'image/jpeg', 'tmp_name' => $source, 'error' => UPLOAD_ERR_OK, 'size' => strlen($content)];
+};
+
+T::run('Audit 4.3.6 FILES-01: Editor.js-Upload mit Datumsordnern liefert die richtige URL, ohne EXIF/GPS, mit WebP', static function () use ($ejsRoot, $ejsUpload, $photoWithMetadata, $readExif, $gpsKeys, $exif): void {
+    // Gemessen vor 4.3.6: URL /uploads/editorjs/user-7/foto.jpg (404), size 0, Datei unter …/JJJJ/MM/TT/foto.jpg mit GPS.
+    $result = (new \CMS\Services\EditorJs\EditorJsUploadService())->storeUploadedFile($ejsUpload('foto.jpg', $photoWithMetadata(1)), true, 'editorjs/user-7', true);
+    $dated = 'editorjs/user-7/' . date('Y/m/d') . '/foto.jpg';
+    T::same(1, $result['success'] ?? null, 'Upload angenommen');
+    T::same('/uploads/' . $dated, $result['file']['url'] ?? null, 'URL enthält den Datumsordner');
+    $stored = $ejsRoot . '/' . $dated;
+    T::check(is_file($stored), 'Datei liegt unter der zurückgegebenen URL');
+    clearstatcache();
+    T::same(is_file($stored) ? filesize($stored) : -1, $result['file']['size'] ?? null, 'size ist die Größe der gespeicherten Datei');
+    T::check(($result['file']['size'] ?? 0) > 0, 'size > 0');
+    T::same('foto.jpg', $result['file']['name'] ?? null, 'Dateiname');
+    $bytes = (string) @file_get_contents($stored);
+    T::check(!str_contains($bytes, 'ANGEHAENGT:GPS') && !str_contains($bytes, 'geheimer Kommentar') && !str_contains($bytes, 'GPSLatitude'), 'angehängte Daten, Kommentar und XMP entfernt');
+    if ($exif) {
+        T::same([], $gpsKeys($readExif($stored)), 'keine GPS-Daten mehr');
+    }
+    T::check(is_file($ejsRoot . '/editorjs/user-7/' . date('Y/m/d') . '/foto.webp'), 'WebP-Fassung neben der Datei (auto_webp)');
+    T::check(!file_exists($ejsRoot . '/editorjs/user-7/foto.jpg'), 'keine Datei am Pfad ohne Datumsordner');
+});
+
+T::run('Audit 4.3.6 FILES-01: media:repair-paths verschiebt bestehende Fehlablagen an den verwiesenen Pfad', static function () use ($ejsRoot, $ejsMedia, $photoWithMetadata, $readExif, $gpsKeys, $exif): void {
+    $put = static function (string $relative, string $content) use ($ejsRoot): void {
+        @mkdir(dirname($ejsRoot . '/' . $relative), 0777, true);
+        file_put_contents($ejsRoot . '/' . $relative, $content);
+    };
+    // Zustand nach einem Upload mit 4.3.5: Inhalt verweist auf editorjs/user-8/alt.jpg, Datei mit GPS im Datumsordner.
+    $put('editorjs/user-8/2026/01/02/alt.jpg', $photoWithMetadata(1));
+    $put('articles/mein-beitrag/2025/12/24/bild.jpg', $photoWithMetadata(1));
+    $put('editorjs/user-8/2026/01/02/doppelt.jpg', 'a');
+    $put('editorjs/user-8/2026/01/03/doppelt.jpg', 'b');
+    $put('bilder/2026/01/02/fremd.jpg', 'c');
+    $referenced = ['editorjs/user-8/alt.jpg', 'articles/mein-beitrag/bild.jpg', 'editorjs/user-8/doppelt.jpg', 'editorjs/user-8/fehlt.png',
+        'bilder/fremd.jpg', 'editorjs/user-8/2026/01/02/anderes.jpg', 'editorjs/user-7/' . date('Y/m/d') . '/foto.jpg'];
+    $service = new \CMS\Services\Media\UploadPathRepairService($ejsMedia, static fn (): array => $referenced);
+
+    $dry = $service->run(true);
+    $found = $dry['repaired'];
+    usort($found, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+    T::same([['path' => 'articles/mein-beitrag/bild.jpg', 'from' => 'articles/mein-beitrag/2025/12/24/bild.jpg'], ['path' => 'editorjs/user-8/alt.jpg', 'from' => 'editorjs/user-8/2026/01/02/alt.jpg']],
+        $found, 'Trockenlauf: zwei Treffer');
+    T::check(!is_file($ejsRoot . '/editorjs/user-8/alt.jpg') && is_file($ejsRoot . '/editorjs/user-8/2026/01/02/alt.jpg'), 'Trockenlauf ändert nichts');
+
+    $report = $service->run(false);
+    T::same(2, count($report['repaired']), 'zwei Dateien verschoben');
+    T::same([['path' => 'editorjs/user-8/doppelt.jpg', 'candidates' => ['editorjs/user-8/2026/01/02/doppelt.jpg', 'editorjs/user-8/2026/01/03/doppelt.jpg']]], $report['ambiguous'], 'mehrdeutig: nichts verschoben');
+    T::same(1, $report['not_found'], 'fehlende Datei ohne Kandidat gezählt');
+    T::same([], $report['failed'], 'keine Fehler');
+    $fixed = $ejsRoot . '/editorjs/user-8/alt.jpg';
+    T::check(is_file($fixed) && !is_file($ejsRoot . '/editorjs/user-8/2026/01/02/alt.jpg'), 'Datei liegt am verwiesenen Pfad');
+    T::check(is_file($ejsRoot . '/editorjs/user-8/alt.webp'), 'WebP-Fassung nachträglich erzeugt');
+    T::check(!str_contains((string) file_get_contents($fixed), 'ANGEHAENGT:GPS'), 'Metadaten nachträglich entfernt');
+    if ($exif) {
+        T::same([], $gpsKeys($readExif($fixed)), 'keine GPS-Daten mehr');
+    }
+    T::check(is_file($ejsRoot . '/articles/mein-beitrag/bild.jpg'), 'Beitragsordner ebenso');
+    T::check(is_file($ejsRoot . '/bilder/2026/01/02/fremd.jpg') && !is_file($ejsRoot . '/bilder/fremd.jpg'), 'Ordner außerhalb der Editor.js-Ziele bleibt unberührt');
+    T::check(is_file($ejsRoot . '/editorjs/user-8/2026/01/02/doppelt.jpg') && is_file($ejsRoot . '/editorjs/user-8/2026/01/03/doppelt.jpg'), 'mehrdeutige Kandidaten bleiben liegen');
+    $again = $service->run(false);
+    T::same([2, []], [$again['checked'], $again['repaired']], 'zweiter Lauf: nur noch die zwei offenen Fälle (mehrdeutig, fehlt)');
+
+    T::check(\CMS\Services\Media\UploadPathRepairService::isCandidate('editorjs/user-1/a.jpg') && !\CMS\Services\Media\UploadPathRepairService::isCandidate('editorjs/2026/01/02/a.jpg')
+        && !\CMS\Services\Media\UploadPathRepairService::isCandidate('member/user-1/a.jpg') && !\CMS\Services\Media\UploadPathRepairService::isCandidate('a.jpg'), 'isCandidate(): nur Editor.js-Zielordner ohne Datumsordner');
+});
+
+T::run('Audit 4.3.6 FILES-01: media:repair-paths verschiebt keine Datei im Datumsordner, die selbst verwendet wird', static function () use ($ejsRoot, $ejsMedia): void {
+    $put = static function (string $relative, string $content) use ($ejsRoot): void {
+        @mkdir(dirname($ejsRoot . '/' . $relative), 0777, true);
+        file_put_contents($ejsRoot . '/' . $relative, $content);
+    };
+    // Gemessen mit dem ersten Stand der Reparatur: Ein alter Verweis editorjs/user-9/image.png (Datei längst gelöscht) und
+    // ein korrekter Upload ab 4.3.6 unter editorjs/user-9/2026/12/28/image.png, der im Inhalt mit Datumspfad steht. Die
+    // Reparatur verschob die neue Datei an den alten Pfad, der richtige Verweis lieferte danach 404.
+    $put('editorjs/user-9/2026/12/28/image.png', 'NEU');
+    // Nur eine erzeugte Fassung ist verwiesen (WebP aus der Bildauswahl): sie würde beim Verschieben mitwandern.
+    $put('editorjs/user-9/2026/12/28/clipboard-image.png', 'PNG');
+    $put('editorjs/user-9/2026/12/28/clipboard-image.webp', 'WEBP');
+    // Ein Mitglied setzt in seinem Inhalt einen Verweis auf den Ordner eines anderen Kontos; die Datei dort ist verwendet.
+    $put('editorjs/user-10/2026/11/02/x.jpg', 'FREMD');
+    $referenced = ['editorjs/user-9/image.png', 'editorjs/user-9/2026/12/28/image.png',
+        'editorjs/user-9/clipboard-image.png', 'editorjs/user-9/2026/12/28/clipboard-image.webp',
+        'editorjs/user-10/x.jpg', 'editorjs/user-10/2026/11/02/x.jpg'];
+    $service = new \CMS\Services\Media\UploadPathRepairService($ejsMedia, static fn (): array => $referenced);
+
+    $expected = [
+        ['path' => 'editorjs/user-9/image.png', 'from' => 'editorjs/user-9/2026/12/28/image.png', 'referenced' => ['editorjs/user-9/2026/12/28/image.png']],
+        ['path' => 'editorjs/user-9/clipboard-image.png', 'from' => 'editorjs/user-9/2026/12/28/clipboard-image.png', 'referenced' => ['editorjs/user-9/2026/12/28/clipboard-image.webp']],
+        ['path' => 'editorjs/user-10/x.jpg', 'from' => 'editorjs/user-10/2026/11/02/x.jpg', 'referenced' => ['editorjs/user-10/2026/11/02/x.jpg']],
+    ];
+    $sort = static function (array $list): array {
+        usort($list, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+
+        return $list;
+    };
+    $dry = $service->run(true);
+    T::same([[], $sort($expected)], [$dry['repaired'], $sort($dry['referenced'] ?? [])], 'Trockenlauf: nichts zu verschieben, drei Fälle als verwendet gemeldet');
+
+    foreach ([1, 2] as $round) {
+        $report = $service->run(false);
+        clearstatcache();
+        T::same('NEU', (string) @file_get_contents($ejsRoot . '/editorjs/user-9/2026/12/28/image.png'), 'Lauf ' . $round . ': verwendete Datei bleibt im Datumsordner');
+        T::check(!file_exists($ejsRoot . '/editorjs/user-9/image.png'), 'Lauf ' . $round . ': am alten Pfad entsteht keine Datei');
+        T::check(is_file($ejsRoot . '/editorjs/user-9/2026/12/28/clipboard-image.webp') && is_file($ejsRoot . '/editorjs/user-9/2026/12/28/clipboard-image.png'), 'Lauf ' . $round . ': verwendete WebP-Fassung und ihr Original bleiben');
+        T::same('FREMD', (string) @file_get_contents($ejsRoot . '/editorjs/user-10/2026/11/02/x.jpg'), 'Lauf ' . $round . ': Datei des anderen Kontos bleibt');
+        T::same([3, [], [], [], 0], [$report['checked'], $report['repaired'], $report['ambiguous'], $report['failed'], $report['not_found']], 'Lauf ' . $round . ': nichts verschoben, nichts fehlgeschlagen');
+        T::same($sort($expected), $sort($report['referenced'] ?? []), 'Lauf ' . $round . ': Bericht nennt Pfad, Datei im Datumsordner und deren Verwendung');
+    }
+});
+
+T::run('Audit 4.3.6 FILES-05: Kontingent 1 MB gilt für Editor.js-Uploads eines Mitglieds', static function () use ($tmp, $ejsRoot, $ejsUpload, $encode): void {
+    // Gemessen vor 4.3.6: drei Bilder mit je rund 600 KB über /api/media upload_image wurden alle gespeichert.
+    if (!defined('CMS_MEMBER_UPLOAD_QUOTA_MB')) {
+        define('CMS_MEMBER_UPLOAD_QUOTA_MB', 1);
+    }
+    T::same(1048576, \CMS\Services\Media\MemberUploadQuota::limitBytes(), 'Kontingent 1 MB');
+    $settingsFile = $tmp . '/ejs-settings.json';
+    $previous = (string) file_get_contents($settingsFile);
+    file_put_contents($settingsFile, json_encode(['organize_month_year' => true, 'auto_webp' => false, 'strip_exif' => true, 'auto_avif' => false]));
+    mt_srand(436);
+    $image = imagecreatetruecolor(565, 565);
+    for ($y = 0; $y < 565; $y++) {
+        for ($x = 0; $x < 565; $x++) {
+            imagesetpixel($image, $x, $y, mt_rand(0, 0xFFFFFF));
+        }
+    }
+    $jpeg = $encode(static fn () => imagejpeg($image, null, 90));
+    T::check(strlen($jpeg) > 550000 && strlen($jpeg) < 700000, 'Testbild rund 600 KB', (string) strlen($jpeg));
+    $service = new \CMS\Services\EditorJs\EditorJsUploadService();
+    $lockFile = rtrim(ABSPATH, '/') . '/cache/locks/member-upload-77.lock';
+    try {
+        $results = [];
+        foreach (['eins.jpg', 'zwei.jpg', 'drei.jpg'] as $name) {
+            $results[] = $service->storeUploadedFile($ejsUpload($name, $jpeg), true, 'editorjs/user-77', true, 77);
+        }
+        T::same([1, 0, 0], array_map(static fn (array $r): int => (int) $r['success'], $results), 'erster Upload angenommen, zweiter und dritter abgelehnt');
+        T::same('upload.member_quota_exceeded', $results[1]['code'] ?? null, 'Fehlercode upload.member_quota_exceeded');
+        T::check(str_contains((string) ($results[1]['message'] ?? ''), '1 MB'), 'Meldung nennt das Kontingent');
+        $stored = glob($ejsRoot . '/editorjs/user-77/*/*/*/*.jpg') ?: [];
+        T::same(1, count($stored), 'nur eine Datei gespeichert');
+
+        // Dateien unter member/user-<id> zählen mit (gemeinsames Kontingent mit /api/upload).
+        @mkdir($ejsRoot . '/member/user-78', 0777, true);
+        file_put_contents($ejsRoot . '/member/user-78/gross.pdf', str_repeat('p', 700000));
+        T::same(0, $service->storeUploadedFile($ejsUpload('vier.jpg', $jpeg), true, 'editorjs/user-78', true, 78)['success'], 'belegter Mitgliederordner zählt mit');
+        T::same(1, $service->storeUploadedFile($ejsUpload('admin.jpg', $jpeg), true, 'editorjs', false)['success'], 'Redaktion ohne Konto-ID: kein Kontingent');
+    } finally {
+        file_put_contents($settingsFile, $previous);
+        @unlink($lockFile);
+        @unlink(rtrim(ABSPATH, '/') . '/cache/locks/member-upload-78.lock');
+    }
+});
+
+T::run('Audit 4.3.6 FILES-01: Theme-Logo-URL folgt dem tatsächlichen Ablagepfad', static function () use ($root): void {
+    require_once $root . 'themes/cms-default/admin/customizer/helpers.php';
+    T::same('/uploads/theme-logos/2026/12/27/logo.png', cms_default_theme_customizer_build_uploaded_logo_path('theme-logos/2026/12/27/logo.png'), 'Pfad mit Datumsordner');
+    T::same('/uploads/theme-logos/logo.png', cms_default_theme_customizer_build_uploaded_logo_path('logo.png'), 'bloßer Dateiname wie bisher');
+    $helpers = (string) file_get_contents($root . 'themes/cms-default/admin/customizer/helpers.php');
+    T::check(str_contains($helpers, "MediaService::getInstance()->uploadFileDetailed(\$file, 'theme-logos')") && str_contains($helpers, "\$storedLogo['path']"), 'Logo-Upload nutzt den Ablagepfad aus uploadFileDetailed()');
+});
+
 // ── Einbindung (statisch) ───────────────────────────────────────────────────
 
 T::run('Einbindung in Upload-Wege, Oberfläche und Dokumentation', static function () use ($root): void {

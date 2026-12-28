@@ -157,6 +157,7 @@ final class Application
             'alerts:resolve' => new Commands\AlertsResolveCommand(), // Audit 4.3 ALERT-05
             'alerts:check' => new Commands\AlertsCheckCommand(),
             'community:recount' => new Commands\CommunityRecountCommand(),
+            'media:repair-paths' => new Commands\MediaRepairPathsCommand(), // Audit 4.3.6 FILES-01
         ];
     }
 

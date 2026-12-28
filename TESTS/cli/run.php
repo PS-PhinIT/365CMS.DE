@@ -3134,4 +3134,59 @@ T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und 
     }
 });
 
+T::run('Audit 4.3.6 FILES-01: media:repair-paths (Art, Trockenlauf, Meldung)', static function (): void {
+    $command = Application::coreCommands()['media:repair-paths'] ?? null;
+    T::check($command instanceof CMS\Cli\Commands\MediaRepairPathsCommand, 'media:repair-paths ist ein Core-Befehl');
+    T::check($command->writes() && !$command->destructive() && $command->preflightProfile() === null && $command->description() !== '', 'schreibend, nicht zerstörend, ohne Vorprüfung, mit Beschreibung');
+    T::same(['dry-run'], array_keys($command->options()), 'Option --dry-run');
+    T::check(!CMS\Cli\PluginCommands::couldBePlugin('media:sync'), 'Namensraum media ist reserviert');
+
+    $dir = sys_get_temp_dir() . '/cms-436-repair-cli-' . bin2hex(random_bytes(4));
+    mkdir($dir . '/editorjs/user-5/2026/03/04', 0775, true);
+    file_put_contents($dir . '/editorjs/user-5/2026/03/04/bild.jpg', 'x');
+    file_put_contents($dir . '/editorjs/user-5/2026/03/04/genutzt.jpg', 'y');
+    $logger = new class implements CMS\Contracts\LoggerInterface {
+        public function emergency(string $message, array $context = []): void {}
+        public function alert(string $message, array $context = []): void {}
+        public function critical(string $message, array $context = []): void {}
+        public function error(string $message, array $context = []): void {}
+        public function warning(string $message, array $context = []): void {}
+        public function notice(string $message, array $context = []): void {}
+        public function info(string $message, array $context = []): void {}
+        public function debug(string $message, array $context = []): void {}
+        public function log(string $level, string $message, array $context = []): void {}
+    };
+    $media = (new ReflectionClass(CMS\Services\MediaService::class))->newInstanceWithoutConstructor();
+    \Closure::bind(function () use ($dir, $logger): void {
+        $this->uploadPath = $dir;
+        $this->repository = new CMS\Services\Media\MediaRepository($dir, 'https://example.test/uploads', $dir . '/meta.json', [], $logger);
+    }, $media, CMS\Services\MediaService::class)();
+    $paths = ['editorjs/user-5/bild.jpg', 'editorjs/user-5/fehlt.jpg', 'editorjs/user-5/genutzt.jpg', 'editorjs/user-5/2026/03/04/genutzt.jpg'];
+    $run = static function (array $args, array $paths) use ($media): RunResult {
+        $command = new CMS\Cli\Commands\MediaRepairPathsCommand(static fn (): CMS\Services\Media\UploadPathRepairService => new CMS\Services\Media\UploadPathRepairService($media, static fn (): array => $paths));
+
+        return $command->execute(
+            Input::parse(array_merge(['media:repair-paths'], $args), static fn (string $name): ?array => $name === 'media:repair-paths' ? $command->options() : null),
+            new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w'))
+        );
+    };
+    try {
+        $dry = $run(['--dry-run'], $paths);
+        T::same(['ok', 0], [$dry->status, $dry->exitCode()], 'Trockenlauf: Exit 0');
+        T::same('Trockenlauf: 1 Datei(en) würden verschoben, 0 mehrdeutig, 1 im Datumsordner selbst verwendet, 1 ohne Datei; nichts geändert.', $dry->message, 'Meldung des Trockenlaufs');
+        T::same([['path' => 'editorjs/user-5/genutzt.jpg', 'from' => 'editorjs/user-5/2026/03/04/genutzt.jpg', 'referenced' => ['editorjs/user-5/2026/03/04/genutzt.jpg']]], $dry->data['referenced'], 'selbst verwendete Datei im Datumsordner gemeldet');
+        T::same([['path' => 'editorjs/user-5/bild.jpg', 'from' => 'editorjs/user-5/2026/03/04/bild.jpg']], $dry->data['repaired'], 'Treffer mit Herkunft');
+        T::check(is_file($dir . '/editorjs/user-5/2026/03/04/bild.jpg') && !is_file($dir . '/editorjs/user-5/bild.jpg'), 'Trockenlauf ändert nichts');
+        T::same(['repaired' => 1, 'ambiguous' => 0, 'referenced' => 1, 'dry_run' => true], $command->auditMetadata($dry), 'Audit-Metadaten');
+        T::same('Keine fehlenden Editor.js-Pfade im Verwendungsindex.', $run([], [])->message, 'nichts zu tun');
+    } finally {
+        foreach (['/editorjs/user-5/2026/03/04/bild.jpg', '/editorjs/user-5/2026/03/04/genutzt.jpg', '/meta.json', '/meta.json.lock'] as $file) {
+            @unlink($dir . $file);
+        }
+        foreach (['/editorjs/user-5/2026/03/04', '/editorjs/user-5/2026/03', '/editorjs/user-5/2026', '/editorjs/user-5', '/editorjs', ''] as $sub) {
+            @rmdir($dir . $sub);
+        }
+    }
+});
+
 T::finish();
