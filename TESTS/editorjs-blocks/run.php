@@ -485,4 +485,121 @@ T::run('Sanitizer: Rohtext-Hüllen und Idempotenz, unabhängig von libxml (Audit
     T::check(!str_contains($source, 'loadHTML(') && str_contains($source, 'Dom\\HTMLDocument'), 'Sanitizer nutzt den HTML5-Parser statt \\DOMDocument::loadHTML');
 });
 
+T::run('Sanitizer: tiefe Verschachtelung kostet keine Sekunden (Audit 4.3.6 XSS-01, Nachprüfung)', static function (): void {
+    $sanitizer = \CMS\Services\EditorJs\EditorJsHtmlSanitizer::class;
+    $guard = \CMS\Services\Content\HtmlNestingGuard::class;
+    $limit = $guard::MAX_DEPTH;
+
+    // Tiefe des Baums, den der HTML5-Parser aus einer (bereinigten, also flachen) Ausgabe aufbaut.
+    $depthOf = static function (string $html): int {
+        $document = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><head></head><body></body></html>', LIBXML_NOERROR);
+        $document->body->innerHTML = $html;
+        $max = 0;
+        $walk = static function (\Dom\Node $node, int $depth) use (&$walk, &$max): void {
+            $max = max($max, $depth);
+            foreach ($node->childNodes as $child) {
+                if ($child instanceof \Dom\Element) {
+                    $walk($child, $depth + 1);
+                }
+            }
+        };
+        $walk($document->body, 0);
+
+        return $max;
+    };
+    $timed = static function (callable $call): array {
+        $start = hrtime(true);
+        $result = $call();
+
+        return [$result, (hrtime(true) - $start) / 1e9];
+    };
+
+    $n = 50000;
+    $cases = [];
+    foreach (['div', 'blockquote'] as $tag) {
+        $cases[$tag . ' geschlossen'] = str_repeat('<' . $tag . '>', $n) . 'tief' . str_repeat('</' . $tag . '>', $n);
+        $cases[$tag . ' offen'] = str_repeat('<' . $tag . '>', $n) . 'tief';
+    }
+    foreach ($cases as $label => $input) {
+        foreach (['sanitizeRawBlock', 'sanitizeInline'] as $method) {
+            [$out, $seconds] = $timed(static fn (): string => $sanitizer::$method($input));
+            T::check($seconds < 1.0, $method . ', ' . $n . ' × ' . $label . ': unter 1 s', sprintf('%.2f s', $seconds));
+            T::check(str_contains($out, 'tief'), $method . ', ' . $label . ': der Text bleibt erhalten');
+            T::check($depthOf($out) <= $limit, $method . ', ' . $label . ': Ausgabe höchstens ' . $limit . ' Ebenen tief', (string) $depthOf($out));
+            T::same($out, $sanitizer::$method($out), $method . ', ' . $label . ': idempotent');
+        }
+    }
+
+    // Speicherpfad wie die Profil-Bio (EditorJsSanitizer, Raw-Block und Absatz) und Render-Pfad (sanitizeRawBlock).
+    $json = (string) json_encode(['blocks' => [
+        ['type' => 'raw', 'data' => ['html' => str_repeat('<div>', $n) . 'x']],
+        ['type' => 'paragraph', 'data' => ['text' => str_repeat('<span><div>', intdiv($n, 2)) . 'y']],
+    ]]);
+    [$stored, $seconds] = $timed(static fn (): string => (new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize($json));
+    T::check($seconds < 1.0, 'EditorJsSanitizer::sanitize mit ' . strlen($json) . ' Byte tiefem JSON: unter 1 s', sprintf('%.2f s', $seconds));
+    $blocks = json_decode($stored, true)['blocks'] ?? [];
+    $raw = (string) ($blocks[0]['data']['html'] ?? '');
+    T::check($raw !== '' && $depthOf($raw) <= $limit, 'gespeicherter Raw-Block ist höchstens ' . $limit . ' Ebenen tief');
+    [, $seconds] = $timed(static fn (): string => $sanitizer::sanitizeRawBlock($raw));
+    T::check($seconds < 0.2, 'erneutes Bereinigen beim Rendern ist schnell', sprintf('%.3f s', $seconds));
+
+    // Normale Inhalte bleiben unberührt: 300 Ebenen (unter der Grenze) kommen byte-gleich zurück.
+    $moderate = str_repeat('<div>', 300) . 'x' . str_repeat('</div>', 300);
+    T::same($moderate, $sanitizer::sanitizeRawBlock($moderate), '300 verschachtelte <div> bleiben unverändert');
+    T::check(!$guard::exceeds($moderate) && $guard::estimate($moderate) === 300, 'Schätzung für wohlgeformtes HTML ist exakt');
+    $sloppy = str_repeat('<ul><li>a<li>b</ul><p>c<p>d<table><tr><td>e<td>f<tr><td>g</table>', 200);
+    T::check(!$guard::exceeds($sloppy), 'nicht geschlossene <p>/<li>/<td> zählen nicht als Verschachtelung', (string) $guard::estimate($sloppy));
+
+    // Umgehungen der Schätzung: der Parser baut hier tatsächlich tiefe Bäume.
+    $bypasses = [
+        'End-Tag im Kommentar' => str_repeat('<div><!--</div>-->', 2000),
+        'End-Tag im Attributwert' => str_repeat('<div title="a>b</div>">', 2000),
+        'End-Tag im Rohtext' => str_repeat('<div><textarea></div></textarea>', 2000),
+        'unpassendes End-Tag' => str_repeat('<div></span>', 2000),
+        'Formatierung um Block' => str_repeat('<b><div></b>', 2000),
+        'li/dt/option' => str_repeat('<option><dt><li>', 2000),
+        'HTML-Tags in MathML' => '<math>' . str_repeat('<hr>', 2000),
+        'Self-Closing in HTML' => str_repeat('<div/>', 2000),
+        'select und textarea' => '<select><textarea></textarea>' . str_repeat('<div>', 2000),
+        'Script-Escape' => '<script><!--<script></script>' . str_repeat('<div>', 2000),
+        'wiederhergestellte Formatierung' => str_repeat('<div><b t=1></div>', 1000) . str_repeat('<div><b t=2></div>', 1000),
+    ];
+    foreach ($bypasses as $label => $input) {
+        $actual = $depthOf($input);
+        T::check($guard::estimate($input) * 2 + 8 >= $actual, 'Schätzung liegt nicht unter der Parser-Tiefe: ' . $label, $guard::estimate($input) . ' / ' . $actual);
+        [$out, $seconds] = $timed(static fn (): string => $sanitizer::sanitizeRawBlock(str_repeat($input, 10)));
+        T::check($seconds < 1.0 && $depthOf($out) <= $limit, 'sanitizeRawBlock bleibt schnell und flach: ' . $label, sprintf('%.2f s', $seconds));
+    }
+
+    // Eigenschaftstest (fester Seed): wiederholte Muster aus Tags, die der Parser selbst schließt, verwirft oder
+    // umhängt. Die Schätzung darf höchstens um Faktor 2 (vom Parser eingefügte Elemente) unter der Tiefe liegen;
+    // rebuild() liefert nie mehr als doppelt so tiefe Bäume wie erlaubt.
+    $vocabulary = ['<div>', '</div>', '<span>', '</span>', '<b>', '</b>', '<i>', '</i>', '<a href=x>', '</a>', '<p>', '</p>',
+        '<li>', '</li>', '<ul>', '</ul>', '<table>', '</table>', '<td>', '<tr>', '</td>', '</tr>', '<tbody>', '</tbody>',
+        '<select>', '</select>', '<svg>', '</svg>', '<math>', '</math>', '<path/>', '<foreignObject>', '<mi>', '<textarea>',
+        '</textarea>', '<style>', '</style>', '<script>', '</script>', '<!--', '-->', '<form>', '</form>', '<button>',
+        '<h1>', '</h1>', '<h2>', '<template>', '</template>', '<object>', '</object>', '<x/>', '<div/>', '</x>',
+        '<b title="a>b</div>">', '<![CDATA[', ']]>', '<option>', '<optgroup>', '<dd>', '<dt>', '<rp>', '<ruby>', 'x',
+        '<xmp>', '</xmp>', '<iframe>', '</iframe>', '<noscript>', '<body>', '</body>', '<caption>', '<colgroup>', '<col>',
+        '<image>', '<input>', '<nobr>', '<font color=red>', '<b t=1>', '<b t=2>', '<!x>', '</ x>', '<?x>', '<marquee>',
+        '<br>', '</br>', '<hr>', '<blockquote>', '<desc>', '<label>', '<th>', '</ol>', '<dl>', '<rb>', '<rt>'];
+    mt_srand(4361);
+    $worstEstimate = 0;
+    $worstRebuild = 0;
+    for ($round = 0; $round < 400; $round++) {
+        $unit = '';
+        for ($k = mt_rand(1, 8); $k > 0; $k--) {
+            $unit .= $vocabulary[mt_rand(0, count($vocabulary) - 1)];
+        }
+        $input = $vocabulary[mt_rand(0, count($vocabulary) - 1)] . str_repeat($unit, 60) . 'x';
+        $worstEstimate = max($worstEstimate, $depthOf($input) - (2 * $guard::estimate($input) + 8));
+        $worstRebuild = max($worstRebuild, $depthOf($guard::rebuild($input, 20)) - 48);
+    }
+    T::check($worstEstimate <= 0, 'Eigenschaftstest: Parser-Tiefe ≤ 2 × Schätzung + 8 (400 Muster)', (string) $worstEstimate);
+    T::check($worstRebuild <= 0, 'Eigenschaftstest: rebuild(…, 20) ergibt höchstens 48 Ebenen (400 Muster)', (string) $worstRebuild);
+
+    T::same('<div><p>a<span>b</span></p></div><iframe src="x"></iframe>c', $guard::rebuild('<div><p>a<span>b</div><iframe src="x"><img src=y></iframe>c<!--k--><script>alert(1)</script>', 10), 'rebuild schließt explizit, verwirft Kommentare und Rohtext');
+    T::same('<div><div>xyz</div>w</div>', $guard::rebuild('<div><div><div><div>x</div>y</div>z</div>w', 2), 'rebuild verwirft Elemente unterhalb der Grenze, ihr Text bleibt');
+});
+
 T::finish();

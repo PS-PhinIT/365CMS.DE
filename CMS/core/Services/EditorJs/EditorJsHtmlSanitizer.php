@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\EditorJs;
 
+use CMS\Services\Content\HtmlNestingGuard;
 use CMS\Services\Content\LinkRelPolicy;
 
 if (!defined('ABSPATH')) {
@@ -170,6 +171,11 @@ final class EditorJsHtmlSanitizer
      * beim erneuten Lesen anders aufbaut. Weicht die Ausgabe von der Eingabe ab, wird sie deshalb erneut bereinigt, bis
      * sie stabil ist. Bereits bereinigte Inhalte (Render-Pfade) brauchen so nur einen Durchlauf.
      *
+     * Verschachtelungstiefe (Audit 4.3.6, XSS-01): Der Parser wird bei tief verschachtelten Block-Elementen mehr als
+     * quadratisch langsam (40 000 `<div>` ≈ 2 s). Liegt die in linearer Zeit geschätzte Tiefe über
+     * `HtmlNestingGuard::MAX_DEPTH` (512), wird das Fragment vor dem Parsen wohlgeformt neu geschrieben; Elemente
+     * unterhalb von Ebene 256 entfallen, ihr Text bleibt. Liegt auch das Ergebnis noch darüber, wird es reiner Text.
+     *
      * @param array<string,bool> $allowedTags
      */
     private static function sanitizeFragment(string $html, array $allowedTags, bool $allowRichBlocks): string
@@ -182,17 +188,32 @@ final class EditorJsHtmlSanitizer
             return htmlspecialchars(strip_tags($html), ENT_QUOTES, 'UTF-8');
         }
 
-        $input = $html;
+        $input = HtmlNestingGuard::exceeds($html)
+            ? HtmlNestingGuard::rebuild($html, intdiv(HtmlNestingGuard::MAX_DEPTH, 2))
+            : $html;
+        $output = null;
         for ($pass = 0; $pass < self::MAX_PASSES; $pass++) {
-            $output = self::sanitizePass($input, $allowedTags, $allowRichBlocks);
-            if ($output === $input) {
-                return $output;
+            $next = self::sanitizePass($input, $allowedTags, $allowRichBlocks);
+            if ($next === $input) {
+                $output = $next;
+                break;
             }
-            $input = $output;
+            $input = $next;
         }
-
         // Nicht stabil geworden (nur bei konstruierten Eingaben denkbar): als reinen Text ausgeben.
-        return self::textOnly($input);
+        $output ??= self::textOnly($input);
+
+        // Ein zweiter Aufruf darf nicht neu schreiben (Idempotenz) und der Render-Pfad nicht tiefer parsen.
+        return HtmlNestingGuard::exceeds($output) ? self::flatText($output) : $output;
+    }
+
+    /** Text ohne Parser (für zu tief verschachtelte Fragmente), escaped wie vom HTML5-Serializer. */
+    private static function flatText(string $html): string
+    {
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
+        $text = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], $text);
+
+        return trim(str_replace("\u{00A0}", '&nbsp;', htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8')));
     }
 
     /** Textinhalt des Fragments, escaped wie vom HTML5-Serializer (damit ebenfalls idempotent). */

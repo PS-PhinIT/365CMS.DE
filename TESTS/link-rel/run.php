@@ -284,6 +284,30 @@ T::run('L-02: transformAnchors – nur rel an HTML-<a href>, sonst byte-gleich',
     T::same('kein Link', LinkRelPolicy::transformAnchors('kein Link', static fn (): string => 'x'), 'ohne <a schneller Ausstieg');
 });
 
+T::run('L-02: transformAnchors/insertAfterAnchors – tief verschachteltes HTML kostet keine Sekunden (Audit 4.3.6 XSS-01)', static function (): void {
+    $deep = '<p><a href="https://ext.example/a">a</a></p>' . str_repeat('<div>', 50000) . '<a href="https://ext.example/b">b</a>' . str_repeat('</div>', 50000);
+    $start = hrtime(true);
+    $changed = LinkRelPolicy::transformAnchors($deep, static fn (string $href, string $rel): string => LinkRelPolicy::ensureTokens($rel, ['sponsored']));
+    $seconds = (hrtime(true) - $start) / 1e9;
+    T::check($seconds < 1.0, 'transformAnchors mit 50 000 verschachtelten <div>: unter 1 s', sprintf('%.2f s', $seconds));
+    T::check(str_contains($changed, '<a href="https://ext.example/a" rel="sponsored">a</a>'), 'Link oberhalb der Grenze bekommt rel', substr($changed, 0, 200));
+    T::check(substr_count($changed, '<a ') === substr_count($changed, 'rel="sponsored"') && str_contains($changed, 'b'), 'kein Link ohne rel: der Link unterhalb der Grenze bleibt nur als Text');
+    $onlyDeep = str_repeat('<div>', 50000) . '<a href="https://ext.example/b">b</a>';
+    $changedDeep = LinkRelPolicy::transformAnchors($onlyDeep, static fn (string $href, string $rel): string => LinkRelPolicy::ensureTokens($rel, ['sponsored']));
+    T::check(!str_contains($changedDeep, '<a href="https://ext.example/b">'), 'auch wenn sich kein Link ändert, kommt kein tiefer Link ohne rel zurück');
+    T::check(!\CMS\Services\Content\HtmlNestingGuard::exceeds($changed), 'Ausgabe ist höchstens 512 Ebenen tief');
+
+    $start = hrtime(true);
+    $sponsored = str_replace('">', '" rel="sponsored">', $deep);
+    $marked = LinkRelPolicy::insertAfterAnchors($sponsored, 'cms-ad-marker', static fn (string $href, string $rel): ?string => str_contains($rel, 'sponsored') ? '(Werbung)' : null);
+    $seconds = (hrtime(true) - $start) / 1e9;
+    T::check($seconds < 1.0, 'insertAfterAnchors mit 50 000 verschachtelten <div>: unter 1 s', sprintf('%.2f s', $seconds));
+    T::check(substr_count($marked, '<span class="cms-ad-marker">(Werbung)</span>') === substr_count($marked, 'rel="sponsored"') && str_contains($marked, '(Werbung)'), 'jeder verbliebene Werbelink bekommt den Hinweis');
+
+    $moderate = str_repeat('<div>', 300) . '<a href="https://ext.example/">x</a>' . str_repeat('</div>', 300);
+    T::same(str_replace('">x</a>', '" rel="sponsored">x</a>', $moderate), LinkRelPolicy::transformAnchors($moderate, static fn (): string => 'sponsored'), '300 Ebenen: unverändert bis auf rel');
+});
+
 // ───────────────────────────── S-01: Dienst und Speicherung ─────────────────────────────
 
 T::run('S-01: normalizeStored übernimmt nur bekannte Schlüssel mit Typprüfung', static function (): void {
