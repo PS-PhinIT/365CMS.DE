@@ -626,9 +626,11 @@ class Database implements DatabaseInterface
     }
 
     /**
-     * Zahl der Zeilen, die die letzte schreibende Anweisung geändert hat: execute(), query(), insert(), update() oder delete().
-     * Die Lesehelfer get_row(), get_var(), get_results() und get_col() ändern den Wert nicht; Statements aus prepare(),
-     * die der Aufrufer selbst ausführt, zählen nicht (dort `rowCount()` des Statements verwenden).
+     * Zeilenzahl der letzten über execute(), query(), insert(), update() oder delete() (auch die statische Kurzform exec())
+     * ausgeführten Anweisung. Läuft ein SELECT über execute() oder query() (`$db->execute('SELECT …')->fetch()`), gilt danach
+     * dessen rowCount(). Die Lesehelfer get_row(), get_var(), get_results(), get_col(), fetchAll() und fetchOne() ändern den
+     * Wert nicht; Statements aus prepare(), die der Aufrufer selbst ausführt, zählen nicht (dort `rowCount()` des Statements
+     * verwenden).
      */
     public function affected_rows(): int
     {

@@ -123,7 +123,7 @@ final class BackupRestoreCommand extends AbstractCommand
         // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus älteren Sicherungen bleiben unverändert.
         $skipped = array_map('strval', (array) ($restored['skipped_tables'] ?? []));
         if ($skipped !== []) {
-            $warnings[] = count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation nicht eingespielt: '
+            $warnings[] = count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation bzw. fremde Anweisung(en) nicht eingespielt: '
                 . implode(', ', array_slice($skipped, 0, 10)) . (count($skipped) > 10 ? ', …' : '') . '.';
         }
 

@@ -1846,15 +1846,8 @@ PHP;
         }
 
         try {
-            $tableName = $this->prefix . $table;
-            $quotedTable = $this->db->getPdo()->quote($tableName);
-            if (!is_string($quotedTable)) {
-                $this->tableExistsCache[$table] = false;
-                return false;
-            }
-
-            $result = $this->db->getPdo()->query('SHOW TABLES LIKE ' . $quotedTable);
-            $exists = $result !== false && $result->fetchColumn() !== false;
+            // 4.3.6 (INJECT-02): exakter Vergleich statt `SHOW TABLES LIKE` (`_` wäre dort ein Platzhalter).
+            $exists = $this->db->tableExists($this->prefix . $table);
             $this->tableExistsCache[$table] = $exists;
 
             return $exists;

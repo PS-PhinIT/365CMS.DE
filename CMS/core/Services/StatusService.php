@@ -95,27 +95,38 @@ class StatusService {
             $checks['charset'] = ['status' => 'warning', 'message' => "Empfohlen: utf8mb4, aktuell: {$charset}"];
         }
         
-        // Overhead
-        $overhead_query = "SELECT SUM(data_free) as overhead 
-                          FROM information_schema.TABLES 
-                          WHERE table_schema = DATABASE()";
-        $overhead = (int)$this->db->get_var($overhead_query);
+        // Overhead und Größe: 4.3.6 (INJECT-02/03, Nachprüfung AP-436-06) nur Tabellen dieser Installation, wie
+        // cleanupOverhead(). Bis dahin summierte die Prüfung data_free über die ganze Datenbank; auf einer gemeinsamen
+        // Datenbank blieb die Warnung „Overhead bereinigen“ durch fremde Tabellen stehen, die die Aktion nie anfasst.
+        $overhead = 0;
+        $size = 0;
+        $table_stats = $this->db->get_results(
+            "SELECT TABLE_NAME AS table_name, TABLE_TYPE AS table_type, DATA_FREE AS data_free, DATA_LENGTH AS data_length, INDEX_LENGTH AS index_length
+             FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME LIKE ? ESCAPE '!'",
+            [Database::prefixLikePattern($this->prefix)]
+        );
+        foreach ($table_stats as $table_stat) {
+            if (!Database::hasTablePrefix((string) ($table_stat->table_name ?? ''), $this->prefix)) {
+                continue;
+            }
+            if ((string) ($table_stat->table_type ?? '') === 'BASE TABLE') {
+                $overhead += (int) ($table_stat->data_free ?? 0);
+            }
+            $size += (int) ($table_stat->data_length ?? 0) + (int) ($table_stat->index_length ?? 0);
+        }
         
         if ($overhead > 10 * 1024 * 1024) { // > 10 MB
             $checks['overhead'] = [
                 'status' => 'warning',
                 'message' => $this->formatBytes($overhead) . ' Overhead (sollte optimiert werden)',
-                'action' => 'cleanup_overhead'
+                'action' => 'cleanup_overhead',
+                'raw' => $overhead
             ];
         } else {
-            $checks['overhead'] = ['status' => 'ok', 'message' => $this->formatBytes($overhead) . ' Overhead'];
+            $checks['overhead'] = ['status' => 'ok', 'message' => $this->formatBytes($overhead) . ' Overhead', 'raw' => $overhead];
         }
-        
-        // Größe
-        $size_query = "SELECT SUM(data_length + index_length) as size 
-                      FROM information_schema.TABLES 
-                      WHERE table_schema = DATABASE()";
-        $size = (int)$this->db->get_var($size_query);
         
         $checks['size'] = [
             'status' => 'info',

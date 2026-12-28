@@ -23,6 +23,7 @@
  *   db-layer          4.3.6 (CORE-06, INJECT-04): affected_rows() nach execute()/query()/delete(), LandingRepository,
  *                     StatusService::cleanupOrphans(), LIKE unter NO_BACKSLASH_ESCAPES
  *   verify-extract    4.3.6 (FILES-07): Nachprüfung entpackter Archiv-Einträge (Größe und CRC32) über Reflection
+ *   linked-space      4.3.6 (FILES-02): entpackte Größe je Zielverzeichnis aus der Archivprüfung und Platzprüfung eines Linkziels
  *
  * `-` als Backup-Root: CMS_BACKUP_PATH bleibt undefiniert (Standard `<cmsRoot>/backups/`). Umgebung: CMS_TEST_DB_HOST,
  * CMS_TEST_DB_USER, CMS_TEST_DB_PASS; optional BR_ENCRYPTION_KEY (anderer Schlüssel = andere Installation),
@@ -205,6 +206,20 @@ try {
             require_once dirname(__DIR__, 2) . '/CMS/admin/modules/seo/PerformanceModule.php';
             $metrics = (new \ReflectionMethod(\PerformanceModule::class, 'getDatabaseMetrics'))->invoke(new \PerformanceModule());
             $status = \CMS\Services\StatusService::getInstance();
+            // Systemstatus: Overhead und Größe nur über eigene Tabellen; Vergleichswerte direkt aus information_schema.
+            $checks = $status->checkDatabase();
+            $out['status_check'] = ['overhead' => $checks['overhead']['raw'] ?? null, 'overhead_action' => $checks['overhead']['action'] ?? '', 'size' => $checks['size']['raw'] ?? null];
+            $reference = ['own_overhead' => 0, 'all_overhead' => 0, 'own_size' => 0, 'all_size' => 0];
+            foreach ($db->get_results("SELECT TABLE_NAME AS n, TABLE_TYPE AS t, DATA_FREE AS f, DATA_LENGTH AS d, INDEX_LENGTH AS i FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()") as $row) {
+                $own = str_starts_with(strtolower((string) $row->n), 'cms_');
+                $free = $row->t === 'BASE TABLE' ? (int) $row->f : 0;
+                $bytes = (int) $row->d + (int) $row->i;
+                $reference['all_overhead'] += $free;
+                $reference['all_size'] += $bytes;
+                $reference['own_overhead'] += $own ? $free : 0;
+                $reference['own_size'] += $own ? $bytes : 0;
+            }
+            $out['status_reference'] = $reference;
             foreach (['status_repair' => 'repairDatabase', 'status_overhead' => 'cleanupOverhead'] as $key => $method) {
                 $result = $status->{$method}();
                 $out[$key] = $result instanceof \CMS\WP_Error ? ['error' => $result->get_error_message()] : $result;
@@ -236,6 +251,10 @@ try {
             $rows['query_delete'] = $db->affected_rows();
             $db->execute("DELETE FROM {$p}landing_sections WHERE id = ?", [$second]);
             $rows['execute_delete_missing'] = $db->affected_rows();
+            // Dokumentiertes Verhalten: ein SELECT über execute() setzt den Wert auf dessen rowCount() (hier 3 Zeilen).
+            $db->update('landing_sections', ['sort_order' => 4], ['id' => 999999]);
+            $db->execute('SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3')->fetchAll();
+            $rows['execute_select'] = $db->affected_rows();
             $out['affected'] = $rows;
 
             $repository = new \CMS\Services\Landing\LandingRepository($db);
@@ -275,37 +294,89 @@ try {
             ];
             break;
         case 'verify-extract':
+            // Arbeitsverzeichnis auch bei einer Ausnahme entfernen (finally), sonst blieben br-extract-* im Temp-Verzeichnis liegen.
             $work = sys_get_temp_dir() . '/br-extract-' . getmypid() . '-' . bin2hex(random_bytes(3));
-            mkdir($work . '/x', 0700, true);
+            $out['work'] = $work;
             $zip = new \ZipArchive();
-            $zip->open($work . '/a.zip', \ZipArchive::CREATE);
-            $zip->addEmptyDir('uploads/leer/');
-            $zip->addFromString('uploads/a.txt', 'Inhalt A');
-            $zip->addFromString('uploads/sub/b.txt', 'Inhalt B');
-            $zip->close();
-            $zip->open($work . '/a.zip');
-            $zip->extractTo($work . '/x');
-            $verify = new \ReflectionMethod($service, 'assertExtractedRestoreEntries');
-            $check = static function () use ($verify, $service, $zip, $work): string {
-                try {
-                    $verify->invoke($service, $zip, $work . '/x');
+            try {
+                mkdir($work . '/x', 0700, true);
+                $zip->open($work . '/a.zip', \ZipArchive::CREATE);
+                $zip->addEmptyDir('uploads/leer/');
+                $zip->addFromString('uploads/a.txt', 'Inhalt A');
+                $zip->addFromString('uploads/sub/b.txt', 'Inhalt B');
+                $zip->close();
+                $zip->open($work . '/a.zip');
+                $zip->extractTo($work . '/x');
+                $verify = new \ReflectionMethod($service, 'assertExtractedRestoreEntries');
+                $check = static function () use ($verify, $service, $zip, $work): string {
+                    try {
+                        $verify->invoke($service, $zip, $work . '/x');
 
-                    return 'ok';
-                } catch (\Throwable $e) {
-                    return $e->getMessage();
+                        return 'ok';
+                    } catch (\Throwable $e) {
+                        return $e->getMessage();
+                    }
+                };
+                $out['intact'] = $check();
+                file_put_contents($work . '/x/uploads/a.txt', 'Inhalt X');
+                $out['crc'] = $check();
+                file_put_contents($work . '/x/uploads/a.txt', 'Inhalt A');
+                file_put_contents($work . '/x/uploads/sub/b.txt', 'kürzer');
+                $out['size'] = $check();
+                file_put_contents($work . '/x/uploads/sub/b.txt', 'Inhalt B');
+                unlink($work . '/x/uploads/a.txt');
+                $out['missing'] = $check();
+                if ($name === 'throw') {
+                    throw new \RuntimeException('absichtlicher Abbruch nach dem Anlegen des Arbeitsverzeichnisses');
                 }
-            };
-            $out['intact'] = $check();
-            file_put_contents($work . '/x/uploads/a.txt', 'Inhalt X');
-            $out['crc'] = $check();
-            file_put_contents($work . '/x/uploads/a.txt', 'Inhalt A');
-            file_put_contents($work . '/x/uploads/sub/b.txt', 'kürzer');
-            $out['size'] = $check();
-            file_put_contents($work . '/x/uploads/sub/b.txt', 'Inhalt B');
-            unlink($work . '/x/uploads/a.txt');
-            $out['missing'] = $check();
-            $zip->close();
-            exec('rm -rf ' . escapeshellarg($work));
+            } finally {
+                try {
+                    $zip->close();
+                } catch (\Throwable) {
+                    // nicht (mehr) geöffnet
+                }
+                exec('rm -rf ' . escapeshellarg($work));
+            }
+            break;
+        case 'linked-space':
+            $work = sys_get_temp_dir() . '/br-space-' . getmypid() . '-' . bin2hex(random_bytes(3));
+            try {
+                mkdir($work . '/ziel', 0700, true);
+                symlink($work . '/ziel', $work . '/uploads');
+                $inspect = new \ReflectionMethod($service, 'inspectRestoreArchive');
+                $bytes = static function (array $entries) use ($inspect, $service, $work): mixed {
+                    $zip = new \ZipArchive();
+                    $zip->open($work . '/b.zip', \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+                    foreach ($entries as $entry => $content) {
+                        str_ends_with($entry, '/') ? $zip->addEmptyDir($entry) : $zip->addFromString($entry, $content);
+                    }
+                    $zip->close();
+                    $zip->open($work . '/b.zip');
+                    try {
+                        return $inspect->invoke($service, $zip)['directory_bytes'] ?? null;
+                    } finally {
+                        $zip->close();
+                    }
+                };
+                $out['bytes_plain'] = $bytes(['uploads/' => '', 'uploads/a.txt' => '12345', 'uploads/s/b.txt' => '123456', 'themes/t/style.css' => '12345']);
+                $out['bytes_wrapped'] = $bytes(['site/uploads/a.txt' => '12345678901', 'site/plugins/p/p.php' => '123']);
+                $resolve = new \ReflectionMethod($service, 'resolveLinkedRestoreTarget');
+                $free = (int) disk_free_space($work . '/ziel');
+                foreach (['too_big' => $free + 1, 'fits' => 1024] as $key => $contentBytes) {
+                    try {
+                        $resolve->invoke($service, 'uploads', $work . '/uploads', $contentBytes);
+                        $out[$key] = 'ok';
+                    } catch (\Throwable $e) {
+                        $out[$key] = $e->getMessage();
+                    }
+                }
+                // Die Vorprüfung vor Snapshot und Datenbank muss die Größe aus der Archivprüfung übergeben (bis zur Nachprüfung: '').
+                $source = (string) file_get_contents((new \ReflectionClass($service))->getFileName());
+                $precheck = (string) strstr((string) strstr($source, 'private function assertRestorableFilesArchive('), 'private function resolveRestoreArchiveRoot(', true);
+                $out['precheck_passes_size'] = str_contains($precheck, "\$this->resolveLinkedRestoreTarget((string) \$entry, \$targetPath, (int) (\$inspection['directory_bytes'][\$entry] ?? 0))");
+            } finally {
+                exec('rm -rf ' . escapeshellarg($work));
+            }
             break;
         default:
             throw new \InvalidArgumentException('Unbekannte Aktion: ' . $action);

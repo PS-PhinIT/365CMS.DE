@@ -293,7 +293,7 @@ class BackupsModule
             // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus älteren Sicherungen bleiben unverändert.
             $skipped = array_map('strval', (array) ($result['skipped_tables'] ?? []));
             if ($skipped !== []) {
-                $message .= ' · ' . count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation nicht eingespielt: '
+                $message .= ' · ' . count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation bzw. fremde Anweisung(en) nicht eingespielt: '
                     . implode(', ', array_slice($skipped, 0, 10)) . (count($skipped) > 10 ? ', …' : '');
             }
 

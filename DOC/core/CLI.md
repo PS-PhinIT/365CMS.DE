@@ -236,7 +236,8 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 6. Weicht das Schema danach vom Core ab (ältere Sicherung), erscheint der Hinweis, `schema:update` auszuführen.
 7. Seit 4.3.6 spielt der Import nur Tabellen mit dem Präfix dieser Installation ein. Enthält eine ältere Sicherung
    Tabellen anderer Anwendungen in derselben Datenbank, bleiben diese unverändert; eine Warnung nennt sie, `data.skipped_tables`
-   listet sie (siehe [BACKUP.md](../admin/system-settings/BACKUP.md#wiederherstellung)).
+   listet sie. Anweisungen, die Dumps dieses CMS nicht schreiben (z. B. `USE andere_db`, `DROP DATABASE`, Trigger), werden
+   ebenfalls übersprungen und dort genannt (siehe [BACKUP.md](../admin/system-settings/BACKUP.md#wiederherstellung)).
 
 | Ergebnis | Status, Code | Exit | Wartungsmodus danach |
 |---|---|---|---|

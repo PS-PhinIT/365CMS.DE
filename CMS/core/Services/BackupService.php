@@ -1255,7 +1255,7 @@ class BackupService
                     $restoredDatabase = true;
                     if ($skippedTables !== []) {
                         // 4.3.6 (INJECT-01): Sicherung bis 4.3.5 mit Tabellen anderer Anwendungen; diese bleiben unverändert.
-                        Logger::instance()->withChannel('backup')->warning('Wiederherstellung: Tabellen ohne das Präfix dieser Installation übersprungen.', [
+                        Logger::instance()->withChannel('backup')->warning('Wiederherstellung: Tabellen ohne das Präfix dieser Installation bzw. fremde Anweisungen übersprungen.', [
                             'backup' => $backupName,
                             'tables' => array_slice($skippedTables, 0, 50),
                             'count' => count($skippedTables),
@@ -1692,7 +1692,7 @@ class BackupService
                 if (!in_array($entry, self::FILE_BACKUP_DIRECTORIES, true) || !is_link($targetPath)) {
                     continue;
                 }
-                $linkedTargets[$entry] = $this->resolveLinkedRestoreTarget($entry, $targetPath, $sourceRoot . DIRECTORY_SEPARATOR . $entry);
+                $linkedTargets[$entry] = $this->resolveLinkedRestoreTarget($entry, $targetPath, (int) ($inspection['directory_bytes'][$entry] ?? 0));
             }
         } catch (\Throwable $e) {
             $this->removeDirectory($stagingRoot);
@@ -1799,10 +1799,11 @@ class BackupService
     }
 
     /**
-     * 4.3.6 (FILES-02): Linkziel eines symlinkten Zielverzeichnisses: muss ein Verzeichnis sein und genug freien Platz für den
-     * entpackten Inhalt haben. Sonst wird die Wiederherstellung vor jeder Änderung abgelehnt.
+     * 4.3.6 (FILES-02): Linkziel eines symlinkten Zielverzeichnisses: muss ein beschreibbares Verzeichnis sein und Platz für das
+     * 1,1-Fache des entpackten Inhalts haben (`$contentBytes`, aus der Archivprüfung). Die Vorprüfung vor Snapshot und Datenbank
+     * (assertRestorableFilesArchive) und der Datei-Restore rufen sie auf; sonst wird vor jeder Änderung abgelehnt.
      */
-    private function resolveLinkedRestoreTarget(string $entry, string $targetPath, string $sourcePath): string
+    private function resolveLinkedRestoreTarget(string $entry, string $targetPath, int $contentBytes): string
     {
         $real = realpath($targetPath);
         if ($real === false || !is_dir($real)) {
@@ -1811,12 +1812,12 @@ class BackupService
         if (!is_writable($real)) {
             throw new \RuntimeException('Zielverzeichnis ' . $entry . ' ist ein symbolischer Link auf ein nicht beschreibbares Verzeichnis; Wiederherstellung abgebrochen.');
         }
-        if (is_dir($sourcePath)) {
+        if ($contentBytes > 0) {
             $free = @disk_free_space($real);
-            $needed = (int) ceil($this->getDirectorySize($sourcePath) * self::RESTORE_FREE_SPACE_FACTOR);
+            $needed = (int) ceil($contentBytes * self::RESTORE_FREE_SPACE_FACTOR);
             if (is_float($free) && $free < $needed) {
                 throw new \RuntimeException('Nicht genug freier Speicherplatz im Linkziel von ' . $entry . ' (benötigt ca. ' . $this->formatBytes($needed)
-                    . ', frei: ' . $this->formatBytes((int) $free) . ').');
+                    . ', frei: ' . $this->formatBytes((int) $free) . '); Wiederherstellung abgebrochen.');
             }
         }
 
@@ -1846,9 +1847,11 @@ class BackupService
                 $this->copyDirectoryTree($sourcePath, $stageContent);
             }
 
-            $workDirectories = [basename($swap['stage']), basename($swap['rollback'])];
+            // Arbeits- und Rückfall-Verzeichnisse bleiben liegen: die dieses Laufs und Reste früherer Läufe. Ein älteres
+            // Rückfall-Verzeichnis kann die einzige Kopie eines früheren Stands sein; im neuen Rückfall-Verzeichnis würde es nach
+            // einer erfolgreichen Wiederherstellung mitgelöscht. Sicherungen lassen diese Namen ebenso aus (addDirectoryToZip).
             foreach ($this->listDirectoryEntries($realTarget) as $child) {
-                if (in_array($child, $workDirectories, true)) {
+                if (str_starts_with($child, self::RESTORE_STAGE_PREFIX) || str_starts_with($child, self::RESTORE_ROLLBACK_PREFIX)) {
                     continue;
                 }
                 if (!@rename($realTarget . DIRECTORY_SEPARATOR . $child, $rollbackContent . DIRECTORY_SEPARATOR . $child)) {
@@ -1964,7 +1967,7 @@ class BackupService
             if ($skippedTables !== []) {
                 // 4.3.6 (INJECT-01): ältere Sicherung mit Tabellen anderer Anwendungen; die Wiederherstellung lässt sie aus.
                 $status = $status === 'ok' ? 'warning' : $status;
-                $message .= ' ' . count($skippedTables) . ' Tabelle(n) ohne das Präfix dieser Installation werden nicht eingespielt: '
+                $message .= ' ' . count($skippedTables) . ' Tabelle(n) ohne das Präfix dieser Installation bzw. fremde Anweisung(en) werden nicht eingespielt: '
                     . implode(', ', array_slice($skippedTables, 0, 10)) . (count($skippedTables) > 10 ? ', …' : '') . '.';
             }
 
@@ -2037,16 +2040,18 @@ class BackupService
      * Zerlegt SQL an Semikolons außerhalb von Zeichenketten und `Bezeichnern` und führt jede Anweisung aus.
      *
      * 4.3.6 (INJECT-01): Anweisungen auf Tabellen ohne das Präfix dieser Installation (DROP/CREATE/INSERT/… auf `fremd_daten`,
-     * `cms2_posts`) werden nicht ausgeführt, sondern gemeldet. Sicherungen bis 4.3.5 enthalten jede Tabelle der Datenbank; sie
-     * bleiben wiederherstellbar, fremde Tabellen bleiben dabei unverändert.
+     * `cms2_posts`) und Anweisungen außerhalb der Freigabeliste von foreignTablesOfStatement() (USE, CREATE/DROP DATABASE,
+     * Trigger, LOAD DATA, …) werden nicht ausgeführt, sondern gemeldet. Sicherungen bis 4.3.5 enthalten jede Tabelle der
+     * Datenbank; sie bleiben wiederherstellbar, fremde Tabellen bleiben dabei unverändert.
      *
      * @param iterable<mixed> $chunks
      * @return array{first: string, last: string, unterminated: bool, skipped: list<string>} erste und letzte Anweisung,
-     *         übersprungene fremde Tabellen
+     *         übersprungene fremde Tabellen und Anweisungen
      */
     private function executeSqlStreamOnConnection(\PDO $pdo, iterable $chunks): array
     {
-        // Ohne Installation (Werkzeuge, Tests ohne Datenbank) ist kein Präfix bekannt: dann wird nichts übersprungen.
+        // Ohne Präfix (leeres DB_PREFIX, Werkzeuge ohne Datenbank) gehört jede Tabelle dazu; Namen mit Datenbank davor und
+        // Anweisungen außerhalb der Freigabeliste werden trotzdem übersprungen.
         $prefix = isset($this->db) ? $this->db->getPrefix() : (defined('DB_PREFIX') ? (string) DB_PREFIX : '');
         $skipped = [];
         $run = function (string $sql) use ($pdo, $prefix, &$skipped): void {
@@ -2142,58 +2147,379 @@ class BackupService
     }
 
     /**
-     * 4.3.6 (INJECT-01): Tabellen einer Dump-Anweisung, die nicht zu dieser Installation gehören (leer = ausführen).
-     * Erkannt werden die Anweisungen, mit denen Dumps Tabellen anlegen, löschen oder füllen (auch in bedingten Kommentaren `/*!40000 …` von
-     * mysqldump). Ein Name mit Datenbank davor (`andere_db`.`tabelle`) gilt immer als fremd. Andere Anweisungen (SET, …) laufen.
+     * 4.3.6 (INJECT-01): Tabellen bzw. Anweisungen einer Dump-Anweisung, die nicht zu dieser Installation gehören (leer = ausführen).
      *
-     * @return list<string>
+     * Freigabeliste statt Sperrliste: Ausgeführt werden nur die Anweisungsformen, die Dumps dieses CMS und übliche
+     * mysqldump-/mariadb-dump-Dumps schreiben, und nur, wenn jede betroffene Tabelle das Präfix dieser Installation trägt:
+     * DROP/CREATE TABLE und VIEW, INSERT, REPLACE, ALTER TABLE (auch RENAME TO, EXCHANGE PARTITION … WITH TABLE), TRUNCATE,
+     * RENAME TABLE, LOCK TABLES, UPDATE und DELETE (jede Tabelle der Tabellenliste, auch hinter JOIN und in Mehrtabellenformen),
+     * dazu SET (ohne GLOBAL/PERSIST/PASSWORD/ROLE/STATEMENT), UNLOCK TABLES und Transaktionsbefehle. Alles andere
+     * (USE, CREATE/DROP/ALTER DATABASE, Trigger, Routinen, LOAD DATA, …) wird übersprungen und gemeldet. Kommentare werden überall
+     * entfernt, der Inhalt bedingter Kommentare (`/*!40000 …` von mysqldump) zählt wie normaler Text. Ein Name mit Datenbank davor
+     * (`andere_db`.`tabelle`) gilt immer als fremd.
+     *
+     * @return list<string> fremde Tabellen; übersprungene Anweisungen ohne eigene Tabelle als `USE x`, `DROP DATABASE x`,
+     *         `CREATE TRIGGER` usw.
      */
     private function foreignTablesOfStatement(string $sql, string $prefix): array
     {
-        // Führende Kommentare (`-- Table: …` aus dem Dump-Kopf je Tabelle) und die Hülle bedingter Kommentare entfernen.
-        $probe = $sql;
-        do {
-            $before = $probe;
-            $probe = (string) preg_replace('~^\s*(?:--[^\n]*(?:\n|$)|#[^\n]*(?:\n|$)|/\*(?!!).*?\*/)~s', '', $probe);
-        } while ($probe !== $before);
-        $probe = (string) preg_replace('~^\s*/\*!\d*\s*~', '', $probe);
-
-        $identifier = '(?:`(?:[^`]|``)+`|[A-Za-z0-9_$]+)';
-        $qualified = $identifier . '(?:\s*\.\s*' . $identifier . ')?';
-        $head = '~^\s*(?:'
-            . 'DROP\s+(?:TEMPORARY\s+)?(?:TABLE|VIEW)(?:\s+IF\s+EXISTS)?'
-            . '|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TEMPORARY\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?'
-            . '|CREATE\s+(?:OR\s+REPLACE\s+)?(?:ALGORITHM\s*=\s*\w+\s+)?(?:DEFINER\s*=\s*\S+\s+)?(?:SQL\s+SECURITY\s+\w+\s+)?VIEW(?:\s+IF\s+NOT\s+EXISTS)?'
-            . '|INSERT(?:\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\s+INTO)?'
-            . '|REPLACE(?:\s+(?:LOW_PRIORITY|DELAYED))*(?:\s+INTO)?'
-            . '|ALTER(?:\s+(?:ONLINE|IGNORE))*\s+TABLE(?:\s+IF\s+EXISTS)?'
-            . '|TRUNCATE(?:\s+TABLE)?'
-            . '|RENAME\s+TABLE'
-            . '|LOCK\s+TABLES?'
-            . '|DELETE(?:\s+(?:LOW_PRIORITY|QUICK|IGNORE))*\s+FROM'
-            . '|UPDATE(?:\s+(?:LOW_PRIORITY|IGNORE))*'
-            . ')\s+(' . $qualified . '(?:\s*(?:,|\bTO\b)\s*' . $qualified . ')*)~i';
-        if (preg_match($head, $probe, $match) !== 1) {
+        $tokens = $this->tokenizeDumpStatement($sql);
+        if ($tokens === []) {
             return [];
         }
 
-        // Liste der Namen (DROP TABLE a, b; RENAME TABLE a TO b; LOCK TABLES a WRITE … nimmt nur den ersten Namen je Teil).
-        preg_match_all('~(' . $identifier . ')(\s*\.\s*' . $identifier . ')?~', (string) preg_replace('~\bTO\b~i', ',', $match[1]), $names, PREG_SET_ORDER);
-        $foreign = [];
-        foreach ($names as $name) {
-            $table = str_starts_with($name[1], '`') ? str_replace('``', '`', substr($name[1], 1, -1)) : $name[1];
-            if (($name[2] ?? '') !== '') {
-                // `datenbank`.`tabelle`: nie in eine andere Datenbank schreiben.
-                $inner = trim(ltrim(trim($name[2]), '.'));
-                $foreign[] = $table . '.' . (str_starts_with($inner, '`') ? str_replace('``', '`', substr($inner, 1, -1)) : $inner);
-                continue;
+        $count = count($tokens);
+        $word = static fn (int $i): string => ($tokens[$i][0] ?? '') === 'w' ? strtoupper($tokens[$i][1]) : '';
+        $punct = static fn (int $i): string => ($tokens[$i][0] ?? '') === 'p' ? $tokens[$i][1] : '';
+        $isIdentifier = static fn (int $i): bool => in_array($tokens[$i][0] ?? '', ['w', 'q'], true);
+        // Name an Position $i (`tabelle`, `db`.`tabelle`, `t`.* bei DELETE): [Anzeigename, Datenbank angegeben, nächste Position] oder null.
+        $name = static function (int $i) use ($tokens, $isIdentifier, $punct): ?array {
+            if (!$isIdentifier($i)) {
+                return null;
             }
-            if (!Database::hasTablePrefix($table, $prefix)) {
+            if ($punct($i + 1) === '.' && $isIdentifier($i + 2)) {
+                return [$tokens[$i][1] . '.' . $tokens[$i + 2][1], true, $i + 3];
+            }
+            if ($punct($i + 1) === '.' && $punct($i + 2) === '*') {
+                return [$tokens[$i][1], false, $i + 3];
+            }
+
+            return [$tokens[$i][1], false, $i + 1];
+        };
+        $skip = static function (int $i, array $words) use ($word): int {
+            while ($word($i) !== '' && in_array($word($i), $words, true)) {
+                $i++;
+            }
+
+            return $i;
+        };
+        // Meldename einer übersprungenen Anweisung ohne Tabelle: `DROP DATABASE x`, `CREATE TRIGGER` …
+        $object = static function (string $verb, int $i) use ($tokens, $word, $isIdentifier): string {
+            if (!in_array($word($i), ['DATABASE', 'SCHEMA'], true)) {
+                return trim($verb . ' ' . $word($i));
+            }
+            $j = $i + 1;
+            while (in_array($word($j), ['IF', 'NOT', 'EXISTS'], true)) {
+                $j++;
+            }
+
+            return $verb . ' DATABASE' . ($isIdentifier($j) ? ' ' . $tokens[$j][1] : '');
+        };
+
+        $first = $word(0);
+        $tables = [];
+        $label = '';
+        $collect = static function (?array $found) use (&$tables): bool {
+            if ($found === null) {
+                return false;
+            }
+            $tables[] = $found;
+
+            return true;
+        };
+
+        switch ($first) {
+            case 'SET':
+                // Server- und Kontoeinstellungen betreffen alle Installationen: SET GLOBAL/PERSIST (auch `@@GLOBAL.x` und nach
+                // einem Komma), SET PASSWORD, SET [DEFAULT] ROLE; SET STATEMENT … FOR enthält eine weitere Anweisung.
+                if (in_array($word(1), ['PASSWORD', 'ROLE', 'DEFAULT', 'STATEMENT'], true)) {
+                    return ['SET ' . $word(1)];
+                }
+                for ($j = 1; $j < $count; $j++) {
+                    $atAt = $punct($j - 1) === '@' && $punct($j - 2) === '@';
+                    if (in_array($word($j), ['GLOBAL', 'PERSIST', 'PERSIST_ONLY'], true) && ($j === 1 || $punct($j - 1) === ',' || $atAt)) {
+                        return ['SET ' . $word($j)];
+                    }
+                }
+
+                return [];
+            case 'START':
+            case 'COMMIT':
+            case 'ROLLBACK':
+            case 'SAVEPOINT':
+            case 'RELEASE':
+                return [];
+            case 'BEGIN':
+                return $count === 1 || ($count === 2 && $word(1) === 'WORK') ? [] : ['BEGIN …'];
+            case 'UNLOCK':
+                return $count === 2 && in_array($word(1), ['TABLE', 'TABLES'], true) ? [] : ['UNLOCK'];
+            case 'USE':
+                return ['USE ' . (string) ($tokens[1][1] ?? '')];
+            case 'DROP':
+                $i = $skip(1, ['TEMPORARY']);
+                if (in_array($word($i), ['TABLE', 'TABLES', 'VIEW'], true)) {
+                    $i = $word($i + 1) === 'IF' && $word($i + 2) === 'EXISTS' ? $i + 3 : $i + 1;
+                    do {
+                        $found = $name($i);
+                        if (!$collect($found)) {
+                            $label = 'DROP ' . $word(1);
+                            break;
+                        }
+                        $i = $found[2] + 1;
+                    } while ($punct($i - 1) === ',');
+                    break;
+                }
+                $label = $object('DROP', $i);
+                break;
+            case 'CREATE':
+                // Vorspann: OR REPLACE, ALGORITHM = x, DEFINER = konto@host, SQL SECURITY x, TEMPORARY.
+                $i = 1;
+                while ($i < $count) {
+                    if ($word($i) === 'OR' && $word($i + 1) === 'REPLACE') {
+                        $i += 2;
+                    } elseif (in_array($word($i), ['ALGORITHM', 'DEFINER'], true) && $punct($i + 1) === '=') {
+                        $i += 3;
+                        while ($punct($i) === '@' || $punct($i - 1) === '@' || $punct($i) === '(' || $punct($i) === ')') {
+                            $i++;
+                        }
+                    } elseif ($word($i) === 'SQL' && $word($i + 1) === 'SECURITY') {
+                        $i += 3;
+                    } elseif ($word($i) === 'TEMPORARY') {
+                        $i++;
+                    } else {
+                        break;
+                    }
+                }
+                if (in_array($word($i), ['TABLE', 'VIEW'], true)) {
+                    $kind = $word($i);
+                    $i = $word($i + 1) === 'IF' && $word($i + 2) === 'NOT' && $word($i + 3) === 'EXISTS' ? $i + 4 : $i + 1;
+                    if (!$collect($name($i))) {
+                        $label = 'CREATE ' . $kind;
+                    }
+                    break;
+                }
+                $label = $object('CREATE', $i);
+                break;
+            case 'INSERT':
+            case 'REPLACE':
+                $i = $skip(1, ['LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY', 'IGNORE']);
+                $i = $word($i) === 'INTO' ? $i + 1 : $i;
+                if (!$collect($name($i))) {
+                    $label = $first;
+                }
+                break;
+            case 'ALTER':
+                $i = $skip(1, ['ONLINE', 'IGNORE']);
+                if (in_array($word($i), ['TABLE', 'VIEW'], true)) {
+                    $i = $word($i + 1) === 'IF' && $word($i + 2) === 'EXISTS' ? $i + 3 : $i + 1;
+                    if (!$collect($name($i))) {
+                        $label = 'ALTER TABLE';
+                        break;
+                    }
+                    // Zweiter Tabellenname: RENAME [TO|AS] neu (nicht RENAME COLUMN/INDEX/KEY), EXCHANGE PARTITION p WITH TABLE t.
+                    for ($j = $i + 1; $j < $count; $j++) {
+                        if ($word($j) === 'RENAME' && !in_array($word($j + 1), ['COLUMN', 'INDEX', 'KEY', 'CONSTRAINT'], true)) {
+                            $k = in_array($word($j + 1), ['TO', 'AS'], true) ? $j + 2 : $j + 1;
+                            if (!$collect($name($k))) {
+                                $label = 'ALTER TABLE … RENAME';
+                            }
+                        } elseif ($word($j) === 'WITH' && $word($j + 1) === 'TABLE') {
+                            if (!$collect($name($j + 2))) {
+                                $label = 'ALTER TABLE … EXCHANGE PARTITION';
+                            }
+                        }
+                    }
+                    break;
+                }
+                $label = $object('ALTER', $i);
+                break;
+            case 'TRUNCATE':
+                if (!$collect($name($word(1) === 'TABLE' ? 2 : 1))) {
+                    $label = 'TRUNCATE';
+                }
+                break;
+            case 'RENAME':
+                if (!in_array($word(1), ['TABLE', 'TABLES'], true)) {
+                    $label = 'RENAME ' . $word(1);
+                    break;
+                }
+                $i = 2;
+                do {
+                    $found = $name($i);
+                    if (!$collect($found)) {
+                        $label = 'RENAME TABLE';
+                        break;
+                    }
+                    $i = $found[2] + 1;
+                } while (in_array($punct($i - 1), [','], true) || $word($i - 1) === 'TO');
+                break;
+            case 'LOCK':
+                if (!in_array($word(1), ['TABLE', 'TABLES'], true)) {
+                    $label = 'LOCK ' . $word(1);
+                    break;
+                }
+                // Tabellen am Anfang und nach jedem Komma (Alias und Sperrart dazwischen gehören nicht dazu).
+                $i = 2;
+                $depth = 0;
+                if (!$collect($name($i))) {
+                    $label = 'LOCK TABLES';
+                    break;
+                }
+                for ($j = $i + 1; $j < $count; $j++) {
+                    $depth += $punct($j) === '(' ? 1 : ($punct($j) === ')' ? -1 : 0);
+                    if ($depth === 0 && $punct($j) === ',' && !$collect($name($j + 1))) {
+                        $label = 'LOCK TABLES';
+                    }
+                }
+                break;
+            case 'UPDATE':
+            case 'DELETE':
+                // Jede Tabelle der Tabellenliste zählt: am Anfang, nach Komma, FROM, USING und JOIN, bis SET (UPDATE) bzw.
+                // WHERE/ORDER/LIMIT/RETURNING (DELETE) auf oberster Ebene. Aliase (`fremd AS f`, `cms_a a`) zählen nicht.
+                $i = $skip(1, ['LOW_PRIORITY', 'QUICK', 'IGNORE']);
+                $stop = $first === 'UPDATE' ? ['SET'] : ['WHERE', 'ORDER', 'LIMIT', 'RETURNING'];
+                $aliases = [];
+                $expectTable = true;
+                $depth = 0;
+                $notAlias = ['AS', 'JOIN', 'INNER', 'LEFT', 'RIGHT', 'CROSS', 'NATURAL', 'STRAIGHT_JOIN', 'OUTER', 'ON', 'USING', 'FROM',
+                    'WHERE', 'SET', 'PARTITION', 'USE', 'FORCE', 'IGNORE', 'ORDER', 'LIMIT', 'RETURNING'];
+                for ($j = $i; $j < $count; $j++) {
+                    if ($punct($j) === '(' && in_array($word($j + 1), ['SELECT', 'WITH'], true)) {
+                        // abgeleitete Tabelle (Unterabfrage): wird nur gelesen; bis zur passenden Klammer überspringen.
+                        for ($level = 0; $j < $count; $j++) {
+                            $level += $punct($j) === '(' ? 1 : ($punct($j) === ')' ? -1 : 0);
+                            if ($level === 0) {
+                                break;
+                            }
+                        }
+                        $expectTable = false;
+                        continue;
+                    }
+                    if ($punct($j) === '(') {
+                        $depth++;
+                        continue;
+                    }
+                    if ($punct($j) === ')') {
+                        $depth = max(0, $depth - 1);
+                        continue;
+                    }
+                    if ($depth === 0 && in_array($word($j), $stop, true)) {
+                        break;
+                    }
+                    if ($punct($j) === ',' || in_array($word($j), ['FROM', 'USING', 'JOIN', 'STRAIGHT_JOIN'], true)) {
+                        $expectTable = true;
+                        continue;
+                    }
+                    if ($expectTable) {
+                        $found = $name($j);
+                        if ($found !== null) {
+                            $collect($found);
+                            $j = $found[2];
+                            if ($word($j) === 'AS' && $isIdentifier($j + 1)) {
+                                $aliases[strtolower($tokens[$j + 1][1])] = true;
+                                $j++;
+                            } elseif ($isIdentifier($j) && !in_array($word($j), $notAlias, true)) {
+                                $aliases[strtolower($tokens[$j][1])] = true;
+                            } else {
+                                $j--;
+                            }
+                        }
+                        $expectTable = false;
+                    }
+                }
+                $tables = array_values(array_filter($tables, static fn (array $t): bool => $t[1] || !isset($aliases[strtolower($t[0])])));
+                if ($tables === []) {
+                    $label = $first;
+                }
+                break;
+            default:
+                $label = $first === '' ? 'unbekannte Anweisung' : (in_array($first, ['LOAD', 'GRANT', 'REVOKE', 'FLUSH'], true) ? trim($first . ' ' . $word(1)) : $first);
+        }
+
+        if ($label !== '') {
+            return [$label];
+        }
+
+        $foreign = [];
+        foreach ($tables as [$table, $qualified]) {
+            // `datenbank`.`tabelle`: nie in eine andere Datenbank schreiben.
+            if ($qualified || !Database::hasTablePrefix($table, $prefix)) {
                 $foreign[] = $table;
             }
         }
 
         return array_values(array_unique($foreign));
+    }
+
+    /**
+     * 4.3.6 (INJECT-01): Zerlegt eine Dump-Anweisung für foreignTablesOfStatement() in Wörter (`w`), `gequotete` Bezeichner
+     * (`q`), Zeichenketten (`s`) und Satzzeichen (`p`). Kommentare (`-- `, `#`, `/* … *\/`) entfallen überall; bei bedingten
+     * Kommentaren (`/*!40000 …*\/`, `/*M!100100 …*\/`) entfallen nur Anfang und Ende, der Inhalt zählt. Kommentare mit einer
+     * Versionsnummer, die kein Server erreicht (`/*M!999999\- enable the sandbox mode *\/` von mariadb-dump), bleiben Kommentare.
+     *
+     * @return list<array{0: string, 1: string}>
+     */
+    private function tokenizeDumpStatement(string $sql): array
+    {
+        $tokens = [];
+        $length = strlen($sql);
+        $conditional = 0;
+        for ($i = 0; $i < $length;) {
+            $char = $sql[$i];
+            if (ctype_space($char)) {
+                $i++;
+                continue;
+            }
+            if ($char === '#' || ($char === '-' && ($sql[$i + 1] ?? '') === '-' && ($i + 2 >= $length || ctype_space($sql[$i + 2]) || ctype_cntrl($sql[$i + 2])))) {
+                $end = strpos($sql, "\n", $i);
+                $i = $end === false ? $length : $end + 1;
+                continue;
+            }
+            if ($char === '/' && ($sql[$i + 1] ?? '') === '*') {
+                if (preg_match('~\G/\*M?!(\d*)~A', $sql, $match, 0, $i) === 1 && ($match[1] === '' || (int) $match[1] < 500000)) {
+                    $conditional++;
+                    $i += strlen($match[0]);
+                    continue;
+                }
+                $end = strpos($sql, '*/', $i + 2);
+                $i = $end === false ? $length : $end + 2;
+                continue;
+            }
+            if ($char === '*' && ($sql[$i + 1] ?? '') === '/' && $conditional > 0) {
+                $conditional--;
+                $i += 2;
+                continue;
+            }
+            if ($char === "'" || $char === '"') {
+                for ($j = $i + 1; $j < $length; $j++) {
+                    if ($sql[$j] === '\\') {
+                        $j++;
+                    } elseif ($sql[$j] === $char) {
+                        if (($sql[$j + 1] ?? '') !== $char) {
+                            break;
+                        }
+                        $j++;
+                    }
+                }
+                $tokens[] = ['s', ''];
+                $i = $j + 1;
+                continue;
+            }
+            if ($char === '`') {
+                $value = '';
+                for ($j = $i + 1; $j < $length; $j++) {
+                    if ($sql[$j] === '`') {
+                        if (($sql[$j + 1] ?? '') !== '`') {
+                            break;
+                        }
+                        $j++;
+                    }
+                    $value .= $sql[$j];
+                }
+                $tokens[] = ['q', $value];
+                $i = $j + 1;
+                continue;
+            }
+            if (preg_match('~\G[A-Za-z0-9_$\x80-\xFF]+~A', $sql, $match, 0, $i) === 1) {
+                $tokens[] = ['w', $match[0]];
+                $i += strlen($match[0]);
+                continue;
+            }
+            $tokens[] = ['p', $char];
+            $i++;
+        }
+
+        return $tokens;
     }
 
     private function createServerLevelPdoConnection(): \PDO
@@ -2305,7 +2631,7 @@ class BackupService
     /**
      * Prüft ein Datei-Archiv vor dem Entpacken (Pfade, Symlinks, Größen, Zielverzeichnisse).
      *
-     * @return array{valid:bool, reason:string, entries:int, uncompressed_bytes:int, skipped_directories:list<string>}
+     * @return array{valid:bool, reason:string, entries:int, uncompressed_bytes:int, skipped_directories:list<string>, directories?: list<string>, directory_bytes?: array<string, int>}
      */
     private function inspectRestoreArchive(\ZipArchive $zip): array
     {
@@ -2329,6 +2655,10 @@ class BackupService
         $totalUncompressedSize = 0;
         $firstSegments = [];
         $secondSegments = [];
+        // 4.3.6 (FILES-02): entpackte Größe je Zielverzeichnis (direkt und unter einem Wrapper-Ordner) für die Platzprüfung
+        // symlinkter Ziele vor Snapshot und Datenbank.
+        $bytesByFirst = [];
+        $bytesBySecond = [];
         $seenFiles = [];
         $seenFolders = [];
 
@@ -2386,6 +2716,10 @@ class BackupService
                 }
 
                 $totalUncompressedSize += $size;
+                $bytesByFirst[$parts[0]] = ($bytesByFirst[$parts[0]] ?? 0) + $size;
+                if (count($parts) > 2) {
+                    $bytesBySecond[$parts[0]][$parts[1]] = ($bytesBySecond[$parts[0]][$parts[1]] ?? 0) + $size;
+                }
                 if ($totalUncompressedSize > self::RESTORE_MAX_ARCHIVE_UNCOMPRESSED_BYTES) {
                     return $invalid('Das Archiv überschreitet entpackt die Restore-Grenze von ' . $this->formatBytes(self::RESTORE_MAX_ARCHIVE_UNCOMPRESSED_BYTES) . '.');
                 }
@@ -2412,6 +2746,7 @@ class BackupService
         // Erlaubt sind nur die Backup-Verzeichnisse – direkt oder unter genau einem Wrapper-Ordner.
         $allowedEntries = $this->getRestoreArchiveTopLevelDirectories();
         $topLevel = array_map('strval', array_keys($firstSegments));
+        $directoryBytes = $bytesByFirst;
         if (count(array_diff($topLevel, $allowedEntries)) > 0) {
             $wrapped = count($topLevel) === 1
                 ? array_values(array_filter(array_map('strval', array_keys($secondSegments[$topLevel[0]] ?? [])), static fn (string $segment): bool => $segment !== ''))
@@ -2420,6 +2755,7 @@ class BackupService
                 return $invalid('Das Archiv enthält nicht erlaubte Zielpfade (erlaubt: ' . implode(', ', self::FILE_BACKUP_DIRECTORIES) . ').', $totalUncompressedSize);
             }
 
+            $directoryBytes = $bytesBySecond[$topLevel[0]] ?? [];
             $topLevel = $wrapped;
         }
 
@@ -2430,6 +2766,7 @@ class BackupService
             'uncompressed_bytes' => $totalUncompressedSize,
             'skipped_directories' => array_values(array_intersect($topLevel, self::RESTORE_SKIPPED_LEGACY_DIRECTORIES)),
             'directories' => array_values(array_intersect($topLevel, self::FILE_BACKUP_DIRECTORIES)),
+            'directory_bytes' => array_map('intval', array_intersect_key($directoryBytes, array_flip(self::FILE_BACKUP_DIRECTORIES))),
         ];
     }
 
@@ -2544,11 +2881,13 @@ class BackupService
             throw new \RuntimeException($freeSpaceError);
         }
 
-        // 4.3.6 (FILES-02): symlinkte Zielverzeichnisse schon vor Snapshot und Datenbank prüfen (Ziel vorhanden und beschreibbar).
+        // 4.3.6 (FILES-02): symlinkte Zielverzeichnisse schon vor Snapshot und Datenbank prüfen: Ziel vorhanden, beschreibbar und
+        // mit Platz für den entpackten Inhalt (liegt das Linkziel auf einem eigenen, kleineren Speicher, endete die
+        // Wiederherstellung sonst nach dem Einspielen der Datenbank mit einem halben Stand).
         foreach ((array) ($inspection['directories'] ?? []) as $entry) {
             $targetPath = rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry;
             if (is_link($targetPath)) {
-                $this->resolveLinkedRestoreTarget((string) $entry, $targetPath, '');
+                $this->resolveLinkedRestoreTarget((string) $entry, $targetPath, (int) ($inspection['directory_bytes'][$entry] ?? 0));
             }
         }
     }

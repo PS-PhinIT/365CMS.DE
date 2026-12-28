@@ -61,8 +61,73 @@ T::run('4.3.6 INJECT-01: fremde Tabellen in Dump-Anweisungen erkennen', static f
         '/*!50001 CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`%` SQL SECURITY DEFINER VIEW `v1` AS select 1 AS `1` */' => ['v1'],
         "-- 365CMS Database Backup\n-- Generated: x\n\nSET FOREIGN_KEY_CHECKS=0" => [],
         'SET time_zone = \'+00:00\'' => [],
+        // Nachprüfung AP-436-06: Dumps anderer Werkzeuge und von Hand bearbeitete Dumps. Freigabeliste statt Sperrliste.
+        'USE `fremd_db`' => ['USE fremd_db'],
+        'DROP DATABASE fremd_db' => ['DROP DATABASE fremd_db'],
+        'DROP SCHEMA IF EXISTS `x`' => ['DROP DATABASE x'],
+        'CREATE DATABASE /*!32312 IF NOT EXISTS*/ `fremd_db` /*!40100 DEFAULT CHARACTER SET utf8mb4 */' => ['CREATE DATABASE fremd_db'],
+        'ALTER DATABASE x CHARACTER SET utf8mb4' => ['ALTER DATABASE x'],
+        'UPDATE `cms_a` JOIN `fremd` ON 1 SET `fremd`.x = 1' => ['fremd'],
+        'UPDATE `cms_a` a, `fremd` f SET f.x = 1' => ['fremd'],
+        'UPDATE cms_a JOIN (SELECT * FROM fremd) x ON x.id = cms_a.id SET cms_a.v = x.v' => [],
+        'DELETE `fremd` FROM `fremd`' => ['fremd'],
+        'DELETE FROM `cms_a`, `fremd` USING `cms_a`, `fremd`' => ['fremd'],
+        'DELETE f FROM fremd AS f JOIN cms_a ON 1' => ['fremd'],
+        'DELETE a FROM cms_x AS a' => [],
+        'DELETE FROM cms_a WHERE id IN (SELECT id FROM fremd)' => [],
+        'ALTER TABLE `cms_a` RENAME TO `fremd`' => ['fremd'],
+        'ALTER TABLE `cms_a` RENAME `fremd`' => ['fremd'],
+        'ALTER TABLE `cms_a` RENAME COLUMN a TO b' => [],
+        'ALTER TABLE cms_a EXCHANGE PARTITION p WITH TABLE fremd' => ['fremd'],
+        'INSERT /* c */ INTO fremd VALUES (1)' => ['fremd'],
+        'INSERT INTO/**/fremd VALUES (1)' => ['fremd'],
+        "INSERT INTO `cms_a` VALUES ('x; DROP TABLE fremd; -- ', '/* */')" => [],
+        'DROP /*!32312 TEMPORARY*/ TABLE fremd' => ['fremd'],
+        'DROP /*!32312 TEMPORARY*/ TABLE cms_a' => [],
+        '/* x */ /*!40101 DROP TABLE fremd */' => ['fremd'],
+        'LOCK TABLES `cms_a` WRITE, `fremd` READ' => ['fremd'],
+        'UNLOCK TABLES' => [],
+        'CREATE TRIGGER t AFTER INSERT ON fremd FOR EACH ROW SET @x = 1' => ['CREATE TRIGGER'],
+        '/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER t BEFORE INSERT ON `cms_a` FOR EACH ROW SET NEW.x = 1 */' => ['CREATE TRIGGER'],
+        'LOAD DATA INFILE "x" INTO TABLE fremd' => ['LOAD DATA'],
+        'INSERT INTO "fremd" VALUES (1)' => ['INSERT'],
+        'SET @@GLOBAL.GTID_PURGED = \'x\'' => ['SET GLOBAL'],
+        'SET a = 1, GLOBAL b = 2' => ['SET GLOBAL'],
+        'SET STATEMENT max_statement_time = 1 FOR DROP TABLE fremd' => ['SET STATEMENT'],
+        '/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */' => [],
+        "/*M!999999\\- enable the sandbox mode */\n/*!40101 SET NAMES utf8mb4 */" => [],
+        '/*!50001 CREATE ALGORITHM=UNDEFINED */ /*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */ /*!50001 VIEW `cms_v` AS select 1 AS `1` */' => [],
+        'CREATE TABLE `cms_x` LIKE `fremd`' => [],
+        'START TRANSACTION' => [],
+        'BEGIN NOT ATOMIC DROP TABLE fremd' => ['BEGIN …'],
+        'HANDLER fremd OPEN' => ['HANDLER'],
     ];
     foreach ($cases as $sql => $expected) {
         T::same($expected, $foreign($sql), str_replace("\n", ' ', $sql));
+    }
+});
+
+T::run('4.3.6 INJECT-02: Tabellenprüfungen ohne `SHOW TABLES LIKE <Name>`', static function (): void {
+    // `_` ist in LIKE ein Platzhalter: `SHOW TABLES LIKE 'cms_media'` trifft auch `cmsxmedia` einer anderen Anwendung, die
+    // Prüfung meldete die eigene Tabelle dann als vorhanden. Erlaubt ist das Muster nur mit maskiertem Präfix und exakter
+    // Nachprüfung (InstallerService::cleanDatabase); sonst Database::tableExists() (exakter Vergleich in information_schema).
+    $root = dirname(__DIR__, 2) . '/CMS';
+    $found = [];
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        $path = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+        if ($file->getExtension() !== 'php' || str_starts_with($path, 'assets/') || str_starts_with($path, 'vendor/')) {
+            continue;
+        }
+        foreach (preg_split('/\R/', (string) file_get_contents($file->getPathname())) ?: [] as $number => $line) {
+            if (preg_match('/[\'"]SHOW TABLES LIKE /i', $line) === 1 && !str_contains($line, 'likePrefixPattern(')) {
+                $found[] = $path . ':' . ($number + 1);
+            }
+        }
+    }
+    T::same([], $found, 'keine Tabellenprüfung mit unmaskiertem Namen in `SHOW TABLES LIKE`');
+    foreach (['admin/modules/media/MediaModule.php' => "tableExists(\$this->prefix . 'media')", 'core/Services/SeoTrendService.php' => "tableExists(\$this->prefix . 'seo_dashboard_trends')",
+        'admin/modules/settings/SettingsModule.php' => 'tableExists($this->prefix . $table)', 'core/Auth/Passkey/WebAuthnAdapter.php' => 'tableExists($table)'] as $file => $call) {
+        T::check(str_contains((string) file_get_contents($root . '/' . $file), $call), $file . ': ' . $call);
     }
 });
