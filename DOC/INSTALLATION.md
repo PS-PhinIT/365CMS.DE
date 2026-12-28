@@ -712,7 +712,7 @@ Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admi
 
 **English**
 
-Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. Since 4.3.6 a run as root writes a warning to the log channel `cron`, `status` and `check` (row `cron_user`) report it and the alert `cron.as_root` is raised until the next run as another user; 4.4 will refuse to run the cron as root unless the constant `CMS_CRON_ALLOW_ROOT` is set. The admin pages *Cron status* and *Mail settings* show the commands with `sudo -u <web server user>`. A typical crontab (`crontab -u www-data -e`):
+Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. Since 4.3.6 a run as root (including a mail-queue-only run while another cron run holds the lock) writes a warning to the log channel `cron`, `status` and `check` (row `cron_user`) report it and the alert `cron.as_root` is raised until the next run as another user; 4.4 will refuse to run the cron as root unless the constant `CMS_CRON_ALLOW_ROOT` is set. The admin pages *Cron status* and *Mail settings* show the commands with `sudo -u <web server user>`. A typical crontab (`crontab -u www-data -e`):
 
 ```cron
 # mail queue every minute (also starts due hourly and daily runs)
@@ -725,7 +725,7 @@ Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `c
 
 **Deutsch**
 
-Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Seit 4.3.6 schreibt ein Lauf als root eine Warnung in den Log-Kanal `cron`, `status` und `check` (Zeile `cron_user`) melden ihn, und der Alarm `cron.as_root` bleibt offen, bis der Cron wieder als anderer Benutzer läuft. Ab 4.4 verweigert der Cron den Lauf als root, außer die Konstante `CMS_CRON_ALLOW_ROOT` ist gesetzt. Die Admin-Seiten *Cron-Status* und *Mail-Einstellungen* zeigen die Befehle mit `sudo -u <Webserver-Benutzer>`. Eine übliche Crontab (`crontab -u www-data -e`):
+Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Seit 4.3.6 schreibt ein Lauf als root (auch ein Lauf, der bei belegter Sperre nur die Mail-Queue verarbeitet) eine Warnung in den Log-Kanal `cron`, `status` und `check` (Zeile `cron_user`) melden ihn, und der Alarm `cron.as_root` bleibt offen, bis der Cron wieder als anderer Benutzer läuft. Ab 4.4 verweigert der Cron den Lauf als root, außer die Konstante `CMS_CRON_ALLOW_ROOT` ist gesetzt. Die Admin-Seiten *Cron-Status* und *Mail-Einstellungen* zeigen die Befehle mit `sudo -u <Webserver-Benutzer>`. Eine übliche Crontab (`crontab -u www-data -e`):
 
 ```cron
 # Mail-Warteschlange jede Minute (stößt auch fällige Hourly- und Daily-Läufe an)

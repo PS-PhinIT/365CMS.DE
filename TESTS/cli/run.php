@@ -3126,6 +3126,24 @@ T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und 
     // Echter Lauf (cron:run) prüft die Kennung selbst.
     $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CronRunnerService.php');
     T::check(str_contains($runner, 'self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);'), 'CronRunnerService::run() meldet die effektive Kennung');
+    // Verifier 4.3.6 (07.8): Bei belegter Lauf-Sperre verarbeitet ein Mail-Queue-Lauf die Queue trotzdem (runMailQueueOnly()).
+    // Auch dieser Lauf legt Dateien an und muss als root festgehalten werden; bis zur Nachprüfung kehrte er vor recordRunUser() zurück.
+    if (CMS\Ops\OpsContext::effectiveUid() === 0) {
+        $lock = $site['hold']('cron');
+        try {
+            $mailOnly = $cli('cron:run', '--task=mail-queue', '--json');
+        } finally {
+            fclose($lock);
+        }
+        T::check(str_contains($mailOnly['stdout'] . $mailOnly['stderr'], 'nur die Mail-Queue'), 'belegte Lauf-Sperre: cron:run --task=mail-queue verarbeitet nur die Mail-Queue', $mailOnly['stdout'] . $mailOnly['stderr']);
+        T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'Mail-Queue-Lauf bei belegter Sperre als root setzt last_root_run_at');
+        $as(33);
+        $cli('status', '--json');
+        $as(null);
+        T::same('', $cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? null, 'danach als www-data zurückgesetzt (für den folgenden Lauf)');
+    } else {
+        T::info('Prozess läuft nicht als root: Mail-Queue-Lauf bei belegter Sperre als root übersprungen');
+    }
     if (CMS\Ops\OpsContext::effectiveUid() === 0) {
         $run = $cli('cron:run', '--task=feeds', '--json');
         T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'cron:run als root setzt last_root_run_at', $run['stdout'] . $run['stderr']);

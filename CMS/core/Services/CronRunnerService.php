@@ -328,6 +328,8 @@ final class CronRunnerService
 
         try {
             Bootstrap::instance();
+            // Verifier 4.3.6 (UPD-04): Auch dieser Lauf legt Dateien an (Queue, Logs, Cache); ein Lauf als root wird wie in run() festgehalten.
+            self::recordRunUser(OpsContext::effectiveUid(), OpsContext::detectOsUser(), $task, $source);
             $result['mail_queue'] = MailQueueService::getInstance()->handleCronHook([
                 'limit' => $limit,
                 'force' => $force,
