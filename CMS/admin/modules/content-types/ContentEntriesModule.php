@@ -198,14 +198,24 @@ final class ContentEntriesModule
     {
         $action = is_string($post['bulk_action'] ?? null) ? $post['bulk_action'] : '';
         $ids = [];
+        $foreignTrash = 0;
         foreach (array_slice(is_array($post['ids'] ?? null) ? $post['ids'] : [], 0, TrashService::BULK_LIMIT) as $id) {
             $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->find($this->type, (int) $id) : null;
-            if ($entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
-                $ids[] = (int) $id;
+            if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
+                continue;
             }
+            // Hat jemand anderes den eigenen Eintrag entfernt, wäre er nach dem Wiederherstellen ohne Freigabe wieder öffentlich.
+            if ($action === 'restore' && !$this->canManage && (int) ($entry['trashed_by'] ?? 0) !== $this->userId) {
+                $foreignTrash++;
+                continue;
+            }
+            $ids[] = (int) $id;
         }
         $actions = $this->trashActions();
         $inTrash = in_array($action, ['restore', 'delete_permanently'], true);
+        if ($ids === [] && $foreignTrash > 0) {
+            return ['success' => false, 'error' => 'Diesen Eintrag hat jemand anderes in den Papierkorb gelegt. Wiederherstellen kann ihn nur, wer alle Einträge verwalten darf.', '__redirect' => $this->listUrl(true)];
+        }
         if ($ids === []) {
             return ['success' => false, 'error' => 'Bitte mindestens einen Eintrag auswählen.', '__redirect' => $this->listUrl($inTrash)];
         }

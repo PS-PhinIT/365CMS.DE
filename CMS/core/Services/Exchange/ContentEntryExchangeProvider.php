@@ -139,6 +139,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         $slug = $preview->conflictKey;
         $status = ImportResult::CREATED;
         $existing = null;
+        $rename = false;
         $existingId = $this->idBySlug($type, $slug);
         if ($existingId !== null) {
             if ($context->conflictStrategy === ImportContext::STRATEGY_SKIP) {
@@ -150,17 +151,21 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
                 $existing = $repository->find($type, $existingId);
                 $status = ImportResult::UPDATED;
             } else {
-                $base = $slug;
-                for ($n = 2; $n < 1000 && $repository->slugTaken($type, $slug, 0, true); $n++) {
-                    $slug = mb_substr($base, 0, 180) . '-' . $n;
-                }
-                $status = ImportResult::RENAMED;
+                $rename = true;
             }
+        }
+        // Auch der englische Slug eines anderen Eintrags belegt die Adresse.
+        if ($rename || ($existing === null && $repository->slugTaken($type, $slug, 0))) {
+            $base = $slug;
+            for ($n = 2; $n < 1000 && $repository->slugTaken($type, $slug, 0); $n++) {
+                $slug = mb_substr($base, 0, ContentEntryService::SLUG_MAX - 5) . '-' . $n;
+            }
+            $status = ImportResult::RENAMED;
         }
 
         $values = $this->values($record, $context);
         $values['slug'] = $slug;
-        if (($values['slug_en'] ?? null) !== null && $repository->slugTaken($type, (string) $values['slug_en'], (int) ($existing['id'] ?? 0), true)) {
+        if (($values['slug_en'] ?? null) !== null && $repository->slugTaken($type, (string) $values['slug_en'], (int) ($existing['id'] ?? 0))) {
             $values['slug_en'] = null;
         }
         if (array_key_exists('custom_fields_json', $values)) {
@@ -277,7 +282,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
     private static function slug(string $value): string
     {
-        return Slug::fromText($value, 180);
+        return Slug::fromText($value, ContentEntryService::SLUG_MAX);
     }
 
     private static function dateTime(mixed $value): ?string

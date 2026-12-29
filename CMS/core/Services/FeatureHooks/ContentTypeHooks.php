@@ -67,11 +67,18 @@ final class ContentTypeHooks
         }, 40);
         Hooks::addAction('head', [ContentEntryController::class, 'printStyles'], 10);
 
+        // Speichern, Freigabe, Import und Wiederherstellen laufen alle über diesen Hook.
         Hooks::addAction(ContentEntryService::SAVE_HOOK, static function (mixed $id = 0): void {
             self::guard('Suchindex', static function () use ($id): void {
                 $type = ContentEntryRepository::getInstance()->typeOf((int) $id);
                 if ($type !== null) {
                     SearchIndexService::getInstance()->refresh($type->key, (int) $id);
+                }
+            });
+            self::guard('Weiterleitungen', static function () use ($id): void {
+                $type = ContentEntryRepository::getInstance()->typeOf((int) $id);
+                if ($type !== null) {
+                    ContentEntryService::getInstance()->releasePaths($type, (int) $id);
                 }
             });
             self::clearPageCache();
@@ -94,9 +101,9 @@ final class ContentTypeHooks
             self::registerWorkflow($type);
             self::guard('Suchindex des Typs', static function () use ($type): void {
                 $registry = ContentTypeRegistry::getInstance();
-                if ($registry->trashProvider($type->key) === null) {
-                    self::registerProviders($registry, $type);
-                }
+                // Die Anmeldung kann schon gelaufen sein (Import): mit der neuen Definition wiederholen.
+                self::unregisterProviders($registry, $type->key);
+                self::registerProviders($registry, $type);
                 $index = SearchIndexService::getInstance();
                 $type->active && $type->searchable ? $index->buildMissing($type->key) : $index->dropType($type->key);
             });
@@ -106,6 +113,7 @@ final class ContentTypeHooks
                 return;
             }
             self::guard('Suchindex des Typs', static fn () => SearchIndexService::getInstance()->dropType($key));
+            self::unregisterProviders(ContentTypeRegistry::getInstance(), $key);
             // Rechte mit entfernen: Ein später neu angelegter Typ mit demselben Schlüssel soll keine alten Freigaben erben.
             self::guard('Rechte des Typs', static function () use ($key): void {
                 $db = Database::instance();
@@ -124,6 +132,11 @@ final class ContentTypeHooks
         if ($type->active && $type->inSitemap) {
             $registry->register(new EntrySitemapProvider($type));
         }
+    }
+
+    private static function unregisterProviders(ContentTypeRegistry $registry, string $key): void
+    {
+        $registry->unregister($key, [EntryTrashProvider::class, EntrySearchProvider::class, EntrySitemapProvider::class]);
     }
 
     private static function registerWorkflow(ContentTypeDefinition $type): void

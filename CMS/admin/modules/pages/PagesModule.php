@@ -21,6 +21,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
 use CMS\Services\ContentMediaPlacementService;
@@ -552,6 +553,11 @@ class PagesModule
 
         if ($categoryId > 0 && !$this->categoryExists($categoryId)) {
             return ['success' => false, 'error' => 'Die ausgewählte Kategorie existiert nicht mehr.'];
+        }
+
+        $archiveType = ContentTypeRepository::getInstance()->archiveAt($slug) ?? ContentTypeRepository::getInstance()->archiveAt($slugEn);
+        if ($archiveType !== null) {
+            return ['success' => false, 'error' => sprintf('Unter „/%s“ liegt die Übersicht des Inhaltstyps „%s“. Bitte einen anderen Slug wählen.', $archiveType->routePrefix, $archiveType->label)];
         }
 
         if ($this->isSlugTaken($slug, $id)) {

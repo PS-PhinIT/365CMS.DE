@@ -113,8 +113,12 @@ final class ContentEntryService
         } elseif ($this->entries->slugTaken($type, $slug, $id)) {
             return self::error(sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label));
         }
-        if ($slugEn !== '' && $this->entries->slugTaken($type, $slugEn, $id, true)) {
+        if ($slugEn !== '' && $this->entries->slugTaken($type, $slugEn, $id)) {
             return self::error(sprintf('Den englischen Slug „%s“ gibt es bei „%s“ schon.', $slugEn, $type->label));
+        }
+        $blocked = $this->redirectedPath($type, $existing, ['title' => $title, 'slug' => $slug, 'slug_en' => $slugEn]);
+        if ($blocked !== null) {
+            return self::error(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Anderen Slug wählen oder die Weiterleitung unter „SEO → Weiterleitungen“ entfernen lassen.', $blocked));
         }
 
         $publishedAt = ContentExpiryService::normalizeInput($text('published_date'), $text('published_time'), 'Veröffentlichung');
@@ -138,7 +142,9 @@ final class ContentEntryService
             null,
             $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId($type->key, $id) : 0
         );
-        $decision = ContentWorkflow::resolveSaveStatus($requested, $currentStatus, $canPublish);
+        // Geplant heißt freigegeben, aber noch nicht erschienen: Ohne Freigaberecht verlangt jede Änderung eine neue Freigabe.
+        $approvedStatus = $currentStatus === ContentStatus::PUBLISHED && self::isScheduled($existing ?? []) ? ContentStatus::DRAFT : $currentStatus;
+        $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish);
 
         $customFields = CustomFieldService::getInstance()->applyInput(
             $type->key,
@@ -150,10 +156,13 @@ final class ContentEntryService
             return self::error($customFields['error']);
         }
 
-        // Abgeschaltete Bereiche stehen nicht im Formular: gespeicherte Werte bleiben, bis der Bereich wieder an ist.
-        $content = $type->hasContent ? $this->content($text('content'), $existing['content'] ?? null) : ($existing['content'] ?? null);
-        $contentEn = $type->hasContent ? $this->content($text('content_en'), $existing['content_en'] ?? null) : ($existing['content_en'] ?? null);
-        $image = $type->hasImage ? self::image($text('featured_image')) : ($existing['featured_image'] ?? null);
+        // Abgeschaltete Bereiche stehen nicht im Formular: gespeicherte Werte bleiben. Das gilt auch, wenn jemand den Bereich
+        // einschaltet, während das Formular offen ist: Nur gesendete Felder zählen.
+        $sent = static fn (bool $enabled, string $field): bool => $enabled && is_string($post[$field] ?? null);
+        $stored = static fn (string $field): mixed => $existing[$field] ?? null;
+        $content = $sent($type->hasContent, 'content') ? $this->content($text('content'), $stored('content')) : $stored('content');
+        $contentEn = $sent($type->hasContent, 'content_en') ? $this->content($text('content_en'), $stored('content_en')) : $stored('content_en');
+        $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         try {
             $placement = ContentMediaPlacementService::getInstance();
             if ($type->hasContent) {
@@ -162,7 +171,7 @@ final class ContentEntryService
                     $placement->relocateTemporaryContentMediaBatch([(string) $content, (string) $contentEn], 'page', $slug)
                 );
             }
-            if ($type->hasImage) {
+            if ($sent($type->hasImage, 'featured_image')) {
                 $image = $placement->relocateTemporaryFeaturedImage((string) $image, self::image($text('featured_image_temp_path')), 'page', $slug);
             }
         } catch (\Throwable $e) {
@@ -176,8 +185,8 @@ final class ContentEntryService
             'slug_en' => $slugEn !== '' ? $slugEn : null,
             'content' => $content,
             'content_en' => $contentEn,
-            'excerpt' => $type->hasExcerpt ? self::multiline($text('excerpt'), 1000) : ($existing['excerpt'] ?? null),
-            'excerpt_en' => $type->hasExcerpt ? self::multiline($text('excerpt_en'), 1000) : ($existing['excerpt_en'] ?? null),
+            'excerpt' => $sent($type->hasExcerpt, 'excerpt') ? self::multiline($text('excerpt'), 1000) : $stored('excerpt'),
+            'excerpt_en' => $sent($type->hasExcerpt, 'excerpt_en') ? self::multiline($text('excerpt_en'), 1000) : $stored('excerpt_en'),
             'featured_image' => (string) $image !== '' ? $image : null,
             'status' => $decision['status'],
             'custom_fields_json' => $customFields['json'],
@@ -188,7 +197,7 @@ final class ContentEntryService
             $values = array_merge($values, array_intersect_key($filtered, $values));
             // Auch ein Filter darf das Freigaberecht nicht umgehen.
             $status = ContentStatus::isEditable((string) $values['status']) ? (string) $values['status'] : $decision['status'];
-            $again = ContentWorkflow::resolveSaveStatus($status, $currentStatus, $canPublish);
+            $again = ContentWorkflow::resolveSaveStatus($status, $approvedStatus, $canPublish);
             $values['status'] = $again['status'];
             $decision['downgraded'] = $decision['downgraded'] || $again['downgraded'];
         }
@@ -252,6 +261,9 @@ final class ContentEntryService
         if (!self::canEdit($type, $entry, $userId)) {
             return self::error('Dafür fehlt die Berechtigung.');
         }
+        if (!self::canManage($type) && (string) $entry['status'] === ContentStatus::PUBLISHED && self::isScheduled($entry)) {
+            return self::error('Der Eintrag ist freigegeben und noch nicht erschienen. Eine frühere Fassung kann nur zurücksetzen, wer Einträge veröffentlichen darf.');
+        }
         $revision = $this->revisions->find($id, $revisionId);
         if ($revision === null) {
             return self::error('Diese Fassung gibt es nicht mehr.');
@@ -262,10 +274,14 @@ final class ContentEntryService
         $kept = [];
         foreach (['slug' => false, 'slug_en' => true] as $column => $english) {
             $slug = (string) ($values[$column] ?? '');
-            if (($slug === '' && !$english) || ($slug !== '' && $this->entries->slugTaken($type, $slug, $id, $english))) {
+            if (($slug === '' && !$english) || ($slug !== '' && $this->entries->slugTaken($type, $slug, $id))) {
                 $values[$column] = $entry[$column];
                 $kept[] = $slug;
             }
+        }
+        if ($this->redirectedPath($type, $entry, $values) !== null) {
+            $kept[] = (string) $values['slug'];
+            [$values['slug'], $values['slug_en']] = [$entry['slug'], $entry['slug_en']];
         }
         try {
             if (!$this->db->update('content_entries', $values, ['id' => $id])) {
@@ -285,6 +301,41 @@ final class ContentEntryService
 
     // ── Intern ──────────────────────────────────────────────────────────────
 
+    /** @param array<string, mixed> $entry */
+    private static function isScheduled(array $entry): bool
+    {
+        $time = strtotime((string) ($entry['published_at'] ?? ''));
+
+        return $time !== false && $time > time();
+    }
+
+    /**
+     * Neue Adresse, für die jemand eine Weiterleitung eingerichtet hat, sonst null. Sie ginge vor und der Eintrag wäre dort nicht
+     * erreichbar; automatisch angelegte Regeln schaltet releasePaths() ab.
+     *
+     * @param array<string, mixed>|null $before @param array<string, mixed> $after
+     */
+    private function redirectedPath(ContentTypeDefinition $type, ?array $before, array $after): ?string
+    {
+        foreach (['de', 'en'] as $locale) {
+            $path = $type->entryPath($after, $locale);
+            if (($before === null || $path !== $type->entryPath($before, $locale)) && RedirectService::getInstance()->hasManualRule($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    /** Ein veröffentlichter Eintrag gewinnt gegen automatische Weiterleitungen, die von seiner Adresse wegführen. */
+    public function releasePaths(ContentTypeDefinition $type, int $id): void
+    {
+        $entry = $this->entries->find($type, $id);
+        if ($entry !== null && (string) $entry['status'] === ContentStatus::PUBLISHED) {
+            RedirectService::getInstance()->releaseAutomaticRules([$type->entryPath($entry, 'de'), $type->entryPath($entry, 'en')]);
+        }
+    }
+
     /** @param array<string, mixed> $before @param array<string, mixed> $after */
     private function redirectOldSlugs(ContentTypeDefinition $type, array $before, array $after): void
     {
@@ -300,7 +351,7 @@ final class ContentEntryService
                 continue;
             }
             try {
-                RedirectService::getInstance()->createAutomaticRedirect($old, $new, 'Automatisch bei Slug-Änderung eines Eintrags angelegt');
+                RedirectService::getInstance()->createAutomaticRedirect($old, $new, RedirectService::AUTOMATIC_NOTE . ' eines Eintrags angelegt');
             } catch (\Throwable $e) {
                 $this->logWarning('Weiterleitung nach Slug-Änderung konnte nicht angelegt werden.', (int) ($before['id'] ?? 0), $e);
             }
@@ -326,7 +377,7 @@ final class ContentEntryService
     private function freeSlug(ContentTypeDefinition $type, string $slug, int $ignoreId): string
     {
         $candidate = $slug;
-        for ($n = 2; $n < 1000 && $this->entries->slugTaken($type, $candidate, $ignoreId, true); $n++) {
+        for ($n = 2; $n < 1000 && $this->entries->slugTaken($type, $candidate, $ignoreId); $n++) {
             $candidate = mb_substr($slug, 0, self::SLUG_MAX - 5) . '-' . $n;
         }
 

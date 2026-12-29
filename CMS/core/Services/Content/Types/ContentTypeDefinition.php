@@ -17,9 +17,12 @@ if (!defined('ABSPATH')) {
 
 final class ContentTypeDefinition
 {
-    /** Schlüssel: Teil von Fähigkeiten, Papierkorb- und Suchtyp; steht nach dem Anlegen fest. */
-    public const KEY_PATTERN = '/^[a-z][a-z0-9_]{1,29}$/';
-    public const PREFIX_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/';
+    /**
+     * Schlüssel: Teil von Fähigkeiten, Papierkorb- und Suchtyp; steht nach dem Anlegen fest. Kein Unterstrich am Ende:
+     * cms_normalize_role_capability() schneidet ihn ab, `ab_` teilte sich sonst die Rechte mit `ab`.
+     */
+    public const KEY_PATTERN = '/^[a-z][a-z0-9_]{0,28}[a-z0-9]$/D';
+    public const PREFIX_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/D';
     /** Format von `settings_json`. */
     public const SETTINGS_VERSION = 1;
     /** Auswahl für das Admin-Menü; alle Symbole liegen im Admin-Teilsatz der Schrift. */

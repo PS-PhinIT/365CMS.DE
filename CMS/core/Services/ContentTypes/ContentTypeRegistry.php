@@ -90,6 +90,22 @@ final class ContentTypeRegistry
         return $registered;
     }
 
+    /**
+     * Meldet Provider eines Typs ab, aber nur die der genannten Klassen: Fremde Provider unter demselben Schlüssel bleiben.
+     *
+     * @param list<class-string<ContentTypeProvider>> $classes
+     */
+    public function unregister(string $type, array $classes): void
+    {
+        $this->boot();
+        foreach (self::CAPABILITIES as $capability) {
+            $provider = $this->providers[$capability][$type] ?? null;
+            if ($provider !== null && in_array($provider::class, $classes, true)) {
+                unset($this->providers[$capability][$type]);
+            }
+        }
+    }
+
     /** @return array<string, TrashProvider> Typ => Provider in Anmeldereihenfolge */
     public function trashProviders(): array
     {

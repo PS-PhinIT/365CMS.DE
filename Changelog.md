@@ -17,6 +17,7 @@ Entwicklungsstand der Linie 4.4 (Wellen 1 und 2: eigene Felder und eigene Inhalt
 - Neue Testsuiten `custom-fields`, `content-entries` und `schema-v30`.
 
 ### Behoben
+- Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**

@@ -358,6 +358,137 @@ T::run('Export und Import', static function () use ($pdo, $one, &$state): void {
     }
 });
 
+T::run('Prüfung Welle 2: Adressen, Weiterleitungen und Slugs beider Sprachen', static function () use ($site, $jar, $entryPost, $typePost, $one, $pdo, $text, $allFlags, $status): void {
+    foreach (['route_prefix' => ['blog', 'kontakt', 'contact', 'cms-login', 'cms-register', 'mfa-setup', 'order', 'comments', 'payments', 'cms-verify-email', '2026', 'hub-vorhanden']] as $prefixes) {
+        $pdo->exec("INSERT INTO cms_site_tables (table_name, table_slug, settings_json) VALUES ('Bestehender Hub', 'hub-vorhanden', '{\"content_mode\":\"hub\",\"hub_slug\":\"hub-vorhanden\"}')");
+        foreach ($prefixes as $prefix) {
+            $result = $typePost(['action' => 'save', 'id' => '0', 'label' => 'X', 'key' => 'ok_b', 'route_prefix' => (string) $prefix] + $allFlags);
+            T::check($result['status'] === 200 && (int) $one("SELECT COUNT(*) FROM cms_content_types WHERE slug = 'ok_b'") === 0, 'Adressanfang abgelehnt: ' . $prefix, $text($result));
+            $pdo->exec("DELETE FROM cms_content_types WHERE slug = 'ok_b'");
+        }
+    }
+    $result = $typePost(['action' => 'save', 'id' => '0', 'label' => 'X', 'key' => 'referenz_', 'route_prefix' => 'unterstrich'] + $allFlags);
+    T::same(0, (int) $one("SELECT COUNT(*) FROM cms_content_types WHERE slug = 'referenz_'"), 'Schlüssel mit Unterstrich am Ende abgelehnt: teilte sich die Rechte mit „referenz“', $text($result));
+    $pdo->exec("DELETE FROM cms_content_types WHERE slug = 'referenz_'");
+    $savePage = static fn (string $slug): array => $site->request('/admin/pages?action=edit', $jar, ['csrf_token' => LiveSite::csrfToken($site->request('/admin/pages?action=edit', $jar)['body'], 'id="pageForm"'), 'action' => 'save', 'id' => '0', 'editor_locale' => 'de', 'title' => 'Verdeckte Seite', 'slug' => $slug, 'status' => 'published', 'content' => '']);
+    $page = $savePage('referenzen');
+    T::same(0, (int) $one("SELECT COUNT(*) FROM cms_pages WHERE slug = 'referenzen'"), 'Seite unter der Adresse einer Übersicht abgelehnt', $text($page));
+    T::check(str_contains($page['body'], 'Übersicht des Inhaltstyps'), 'Meldung nennt den Inhaltstyp', $text($page));
+    $savePage('freie-seite');
+    T::same(1, (int) $one("SELECT COUNT(*) FROM cms_pages WHERE slug = 'freie-seite'"), 'Gegenprobe: Seite unter freier Adresse gespeichert');
+    $repository = ContentTypeRepository::getInstance();
+    $repository->forget();
+    require_once ABSPATH . 'admin/modules/hub/HubSitesModule.php';
+    $hubSlug = new ReflectionMethod(HubSitesModule::class, 'buildUniqueHubSlug');
+    T::same(['referenzen-2', 'freier-hub'], [$hubSlug->invoke(new HubSitesModule(), 'Referenzen'), $hubSlug->invoke(new HubSitesModule(), 'Freier Hub')], 'Hub-Site weicht der Übersicht aus');
+
+    $id = static fn (string $title): int => (int) $one('SELECT id FROM cms_content_entries WHERE title = ? ORDER BY id DESC LIMIT 1', [$title]);
+    $entryPost(['title' => 'Alpha', 'title_en' => 'Alpha', 'slug' => 'alpha', 'slug_en' => 'bar-en', 'status' => 'published']);
+    $entryPost(['title' => 'Beta', 'slug' => 'bar-en', 'status' => 'published']);
+    T::same(0, $id('Beta'), 'deutscher Slug darf nicht der englische eines anderen Eintrags sein');
+
+    $entryPost(['title' => 'Umbenannt', 'slug' => 'frei', 'status' => 'published']);
+    $entryPost(['id' => (string) $id('Umbenannt'), 'title' => 'Umbenannt', 'slug' => 'frei-neu', 'status' => 'published']);
+    T::same(301, $site->request('/referenzen/frei')['status'], 'Umbenennen leitet weiter');
+    $entryPost(['title' => 'Nachfolger', 'slug' => 'frei', 'status' => 'draft']);
+    T::same(301, $site->request('/referenzen/frei')['status'], 'Entwurf lässt die Weiterleitung bestehen');
+    $entryPost(['id' => (string) $id('Nachfolger'), 'title' => 'Nachfolger', 'slug' => 'frei', 'status' => 'published']);
+    T::same(200, $site->request('/referenzen/frei')['status'], 'neuer Eintrag gewinnt gegen die automatische Weiterleitung');
+
+    $entryPost(['title' => 'Papier A', 'slug' => 'papier', 'status' => 'published']);
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'trash', 'ids' => [(string) $id('Papier A')]]);
+    $entryPost(['title' => 'Papier B', 'slug' => 'papier', 'status' => 'published']);
+    $entryPost(['id' => (string) $id('Papier B'), 'title' => 'Papier B', 'slug' => 'papier-b', 'status' => 'published']);
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'restore', 'ids' => [(string) $id('Papier A')]]);
+    T::same(200, $site->request('/referenzen/papier')['status'], 'wiederhergestellter Eintrag gewinnt gegen die automatische Weiterleitung');
+
+    $pdo->exec("INSERT INTO cms_redirect_rules (source_path, site_scope, target_url, redirect_type, is_active, notes) VALUES ('/referenzen/kampagne', '', '/blog', 302, 1, 'Kampagne')");
+    $result = $entryPost(['title' => 'Kampagne', 'slug' => 'kampagne', 'status' => 'published']);
+    T::check($id('Kampagne') === 0 && str_contains($result['body'], 'Weiterleitung'), 'Slug mit eingerichteter Weiterleitung abgelehnt', $text($result));
+    $entryPost(['id' => (string) $id('Nachfolger'), 'title' => 'Nachfolger', 'slug' => 'kampagne', 'status' => 'published']);
+    T::same(1, (int) $one("SELECT is_active FROM cms_redirect_rules WHERE source_path = '/referenzen/kampagne'"), 'eingerichtete Weiterleitung bleibt aktiv');
+});
+
+T::run('Prüfung Welle 2: Freigabe und Papierkorb eigener Einträge', static function () use ($site, $entryPost, $one, $pdo, $text, $editor, $status): void {
+    $author = $site->login('autor', 'Autor-2026!xyz');
+    $entryPost(['title' => 'Terminiert', 'status' => 'published'], $author);
+    $id = (int) $one("SELECT id FROM cms_content_entries WHERE title = 'Terminiert'");
+    $pdo->exec("UPDATE cms_content_entries SET status = 'published', published_at = '" . date('Y-m-d H:i:s', time() + 172800) . "' WHERE id = {$id}");
+    $entryPost(['id' => (string) $id, 'title' => 'Terminiert', 'slug' => 'terminiert', 'status' => 'published', 'published_date' => date('Y-m-d', time() - 86400), 'published_time' => '10:00', 'content' => $editor('Ungeprüft')], $author);
+    T::same(['pending', 404], [$status($id), $site->request('/referenzen/terminiert')['status']], 'geplanter Eintrag: vorziehen braucht eine Freigabe');
+    $pdo->exec("UPDATE cms_content_entries SET status = 'published', published_at = '" . date('Y-m-d H:i:s', time() + 172800) . "' WHERE id = {$id}");
+    $revision = (int) $one('SELECT MIN(id) FROM cms_content_entry_revisions WHERE entry_id = ?', [$id]);
+    $before = $one('SELECT content FROM cms_content_entries WHERE id = ?', [$id]);
+    $entryPost(['action' => 'restore_revision', 'id' => (string) $id, 'revision_id' => (string) $revision], $author);
+    T::same($before, $one('SELECT content FROM cms_content_entries WHERE id = ?', [$id]), 'geplanter Eintrag: Fassung nur mit Freigaberecht zurücksetzen');
+
+    $pdo->exec("UPDATE cms_content_entries SET published_at = NOW() - INTERVAL 1 DAY WHERE id = {$id}");
+    $entryPost(['id' => (string) $id, 'title' => 'Terminiert', 'slug' => 'terminiert', 'status' => 'published', 'content' => $editor('Nachtrag')], $author);
+    T::same('published', $status($id), 'veröffentlichter eigener Eintrag bleibt ohne neue Freigabe änderbar');
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'trash', 'ids' => [(string) $id]]);
+    $result = $entryPost(['action' => 'bulk', 'bulk_action' => 'restore', 'ids' => [(string) $id]], $author);
+    T::same('trash', $status($id), 'von der Verwaltung gelöscht: Autor holt den Eintrag nicht zurück', $text($result));
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'restore', 'ids' => [(string) $id]]);
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'trash', 'ids' => [(string) $id]], $author);
+    $entryPost(['action' => 'bulk', 'bulk_action' => 'restore', 'ids' => [(string) $id]], $author);
+    T::same('published', $status($id), 'selbst gelöscht: Autor stellt wieder her');
+});
+
+T::run('Prüfung Welle 2: Werte, Import und fehlende Tabellen', static function () use ($site, $jar, $entryPost, $one, $pdo, $text, $editor): void {
+    $entryPost(['title' => 'Bereiche', 'slug' => 'bereiche', 'excerpt' => 'K', 'content' => $editor('Bleibt'), 'featured_image' => '/uploads/a.jpg']);
+    $id = (int) $one("SELECT id FROM cms_content_entries WHERE slug = 'bereiche'");
+    $entryPost(['id' => (string) $id, 'title' => 'Bereiche', 'slug' => 'bereiche']);
+    $row = $pdo->query("SELECT content, excerpt, featured_image FROM cms_content_entries WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
+    T::check(str_contains((string) $row['content'], 'Bleibt') && $row['excerpt'] === 'K' && $row['featured_image'] === '/uploads/a.jpg', 'nicht gesendete Bereiche behalten ihren Wert', (string) json_encode($row));
+    $entryPost(['id' => (string) $id, 'title' => 'Bereiche', 'slug' => 'bereiche', 'content' => '', 'excerpt' => '', 'featured_image' => '']);
+    T::same([null, '', null], array_values($pdo->query("SELECT content, COALESCE(excerpt, '') AS excerpt, featured_image FROM cms_content_entries WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC)), 'leer gesendete Bereiche werden geleert');
+
+    $repository = ContentTypeRepository::getInstance();
+    $repository->forget();
+    $context = static fn (string $strategy, array $types = []): ImportContext => new ImportContext($strategy, 1, false, [], '', ['upload_url' => '/uploads', 'types' => $types]);
+    $entries = new ContentEntryExchangeProvider();
+    $long = str_repeat('a', 180) . 'bcdefg';
+    $entryPost(['title' => 'Lang', 'slug' => $long]);
+    T::same(1, (int) $one('SELECT COUNT(*) FROM cms_content_entries WHERE slug = ?', [$long]), 'Slug mit 186 Zeichen gespeichert');
+    T::same('updated', $entries->import(['id' => 901, 'content_type' => 'referenz', 'title' => 'Lang', 'slug' => $long], $context('overwrite'))->status, 'langer Slug beim Import wiedererkannt');
+    T::same('renamed', $entries->import(['id' => 902, 'content_type' => 'referenz', 'title' => 'Kreuz', 'slug' => 'bar-en'], $context('overwrite'))->status, 'Import: Slug, der englisch vergeben ist, weicht aus');
+
+    $groups = new \CMS\Services\Exchange\CustomFieldGroupExchangeProvider();
+    $group = ['id' => 1, 'name' => 'Nur neuer Typ', 'slug' => 'nur-neuer-typ', 'targets' => ['kommt_noch'], 'fields' => []];
+    T::same(['create', 'invalid'], [$groups->preview($group, $context('skip', ['content_type' => 1]))->action, $groups->preview($group, $context('skip'))->action], 'Vorschau: Feldgruppe eines Typs aus demselben Paket ist gültig');
+    T::same('failed', $groups->import($group, $context('skip', ['content_type' => 1]))->status, 'Import lehnt die Gruppe ohne den Typ ab');
+
+    // Der Registry-Stand dieses Prozesses entspricht dem während eines Imports.
+    \CMS\Services\FeatureHooks\ContentTypeHooks::register();
+    $registry = \CMS\Services\ContentTypes\ContentTypeRegistry::getInstance();
+    $record = ['key' => 'termin', 'label' => 'Termine', 'route_prefix' => 'termine', 'search' => false, 'sitemap' => false, 'is_active' => true] + array_fill_keys(['content', 'excerpt', 'image', 'archive'], true);
+    $types = new ContentTypeExchangeProvider();
+    $types->import($record, $context('overwrite'));
+    $off = $registry->searchProvider('termin');
+    $types->import(['search' => true, 'sitemap' => true] + $record, $context('overwrite'));
+    T::same([true, true, true], [$off === null, $registry->searchProvider('termin') !== null, isset($registry->sitemapProviders()['termin'])], 'Überschreiben meldet Suche und Sitemap ab und wieder an');
+    T::check($registry->trashProvider('termin') !== null, 'Papierkorb bleibt angemeldet');
+
+    $targets = (string) file_get_contents(ABSPATH . 'admin/modules/settings/SettingsModule.php');
+    foreach (['content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'custom_fields_json'] as $column) {
+        T::check(str_contains($targets, "['table' => 'content_entries', 'column' => '{$column}']"), 'Domainwechsel erfasst content_entries.' . $column);
+    }
+
+    $pdo->exec("UPDATE cms_content_entries SET status = 'pending' WHERE id = {$id}");
+    $dashboard = $site->request('/admin', $jar)['body'];
+    T::check(preg_match('/Bereiche<\/span>\s*<span[^>]*>\s*(?:Referenz|Projekte?)/u', $dashboard) === 1, 'Dashboard nennt den Typ des wartenden Eintrags', substr((string) strstr($dashboard, 'Bereiche'), 0, 200));
+
+    $registry->register($entries);
+    $pdo->exec('RENAME TABLE cms_content_entries TO cms_content_entries_weg');
+    try {
+        T::same(200, $site->request('/admin/content-types', $jar)['status'], 'Typliste lädt auch ohne Eintragstabelle');
+        $method = new ReflectionMethod(\CMS\Services\Exchange\ContentExchangeService::class, 'authors');
+        T::check($method->invoke(new \CMS\Services\Exchange\ContentExchangeService()) !== [], 'Autoren der Seiten bleiben im Manifest');
+    } finally {
+        $pdo->exec('RENAME TABLE cms_content_entries_weg TO cms_content_entries');
+    }
+});
+
 T::run('Abschalten und Löschen eines Typs', static function () use ($site, $jar, $typePost, $entryPost, $one, $pdo, $allFlags, $text, &$state): void {
     $typePost(['action' => 'save', 'id' => (string) $one("SELECT id FROM cms_content_types WHERE slug = 'termin'"), 'label' => 'Termine', 'route_prefix' => 'termine'] + array_diff_key($allFlags, ['is_active' => 1]));
     T::same([404, 404], [$site->request('/termine')['status'], $site->request('/termine/sommerfest')['status']], 'abgeschaltet: keine öffentlichen Adressen');
@@ -407,7 +538,9 @@ if (T::$verbose) {
 }
 T::run('Protokolle', static function () use ($site): void {
     $logs = $site->logs();
-    $bad = array_values(array_filter(explode("\n", is_array($logs) ? implode("\n", $logs) : (string) $logs), static fn (string $line): bool => preg_match('/PHP (Fatal|Warning|Deprecated|Notice)|Uncaught|content\.types|\[ERROR\]/i', $line) === 1));
+    $bad = array_values(array_filter(explode("\n", is_array($logs) ? implode("\n", $logs) : (string) $logs), static fn (string $line): bool => preg_match('/PHP (Fatal|Warning|Deprecated|Notice)|Uncaught|content\.types|\[ERROR\]/i', $line) === 1
+        // Der Test „fehlende Tabellen“ entfernt die Tabelle absichtlich.
+        && !(str_contains($line, 'Einträge eigener Inhaltstypen nicht lesbar') && str_contains($line, '42S02'))));
     T::same([], array_slice($bad, 0, 5), 'keine PHP-Meldungen und keine Warnungen des Kanals content.types');
 });
 

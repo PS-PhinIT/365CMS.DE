@@ -35,6 +35,8 @@ final class RedirectService
     public const REDIRECTS_PER_PAGE = 250;
     public const CSV_EXPORT_MAX_ROWS = 20000;
 
+    /** Beginn der Notiz automatisch angelegter Regeln. */
+    public const AUTOMATIC_NOTE = 'Automatisch bei Slug-Änderung';
     private const CSV_HEADER_ALIASES = [
         'redirect_id' => ['redirect_id', 'id', 'regel_id'],
         'source_path' => ['source_path', 'source', 'quelle', 'quellpfad', 'request_path', 'pfad', '404_pfad'],
@@ -563,7 +565,7 @@ final class RedirectService
      *  - eine Regel, die trotzdem eine Schleife schlösse, wird nicht angelegt; die Schritte davor laufen in einer Transaktion
      *    und werden dann (wie bei jedem Schreibfehler) zurückgenommen.
      */
-    public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = 'Automatisch bei Slug-Änderung angelegt'): array
+    public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = self::AUTOMATIC_NOTE . ' angelegt'): array
     {
         $source = $this->normalizePath($sourcePath);
         $target = trim($targetUrl);
@@ -650,6 +652,30 @@ final class RedirectService
             $rollBack();
 
             return ['success' => false, 'error' => 'Redirect konnte nicht angelegt werden: ' . $e->getMessage()];
+        }
+    }
+
+    /** Aktive, von Hand eingerichtete Regel für diesen Pfad (alle Websites)? */
+    public function hasManualRule(string $path): bool
+    {
+        return (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}redirect_rules WHERE source_path = ? AND site_scope = '' AND is_active = 1 AND COALESCE(notes, '') NOT LIKE ?",
+            [$this->normalizePath($path), self::AUTOMATIC_NOTE . '%']
+        ) > 0;
+    }
+
+    /**
+     * Schaltet automatisch angelegte Regeln ab, die von wieder vergebenen Adressen wegführen. Von Hand eingerichtete bleiben.
+     *
+     * @param list<string> $paths
+     */
+    public function releaseAutomaticRules(array $paths): void
+    {
+        foreach (array_unique(array_map($this->normalizePath(...), $paths)) as $path) {
+            $this->db->execute(
+                "UPDATE {$this->prefix}redirect_rules SET is_active = 0 WHERE source_path = ? AND site_scope = '' AND is_active = 1 AND notes LIKE ?",
+                [$path, self::AUTOMATIC_NOTE . '%']
+            );
         }
     }
 

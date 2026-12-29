@@ -14,8 +14,8 @@
 | Angabe | Regel |
 |---|---|
 | Mehrzahl, Einzahl (DE/EN) | Mehrzahl ist Pflicht und steht im Menü und über der Übersicht |
-| Schlüssel | Kleinbuchstaben, Ziffern, `_`; **steht nach dem Anlegen fest**, weil Rechte, eigene Felder, Vorlagen und Exportpakete darauf verweisen. Schlüssel vorhandener Typen wie `post` sind gesperrt |
-| Adressanfang | Einträge liegen unter `/<adressanfang>/<slug>`, englisch unter `/en/…`. Belegte Adressen (Core-Routen, Plugins, Sprachkürzel, Ordner, vorhandene Seiten, andere Typen) lehnt das CMS ab |
+| Schlüssel | Kleinbuchstaben, Ziffern, `_` (nicht am Ende); **steht nach dem Anlegen fest**, weil Rechte, eigene Felder, Vorlagen und Exportpakete darauf verweisen. Schlüssel vorhandener Typen wie `post` sind gesperrt |
+| Adressanfang | Einträge liegen unter `/<adressanfang>/<slug>`, englisch unter `/en/…`. Belegte Adressen (Core-Routen, Plugins, Sprachkürzel, Ordner, vorhandene Seiten und Hub-Sites, andere Typen, reine Zahlen) lehnt das CMS ab. Umgekehrt nehmen Seiten und Hub-Sites die Adresse einer aktiven Übersicht nicht an |
 | Bereiche | Inhalt, Kurztext, Beitragsbild, Übersichtsseite, Suche, Sitemap, aktiv. Abschalten löscht keine Werte |
 | Darstellung | Einleitung der Übersicht (DE/EN), Einträge je Seite, Symbol im Adminmenü |
 
@@ -28,14 +28,21 @@ Ein abgeschalteter Typ hat keine öffentlichen Adressen, keine Suchtreffer und k
 | `edit_content_<schlüssel>` | eigene Einträge schreiben, zur Prüfung einreichen, in den Papierkorb legen und wiederherstellen |
 | `manage_content_<schlüssel>` | alle Einträge des Typs bearbeiten, veröffentlichen, freigeben und endgültig löschen |
 
+Für Konten mit nur `edit_content_<schlüssel>` gilt:
+
+- Änderungen an einem eigenen, schon erschienenen Eintrag gehen ohne neue Freigabe online, ebenso eine frühere Fassung. Das ist dieselbe Regel wie bei Beiträgen ([REVIEW.md](REVIEW.md)).
+- Ein geplanter Eintrag ist noch nicht erschienen: Jede Änderung daran geht wieder in die Freigabe.
+- Aus dem Papierkorb holen sie nur Einträge zurück, die sie selbst hineingelegt haben.
+
 Beide stehen unter *Benutzer & Gruppen → Rollen*. Administratoren haben sie immer. Bilder kann im Block-Editor hochladen, wer Administrator ist oder Beiträge schreiben darf; andere Konten wählen aus der Mediathek.
 
 ### Einträge
 
 - **Liste** mit Status, Suche nach Titel und Slug, Mehrfachaktionen für den Papierkorb.
-- **Editor** mit deutscher und englischer Fassung, Block-Editor, Beitragsbild, Status und Datum, Karte *Eigene Felder*, Freigabe mit Kommentar und Vorschau-Link ([REVIEW.md](REVIEW.md)).
+- **Editor** mit deutscher und englischer Fassung, Block-Editor, Beitragsbild, Status und Datum, Karte *Eigene Felder*, Freigabe mit Kommentar und Vorschau-Link ([REVIEW.md](REVIEW.md)). Vorschau-Links gelten bis zum Ablauf oder Widerruf, auch wenn der Typ abgeschaltet oder dem Ersteller das Recht entzogen wird.
 - **Fassungen:** Jedes Speichern mit Änderungen legt den vorherigen Stand ab, höchstens 50 je Eintrag. Wiederherstellen setzt Texte, Slugs, Bild und eigene Felder zurück; Status und Datum bleiben.
-- **Slugwechsel** eines veröffentlichten Eintrags legt eine Weiterleitung an. Ein geänderter *Adressanfang* des Typs leitet alte Adressen nicht weiter.
+- **Slugwechsel** eines veröffentlichten Eintrags legt eine Weiterleitung an. Ein geänderter *Adressanfang* des Typs leitet alte Adressen nicht weiter. Wird eine frühere Adresse neu vergeben, schaltet das CMS die automatische Weiterleitung ab, sobald der neue Eintrag veröffentlicht ist. Eine von Hand eingerichtete Weiterleitung bleibt: Der Editor lehnt den Slug dann ab.
+- **Slugs** gelten für beide Sprachen zusammen; der deutsche Slug eines Eintrags kann nicht der englische eines anderen sein.
 - **Geplant:** Ein Datum in der Zukunft hält den Eintrag bis dahin zurück.
 - **Papierkorb:** in der Liste des Typs und unter *Papierkorb*; der Slug ist dort frei und kommt beim Wiederherstellen zurück, solange er nicht neu vergeben ist.
 - **Export/Import:** Typ *Inhaltstypen (Definitionen)* und *Einträge eigener Inhaltstypen*. Definitionen laufen zuerst; Einträge eines unbekannten Typs lehnt der Import mit Meldung ab. Beim Überschreiben bleiben Schlüssel und Adressanfang dieser Installation.

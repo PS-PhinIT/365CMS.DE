@@ -19,6 +19,8 @@ use CMS\Router;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\PermalinkService;
+use CMS\Services\SiteTable\SiteTableRepository;
 use CMS\Slug;
 
 if (!defined('ABSPATH')) {
@@ -35,10 +37,13 @@ final class ContentTypeRepository
         'request', 'home', 'archive', 'single', 'all', 'type',
     ];
 
-    /** Adressen des Kerns, die nicht als eigene Route angemeldet sind. */
+    /** Adressen des Kerns. Im Adminbereich sind die öffentlichen Routen nicht angemeldet, daher stehen sie hier aus. */
     private const RESERVED_PREFIXES = [
         'admin', 'api', 'member', 'login', 'logout', 'register', 'preview', 'search', 'suche', 'feed', 'sitemap', 'assets',
         'uploads', 'media', 'media-file', 'category', 'kategorie', 'tag', 'author', 'autor', 'install', 'update', 'cron',
+        'authors', 'autoren', 'blog', 'cms-confirm-email-change', 'cms-login', 'cms-password-forgot', 'cms-register', 'cms-verify-email',
+        'comments', 'contact', 'cookie-einstellungen', 'dashboard', 'forgot-password', 'health', 'kontakt',
+        'mfa-challenge', 'mfa-disable', 'mfa-setup', 'newsletter', 'order', 'payments', 'site-table',
     ];
 
     private static ?self $instance = null;
@@ -115,8 +120,12 @@ final class ContentTypeRepository
     public function entryCounts(): array
     {
         $counts = [];
-        foreach ($this->db->get_results("SELECT content_type_id, COUNT(*) AS n FROM {$this->db->getPrefix()}content_entries GROUP BY content_type_id") as $row) {
-            $counts[(int) $row->content_type_id] = (int) $row->n;
+        try {
+            foreach ($this->db->get_results("SELECT content_type_id, COUNT(*) AS n FROM {$this->db->getPrefix()}content_entries GROUP BY content_type_id") ?: [] as $row) {
+                $counts[(int) $row->content_type_id] = (int) $row->n;
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('content.types')->warning('Einträge eigener Inhaltstypen nicht lesbar.', ['exception' => $e->getMessage()]);
         }
 
         return $counts;
@@ -223,7 +232,7 @@ final class ContentTypeRepository
     public function keyError(string $key): ?string
     {
         if (preg_match(ContentTypeDefinition::KEY_PATTERN, $key) !== 1) {
-            return 'Der Schlüssel darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten und muss mit einem Buchstaben beginnen (2 bis 30 Zeichen).';
+            return 'Der Schlüssel darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten und muss mit einem Buchstaben beginnen und darf nicht mit einem Unterstrich enden (2 bis 30 Zeichen).';
         }
         if ($this->byKey($key) !== null) {
             return sprintf('Der Schlüssel „%s“ ist bereits vergeben.', $key);
@@ -251,7 +260,10 @@ final class ContentTypeRepository
                 return sprintf('Den Adressanfang „/%s“ nutzt schon der Inhaltstyp „%s“.', $prefix, $type->label);
             }
         }
+        // Nur Ziffern: Beiträge können unter /<jahr>/<slug> liegen.
         $taken = in_array($prefix, self::RESERVED_PREFIXES, true)
+            || ctype_digit($prefix)
+            || in_array($prefix, self::archiveBases(), true)
             || in_array($prefix, ['de', ...ContentLocalizationService::getInstance()->getContentLocales()], true)
             || file_exists(ABSPATH . $prefix)
             || (!in_array($prefix, $own, true) && class_exists(Router::class) && Router::instance()->hasRouteSegment($prefix));
@@ -264,9 +276,43 @@ final class ContentTypeRepository
             if ($page !== null && $page !== false) {
                 return sprintf('Unter „/%s“ liegt schon die Seite „%s“. Anderen Adressanfang wählen oder die Übersicht abschalten.', $prefix, (string) $page);
             }
+            if ((new SiteTableRepository($this->db, $this->db->getPrefix()))->getHubTableBySlug($prefix) !== null) {
+                return sprintf('Unter „/%s“ liegt schon eine Hub-Site. Anderen Adressanfang wählen oder die Übersicht abschalten.', $prefix);
+            }
+            if (PermalinkService::getInstance()->usesSlugOnlyStructure()
+                && (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->db->getPrefix()}posts WHERE slug = ? OR slug_en = ?", [$prefix, $prefix]) > 0) {
+                return sprintf('Unter „/%s“ liegt schon ein Beitrag. Anderen Adressanfang wählen oder die Übersicht abschalten.', $prefix);
+            }
         }
 
         return null;
+    }
+
+    /** Aktiver Typ, dessen Übersicht unter `/<slug>` liegt: Eine Seite oder Hub-Site wäre dort nicht erreichbar. */
+    public function archiveAt(string $slug): ?ContentTypeDefinition
+    {
+        foreach ($slug !== '' ? $this->active() : [] as $type) {
+            if ($type->hasArchive && $type->routePrefix === $slug) {
+                return $type;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<string> erste Adressteile der Kategorie- und Schlagwortarchive */
+    private static function archiveBases(): array
+    {
+        $bases = [];
+        foreach (\cms_get_archive_locales() as $locale) {
+            foreach (['category', 'tag'] as $kind) {
+                foreach ([\cms_get_archive_base($kind, $locale), \cms_get_default_archive_base($kind, $locale)] as $base) {
+                    $bases[] = explode('/', trim((string) $base, '/'))[0];
+                }
+            }
+        }
+
+        return $bases;
     }
 
     /** Feldgruppen, die nur diesem Typ zugeordnet sind (Hinweis im Admin). @return list<string> */

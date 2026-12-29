@@ -225,6 +225,9 @@ Lesen des Codes. Die Testumgebung hatte PHP 8.3; Teile, die `Dom\HTMLDocument` b
 | 8 | Tabellen | „Zeilen pro Seite“ unter 20 wirkt nicht; Sortieren ordnet deutsche Zahlen und Daten falsch; Stile wirken nur in Hub-Sites | `SiteTableTableRenderer`, `site-tables.js` |
 | 9 | SEO | Broken-Link-Bericht meldet gültige Seiten (`/kontakt`, `/feed`) und übersieht Entwürfe, englische Inhalte und `/uploads/` | `SeoBrokenLinkService`, wird mit V44-15 ersetzt |
 | 10 | Editoren | Der „Standard-Editor“ wirkt nicht auf Beiträge und Seiten, der Hinweistext behauptet das | `admin/posts.php`, `admin/pages.php` |
+| 11 | SEO | Eine neue Seite oder ein neuer Beitrag unter einer früher umbenannten Adresse ist nicht erreichbar, die automatische Weiterleitung geht vor. Für eigene Inhaltstypen in W2 behoben (`RedirectService::releaseAutomaticRules()`) | `PagesModule`, `PostsModule` |
+| 12 | Freigabe | Ohne Freigaberecht lässt sich ein geplanter eigener Beitrag ändern und vorziehen; ebenso kehrt ein von der Verwaltung gelöschter Beitrag aus dem Papierkorb sofort öffentlich zurück. Für eigene Inhaltstypen in W2 behoben; bei Seiten und Beiträgen zuerst nachstellen | `ContentWorkflow::resolveSaveStatus()`, `AbstractContentTrashProvider` |
+| 13 | Medien | `featured_image_temp_path` verschiebt eine gerade hochgeladene Datei eines anderen Kontos, wenn der Dateiname bekannt ist | `ContentMediaPlacementService` |
 
 Punkt 8 ändert das Aussehen bestehender Tabellen. Nach D44-19 gilt er nur für Tabellen mit Vorlage.
 

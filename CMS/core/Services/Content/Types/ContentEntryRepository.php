@@ -157,11 +157,12 @@ final class ContentEntryRepository
         return $counts;
     }
 
-    public function slugTaken(ContentTypeDefinition $type, string $slug, int $ignoreId, bool $english = false): bool
+    /** Deutsch und Englisch zusammen: `/en/<slug>` sucht in beiden Spalten und träfe sonst zwei Einträge (wie bei Seiten). */
+    public function slugTaken(ContentTypeDefinition $type, string $slug, int $ignoreId): bool
     {
         return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->table} WHERE content_type_id = ? AND id <> ? AND " . ($english ? '(slug_en = ? OR slug = ?)' : 'slug = ?'),
-            $english ? [$type->id, $ignoreId, $slug, $slug] : [$type->id, $ignoreId, $slug]
+            "SELECT COUNT(*) FROM {$this->table} WHERE content_type_id = ? AND id <> ? AND (slug = ? OR slug_en = ?)",
+            [$type->id, $ignoreId, $slug, $slug]
         ) > 0;
     }
 

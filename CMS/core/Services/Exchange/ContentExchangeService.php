@@ -582,7 +582,11 @@ final class ContentExchangeService
             $ids = [];
             foreach ($this->providers() as $provider) {
                 if ($provider instanceof ReportsExchangeAuthors) {
-                    array_push($ids, ...array_map('intval', $provider->exchangeAuthorIds()));
+                    try {
+                        array_push($ids, ...array_map('intval', $provider->exchangeAuthorIds()));
+                    } catch (\Throwable) {
+                        // Tabelle fehlt (Datenbank-Update steht aus): Die übrigen Autoren bleiben im Paket.
+                    }
                 }
             }
             $more = $ids !== [] ? ' OR u.id IN (' . implode(',', array_unique($ids)) . ')' : '';
