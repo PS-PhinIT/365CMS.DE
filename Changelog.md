@@ -28,6 +28,8 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Eingangsbestätigungen der Formulare und Bestätigungsmails des Newsletters sind je Postfach begrenzt. Bisher zählte jede Unteradresse (`name+1@…`) einzeln.
 - Die Admin-Adresse steht nicht mehr in den strukturierten Daten der Seiten, dort erscheint nur noch die Kontaktadresse aus den Einstellungen. `security.txt` nennt sie ebenfalls zuerst.
 - Autorenseiten unter dem Anmeldenamen (`/author/<name>`) gibt es nur noch für Angemeldete, weil sich Anmeldenamen sonst durchprobieren ließen. Das CMS selbst verlinkt `/author/user-<id>`; eigene Links auf den Namen bitte anpassen.
+- *WordPress-Import* (cms-importer 3.2.3): Kommentare werden nur noch Konten mit derselben bestätigten E-Mail-Adresse zugeordnet. Bisher genügte ein gleicher Anzeigename, und die Datenauskunft dieses Kontos enthielt dann fremde Angaben. Als Autor kommen automatisch nur Konten der Redaktion in Frage.
+- *Newsletter*: Die Bestätigungsmail geht erst nach der Antwort hinaus (PHP-FPM, LiteSpeed). Vorher verriet die Wartezeit, ob eine Adresse schon angemeldet ist.
 
 ## [4.3.9] - 2026-12-28
 

@@ -103,4 +103,45 @@ T::run('Anmeldename und Admin-Adresse sind anonym nicht ermittelbar', static fun
     T::check(str_contains($site->request('/.well-known/security.txt')['body'], 'kontakt@example.org'), 'security.txt nennt die Kontaktadresse');
 });
 
+T::run('WordPress-Import: fremde Kommentare und Beiträge landen nicht bei gleichnamigen Mitgliedern', static function () use ($site, $pdo): void {
+    $member = $site->createUser('fremd', 'Mitglied-Passwort-1!');
+    $pdo->exec("UPDATE cms_users SET display_name = 'Erika Beispiel', email = 'erika@example.org' WHERE id = {$member}");
+    $pdo->exec("DELETE FROM cms_user_meta WHERE user_id = {$member} AND meta_key = 'email_verified_at'");
+    $resolve = static function () use ($site): array {
+        $out = $site->runPhp(<<<'PHP'
+            require_once dirname(__DIR__) . '/includes/functions.php';
+            foreach (glob(dirname(__DIR__) . '/plugins/cms-importer/includes/trait-*.php') as $file) {
+                require_once $file;
+            }
+            require_once dirname(__DIR__) . '/plugins/cms-importer/includes/class-importer.php';
+            $service = (new ReflectionClass('CMS_Importer_Service'))->newInstanceWithoutConstructor();
+            $call = static fn (string $name, mixed $value): mixed => (new ReflectionMethod($service, $name))->invoke($service, \CMS\Database::instance(), 'cms_', $value);
+            echo '@@' . json_encode([
+                $call('resolve_comment_user_id', ['author' => 'Erika Beispiel', 'author_email' => 'andere@example.org']),
+                $call('resolve_comment_user_id', ['author' => 'x', 'author_email' => 'erika@example.org']),
+                $call('resolve_author_id', 'fremd'),
+                $call('resolve_author_id', 'admin'),
+            ]);
+            PHP);
+
+        return json_decode((string) substr((string) strstr($out, '@@'), 2), true) ?? [$out];
+    };
+    T::same([null, null, 0, 1], $resolve(), 'weder Name noch unbestätigte Adresse genügen; Admin wird gefunden');
+    $pdo->exec("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES ({$member}, 'email_verified_at', NOW())");
+    T::same([null, $member, 0, 1], $resolve(), 'bestätigte Adresse: Kommentar zugeordnet');
+});
+
+T::run('Newsletter-Anmeldung: Bestätigungsmail auch beim Versand nach der Antwort', static function () use ($site, $pdo): void {
+    $jar = $site->newJar();
+    $form = $site->request('/newsletter', $jar)['body'];
+    $response = $site->request('/newsletter/subscribe', $jar, ['csrf_token' => LiveSite::csrfToken($form, 'newsletter/subscribe'), 'email' => 'neu@example.org', 'consent' => '1']);
+    T::check(str_contains($response['location'], 'check-inbox'), 'Anmeldung angenommen', $response['status'] . ' ' . $response['location']);
+    $sent = null;
+    for ($i = 0; $i < 30 && $sent === null; $i++) {
+        usleep(100_000);
+        $sent = $pdo->query("SELECT 1 FROM cms_login_attempts WHERE action = 'newsletter_confirm' AND username = 'neu@example.org'")->fetchColumn() ?: null;
+    }
+    T::check($sent !== null, 'der Versand wurde angestoßen');
+});
+
 T::finish();

@@ -2939,33 +2939,19 @@ class CMS_Importer_Service
             : 'pending';
     }
 
+    /**
+     * Konto zu einem importierten Kommentar: nur über eine bestätigte E-Mail-Adresse. Anzeigenamen wählt jeder frei, und eine
+     * unbestätigte Adresse gehört womöglich jemand anderem; der Kommentar stünde sonst in dessen Datenauskunft.
+     */
     private function resolve_comment_user_id(\CMS\Database $db, string $p, array $comment): ?int
     {
         $email = trim((string) ($comment['author_email'] ?? ''));
-        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) {
-            $userId = $db->get_var(
-                "SELECT id FROM {$p}users WHERE email = ? LIMIT 1",
-                [$email]
-            );
-
-            if ($userId !== null) {
-                return (int) $userId;
-            }
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return null;
         }
+        $userId = (int) $db->get_var("SELECT id FROM {$p}users WHERE email = ? LIMIT 1", [$email]);
 
-        $author = trim((string) ($comment['author'] ?? ''));
-        if ($author !== '') {
-            $userId = $db->get_var(
-                "SELECT id FROM {$p}users WHERE username = ? OR display_name = ? LIMIT 1",
-                [$author, $author]
-            );
-
-            if ($userId !== null) {
-                return (int) $userId;
-            }
-        }
-
-        return null;
+        return $userId > 0 && \CMS\Services\EmailVerificationService::getInstance()->matchableEmail($userId, $email) !== '' ? $userId : null;
     }
 
     private function ensure_category_id(\CMS\Database $db, string $p, string $name): ?int

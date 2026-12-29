@@ -143,7 +143,7 @@ final class NewsletterFrontendController
         if (!empty($result['send_confirmation'])) {
             $subscriber = $repo->subscriber((int) $result['id']);
             if ($subscriber !== null) {
-                NewsletterMailer::sendConfirmation($subscriber);
+                self::confirmAfterResponse($subscriber);
             }
         }
         self::redirect($locale, $doubleOptIn ? 'check-inbox' : 'subscribed', $returnTo);
@@ -275,6 +275,28 @@ final class NewsletterFrontendController
         }
 
         return ABSPATH . 'views/newsletter/' . $view . '.php';
+    }
+
+    /**
+     * Bestätigungsmail nach der Antwort versenden, wo der Server das erlaubt (FPM, LiteSpeed): Sonst verriete die Wartezeit auf den
+     * Mailserver, ob die Adresse schon angemeldet ist. Der Versand läuft am Ende der Anfrage auch dann, wenn es das nicht erlaubt.
+     *
+     * @param array<string, mixed> $subscriber
+     */
+    private static function confirmAfterResponse(array $subscriber): void
+    {
+        register_shutdown_function(static function () use ($subscriber): void {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            } elseif (function_exists('litespeed_finish_request')) {
+                litespeed_finish_request();
+            }
+            ignore_user_abort(true);
+            NewsletterMailer::sendConfirmation($subscriber);
+        });
     }
 
     private static function redirect(string $locale, string $notice, string $returnTo = ''): never

@@ -71,7 +71,7 @@ Die Site-Liste kommt aus `CMS\Services\AdminSiteContextService` (Option `admin_s
 
 | Slug | Name | Version | Zweck |
 |---|---|---|---|
-| `cms-importer` | CMS WordPress Importer | 3.2.2 | Import von WordPress-WXR (Beiträge, Seiten, Kommentare, Tabellen, SEO-Metadaten, Bilder) und Rank-Math-Settings-JSON (SEO-Defaults, Weiterleitungen); unbekannte Meta-Felder als Markdown-Bericht |
+| `cms-importer` | CMS WordPress Importer | 3.2.3 | Import von WordPress-WXR (Beiträge, Seiten, Kommentare, Tabellen, SEO-Metadaten, Bilder) und Rank-Math-Settings-JSON (SEO-Defaults, Weiterleitungen); unbekannte Meta-Felder als Markdown-Bericht |
 
 #### WordPress-Import in Schritten (seit 3.2.0, 365CMS 4.3.0)
 
