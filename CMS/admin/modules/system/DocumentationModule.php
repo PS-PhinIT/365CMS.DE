@@ -98,8 +98,7 @@ final class DocumentationModule
     /**
      * Konfiguration (optional in config/app.php):
      * - CMS_DOCS_SYNC_REMOTE / CMS_DOCS_SYNC_BRANCH  (Git-Modus, Standard origin/main)
-     * - CMS_DOCS_SYNC_ZIP_URL                          (ZIP-Modus, Standard GitHub-Archiv von main)
-     * - CMS_DOCS_SYNC_BUNDLE_SHA256 / CMS_DOCS_SYNC_BUNDLE_FILES  (Pflicht für den ZIP-Modus: freigegebenes Bundle)
+     * - CMS_DOCS_SYNC_ZIP_URL  (GitHub-Modus: Archivadresse, aus der Repository und Branch gelesen werden; Standard main)
      */
     private function createSyncService(): DocumentationSyncService
     {
@@ -111,15 +110,13 @@ final class DocumentationModule
             $this->repoRoot,
             $this->docsRoot,
             self::syncZipUrl(),
-            strtolower($constant('CMS_DOCS_SYNC_BUNDLE_SHA256', '')),
-            (int) $constant('CMS_DOCS_SYNC_BUNDLE_FILES', '0'),
             $constant('CMS_DOCS_SYNC_REMOTE', 'origin'),
             $constant('CMS_DOCS_SYNC_BRANCH', 'main')
         );
     }
 
     /**
-     * @return array{can_sync: bool, mode: string, label: string, message: string}
+     * @return array{can_sync: bool, mode: string, label: string, message: string, installed: bool, state: array{commit: string, synced_at: int, open: int}|null}
      */
     public function getSyncStatus(): array
     {
@@ -128,7 +125,7 @@ final class DocumentationModule
         } catch (\Throwable $e) {
             $this->logThrowableWarning('Doku-Sync-Status konnte nicht ermittelt werden.', $e);
 
-            return ['can_sync' => false, 'mode' => 'none', 'label' => 'Nicht verfügbar', 'message' => 'Der Doku-Sync-Status konnte nicht ermittelt werden.'];
+            return ['can_sync' => false, 'mode' => 'none', 'label' => 'Nicht verfügbar', 'message' => 'Der Doku-Sync-Status konnte nicht ermittelt werden.', 'installed' => is_dir($this->docsRoot), 'state' => null];
         }
 
         return [
@@ -136,6 +133,8 @@ final class DocumentationModule
             'mode' => (string) ($capabilities['mode'] ?? 'none'),
             'label' => (string) ($capabilities['label'] ?? ''),
             'message' => (string) ($capabilities['message'] ?? ''),
+            'installed' => is_dir($this->docsRoot),
+            'state' => DocumentationGithubSync::readState($this->docsRoot),
         ];
     }
 
@@ -284,6 +283,7 @@ final class DocumentationModule
             'doc_count' => 0,
             'section_count' => 0,
             'is_selected_csv' => false,
+            'not_installed' => false,
             'error' => null,
         ], $overrides);
     }
@@ -363,7 +363,7 @@ final class DocumentationModule
         }
 
         if (!is_dir($this->docsRoot)) {
-            return $this->errorData('Das Dokumentationsverzeichnis /DOC wurde im Hosting-Stamm nicht gefunden.');
+            return $this->buildViewData($this->buildBasePayload(['not_installed' => true]));
         }
 
         return null;

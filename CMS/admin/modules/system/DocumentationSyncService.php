@@ -7,9 +7,8 @@ if (!defined('ABSPATH')) {
 
 require_once __DIR__ . '/DocumentationSyncEnvironment.php';
 require_once __DIR__ . '/DocumentationSyncFilesystem.php';
-require_once __DIR__ . '/DocumentationSyncDownloader.php';
 require_once __DIR__ . '/DocumentationGitSync.php';
-require_once __DIR__ . '/DocumentationGithubZipSync.php';
+require_once __DIR__ . '/DocumentationGithubSync.php';
 
 use CMS\AuditLogger;
 use CMS\Auth;
@@ -62,11 +61,6 @@ final class DocumentationSyncServiceResult
 
 final class DocumentationSyncService
 {
-    private const ALLOWED_ZIP_HOSTS = [
-        'codeload.github.com',
-        'github.com',
-        'raw.githubusercontent.com',
-    ];
     private const MAX_LOG_VALUE_LENGTH = 240;
 
     /** @var resource|null */
@@ -74,19 +68,16 @@ final class DocumentationSyncService
 
     private readonly DocumentationSyncEnvironment $environment;
     private readonly DocumentationGitSync $gitSync;
-    private readonly DocumentationGithubZipSync $githubZipSync;
+    private readonly DocumentationGithubSync $githubSync;
 
     public function __construct(
         private readonly string $repoRoot,
         private readonly string $docsRoot,
         private readonly string $githubZipUrl,
-        private readonly string $approvedDocsBundleHash,
-        private readonly int $approvedDocsBundleFileCount,
         private readonly string $defaultRemote,
         private readonly string $defaultBranch
     ) {
         $filesystem = new DocumentationSyncFilesystem($this->repoRoot, $this->docsRoot, sys_get_temp_dir());
-        $downloader = new DocumentationSyncDownloader($filesystem);
 
         $this->environment = new DocumentationSyncEnvironment($this->repoRoot);
         $this->gitSync = new DocumentationGitSync(
@@ -96,13 +87,10 @@ final class DocumentationSyncService
             $this->defaultBranch,
             $this->environment
         );
-        $this->githubZipSync = new DocumentationGithubZipSync(
+        $this->githubSync = new DocumentationGithubSync(
             $this->repoRoot,
             $this->docsRoot,
             $this->githubZipUrl,
-            $this->approvedDocsBundleHash,
-            $this->approvedDocsBundleFileCount,
-            $downloader,
             $filesystem
         );
     }
@@ -148,19 +136,7 @@ final class DocumentationSyncService
             return $this->buildUnavailableCapabilities($configurationFailure['message']);
         }
 
-        $capabilities = $this->normalizeCapabilities($this->environment->getSyncCapabilities());
-        if ($capabilities->mode() === 'github-zip' && !$this->isValidApprovedBundleConfiguration()) {
-            return new DocumentationSyncCapabilities(
-                false,
-                false,
-                $capabilities->hasGithubZip(),
-                'github-zip',
-                'ZIP-Sync nicht konfiguriert',
-                'Kein Git-Checkout vorhanden. Für den ZIP-Download aus GitHub müssen CMS_DOCS_SYNC_BUNDLE_SHA256 und CMS_DOCS_SYNC_BUNDLE_FILES in config/app.php gesetzt sein.'
-            );
-        }
-
-        return $capabilities;
+        return $this->normalizeCapabilities($this->environment->getSyncCapabilities());
     }
 
     private function assertSyncConfiguration(bool $logFailure = true): ?DocumentationSyncServiceResult
@@ -250,15 +226,12 @@ final class DocumentationSyncService
         if (!$this->isValidGithubZipUrl($this->githubZipUrl)) {
             return $this->createConfigurationFailure(
                 'documentation.sync.invalid_zip_url',
-                'Die GitHub-ZIP-Quelle für den Doku-Sync ist ungültig konfiguriert.',
+                'Die GitHub-Adresse für den Doku-Sync ist ungültig konfiguriert (CMS_DOCS_SYNC_ZIP_URL).',
                 [
                     'zip_url' => $this->githubZipUrl,
                 ]
             );
         }
-
-        // Das Integritätsprofil (freigegebenes Bundle) ist nur für den ZIP-Modus nötig und wird in
-        // getSyncCapabilities() bzw. DocumentationGithubZipSync geprüft – Git-Sync braucht es nicht.
 
         return null;
     }
@@ -277,14 +250,14 @@ final class DocumentationSyncService
     private function normalizeCapabilities(DocumentationSyncCapabilities $capabilities): DocumentationSyncCapabilities
     {
         $mode = $capabilities->mode();
-        if (!in_array($mode, ['git', 'github-zip', 'none'], true)) {
+        if (!in_array($mode, ['git', 'github', 'none'], true)) {
             $mode = 'none';
         }
 
         return new DocumentationSyncCapabilities(
             $capabilities->canSync(),
             $capabilities->hasGit(),
-            $capabilities->hasGithubZip(),
+            $capabilities->hasGithub(),
             $mode,
             $this->sanitizeLogString($capabilities->label(), 120),
             $this->sanitizeLogString($capabilities->message(), 240)
@@ -298,27 +271,13 @@ final class DocumentationSyncService
 
     private function isValidGithubZipUrl(string $url): bool
     {
-        if (!filter_var($url, FILTER_VALIDATE_URL) || !str_starts_with($url, 'https://')) {
+        try {
+            DocumentationGithubSync::parseRepository($url);
+
+            return true;
+        } catch (RuntimeException) {
             return false;
         }
-
-        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        if ($host === '' || !in_array($host, self::ALLOWED_ZIP_HOSTS, true)) {
-            return false;
-        }
-
-        $path = (string) parse_url($url, PHP_URL_PATH);
-        if ($path === '' || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
-            return false;
-        }
-
-        return str_contains($path, '/zip/') || str_contains($path, '/zipball/');
-    }
-
-    private function isValidApprovedBundleConfiguration(): bool
-    {
-        return preg_match('/^[0-9a-f]{64}$/', strtolower($this->approvedDocsBundleHash)) === 1
-            && $this->approvedDocsBundleFileCount > 0;
     }
 
     private function canAccess(): bool
@@ -352,8 +311,8 @@ final class DocumentationSyncService
             return $this->finalizeSyncResult($this->gitSync->sync(), 'git', $capabilities);
         }
 
-        if ($capabilities->hasGithubZip() && $capabilities->mode() === 'github-zip') {
-            return $this->finalizeSyncResult($this->githubZipSync->sync(), 'github-zip', $capabilities);
+        if ($capabilities->hasGithub() && $capabilities->mode() === 'github') {
+            return $this->finalizeSyncResult($this->githubSync->sync(), 'github', $capabilities);
         }
 
         return $this->failCapabilitiesResult(

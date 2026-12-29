@@ -281,6 +281,8 @@ T::run('REFS-21: In-App-Dokumentation – Links mit Anker und nach außerhalb vo
     $html = $renderer->renderDocument("## Versionsüberwachung\n\n### Abbruch und Wiederherstellung\n\n## Versionsüberwachung\n\n## 1. Einleitung (`CMS`)\n\n"
         . "[Sprung](#versionsüberwachung), [Changelog](../../Changelog.md), [Ziffer](#1-einleitung-cms)\n", 'md', 'admin/README.md');
     T::check(str_contains($html, '<h2 id="versionsüberwachung"'), 'Überschrift mit Anker', $html);
+    $logo = $renderer->renderDocument("<div align=\"center\"><img src=\"https://example.org/l.png\" alt=\"Logo\" /></div>\n</br>\n\nText mit <br> im Satz\n\n```\n<div>\n```\n", 'md', 'README.md');
+    T::check(!str_contains($logo, 'example.org') && str_contains($logo, 'Text mit &lt;br&gt; im Satz') && str_contains($logo, '&lt;div&gt;'), 'Gestaltungszeilen entfallen, Text und Code bleiben', $logo);
     T::check(str_contains($html, '<h3 id="abbruch-und-wiederherstellung"'), 'Leerzeichen werden „-“');
     T::check(str_contains($html, '<h2 id="versionsüberwachung-1"'), 'doppelte Überschrift erhält -1');
     T::check(str_contains($html, '<h2 id="1-einleitung-cms"'), 'Satzzeichen und Code-Auszeichnung entfernt');

@@ -78,13 +78,13 @@ class UpdateService
     public const CORE_ROOT_MANIFEST = 'core/core-root-entries.json';
     /**
      * Rückfall, wenn das Manifest der Installation fehlt (Installationen bis 4.3.5, Git-Checkouts): Einträge des
-     * Update-Pakets 4.3.6 und früher ausgelieferte Einträge laut Git-Historie (`entries` und `obsolete` des Manifests).
+     * Update-Pakets 4.3.6 und früher ausgelieferte Einträge laut Git-Historie (`entries` und `obsolete` des Manifests). DOC fehlt seit 4.3.11: Dort liegt die im Admin geladene Dokumentation.
      */
     private const CORE_ROOT_ENTRIES_FALLBACK = [
         '.htaccess', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'admin', 'assets', 'cli.php', 'core', 'cron.php', 'includes', 'index.php',
         'install', 'install.php', 'lang', 'licenses', 'member', 'orders.php', 'plugins', 'themes', 'update-recover.php',
         'update.php', 'views',
-        'CHANGELOG.md', 'DOC', 'README.md', 'data', 'default.php', 'media-proxy.php', 'tmp-hub-config-check.php',
+        'CHANGELOG.md', 'README.md', 'data', 'default.php', 'media-proxy.php', 'tmp-hub-config-check.php',
         'tmp-hub-db-check.php', 'tmp-hub-template-dump.php', 'update.json', 'vendor',
     ];
     /** Audit 4.3.6 UPD-01: Präfix der Sicherung einer angepassten .htaccess im CMS-Root (`.htaccess.bak-<Version>`). */

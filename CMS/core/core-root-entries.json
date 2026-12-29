@@ -1,6 +1,6 @@
 {
     "format": 1,
-    "description": "Einträge im CMS-Root, die vom Core stammen (Audit 4.3.6 UPD-01). Ein Core-Update entfernt nur diese Einträge und Einträge des neuen Pakets; alles andere im CMS-Root bleibt stehen. entries = oberste Ebene des Update-Pakets dieser Version (build-release.php prüft das), obsolete = früher ausgelieferte Einträge und update.json eines Git-Checkouts.",
+    "description": "Einträge im CMS-Root, die vom Core stammen (Audit 4.3.6 UPD-01). Ein Core-Update entfernt nur diese Einträge und Einträge des neuen Pakets; alles andere im CMS-Root bleibt stehen. entries = oberste Ebene des Update-Pakets dieser Version (build-release.php prüft das), obsolete = früher ausgelieferte Einträge und update.json eines Git-Checkouts; DOC gehört nicht dazu, dort liegt die im Admin geladene Dokumentation.",
     "entries": [
         ".htaccess",
         "LICENSE",
@@ -26,7 +26,6 @@
     ],
     "obsolete": [
         "CHANGELOG.md",
-        "DOC",
         "README.md",
         "data",
         "default.php",

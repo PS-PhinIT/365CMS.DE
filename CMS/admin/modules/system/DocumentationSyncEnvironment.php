@@ -10,7 +10,7 @@ final class DocumentationSyncCapabilities
     public function __construct(
         private readonly bool $canSync,
         private readonly bool $git,
-        private readonly bool $githubZip,
+        private readonly bool $github,
         private readonly string $mode,
         private readonly string $label,
         private readonly string $message,
@@ -27,9 +27,9 @@ final class DocumentationSyncCapabilities
         return $this->git;
     }
 
-    public function hasGithubZip(): bool
+    public function hasGithub(): bool
     {
-        return $this->githubZip;
+        return $this->github;
     }
 
     public function mode(): string
@@ -52,14 +52,14 @@ final class DocumentationSyncCapabilities
         return [
             'can_sync' => $this->canSync,
             'git' => $this->git,
-            'github_zip' => $this->githubZip,
+            'github' => $this->github,
             'mode' => $this->mode,
             'label' => $this->label,
             'message' => $this->message,
         ];
     }
 
-    /** @return array{can_sync: bool, git: bool, github_zip: bool, mode: string, label: string, message: string} */
+    /** @return array{can_sync: bool, git: bool, github: bool, mode: string, label: string, message: string} */
     public function toLogContext(): array
     {
         return $this->toArray();
@@ -106,38 +106,28 @@ final class DocumentationSyncEnvironment
     {
         $hasGitCheckout = $this->normalizedRepoRoot !== '' && is_dir($this->normalizedRepoRoot . DIRECTORY_SEPARATOR . '.git');
         $gitAvailable = $hasGitCheckout && $this->isGitAvailable();
-        $zipAvailable = extension_loaded('zip');
-        $httpAvailable = $this->canDownloadOverHttp();
-        $githubZipAvailable = $zipAvailable && $httpAvailable;
+        $githubAvailable = $this->canDownloadOverHttp();
 
         if ($gitAvailable) {
             return new DocumentationSyncCapabilities(
                 true,
                 true,
-                $githubZipAvailable,
+                $githubAvailable,
                 'git',
                 'Git-Sync bereit',
                 'Lokaler Git-Checkout erkannt. /DOC kann direkt aus dem Repository synchronisiert werden.'
             );
         }
 
-        if ($githubZipAvailable) {
+        if ($githubAvailable) {
             return new DocumentationSyncCapabilities(
                 true,
                 false,
                 true,
-                'github-zip',
-                'GitHub-Sync bereit',
-                'Kein Git-Checkout nötig: /DOC wird direkt als ZIP von GitHub geladen und lokal ersetzt.'
+                'github',
+                'GitHub',
+                'Lädt den Ordner DOC aus dem GitHub-Repository. Unveränderte Dokumente werden nicht erneut geladen.'
             );
-        }
-
-        $reasons = [];
-        if (!$zipAvailable) {
-            $reasons[] = 'ZIP-Extension fehlt';
-        }
-        if (!$httpAvailable) {
-            $reasons[] = 'kein HTTPS-Download per zentralem cURL-HTTP-Client verfügbar';
         }
 
         return new DocumentationSyncCapabilities(
@@ -146,9 +136,7 @@ final class DocumentationSyncEnvironment
             false,
             'none',
             'Nicht verfügbar',
-            $reasons === []
-                ? 'Doku-Sync ist auf diesem Server derzeit nicht verfügbar.'
-                : 'Doku-Sync ist auf diesem Server nicht verfügbar: ' . implode(', ', $reasons) . '.'
+            'Der Doku-Sync braucht die PHP-Erweiterung cURL.'
         );
     }
 

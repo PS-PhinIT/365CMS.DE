@@ -31,6 +31,7 @@ declare(strict_types=1);
 define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 define('CMS_DEBUG', false);
 define('LOG_LEVEL', 'warning');
+define('LOG_REPEAT_SECONDS', 0); // die Suite zählt einzelne Einträge
 define('LOG_PATH', sys_get_temp_dir() . '/cms-tests-logs-community-access-' . getmypid() . '/');
 
 date_default_timezone_set('Europe/Berlin');
