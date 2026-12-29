@@ -34,6 +34,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Übersetzungen*: Kategorien, Schlagwörter und Hub-Sites in weiteren Sprachen, bei Begriffen mit eigenem Slug und auch auf Englisch. Export und Import der Begriffe nehmen die Übersetzungen mit.
 - *Übersetzungen*: Die Übersicht zeigt auch Einträge eigener Inhaltstypen.
 - *SEO → Sitemap & robots.txt*: Schalter je KI-Crawler (Training, KI-Suche, Abruf auf Wunsch eines Nutzers) und eine `llms.txt` mit Links zu öffentlichen Inhalten. Ab Werk ist nichts gesperrt und die `llms.txt` aus.
+- *Tabellen*: acht Vorlagen (Produkte, Leistungen, Verzeichnis, Stundenplan, Teilnehmer, Inventar, Vergleich, Statistik) mit Spaltentypen für Zahl, Preis, Datum, Bild, Link und Ja/Nein. Zahlen und Daten sortieren richtig, „Zeilen pro Seite“ gilt auch unter 20, und die Stile wirken auf allen Seiten. Tabellen ohne Vorlage behalten ihr Aussehen.
+- *Tabellen*: CSV-Datei in den Editor laden, wahlweise ersetzend oder anhängend.
 - *Übersetzungen → Übersetzungsdienst*: DeepL oder Google Translate, mit verschlüsseltem API-Schlüssel und Zeichenlimit je Monat. Ab Werk aus. Übersetzt einzelne oder bis zu zehn fehlende Fassungen als Entwurf und füllt leere Felder von Kategorien, Schlagwörtern und Hub-Sites als Vorschlag. Weitere Dienste über den Filter `cms_translation_providers`.
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
 - Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone` und `ai-crawlers`.
@@ -48,6 +50,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Einstellungen → Zeitzone* gilt für die ganze Website, also auch für Planung, Editor, Theme, Feeds und Datenbank. Alle Zeitzonen sind wählbar. Beim Wechsel rechnet das CMS gespeicherte Zeiten um, Termine behalten ihren Zeitpunkt.
 - *Einstellungen → Datumsformat* wirkt auch im Theme. Ab Werk bleibt es bei der ausgeschriebenen Form.
 - Interne Menülinks führen auf englischen Seiten zur englischen Fassung, wenn es sie gibt. Bisher führten gespeicherte Menüs immer zur deutschen Seite.
+- *Einstellungen → Beiträge & Sites* nennt die Editoren „Block Editor (EditorJS)“ und „Classic Editor (SunEditor)“.
 - Hub-Sites ohne englischen Text nennen unter `/en/…` die deutsche Adresse als Canonical.
 
 ### Behoben

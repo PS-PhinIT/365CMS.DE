@@ -42,6 +42,7 @@ function cms_admin_site_tables_allowed_actions(): array
         'save' => 'save',
         'delete' => 'delete',
         'duplicate' => 'duplicate',
+        'import_csv' => 'import_csv',
     ];
 }
 
@@ -150,9 +151,9 @@ function cms_admin_site_tables_normalize_payload(array $post): array
 
     if ($action === '') {
         $error = 'Unbekannte oder nicht erlaubte Aktion.';
-    } elseif ($action === 'save' && strlen($columnsJson) > CMS_ADMIN_SITE_TABLES_MAX_COLUMNS_JSON_LENGTH) {
+    } elseif (in_array($action, ['save', 'import_csv'], true) && strlen($columnsJson) > CMS_ADMIN_SITE_TABLES_MAX_COLUMNS_JSON_LENGTH) {
         $error = 'Die Spalten-Konfiguration ist zu groß.';
-    } elseif ($action === 'save' && strlen($rowsJson) > CMS_ADMIN_SITE_TABLES_MAX_ROWS_JSON_LENGTH) {
+    } elseif (in_array($action, ['save', 'import_csv'], true) && strlen($rowsJson) > CMS_ADMIN_SITE_TABLES_MAX_ROWS_JSON_LENGTH) {
         $error = 'Die Zeilen-Konfiguration ist zu groß.';
     }
 
@@ -203,15 +204,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($payload['error'] !== '') {
         cms_admin_site_tables_flash(['success' => false, 'error' => $payload['error']]);
-        if ($payload['action'] === 'save') {
+        if (in_array($payload['action'], ['save', 'import_csv'], true)) {
             cms_admin_site_tables_store_form_state($payload['post']);
         }
-        cms_admin_site_tables_redirect($payload['action'] === 'save' ? cms_admin_site_tables_edit_redirect_path($payload['id']) : '/admin/site-tables');
+        cms_admin_site_tables_redirect(in_array($payload['action'], ['save', 'import_csv'], true) ? cms_admin_site_tables_edit_redirect_path($payload['id']) : '/admin/site-tables');
     }
 
     if (in_array($payload['action'], ['delete', 'duplicate'], true) && $payload['id'] <= 0) {
         cms_admin_site_tables_flash(['success' => false, 'error' => 'Ungültige Tabellen-ID.']);
         cms_admin_site_tables_redirect();
+    }
+
+    if ($payload['action'] === 'import_csv') {
+        $result = $module->importCsv($payload['post'], $_FILES['csv_file'] ?? null);
+        cms_admin_site_tables_flash($result);
+        cms_admin_site_tables_store_form_state($result['values'] ?? $payload['post']);
+        cms_admin_site_tables_redirect(cms_admin_site_tables_edit_redirect_path($payload['id']));
     }
 
     $result = cms_admin_site_tables_handle_action($module, $payload);

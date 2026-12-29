@@ -73,6 +73,10 @@
                 cells: Array.prototype.slice.call(row.children).map(function (cell) {
                     return normalizeText(cell.textContent || '');
                 }),
+                // Zahlenwert aus Tabellen mit Vorlage (Zahl, Preis, Datum, Ja/Nein); sonst null
+                values: Array.prototype.slice.call(row.children).map(function (cell) {
+                    return cell.hasAttribute('data-sort') ? Number(cell.getAttribute('data-sort')) : null;
+                }),
             };
         });
 
@@ -130,6 +134,16 @@
             }
 
             return rows.slice().sort(function (left, right) {
+                var leftNumber = left.values[state.sortIndex];
+                var rightNumber = right.values[state.sortIndex];
+                if (typeof leftNumber === 'number' && typeof rightNumber === 'number') {
+                    return state.sortDirection === 'desc' ? rightNumber - leftNumber : leftNumber - rightNumber;
+                }
+                if (typeof leftNumber === 'number' || typeof rightNumber === 'number') {
+                    // Leere und nicht lesbare Werte stehen in beiden Richtungen am Ende.
+                    return typeof leftNumber === 'number' ? -1 : 1;
+                }
+
                 var leftValue = normalizeText(left.cells[state.sortIndex] || '');
                 var rightValue = normalizeText(right.cells[state.sortIndex] || '');
                 var result = compareValues(leftValue, rightValue);

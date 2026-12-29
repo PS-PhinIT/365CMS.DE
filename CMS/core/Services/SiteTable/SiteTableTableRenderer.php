@@ -21,6 +21,8 @@ final class SiteTableTableRenderer
 
     private static bool $frontendScriptIncluded = false;
 
+    private static bool $stylesheetIncluded = false;
+
     public function __construct(private SiteTableTemplateRegistry $templateRegistry)
     {
     }
@@ -28,8 +30,10 @@ final class SiteTableTableRenderer
     public function renderTable(int $tableId, array $table): string
     {
         $settings = $this->getSettings($table);
+        // Ohne Vorlage (Bestand) entsteht byteweise dieselbe Ausgabe wie vor 4.4.0 (V44-12).
+        $layout = SiteTableLayouts::get($settings['layout_template'] ?? '');
         [$sourceColumns, $sourceRows] = $this->resolveContentSourceData($settings);
-        $columns = $this->normalizeColumns($sourceColumns !== [] ? $sourceColumns : ($table['columns'] ?? []));
+        $columns = $this->normalizeColumns($sourceColumns !== [] ? $sourceColumns : ($table['columns'] ?? []), $layout !== null);
         if ($columns === []) {
             return '';
         }
@@ -48,12 +52,26 @@ final class SiteTableTableRenderer
             : (string) $displaySettings['default_style'];
         $themeClass = $themeClassMap[$activeStyle] ?? $themeClassMap['default'];
         $wrapperClasses = ['cms-site-table-wrap'];
-        $interactiveConfig = $this->buildInteractiveConfig($settings, count($rows));
+        $interactiveConfig = $this->buildInteractiveConfig($settings, count($rows), $layout !== null);
         if (!empty($settings['responsive']) && !empty($displaySettings['responsive_default'])) {
             $wrapperClasses[] = 'cms-site-table-wrap--responsive';
         }
         if (!empty($interactiveConfig['interactiveEnabled'])) {
             $wrapperClasses[] = 'cms-site-table-wrap--interactive';
+        }
+
+        if ($layout !== null) {
+            $wrapperClasses[] = 'cms-site-table-wrap--layout';
+            $wrapperClasses[] = 'cms-site-table-wrap--layout-' . $settings['layout_template'];
+            if ($layout['cards'] && !empty($settings['responsive'])) {
+                $wrapperClasses[] = 'cms-site-table-wrap--cards';
+            }
+            if ($layout['sticky']) {
+                $wrapperClasses[] = 'cms-site-table-wrap--sticky';
+            }
+            if ($layout['density'] !== '') {
+                $wrapperClasses[] = 'cms-site-table-wrap--' . $layout['density'];
+            }
         }
 
         $caption = trim((string) ($settings['caption'] ?? ''));
@@ -81,7 +99,12 @@ final class SiteTableTableRenderer
             ) . '"';
         }
 
-        $html = '<div ' . implode(' ', $wrapperAttributes) . '>';
+        $html = '';
+        if ($layout !== null && !self::$stylesheetIncluded) {
+            self::$stylesheetIncluded = true;
+            $html .= '<link rel="stylesheet" href="' . htmlspecialchars(cms_asset_url('css/site-tables.css'), ENT_QUOTES, 'UTF-8') . '">';
+        }
+        $html .= '<div ' . implode(' ', $wrapperAttributes) . '>';
         if (!empty($displaySettings['show_meta_panel'])) {
             $metaHtml = '';
             if (!empty($displaySettings['show_table_name'])) {
@@ -109,13 +132,17 @@ final class SiteTableTableRenderer
             $tableAttributes[] = 'aria-describedby="' . htmlspecialchars($descriptionId, ENT_QUOTES, 'UTF-8') . '"';
         }
 
+        if ($layout !== null) {
+            // Fokussierbar, damit sich breite Tabellen auch mit der Tastatur rollen lassen.
+            $html .= '<div class="cms-site-table-scroll" role="region" tabindex="0" aria-label="' . $tableLabel . '">';
+        }
         $html .= '<table ' . implode(' ', $tableAttributes) . '>';
         if (!empty($displaySettings['show_caption']) && $caption !== '') {
             $html .= '<caption>' . htmlspecialchars($caption, ENT_QUOTES, 'UTF-8') . '</caption>';
         }
         $html .= '<thead><tr>';
         foreach ($columns as $index => $column) {
-            $html .= '<th scope="col">';
+            $html .= $this->isNumeric($column) ? '<th scope="col" class="cms-site-table__cell--number">' : '<th scope="col">';
             if (!empty($interactiveConfig['sortingEnabled'])) {
                 $html .= '<button type="button" class="cms-site-table__sort" data-site-table-sort="' . $index . '">';
                 $html .= '<span class="cms-site-table__sort-label">' . $this->renderColumnLabel((string) ($column['label'] ?? '')) . '</span>';
@@ -141,6 +168,11 @@ final class SiteTableTableRenderer
                         $cellClasses[] = 'cms-site-table__cell--primary';
                     }
 
+                    if ($layout !== null) {
+                        $html .= $this->renderLayoutCell((string) ($row[$label] ?? ''), $column, $cellClasses, $plainLabel, $index, $layout['sticky'], $tableId);
+                        continue;
+                    }
+
                     $html .= '<td class="' . implode(' ', $cellClasses) . '" data-label="' . $plainLabel . '" data-col-index="' . ($index + 1) . '">'
                         . $this->renderEmbeddedContent((string) ($row[$label] ?? ''), $tableId)
                         . '</td>';
@@ -150,6 +182,13 @@ final class SiteTableTableRenderer
         }
 
         $html .= '</tbody></table>';
+        if ($layout !== null) {
+            $html .= '</div>';
+            $source = trim((string) ($settings['source_note'] ?? ''));
+            if ($source !== '') {
+                $html .= '<p class="cms-site-table-source">' . ($this->resolveCurrentLocale() === 'en' ? 'Source: ' : 'Quelle: ') . htmlspecialchars($source, ENT_QUOTES, 'UTF-8') . '</p>';
+            }
+        }
         if (!empty($interactiveConfig['paginationEnabled'])) {
             $html .= '<nav class="cms-site-table-pagination" data-site-table-pagination aria-label="' . htmlspecialchars((string) ($interactiveConfig['labels']['pagination'] ?? 'Seitennavigation der Tabelle'), ENT_QUOTES, 'UTF-8') . '"></nav>';
         }
@@ -161,6 +200,36 @@ final class SiteTableTableRenderer
         }
 
         return $html;
+    }
+
+    /**
+     * Zelle einer Tabelle mit Vorlage: Darstellung nach Spaltentyp, `data-sort` mit dem Zahlenwert für die Sortierung.
+     *
+     * @param array{type: string} $column
+     * @param list<string> $classes
+     */
+    private function renderLayoutCell(string $value, array $column, array $classes, string $plainLabel, int $index, bool $rowHeader, int $tableId): string
+    {
+        $type = $column['type'];
+        if ($this->isNumeric($column)) {
+            $classes[] = 'cms-site-table__cell--number';
+        }
+        if ($type === 'image') {
+            $classes[] = 'cms-site-table__cell--image';
+        }
+        $sort = SiteTableLayouts::sortValue($value, $type);
+        $tag = $rowHeader && $index === 0 ? 'th' : 'td';
+
+        return '<' . $tag . ($tag === 'th' ? ' scope="row"' : '') . ' class="' . implode(' ', $classes) . '" data-label="' . $plainLabel . '" data-col-index="' . ($index + 1) . '"'
+            . ($sort !== null ? ' data-sort="' . $sort . '"' : '') . '>'
+            . (SiteTableLayouts::renderCell($value, $type, $this->resolveCurrentLocale()) ?? $this->renderEmbeddedContent($value, $tableId))
+            . '</' . $tag . '>';
+    }
+
+    /** @param array{type: string} $column */
+    private function isNumeric(array $column): bool
+    {
+        return in_array($column['type'], ['number', 'price'], true);
     }
 
     /**
@@ -193,7 +262,7 @@ final class SiteTableTableRenderer
         $settings = $this->getSettings($table);
 
         [$sourceColumns, $sourceRows] = $this->resolveContentSourceData($settings);
-        $columns = $this->normalizeColumns($sourceColumns !== [] ? $sourceColumns : ($table['columns'] ?? []));
+        $columns = $this->normalizeColumns($sourceColumns !== [] ? $sourceColumns : ($table['columns'] ?? []), SiteTableLayouts::get($settings['layout_template'] ?? '') !== null);
         $rows = $this->normalizeRows($sourceColumns !== [] ? $sourceRows : ($table['rows'] ?? []), $columns);
         $fileName = $slugSanitizer((string) ($table['name'] ?? 'site-table'));
         $fileName = is_string($fileName) && $fileName !== '' ? $fileName : 'site-table';
@@ -235,7 +304,7 @@ final class SiteTableTableRenderer
         return array_merge($this->templateRegistry->getDefaultSettings(), $table['settings'] ?? []);
     }
 
-    private function normalizeColumns(array $columns): array
+    private function normalizeColumns(array $columns, bool $keepTypes = false): array
     {
         $normalized = [];
         foreach ($columns as $index => $column) {
@@ -253,7 +322,7 @@ final class SiteTableTableRenderer
             $normalized[] = [
                 'label' => $label,
                 'plain_label' => mb_substr($plainLabel, 0, 120),
-                'type' => 'text',
+                'type' => $keepTypes ? SiteTableLayouts::type($column['type'] ?? '') : 'text',
             ];
         }
 
@@ -444,7 +513,7 @@ final class SiteTableTableRenderer
     }
 
     /** @return array<string,mixed> */
-    private function buildInteractiveConfig(array $settings, int $rowCount): array
+    private function buildInteractiveConfig(array $settings, int $rowCount, bool $hasLayout = false): array
     {
         $locale = $this->resolveCurrentLocale();
         $labels = $locale === 'en'
@@ -481,12 +550,14 @@ final class SiteTableTableRenderer
         if ($pageSize < 5 || $pageSize > 100) {
             $pageSize = 10;
         }
-        $pageSize = max($pageSize, self::PAGINATION_ROW_THRESHOLD);
+        // Bestand: „Zeilen pro Seite“ unter 20 wirkt nicht. Mit Vorlage gilt der eingestellte Wert (V44-06 Nr. 8).
+        $threshold = $hasLayout ? $pageSize : self::PAGINATION_ROW_THRESHOLD;
+        $pageSize = max($pageSize, $threshold);
 
         $searchEnabled = !empty($settings['enable_search']);
         $sortingEnabled = !empty($settings['enable_sorting']);
         $paginationEnabled = !empty($settings['enable_pagination'])
-            && $rowCount > self::PAGINATION_ROW_THRESHOLD
+            && $rowCount > $threshold
             && $rowCount > $pageSize;
 
         $config = [
@@ -495,7 +566,7 @@ final class SiteTableTableRenderer
             'paginationEnabled' => $paginationEnabled,
             'pageSize' => $pageSize,
             'rowCount' => $rowCount,
-            'paginationRowThreshold' => self::PAGINATION_ROW_THRESHOLD,
+            'paginationRowThreshold' => $threshold,
             'interactiveEnabled' => $searchEnabled || $sortingEnabled || $paginationEnabled,
             'labels' => $labels,
         ];

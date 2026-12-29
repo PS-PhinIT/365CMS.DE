@@ -74,7 +74,7 @@ $encodeTableJson = static function (mixed $value): string {
         require __DIR__ . '/../partials/flash-alert.php';
         ?>
 
-        <form method="post" id="tableForm">
+        <form method="post" id="tableForm" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
             <input type="hidden" name="action" value="save">
             <?php if (!$isNew): ?>
@@ -121,6 +121,7 @@ $encodeTableJson = static function (mixed $value): string {
                                         <tr>
                                             <th class="w-1"></th>
                                             <th>Label</th>
+                                            <th class="d-none" data-column-type-head>Typ</th>
                                             <th class="w-1"></th>
                                         </tr>
                                     </thead>
@@ -254,6 +255,21 @@ $encodeTableJson = static function (mixed $value): string {
                             </div>
 
                             <div class="mb-3">
+                                <label class="form-label" for="setting_layout_template">Vorlage</label>
+                                <select class="form-select" id="setting_layout_template" name="setting_layout_template" aria-describedby="layoutTemplateHint">
+                                    <option value="">Bisheriges Layout</option>
+                                    <?php foreach (($data['layouts'] ?? []) as $layoutKey => $layout): ?>
+                                        <option value="<?php echo htmlspecialchars((string) $layoutKey, ENT_QUOTES); ?>" <?php echo ($settings['layout_template'] ?? '') === $layoutKey ? 'selected' : ''; ?>><?php echo htmlspecialchars((string) $layout['label']); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <span class="form-hint" id="layoutTemplateHint">Eine Vorlage bringt Spaltentypen, passende Sortierung und ein eigenes Aussehen. In einer leeren Tabelle legt sie Startspalten an.</span>
+                            </div>
+                            <div class="mb-3 d-none" data-layout-only>
+                                <label class="form-label" for="setting_source_note">Quelle</label>
+                                <input type="text" class="form-control" id="setting_source_note" name="setting_source_note" value="<?php echo htmlspecialchars((string) ($settings['source_note'] ?? '')); ?>" maxlength="255" aria-describedby="sourceNoteHint">
+                                <span class="form-hint" id="sourceNoteHint">Steht als Quellenzeile unter der Tabelle.</span>
+                            </div>
+                            <div class="mb-3">
                                 <label class="form-label" for="setting_style_theme">Stil</label>
                                 <select class="form-select" id="setting_style_theme" name="setting_style_theme">
                                     <?php foreach (($data['styleOptions'] ?? []) as $val => $style): ?>
@@ -318,12 +334,35 @@ $encodeTableJson = static function (mixed $value): string {
                     </div>
 
                     <!-- Speichern -->
-                    <div class="card">
+                    <div class="card mb-3">
                         <div class="card-body">
                             <button type="submit" class="btn btn-primary w-100">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2"/><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></svg>
                                 <?php echo $isNew ? 'Erstellen' : 'Aktualisieren'; ?>
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- CSV-Import -->
+                    <div class="card mb-3" data-manual-table-editor>
+                        <div class="card-header">
+                            <h3 class="card-title">CSV-Import</h3>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label" for="csvFile">CSV-Datei</label>
+                                <input type="file" class="form-control" id="csvFile" name="csv_file" accept=".csv,text/csv" aria-describedby="csvFileHint">
+                                <span class="form-hint" id="csvFileHint">Die erste Zeile enthält die Spaltennamen. Höchstens 512 KB.</span>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="csvMode">Vorhandene Zeilen</label>
+                                <select class="form-select" id="csvMode" name="csv_mode">
+                                    <option value="replace">Ersetzen</option>
+                                    <option value="append">Behalten und neue anhängen</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-outline-primary w-100" name="action" value="import_csv" formnovalidate>In den Editor laden</button>
+                            <span class="form-hint">Gespeichert wird erst mit „<?php echo $isNew ? 'Erstellen' : 'Aktualisieren'; ?>“.</span>
                         </div>
                     </div>
                 </div>

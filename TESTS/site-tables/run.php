@@ -16,6 +16,8 @@
  *   (nicht zwischenspeicherbar); CSV-Export ist ohne gespeicherten Schalter aus.
  * - AIHUB-13: Anfrage mit fremdem Host-Header fragt `site_tables` nicht ab (Abfrage-Log des Servers).
  *
+ * - Tabellenvorlagen, Spaltentypen und CSV-Import (`layouts.php`, V44-12).
+ *
  * Ohne `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER` überspringt sich die Suite (Hinweis, Exit 0).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/site-tables/run.php [-v]
@@ -43,7 +45,10 @@ spl_autoload_register(static function (string $class): void {
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/MariaDbTestDatabase.php';
 require_once dirname(__DIR__) . '/lib/ThrowawaySite.php';
-require_once ABSPATH . 'includes/functions/translation.php';
+require_once dirname(__DIR__) . '/lib/LiveSite.php';
+require_once ABSPATH . 'includes/functions.php';
+require_once ABSPATH . 'admin/modules/tables/TablesModule.php';
+require_once __DIR__ . '/layouts.php';
 
 use CMS\CacheManager;
 use CMS\Database;
@@ -67,7 +72,7 @@ function siteTablesDatabase(): MariaDbTestDatabase
 {
     $db = MariaDbTestDatabase::create();
     $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
-    foreach (['settings', 'users', 'posts', 'pages', 'site_tables', 'kb_entries'] as $table) {
+    foreach (['settings', 'users', 'posts', 'pages', 'site_tables', 'kb_entries', 'post_categories'] as $table) {
         $db->getPdo()->exec($queries[$table]);
     }
     (new ReflectionProperty(Database::class, 'instance'))->setValue(null, $db);
@@ -301,6 +306,8 @@ if (!ThrowawaySite::available()) {
     T::finish();
 }
 
+runLayoutTests();
+
 $adminPassword = 'Admin-Tabellen-2026!x';
 $site = ThrowawaySite::create('st', $adminPassword);
 $p = $site->pdo;
@@ -353,6 +360,26 @@ T::run('E2E ACCESS-02: Entwurf und nicht eingebundene Tabellen anonym 404, für 
     $admin = $site->request('/site-table/export/3/csv', $jar);
     T::same(200, $admin['status'], 'Administrator: nicht eingebundene Tabelle abrufbar');
     T::check(stripos($admin['headers'], 'Cache-Control: private, no-store') !== false, 'Antwort für Administratoren nicht zwischenspeicherbar', $admin['headers']);
+});
+
+T::run('E2E V44-12: CSV in den Editor laden, speichern, ausgeben', static function () use ($site, $adminPassword): void {
+    $jar = (string) $site->login('admin', $adminPassword);
+    $file = tempnam(sys_get_temp_dir(), 'csv');
+    file_put_contents($file, "Produkt;Preis;Neu\nTee;12,50 €;ja\n");
+    $upload = static function (array $fields) use ($site, $jar, $file): string {
+        $token = LiveSite::csrfToken($site->request('/admin/site-tables?action=edit&id=1', $jar)['body'], 'id="tableForm"');
+        $site->request('/admin/site-tables', $jar, ['csrf_token' => $token, 'csv_file' => new CURLFile($file, 'text/csv', 'preise.csv')] + $fields);
+
+        return $site->request('/admin/site-tables?action=edit&id=1', $jar)['body'];
+    };
+    $before = $site->pdo->query('SELECT rows_json FROM cms_site_tables WHERE id = 1')->fetchColumn();
+    $html = $upload(['action' => 'import_csv', 'id' => '1', 'table_name' => 'Öffentliche Preisliste', 'csv_mode' => 'append', 'setting_layout_template' => 'products', 'columns_json' => json_encode([['label' => 'Produkt', 'type' => 'text'], ['label' => 'Preis', 'type' => 'price']]), 'rows_json' => (string) $before]);
+    preg_match('/id="rowsJsonInput" value="([^"]*)"/', $html, $match);
+    $rows = json_decode(html_entity_decode($match[1] ?? ''), true);
+    T::same(['Kaffee', 'Tee', 'ja'], [$rows[0]['Produkt'] ?? null, $rows[2]['Produkt'] ?? null, $rows[2]['Neu'] ?? null], 'neue Zeilen angehängt, neue Spalte ergänzt');
+    T::check(str_contains($html, '1 Zeilen aus der CSV-Datei geladen') && str_contains($html, '<option value="products" selected>'), 'Meldung und gewählte Vorlage');
+    T::same($before, $site->pdo->query('SELECT rows_json FROM cms_site_tables WHERE id = 1')->fetchColumn(), 'gespeichert ist noch nichts');
+    unlink($file);
 });
 
 T::run('E2E AIHUB-13: fremder Host-Header ohne Abfrage auf site_tables', static function () use ($site): void {

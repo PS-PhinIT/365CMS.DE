@@ -214,6 +214,51 @@ final class CsvExchange
     }
 
     /**
+     * Liest eine CSV-Datei mit frei benannten Spalten (4.4.0, Seitentabellen).
+     *
+     * @return array{0: list<string>, 1: list<list<string>>} Kopfzeile und Datensätze, jeder mit so vielen Zellen wie die Kopfzeile
+     * @throws \InvalidArgumentException
+     */
+    public static function parseTable(string $content, int $maxColumns, int $maxRows): array
+    {
+        $content = self::toUtf8($content);
+        $delimiter = self::stripSeparatorLine($content) ?? self::detectDelimiter($content);
+        $handle = fopen('php://temp', 'w+b');
+        if ($handle === false) {
+            throw new \InvalidArgumentException('Die CSV-Datei konnte nicht verarbeitet werden.');
+        }
+        try {
+            fwrite($handle, $content);
+            rewind($handle);
+            $lines = [];
+            while (($cells = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
+                $cells = array_map(static fn (?string $cell): string => trim(self::stripFormulaGuard((string) $cell)), $cells);
+                if (implode('', $cells) === '') {
+                    continue;
+                }
+                if (count($lines) > $maxRows) {
+                    throw new \InvalidArgumentException(sprintf('Die CSV-Datei enthält mehr als %d Datensätze. Bitte in mehrere Dateien aufteilen.', $maxRows));
+                }
+                $lines[] = $cells;
+            }
+        } finally {
+            fclose($handle);
+        }
+        $header = array_shift($lines) ?? [];
+        while ($header !== [] && end($header) === '') {
+            array_pop($header);
+        }
+        if ($header === []) {
+            throw new \InvalidArgumentException('Die CSV-Datei ist leer oder enthält keine Kopfzeile.');
+        }
+        if (count($header) > $maxColumns) {
+            throw new \InvalidArgumentException(sprintf('Die CSV-Datei enthält mehr als %d Spalten.', $maxColumns));
+        }
+
+        return [$header, array_map(static fn (array $cells): array => array_slice(array_pad($cells, count($header), ''), 0, count($header)), $lines)];
+    }
+
+    /**
      * Bringt den Inhalt einer CSV-Datei nach UTF-8 (ohne BOM). Erkannt werden UTF-8 mit und ohne BOM, UTF-16 LE/BE mit BOM
      * (Excel „Unicode-Text“) und sonst Windows-1252 (Excel „CSV (Trennzeichen-getrennt)“). Gemeinsam genutzt von den
      * Importen für Weiterleitungen, SEO-Metadaten, Newsletter-Empfänger und Wissensdatenbank-Pakete (Audit 4.2 AP-20.2, 4.3.4).

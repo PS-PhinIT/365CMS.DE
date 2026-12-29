@@ -508,10 +508,10 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                         <div class="mb-3">
                             <label class="form-label" for="settingsEditorType">Standard-Editor</label>
                             <select name="editor_type" id="settingsEditorType" class="<?php echo htmlspecialchars($controlClass('editor_type', 'form-select'), ENT_QUOTES, 'UTF-8'); ?>" aria-describedby="<?php echo htmlspecialchars($controlDescribedBy('editor_type', ['settingsEditorTypeHint']), ENT_QUOTES, 'UTF-8'); ?>" aria-invalid="<?php echo $hasInvalidField('editor_type') ? 'true' : 'false'; ?>">
-                                <option value="editorjs" <?php echo $s['editor_type'] === 'editorjs' ? 'selected' : ''; ?>>Editor.js</option>
-                                <option value="suneditor" <?php echo $s['editor_type'] === 'suneditor' ? 'selected' : ''; ?>>SunEditor</option>
+                                <option value="editorjs" <?php echo $s['editor_type'] === 'editorjs' ? 'selected' : ''; ?>><?= htmlspecialchars(__('admin.settings.editor.block'), ENT_QUOTES, 'UTF-8') ?></option>
+                                <option value="suneditor" <?php echo $s['editor_type'] === 'suneditor' ? 'selected' : ''; ?>><?= htmlspecialchars(__('admin.settings.editor.classic'), ENT_QUOTES, 'UTF-8') ?></option>
                             </select>
-                            <small id="settingsEditorTypeHint" class="form-hint">Gilt für formatierte Textfelder wie die Vorstellung im Mitgliederprofil. Seiten und Beiträge verwenden immer Editor.js.</small>
+                            <small id="settingsEditorTypeHint" class="form-hint"><?= htmlspecialchars(__('admin.settings.editor.hint'), ENT_QUOTES, 'UTF-8') ?></small>
                         </div>
                         <div>
                             <label class="form-label" for="settingsPostEditorWidth">Beitrags-Editorbreite</label>
