@@ -169,7 +169,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             $values['slug_en'] = null;
         }
         if (array_key_exists('custom_fields_json', $values)) {
-            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null);
+            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null, $context);
         }
 
         $revisions = new ContentEntryRevisions($this->db);

@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 final class EditorJsMediaPolicy
 {
     /** Aktionen nur für Administratoren. */
-    public const ADMIN_ONLY_ACTIONS = ['list_images', 'upload_featured', 'upload_file'];
+    public const ADMIN_ONLY_ACTIONS = ['list_images', 'list_files', 'upload_featured', 'upload_file'];
 
     /** Aktionen, die für Nicht-Admins eine Datei anlegen und deshalb Mitglieder-Uploads voraussetzen. */
     public const MEMBER_UPLOAD_ACTIONS = ['upload_image', 'fetch_image'];

@@ -11,7 +11,9 @@ declare(strict_types=1);
  * und muss escaped sein.
  */
 
+use CMS\Services\Content\CustomFields\CustomFieldReferences;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldTypes;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -22,15 +24,20 @@ if (!function_exists('cms_custom_fields')) {
  * Alle öffentlichen Felder mit Wert in Anzeigereihenfolge.
  *
  * @param array<string,mixed>|object $content
- * @return array<string, array{label:string, type:string, value:string|int|float|bool|list<string>, html:string}> Schlüssel => Feld
+ * Verweise (4.4.0, V44-09) nennen ihre öffentlichen Ziele zusätzlich unter `links`.
+ *
+ * @return array<string, array{label:string, type:string, value:string|int|float|bool|list<string>|null, html:string, links?:list<array{type:string, id:int, title:string, url:string}>}> Schlüssel => Feld
  */
 function cms_custom_fields(array|object $content, ?string $locale = null): array {
     try {
         $service = CustomFieldService::getInstance();
         $locale = $locale ?? cms_sponsored_request_locale();
         $fields = [];
-        foreach ($service->publicValues(cms_custom_fields_json($content), cms_custom_fields_type($content)) as $key => ['field' => $field, 'value' => $value]) {
-            $fields[$key] = ['label' => $field->name, 'type' => $field->type, 'value' => $value, 'html' => $service->valueHtml($field, $value, $locale)];
+        foreach (cms_custom_fields_values($content, $locale) as $key => ['field' => $field, 'value' => $value]) {
+            $fields[$key] = ['label' => $field->name, 'type' => $field->type, 'value' => $service->themeValue($field, $value, $locale), 'html' => $service->valueHtml($field, $value, $locale)];
+            if (CustomFieldTypes::isReference($field->type)) {
+                $fields[$key]['links'] = array_values(CustomFieldReferences::getInstance()->links((array) $value, $locale));
+            }
         }
 
         return $fields;
@@ -48,7 +55,7 @@ if (!function_exists('cms_custom_field')) {
  */
 function cms_custom_field(array|object $content, string $key, mixed $default = null): mixed {
     try {
-        return CustomFieldService::getInstance()->publicValue(cms_custom_fields_json($content), $key, cms_custom_fields_type($content)) ?? $default;
+        return CustomFieldService::getInstance()->publicValue(cms_custom_fields_json($content), $key, cms_custom_fields_type($content), (array) $content, cms_sponsored_request_locale()) ?? $default;
     } catch (\Throwable) {
         return $default;
     }
@@ -62,13 +69,21 @@ if (!function_exists('cms_custom_field_html')) {
  * @param array<string,mixed>|object $content
  */
 function cms_custom_field_html(array|object $content, string $key, ?string $locale = null): string {
-    return cms_custom_fields($content, $locale)[$key]['html'] ?? '';
+    try {
+        $locale = $locale ?? cms_sponsored_request_locale();
+        $entry = cms_custom_fields_values($content, $locale, $key)[$key] ?? null;
+
+        return $entry !== null ? CustomFieldService::getInstance()->valueHtml($entry['field'], $entry['value'], $locale) : '';
+    } catch (\Throwable) {
+        return '';
+    }
 }
 }
 
 if (!function_exists('cms_custom_fields_html')) {
 /**
- * Beschreibungsliste (`<dl class="cms-custom-fields">`) der Gruppen mit „Automatisch unter dem Inhalt“ oder `''`.
+ * Beschreibungsliste (`<dl class="cms-custom-fields">`) der Gruppen mit „Automatisch unter dem Inhalt“ oder `''`. Mit Reitern oder
+ * Akkordeons ist es ein `<div class="cms-custom-fields">` mit einem Abschnitt je Gliederungsfeld.
  *
  * @param array<string,mixed>|object $content
  */
@@ -76,26 +91,29 @@ function cms_custom_fields_html(array|object $content, ?string $locale = null): 
     try {
         $service = CustomFieldService::getInstance();
         $locale = $locale ?? cms_sponsored_request_locale();
-        $values = array_filter(
-            $service->publicValues(cms_custom_fields_json($content), cms_custom_fields_type($content)),
-            static fn (array $entry): bool => $entry['field']->autoDisplay
-        );
-        if ($values === []) {
+        $values = array_filter(cms_custom_fields_values($content, $locale), static fn (array $entry): bool => $entry['field']->autoDisplay);
+        $html = $values !== [] ? $service->listHtml($values, $locale) : '';
+        if ($html === '') {
             return '';
         }
-        $html = '<dl class="cms-custom-fields">';
-        foreach ($values as $key => ['field' => $field, 'value' => $value]) {
-            $html .= '<div class="cms-custom-fields__item cms-custom-fields__item--' . htmlspecialchars($field->type, ENT_QUOTES, 'UTF-8') . '" data-field="' . htmlspecialchars((string) $key, ENT_QUOTES, 'UTF-8') . '">'
-                . '<dt>' . htmlspecialchars($field->name, ENT_QUOTES, 'UTF-8') . '</dt>'
-                . '<dd>' . $service->valueHtml($field, $value, $locale) . '</dd></div>';
-        }
-        $html .= '</dl>';
         $filtered = \CMS\Hooks::applyFilters('cms_custom_fields_html', $html, $values, $content, $locale);
 
         return is_string($filtered) ? $filtered : $html;
     } catch (\Throwable) {
         return '';
     }
+}
+}
+
+if (!function_exists('cms_custom_fields_values')) {
+/**
+ * Geprüfte öffentliche Werte samt Definition (intern; Themes verwenden `cms_custom_fields()`).
+ *
+ * @param array<string,mixed>|object $content
+ * @return array<string, array{field: \CMS\Services\Content\CustomFields\CustomFieldDefinition, value: string|int|float|bool|list<string>}>
+ */
+function cms_custom_fields_values(array|object $content, string $locale, ?string $only = null): array {
+    return CustomFieldService::getInstance()->publicValues(cms_custom_fields_json($content), cms_custom_fields_type($content), (array) $content, $locale, $only);
 }
 }
 

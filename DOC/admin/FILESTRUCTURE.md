@@ -50,7 +50,7 @@ CMS/admin/
 | `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen |
 | `plugin-assignment.php` | *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-assignment`), View `views/settings/plugin-assignment.php` |
 | `reusable-blocks.php` | *EditorJS Block Vorlagen* (`/admin/reusable-blocks`, Recht `blocks.reusable`), Modul `modules/reusable-blocks/ReusableBlocksModule.php`, Views `views/reusable-blocks/{index,list,edit}.php` |
-| `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` |
+| `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` mit `custom-fields-control.php` je Feld |
 | `content-types.php` | *Inhaltstypen* (`/admin/content-types`, Recht `manage_settings`), Modul `modules/content-types/ContentTypesModule.php`, Views `views/content-types/{index,list,type}.php` |
 | `content-entries.php` | Einträge eines Inhaltstyps (`/admin/content-entries?type=<schlüssel>`, Rechte `edit_content_<schlüssel>`/`manage_content_<schlüssel>`), Modul `modules/content-types/ContentEntriesModule.php`, Views `views/content-entries/{index,list,edit}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |

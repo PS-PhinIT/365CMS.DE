@@ -19,6 +19,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 | GET | `/api/v1/admin/posts` | Admin + `edit_all_posts` | `{"data":[…],"total":n,"page":p,"limit":l}` |
 | GET | `/api/v1/admin/pages` | Admin + `manage_pages` | wie oben |
 | GET | `/api/v1/admin/users` | Admin + `manage_users` | wie oben |
+| GET | `/api/v1/admin/field-references` | Anmeldung + CSRF `custom_field_references` (Kopfzeile `X-CSRF-Token`) | `{"items":[{"ref","label","kind"}]}` für ein Verweisfeld (`field`, `q`; 4.4.0); ohne Administratorrolle nur Veröffentlichtes |
 | GET | `/api/v1/admin/mail/logs` | Admin + `manage_settings` | Mail-Log-Seite |
 | POST | `/api/v1/admin/mail/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Testversands |
 | POST | `/api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Graph-Tests |

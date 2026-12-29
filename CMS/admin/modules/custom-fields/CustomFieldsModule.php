@@ -19,14 +19,24 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldLocation;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldTypes;
 use CMS\Services\Content\CustomFields\CustomFieldValidator;
+use CMS\Services\UserService;
+use CMS\ThemeManager;
 
 final class CustomFieldsModule
 {
     public const ROUTE = '/admin/custom-fields';
     public const ACTIONS = ['save_group', 'delete_group', 'save_field', 'delete_field'];
     private const REINDEX_HINT = ' Damit die Suche den neuen Stand kennt, bitte unter „Suchindex“ neu aufbauen.';
+
+    /** Formularwerte der Angaben aus CustomFieldSettings. */
+    private const EMPTY_SETTINGS = [
+        'width' => '', 'placeholder' => '', 'prefix' => '', 'suffix' => '', 'default' => '', 'message' => '', 'step' => '',
+        'sources' => [], 'multiple' => false, 'conditions' => [],
+    ];
 
     private CustomFieldDefinitionRepository $repository;
 
@@ -54,10 +64,10 @@ final class CustomFieldsModule
     {
         $group = $id > 0 ? $this->repository->group($id) : [
             'id' => 0, 'name' => '', 'slug' => '', 'targets' => ['post'], 'display' => CustomFieldDefinitionRepository::DISPLAY_NONE,
-            'sort_order' => 0, 'is_active' => true, 'fields' => [],
+            'locations' => CustomFieldLocation::EMPTY, 'sort_order' => 0, 'is_active' => true, 'fields' => [],
         ];
 
-        return $group !== null ? ['view' => 'group', 'group' => $group] : null;
+        return $group !== null ? ['view' => 'group', 'group' => $group, 'places' => self::places()] : null;
     }
 
     /** @return array<string, mixed>|null null = Feld oder Gruppe existiert nicht */
@@ -76,7 +86,8 @@ final class CustomFieldsModule
                 'id' => 0, 'name' => '', 'key' => '', 'type' => 'text', 'help_text' => '', 'required' => false, 'max_length' => '',
                 'min' => '', 'max' => '', 'options' => '', 'sort_order' => (count($group['fields']) + 1) * 10,
                 'is_public' => true, 'is_searchable' => false, 'is_exportable' => true, 'is_active' => true,
-            ],
+            ] + self::EMPTY_SETTINGS,
+            'condition_fields' => $this->conditionFields($field->key ?? ''),
             'usage' => $field !== null ? $this->usage($field->key) : 0,
         ];
     }
@@ -114,6 +125,7 @@ final class CustomFieldsModule
             foreach (['name', 'display', 'sort_order'] as $key) {
                 $data['group'][$key] = is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
             }
+            $data['group']['locations'] = is_array($post['locations'] ?? null) ? $post['locations'] : [];
             $data['group']['targets'] = is_array($post['targets'] ?? null) ? $post['targets'] : [];
             $data['group']['is_active'] = !empty($post['is_active']);
 
@@ -145,6 +157,8 @@ final class CustomFieldsModule
             foreach ($data['values'] as $key => $value) {
                 if (is_bool($value)) {
                     $data['values'][$key] = !empty($post[$key]);
+                } elseif (is_array($value)) {
+                    $data['values'][$key] = is_array($post[$key] ?? null) ? $post[$key] : [];
                 } elseif ($key !== 'id' && ($id === 0 || ($key !== 'key' && $key !== 'type'))) {
                     $data['values'][$key] = is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
                 }
@@ -221,16 +235,61 @@ final class CustomFieldsModule
             'min' => $number($field->min), 'max' => $number($field->max), 'options' => implode("\n", $options),
             'sort_order' => $field->sortOrder, 'is_public' => $field->public, 'is_searchable' => $field->searchable,
             'is_exportable' => $field->exportable, 'is_active' => $field->ownActive,
-        ];
+        ] + ['step' => $number($field->settings['step'] ?? null)] + $field->settings + self::EMPTY_SETTINGS;
     }
 
-    /** Beiträge und Seiten mit einem Wert für diesen Schlüssel. */
+    /** @return array<string, string> Felder mit Wert, auf die sich eine Bedingung beziehen kann */
+    private function conditionFields(string $ownKey): array
+    {
+        $fields = [];
+        foreach ($this->repository->groups() as $group) {
+            foreach ($group['fields'] as $field) {
+                if ($field->key !== $ownKey && CustomFieldTypes::hasValue($field->type)) {
+                    $fields[$field->key] = $group['name'] . ': ' . $field->name;
+                }
+            }
+        }
+
+        return $fields;
+    }
+
+    /** @return array{categories: array<string, string>, templates: array<string, string>, roles: array<string, string>} */
+    private static function places(): array
+    {
+        $places = ['categories' => [], 'templates' => [], 'roles' => []];
+        try {
+            $db = Database::instance();
+            foreach ($db->get_results("SELECT id, name FROM {$db->getPrefix()}post_categories ORDER BY name ASC LIMIT 500") ?: [] as $row) {
+                $places['categories']['category:' . (int) $row->id] = (string) $row->name;
+            }
+            foreach (UserService::getInstance()->getAvailableRoles() as $role => $label) {
+                $places['roles'][(string) $role] = (string) $label;
+            }
+            $manifest = json_decode((string) file_get_contents(rtrim(ThemeManager::instance()->getThemePath(), '\\/') . '/theme.json'), true);
+            foreach (['post_templates' => 'Beitrag', 'page_templates' => 'Seite'] as $key => $kind) {
+                foreach (is_array($manifest[$key] ?? null) ? $manifest[$key] : [] as $template) {
+                    $id = is_array($template) && is_string($template['id'] ?? null) ? $template['id'] : '';
+                    if ($id !== '') {
+                        $label = $kind . ': ' . (is_string($template['label'] ?? null) ? $template['label'] : $id);
+                        // Dieselbe Kennung kann es für Beiträge und Seiten geben, etwa „default“.
+                        $places['templates'][$id] = isset($places['templates'][$id]) ? $places['templates'][$id] . ' / ' . $label : $label;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Ohne lesbares Theme oder Tabelle fehlt nur die jeweilige Auswahl.
+        }
+
+        return $places;
+    }
+
+    /** Beiträge, Seiten und Einträge mit einem Wert für diesen Schlüssel. */
     private function usage(string $key): int
     {
         $db = Database::instance();
         $like = '%"' . addcslashes($key, '\\%_') . '":%';
         $count = 0;
-        foreach (['posts', 'pages'] as $table) {
+        foreach (['posts', 'pages', 'content_entries'] as $table) {
             $count += (int) $db->get_var('SELECT COUNT(*) FROM ' . $db->getPrefix() . $table . ' WHERE ' . CustomFieldService::COLUMN . ' LIKE ?', [$like]);
         }
 

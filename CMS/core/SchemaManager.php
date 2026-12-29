@@ -172,7 +172,7 @@ class SchemaManager
         'spam_blacklist' => ['id', 'type', 'value', 'created_at'],
         'monitoring_trends' => ['id', 'captured_hour', 'captured_at', 'response_time_ms', 'response_status_code', 'response_has_error', 'disk_used_percent', 'disk_free_bytes', 'disk_total_bytes', 'cron_last_run_at', 'cron_lag_minutes', 'created_at', 'updated_at'],
         'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
-        'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
+        'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'settings_json', 'parent_id', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
         'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
@@ -2429,6 +2429,8 @@ class SchemaManager
                 help_text VARCHAR(255) DEFAULT NULL,
                 rules_json TEXT DEFAULT NULL,
                 options_json TEXT DEFAULT NULL,
+                settings_json TEXT DEFAULT NULL,
+                parent_id INT UNSIGNED DEFAULT NULL,
                 sort_order INT NOT NULL DEFAULT 0,
                 is_public TINYINT(1) NOT NULL DEFAULT 1,
                 is_searchable TINYINT(1) NOT NULL DEFAULT 0,
@@ -3458,6 +3460,11 @@ class SchemaManager
                 'custom_fields_json',
                 "ALTER TABLE {$this->prefix}{$valueTable} ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL"
             );
+        }
+
+        // v30 (4.4.0, V44-09): nur für Installationen mit einem Zwischenstand von 4.4.0; sonst kommen die Spalten aus dem CREATE.
+        foreach (['settings_json' => 'TEXT DEFAULT NULL AFTER options_json', 'parent_id' => 'INT UNSIGNED DEFAULT NULL AFTER settings_json'] as $column => $definition) {
+            $this->ensureColumnExists($this->prefix . 'custom_fields', $column, "ALTER TABLE {$this->prefix}custom_fields ADD COLUMN {$column} {$definition}");
         }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).

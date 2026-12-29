@@ -128,6 +128,41 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         return is_array($row) ? $this->toDocument($row, $locale) : null;
     }
 
+    /**
+     * Titel und Adresse öffentlich sichtbarer Inhalte ohne deren Text (4.4.0, V44-09, Verweise in eigenen Feldern). Entwürfe,
+     * geplante, private und gelöschte Inhalte fehlen in der Rückgabe.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{title: string, url: string}>
+     */
+    public function publicLinks(array $ids, string $locale): array
+    {
+        $ids = array_slice(array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0))), 0, self::MAX_BATCH);
+        $where = $this->visibility($locale);
+        if ($where === null || $ids === []) {
+            return [];
+        }
+
+        $links = [];
+        try {
+            $rows = $this->db->execute(
+                'SELECT ' . $this->selectList($locale, ['title', 'slug'], false) . ' FROM ' . $this->tableName() . ' c WHERE ' . $where['sql']
+                . ' AND c.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+                [...$where['params'], ...$ids]
+            )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            foreach ($rows as $row) {
+                $title = trim(\CMS\PlainText::stripTags($this->firstValue($row, $this->localizedColumns('title', $locale))));
+                if ($title !== '') {
+                    $links[(int) $row['id']] = ['title' => $title, 'url' => $this->buildUrl($row, $locale)];
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->logFailure('links', $locale, $e);
+        }
+
+        return $links;
+    }
+
     public function changedDocumentIds(string $since, string $until, int $limit): array
     {
         $conditions = [];
@@ -247,10 +282,11 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         return ['sql' => implode(' AND ', $conditions), 'params' => $params];
     }
 
-    private function selectList(string $locale): string
+    /** @param list<string> $fields */
+    private function selectList(string $locale, array $fields = ['title', 'excerpt', 'content', 'slug'], bool $customFields = true): string
     {
         $columns = ['id'];
-        foreach (['title', 'excerpt', 'content', 'slug'] as $field) {
+        foreach ($fields as $field) {
             array_push($columns, ...$this->localizedColumns($field, $locale));
         }
         foreach (['published_at', 'created_at', 'updated_at', 'content_updated_at'] as $column) {
@@ -263,8 +299,13 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             $columns[] = 'slug_en';
         }
 
-        if ($this->hasColumn(CustomFieldService::COLUMN)) {
-            $columns[] = CustomFieldService::COLUMN;
+        if ($customFields) {
+            // Kategorie und Vorlage entscheiden, ob eine Feldgruppe für den Inhalt gilt (4.4.0, V44-09).
+            foreach ([CustomFieldService::COLUMN, 'category_id', 'post_template', 'page_template'] as $column) {
+                if ($this->hasColumn($column)) {
+                    $columns[] = $column;
+                }
+            }
         }
 
         return implode(', ', array_map(
@@ -297,7 +338,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         // 4.4.0 (V44-01): öffentliche Felder mit „in der Suche“, nach dem Auszug, damit er nur aus dem Inhalt entsteht.
         $customFields = $row[CustomFieldService::COLUMN] ?? null;
         if (is_string($customFields) && $customFields !== '') {
-            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale, $this->type()));
+            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale, $this->type(), $row));
         }
 
         $updatedAt = '';

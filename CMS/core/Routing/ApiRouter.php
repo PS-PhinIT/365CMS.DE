@@ -46,6 +46,7 @@ final class ApiRouter
         $this->router->addRoute('GET', '/api/v1/admin/posts', [$this, 'jsonAdminPosts']);
         $this->router->addRoute('GET', '/api/v1/admin/pages', [$this, 'jsonAdminPages']);
         $this->router->addRoute('GET', '/api/v1/admin/users', [$this, 'jsonAdminUsers']);
+        $this->router->addRoute('GET', '/api/v1/admin/field-references', [$this, 'jsonFieldReferences']);
         $this->router->addRoute('GET', '/api/v1/admin/mail/logs', [$this, 'jsonAdminMailLogs']);
         $this->router->addRoute('POST', '/api/v1/admin/mail/test', [$this, 'testAdminMail']);
         $this->router->addRoute('POST', '/api/v1/admin/graph/test', [$this, 'testAdminGraph']);
@@ -585,6 +586,34 @@ final class ApiRouter
             echo json_encode(['error' => 'Zugriff verweigert']);
             exit;
         }
+    }
+
+    /**
+     * Ziele für ein Verweisfeld (4.4.0, V44-09). Das Sicherheitstoken gibt nur die Editor-Karte „Eigene Felder“ aus; Konten ohne
+     * Administratorrolle sehen nur veröffentlichte Inhalte. Zurück kommen Bezeichnung und Verweis, nie E-Mail oder Anmeldename.
+     */
+    public function jsonFieldReferences(): void
+    {
+        $token = is_string($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null) ? $_SERVER['HTTP_X_CSRF_TOKEN'] : '';
+        if (!Auth::instance()->isLoggedIn() || !Security::instance()->verifyPersistentToken($token, Services\Content\CustomFields\CustomFieldReferences::TOKEN_ACTION)) {
+            $this->denyJson('Bitte den Editor neu laden.');
+        }
+        $key = is_string($_GET['field'] ?? null) ? $_GET['field'] : '';
+        $field = Services\Content\CustomFields\CustomFieldDefinitionRepository::getInstance()->fields()[$key] ?? null;
+        if ($field === null || !$field->active || !Services\Content\CustomFields\CustomFieldTypes::isReference($field->type)) {
+            $this->jsonError(404, 'Dieses Feld gibt es nicht mehr.');
+        }
+
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo json_encode([
+            'items' => Services\Content\CustomFields\CustomFieldReferences::getInstance()->search(
+                Services\Content\CustomFields\CustomFieldReferences::kinds($field),
+                $this->normalizeSearchFilter(is_scalar($_GET['q'] ?? null) ? $_GET['q'] : ''),
+                !Auth::instance()->isAdmin()
+            ),
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
     }
 
     private function requireAdminCapability(string $capability, string $message = 'Zugriff verweigert'): void

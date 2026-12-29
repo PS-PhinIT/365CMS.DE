@@ -172,7 +172,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         $sponsorship = $this->reconcileSponsorship($values, $targetId, $context);
         if (array_key_exists('custom_fields_json', $values)) {
             $stored = $targetId > 0 ? $this->db->get_var("SELECT custom_fields_json FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]) : null;
-            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($stored) ? $stored : null);
+            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($stored) ? $stored : null, $context);
         }
 
         try {

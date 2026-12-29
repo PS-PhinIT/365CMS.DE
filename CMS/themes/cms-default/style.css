@@ -2078,6 +2078,16 @@ img { display: block; max-width: 100%; }
 .cms-custom-fields dd { margin: 0; overflow-wrap: anywhere; }
 .cms-custom-fields dd a { color: var(--accent-text); text-decoration: underline; }
 .cms-custom-fields dd img { max-width: 100%; height: auto; }
+/* Gliederung, Galerie, Farbe und Symbol (V44-09). */
+.cms-custom-fields__list { margin: 0; }
+.cms-custom-fields__section { margin-top: 1rem; }
+.cms-custom-fields__section > h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.cms-custom-fields__section > summary { padding: .55rem 0; border-top: 1px solid var(--rule); font-weight: 600; cursor: pointer; }
+.cms-custom-fields__links { margin: 0; padding-left: 1.1rem; }
+.cms-custom-fields__gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.cms-custom-fields__gallery img { width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.cms-custom-fields .cms-field-icon, .cms-custom-fields .cms-field-color { vertical-align: -.2em; }
+.cms-custom-fields__item--embed, .cms-custom-fields__item--form, .cms-custom-fields__item--table, .cms-custom-fields__item--gallery { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 480px) { .cms-custom-fields__item { grid-template-columns: minmax(0, 1fr); } }
 
 /* === POST FOOTER / TAGS / SHARE === */

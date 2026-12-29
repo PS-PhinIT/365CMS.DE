@@ -124,6 +124,40 @@ final class EmbedConsent
     }
 
     /**
+     * Wie resolve(), nimmt aber auch die Adresse aus der Adresszeile des Browsers oder dem Teilen-Dialog (4.4.0, V44-09):
+     * `youtube.com/watch?v=…`, `youtu.be/…`, `youtube.com/shorts/…` und `vimeo.com/…`.
+     *
+     * @return array{provider: string, src: string}|null
+     */
+    public static function resolvePage(string $url): ?array
+    {
+        $url = trim($url);
+        $direct = self::resolve($url);
+        $parts = $direct === null ? parse_url($url) : false;
+        if (!is_array($parts) || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) {
+            return $direct;
+        }
+
+        $host = (string) preg_replace('/^(?:www|m)\./', '', strtolower((string) ($parts['host'] ?? '')));
+        $path = (string) ($parts['path'] ?? '');
+        parse_str((string) ($parts['query'] ?? ''), $query);
+        if ($host === 'youtube.com' || $host === 'youtu.be') {
+            $id = $host === 'youtu.be' ? trim($path, '/') : (is_string($query['v'] ?? null) && $path === '/watch' ? $query['v'] : '');
+            if ($id === '' && preg_match('#^/(?:shorts|live)/([A-Za-z0-9_-]+)/?$#', $path, $match) === 1) {
+                $id = $match[1];
+            }
+            $start = is_string($query['t'] ?? null) && preg_match('/^(\d{1,6})s?$/', $query['t'], $match) === 1 ? '?start=' . $match[1] : '';
+
+            return preg_match('/^[A-Za-z0-9_-]{6,20}$/', $id) === 1 ? self::resolve('https://www.youtube.com/embed/' . $id . $start) : null;
+        }
+        if ($host === 'vimeo.com' && preg_match('#^/(\d{1,12})(?:/([A-Za-z0-9]{1,32}))?/?$#', $path, $match) === 1) {
+            return self::resolve('https://player.vimeo.com/video/' . $match[1] . (isset($match[2]) ? '?h=' . $match[2] : ''));
+        }
+
+        return null;
+    }
+
+    /**
      * Platzhalter statt `<iframe>`. `$captionHtml` ist bereits bereinigt, `$sourceUrl` eine geprüfte http(s)-Adresse.
      */
     public static function placeholder(array $resolved, string $sourceUrl, string $title, int $width, int $height, string $captionHtml = ''): string

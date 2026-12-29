@@ -4,8 +4,10 @@
  * „ein Page-/Post-Feld bleibt bei Speichern, Revision, Export, Import, Suche, Trash und Restore erhalten“.
  *
  * Teil 1 (immer): CustomFieldTypes, CustomFieldValidator (Angriffs- und Grenzwerte), CustomFieldValueBag.
+ * Dazu `conditions.php` (V44-09): bedingte Anzeige mit denselben Fällen in PHP und im Browser-Skript (Node.js).
  * Teil 2 (nur mit `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER`): Wegwerf-Installation (`lib/LiveSite`). Bedienung per HTTP (Admin-Seite,
  * Editor, Autosave, Wiederherstellen, Ausgabe, Suche, Papierkorb), Export und Import über die Provider in diesem Prozess.
+ * `field-types.php` (V44-09): alle 32 Typen durch Speichern, Revision, Export, Import und Suche, dazu Orte, Bedingungen und Verweise.
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis: php TESTS/custom-fields/run.php [-v]
  */
@@ -39,6 +41,8 @@ spl_autoload_register(static function (string $class): void {
 require_once ABSPATH . 'assets/htmlpurifier/HTMLPurifier.auto.php';
 require_once ABSPATH . 'includes/functions/translation.php';
 require_once ABSPATH . 'includes/functions/sponsored-content.php';
+require_once ABSPATH . 'includes/functions/escaping.php';
+require_once ABSPATH . 'includes/functions/options-runtime.php';
 require_once ABSPATH . 'includes/functions/custom-fields.php';
 
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
@@ -61,7 +65,10 @@ $rejected = static function (CustomFieldDefinition $definition, mixed $raw): boo
 // ───────────────────────────── Teil 1 ─────────────────────────────
 
 T::run('Typen: feste Liste im Code', static function () use ($field, $rejected): void {
-    T::same(['text', 'textarea', 'richtext', 'number', 'boolean', 'date', 'url', 'email', 'select', 'multiselect', 'image'], array_keys(CustomFieldTypes::LABELS), 'genau elf Typen');
+    T::same([
+        'text', 'textarea', 'richtext', 'email', 'phone', 'url', 'number', 'range', 'date', 'time', 'datetime', 'boolean', 'select', 'multiselect', 'radio', 'button_group',
+        'color', 'icon', 'image', 'gallery', 'file', 'embed', 'content', 'page_link', 'relation', 'taxonomy', 'user', 'form', 'table', 'message', 'tab', 'accordion',
+    ], CustomFieldTypes::all(), 'genau 32 Typen');
     T::check(!CustomFieldTypes::isValid('CMS\\Database') && !CustomFieldTypes::isValid('phpinfo'), 'Klassen- und Funktionsnamen sind keine Typen');
     T::check($rejected($field('system'), 'id'), 'unbekannter Typ aus der Datenbank: kein Wert');
 });
@@ -123,6 +130,8 @@ T::run('Speicherformat', static function (): void {
         T::check(!$broken->readable() && $broken->all() === [], 'nicht lesbar: ' . $json);
     }
 });
+
+require __DIR__ . '/conditions.php';
 
 if ($site === null) {
     T::info('Teil 2 ' . LiveSite::skipNotice());
@@ -362,6 +371,8 @@ T::run('Theme-Helfer', static function () use ($one, &$state): void {
     T::check(!str_contains(cms_custom_fields_html($row), 'data-field="gut"'), 'automatische Ausgabe nur für Gruppen mit dieser Einstellung');
     T::same(['', []], [cms_custom_fields_html(['id' => 1]), cms_custom_fields(['custom_fields_json' => '{"v":9}'])], 'ohne Spalte oder mit fremdem Format: nichts');
 });
+
+require __DIR__ . '/field-types.php';
 
 T::run('Geänderte Definition: gespeicherte Werte bleiben lesbar', static function () use ($site, $pdo, $one): void {
     $repository = CustomFieldDefinitionRepository::getInstance();

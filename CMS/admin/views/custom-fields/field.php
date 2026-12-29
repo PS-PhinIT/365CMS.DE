@@ -7,7 +7,8 @@ if (!defined('ABSPATH')) {
 
 /**
  * Eigene Felder – Feld anlegen/bearbeiten. Typ und Schlüssel stehen nach dem Anlegen fest. Alle typabhängigen Angaben sind
- * ohne JavaScript sichtbar und benannt; nicht passende Angaben ignoriert das Speichern.
+ * ohne JavaScript sichtbar; nicht passende Angaben ignoriert das Speichern. `js/admin-custom-fields.js` blendet beim Anlegen
+ * aus, was nicht zum gewählten Typ gehört (`data-cf-types`).
  *
  * @var array<string, mixed> $cfData
  * @var array<string, mixed> $cfGroup
@@ -16,23 +17,35 @@ if (!defined('ABSPATH')) {
  * @var string $csrfToken
  */
 
+use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldSettings;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
+use CMS\Services\FieldConditions;
 
 $cfFieldId = (int) ($cfValues['id'] ?? 0);
 $cfType = is_string($cfValues['type'] ?? null) ? $cfValues['type'] : 'text';
-$cfShow = static fn (bool $applies): bool => $cfFieldId === 0 || $applies;
+// Angabe zeigen, wenn sie zum Typ passt; beim Anlegen alle, mit den passenden Typen für das Skript.
+$cfShow = static fn (callable $applies): bool => $cfFieldId === 0 || $applies($cfType);
+$cfTypes = static fn (callable $applies): string => $cfFieldId === 0 ? ' data-cf-types="' . implode(' ', array_filter(CustomFieldTypes::all(), $applies)) . '"' : '';
+$cfIsMessage = static fn (string $type): bool => $type === CustomFieldTypes::MESSAGE;
+$cfIsTaxonomy = static fn (string $type): bool => $type === CustomFieldTypes::TAXONOMY;
+$cfHasContentSources = static fn (string $type): bool => CustomFieldTypes::hasSources($type) && $type !== CustomFieldTypes::TAXONOMY;
+$cfHasMultiple = static fn (string $type): bool => $type === CustomFieldTypes::TAXONOMY || $type === CustomFieldTypes::USER;
+$cfHasWidth = static fn (string $type): bool => !CustomFieldTypes::isSection($type);
+$cfSources = (array) ($cfValues['sources'] ?? []);
+$cfRuleSet = FieldConditions::normalize($cfValues['conditions'] ?? null) ?? ['match' => 'all', 'rules' => []];
 $cfUsage = (int) ($cfData['usage'] ?? 0);
 $cfFlags = [
     'required' => ['Pflichtfeld', 'Gilt beim Einreichen und Veröffentlichen, nicht im Entwurf und nicht für Ja/Nein-Felder.'],
     'is_public' => ['Öffentlich', 'Darf auf der Website erscheinen. Ohne Haken bleibt der Wert intern.'],
-    'is_searchable' => ['In der Suche', 'Nur öffentliche Felder werden durchsucht. Ja/Nein und Bild zählen nicht.'],
+    'is_searchable' => ['In der Suche', 'Nur öffentliche Felder werden durchsucht. Ja/Nein, Farbe, Symbol, Bilder, Einbettungen und Formulare zählen nicht.'],
     'is_exportable' => ['Im Export', 'Der Wert kommt in Exportpakete der Beiträge und Seiten.'],
     'is_active' => ['Aktiv', 'Inaktive Felder fehlen im Editor und auf der Website; ihre Werte bleiben gespeichert.'],
 ];
 ?>
 <div class="row g-4">
     <div class="col-lg-8">
-        <form method="post" action="<?= $cfE(CustomFieldsModule::ROUTE) ?>" class="card">
+        <form method="post" action="<?= $cfE(CustomFieldsModule::ROUTE) ?>" class="card" data-cf-field-form>
             <input type="hidden" name="csrf_token" value="<?= $cfE($csrfToken) ?>">
             <input type="hidden" name="action" value="save_field">
             <input type="hidden" name="id" value="<?= $cfFieldId ?>">
@@ -51,9 +64,13 @@ $cfFlags = [
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="cfFieldType">Typ</label>
-                        <select class="form-select" id="cfFieldType" name="type"<?= $cfFieldId > 0 ? ' disabled' : '' ?> aria-describedby="cfFieldTypeHint">
-                            <?php foreach (CustomFieldTypes::LABELS as $cfTypeKey => $cfTypeLabel): ?>
-                                <option value="<?= $cfE($cfTypeKey) ?>"<?= $cfType === $cfTypeKey ? ' selected' : '' ?>><?= $cfE($cfTypeLabel) ?></option>
+                        <select class="form-select" id="cfFieldType" name="type" data-cf-type<?= $cfFieldId > 0 ? ' disabled' : '' ?> aria-describedby="cfFieldTypeHint">
+                            <?php foreach (CustomFieldTypes::CATALOG as $cfTypeGroup => $cfTypeLabels): ?>
+                                <optgroup label="<?= $cfE($cfTypeGroup) ?>">
+                                    <?php foreach ($cfTypeLabels as $cfTypeKey => $cfTypeLabel): ?>
+                                        <option value="<?= $cfE($cfTypeKey) ?>"<?= $cfType === $cfTypeKey ? ' selected' : '' ?>><?= $cfE($cfTypeLabel) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
                             <?php endforeach; ?>
                         </select>
                         <div class="form-hint" id="cfFieldTypeHint"><?= $cfFieldId > 0 ? 'Steht nach dem Anlegen fest.' : 'Später nicht änderbar.' ?></div>
@@ -67,28 +84,119 @@ $cfFlags = [
                         <input type="text" class="form-control" id="cfFieldHelp" name="help_text" maxlength="255" value="<?= $cfE($cfValues['help_text'] ?? '') ?>" aria-describedby="cfFieldHelpHint">
                         <div class="form-hint" id="cfFieldHelpHint">Erscheint im Editor unter dem Feld.</div>
                     </div>
-                    <?php if ($cfShow(CustomFieldTypes::hasOptions($cfType))): ?>
-                        <div class="col-12">
+                    <?php if ($cfShow($cfIsMessage)): ?>
+                        <div class="col-12"<?= $cfTypes($cfIsMessage) ?>>
+                            <label class="form-label" for="cfFieldMessage">Text des Hinweises</label>
+                            <textarea class="form-control" id="cfFieldMessage" name="message" rows="4" maxlength="2000"><?= $cfE($cfValues['message'] ?? '') ?></textarea>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($cfShow(CustomFieldTypes::hasOptions(...))): ?>
+                        <div class="col-12"<?= $cfTypes(CustomFieldTypes::hasOptions(...)) ?>>
                             <label class="form-label" for="cfFieldOptions">Auswahlmöglichkeiten</label>
                             <textarea class="form-control" id="cfFieldOptions" name="options" rows="5" aria-describedby="cfFieldOptionsHint"><?= $cfE($cfValues['options'] ?? '') ?></textarea>
                             <div class="form-hint" id="cfFieldOptionsHint">Für Auswahlfelder: eine je Zeile, wahlweise als <code>wert|Bezeichnung</code>. Einen Wert nachträglich zu entfernen blendet ihn an vorhandenen Inhalten aus.</div>
                         </div>
                     <?php endif; ?>
-                    <?php if ($cfShow(CustomFieldTypes::hasLength($cfType))): ?>
-                        <div class="col-md-4">
+                    <?php if ($cfShow(CustomFieldTypes::hasLength(...))): ?>
+                        <div class="col-md-4"<?= $cfTypes(CustomFieldTypes::hasLength(...)) ?>>
                             <label class="form-label" for="cfFieldMaxLength">Höchstlänge (Zeichen)</label>
                             <input type="number" class="form-control" id="cfFieldMaxLength" name="max_length" min="0" value="<?= $cfE($cfValues['max_length'] ?? '') ?>" aria-describedby="cfFieldMaxLengthHint">
                             <div class="form-hint" id="cfFieldMaxLengthHint">Für Textfelder.</div>
                         </div>
                     <?php endif; ?>
-                    <?php if ($cfShow($cfType === CustomFieldTypes::NUMBER)): ?>
-                        <?php foreach (['min' => 'Mindestwert', 'max' => 'Höchstwert'] as $cfRule => $cfRuleLabel): ?>
-                            <div class="col-md-4">
+                    <?php if ($cfShow(CustomFieldTypes::isNumeric(...))): ?>
+                        <?php foreach (['min' => 'Mindestwert', 'max' => 'Höchstwert', 'step' => 'Schrittweite'] as $cfRule => $cfRuleLabel): ?>
+                            <div class="col-md-4"<?= $cfTypes(CustomFieldTypes::isNumeric(...)) ?>>
                                 <label class="form-label" for="cfField_<?= $cfRule ?>"><?= $cfRuleLabel ?></label>
                                 <input type="text" inputmode="decimal" class="form-control" id="cfField_<?= $cfRule ?>" name="<?= $cfRule ?>" maxlength="30" value="<?= $cfE($cfValues[$cfRule] ?? '') ?>" aria-describedby="cfField_<?= $cfRule ?>Hint">
-                                <div class="form-hint" id="cfField_<?= $cfRule ?>Hint">Für Zahlen.</div>
+                                <div class="form-hint" id="cfField_<?= $cfRule ?>Hint">Für Zahlen<?= $cfRule === 'step' ? '; leer: beliebig' : '; beim Schieberegler Pflicht' ?>.</div>
                             </div>
                         <?php endforeach; ?>
+                    <?php endif; ?>
+                    <?php foreach ([
+                        ['default', 'Standardwert', 2000, 'Vorbelegung bei neuen Inhalten. Ja/Nein: 1 für Ja. Auswahl: der Wert.', CustomFieldTypes::hasDefault(...)],
+                        ['placeholder', 'Platzhalter', 150, 'Beispiel im leeren Feld.', CustomFieldTypes::hasPlaceholder(...)],
+                        ['prefix', 'Vorsatz', 50, 'Steht vor dem Wert, auch auf der Website.', CustomFieldTypes::hasAffix(...)],
+                        ['suffix', 'Nachsatz', 50, 'Steht nach dem Wert, zum Beispiel eine Einheit.', CustomFieldTypes::hasAffix(...)],
+                    ] as [$cfSetting, $cfSettingLabel, $cfSettingMax, $cfSettingHint, $cfApplies]):
+                        if (!$cfShow($cfApplies)) {
+                            continue;
+                        } ?>
+                        <div class="col-md-6"<?= $cfTypes($cfApplies) ?>>
+                            <label class="form-label" for="cfField_<?= $cfSetting ?>"><?= $cfSettingLabel ?></label>
+                            <?php if ($cfSetting === 'default' && $cfType === CustomFieldTypes::TEXTAREA): ?>
+                                <textarea class="form-control" id="cfField_<?= $cfSetting ?>" name="<?= $cfSetting ?>" rows="3" maxlength="<?= $cfSettingMax ?>" aria-describedby="cfField_<?= $cfSetting ?>Hint"><?= $cfE($cfValues[$cfSetting] ?? '') ?></textarea>
+                            <?php else: ?>
+                                <input type="text" class="form-control" id="cfField_<?= $cfSetting ?>" name="<?= $cfSetting ?>" maxlength="<?= $cfSettingMax ?>" value="<?= $cfE($cfValues[$cfSetting] ?? '') ?>" aria-describedby="cfField_<?= $cfSetting ?>Hint">
+                            <?php endif; ?>
+                            <div class="form-hint" id="cfField_<?= $cfSetting ?>Hint"><?= $cfE($cfSettingHint) ?></div>
+                        </div>
+                    <?php endforeach; ?>
+                    <?php foreach ([[$cfHasContentSources, 'Erlaubte Inhaltstypen', CustomFieldDefinitionRepository::targets()], [$cfIsTaxonomy, 'Erlaubte Begriffe', CustomFieldSettings::TAXONOMIES]] as [$cfApplies, $cfSourceLabel, $cfSourceChoices]):
+                        if (!$cfShow($cfApplies)) {
+                            continue;
+                        } ?>
+                        <fieldset class="col-12"<?= $cfTypes($cfApplies) ?>>
+                            <legend class="form-label"><?= $cfE($cfSourceLabel) ?></legend>
+                            <?php foreach ($cfSourceChoices as $cfSource => $cfSourceName): ?>
+                                <label class="form-check form-check-inline">
+                                    <input type="checkbox" class="form-check-input" name="sources[]" value="<?= $cfE($cfSource) ?>"<?= in_array((string) $cfSource, $cfSources, true) ? ' checked' : '' ?>>
+                                    <span class="form-check-label"><?= $cfE($cfSourceName) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                            <div class="form-hint">Ohne Auswahl sind alle erlaubt. Auf der Website erscheinen nur veröffentlichte Ziele.</div>
+                        </fieldset>
+                    <?php endforeach; ?>
+                    <?php if ($cfShow($cfHasMultiple)): ?>
+                        <div class="col-12"<?= $cfTypes($cfHasMultiple) ?>>
+                            <label class="form-check mb-0">
+                                <input type="checkbox" class="form-check-input" name="multiple" value="1"<?= !empty($cfValues['multiple']) ? ' checked' : '' ?>>
+                                <span class="form-check-label">Mehrere Einträge erlauben</span>
+                            </label>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($cfShow($cfHasWidth)): ?>
+                        <div class="col-md-6"<?= $cfTypes($cfHasWidth) ?>>
+                            <label class="form-label" for="cfFieldWidth">Breite im Editor</label>
+                            <select class="form-select" id="cfFieldWidth" name="width">
+                                <option value="">Automatisch</option>
+                                <?php foreach (array_keys(CustomFieldSettings::WIDTHS) as $cfWidth): ?>
+                                    <option value="<?= $cfWidth ?>"<?= (int) ($cfValues['width'] ?? 0) === $cfWidth ? ' selected' : '' ?>><?= $cfWidth ?> %</option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <details class="col-12"<?= $cfTypes($cfHasWidth) ?><?= $cfRuleSet['rules'] !== [] ? ' open' : '' ?>>
+                            <summary class="form-label">Nur unter Bedingungen anzeigen</summary>
+                            <div class="mb-2">
+                                <label class="form-label" for="cfConditionMatch">Anzeigen, wenn</label>
+                                <select class="form-select" id="cfConditionMatch" name="conditions[match]">
+                                    <option value="all">alle Regeln zutreffen</option>
+                                    <option value="any"<?= $cfRuleSet['match'] === 'any' ? ' selected' : '' ?>>mindestens eine Regel zutrifft</option>
+                                </select>
+                            </div>
+                            <?php for ($cfIndex = 0; $cfIndex < min(FieldConditions::MAX_RULES, count($cfRuleSet['rules']) + 3); $cfIndex++):
+                                $cfRule = $cfRuleSet['rules'][$cfIndex] ?? ['field' => '', 'op' => 'equals', 'value' => '']; ?>
+                                <div class="row g-2 mb-2" role="group" aria-label="Regel <?= $cfIndex + 1 ?>">
+                                    <div class="col-md-5">
+                                        <select class="form-select" name="conditions[rules][<?= $cfIndex ?>][field]" aria-label="Feld">
+                                            <option value="">– keine Regel –</option>
+                                            <?php foreach ((array) ($cfData['condition_fields'] ?? []) + ($cfRule['field'] !== '' ? [$cfRule['field'] => $cfRule['field'] . ' (nicht vorhanden)'] : []) as $cfOther => $cfOtherLabel): ?>
+                                                <option value="<?= $cfE($cfOther) ?>"<?= (string) $cfOther === $cfRule['field'] ? ' selected' : '' ?>><?= $cfE($cfOtherLabel) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <select class="form-select" name="conditions[rules][<?= $cfIndex ?>][op]" aria-label="Vergleich">
+                                            <?php foreach (FieldConditions::OPERATORS as $cfOperator => $cfOperatorLabel): ?>
+                                                <option value="<?= $cfOperator ?>"<?= $cfOperator === $cfRule['op'] ? ' selected' : '' ?>><?= $cfE($cfOperatorLabel) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4"><input type="text" class="form-control" name="conditions[rules][<?= $cfIndex ?>][value]" maxlength="200" value="<?= $cfE($cfRule['value']) ?>" aria-label="Wert"></div>
+                                </div>
+                            <?php endfor; ?>
+                            <p class="form-hint mb-0">Bei Auswahlfeldern zählt der hinterlegte Wert, bei Ja/Nein steht 1 für Ja. Ein ausgeblendetes Feld ist nie Pflicht, behält seinen Wert und erscheint nicht auf der Website. Nach dem Speichern gibt es weitere leere Zeilen.</p>
+                        </details>
                     <?php endif; ?>
                     <fieldset class="col-12">
                         <legend class="form-label">Eigenschaften</legend>
@@ -114,7 +222,7 @@ $cfFlags = [
             <div class="card mb-4">
                 <div class="card-header"><h3 class="card-title">Verwendung</h3></div>
                 <div class="card-body">
-                    <p><?= $cfUsage === 0 ? 'Noch kein Beitrag und keine Seite hat einen Wert für dieses Feld.' : ($cfUsage === 1 ? 'Ein Inhalt hat' : $cfUsage . ' Inhalte haben') . ' einen Wert für dieses Feld.' ?></p>
+                    <p><?= $cfUsage === 0 ? 'Noch kein Inhalt hat einen Wert für dieses Feld.' : ($cfUsage === 1 ? 'Ein Inhalt hat' : $cfUsage . ' Inhalte haben') . ' einen Wert für dieses Feld.' ?></p>
                     <p class="mb-1">Im Theme:</p>
                     <code class="d-block text-break">cms_custom_field_html($post, '<?= $cfE($cfValues['key']) ?>')</code>
                 </div>

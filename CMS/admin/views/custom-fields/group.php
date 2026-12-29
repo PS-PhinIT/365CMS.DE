@@ -9,17 +9,20 @@ if (!defined('ABSPATH')) {
  * Eigene Felder – Feldgruppe anlegen/bearbeiten samt Liste ihrer Felder. Das Löschformular steht außerhalb des
  * Speichern-Formulars (keine verschachtelten Formulare).
  *
+ * @var array<string, mixed> $cfData
  * @var array<string, mixed> $cfGroup
  * @var callable $cfE
  * @var string $csrfToken
  */
 
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldLocation;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
 
 $cfGroupId = (int) ($cfGroup['id'] ?? 0);
 $cfFields = (array) ($cfGroup['fields'] ?? []);
 $cfTargets = (array) ($cfGroup['targets'] ?? []);
+$cfLocations = CustomFieldLocation::normalize($cfGroup['locations'] ?? null);
 ?>
 <div class="row g-4">
     <div class="<?= $cfGroupId > 0 ? 'col-lg-5' : 'col-lg-8' ?>">
@@ -43,6 +46,32 @@ $cfTargets = (array) ($cfGroup['targets'] ?? []);
                         </label>
                     <?php endforeach; ?>
                 </fieldset>
+                <details class="mb-3"<?= $cfLocations !== CustomFieldLocation::EMPTY ? ' open' : '' ?>>
+                    <summary class="form-label cms-cf-summary">Nur an bestimmten Orten</summary>
+                    <p class="form-hint">Ohne Auswahl gilt die Gruppe überall. Mehrere Kategorien, Vorlagen oder Rollen sind Alternativen; Angaben aus mehreren Bereichen müssen gemeinsam zutreffen. Einträge eigener Inhaltstypen haben weder Kategorie noch Vorlage.</p>
+                    <?php foreach (['categories' => 'Kategorien', 'templates' => 'Vorlagen des aktiven Themes', 'roles' => 'Rollen'] as $cfPlace => $cfPlaceLabel):
+                        $cfChoices = (array) ($cfData['places'][$cfPlace] ?? []);
+                        // Nicht mehr vorhandene Angaben bleiben sichtbar, damit sie nicht unbemerkt verloren gehen.
+                        foreach ($cfLocations[$cfPlace] as $cfStored) {
+                            $cfChoices[$cfStored] ??= $cfStored . ' (hier nicht vorhanden)';
+                        }
+                        if ($cfChoices === []) {
+                            continue;
+                        }
+                        // Gewählte zuerst: Die Liste kann länger sein als ihr sichtbarer Bereich.
+                        $cfChoices = array_replace(array_intersect_key($cfChoices, array_flip($cfLocations[$cfPlace])), $cfChoices); ?>
+                        <fieldset class="mb-2 cms-cf-places">
+                            <legend class="form-label"><?= $cfE($cfPlaceLabel) ?></legend>
+                            <?php foreach ($cfChoices as $cfChoice => $cfChoiceLabel): ?>
+                                <label class="form-check">
+                                    <input type="checkbox" class="form-check-input" name="locations[<?= $cfPlace ?>][]" value="<?= $cfE($cfChoice) ?>"<?= in_array((string) $cfChoice, $cfLocations[$cfPlace], true) ? ' checked' : '' ?>>
+                                    <span class="form-check-label"><?= $cfE($cfChoiceLabel) ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </fieldset>
+                    <?php endforeach; ?>
+                    <p class="form-hint mb-0">Kategorie und Vorlage gelten im Editor und auf der Website. Die Rolle blendet die Gruppe nur im Editor aus und ist kein Zugriffsschutz.</p>
+                </details>
                 <div class="mb-3">
                     <label class="form-label" for="cfGroupDisplay">Ausgabe auf der Website</label>
                     <select class="form-select" id="cfGroupDisplay" name="display" aria-describedby="cfGroupDisplayHint">
@@ -99,11 +128,12 @@ $cfTargets = (array) ($cfGroup['targets'] ?? []);
                                         'intern' => !$cfField->public,
                                         'in der Suche' => $cfField->public && $cfField->searchable,
                                         'nicht im Export' => !$cfField->exportable,
+                                        'mit Bedingung' => $cfField->conditions() !== null,
                                     ])); ?>
                                     <tr>
                                         <td><a href="<?= $cfE(CustomFieldsModule::url(['action' => 'field', 'id' => $cfField->id])) ?>"><?= $cfE($cfField->name) ?></a></td>
                                         <td><code><?= $cfE($cfField->key) ?></code></td>
-                                        <td><?= $cfE(CustomFieldTypes::LABELS[$cfField->type] ?? $cfField->type) ?></td>
+                                        <td><?= $cfE(CustomFieldTypes::label($cfField->type)) ?></td>
                                         <td><?= $cfE(implode(', ', $cfFlags)) ?: '–' ?></td>
                                     </tr>
                                 <?php endforeach; ?>

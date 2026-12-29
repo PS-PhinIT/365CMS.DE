@@ -69,6 +69,10 @@ final class EditorJsMediaService
                     $this->json($this->imageLibraryService->listImages($filenamePrefix, $pathPrefix));
                     break;
 
+                case 'list_files':
+                    $this->json($this->imageLibraryService->listFiles());
+                    break;
+
                 case 'upload_image':
                     $this->json($this->uploadService->uploadFile('image', true, 'editorjs', $_POST, $_FILES));
                     break;

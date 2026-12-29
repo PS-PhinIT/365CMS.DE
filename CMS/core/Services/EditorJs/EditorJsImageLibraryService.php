@@ -19,11 +19,33 @@ final class EditorJsImageLibraryService
 {
     private const MAX_UNFILTERED_ITEMS = 250;
     private const MAX_FILTERED_ITEMS = 1000;
+    private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico'];
+
+    /** Endungen für die Dateiauswahl eigener Felder (4.4.0, V44-09), zusätzlich zu den Bildern. */
+    private const FILE_EXTENSIONS = [
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'csv', 'md', 'zip', '7z', 'rar', 'gz',
+        'mp3', 'ogg', 'wav', 'm4a', 'flac', 'mp4', 'webm', 'mov', 'svg', 'avif', 'ics', 'vcf', 'epub', 'json', 'xml', 'ps1',
+    ];
+
+    /** Alle auswählbaren Dateien der Mediathek (Bilder und Dokumente). @return array{success:int,items?:array<int,array<string,mixed>>} */
+    public function listFiles(): array
+    {
+        return $this->listByExtension('', '', array_merge(self::IMAGE_EXTENSIONS, self::FILE_EXTENSIONS));
+    }
 
     /**
      * @return array{success:int,items?:array<int,array<string,mixed>>,message?:string}
      */
     public function listImages(string $filenamePrefix = '', string $pathPrefix = ''): array
+    {
+        return $this->listByExtension($filenamePrefix, $pathPrefix, self::IMAGE_EXTENSIONS);
+    }
+
+    /**
+     * @param list<string> $allowedExtensions
+     * @return array{success:int,items?:array<int,array<string,mixed>>,message?:string}
+     */
+    private function listByExtension(string $filenamePrefix, string $pathPrefix, array $allowedExtensions): array
     {
         $items = [];
         $rootPath = rtrim((string) UPLOAD_PATH, '/\\');
@@ -50,8 +72,6 @@ final class EditorJsImageLibraryService
                 'items' => [],
             ];
         }
-
-        $allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico'];
 
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($rootPath, \RecursiveDirectoryIterator::SKIP_DOTS)
