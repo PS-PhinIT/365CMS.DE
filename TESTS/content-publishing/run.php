@@ -1,7 +1,7 @@
 <?php
 /**
- * Veröffentlichen im Zusammenspiel (HTTP, echte Installation): Inhalte unter früher umbenannten Adressen und Profiltexte von
- * Mitgliedern.
+ * Veröffentlichen im Zusammenspiel (HTTP, echte Installation): Inhalte unter früher umbenannten Adressen, Weiterleitungen,
+ * Datum beim Veröffentlichen, Kommentare, Profiltexte von Mitgliedern, Startseite und Formulare der Verwaltung.
  *
  * Braucht `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER` (LiveSite).
  *
@@ -122,6 +122,111 @@ T::run('Kategorie- und Schlagwortarchiv: große Listen vollständig, ohne Doppel
         T::same($expected, $read($path), $path . ': alle ' . count($expected) . ' sichtbaren Beiträge genau einmal, neueste zuerst');
     }
     T::check(count($expected) > 200, 'die Liste ist groß genug für den Weg über den Index');
+});
+
+T::run('SEO-Weiterleitungen führen auf ihr Ziel', static function () use ($site, $pdo): void {
+    foreach ([
+        ['/ziel-ext', 'https://example.com/neu?a=1&b=2', 301, 'https://example.com/neu?a=1&b=2'],
+        ['/ziel-idn', 'https://bücher.example/größe', 302, 'https://xn--bcher-kva.example/gr%C3%B6%C3%9Fe'],
+        ['/ziel-intern', '/größe-neu', 301, '/gr%C3%B6%C3%9Fe-neu'],
+        ['/ziel-anker', '/preise?x=1#ab', 308, '/preise?x=1#ab'],
+    ] as [$from, $to, $type, $expected]) {
+        $pdo->prepare("INSERT INTO cms_redirect_rules (source_path, site_scope, target_url, redirect_type, is_active) VALUES (?, '', ?, ?, 1)")->execute([$from, $to, $type]);
+        $response = $site->request($from);
+        $location = (string) preg_replace('#^http://127\.0\.0\.1:\d+#', '', (string) ($response['headers']['location'][0] ?? ''));
+        T::same([$type, $expected], [$response['status'], $location], $from . ' → ' . $to);
+    }
+    foreach (['javascript:alert(1)', '//evil.example/x', 'ftp://example.com/x'] as $n => $to) {
+        $pdo->prepare("INSERT INTO cms_redirect_rules (source_path, site_scope, target_url, redirect_type, is_active) VALUES (?, '', ?, 301, 1)")->execute(['/boese-' . $n, $to]);
+        T::same(404, $site->request('/boese-' . $n)['status'], 'kein Sprung nach ' . $to);
+    }
+});
+
+T::run('Entwurf: ohne eigenes Datum zählt der Tag der Veröffentlichung', static function () use ($site, $pdo, $admin, $save, $complete): void {
+    preg_match('/<input[^>]*id="publishDate"[^>]*>/', $site->request('/admin/posts?action=edit', $admin)['body'], $field);
+    T::check(str_contains($field[0] ?? '', 'value=""'), 'das Datum ist nicht vorbelegt', $field[0] ?? 'Feld fehlt');
+    $save($admin, 'post', ['title' => 'TLS <1.2 deaktivieren', 'slug' => 'tls-alt', 'excerpt' => 'Werte <5 prüfen', 'status' => 'draft', 'publish_date' => '', 'publish_time' => '']);
+    $row = $pdo->query("SELECT id, title, excerpt, published_at FROM cms_posts WHERE slug = 'tls-alt'")->fetch();
+    T::same(['TLS <1.2 deaktivieren', 'Werte <5 prüfen', null], [$row['title'], $row['excerpt'], $row['published_at']], 'Titel und Auszug bleiben vollständig, das Datum offen');
+    $pdo->exec("UPDATE cms_posts SET created_at = NOW() - INTERVAL 20 DAY WHERE id = {$row['id']}");
+    $save($admin, 'post', ['id' => (string) $row['id'], 'title' => $row['title'], 'slug' => 'tls-alt', 'status' => 'published', 'publish_date' => '', 'publish_time' => ''] + $complete);
+    T::same('1', (string) $pdo->query("SELECT status = 'published' AND published_at > NOW() - INTERVAL 1 HOUR FROM cms_posts WHERE id = {$row['id']}")->fetchColumn(), 'veröffentlicht mit dem heutigen Datum');
+    T::check(str_contains($site->request('/blog/tls-alt')['body'], 'TLS &lt;1.2 deaktivieren'), 'die Seite zeigt den Titel escapt');
+    $save($admin, 'post', ['title' => str_repeat('Ä', 200), 'slug' => '', 'status' => 'draft']);
+    T::same('255', (string) $pdo->query("SELECT MAX(CHAR_LENGTH(slug)) FROM cms_posts WHERE slug LIKE 'aeaeae%'")->fetchColumn(), 'ein überlanger Slug wird gekürzt');
+});
+
+T::run('Kommentar mit „&“ und „<3“ erscheint wie geschrieben', static function () use ($site, $pdo, $admin): void {
+    $id = (int) $pdo->query("SELECT id FROM cms_posts WHERE slug = 'tls-alt'")->fetchColumn();
+    $output = $site->runPhp('$r = new ReflectionClass(CMS\Routing\PublicRouter::class); $m = $r->getMethod("requestMultilineString");'
+        . '$text = $m->invoke($r->newInstanceWithoutConstructor(), "A & B <3 <b>fett</b>", 5000);'
+        . '$service = CMS\Services\CommentService::getInstance(); $c = new ReflectionClass($service);'
+        . 'echo json_encode([$c->getMethod("sanitizeAuthorName")->invoke($service, "Kim <3"), $c->getMethod("sanitizeCommentContent")->invoke($service, $text)]);');
+    [$author, $content] = (array) json_decode($output, true) + ['', ''];
+    T::same('Kim <3', $author, 'Name bleibt vollständig');
+    $pdo->prepare("INSERT INTO cms_comments (post_id, author, author_email, author_ip, content, status) VALUES (?, ?, 'kim@example.test', '', ?, 'approved')")->execute([$id, $author, $content]);
+    $body = $site->request('/blog/tls-alt')['body'];
+    T::check(str_contains($body, 'A &amp; B &lt;3 fett') && !str_contains($body, '&amp;amp;'), 'im Beitrag', $output);
+    T::check(!str_contains($site->request('/admin/comments', $admin)['body'], '&amp;amp;'), 'in der Verwaltung');
+});
+
+T::run('Verwaltung: gelöschte Kacheln, CTA-Button, Adressen und Slugs', static function () use ($site, $pdo, $admin): void {
+    $post = static function (string $url, array $fields) use ($site, $admin): array {
+        return $site->request($url, $admin, ['csrf_token' => LiveSite::csrfToken($site->request($url, $admin)['body'], '<form method="post"')] + $fields);
+    };
+    $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_landing_sections WHERE type = 'feature'")->fetchColumn();
+    $site->request('/admin/landing-page?tab=content', $admin);
+    $before = $count();
+    $first = (int) $pdo->query("SELECT MIN(id) FROM cms_landing_sections WHERE type = 'feature'")->fetchColumn();
+    $post('/admin/landing-page?tab=content', ['action' => 'delete_feature', 'feature_id' => (string) $first]);
+    $site->request('/admin/landing-page?tab=content', $admin);
+    T::same([true, $before - 1], [$before > 1, $count()], 'eine gelöschte Standard-Kachel kommt nicht zurück');
+    $pdo->exec("DELETE FROM cms_landing_sections WHERE type = 'feature'");
+    $site->request('/admin/landing-page?tab=content', $admin);
+    T::same(0, $count(), 'auch nicht, wenn alle gelöscht sind');
+
+    $post('/admin/landing-page', ['action' => 'save_header', 'title' => 'Start', 'cta_text' => 'Jetzt lesen', 'cta_url' => '/blog']);
+    $html = $site->request('/admin/landing-page', $admin)['body'];
+    T::check(str_contains($html, 'value="Jetzt lesen"') && str_contains($html, 'value="/blog"'), 'Text und Adresse des CTA-Buttons bleiben gespeichert');
+    $button = $site->runPhp('echo json_encode(CMS\Services\LandingPageService::getInstance()->getHeader()["header_buttons"]);');
+    T::check(str_contains($button, 'Jetzt lesen'), 'und erscheinen als erster Button', $button);
+
+    $out = $site->runPhp('require ABSPATH . "includes/functions.php"; foreach (["https://example.test/größe", "https://bücher.example/a b"] as $u) { echo esc_url($u), "|", esc_url_raw($u), "\n"; }'
+        . 'foreach (["hub/HubSitesModule", "tables/TablesModule", "subscriptions/PackagesModule"] as $f) { require_once ABSPATH . "admin/modules/" . $f . ".php"; $c = basename($f); $r = new ReflectionClass($c); echo $r->getMethod("sanitizeSlug")->invoke($r->newInstanceWithoutConstructor(), "ÜBER Größe"), "\n"; }');
+    T::same("https://example.test/gr%C3%B6%C3%9Fe|https://example.test/gr%C3%B6%C3%9Fe\nhttps://xn--bcher-kva.example/a%20b|https://xn--bcher-kva.example/a%20b\nueber-groesse\nueber-groesse\nueber-groesse\n", $out, 'Umlaute in Adressen und Slugs');
+});
+
+T::run('Verwaltung: ausgeblendete Widgets, Cookie-Banner, Eingaben nach einem Fehler', static function () use ($site, $pdo, $admin): void {
+    $post = static function (string $url, array $fields, string $after = '<form method="post"') use ($site, $admin): array {
+        return $site->request($url, $admin, ['csrf_token' => LiveSite::csrfToken($site->request($url, $admin)['body'], $after)] + $fields);
+    };
+    $widgets = static function () use ($site, $admin): array {
+        preg_match_all('/data-sort-key="([^"]+)"/', $site->request('/admin/member-dashboard-plugin-widgets', $admin)['body'], $m);
+        sort($m[1]);
+
+        return $m[1];
+    };
+    $all = $widgets();
+    $post('/admin/member-dashboard-plugin-widgets', ['action' => 'save', 'settings_section' => 'plugin-widgets', 'plugin_widget_order' => implode(',', $all)], 'id="pluginWidgetForm"');
+    if ($all === []) {
+        T::info('keine Plugin-Widgets registriert');
+    }
+    T::same($all, $widgets(), 'ausgeblendete Plugin-Widgets bleiben in der Liste');
+
+    $post('/admin/cookie-manager', ['action' => 'save_settings', 'cookie_banner_enabled' => '1', 'cookie_banner_theme' => 'dark', 'cookie_lifetime_days' => '90']);
+    preg_match('/CMS_COOKIECONSENT_CONFIG=(\{.*?\});<\/script>/', $site->request('/')['body'], $m);
+    $config = json_decode($m[1] ?? '', true);
+    T::same(['dark', 90], [$config['theme'] ?? null, $config['lifetimeDays'] ?? null], 'Stil und Laufzeit erreichen den Banner');
+
+    $url = '/admin/newsletter?section=campaign';
+    $form = 'id="nlCampaignForm"';
+    $response = $post($url, ['action' => 'save_campaign', 'id' => '0', 'name' => 'Januar', 'subject' => '', 'content_html' => '<p>Langer </script> Text</p>', 'api_key' => 'GEHEIM-1', 'smtp[password]' => 'GEHEIM-2'], $form);
+    $page = $site->request($response['location'], $admin)['body'];
+    preg_match('/id="cms-rejected-input">(.*?)<\/script>/s', $page, $m);
+    $fields = array_column((array) json_decode($m[1] ?? '', true), 1, 0);
+    T::same(['Januar', '<p>Langer </script> Text</p>'], [$fields['name'] ?? null, $fields['content_html'] ?? null], 'Kampagne ohne Betreff: die Eingaben kommen zurück');
+    T::check(!str_contains($page, 'GEHEIM-') && !isset($fields['csrf_token']), 'Schlüssel, Passwörter und Tokens nicht');
+    T::check(!str_contains($site->request($response['location'], $admin)['body'], 'cms-rejected-input'), 'nur einmal');
 });
 
 T::finish();

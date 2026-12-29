@@ -1120,7 +1120,8 @@ final class RedirectService
 
     private function isValidTarget(string $target): bool
     {
-        return str_starts_with($target, '/') || filter_var($target, FILTER_VALIDATE_URL) !== false;
+        return str_starts_with($target, '/')
+            || (preg_match('#^https?://#i', $target) === 1 && filter_var($target, FILTER_VALIDATE_URL) !== false);
     }
 
     private function isSameTargetAsSource(string $source, string $target): bool
@@ -1146,7 +1147,8 @@ final class RedirectService
             return HttpClient::asciiUrl($target);
         }
 
-        if (filter_var($target, FILTER_VALIDATE_URL) !== false) {
+        // Andere Schemas (`javascript:`, `ftp:` …) nicht in einen Pfad umdeuten; isValidTarget() weist sie ab.
+        if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $target) === 1) {
             return $target;
         }
 

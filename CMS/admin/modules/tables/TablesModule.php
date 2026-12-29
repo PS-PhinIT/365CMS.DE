@@ -498,7 +498,7 @@ class TablesModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', trim(strip_tags($value))) ?? '';
+        $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim(\CMS\PlainText::stripTags($value))) ?? '';
 
         return function_exists('mb_substr')
             ? mb_substr($value, 0, $maxLength)
@@ -824,11 +824,7 @@ class TablesModule
 
     private function sanitizeSlug(string $value): string
     {
-        $value = strtolower(trim($value));
-        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $value = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $value) ?: $value;
-        $value = (string)preg_replace('/[^a-z0-9]+/i', '-', $value);
-        return trim($value, '-');
+        return \CMS\Slug::fromText(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 180);
     }
 
     private function hasTableSlugColumn(): bool

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
 
 ## English (summary)
 

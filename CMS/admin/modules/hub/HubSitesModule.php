@@ -123,7 +123,7 @@ class HubSitesModule
             return [
                 'id' => (int)($item['id'] ?? 0),
                 'table_name' => (string)($item['table_name'] ?? ''),
-                'description' => trim(strip_tags((string)($item['description'] ?? ''))),
+                'description' => trim(\CMS\PlainText::stripTags((string)($item['description'] ?? ''))),
                 'hub_slug' => (string)(($item['hub_slug'] ?? '') !== '' ? $item['hub_slug'] : ($item['table_slug'] ?? '')),
                 'template' => (string)($settings['hub_template'] ?? 'general-it'),
                 'card_count' => count(\CMS\Json::decodeArray($item['rows_json'] ?? null, [])),
@@ -742,11 +742,7 @@ class HubSitesModule
 
     private function sanitizeSlug(string $value): string
     {
-        $value = strtolower(trim($value));
-        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $value = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $value) ?: $value;
-        $value = (string)preg_replace('/[^a-z0-9]+/i', '-', $value);
-        return trim($value, '-');
+        return \CMS\Slug::fromText(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 180);
     }
 
     private function normalizeJsonArray(string $json, string $mode): string
@@ -898,7 +894,7 @@ class HubSitesModule
 
     private function sanitizePlainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return $this->truncateText($value, $maxLength);
@@ -936,7 +932,7 @@ class HubSitesModule
             return '#';
         }
 
-        return filter_var($value, FILTER_SANITIZE_URL) ?: '#';
+        return filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL) ?: '#';
     }
 
     private function failResult(string $action, string $message, ?\Throwable $exception = null, array $context = []): array

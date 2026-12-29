@@ -96,10 +96,10 @@ $cookieManagerConfig = [
                                     </select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label for="fld-cookie_banner_style" class="form-label">Stil</label>
-                                    <select id="fld-cookie_banner_style" name="cookie_banner_style" class="form-select">
-                                        <?php foreach (['dark' => 'Dunkel', 'light' => 'Hell', 'custom' => 'Benutzerdefiniert'] as $v => $l): ?>
-                                            <option value="<?php echo $v; ?>" <?php echo ($settings['cookie_banner_style'] ?? 'dark') === $v ? 'selected' : ''; ?>><?php echo $l; ?></option>
+                                    <label for="fld-cookie_banner_theme" class="form-label">Stil</label>
+                                    <select id="fld-cookie_banner_theme" name="cookie_banner_theme" class="form-select">
+                                        <?php foreach (['light' => 'Hell', 'dark' => 'Dunkel'] as $v => $l): ?>
+                                            <option value="<?php echo $v; ?>" <?php echo (($settings['cookie_banner_theme'] ?? '') === 'dark' ? 'dark' : 'light') === $v ? 'selected' : ''; ?>><?php echo $l; ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
@@ -127,7 +127,7 @@ $cookieManagerConfig = [
                                 </div>
                                 <div class="col-md-4">
                                     <label for="fld-cookie_lifetime_days" class="form-label">Cookie-Laufzeit (Tage)</label>
-                                    <input id="fld-cookie_lifetime_days" type="number" name="cookie_lifetime_days" class="form-control" min="1" max="365" value="<?php echo (int)($settings['cookie_lifetime_days'] ?: 30); ?>">
+                                    <input id="fld-cookie_lifetime_days" type="number" name="cookie_lifetime_days" class="form-control" min="1" max="365" value="<?php echo (int)($settings['cookie_lifetime_days'] ?: 182); ?>">
                                 </div>
                                 <div class="col-12">
                                     <label for="fld-cookie_banner_text" class="form-label">Banner-Text</label>

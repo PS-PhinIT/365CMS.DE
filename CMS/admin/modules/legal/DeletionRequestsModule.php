@@ -247,7 +247,7 @@ class DeletionRequestsModule
             return ['success' => false, 'error' => 'Löschantrag nicht gefunden.'];
         }
 
-        $reason = trim(strip_tags($reason));
+        $reason = trim(\CMS\PlainText::stripTags($reason));
         if ($reason === '') {
             return ['success' => false, 'error' => 'Eine Begründung für die Ablehnung ist erforderlich.'];
         }

@@ -105,7 +105,7 @@ final class MemberSanitizer
     /** Einzeiliger Klartext ohne Tags und Steuerzeichen, auf `$maxLength` Zeichen gekürzt. */
     public static function text(mixed $value, int $maxLength = 160, string $fallback = ''): string
     {
-        $text = trim(strip_tags((string) $value));
+        $text = trim(\CMS\PlainText::stripTags((string) $value));
         $text = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text));
         if ($text === '') {
             return $fallback;
@@ -128,7 +128,7 @@ final class MemberSanitizer
     /** Mehrzeiliger Klartext ohne Tags; Zeilenumbrüche bleiben erhalten. */
     public static function multiline(mixed $value, int $maxLength = 2000): string
     {
-        $text = str_replace(["\r\n", "\r"], "\n", strip_tags((string) $value));
+        $text = str_replace(["\r\n", "\r"], "\n", \CMS\PlainText::stripTags((string) $value));
         $text = trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text));
 
         return mb_substr($text, 0, max(1, $maxLength), 'UTF-8');
@@ -177,7 +177,7 @@ final class MemberSanitizer
     /** Telefonnummer: Ziffern, Leerzeichen und `+()/-.`, max. 40 Zeichen; sonst ''. */
     public static function phone(mixed $value): string
     {
-        $phone = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) $value)));
+        $phone = trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string) $value)));
         if ($phone === '') {
             return '';
         }

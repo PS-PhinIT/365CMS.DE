@@ -259,7 +259,7 @@ final class AiEditorJsTranslationModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return function_exists('mb_substr')

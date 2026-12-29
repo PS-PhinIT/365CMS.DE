@@ -602,7 +602,7 @@ final class ThemeRouter
                 continue;
             }
 
-            $title = trim(strip_tags((string) ($row['title'] ?? '')));
+            $title = trim(\CMS\PlainText::stripTags((string) ($row['title'] ?? '')));
             $url = trim((string) ($row['url'] ?? ''));
             if ($title === '' || $url === '' || preg_match('/[\s<>"]/', $url) === 1) {
                 continue;

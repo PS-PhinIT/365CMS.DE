@@ -1,6 +1,6 @@
 # melbahja-seo
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
 > **English summary:** melbahja/seo 3.1.0 (five files adapted locally) builds JSON-LD schema, sitemaps and the Google Indexing API requests. Details in German below.
 
 ## Kurzbeschreibung

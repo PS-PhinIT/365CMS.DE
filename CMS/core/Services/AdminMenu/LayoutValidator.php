@@ -330,7 +330,7 @@ final class LayoutValidator
             return '';
         }
 
-        $value = strip_tags($value);
+        $value = \CMS\PlainText::stripTags($value);
         $value = (string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value);
         $value = trim((string) preg_replace('/\s+/u', ' ', $value));
 

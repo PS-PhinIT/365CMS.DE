@@ -460,7 +460,7 @@ final class DownloadFrontendController
                 'release_date_label' => DownloadRenderer::formatDate((string) $version['release_date'], $lang),
                 'size_label' => (int) $version['file_size'] > 0 ? DownloadSecurity::formatBytes((int) $version['file_size']) : '',
                 'sha256' => !empty($version['is_external']) ? '' : (string) $version['sha256'],
-                'changelog' => trim(strip_tags((string) $version['changelog'])),
+                'changelog' => trim(\CMS\PlainText::stripTags((string) $version['changelog'])),
                 'file_name' => (string) $version['file_name'],
                 'url' => $locked ? '' : DownloadRenderer::fileUrl((string) $item['slug'], !empty($version['is_current']) ? '' : (string) $version['version']),
             ];

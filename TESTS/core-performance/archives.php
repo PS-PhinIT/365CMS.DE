@@ -534,13 +534,17 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
     }
 });
 
-T::run('Kategoriearchiv: Kategorie zuerst auch ohne Suchbegriff (PERF-05)', static function () use ($base, $stats): void {
+T::run('Kategoriearchiv: feste Reihenfolge auch ohne Suchbegriff (PERF-05)', static function () use ($base, $stats, $siteDir): void {
     foreach (['/kategorie/kategorie-3', '/kategorie/kategorie-3?page=20'] as $path) {
+        archiveCachesClear($siteDir);
         $page = request($base, $path, null, $stats, 'kc' . md5($path) . bin2hex(random_bytes(2)));
-        $count = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?COUNT\(\*\)/', $sql) === 1);
+        $count = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(\/\*\+[^*]*\*\/\s*)?(STRAIGHT_JOIN\s+)?COUNT\(\*\)/', $sql) === 1);
         $list = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+p\.\*/', $sql) === 1);
-        T::check(preg_match('/^\s*SELECT STRAIGHT_JOIN COUNT\(\*\)/', $count) === 1, $path . ': Zählung mit STRAIGHT_JOIN (Kategorie zuerst; MySQL 8.0 wählte sonst idx_expires)', $count);
-        T::check($list !== '' && substr_count($list, 'SELECT STRAIGHT_JOIN p.id') === 2, $path . ': Liste je Teil mit STRAIGHT_JOIN', $list);
+        // Seit 4.3.10 je nach Umfang: über idx_status_locale_* in Sortierreihenfolge (Zählung, Listen ab 200 Beiträgen) oder über die
+        // Beiträge der Kategorie. Immer mit STRAIGHT_JOIN; MySQL 8.0 wählte sonst idx_expires.
+        $indexFirst = '/SELECT \/\*\+ INDEX\(p idx_status_locale_de\) \*\/ STRAIGHT_JOIN ';
+        T::check(preg_match($indexFirst . 'COUNT\(\*\) FROM cms_posts p JOIN/', $count) === 1, $path . ': Zählung über idx_status_locale_de mit STRAIGHT_JOIN', $count);
+        T::check(preg_match($indexFirst . 'p\.id/', $list) === 1 || substr_count($list, 'SELECT STRAIGHT_JOIN p.id') === 2, $path . ': Liste mit STRAIGHT_JOIN', $list);
     }
 });
 

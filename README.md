@@ -20,9 +20,19 @@ No framework, no build step, no Composer run on the server.
   <img src="SCREENSHOTS/365CMS-Dashboard_1.png" alt="365CMS admin dashboard" width="100%" />
 </p>
 
-| Posts | Block editor | Media library | Site health |
+| Posts | Block editor | Media library | Editorial calendar |
 |:---:|:---:|:---:|:---:|
-| ![Post list](SCREENSHOTS/365CMS-PostList_1.png) | ![Editing a new post](SCREENSHOTS/365CMS-NewPost_1.png) | ![Media library](SCREENSHOTS/365CMS-Medien_1.png) | ![Site health](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
+| ![Post list](SCREENSHOTS/365CMS-PostList_1.png) | ![Editing a post in the block editor](SCREENSHOTS/365CMS-NewPost_1.png) | ![Media library](SCREENSHOTS/365CMS-Medien_1.png) | ![Editorial calendar](SCREENSHOTS/365CMS-Kalender_1.png) |
+
+| Default theme | Community forum | Member area | Newsletter |
+|:---:|:---:|:---:|:---:|
+| ![Blog front page with the default theme](SCREENSHOTS/365CMS-Blog_1.png) | ![Forum topic with a marked solution](SCREENSHOTS/365CMS-Community_1.png) | ![Member dashboard](SCREENSHOTS/365CMS-Mitglieder_1.png) | ![Newsletter overview](SCREENSHOTS/365CMS-Newsletter_1.png) |
+
+| Forms | Redirects | Performance | Site health |
+|:---:|:---:|:---:|:---:|
+| ![Form list](SCREENSHOTS/365CMS-Formulare_1.png) | ![Redirect rules](SCREENSHOTS/365CMS-Weiterleitungen_1.png) | ![Performance overview](SCREENSHOTS/365CMS-Performance_1.png) | ![Site health tiles](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
+
+The screenshots show the German admin interface with sample data.
 
 ## Contents
 
@@ -218,7 +228,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (96 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (100 suites, most of them without a database).
 
 ## Reporting security issues
 

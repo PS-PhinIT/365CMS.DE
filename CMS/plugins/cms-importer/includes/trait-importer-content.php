@@ -257,7 +257,7 @@ trait CMS_Importer_Service_Content_Trait
      */
     private function sanitize_title(string $text): string
     {
-        return trim(strip_tags($text));
+        return trim(\CMS\PlainText::stripTags($text));
     }
 
     /**
@@ -338,7 +338,7 @@ trait CMS_Importer_Service_Content_Trait
 
     private function resolve_import_author_display_name(): ?string
     {
-        $displayName = trim(strip_tags((string) ($this->options['author_display_name'] ?? '')));
+        $displayName = trim(\CMS\PlainText::stripTags((string) ($this->options['author_display_name'] ?? '')));
         if ($displayName === '') {
             return null;
         }

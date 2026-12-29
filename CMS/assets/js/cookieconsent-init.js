@@ -274,7 +274,8 @@
         var encoded = encodeURIComponent(value);
         var expires = new Date();
         var isSecureContext = window.location && window.location.protocol === 'https:';
-        expires.setTime(expires.getTime() + (182 * 24 * 60 * 60 * 1000));
+        var lifetimeDays = Number((window.CMS_COOKIECONSENT_CONFIG || {}).lifetimeDays) || 182;
+        expires.setTime(expires.getTime() + (lifetimeDays * 24 * 60 * 60 * 1000));
         document.cookie = 'cc_cookie=' + encoded + '; expires=' + expires.toUTCString() + '; path=/; SameSite=Lax' + (isSecureContext ? '; Secure' : '');
     }
 
@@ -435,6 +436,7 @@
 
         root.id = 'cms-cookie-consent-root';
         root.style.setProperty('--cms-cc-primary', primaryColor);
+        root.setAttribute('data-theme', (window.CMS_COOKIECONSENT_CONFIG || {}).theme === 'dark' ? 'dark' : 'light');
 
         banner.className = 'cmp-cookie-banner' + (cfg.position === 'center' ? ' cmp-cookie-banner--center' : '');
         banner.appendChild(createElement('h2', {

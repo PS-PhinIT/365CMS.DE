@@ -205,13 +205,13 @@ final class SeoMetaRepository
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         return function_exists('mb_substr') ? mb_substr($value, 0, $maxLength) : substr($value, 0, $maxLength);
     }
 
     private function sanitizeLongText(string $value): string
     {
-        return trim(strip_tags($value));
+        return trim(\CMS\PlainText::stripTags($value));
     }
 
     private function sanitizeKeywords(string $value): string
@@ -220,7 +220,7 @@ final class SeoMetaRepository
         $keywords = [];
 
         foreach ($rawTags as $tag) {
-            $keyword = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $tag)) ?? '');
+            $keyword = trim(preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string) $tag)) ?? '');
             if ($keyword === '') {
                 continue;
             }

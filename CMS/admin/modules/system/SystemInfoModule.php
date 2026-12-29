@@ -1949,7 +1949,7 @@ class SystemInfoModule
 
     private function sanitizeWarningCenterReason(mixed $value): string
     {
-        $reason = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim(strip_tags((string)$value))) ?? '';
+        $reason = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim(\CMS\PlainText::stripTags((string)$value))) ?? '';
 
         return function_exists('mb_substr')
             ? mb_substr($reason, 0, self::WARNING_CENTER_MAX_REASON_LENGTH)

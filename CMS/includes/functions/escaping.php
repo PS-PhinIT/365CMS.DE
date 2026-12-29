@@ -22,7 +22,7 @@ function esc_url(string $url): string {
         return '';
     }
 
-    return filter_var($url, FILTER_SANITIZE_URL) ?: '';
+    return filter_var(\CMS\Http\Client::asciiUrl($url), FILTER_SANITIZE_URL) ?: '';
 }
 
 /**
@@ -172,7 +172,7 @@ function paginate_links(array $args = []): string
  * Sanitize text field
  */
 function sanitize_text(string $text): string {
-    return strip_tags(trim($text));
+    return \CMS\PlainText::stripTags(trim($text));
 }
 
 /**
@@ -183,7 +183,7 @@ function sanitize_text_field($str): string {
         return '';
     }
 
-    return strip_tags(trim((string) $str));
+    return \CMS\PlainText::stripTags(trim((string) $str));
 }
 
 /**
@@ -204,7 +204,7 @@ function format_date(string $date, string $format = 'd.m.Y'): string {
  * Sanitize textarea field
  */
 function sanitize_textarea_field(string $text): string {
-    return strip_tags(trim($text));
+    return \CMS\PlainText::stripTags(trim($text));
 }
 
 /**
@@ -276,7 +276,7 @@ if (!function_exists('esc_url_raw')) {
             return '';
         }
 
-        return filter_var($url, FILTER_SANITIZE_URL) ?: '';
+        return filter_var(\CMS\Http\Client::asciiUrl($url), FILTER_SANITIZE_URL) ?: '';
     }
 }
 

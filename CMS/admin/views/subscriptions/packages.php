@@ -261,6 +261,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                     <label class="form-check form-switch mb-3">
                                         <input type="checkbox" name="trial_enabled" class="form-check-input" <?= ($settings['trial_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
                                         <span class="form-check-label">Testphase aktivieren</span>
+                                        <span class="form-check-description">Testphase und Kündigungsfrist werden gespeichert, aber noch nicht ausgewertet.</span>
                                     </label>
                                     <label class="form-check form-switch mb-3">
                                         <input type="checkbox" name="auto_renewal" class="form-check-input" <?= ($settings['auto_renewal'] ?? '0') === '1' ? 'checked' : '' ?>>

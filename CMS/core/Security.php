@@ -550,7 +550,7 @@ class Security
             
             case 'text':
             default:
-                return strip_tags(trim($input));
+                return \CMS\PlainText::stripTags(trim($input));
         }
     }
     

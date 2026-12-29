@@ -374,7 +374,7 @@ final class DownloadRenderer
             ];
         }
 
-        $changelog = trim(strip_tags((string) ($version['changelog'] ?? '')));
+        $changelog = trim(\CMS\PlainText::stripTags((string) ($version['changelog'] ?? '')));
         $buttonLabel = (string) ($options['buttonLabel'] ?? '') !== ''
             ? (string) $options['buttonLabel']
             : ($isExternal ? __('downloads.button.external') : __('downloads.button.download'));

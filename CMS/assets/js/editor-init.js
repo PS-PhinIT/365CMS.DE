@@ -905,6 +905,25 @@
         return declarations;
     }
 
+    /**
+     * Gilt der Selektor im Inhaltsbereich? Nur das nackte Element (`h2`) oder ein Vorfahr aus dem Inhalt zählt. Regeln für Kopf-,
+     * Fuß- und Seitenleiste (`.ft-col h2`) bestimmten sonst die Schriftgröße der Überschriften im Editor.
+     */
+    function selectorTargetsContent(selector, candidate) {
+        var prefix;
+
+        if (selector === candidate) {
+            return true;
+        }
+        if (!selector.endsWith(' ' + candidate)) {
+            return false;
+        }
+        prefix = selector.slice(0, -candidate.length).trim();
+
+        return prefix === 'body' || prefix === 'html'
+            || /(?:^|[\s>])(?:article|\.(?:post-body|post-content|entry-content|page-content|cms-content))(?![\w-])[^\s>]*(?:\s*>)?$/.test(prefix);
+    }
+
     function selectorMatchesAny(selectorText, candidates) {
         var selectors = String(selectorText || '').split(',').map(function (selector) {
             return selector.trim().toLowerCase();
@@ -912,9 +931,7 @@
 
         return selectors.some(function (selector) {
             return candidates.some(function (candidate) {
-                var normalized = String(candidate || '').toLowerCase();
-
-                return selector === normalized || selector.endsWith(' ' + normalized) || selector.indexOf(normalized + '.') !== -1;
+                return selectorTargetsContent(selector, String(candidate || '').toLowerCase());
             });
         });
     }
@@ -944,7 +961,7 @@
 
     function applyThemePreviewCss(holder, css) {
         var rootDeclarations = collectCssDeclarations(css, [':root']);
-        var contentDeclarations = collectCssDeclarations(css, ['body', '.entry-content', '.post-content', '.page-content', '.cms-content', 'article']);
+        var contentDeclarations = collectCssDeclarations(css, ['body', '.post-body', '.entry-content', '.post-content', '.page-content', '.cms-content', 'article']);
         var headingDeclarations = collectCssDeclarations(css, ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
         var h2Declarations = collectCssDeclarations(css, ['h2']);
         var h3Declarations = collectCssDeclarations(css, ['h3']);

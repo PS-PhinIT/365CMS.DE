@@ -737,7 +737,7 @@ final class MediaLicenseService
             return '';
         }
 
-        $text = strip_tags((string) $value);
+        $text = \CMS\PlainText::stripTags((string) $value);
         $text = (string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $text);
         $text = trim((string) preg_replace('/\s+/u', ' ', $text));
         if ($text === '' || preg_match('//u', $text) !== 1) {

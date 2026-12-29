@@ -288,7 +288,7 @@ class LandingPageModule
             'subtitle' => $this->sanitizer->sanitizePlainText((string)($post['subtitle'] ?? ''), 200),
             'badge_text' => $this->sanitizer->sanitizePlainText((string)($post['badge_text'] ?? ''), 60),
             'description' => $this->sanitizer->normalizeHtml($post['description'] ?? ''),
-            'cta_text' => $this->sanitizer->sanitizePlainText((string)($post['cta_text'] ?? ''), 60),
+            'cta_text' => $this->sanitizer->sanitizePlainText((string)($post['cta_text'] ?? ''), 40),
             'cta_url' => $this->sanitizer->sanitizeUrl((string)($post['cta_url'] ?? '')),
             'bg_image' => $this->sanitizeUrlOrAssetPath((string)($post['bg_image'] ?? '')),
         ];

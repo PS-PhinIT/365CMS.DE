@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rechnungen
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** veröffentlicht
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** veröffentlicht
 > **Route:** `/admin/invoices` | **Capability:** `invoices.view` (Seite, lesend), `invoices.manage` (Erstellen, Storno, Mail), `manage_settings` (Einstellungen) | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)

@@ -122,7 +122,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **From the admin.** *Admin > Updates* (`/admin/updates`) reads the update manifest `update.json` from 365cms.de, with GitHub as fallback. The updater downloads only from allowlisted hosts, checks the SHA-256 checksum from the manifest and installs only newer versions. `config/`, `uploads/`, `private/`, `backups/`, `logs/` and `cache/` stay untouched. Afterwards run the database update on the same page.
 
-**By hand.** Since 4.3.4 the packages of the current release are in [`RELEASE/PUBLIC/core/365cms/`](../RELEASE/PUBLIC/core/365cms/), the same files 365cms.de serves under `/marketplace/core/365cms/`; [`RELEASE/`](../RELEASE/) keeps the release notes:
+**By hand.** The packages of the current release are in [`RELEASE/PUBLIC/core/365cms/`](../RELEASE/PUBLIC/core/365cms/), the same files 365cms.de serves under `/marketplace/core/365cms/`; [`RELEASE/`](../RELEASE/) keeps the release notes:
 
 | File | Content |
 |:---|:---|
@@ -192,7 +192,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](theme/THEME-DEVELOPMENT.md)
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](../Changelog.md), and follow the [Code of Conduct](../CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (96 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (100 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -206,7 +206,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-Current version: `4.3.9` (`CMS/core/Version.php`: `RELEASE_DATE = '2026-12-28'`), PHP 8.4.1+, database schema `v29`. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes are in `RELEASE/README-<version>.md` (only the current release is kept there), for example [README-4.3.9.md](../RELEASE/README-4.3.9.md).
+365CMS needs PHP 8.4.1+. All changes are listed in [Changelog.md](../Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`.
 
 ---
 

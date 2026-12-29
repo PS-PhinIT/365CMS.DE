@@ -29,19 +29,20 @@ final class LandingSectionService
     public function ensureDefaults(): void
     {
         try {
-            if (!$this->repository->hasSectionRecord('header')) {
+            // Die Standard-Kacheln entstehen einmal bei der Einrichtung; gelöschte Kacheln bleiben gelöscht.
+            $firstSetup = !$this->repository->hasSectionRecord('header');
+            if ($firstSetup) {
                 $header = $this->defaults->getDefaultHeader();
                 unset($header['id']);
                 $this->headerService->updateHeader($header);
             }
 
             $featureCount = $this->repository->countSectionsByType('feature');
-            if ($featureCount === 0) {
+            if ($firstSetup && $featureCount === 0) {
                 foreach ($this->defaults->getDefaultFeatures() as $feature) {
                     $this->featureService->saveFeature(null, $feature);
                 }
-            } else {
-                $this->featureService->backfillMissingDefaultFeatures();
+            } elseif ($featureCount > 0) {
                 $this->featureService->upgradeLegacyFeatureDefaults();
             }
 

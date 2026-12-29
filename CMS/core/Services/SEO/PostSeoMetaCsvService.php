@@ -421,7 +421,7 @@ final class PostSeoMetaCsvService
 
     private function plainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '');
 
         if ($maxLength > 0) {
@@ -435,7 +435,7 @@ final class PostSeoMetaCsvService
     {
         $keywords = [];
         foreach (preg_split('/[,;\n]+/u', $value) ?: [] as $tag) {
-            $keyword = trim(preg_replace('/\s+/u', ' ', strip_tags((string)$tag)) ?? '');
+            $keyword = trim(preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string)$tag)) ?? '');
             if ($keyword === '') {
                 continue;
             }

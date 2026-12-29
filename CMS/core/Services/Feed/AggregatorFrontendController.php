@@ -354,7 +354,7 @@ final class AggregatorFrontendController
     {
         $raw = is_scalar($_GET['q'] ?? null) ? (string) $_GET['q'] : '';
 
-        return mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', strip_tags($raw)) ?? ''), 0, 120);
+        return mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', \CMS\PlainText::stripTags($raw)) ?? ''), 0, 120);
     }
 
     private static function pageUrl(string $base, string $search, int $page): string

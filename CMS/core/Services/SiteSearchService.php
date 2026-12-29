@@ -144,7 +144,7 @@ final class SiteSearchService
      */
     public static function parseQuery(string $query): array
     {
-        $query = trim((string) preg_replace('/\s+/u', ' ', strip_tags($query)));
+        $query = trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags($query)));
         $query = mb_substr($query, 0, self::MAX_QUERY_LENGTH);
 
         $chunks = [];

@@ -335,14 +335,14 @@ class SettingsModule
                 (string)($existingConfig['site_url'] ?? ''),
                 defined('SITE_URL') ? (string)SITE_URL : '',
             ] as $siteUrlCandidate) {
-                $siteUrlCandidate = rtrim(filter_var($siteUrlCandidate, FILTER_SANITIZE_URL), '/');
+                $siteUrlCandidate = rtrim(filter_var(\CMS\Http\Client::asciiUrl($siteUrlCandidate), FILTER_SANITIZE_URL), '/');
                 if ($siteUrlCandidate !== '' && filter_var($siteUrlCandidate, FILTER_VALIDATE_URL) !== false) {
                     $storedSiteUrl = $siteUrlCandidate;
                     break;
                 }
             }
             $submittedSiteUrl = array_key_exists('site_url', $post)
-                ? rtrim(filter_var((string)$post['site_url'], FILTER_SANITIZE_URL), '/')
+                ? rtrim(filter_var(\CMS\Http\Client::asciiUrl((string)$post['site_url']), FILTER_SANITIZE_URL), '/')
                 : $storedSiteUrl;
             $newSiteUrl = $isContentSettingsSave ? $storedSiteUrl : $submittedSiteUrl;
             if (!$isContentSettingsSave && ($newSiteUrl === '' || filter_var($newSiteUrl, FILTER_VALIDATE_URL) === false)) {
@@ -354,9 +354,9 @@ class SettingsModule
             );
 
             $values = [
-                'site_name'            => trim(strip_tags($post['site_name'] ?? '')),
-                'site_title'           => trim(strip_tags($post['site_name'] ?? '')),
-                'site_description'     => trim(strip_tags($post['site_description'] ?? '')),
+                'site_name'            => trim(\CMS\PlainText::stripTags($post['site_name'] ?? '')),
+                'site_title'           => trim(\CMS\PlainText::stripTags($post['site_name'] ?? '')),
+                'site_description'     => trim(\CMS\PlainText::stripTags($post['site_description'] ?? '')),
                 'site_url'             => $newSiteUrl,
                 'site_logo'            => $siteLogo,
                 'site_favicon'         => $siteFavicon,
@@ -369,7 +369,7 @@ class SettingsModule
                 'comments_enabled'     => !empty($post['comments_enabled']) ? '1' : '0',
                 'maintenance_mode'     => !empty($post['maintenance_mode']) ? '1' : '0',
                 'maintenance_message'  => trim(strip_tags($post['maintenance_message'] ?? '', '<p><strong><em><br>')),
-                'robots_txt'           => strip_tags($post['robots_txt'] ?? ''),
+                'robots_txt'           => \CMS\PlainText::stripTags($post['robots_txt'] ?? ''),
                 'marketplace_enabled'  => !empty($post['marketplace_enabled']) ? '1' : '0',
                 'contact_email'        => self::contactEmail($post['contact_email'] ?? ''),
                 'contact_email_display' => self::contactEmail($post['contact_email_display'] ?? ''),
@@ -404,7 +404,7 @@ class SettingsModule
             ];
 
             $oldSiteUrl = rtrim((string)($existingConfig['site_url'] ?? ''), '/');
-            $manualMigrationSource = rtrim((string) filter_var($post['migrate_from_site_url'] ?? '', FILTER_SANITIZE_URL), '/');
+            $manualMigrationSource = rtrim((string) filter_var(\CMS\Http\Client::asciiUrl((string) ($post['migrate_from_site_url'] ?? '')), FILTER_SANITIZE_URL), '/');
             if ($manualMigrationSource !== '' && filter_var($manualMigrationSource, FILTER_VALIDATE_URL) === false) {
                 return ['success' => false, 'error' => 'Die optionale alte Basis-URL für die Migration ist ungültig.'];
             }
@@ -525,7 +525,7 @@ class SettingsModule
     /** Kontakt-Text ohne HTML und Steuerzeichen, auf $max Zeichen begrenzt; Zeilenumbrüche nur, wenn mehrzeilig. */
     public static function contactText(mixed $value, int $max, bool $multiline): string
     {
-        $text = strip_tags(is_string($value) ? $value : '');
+        $text = \CMS\PlainText::stripTags(is_string($value) ? $value : '');
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         // Leerraum zuerst zu Leerzeichen (einzeilig auch Zeilenumbrüche), danach übrige Steuerzeichen entfernen.
         $text = (string) preg_replace($multiline ? '/[^\S\n]+/u' : '/\s+/u', ' ', $text);
@@ -565,13 +565,13 @@ class SettingsModule
 
             $settings = $this->loadSettings();
             $defaultTargetUrl = rtrim((string) ($settings['site_url'] ?? $existingConfig['site_url'] ?? (defined('SITE_URL') ? SITE_URL : '')), '/');
-            $targetSiteUrl = rtrim((string) filter_var($post['site_url'] ?? $defaultTargetUrl, FILTER_SANITIZE_URL), '/');
+            $targetSiteUrl = rtrim((string) filter_var(\CMS\Http\Client::asciiUrl((string) ($post['site_url'] ?? $defaultTargetUrl)), FILTER_SANITIZE_URL), '/');
 
             if ($targetSiteUrl === '' || filter_var($targetSiteUrl, FILTER_VALIDATE_URL) === false) {
                 return ['success' => false, 'error' => 'Bitte eine gültige Ziel-Website-URL angeben.'];
             }
 
-            $manualMigrationSource = rtrim((string) filter_var($post['migrate_from_site_url'] ?? '', FILTER_SANITIZE_URL), '/');
+            $manualMigrationSource = rtrim((string) filter_var(\CMS\Http\Client::asciiUrl((string) ($post['migrate_from_site_url'] ?? '')), FILTER_SANITIZE_URL), '/');
             if ($manualMigrationSource !== '' && filter_var($manualMigrationSource, FILTER_VALIDATE_URL) === false) {
                 return ['success' => false, 'error' => 'Die optionale alte Basis-URL für die Migration ist ungültig.'];
             }
@@ -1683,7 +1683,7 @@ PHP;
             return '/' . ltrim($value, '/');
         }
 
-        $sanitized = trim((string)filter_var($value, FILTER_SANITIZE_URL));
+        $sanitized = trim((string)filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL));
         if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
             return '';
         }

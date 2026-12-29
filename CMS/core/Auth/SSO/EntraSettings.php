@@ -171,7 +171,7 @@ final class EntraSettings
         }
 
         $localLogin = (string) ($raw['local_login'] ?? $d['local_login']);
-        $label = trim(strip_tags((string) ($raw['button_label'] ?? '')));
+        $label = trim(\CMS\PlainText::stripTags((string) ($raw['button_label'] ?? '')));
 
         return [
             'enabled' => $bool($raw['enabled'] ?? null, $d['enabled']),

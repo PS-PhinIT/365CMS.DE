@@ -1105,7 +1105,7 @@ class UserService {
                 return '';
             }
 
-            return trim(preg_replace('/[\x00-\x1F\x7F]+/u', '', strip_tags((string) $value)) ?? '');
+            return trim(preg_replace('/[\x00-\x1F\x7F]+/u', '', \CMS\PlainText::stripTags((string) $value)) ?? '');
         };
 
         $candidates = [

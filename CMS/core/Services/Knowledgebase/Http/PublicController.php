@@ -294,7 +294,7 @@ final class PublicController
 
     private function sanitizeSearchTerm(mixed $value): string
     {
-        $value = trim(strip_tags((string) $value));
+        $value = trim(\CMS\PlainText::stripTags((string) $value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 
@@ -303,7 +303,7 @@ final class PublicController
 
     private function sanitizeCategoryFilter(mixed $value): string
     {
-        $value = trim(strip_tags((string) $value));
+        $value = trim(\CMS\PlainText::stripTags((string) $value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 
@@ -536,8 +536,8 @@ final class PublicController
             return '';
         }
 
-        $excerpt = trim(strip_tags((string) ($entry['excerpt'] ?? '')));
-        $tooltip = trim(strip_tags((string) ($entry['tooltip_text'] ?? '')));
+        $excerpt = trim(\CMS\PlainText::stripTags((string) ($entry['excerpt'] ?? '')));
+        $tooltip = trim(\CMS\PlainText::stripTags((string) ($entry['tooltip_text'] ?? '')));
         $definition = $excerpt !== '' ? $excerpt : $tooltip;
         $articleBody = \CMS\Services\Knowledgebase\Service\SectionContent::instance()->plainText($entry);
         $articleBody = preg_replace('/\s+/u', ' ', $articleBody) ?? '';

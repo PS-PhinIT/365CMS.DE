@@ -2890,7 +2890,7 @@ class CMS_Importer_Service
 
     private function sanitize_imported_comment_author(string $author): string
     {
-        $author = trim(strip_tags($author));
+        $author = trim(\CMS\PlainText::stripTags($author));
         $author = $author !== '' ? $author : 'Gast';
         return $this->safe_substr($author, 0, 100);
     }
@@ -2983,7 +2983,7 @@ class CMS_Importer_Service
     {
         $normalized = [];
         foreach ($tags as $tag) {
-            $tag = trim(strip_tags((string) $tag));
+            $tag = trim(\CMS\PlainText::stripTags((string) $tag));
             if ($tag === '') {
                 continue;
             }

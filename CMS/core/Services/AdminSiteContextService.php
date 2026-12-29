@@ -220,7 +220,7 @@ final class AdminSiteContextService
 
         $errors = [];
 
-        $label = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($input['label'] ?? ''))));
+        $label = trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string) ($input['label'] ?? ''))));
         if ($label === '') {
             $errors['label'] = 'Bitte einen Namen angeben.';
         } elseif (mb_strlen($label) > self::MAX_LABEL_LENGTH) {
@@ -465,7 +465,7 @@ final class AdminSiteContextService
         } catch (\Throwable) {
             $label = '';
         }
-        $label = trim(strip_tags($label));
+        $label = trim(\CMS\PlainText::stripTags($label));
 
         return [
             'key' => $key !== '' ? $key : 'site',
@@ -530,7 +530,7 @@ final class AdminSiteContextService
             return null;
         }
 
-        $label = trim(strip_tags((string) ($site['label'] ?? '')));
+        $label = trim(\CMS\PlainText::stripTags((string) ($site['label'] ?? '')));
         $label = $label !== '' ? mb_substr($label, 0, self::MAX_LABEL_LENGTH) : $key;
 
         $url = $this->normalizeUrl((string) ($site['url'] ?? '')) ?? ('https://' . $key);

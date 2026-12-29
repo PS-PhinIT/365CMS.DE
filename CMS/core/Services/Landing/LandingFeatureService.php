@@ -27,7 +27,8 @@ final class LandingFeatureService
         try {
             $results = $this->repository->getSectionsByType('feature');
             if ($results === []) {
-                return $this->defaults->getDefaultFeatures();
+                // Standard-Kacheln nur vor der Einrichtung; danach hat jemand alle Kacheln gelöscht.
+                return $this->repository->hasSectionRecord('header') ? [] : $this->defaults->getDefaultFeatures();
             }
 
             $features = [];
@@ -43,7 +44,7 @@ final class LandingFeatureService
                 ];
             }
 
-            return $this->mergeWithDefaultFeatures($features);
+            return $features;
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('landing')->warning('Landing feature list could not be loaded.', [
                 'exception' => $e,
@@ -110,92 +111,5 @@ final class LandingFeatureService
         foreach ($this->defaults->getDefaultFeatures() as $feature) {
             $this->saveFeature(null, $feature);
         }
-    }
-
-    public function backfillMissingDefaultFeatures(): void
-    {
-        $existingFeatures = $this->getFeatures();
-        $defaultFeatures = $this->defaults->getDefaultFeatures();
-
-        if (count($existingFeatures) >= count($defaultFeatures)) {
-            return;
-        }
-
-        $existingTitles = [];
-        $existingSortOrders = [];
-
-        foreach ($existingFeatures as $feature) {
-            $title = trim((string)($feature['title'] ?? ''));
-            if ($title !== '') {
-                $existingTitles[] = mb_strtolower($title);
-            }
-
-            $sortOrder = (int)($feature['sort_order'] ?? 0);
-            if ($sortOrder > 0) {
-                $existingSortOrders[] = $sortOrder;
-            }
-        }
-
-        foreach ($defaultFeatures as $feature) {
-            $defaultTitle = mb_strtolower(trim((string)($feature['title'] ?? '')));
-            $defaultSortOrder = (int)($feature['sort_order'] ?? 0);
-
-            if (
-                ($defaultTitle !== '' && in_array($defaultTitle, $existingTitles, true))
-                || ($defaultSortOrder > 0 && in_array($defaultSortOrder, $existingSortOrders, true))
-            ) {
-                continue;
-            }
-
-            $this->saveFeature(null, $feature);
-        }
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $features
-     * @return array<int, array<string, mixed>>
-     */
-    private function mergeWithDefaultFeatures(array $features): array
-    {
-        $defaultFeatures = $this->defaults->getDefaultFeatures();
-
-        if (count($features) >= count($defaultFeatures)) {
-            usort($features, static fn(array $a, array $b): int => ((int)($a['sort_order'] ?? 0)) <=> ((int)($b['sort_order'] ?? 0)));
-            return $features;
-        }
-
-        $merged = $features;
-        $existingTitles = [];
-        $existingSortOrders = [];
-
-        foreach ($features as $feature) {
-            $title = trim((string)($feature['title'] ?? ''));
-            if ($title !== '') {
-                $existingTitles[] = mb_strtolower($title);
-            }
-
-            $sortOrder = (int)($feature['sort_order'] ?? 0);
-            if ($sortOrder > 0) {
-                $existingSortOrders[] = $sortOrder;
-            }
-        }
-
-        foreach ($defaultFeatures as $feature) {
-            $defaultTitle = mb_strtolower(trim((string)($feature['title'] ?? '')));
-            $defaultSortOrder = (int)($feature['sort_order'] ?? 0);
-
-            if (
-                ($defaultTitle !== '' && in_array($defaultTitle, $existingTitles, true))
-                || ($defaultSortOrder > 0 && in_array($defaultSortOrder, $existingSortOrders, true))
-            ) {
-                continue;
-            }
-
-            $merged[] = $feature;
-        }
-
-        usort($merged, static fn(array $a, array $b): int => ((int)($a['sort_order'] ?? 0)) <=> ((int)($b['sort_order'] ?? 0)));
-
-        return $merged;
     }
 }
