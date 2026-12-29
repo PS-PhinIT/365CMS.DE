@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Eigene Felder
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 (in Entwicklung) | **Status:** noch nicht veröffentlicht
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 > **Route:** `/admin/custom-fields` | **Capability:** `manage_settings` (nur Administratoren) | **CSRF-Aktion:** `admin_custom_fields`
 
 ## English (summary)

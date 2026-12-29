@@ -1,6 +1,6 @@
 # 365CMS: Admin: Übersetzungen
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 (in development) | **Status:** Beta
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 
 ## English (summary)
 

@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable | **Update:** 2026-12-14
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -684,7 +684,7 @@ After configuration:
 2. 365CMS loads `CMS/config.php`
 3. The stub loads `CMS/config/app.php`
 4. `CMS\Bootstrap` detects mode (`web` / `admin` / `api` / `cli`) and initializes services and routing
-5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v29` since 4.3.6) if needed
+5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v30` since 4.4.0) if needed
 6. If you used the installer, the first admin account is created in the installer (step 5 of 6)
 
 Change the first admin password immediately after install.
@@ -701,7 +701,7 @@ Nach korrekter Konfiguration:
 2. 365CMS lädt `CMS/config.php`
 3. Der Stub lädt `CMS/config/app.php`
 4. `CMS\Bootstrap` erkennt den Modus (`web` / `admin` / `api` / `cli`) und initialisiert Services und Routing
-5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v29` seit 4.3.6) an
+5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v30` seit 4.4.0) an
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
@@ -716,7 +716,7 @@ Ohne Installer legt der erste Request auf einer leeren Datenbank das Konto `admi
 
 **English**
 
-Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. Since 4.3.6 a run as root (including a mail-queue-only run while another cron run holds the lock) writes a warning to the log channel `cron`, `status` and `check` (row `cron_user`) report it and the alert `cron.as_root` is raised until the next run as another user; 4.4 will refuse to run the cron as root unless the constant `CMS_CRON_ALLOW_ROOT` is set. The admin pages *Cron status* and *Mail settings* show the commands with `sudo -u <web server user>`. A typical crontab (`crontab -u www-data -e`):
+Scheduled work runs through `CMS/cron.php`; run it as the web server user so that files it creates stay writable for PHP. Since 4.3.6 a run as root (including a mail-queue-only run while another cron run holds the lock) writes a warning to the log channel `cron`, `status` and `check` (row `cron_user`) report it and the alert `cron.as_root` is raised until the next run as another user; since 4.4.0 `cron.php` refuses to run as root on the console (no tasks run, the admin area shows a failed cron run) unless `config/app.php` contains `define('CMS_CRON_ALLOW_ROOT', true);`, for example in containers where PHP itself runs as root. The admin pages *Cron status* and *Mail settings* show the commands with `sudo -u <web server user>`. A typical crontab (`crontab -u www-data -e`):
 
 ```cron
 # mail queue every minute (also starts due hourly and daily runs)
@@ -729,7 +729,7 @@ Since 4.3.0 `php CMS/cli.php cron:run` does the same run; existing lines with `c
 
 **Deutsch**
 
-Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Seit 4.3.6 schreibt ein Lauf als root (auch ein Lauf, der bei belegter Sperre nur die Mail-Queue verarbeitet) eine Warnung in den Log-Kanal `cron`, `status` und `check` (Zeile `cron_user`) melden ihn, und der Alarm `cron.as_root` bleibt offen, bis der Cron wieder als anderer Benutzer läuft. Ab 4.4 verweigert der Cron den Lauf als root, außer die Konstante `CMS_CRON_ALLOW_ROOT` ist gesetzt. Die Admin-Seiten *Cron-Status* und *Mail-Einstellungen* zeigen die Befehle mit `sudo -u <Webserver-Benutzer>`. Eine übliche Crontab (`crontab -u www-data -e`):
+Geplante Aufgaben laufen über `CMS/cron.php`; als Benutzer des Webservers starten, damit angelegte Dateien für PHP beschreibbar bleiben. Seit 4.3.6 schreibt ein Lauf als root (auch ein Lauf, der bei belegter Sperre nur die Mail-Queue verarbeitet) eine Warnung in den Log-Kanal `cron`, `status` und `check` (Zeile `cron_user`) melden ihn, und der Alarm `cron.as_root` bleibt offen, bis der Cron wieder als anderer Benutzer läuft. Seit 4.4.0 weist `cron.php` den Aufruf als root auf der Konsole ab (es laufen keine Aufgaben, der Admin zeigt einen gescheiterten Cron-Lauf), außer in `config/app.php` steht `define('CMS_CRON_ALLOW_ROOT', true);`, zum Beispiel in Containern, in denen auch PHP als root läuft. Die Admin-Seiten *Cron-Status* und *Mail-Einstellungen* zeigen die Befehle mit `sudo -u <Webserver-Benutzer>`. Eine übliche Crontab (`crontab -u www-data -e`):
 
 ```cron
 # Mail-Warteschlange jede Minute (stößt auch fällige Hourly- und Daily-Läufe an)
@@ -822,7 +822,7 @@ Check Apache rewrite or Nginx `try_files`, the web root, and `SITE_URL` (no typo
 
 ### Admin loads but features are missing
 
-Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v29` since 4.3.6).
+Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v30` since 4.4.0).
 
 Further reading:
 
@@ -846,7 +846,7 @@ Apache-Rewrite bzw. Nginx-`try_files`, korrektes Webroot und `SITE_URL` prüfen 
 
 ### Admin lädt, aber Teilfunktionen fehlen
 
-Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v29` seit 4.3.6).
+Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v30` seit 4.4.0).
 
 Weiterführend:
 

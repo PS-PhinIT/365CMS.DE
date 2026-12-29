@@ -2,7 +2,7 @@
 
 > **English summary:** Symfony Translation handles internationalization (`lang/de.yaml`, `lang/en.yaml`). Details in German below.
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Bibliothek:** Symfony Translation 8.2.2 | **Status:** Aktiv
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Bibliothek:** Symfony Translation 8.2.2 | **Status:** Aktiv
 
 ## Kurzbeschreibung
 

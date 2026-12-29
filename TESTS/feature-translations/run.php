@@ -148,6 +148,10 @@ T::run('Eigene Felder', static function () use ($site, $chef, $one, $downloadFor
     T::check(str_contains((string) $one('SELECT custom_fields_json FROM cms_downloads_items WHERE id = ?', [$download]), 'Team <Bohne>'), 'Download gespeichert');
     $page = $site->request('/downloads/pruefskript')['body'];
     T::check(str_contains($page, 'Team &lt;Bohne&gt;') && !str_contains($page, 'Team <Bohne>'), 'Ausgabe auf der Download-Seite');
+    $site->pdo()->exec("UPDATE cms_downloads_items SET access_level = 'logged_in' WHERE id = {$download}");
+    $page = $site->request('/downloads/pruefskript')['body'];
+    T::check(str_contains($page, 'Deutsche Beschreibung') && !str_contains($page, 'Team &lt;Bohne&gt;') && !str_contains($page, 'tuete.jpg'), 'gesperrter Download: keine eigenen Felder');
+    $site->pdo()->exec("UPDATE cms_downloads_items SET access_level = 'public' WHERE id = {$download}");
 
     $values = ['title' => 'Kaffeemühle', 'keyword' => 'Kaffeemühle', 'slug' => 'kaffeemuehle', 'excerpt' => 'Deutscher Kurztext', 'tooltip_text' => 'Deutscher Tooltip', 'content' => $text('Mahlt Bohnen'),
         'content_details' => $text('Deutsche Einzelheiten'), 'is_active' => '1', 'is_whole_word' => '1', 'priority' => '100', 'max_links_per_page' => '1', 'custom_fields_present' => '1'];
@@ -245,6 +249,10 @@ T::run('Suche, Medien, Links, Austausch', static function () use ($site, $pdo, $
         $provider = new CMS\Services\Knowledgebase\KnowledgebaseContentProvider();
         $record = array_values(array_filter($provider->exportBatch(new CMS\Services\ContentTypes\ExchangeFilter(), 0, 50)->records, static fn ($r) => $r['slug'] === 'kaffeemuehle'))[0];
         $record['translations'][0]['content'] = str_replace('Grinds', 'Grinds<script>x</script>', $record['translations'][0]['content'] ?? '');
+        foreach ($record['translations'] as &$version) {
+            $version['slug'] = $version['locale'] === 'en' ? 'kaffeemuehle' : $version['slug'];
+        }
+        unset($version);
         $result = $provider->import($record, new CMS\Services\ContentTypes\ImportContext('rename', 1));
         echo json_encode([count($record['translations'] ?? []), $result->status, $result->newId ?? 0]);
         PHP);
@@ -253,6 +261,7 @@ T::run('Suche, Medien, Links, Austausch', static function () use ($site, $pdo, $
     $copy = (int) ($decoded[2] ?? 0);
     $imported = $row('kb_entry', $copy, 'fr');
     T::check($copy > 0 && ($imported['title'] ?? '') === 'Moulin à café' && ($imported['slug'] ?? '') !== 'moulin-a-cafe', 'importiert, Adresse nicht doppelt');
+    T::check(($row('kb_entry', $copy, 'en')['slug'] ?? 'x') !== 'kaffeemuehle', 'Import übernimmt keine deutsche Adresse eines anderen Eintrags');
     T::check(isset(json_decode((string) ($imported['content_json'] ?? ''), true)['sections']['content_details']) && !str_contains((string) ($row('kb_entry', $copy, 'en')['content_json'] ?? ''), '<script>'), 'Bereiche erhalten, Inhalt bereinigt');
     T::check(str_contains((string) $one('SELECT custom_fields_json FROM cms_kb_entries WHERE id = ?', [$copy]), 'Röstmeisterei'), 'eigene Felder importiert');
     $site->runPhp("require_once ABSPATH . 'includes/functions.php'; CMS\\Services\\FeatureHooks\\TranslationHooks::register(); CMS\\Hooks::doAction('cms_knowledgebase_entry_deleted', {$copy}); CMS\\Hooks::doAction('download_deleted', {$download});");

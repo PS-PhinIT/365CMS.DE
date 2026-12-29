@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Komponenten & Helfer
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Referenz-Theme:** `cms-default` 1.2.0
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 

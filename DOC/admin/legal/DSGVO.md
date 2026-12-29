@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)

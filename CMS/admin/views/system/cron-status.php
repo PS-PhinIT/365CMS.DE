@@ -218,7 +218,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 			</div>
 			<div class="card-body">
 				<p class="text-secondary mb-3">Die zentrale Cron-Datei ist <code>cron.php</code> im CMS-Webroot, läuft standardmäßig still und eignet sich für Webhosting-Cronjobs ohne störenden Output. Verwende bevorzugt <code>task=all</code>.</p>
-				<p class="text-secondary mb-3">Den Cron in der Crontab des Webserver-Benutzers eintragen<?php echo !empty($cron['cron_user']) ? ' (<code>crontab -u ' . htmlspecialchars((string) $cron['cron_user']) . ' -e</code>)' : ''; ?>, nie als root: Dateien aus einem root-Lauf sind für PHP im Webserver nicht mehr schreibbar. Ab 4.4 verweigert der Cron den Lauf als root.</p>
+				<p class="text-secondary mb-3">Den Cron in der Crontab des Webserver-Benutzers eintragen<?php echo !empty($cron['cron_user']) ? ' (<code>crontab -u ' . htmlspecialchars((string) $cron['cron_user']) . ' -e</code>)' : ''; ?>, nie als root: Dateien aus einem root-Lauf sind für PHP im Webserver nicht mehr schreibbar. Als root gestartet führt <code>cron.php</code> keine Aufgaben aus.</p>
 				<div class="row g-3">
 					<div class="col-lg-6">
 						<label class="form-label">CLI – kompletter Lauf</label>

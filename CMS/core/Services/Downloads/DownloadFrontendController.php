@@ -491,7 +491,8 @@ final class DownloadFrontendController
             'description_html' => isset($item['translated_locale'])
                 ? \CMS\Services\EditorService::getInstance()->renderContent((string) $item['description'])
                 : (string) $item['description'],
-            'custom_fields_html' => cms_custom_fields_html($full, $locale),
+            // Dateifelder zeigen Adressen: bei gesperrtem Download keine Ausgabe
+            'custom_fields_html' => $locked ? '' : cms_custom_fields_html($full, $locale),
             'archive_url' => DownloadRenderer::archiveUrl($locale),
             'schema' => $model !== null && (string) $item['status'] === 'published' ? $this->schema($full, $model, $current ?? []) : null,
             'is_draft' => (string) $item['status'] === 'draft',

@@ -1774,6 +1774,7 @@ function cliSite(string $tag): ?array
     // Kopien statt Verweise: __DIR__ zeigt sonst auf das Repository.
     copy(dirname(__DIR__, 2) . '/CMS/config.php', $root . 'config.php');
     copy(dirname(__DIR__, 2) . '/CMS/update.php', $root . 'update.php');
+    copy(dirname(__DIR__, 2) . '/CMS/cron.php', $root . 'cron.php');
     $admin->exec("DROP DATABASE IF EXISTS `{$dbName}`");
     $admin->exec("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
     register_shutdown_function(static function () use ($admin, $dbName, $root): void {
@@ -3148,7 +3149,7 @@ T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und 
     $status = $cli('status', '--json');
     $as(null);
     T::check(($status['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'status: last_root_run_at gesetzt', $status['stdout'] . $status['stderr']);
-    T::check((bool) array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Der Cron ist als root gelaufen') && str_contains($w, 'CMS_CRON_ALLOW_ROOT')), 'status: Warnung mit Ankündigung der Sperre', T::export($status['json']['warnings'] ?? null));
+    T::check((bool) array_filter($status['json']['warnings'] ?? [], static fn (string $w): bool => str_contains($w, 'Der Cron wurde als root gestartet') && str_contains($w, 'CMS_CRON_ALLOW_ROOT')), 'status: Warnung mit Ankündigung der Sperre', T::export($status['json']['warnings'] ?? null));
     $check = $cli('check', '--json');
     T::check(str_starts_with((string) ($check['json']['data']['checks']['cron_user'] ?? ''), 'warning'), 'check: cron_user warning', $check['stdout'] . $check['stderr']);
     $alert = $site['pdo']->query("SELECT severity, resolved_at IS NULL AS open FROM cms_alert_state WHERE alert_key = 'cron.as_root'")->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -3161,6 +3162,17 @@ T::run('Audit 4.3.6 UPD-04: Cron als root warnt (Log, status, check, Alarm) und 
     T::same('', $status['json']['data']['cron']['last_root_run_at'] ?? null, 'Lauf als www-data setzt die Warnung zurück');
     T::check(str_starts_with((string) ($cli('check', '--json')['json']['data']['checks']['cron_user'] ?? ''), 'ok'), 'check: cron_user wieder ok');
     T::same(0, (int) $site['pdo']->query("SELECT COUNT(*) FROM cms_alert_state WHERE alert_key = 'cron.as_root' AND resolved_at IS NULL")->fetchColumn(), 'Alarm entwarnt');
+
+    // `cron.php` auf der Konsole: als root abgewiesen, ohne eine Datei anzulegen.
+    T::same([true, false, false, false], [CMS\Services\CronRunnerService::refusesRoot(0, 'cli'), CMS\Services\CronRunnerService::refusesRoot(0, 'fpm-fcgi'), CMS\Services\CronRunnerService::refusesRoot(33, 'cli'), CMS\Services\CronRunnerService::refusesRoot(null, 'cli')], 'abgewiesen wird nur root auf der Konsole');
+    if (posix_geteuid() === 0 && is_file($root . 'cron.php')) {
+        $files = static fn (): array => array_map(static fn (string $f): string => $f . filemtime($f), glob($root . '{logs,cache}/{*,.[!.]*}', GLOB_BRACE) ?: []);
+        $before = $files();
+        $run = cliProcess($root . 'cron.php', ['--task=mail-queue', '--json']);
+        T::same(['root_refused', 1], [json_decode($run['out'], true)['error_code'] ?? null, $run['code'] ?? $run['exit'] ?? null], 'Aufruf als root abgewiesen', T::export($run));
+        T::same($before, $files(), 'keine Datei angelegt oder geändert');
+        T::check(($cli('status', '--json')['json']['data']['cron']['last_root_run_at'] ?? '') !== '', 'status nennt den abgewiesenen Lauf');
+    }
 
     // Echter Lauf (cron:run) prüft die Kennung selbst.
     $runner = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/CronRunnerService.php');

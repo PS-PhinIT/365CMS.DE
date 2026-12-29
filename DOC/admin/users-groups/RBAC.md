@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11, Schema v29 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.0, Schema v30 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
@@ -93,7 +93,7 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 ### KI-Rechte `use_ai_*`: derzeit nur Admin (seit 4.3.6 gekennzeichnet)
 
-Die Standardrolle Redakteur erhält `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` (`CMS/includes/functions/roles.php`, Standardmatrix in `RolesModule`). Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Übersetzung in `translations.php`) und alle KI-Seiten verlangen aber zuerst die Rolle `admin`; `use_ai_rewrite` und `use_ai_summary` prüft derzeit keine Stelle. Die Rechte wirken damit derzeit nur für Admins. Die Rollenmatrix zeigt sie mit dem Hinweis „derzeit nur Admin“ (`RolesModule::ADMIN_ONLY_CAPABILITIES`). Die Vergabe an Redakteure bleibt bestehen, damit eine spätere Freigabe der KI-Funktionen für weitere Rollen (geplant für 4.4, mit Kontingent je Rolle) ohne Neuvergabe wirkt.
+Die Standardrolle Redakteur erhält `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` (`CMS/includes/functions/roles.php`, Standardmatrix in `RolesModule`). Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Übersetzung in `translations.php`) und alle KI-Seiten verlangen aber zuerst die Rolle `admin`; `use_ai_rewrite` und `use_ai_summary` prüft derzeit keine Stelle. Die Rechte wirken damit derzeit nur für Admins. Die Rollenmatrix zeigt sie mit dem Hinweis „derzeit nur Admin“ (`RolesModule::ADMIN_ONLY_CAPABILITIES`). Die Vergabe an Redakteure bleibt bestehen, damit eine spätere Freigabe der KI-Funktionen für weitere Rollen (geplant für 4.4.3, mit Kontingent je Rolle) ohne Neuvergabe wirkt.
 
 ### Auflösung zur Laufzeit
 

@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Workflow: Update und Deployment
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/updates.php`, `CMS/admin/modules/system/UpdatesModule.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/BackupService.php`, `CMS/core/Services/OpcacheWarmupService.php`, `CMS/core/SchemaManager.php`, `CMS/install.php`, `CMS/install/`, `CMS/update.json`
 
 ## English (summary)
 
-Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; since 4.2.21 the release packages are unsigned, so host, checksum and version are what the updater verifies. Archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v29` (since 4.3.6; on large sites on the console with `php cli.php schema:update --backup`). For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/`, `private/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
+Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; since 4.2.21 the release packages are unsigned, so host, checksum and version are what the updater verifies. Archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v30` (since 4.4.0; on large sites on the console with `php cli.php schema:update --backup`). For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/`, `private/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
 
 ## Deutsch
 
@@ -75,7 +75,7 @@ Die Pakete unter `RELEASE/` baut seit 4.3.0 `php RELEASE/tools/build-release.php
 
 - [ ] Backup erstellt und validiert, `config/app.php` separat gesichert
 - [ ] Release-Notizen gelesen, PHP-Version passt
-- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v29`
+- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v30`
 - [ ] Plugins/Theme aktualisiert
 - [ ] Cache geleert, Audit ohne kritische Befunde
 - [ ] Login, Admin, Member-Bereich, Kontaktformular, Mailversand getestet

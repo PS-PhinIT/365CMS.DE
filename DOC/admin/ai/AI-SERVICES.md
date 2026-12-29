@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: KI-Dienste (AI Services)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 > **Routen:** `/admin/ai-services`, `/admin/ai-translation`, `/admin/ai-content-creator`, `/admin/ai-seo-creator`, `/admin/ai-settings` | **Core-Modul:** `ai_services` | **CSRF-Aktion:** `admin_ai_services`
 
 ## English (summary)
@@ -32,7 +32,7 @@ Aktionen werden nur im passenden Bereich akzeptiert; unbekannte Aktionen werden 
 | Editor-Übersetzung | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_translation` oder Bearbeitungsrecht (`manage_pages` / `edit_all_posts`) |
 | SEO-Metadaten im Editor | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_seo_meta` oder Bearbeitungsrecht |
 
-Wie der gesamte Adminbereich setzen alle Seiten und KI-Endpunkte die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)). Die Rechte `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` stehen zwar in der Standardrolle Redakteur, wirken aber derzeit nur für Admins; die Rollenmatrix kennzeichnet sie als „derzeit nur Admin“. KI-Funktionen für weitere Rollen (mit Kontingent je Rolle) sind für 4.4 vorgesehen.
+Wie der gesamte Adminbereich setzen alle Seiten und KI-Endpunkte die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)). Die Rechte `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` stehen zwar in der Standardrolle Redakteur, wirken aber derzeit nur für Admins; die Rollenmatrix kennzeichnet sie als „derzeit nur Admin“. KI-Funktionen für weitere Rollen (mit Kontingent je Rolle) sind für 4.4.3 vorgesehen.
 
 ### Provider
 

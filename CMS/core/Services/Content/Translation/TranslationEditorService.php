@@ -373,15 +373,8 @@ final class TranslationEditorService
     /** `/fr/<slug>` findet auch deutsche Slugs; die Adresse eines anderen Inhalts ist deshalb in beiden Listen gesperrt. */
     private function slugInUse(string $type, string $slug, int $id, string $locale, int $scopeId): bool
     {
-        if (!FeatureTranslation::slugAllowed($type, $slug) || $this->repository->slugTaken($type, $slug, $id, $locale, $scopeId)) {
-            return true;
-        }
-        $source = TranslationRepository::TYPES[$type];
-
-        return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->db->getPrefix()}{$source['table']} WHERE slug = ? AND id <> ?" . ($source['scope'] !== '' ? " AND {$source['scope']} = ?" : ''),
-            $source['scope'] !== '' ? [$slug, $id, $scopeId] : [$slug, $id]
-        ) > 0;
+        return !FeatureTranslation::slugAllowed($type, $slug) || $this->repository->slugTaken($type, $slug, $id, $locale, $scopeId)
+            || $this->repository->sourceSlugTaken($type, $slug, $id, $scopeId);
     }
 
     private function freeSlug(string $type, string $slug, int $id, string $locale, int $scopeId): string

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 
 ## English (summary)
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhaltstypen
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 (in Entwicklung) | **Status:** noch nicht veröffentlicht
+> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
 > **Routen:** `/admin/content-types` (Recht `manage_settings`, nur Administratoren), `/admin/content-entries?type=<schlüssel>` (Rechte je Typ) | **CSRF-Aktionen:** `admin_content_types`, `admin_content_entries`
 
 ## English (summary)

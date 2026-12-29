@@ -89,7 +89,7 @@ final class EventSources
         ));
     }
 
-    /** Audit 4.3.6 UPD-04: Cron als root gestartet (4.3.6 nur Warnung; ab 4.4 Sperre mit Ausnahme CMS_CRON_ALLOW_ROOT). */
+    /** Audit 4.3.6 UPD-04: Cron als root gestartet (`cron.php` weist das auf der Konsole seit 4.4.0 ab, Ausnahme CMS_CRON_ALLOW_ROOT). */
     public function cronRanAsRoot(mixed $task = '', mixed $source = ''): void
     {
         $this->raise(new Alert(
@@ -99,8 +99,8 @@ final class EventSources
             'Cron läuft als root',
             'Der Cron („' . self::part($task, 'all') . '“, ' . self::part($source, 'cron') . ') ist als root gelaufen. Neue Dateien in cache/, '
             . 'Sicherungen und Logs gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des '
-            . 'Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. Ab 4.4 verweigert '
-            . 'der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
+            . 'Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. Seit 4.4.0 weist '
+            . 'cron.php den Aufruf als root ab (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
             ['task' => self::part($task, 'all'), 'source' => self::part($source, 'cron')]
         ));
     }

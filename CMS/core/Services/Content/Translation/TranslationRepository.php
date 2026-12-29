@@ -283,6 +283,17 @@ final class TranslationRepository
         ) > 0;
     }
 
+    /** Verwendet ein anderer Inhalt die Adresse in seiner deutschen Fassung? */
+    public function sourceSlugTaken(string $type, string $slug, int $ignoreId, int $scopeId = 0): bool
+    {
+        $source = self::TYPES[$type];
+
+        return $slug !== '' && (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->db->getPrefix()}{$source['table']} WHERE slug = ? AND id <> ?" . ($source['scope'] !== '' ? " AND {$source['scope']} = ?" : ''),
+            $source['scope'] !== '' ? [$slug, $ignoreId, $scopeId] : [$slug, $ignoreId]
+        ) > 0;
+    }
+
     /**
      * Fassung anlegen oder ersetzen. Ohne `meta` bleiben die SEO-Angaben unverändert (Spiegel der Spalten).
      *

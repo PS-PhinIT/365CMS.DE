@@ -4,9 +4,7 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
-## [Unreleased]
-
-Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, Zeitplan für Sicherungen, Ladeverhalten). 4.4.0 erscheint erst mit allen Wellen.
+## [4.4.0] - 2026-12-29
 
 ### Hinzugefügt
 - *Bausteine → Eigene Felder*: Feldgruppen mit 32 Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Dabei sind Galerie, Datei, Einbettung, Farbe, Symbol, Schieberegler, Reiter, Akkordeon und Verweise auf Inhalte, Kategorien, Benutzer, Formulare und Tabellen. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
@@ -65,6 +63,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Einstellungen → Beiträge & Sites* nennt die Editoren „Block Editor (EditorJS)“ und „Classic Editor (SunEditor)“.
 - Im Block Editor wird eine eingefügte Adresse von YouTube oder Vimeo ein Video-Block statt eines Embed-Blocks. Vorhandene Embed-Blöcke bleiben, wie sie sind.
 - Platzhalter für Einbettungen erscheinen auf englischen Seiten auf Englisch.
+- **`cron.php` läuft nicht mehr als root.** Auf der Konsole als root gestartet führt sie keine Aufgaben aus, der Admin zeigt einen gescheiterten Cron-Lauf. Ausnahme: `define('CMS_CRON_ALLOW_ROOT', true);` in `config/app.php`.
+- Theme `cms-default` 1.3.0 setzt 4.4.0 voraus.
 - Hub-Sites ohne englischen Text nennen unter `/en/…` die deutsche Adresse als Canonical.
 
 ### Behoben
@@ -89,6 +89,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
+- Läuft der Cron als root, ihn vor dem Update in die Crontab des Webserver-Benutzers umziehen (`crontab -u www-data -e`). `php cli.php check` meldet einen Lauf als root in der Zeile `cron_user`.
+- Nach dem Einspielen der Dateien *Updates → Datenbank* oder `php cli.php schema:update --backup` ausführen.
 - Sollen Menülinks auf englischen Seiten weiter zu einer anderen Seite führen, im *Menü-Editor* unter *Weitere Sprachen* die gewünschte URL eintragen.
 - *Einstellungen → Zeitzone* prüfen: Steht dort eine andere Zone als in `config/app.php`, zeigen Editor und Website ab dem Update die Uhrzeiten dieser Zone. Geplante Beiträge erscheinen zum selben Moment wie zuvor.
 - `published_at` und `post_tag_rel.sort_at` werden von `TIMESTAMP` auf `DATETIME` umgestellt. Bei Tabellen über 5.000 Zeilen übernimmt das *Updates → Datenbank*; vorher eine Sicherung anlegen.

@@ -109,7 +109,8 @@ final class TranslationExchange
                 $repository->save($type, $id, $locale, [
                     'scope_id' => $scopeId,
                     // Belegte Adresse: Die Fassung nutzt dann den deutschen Slug.
-                    'slug' => !FeatureTranslation::slugAllowed($type, $slug) || $repository->slugTaken($type, $slug, $id, $locale, $scopeId) ? '' : $slug,
+                    'slug' => !FeatureTranslation::slugAllowed($type, $slug) || $repository->slugTaken($type, $slug, $id, $locale, $scopeId)
+                        || $repository->sourceSlugTaken($type, $slug, $id, $scopeId) ? '' : $slug,
                     'title' => $title,
                     'content' => (string) $content,
                     'excerpt' => ExchangeSupport::text($record['excerpt'] ?? '', 5000, true),

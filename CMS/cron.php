@@ -322,6 +322,18 @@ try {
         }
     }
 
+    // Als root angelegte Dateien wären für PHP im Webserver nicht mehr schreibbar (Audit 4.3.6 UPD-04, Sperre seit 4.4.0).
+    if (CMS\Services\CronRunnerService::refusesRoot(CMS\Ops\OpsContext::effectiveUid())) {
+        CMS\Services\CronRunnerService::recordRefusedRootRun($task);
+        fwrite(STDERR, "365CMS: cron.php läuft nicht als root. Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e). Ausnahme: define('CMS_CRON_ALLOW_ROOT', true); in config/app.php\n");
+        $respond([
+            'success' => false,
+            'task' => $task,
+            'error_code' => 'root_refused',
+            'error' => 'cron.php läuft nicht als root.',
+        ], 403);
+    }
+
     $runnerResult = CMS\Services\CronRunnerService::getInstance()->run([
         'task' => $task,
         'limit' => $limit,
