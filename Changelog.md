@@ -4,6 +4,22 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.3.11] - 2026-12-29
+
+### Hinzugefügt
+- *Performance → Medien-Optimierung → Verweise auf fehlende Bilder*: prüft alle Inhalte einschließlich englischer Fassungen, Revisionen und Hub-Sites. Gibt es eine andere Fassung des Bildes, wird der Verweis umgestellt; Originale aus der Sicherung der WebP-Konvertierung werden zurückgeholt. Bilder ohne jede Fassung nennt die Meldung mit Fundstelle. Auf der Konsole: `media:repair-references` (mit `--dry-run`).
+- *Dokumentation*: Fehlt sie auf dem Server, lässt sie sich mit „Von GitHub laden“ vollständig aus dem Ordner `DOC` des Repositorys holen und später aktualisieren. Jede Datei wird gegen die Prüfsumme von GitHub geprüft, unveränderte werden nicht erneut geladen.
+
+### Geändert
+- Nach dem Update unter *Performance → Medien-Optimierung* einmal „Verweise prüfen“ und danach „Verweise reparieren“ ausführen, vorher ein Backup anlegen. Bilder, die danach als fehlend gemeldet werden, neu hochladen.
+- Dateien mit sehr langen Pfaden nicht über einen Windows-Rechner kopieren: Ab 260 Zeichen einschließlich Ordner lassen viele Programme sie ohne Meldung aus.
+
+### Behoben
+- *Dokumentation*: Die Seite zeigte ohne den Ordner `DOC` nur eine Fehlermeldung. Der bisherige Abruf verlangte eine Prüfsumme in der Konfiguration und scheiterte dann an der Größe des Repositorys. Die Konstanten `CMS_DOCS_SYNC_BUNDLE_SHA256` und `CMS_DOCS_SYNC_BUNDLE_FILES` haben keine Wirkung mehr.
+- *Updates* löschen den Ordner `DOC` nicht mehr.
+- **Fehlende Bilder in englischen Beiträgen:** Die WebP-Konvertierung mit „Originale ersetzen“ stellte bis 4.3.6 nur den deutschen Inhalt um. Englische Fassungen zeigten weiter auf die gelöschten PNG- und JPG-Dateien. `/media-file` liefert jetzt die vorhandene WebP-Fassung; die Verweise selbst stellt die neue Reparatur um.
+- *Protokolle*: Dieselbe Warnung steht höchstens einmal je Stunde in der Datei, mit der Zahl der Wiederholungen. Bisher schrieb zum Beispiel ein veraltetes Plugin bei jedem Seitenaufruf dieselben Zeilen und verdeckte alles andere. Fehler werden weiter einzeln geschrieben. Die Konstante `LOG_REPEAT_SECONDS` ändert die Zeit, `0` schaltet das ab.
+
 ## [4.3.10] - 2026-12-29
 
 ### Geändert

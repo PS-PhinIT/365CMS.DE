@@ -35,6 +35,9 @@ T::run('Verweise umstellen', static function (): void {
     T::same(['{"t":"x\n/uploads/2026/a.webp"}', 1, false], $try('{"t":"x\n/uploads/2026/a.jpg"}'), 'JSON-Zeilenumbruch vor dem Pfad');
     T::same(['/media-file?path=2026%2Fa.webp', 1, false], $try('/media-file?path=2026%2Fa.jpg'), 'Auslieferung über /media-file');
     T::same(['a /uploads/2026/a.webp, b /uploads/2026/a.webp', 2, false], $try('a /uploads/2026/a.jpg, b /uploads/2026/a.jpg'), 'mehrere Treffer');
+    $size = static fn (string $value): array => array_values($rewriter->rewriteValue($value, '2026/a-10x10.jpg', '2026/a.webp'));
+    T::same(['/media-file?path=2026%2Fa.webp&x=1', 1, false], $size('/media-file?path=2026%2Fa-10x10.jpg&x=1'), 'anderer Dateiname im selben Ordner');
+    T::same(['/uploads/2026/a.jpg', 0, false], array_values($rewriter->rewriteValue('/uploads/2026/a.jpg', '2026/a.jpg', '2025/a.jpg')), 'nie in einen anderen Ordner');
     foreach ([
         'https://fremd.test/uploads/2026/a.jpg' => 'fremde Website',
         '/uploads/2025/2026/a.jpg' => 'gleicher Pfad in einem anderen Ordner',
@@ -264,6 +267,75 @@ T::run('Abbruch, Absturz, Rechte, Cron', static function () use ($site, $photo, 
     T::same('1', trim(implode("\n", $output)), 'Cron führt den Auftrag zu Ende');
     T::same([], $config($page()), 'kein offener Auftrag');
     T::check(preg_match('/PHP (?:Warning|Fatal|Deprecated|Notice)/', $site->logs(), $m) !== 1, 'keine PHP-Meldungen', substr((string) strstr($site->logs(), 'PHP '), 0, 400));
+});
+
+T::run('4.3.11: Verweise auf fehlende Bilder', static function () use ($site, $photo, $post, $page, $uploads, $config, $api): void {
+    $pdo = $site->pdo();
+    $setup = $config($page());
+    if (isset($setup['activeJob']['id'])) {
+        $api('cancel', (string) $setup['token'], (int) $setup['activeJob']['id']);
+    }
+    $dir = 'images/importer/post/alt/';
+    foreach (['grafik-1', 'grafik-2', 'grafik-4', 'doppelt'] as $name) {
+        $photo($dir . $name . '.jpg');
+        copy($uploads . '2025/bild1.jpg', $uploads . $dir . $name . '.jpg');
+    }
+    rename($uploads . $dir . 'grafik-1.jpg', $uploads . $dir . 'grafik-1.webp');
+    rename($uploads . $dir . 'grafik-2.jpg', $uploads . $dir . 'grafik-2.webp');
+    copy($uploads . $dir . 'doppelt.jpg', $uploads . $dir . 'doppelt.png');
+    $backup = $site->dir . '/cache/performance-webp-backups/20260101_000000_ab/uploads/' . $dir;
+    mkdir($backup, 0775, true);
+    copy($uploads . '2025/bild1.jpg', $backup . 'gesichert.jpg');
+
+    $url = static fn (string $name): string => $site->base . '/uploads/' . $dir . $name;
+    $file = static fn (string $name): string => $site->base . '/media-file?path=' . rawurlencode($dir . $name) . '&disposition=inline';
+    $english = json_encode(['blocks' => [
+        ['type' => 'image', 'data' => ['file' => ['url' => $url('grafik-1.png')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => $file('grafik-2-1024x145.png')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => $url('gesichert.webp')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => $url('weg-1024x467.webp')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => $url('grafik-4.jpg')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => $url('doppelt.webp')]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => 'https://fremd.test/uploads/' . $dir . 'grafik-1.png']]],
+    ]]);
+    $pdo->prepare('INSERT INTO cms_posts (title, slug, author_id, content, content_en, status, updated_at) VALUES (?,?,1,?,?,?,?)')
+        ->execute(['Alter Beitrag', 'ref-alt', '<p>ohne Bild</p>', $english, 'published', '2020-01-02 03:04:05']);
+    $row = static fn (): array => $pdo->query("SELECT content, content_en, updated_at FROM cms_posts WHERE slug = 'ref-alt'")->fetch(PDO::FETCH_ASSOC);
+    $before = $row();
+
+    $status = static function (string $address): array {
+        $body = @file_get_contents($address, false, stream_context_create(['http' => ['ignore_errors' => true, 'follow_location' => 0]]));
+        preg_match('~ (\d{3})~', (string) ($http_response_header[0] ?? ''), $m);
+
+        return [(int) ($m[1] ?? 0), preg_match('~^Content-Type: (\S+)~mi', implode("\n", $http_response_header ?? []), $t) === 1 ? $t[1] : ''];
+    };
+    T::same(200, $status($file('grafik-1.png'))[0], 'Auslieferung: PNG fehlt, WebP wird geliefert');
+    T::same(200, $status($file('grafik-1-1024x145.png'))[0], 'Auslieferung: auch mit Größenangabe');
+    T::same(404, $status($file('doppelt.webp'))[0], 'Auslieferung: bei zwei Originalen keine Auswahl');
+    T::same(404, $status($file('weg.png'))[0], 'Auslieferung: ohne Fassung weiter 404');
+
+    $post(['action' => 'repair_media_references', 'repair_mode' => 'check']);
+    $html = $page();
+    T::same($before, $row(), 'Prüfen ändert nichts');
+    T::check(!is_file($uploads . $dir . 'gesichert.jpg'), 'Prüfen kopiert nichts');
+    T::check(str_contains($html, '; nichts geändert.') && str_contains($html, 'weg-1024x467.webp (posts #') && str_contains($html, 'Alter Beitrag'), 'Meldung nennt Bild und Fundstelle');
+
+    $post(['action' => 'repair_media_references', 'repair_mode' => 'apply']);
+    $after = $row();
+    T::same(strtr($before['content_en'], [
+        str_replace('/', '\\/', $url('grafik-1.png')) => str_replace('/', '\\/', $url('grafik-1.webp')),
+        str_replace('/', '\\/', $file('grafik-2-1024x145.png')) => str_replace('/', '\\/', $file('grafik-2.webp')),
+        str_replace('/', '\\/', $url('gesichert.webp')) => str_replace('/', '\\/', $url('gesichert.jpg')),
+    ]), $after['content_en'], 'englischer Inhalt umgestellt, Vorhandenes, Mehrdeutiges und Fremdes bleibt');
+    T::same($before['updated_at'], $after['updated_at'], 'Änderungsdatum bleibt');
+    T::check(is_file($uploads . $dir . 'gesichert.jpg'), 'Original aus der Sicherung zurückgeholt');
+
+    $report = $site->runPhp('$command = new CMS\Cli\Commands\MediaRepairReferencesCommand();'
+        . 'echo json_encode((new CMS\Services\Media\MediaReferenceRepairService(CMS\Database::instance()))->run(true));');
+    $data = ['data' => json_decode($report, true)];
+    $paths = array_column($data['data']['missing'] ?? [], 'path');
+    T::check(in_array($dir . 'weg-1024x467.webp', $paths, true) && in_array($dir . 'doppelt.webp', $paths, true), 'zweiter Lauf meldet die fehlenden Bilder', substr($report, 0, 600));
+    T::same([], $data['data']['rewritten'] ?? null, 'zweiter Lauf hat nichts mehr umzustellen');
 });
 
 T::finish();

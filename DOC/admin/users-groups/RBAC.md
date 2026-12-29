@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10, Schema v29 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11, Schema v29 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)

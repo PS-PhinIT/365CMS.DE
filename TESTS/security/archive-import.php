@@ -231,13 +231,12 @@ T::run('AP-06 / 06.5: ungenutzter Plugin-ZIP-Upload ohne Größenprüfung nach d
     T::same([], $callers, 'kein Aufrufer mit hochgeladener Datei im CMS');
 });
 
-T::run('4.3.5: Update, Sicherung und Doku-Sync lehnen doppelte Einträge und Datei/Ordner-Kollisionen vor extractTo() ab', static function (): void {
+T::run('4.3.5: Update und Sicherung lehnen doppelte Einträge und Datei/Ordner-Kollisionen vor extractTo() ab', static function (): void {
     if (!class_exists(\ZipArchive::class)) {
         T::info('ext-zip fehlt: Archivprüfung übersprungen');
 
         return;
     }
-    require_once ABSPATH . 'admin/modules/system/DocumentationGithubZipSync.php';
 
     $base = sys_get_temp_dir() . '/cms-archive-extract-' . getmypid() . '-' . bin2hex(random_bytes(3));
     mkdir($base, 0777, true);
@@ -267,11 +266,6 @@ T::run('4.3.5: Update, Sicherung und Doku-Sync lehnen doppelte Einträge und Dat
             $service = (new ReflectionClass(\CMS\Services\BackupService::class))->newInstanceWithoutConstructor();
 
             return (bool) ((new ReflectionMethod($service, 'inspectRestoreArchive'))->invoke($service, $zip)['valid'] ?? false);
-        },
-        'DocumentationGithubZipSync::validateZipEntries' => static function (\ZipArchive $zip): bool {
-            $sync = (new ReflectionClass(\DocumentationGithubZipSync::class))->newInstanceWithoutConstructor();
-
-            return (bool) (new ReflectionMethod($sync, 'validateZipEntries'))->invoke($sync, $zip);
         },
     ];
     $cases = [

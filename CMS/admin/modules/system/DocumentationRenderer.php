@@ -91,6 +91,11 @@ final class DocumentationRenderer
                 continue;
             }
 
+            // Reine Gestaltungszeilen (z. B. das Logo im README) enthalten keinen Text und stünden sonst als Quelltext da.
+            if (preg_match('~^(?:</?(?:div|p|br|img|picture|source|center)\b[^<>]*>\s*)+$~i', $clean) === 1) {
+                continue;
+            }
+
             if (preg_match('/^\|.+\|$/', $clean) === 1) {
                 $html .= $this->flushParagraph($paragraph, $currentDocument);
                 $html .= $this->closeList($listType);

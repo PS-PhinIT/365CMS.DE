@@ -263,6 +263,11 @@ final class Client
             $curlOptions[CURLOPT_POSTFIELDS] = (string) ($options['body'] ?? '');
         }
 
+        // Verbindungen über mehrere Abrufe desselben Aufrufers offen halten; Zertifikats- und SSRF-Prüfung gelten je Abruf weiter.
+        if (($options['share'] ?? null) instanceof \CurlShareHandle) {
+            $curlOptions[CURLOPT_SHARE] = $options['share'];
+        }
+
         curl_setopt_array($ch, $curlOptions);
 
         $response = curl_exec($ch);

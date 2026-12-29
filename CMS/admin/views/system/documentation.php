@@ -25,6 +25,7 @@ $selectedPath     = is_array($selectedDocument) ? (string) ($selectedDocument['r
 $selectedTitle    = is_array($selectedDocument) ? (string) ($selectedDocument['title'] ?? 'Dokument auswählen') : 'Dokument auswählen';
 $alertData        = is_array($alert ?? null) ? $alert : [];
 $alertMarginClass = 'mb-4';
+$notInstalled     = (bool) ($data['not_installed'] ?? false);
 $syncStatus       = is_array($data['sync'] ?? null) ? $data['sync'] : null;
 
 if (!function_exists('cms_admin_documentation_view_document_admin_url')) {
@@ -244,6 +245,44 @@ if (!function_exists('cms_admin_documentation_view_render_featured_docs')) {
     }
 }
 
+if (!function_exists('cms_admin_documentation_view_render_sync_card')) {
+    /** @param array<string, mixed> $syncStatus */
+    function cms_admin_documentation_view_render_sync_card(array $syncStatus, string $csrfToken): void
+    {
+        $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        $canSync = !empty($syncStatus['can_sync']);
+        $installed = !empty($syncStatus['installed']);
+        $isGithub = ($syncStatus['mode'] ?? '') === 'github';
+        $state = $isGithub && is_array($syncStatus['state'] ?? null) ? $syncStatus['state'] : null;
+        $title = $installed ? 'Dokumentation aktualisieren' : 'Dokumentation laden';
+        $button = $isGithub ? ($installed ? 'Von GitHub aktualisieren' : 'Von GitHub laden') : '/DOC jetzt synchronisieren';
+        ?>
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <h3 class="card-title mb-0"><?= $escape($title) ?></h3>
+                    <span class="badge <?= $canSync ? 'bg-success-lt' : 'bg-secondary-lt' ?>"><?= $escape($syncStatus['label'] ?? '') ?></span>
+                </div>
+                <?php if (!$installed): ?>
+                    <p class="mb-2">Die Dokumentation gehört nicht zum Installationspaket und ist auf diesem Server noch nicht vorhanden.</p>
+                <?php endif; ?>
+                <p class="text-secondary small mb-3"><?= $escape($syncStatus['message'] ?? '') ?></p>
+                <?php if ($state !== null && $state['synced_at'] > 0): ?>
+                    <p class="text-secondary small mb-3">Zuletzt geladen am <?= $escape(date('d.m.Y, H:i', $state['synced_at'])) ?> Uhr, Stand <code><?= $escape(substr($state['commit'], 0, 7)) ?></code><?php if ($state['open'] > 0): ?>. <?= (int) $state['open'] ?> Dokumente fehlen noch oder sind veraltet<?php endif; ?>.</p>
+                <?php endif; ?>
+                <?php if ($canSync): ?>
+                    <form method="post"<?php if ($installed): ?> data-confirm-title="<?= $escape($title) ?>" data-confirm-message="Der Ordner /DOC wird durch den Stand aus dem Repository ersetzt. Eigene Änderungen und Dateien darin gehen verloren. Fortfahren?" data-confirm-text="Aktualisieren" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary"<?php endif; ?>>
+                        <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
+                        <input type="hidden" name="action" value="sync_docs">
+                        <button type="submit" class="btn <?= $installed ? 'btn-outline-primary' : 'btn-primary' ?> w-100"><?= $escape($button) ?></button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php
+    }
+}
+
 if (!function_exists('cms_admin_documentation_view_render_tree')) {
     function cms_admin_documentation_view_render_tree(array $sections, string $selectedPath): void
     {
@@ -262,7 +301,7 @@ if (!function_exists('cms_admin_documentation_view_render_tree')) {
             <div class="col">
                 <div class="page-pretitle">System &amp; Doku</div>
                 <h2 class="page-title">Dokumentation</h2>
-                <div class="text-secondary mt-1">Live aus <code>/DOC</code>: Ordner, Unterordner und Dateien werden direkt aus dem lokalen Verzeichnis gelesen.</div>
+                <div class="text-secondary mt-1">Handbuch und Entwicklerdokumentation zu 365CMS aus dem Ordner <code>/DOC</code>.</div>
             </div>
         </div>
     </div>
@@ -272,7 +311,17 @@ if (!function_exists('cms_admin_documentation_view_render_tree')) {
     <div class="container-xl">
         <?php require __DIR__ . '/../partials/flash-alert.php'; ?>
 
-        <?php if (!$available): ?>
+        <?php if ($notInstalled): ?>
+            <div class="row justify-content-center">
+                <div class="col-12 col-lg-8 col-xl-6">
+                    <?php if ($syncStatus !== null): ?>
+                        <?php cms_admin_documentation_view_render_sync_card($syncStatus, (string) ($csrfToken ?? '')); ?>
+                    <?php else: ?>
+                        <div class="card"><div class="card-body">Die Dokumentation ist noch nicht geladen. Dafür ist die Berechtigung „manage_system“ nötig.</div></div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php elseif (!$available): ?>
             <?php
             $alertData = [
                 'type' => 'danger',
@@ -287,22 +336,7 @@ if (!function_exists('cms_admin_documentation_view_render_tree')) {
             <div class="row row-cards">
                 <div class="col-12 col-xl-4">
                     <?php if ($syncStatus !== null): ?>
-                        <div class="card mb-3">
-                            <div class="card-body">
-                                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                                    <h3 class="card-title mb-0">Doku-Sync</h3>
-                                    <span class="badge <?= !empty($syncStatus['can_sync']) ? 'bg-success-lt' : 'bg-secondary-lt' ?>"><?= htmlspecialchars((string) ($syncStatus['label'] ?? ''), ENT_QUOTES, 'UTF-8') ?></span>
-                                </div>
-                                <p class="text-secondary small mb-3"><?= htmlspecialchars((string) ($syncStatus['message'] ?? ''), ENT_QUOTES, 'UTF-8') ?></p>
-                                <?php if (!empty($syncStatus['can_sync'])): ?>
-                                    <form method="post" data-confirm-title="Dokumentation synchronisieren" data-confirm-message="/DOC wird mit dem Repository-Stand ersetzt. Lokale Änderungen in /DOC gehen dabei verloren. Fortfahren?" data-confirm-text="Synchronisieren" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary">
-                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) ($csrfToken ?? ''), ENT_QUOTES, 'UTF-8') ?>">
-                                        <input type="hidden" name="action" value="sync_docs">
-                                        <button type="submit" class="btn btn-outline-primary w-100">/DOC jetzt synchronisieren</button>
-                                    </form>
-                                <?php endif; ?>
-                            </div>
-                        </div>
+                        <?php cms_admin_documentation_view_render_sync_card($syncStatus, (string) ($csrfToken ?? '')); ?>
                     <?php endif; ?>
 
                     <?php cms_admin_documentation_view_render_featured_docs($featuredDocs, $selectedPath); ?>

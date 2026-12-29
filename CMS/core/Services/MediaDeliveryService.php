@@ -419,7 +419,67 @@ final class MediaDeliveryService
             }
         }
 
+        foreach ($this->alternativeFormats($relativePath) as $candidatePath) {
+            $candidateAbsolutePath = $this->resolveAbsolutePath($candidatePath);
+            if (is_string($candidateAbsolutePath) && $this->isReadableFile($candidateAbsolutePath)) {
+                return [
+                    'relative_path' => $candidatePath,
+                    'absolute_path' => $candidateAbsolutePath,
+                ];
+            }
+        }
+
         return new WP_Error('media_not_found', 'Die angeforderte Datei wurde nicht gefunden.');
+    }
+
+    /**
+     * Vorhandene Fassung für ein fehlendes Bild: genau die Datei, die `/media-file` stattdessen ausliefert.
+     *
+     * @return string|null Pfad relativ zu uploads/, null ohne Ersatz
+     */
+    public function findStandIn(string $relativePath): ?string
+    {
+        $resolved = $this->resolveReadableMediaPath($relativePath);
+
+        return $resolved instanceof WP_Error ? null : $resolved['relative_path'];
+    }
+
+    /**
+     * 4.3.11: Hat die WebP-Konvertierung `bild.png` durch `bild.webp` ersetzt, zeigen ältere Verweise weiter auf die PNG-Datei.
+     * JPG, PNG und GIF weichen deshalb auf WebP aus. WebP und AVIF weichen auf das Originalformat aus, aber nur, wenn es
+     * genau eines gibt (gleichnamige Dateien mit verschiedenen Endungen können verschiedene Bilder sein).
+     *
+     * @return list<string>
+     */
+    private function alternativeFormats(string $relativePath): array
+    {
+        $alternatives = [];
+        foreach ($this->buildReadablePathCandidates($relativePath) as $candidate) {
+            $extension = (string) pathinfo($candidate, PATHINFO_EXTENSION);
+            if ($extension === '') {
+                continue;
+            }
+            $stem = substr($candidate, 0, -strlen($extension));
+            if (in_array(strtolower($extension), ['jpg', 'jpeg', 'png', 'gif'], true)) {
+                $alternatives[] = $stem . 'webp';
+                continue;
+            }
+            if (!in_array(strtolower($extension), ['webp', 'avif'], true)) {
+                continue;
+            }
+            $found = [];
+            foreach (['jpg', 'jpeg', 'png', 'gif'] as $original) {
+                $absolutePath = $this->resolveAbsolutePath($stem . $original);
+                if (is_string($absolutePath) && $this->isReadableFile($absolutePath)) {
+                    $found[] = $stem . $original;
+                }
+            }
+            if (count($found) === 1) {
+                $alternatives[] = $found[0];
+            }
+        }
+
+        return $alternatives;
     }
 
     private function isReadableFile(string $absolutePath): bool
