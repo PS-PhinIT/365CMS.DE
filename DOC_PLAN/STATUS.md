@@ -24,6 +24,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
 | Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
 | Visueller Seiten-Baukasten | 🔴 für 4.5.x vorgemerkt ([v4.5/README.md](v4.5/README.md)) | Entscheidungen D45-01 bis D45-06 |
+| Release 5.0 | 🔴 Funktionsliste steht ([v5.0/README.md](v5.0/README.md)) | Entscheidungen D50-01 bis D50-05 |
+| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4.4/AUDIT-PLAN.md](v4.4/AUDIT-PLAN.md)) | Korrekturen am Bestand erscheinen als 4.3.x |
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |

@@ -17,6 +17,7 @@ verwendet werden.
 7. [Release 4.3.5](v4.3.5/README.md) – Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ (ausgeliefert 27.12.2026)
 8. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview, Managed API und die Ergänzungen vom 29.12.2026
 9. [Release 4.5](v4.5/README.md) – visueller Seiten-Baukasten
+10. [Release 5.0](v5.0/README.md) – Funktionsliste aus dem Vergleich mit anderen CMS und Plugins
 
 ## Operative Workflows
 
