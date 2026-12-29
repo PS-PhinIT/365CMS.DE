@@ -101,7 +101,7 @@ final class MediaReferenceRewriter
     }
 
     /**
-     * Verweise auf `$oldRelative` (Pfad in uploads/) auf die Endung von `$newRelative` umstellen.
+     * Verweise auf `$oldRelative` (Pfad in uploads/) auf `$newRelative` (gleicher Ordner) umstellen.
      *
      * @param list<array{0:string, 1:int}> $rows Zeilen aus buildIndex() für den Dateinamen von `$oldRelative`
      * @return array{updated: int, leftover: string, changed: list<array{0:string, 1:int}>}
@@ -160,7 +160,7 @@ final class MediaReferenceRewriter
     }
 
     /**
-     * Ein Feldwert. Ersetzt wird nur die Endung; Schreibweise und Trennzeichen (`/`, `\/`, `%2F`) bleiben.
+     * Ein Feldwert. Ersetzt wird nur der Dateiname im selben Ordner; Schreibweise und Trennzeichen (`/`, `\/`, `%2F`) bleiben.
      *
      * @return array{value: string, count: int, leftover: bool}
      */
@@ -169,7 +169,7 @@ final class MediaReferenceRewriter
         $unchanged = ['value' => $value, 'count' => 0, 'leftover' => false];
         $oldExtension = (string) pathinfo($oldRelative, PATHINFO_EXTENSION);
         $newExtension = (string) pathinfo($newRelative, PATHINFO_EXTENSION);
-        if ($oldExtension === '' || $newExtension === '' || !str_contains($value, basename($oldRelative))) {
+        if ($oldExtension === '' || $newExtension === '' || dirname($oldRelative) !== dirname($newRelative) || !str_contains($value, basename($oldRelative))) {
             return $unchanged;
         }
         $path = implode('(?:\\\\?/|%2[Ff])', array_map(static fn (string $part): string => preg_quote($part, '~'), explode('/', $oldRelative)));
@@ -178,12 +178,12 @@ final class MediaReferenceRewriter
         $serialized = preg_match('/^(?:[aOC]:\d+:|s:\d+:")/', $value) === 1;
         $count = 0;
         $leftover = false;
-        $result = preg_replace_callback($pattern, function (array $match) use ($value, $oldRelative, $oldExtension, $newExtension, $serialized, &$count, &$leftover): string {
+        $result = preg_replace_callback($pattern, function (array $match) use ($value, $oldRelative, $newRelative, $serialized, &$count, &$leftover): string {
             $kind = $this->classify($match[1]);
             if ($kind === 'own' && !$serialized) {
                 $count++;
 
-                return $match[1] . substr($match[2], 0, -strlen($oldExtension)) . $newExtension;
+                return $match[1] . substr($match[2], 0, -strlen(basename($oldRelative))) . basename($newRelative);
             }
             // Bloßer Pfad ohne uploads/ als ganzer Feld- oder JSON-Wert: Bedeutung unklar, Original behalten.
             if ($kind === 'own' || ($kind === 'bare' && (trim($value) === $oldRelative || str_contains($value, '"' . $match[2])))) {

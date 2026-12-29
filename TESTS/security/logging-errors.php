@@ -167,3 +167,45 @@ T::run('AP-20 / 20.5: Log maskiert Geheimnisse in Fehlertexten externer Dienste 
         T::same($plain, $mask($plain), 'unverändert: ' . $plain);
     }
 });
+
+T::run('4.3.11: gleiche Warnungen werden zusammengefasst, Fehler nie', static function (): void {
+    $dir = sys_get_temp_dir() . '/cms-log-repeat-' . bin2hex(random_bytes(4)) . '/';
+    mkdir($dir);
+    $class = new ReflectionClass(Logger::class);
+    $logger = $class->newInstanceWithoutConstructor();
+    foreach (['logPath' => $dir, 'minLevel' => 'warning', 'channel' => 'probe'] as $name => $value) {
+        $class->getProperty($name)->setValue($logger, $value);
+    }
+    $file = $dir . 'probe-' . date('Y-m-d') . '.log';
+    $lines = static fn (string $path): array => is_file($path) ? (array) file($path, FILE_IGNORE_NEW_LINES) : [];
+
+    for ($i = 0; $i < 5; $i++) {
+        $logger->warning('Plugin veraltet.');
+        $logger->warning('Datei fehlt.', ['path' => 'a.png']);
+    }
+    $logger->warning('Datei fehlt.', ['path' => 'b.png']);
+    $logger->withChannel('zweiter')->warning('Plugin veraltet.');
+    T::same(3, count($lines($file)), 'je Meldung und Kontext eine Zeile', implode("\n", $lines($file)));
+    T::same(1, count($lines($dir . 'zweiter-' . date('Y-m-d') . '.log')), 'Kanäle zählen getrennt');
+
+    $logger->error('Fehler.');
+    $logger->error('Fehler.');
+    T::same(5, count($lines($file)), 'Fehler werden immer geschrieben');
+
+    // Letzten Eintrag vor das Zeitfenster legen.
+    $state = (array) json_decode((string) file_get_contents($dir . '.repeats.json'), true);
+    file_put_contents($dir . '.repeats.json', json_encode(array_map(static fn (array $entry): array => [$entry[0] - 3601, $entry[1]], $state)));
+    $logger->warning('Plugin veraltet.');
+    $all = $lines($file);
+    T::check(str_ends_with((string) end($all), 'Plugin veraltet. (seit dem letzten Eintrag 4-mal wiederholt)'), 'nächster Eintrag nennt die Wiederholungen', (string) end($all));
+
+    file_put_contents($file, '');
+    $logger->warning('Plugin veraltet.');
+    T::same(1, count($lines($file)), 'nach dem Leeren des Protokolls wieder sichtbar');
+    file_put_contents($dir . '.repeats.json', 'kaputt');
+    $logger->warning('Plugin veraltet.');
+    T::same(2, count($lines($file)), 'beschädigter Stand verhindert keinen Eintrag');
+
+    array_map('unlink', array_merge(glob($dir . '*') ?: [], [$dir . '.repeats.json']));
+    rmdir($dir);
+});

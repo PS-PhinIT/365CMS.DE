@@ -1,6 +1,6 @@
 # TNTSearch
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
 > **English summary:** TNTSearch provides the full-text search of 365CMS. Details in German below.
 
 ## Kurzbeschreibung

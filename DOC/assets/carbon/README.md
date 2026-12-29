@@ -2,7 +2,7 @@
 
 > **English summary:** Carbon is the central date and time library of 365CMS. Details in German below.
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Carbon:** 3.17.0 | **Status:** Aktiv
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Carbon:** 3.17.0 | **Status:** Aktiv
 
 ## Kurzbeschreibung
 

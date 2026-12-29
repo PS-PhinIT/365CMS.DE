@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose & Protokolle
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
 > **Routen:** `/admin/diagnose`, `/admin/monitor-assets`, `/admin/cms-logs`, `/admin/logs`, `/admin/logs/{operational,security-audit,php-errors,channels}` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_system_info`
 
 ## English (summary)
@@ -52,7 +52,7 @@ Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird übe
 
 | Komponente | Ziel | Hinweise |
 |---|---|---|
-| `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log |
+| `CMS\Logger` | `CMS/logs/<kanal>-JJJJ-MM-TT.log` | Kanäle über `Logger::instance()->withChannel('admin.posts')`; Mindest-Level `WARNING`, mit `CMS_DEBUG` `DEBUG` oder per Konstante `LOG_LEVEL` (Groß-/Kleinschreibung egal; ein unbekannter Wert gilt als nicht gesetzt); ab `CRITICAL` zusätzlich ins Audit-Log. Seit 4.3.11 steht eine gleiche Warnung desselben Kanals höchstens einmal je Stunde und mindestens einmal je Tagesdatei; der nächste Eintrag nennt die Zahl der Wiederholungen. Konstante `LOG_REPEAT_SECONDS` ändert die Zeit, `0` schaltet das Zusammenfassen ab, ebenso `CMS_DEBUG`. Fehler (`ERROR` und höher) werden immer geschrieben |
 | Editor-Skripte (Browser) | Browser-Konsole | Status-Meldungen von `editor-init.js` und `admin-content-editor.js` (`info`/`log`, z. B. `[EditorJS] [EJS-CHAIN-…]`) erscheinen seit 4.3.6 nur mit `CMS_DEBUG`: Admin- und Mitgliederbereich setzen dann `data-cms-debug="1"` am `<body>`. Warnungen und Fehler erscheinen immer |
 | `CMS\AuditLogger` | `cms_audit_log` | Kategorien `auth`, `content`, `theme`, `plugin`, `user`, `setting`, `media`, `system`, `security` |
 | Sicherheitsereignisse | `cms_security_log` | Firewall, Anti-Spam, Formulare, Community; volle IP-Adresse, seit 4.2.17 nach 7 Tagen gelöscht (Regel `security_log`) |
