@@ -107,9 +107,11 @@ T::run('AP-14 Nachtrag: Tabler-Statusfarben im Admin und Mitgliederbereich errei
     }
     $fills = ['success' => ['#2fb344', 62], 'warning' => ['#f59f00', 55], 'info' => ['#4299e1', 62], 'orange' => ['#f76707', 62], 'danger' => ['#d63939', 85]];
     foreach ($fills as $variant => [$hex, $percent]) {
-        T::check(preg_match('/:is\(\.badge, \.avatar\)[^{]*\.bg-' . $variant . '[^{]*:not\(\.text-dark\) \{ background-color: color-mix\(in srgb, var\(--tblr-' . $variant . '\) ' . $percent . '%, #000\) !important; \}/', $shared) === 1, 'Abzeichen .bg-' . $variant . ': Fläche abgedunkelt');
+        T::check(preg_match('/:is\(\.badge, \.avatar\)[^{]*\.bg-' . $variant . '[^{]*:not\(\.text-dark\) \{ background-color: color-mix\(in srgb, var\(--tblr-' . $variant . '\) ' . $percent . '%, #000\) !important;( color: #fff !important;)? \}/', $shared) === 1, 'Abzeichen .bg-' . $variant . ': Fläche abgedunkelt');
         T::check(a11yContrast('#ffffff', a11yMixWithBlack($hex, $percent)) >= 4.5, sprintf('Weiß auf .bg-%s %s: %.2f:1', $variant, a11yMixWithBlack($hex, $percent), a11yContrast('#ffffff', a11yMixWithBlack($hex, $percent))));
     }
+    // Tabler setzt auf Warnflächen dunkle Schrift; auf der abgedunkelten Fläche war „302“ bei den Weiterleitungen nicht lesbar.
+    T::check(preg_match('/\.bg-warning, \.bg-yellow\):not\(\.text-dark\) \{[^}]*color: #fff !important; \}/', $shared) === 1, 'Abzeichen .bg-warning: Schrift weiß');
     T::check(str_contains($shared, '.btn-teal { --tblr-btn-variant: color-mix(in srgb, var(--tblr-teal) 62%, #000);'), 'Gefüllter Button btn-teal abgedunkelt (3,0:1)');
     T::check(a11yContrast('#ffffff', a11yMixWithBlack('#0ca678', 52)) >= 4.5, 'btn-teal im Hover (52 %) mit weißer Schrift über 4,5:1');
     T::check(preg_match('/\.btn-outline-success:not\(:hover\):not\(:focus\):not\(:active\):not\(\.active\) \{\s*color: color-mix\(in srgb, var\(--tblr-success\) 62%, #000\);/', $shared) === 1, 'btn-outline-success im Ruhezustand (2,4:1)');
