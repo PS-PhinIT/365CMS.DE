@@ -399,10 +399,11 @@ final class SiteSearchService
      * nicht leere Wert gilt (z. B. `['title_en', 'title']` für englische Inhalte mit deutschem Fallback).
      * `where` schränkt die Tabelle ein (Status, Sprache). Jede Zeile erhält `_search_score` und
      * `_search_date`. Optional `index` = `['type' => …, 'locale' => …]`: Treffer des Suchindex werden
-     * zusätzlich geprüft; Treffer nur über die Grundform zählen halb.
+     * zusätzlich geprüft; Treffer nur über die Grundform zählen halb. Optional `extra` (weitere Spalten für die LIKE-Vorauswahl)
+     * mit `extra_text` (Spaltenwert → durchsuchbarer Text): Ein Treffer zählt nur, wenn der Text ihn enthält, nicht der Rohwert.
      *
      * @param array{query:string, terms:list<string>, words:list<string>, variants?:array<string, list<string>>} $parsed
-     * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, index?:array{type:string, locale:string}} $source
+     * @param array{table:string, alias:string, where:string, params?:list<mixed>, title:list<string>, excerpt:list<string>, content:list<string>, date:list<string>, extra?:list<string>, extra_text?:callable(string): string, index?:array{type:string, locale:string}} $source
      * @return list<array<string, mixed>>
      */
     public function searchTable(array $parsed, array $source): array
@@ -416,6 +417,7 @@ final class SiteSearchService
             self::columnExpression($alias, $source['title']),
             self::columnExpression($alias, $source['excerpt']),
             self::columnExpression($alias, $source['content']),
+            self::columnExpression($alias, $source['extra'] ?? []),
         ], static fn(string $expression): bool => $expression !== ''));
 
         $conditions = [];
@@ -446,6 +448,7 @@ final class SiteSearchService
                 $source['title'],
                 $source['excerpt'],
                 $source['content'],
+                $source['extra'] ?? [],
                 $source['date']
             )));
             $selectList = implode(', ', array_map(static fn(string $column): string => "{$alias}.{$column}", $columns));
@@ -482,6 +485,9 @@ final class SiteSearchService
             $title = self::fold(self::firstValue($row, $source['title']));
             $excerpt = self::fold(self::htmlToText(self::firstValue($row, $source['excerpt'])));
             $body = self::fold(self::plainText(self::firstValue($row, $source['content'])));
+            foreach ($source['extra'] ?? [] as $column) {
+                $body .= ' ' . self::fold(($source['extra_text'])((string) ($row[$column] ?? '')));
+            }
             $terms = $parsed['terms'];
             $weight = 1.0;
             $variantTerms = self::matchingVariants($title . ' ' . $excerpt . ' ' . $body, $terms, $parsed['variants'] ?? []);
@@ -504,7 +510,7 @@ final class SiteSearchService
             $row['_search_date'] = self::firstValue($row, $source['date']);
             if ($projected) {
                 // Inhalt wird nur zum Abgleich gebraucht; hydrate() lädt ihn für die Endtreffer neu.
-                foreach ($source['content'] as $column) {
+                foreach (array_merge($source['content'], $source['extra'] ?? []) as $column) {
                     unset($row[$column]);
                 }
                 $row['_search_table'] = $source['table'];

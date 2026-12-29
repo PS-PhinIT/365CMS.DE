@@ -20,6 +20,7 @@ use CMS\PageManager;
 use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
 use CMS\Services\ContentMediaPlacementService;
@@ -433,7 +434,7 @@ class PagesModule
      */
     public function save(array $post, int $userId): array
     {
-        $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true]));
+        $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true]));
         if ($invalidInputField !== '') {
             return ['success' => false, 'error' => 'Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden und erneut speichern.'];
         }
@@ -561,6 +562,17 @@ class PagesModule
             return ['success' => false, 'error' => 'Dieser englische Slug ist bereits vergeben.'];
         }
 
+        // Eigene Felder (4.4.0, V44-01): Pflichtfelder gelten erst beim Einreichen und Veröffentlichen.
+        $customFields = CustomFieldService::getInstance()->applyInput(
+            'page',
+            $post,
+            isset($existingPage['custom_fields_json']) ? (string) $existingPage['custom_fields_json'] : null,
+            $status !== ContentStatus::DRAFT
+        );
+        if ($customFields['error'] !== null) {
+            return ['success' => false, 'error' => $customFields['error']];
+        }
+
         try {
             $contentMediaPlacement = ContentMediaPlacementService::getInstance();
             [$content, $contentEn] = $contentMediaPlacement->relocateTemporaryContentMediaBatch([$content, $contentEn], 'page', $slug);
@@ -592,6 +604,7 @@ class PagesModule
             'content_updated_at' => $contentUpdatedAtInput['value'],
             'page_template' => PageTemplateService::DEFAULT_TEMPLATE,
             'page_meta_json' => null,
+            'custom_fields_json' => $customFields['json'],
         ];
 
         if ($templateSelection['provided']) {
@@ -642,7 +655,7 @@ class PagesModule
                     // Update meta fields
                     $this->db->execute(
                         "UPDATE {$this->prefix}pages 
-                             SET slug = ?, slug_en = ?, title_en = ?, content_en = ?, show_title_toc = ?, category_id = ?, featured_image = ?, meta_title = ?, meta_description = ?, content_updated_at = ?, page_template = ?, page_meta_json = ?
+                             SET slug = ?, slug_en = ?, title_en = ?, content_en = ?, show_title_toc = ?, category_id = ?, featured_image = ?, meta_title = ?, meta_description = ?, content_updated_at = ?, page_template = ?, page_meta_json = ?, custom_fields_json = ?
                          WHERE id = ?",
                         [
                             (string)$savePayload['slug'],
@@ -657,6 +670,7 @@ class PagesModule
                             $savePayload['content_updated_at'],
                             (string)($savePayload['page_template'] ?? PageTemplateService::DEFAULT_TEMPLATE),
                             $savePayload['page_meta_json'] ?? null,
+                            $savePayload['custom_fields_json'] ?? null,
                             $newId,
                         ]
                     );
@@ -1288,6 +1302,11 @@ class PagesModule
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Status', $currentPage['status'] ?? '', $revision['status'] ?? '');
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Seitenvorlage', $currentPage['page_template'] ?? '', $revision['page_template'] ?? '');
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Vorlagen-Zusatzfelder', $currentPage['page_meta_json'] ?? '', $revision['page_meta_json'] ?? '');
+        $currentFields = CustomFieldService::getInstance()->describe(is_string($currentPage['custom_fields_json'] ?? null) ? $currentPage['custom_fields_json'] : null);
+        $revisionFields = CustomFieldService::getInstance()->describe(is_string($revision['custom_fields_json'] ?? null) ? $revision['custom_fields_json'] : null);
+        foreach ($currentFields + $revisionFields as $key => $field) {
+            $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Feld: ' . $field['label'], $currentFields[$key]['text'] ?? '', $revisionFields[$key]['text'] ?? '');
+        }
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Aktualisierungsdatum', $currentPage['content_updated_at'] ?? '', $revision['content_updated_at'] ?? '');
         $this->appendRevisionContentDiff($changedFields, $fieldDiffs, 'Inhalt (DE)', $currentPage['content'] ?? '', $revision['content'] ?? '');
         $this->appendRevisionContentDiff($changedFields, $fieldDiffs, 'Inhalt (EN)', $currentPage['content_en'] ?? '', $revision['content_en'] ?? '');

@@ -2138,6 +2138,7 @@ default:
   "exchange.type.page": "Seiten"
   "exchange.type.post": "Beiträge"
   "exchange.type.hub_site": "Hub-Sites"
+  "exchange.type.custom_field_group": "Eigene Felder (Definitionen)"
   "exchange.export.title": "Exportieren"
   "exchange.export.types": "Inhalte"
   "exchange.export.statuses": "Status (Seiten und Beiträge)"

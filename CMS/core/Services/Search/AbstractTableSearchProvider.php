@@ -16,6 +16,7 @@ namespace CMS\Services\Search;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\ContentTypes\SearchDocument;
 use CMS\Services\ContentTypes\SearchDocumentProvider;
 use CMS\Services\SiteSearchService;
@@ -252,6 +253,10 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             $columns[] = 'slug_en';
         }
 
+        if ($this->hasColumn(CustomFieldService::COLUMN)) {
+            $columns[] = CustomFieldService::COLUMN;
+        }
+
         return implode(', ', array_map(
             static fn (string $column): string => 'c.' . $column,
             array_values(array_unique($columns))
@@ -277,6 +282,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         if (mb_strlen($excerpt) > self::EXCERPT_LENGTH) {
             $fullExcerpt = $manualExcerpt ? $excerpt : '';
             $excerpt = rtrim(mb_substr($excerpt, 0, self::EXCERPT_LENGTH - 1)) . '…';
+        }
+
+        // 4.4.0 (V44-01): öffentliche Felder mit „in der Suche“, nach dem Auszug, damit er nur aus dem Inhalt entsteht.
+        $customFields = $row[CustomFieldService::COLUMN] ?? null;
+        if (is_string($customFields) && $customFields !== '') {
+            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale));
         }
 
         $updatedAt = '';

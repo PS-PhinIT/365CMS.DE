@@ -31,10 +31,10 @@ final class MediaReferenceRewriter
      * @var array<string, array{columns: list<string>, type: string}>
      */
     public const TARGETS = [
-        'posts' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'post_meta_json'], 'type' => 'post'],
-        'pages' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'page_meta_json'], 'type' => 'page'],
-        'post_revisions' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en'], 'type' => ''],
-        'page_revisions' => ['columns' => ['content', 'content_en', 'excerpt', 'page_meta_json'], 'type' => ''],
+        'posts' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'post_meta_json', 'custom_fields_json'], 'type' => 'post'],
+        'pages' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'page_meta_json', 'custom_fields_json'], 'type' => 'page'],
+        'post_revisions' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'custom_fields_json'], 'type' => ''],
+        'page_revisions' => ['columns' => ['content', 'content_en', 'excerpt', 'page_meta_json', 'custom_fields_json'], 'type' => ''],
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],

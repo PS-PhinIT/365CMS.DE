@@ -111,6 +111,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `landing_page_plugins` | Filter | `[]` | Landingpage-Bausteine (`name`, `description`, `version`, `targets`) |
 | `cms_post_sponsorship` | Filter | `?array $sponsorship, array\|object $row` | seit 4.3.5: Kennzeichnung „Anzeige“ eines Beitrags beim Lesen (`null` = nicht gekennzeichnet). Die Rückgabe wird normalisiert; Badge, Linkregel, JSON-LD, RSS und `news.xml` folgen ihr ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)) |
 | `cms_sponsored_badge_html` | Filter | `string $html, array $sponsorship, array\|object $post, string $context, string $locale` | seit 4.3.5: HTML des Badges bzw. Hinweiskastens (`$context` = `list`, `card`, `single`, `compact`, `notice` …) aus `cms_post_sponsored_badge()` |
+| `cms_custom_fields_html` | Filter | `string $html, array $values, array\|object $content, string $locale` | seit 4.4.0: Liste der eigenen Felder aus `cms_custom_fields_html()`; Rückgabe ist HTML und muss escaped sein ([CUSTOM-FIELDS.md](../admin/pages-posts/CUSTOM-FIELDS.md)) |
 | `cms_link_rel_policy` | Filter | `list<string> $add, string $href, string $rel, LinkContext $context, bool $external` | seit 4.3.5: zusätzliche `rel`-Tokens je Link beim Ausgeben von Beiträgen, Seiten und Feed-Volltext. Nur Werte der `rel`-Allowlist werden übernommen, vorhandene lassen sich nicht entfernen |
 
 ### Plugins, Admin, Benutzer, Abos

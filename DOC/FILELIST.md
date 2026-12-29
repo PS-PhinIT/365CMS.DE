@@ -195,7 +195,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Extension points | `FeatureHooks\Registry`, `BatchJobService`, `PrivateStorageService`, `IntegratedPluginService`, `PluginMigration\PluginMigrator`, `Retention\RetentionRule`, `EditorJs\EditorJsBlockRegistry`, `ContentTypes\ContentTypeRegistry` ([core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md)) |
 | Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Security/StoredSecretKeyReport` (key IDs of stored secrets for the security audit, 4.3.4), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
 | Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/UploadPathRepairService` (4.3.6), `Media/WebpConversionService`, `Media/MediaReferenceRewriter` (4.3.7), `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
-| Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
+| Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` (4.4.0), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Web server | `WebServer/WebServerConfigService`, `WebServer/WebServerDetector`, `WebServer/HtaccessInspector`, `WebServer/RewriteRuleSet`, `WebServer/HosterCatalog` (4.3.8) |
 | Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
@@ -217,7 +217,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 The current admin tree contains HTTP entries, modules, views, shared partials, log UI and settings tabs:
 
 - `CMS/admin/*.php`. HTTP entry points
-- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`)
+- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`)
 - `CMS/admin/views/`, templates
 - `CMS/admin/partials/`, shared chrome (including sidebar)
 - `CMS/admin/logs/`, log UI helpers

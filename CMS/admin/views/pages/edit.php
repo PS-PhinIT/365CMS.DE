@@ -561,6 +561,10 @@ $isEnglishEditorView = $editorLocale === 'en';
                     </div>
 
                     <div class="cms-page-editor-extras" id="pageEditorExtras">
+                        <?php
+                        $customFieldsCard = ['type' => 'page', 'row' => (array) ($page ?? [])];
+                        require __DIR__ . '/../partials/custom-fields-card.php';
+                        ?>
                         <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
                             <details class="card cms-edit-card h-100 w-100 cms-collapsible-card cms-collapsible-card--seo">
                                 <summary class="card-header cms-collapsible-card__summary">

@@ -69,6 +69,15 @@ Seit 4.3.6 bleibt die Website unter `/en/…` in der englischen Sprachfassung:
 
 **Cookie-Banner des Themes** (nur ohne Rechtsmodul des Core): Der Banner steht mit `hidden` im HTML und wird erst per Skript eingeblendet, wenn noch keine Wahl gespeichert ist; ohne JavaScript bleibt er unsichtbar.
 
+### Eigene Felder (seit 4.4.0)
+
+Kernhelfer in `CMS/includes/functions/custom-fields.php` ([CUSTOM-FIELDS.md](../admin/pages-posts/CUSTOM-FIELDS.md)). Sie liefern nur aktive, öffentliche Felder; `$inhalt` ist die Beitrags- oder Seitenzeile mit `custom_fields_json`:
+
+- `cms_custom_field_html($inhalt, $schluessel, ?$sprache = null)`: ausgabefertiges HTML eines Feldes oder `''`.
+- `cms_custom_field($inhalt, $schluessel, $standard = null)`: roher, geprüfter Wert; vor der Ausgabe escapen.
+- `cms_custom_fields($inhalt, ?$sprache = null)`: alle Felder mit `label`, `type`, `value`, `html`.
+- `cms_custom_fields_html($inhalt, ?$sprache = null)`: `<dl class="cms-custom-fields">` der Gruppen mit *Automatisch unter dem Inhalt*. `cms-default` gibt sie in `blog-single.php` und `page.php` unter dem Inhalt aus.
+
 ### Kennzeichnung „Anzeige“
 
 Seit 4.3.5 ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)). Kernhelfer für jedes Theme (`CMS/includes/functions/sponsored-content.php`):

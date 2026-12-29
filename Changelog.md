@@ -4,6 +4,22 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [Unreleased]
+
+Entwicklungsstand der Linie 4.4 (Welle 1 von 6: eigene Felder). 4.4.0 erscheint erst mit allen Wellen.
+
+### Hinzugefügt
+- *Bausteine → Eigene Felder*: Feldgruppen mit elf Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
+- Theme-Helfer `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` und `cms_custom_fields_html()`, Filter `cms_custom_fields_html`; `cms-default` gibt Gruppen mit automatischer Ausgabe unter dem Inhalt aus.
+- Export/Import: neuer Typ „Eigene Felder (Definitionen)“.
+- Neue Testsuiten `custom-fields` und `schema-v30`.
+
+### Behoben
+- Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
+
+**Upgrade-Hinweise**
+- Schema v30, nur hinzufügend: Tabellen `custom_field_groups` und `custom_fields`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+
 ## [4.3.9] - 2026-12-28
 
 ### Hinzugefügt

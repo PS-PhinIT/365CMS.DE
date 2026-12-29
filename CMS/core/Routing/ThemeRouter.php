@@ -405,6 +405,21 @@ final class ThemeRouter
     }
 
     /**
+     * Eigene Felder in der Seitensuche (4.4.0, V44-01), nur wenn es durchsuchbare gibt.
+     *
+     * @return array{}|array{extra: list<string>, extra_text: \Closure(string): string}
+     */
+    private function customFieldSearchSource(string $locale): array
+    {
+        $customFields = Services\Content\CustomFields\CustomFieldService::getInstance();
+
+        return $customFields->hasSearchableFields() ? [
+            'extra' => [Services\Content\CustomFields\CustomFieldService::COLUMN],
+            'extra_text' => static fn (string $json): string => $customFields->searchText($json, $locale),
+        ] : [];
+    }
+
+    /**
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
      */
@@ -421,7 +436,7 @@ final class ThemeRouter
             'content' => $english ? ['content_en', 'content'] : ['content'],
             'date' => ['published_at', 'created_at'],
             'index' => ['type' => 'page', 'locale' => $locale],
-        ]);
+        ] + $this->customFieldSearchSource($locale));
 
         foreach ($rows as &$row) {
             $row['_type'] = 'page';
@@ -449,7 +464,7 @@ final class ThemeRouter
             'content' => $english ? ['content_en', 'content'] : ['content'],
             'date' => ['published_at', 'created_at'],
             'index' => ['type' => 'post', 'locale' => $locale],
-        ]);
+        ] + $this->customFieldSearchSource($locale));
 
         foreach ($rows as &$row) {
             $row['_type'] = 'post';

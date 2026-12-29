@@ -15,6 +15,9 @@
  * Kennzeichnung nie (S-04, D435-14): Fehlt sie im Datensatz (z. B. älterer Export), bleibt die des vorhandenen Beitrags.
  * Jede übernommene Änderung schreibt `post.sponsored_changed` mit `source = import` (S-03).
  *
+ * 4.4.0 (V44-01): Eigene Felder (`custom_fields_json`) laufen über CustomFieldService: Nur exportierbare Felder mit Definition
+ * gelangen ins Paket, beim Import wird jeder Wert gegen die Definition dieser Installation geprüft.
+ *
  * @package CMSv2\Core\Services
  */
 
@@ -24,6 +27,7 @@ namespace CMS\Services\Exchange;
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
@@ -44,10 +48,10 @@ final class ContentRowExchangeProvider implements ExchangeProvider
     /** Spalten, die exportiert werden (sofern vorhanden). */
     private const COLUMNS = [
         'page' => ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'status', 'hide_title', 'show_title_toc',
-            'featured_image', 'meta_title', 'meta_description', 'page_template', 'page_meta_json', 'author_id', 'category_id',
+            'featured_image', 'meta_title', 'meta_description', 'page_template', 'page_meta_json', 'custom_fields_json', 'author_id', 'category_id',
             'created_at', 'updated_at', 'published_at', 'planned_at', 'content_updated_at'],
         'post' => ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status',
-            'author_id', 'author_display_name', 'author_display_url', 'post_template', 'post_meta_json', 'category_id', 'tags',
+            'author_id', 'author_display_name', 'author_display_url', 'post_template', 'post_meta_json', 'custom_fields_json', 'category_id', 'tags',
             'allow_comments', 'meta_title', 'meta_description', 'created_at', 'updated_at', 'published_at', 'planned_at', 'content_updated_at'],
     ];
 
@@ -107,6 +111,9 @@ final class ContentRowExchangeProvider implements ExchangeProvider
         foreach ($rows as $row) {
             $next = (int) $row['id'];
             $row['id'] = (int) $row['id'];
+            if (array_key_exists('custom_fields_json', $row)) {
+                $row['custom_fields_json'] = CustomFieldService::getInstance()->exportJson($row['custom_fields_json'] !== null ? (string) $row['custom_fields_json'] : null);
+            }
             if ($this->type === 'post') {
                 $row['category_ids'] = array_map('intval', $this->db->get_col("SELECT category_id FROM {$this->prefix}post_category_rel WHERE post_id = ?", [$row['id']]) ?: []);
                 $row['tag_ids'] = array_map('intval', $this->db->get_col("SELECT tag_id FROM {$this->prefix}post_tag_rel WHERE post_id = ?", [$row['id']]) ?: []);
@@ -163,6 +170,10 @@ final class ContentRowExchangeProvider implements ExchangeProvider
             $values['slug_en'] = null;
         }
         $sponsorship = $this->reconcileSponsorship($values, $targetId, $context);
+        if (array_key_exists('custom_fields_json', $values)) {
+            $stored = $targetId > 0 ? $this->db->get_var("SELECT custom_fields_json FROM {$this->table()} WHERE id = ? LIMIT 1", [$targetId]) : null;
+            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($stored) ? $stored : null);
+        }
 
         try {
             if ($targetId > 0) {
@@ -264,6 +275,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider
                 'featured_image' => mb_substr(ExchangeSupport::rewriteMedia(ExchangeSupport::text($value, 500), $context), 0, 500),
                 'author_display_url' => filter_var($value, FILTER_VALIDATE_URL) !== false ? mb_substr((string) $value, 0, 500) : '',
                 'page_meta_json', 'post_meta_json' => $this->metaJson($value, $context),
+                'custom_fields_json' => is_string($value) ? ExchangeSupport::rewriteMedia($value, $context) : null,
                 'status' => in_array($value, self::STATUSES, true) ? $value : 'draft',
                 'author_id' => $context->authorFor((int) $value),
                 'category_id' => (int) $value > 0 ? ($context->resolve('category', (int) $value) ?? null) : null,

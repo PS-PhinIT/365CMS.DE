@@ -1,5 +1,8 @@
 # 365CMS 4.4: Entscheidungen
 
+> **Stand:** 2026-12-29 | D44-01 und D44-03 (Teil Beiträge/Seiten) sind wie empfohlen umgesetzt. Die übrigen Zeilen sind
+> Empfehlungen, die vor ihrer Welle bestätigt werden.
+
 | ID | Entscheidung | Empfohlene Richtung | Blockiert |
 |---|---|---|---|
 | D44-01 | Custom-Field-Speicher für Bestandszeilen | versionsfähiges `custom_fields_json` über typisierten Service; relationale Tabellen für Definitionen | V44-01 |

@@ -1,6 +1,6 @@
 # 365CMS 4.4: Inhalte, Vorschau und Headless-Verträge
 
-> **Stand:** 2026-11-23 | **Ausgangsbasis nach 4.3:** CLI + Alerting produktiv | **Ziel:** 4.4.0
+> **Stand:** 2026-12-29 | **Ausgangsbasis nach 4.3:** CLI + Alerting produktiv | **Ziel:** 4.4.0 | **Umsetzung:** Welle 1 fertig, Wellen 2 bis 6 offen ([ROADMAP.md](ROADMAP.md))
 
 4.4 bündelt vier architektonisch zusammenhängende Initiativen. Sie nutzen die
 vorhandenen PHP-8.4-Dienste, Provider-Registries und Editor-/API-Verträge, ohne ein

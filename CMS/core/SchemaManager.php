@@ -49,8 +49,11 @@ class SchemaManager
      * nur zur Laufzeit angelegt), Spalte `post_tag_rel.sort_at`, die Indizes aus Services\Schema\SchemaV29::DEFERRED_INDEXES und die
      * Datenübernahmen aus Services\Schema\SchemaV29 (`published_at`, Legacy-Schlagwörter, gehashte Sitzungskennungen). Indexaufbau
      * und Übernahmen auf großen Tabellen laufen nur im Datenbank-Update, nicht im Web-Request (DOC_PLAN/v4.3.6/AUDIT-4.3.6.md F8-1).
+     *
+     * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (Feldgruppen und Felder) und die Spalte
+     * `custom_fields_json` an `posts`, `pages`, `post_revisions` und `page_revisions` (Services\Content\CustomFields, V44-01).
      */
-    public const SCHEMA_VERSION = 'v29';
+    public const SCHEMA_VERSION = 'v30';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -126,6 +129,17 @@ class SchemaManager
     public const FEATURE_TABLES_V29 = ['spam_blacklist', 'monitoring_trends'];
 
     /**
+     * v30 (Release 4.4.0): Definitionen der eigenen Felder. Die Werte stehen als versioniertes JSON in `custom_fields_json` am
+     * Inhalt (D44-01). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields'];
+
+    /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
+    public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
+
+    /**
      * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26,
      * FEATURE_TABLES_V27, FEATURE_TABLES_V28 und FEATURE_TABLES_V29). v29 verlangt alle Spalten von `spam_blacklist` und
      * `monitoring_trends` sowie `post_tag_rel.sort_at`. v28 verlangt alle Spalten von `alert_state`. v27 ergänzt `notifications.group_key` und `notifications.event_count` sowie die nach PR #1
@@ -138,8 +152,8 @@ class SchemaManager
     public const REQUIRED_COLUMNS = [
         'users' => ['password_changed_at'],
         'passkey_credentials' => ['user_verified'],
-        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en'],
-        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at'],
+        'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json'],
+        'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
         'kb_entries' => ['expires_at', 'review_due_at'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
         'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
@@ -148,14 +162,16 @@ class SchemaManager
         'community_badges' => ['description_en'],
         'community_posts' => ['deleted_at'],
         'mail_queue' => ['content_type', 'source', 'max_attempts', 'locked_at', 'last_attempt_at', 'error_category'],
-        'post_revisions' => ['revision_type', 'created_by', 'fingerprint'],
-        'page_revisions' => ['created_by'],
+        'post_revisions' => ['revision_type', 'created_by', 'fingerprint', 'custom_fields_json'],
+        'page_revisions' => ['created_by', 'custom_fields_json'],
         'roles' => ['member_dashboard_access', 'sort_order'],
         'ai_quota_usage' => ['scope_name', 'period_key', 'user_id', 'provider_id', 'request_count', 'character_count'],
         'alert_state' => ['alert_key', 'source', 'severity', 'title', 'message', 'context_json', 'first_raised_at', 'last_raised_at', 'last_sent_at', 'last_channels', 'occurrences', 'suppressed_count', 'acknowledged_at', 'acknowledged_by', 'resolved_at'],
         'post_tag_rel' => ['sort_at'],
         'spam_blacklist' => ['id', 'type', 'value', 'created_at'],
         'monitoring_trends' => ['id', 'captured_hour', 'captured_at', 'response_time_ms', 'response_status_code', 'response_has_error', 'disk_used_percent', 'disk_free_bytes', 'disk_total_bytes', 'cron_last_run_at', 'cron_lag_minutes', 'created_at', 'updated_at'],
+        'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
+        'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
     ];
 
     /**
@@ -391,6 +407,7 @@ class SchemaManager
                 trash_slug_en VARCHAR(200) DEFAULT NULL,
                 trashed_at DATETIME DEFAULT NULL,
                 trashed_by INT UNSIGNED DEFAULT NULL,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_status (status),
                 INDEX idx_author (author_id),
@@ -418,6 +435,7 @@ class SchemaManager
                 page_meta_json TEXT DEFAULT NULL,
                 created_by INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 INDEX idx_page_id (page_id),
                 INDEX idx_author (author_id),
                 INDEX idx_created_at (created_at)
@@ -653,6 +671,7 @@ class SchemaManager
                 trash_slug_en VARCHAR(255) DEFAULT NULL,
                 trashed_at DATETIME DEFAULT NULL,
                 trashed_by INT UNSIGNED DEFAULT NULL,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 INDEX idx_slug_en (slug_en),
                 INDEX idx_author (author_id),
                 INDEX idx_category (category_id),
@@ -694,6 +713,7 @@ class SchemaManager
                 meta_description TEXT DEFAULT NULL,
                 fingerprint CHAR(40) DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 INDEX idx_post_id (post_id),
                 INDEX idx_author_id (author_id),
                 INDEX idx_created_at (created_at)
@@ -2381,6 +2401,40 @@ class SchemaManager
                 UNIQUE KEY uniq_captured_hour (captured_hour),
                 INDEX idx_captured_at (captured_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Monitoring: stündliche Trend-Snapshots'",
+
+            // ── v30 (Release 4.4.0, V44-01): Definitionen der eigenen Felder ─────
+            'custom_field_groups' => "CREATE TABLE IF NOT EXISTS {$p}custom_field_groups (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(150) NOT NULL,
+                slug VARCHAR(100) NOT NULL,
+                target_types_json TEXT DEFAULT NULL,
+                settings_json TEXT DEFAULT NULL,
+                sort_order INT NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_slug (slug)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Felder: Feldgruppen'",
+
+            'custom_fields' => "CREATE TABLE IF NOT EXISTS {$p}custom_fields (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                group_id INT UNSIGNED NOT NULL,
+                name VARCHAR(150) NOT NULL,
+                field_key VARCHAR(60) NOT NULL,
+                type VARCHAR(30) NOT NULL,
+                help_text VARCHAR(255) DEFAULT NULL,
+                rules_json TEXT DEFAULT NULL,
+                options_json TEXT DEFAULT NULL,
+                sort_order INT NOT NULL DEFAULT 0,
+                is_public TINYINT(1) NOT NULL DEFAULT 1,
+                is_searchable TINYINT(1) NOT NULL DEFAULT 0,
+                is_exportable TINYINT(1) NOT NULL DEFAULT 1,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_field_key (field_key),
+                INDEX idx_group_sort (group_id, sort_order)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Felder: Felddefinitionen'",
         ];
     }
 
@@ -3243,7 +3297,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3325,6 +3379,15 @@ class SchemaManager
             'sort_at',
             "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at TIMESTAMP NULL DEFAULT NULL"
         );
+
+        // v30 (4.4.0, V44-01): Werte der eigenen Felder am Inhalt und in seinen Revisionen.
+        foreach (self::CUSTOM_FIELD_VALUE_TABLES as $valueTable) {
+            $this->ensureColumnExists(
+                $this->prefix . $valueTable,
+                'custom_fields_json',
+                "ALTER TABLE {$this->prefix}{$valueTable} ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL"
+            );
+        }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).
         $paymentColumns = [

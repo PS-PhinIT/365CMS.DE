@@ -1,6 +1,6 @@
 # 365CMS 4.4: Lieferplan
 
-> **Stand:** 2026-11-23 | **Voraussetzung:** 4.3.0 mit CLI und Alerting
+> **Stand:** 2026-12-29 | **Voraussetzung:** 4.3.0 mit CLI und Alerting
 
 ## W0 – Architekturfreigabe
 
@@ -21,6 +21,11 @@ Preview-Vertrag.
 
 **Gate:** ein Page-/Post-Feld bleibt bei Speichern, Revision, Export, Import,
 Suche, Trash und Restore erhalten.
+
+**Stand 29.12.2026: umgesetzt**, Gate über HTTP an einer Wegwerf-Installation geprüft (Suiten `custom-fields`, `schema-v30`).
+Festlegungen: Schlüssel und Typ sind nach dem Anlegen unveränderlich; Löschen einer Definition löscht keine Werte; Werte gelten
+bis W3 für alle Sprachen. Offen: Pflichtfelder bei Mehrfachaktion und Freigabe, Wiederherstellen einer Seitenrevision (gibt es
+im Core für Seiten nicht, nur den Vergleich).
 
 ## W2 – Content Types und Integrationsprovider
 

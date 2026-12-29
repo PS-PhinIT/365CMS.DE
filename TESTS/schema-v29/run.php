@@ -46,14 +46,16 @@ $src = static fn (string $file): string => str_replace("\r\n", "\n", (string) fi
 $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
 
 T::run('Versionsstand', static function () use ($src): void {
-    T::same('v29', SchemaManager::SCHEMA_VERSION, 'SchemaManager::SCHEMA_VERSION ist v29');
+    T::check(version_compare(substr(SchemaManager::SCHEMA_VERSION, 1), '29', '>='), 'SchemaManager::SCHEMA_VERSION ist v29 (4.3.6) oder neuer');
     T::same(SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager nennt dieselbe Marke');
 });
 
 T::run('Neue Tabellen spam_blacklist und monitoring_trends (RACE-06, REFS-25)', static function () use ($queries): void {
     T::same(['spam_blacklist', 'monitoring_trends'], SchemaManager::FEATURE_TABLES_V29, 'FEATURE_TABLES_V29 enthält genau die zwei Tabellen');
-    T::same(121, count($queries), '121 Tabellendefinitionen (119 bis v28 + 2)');
-    T::same(SchemaManager::FEATURE_TABLES_V29, array_slice(array_keys($queries), -2), 'Definitionen stehen am Ende von getSchemaQueries()');
+    // Seit 4.4.0 (v30) folgen custom_field_groups und custom_fields (Suite schema-v30).
+    $after = count(SchemaManager::FEATURE_TABLES_V30);
+    T::same(121 + $after, count($queries), '121 Tabellendefinitionen bis v29 (119 bis v28 + 2), dazu die Tabellen ab v30');
+    T::same(SchemaManager::FEATURE_TABLES_V29, array_slice(array_keys($queries), -2 - $after, 2), 'Definitionen stehen hinter v28 und vor v30');
     $expected = [
         'spam_blacklist' => [
             'columns' => [['id', 'int unsigned', 'NO', null, true], ['type', 'varchar(20)', 'NO', 'word', false], ['value', 'varchar(255)', 'NO', null, false], ['created_at', 'timestamp', 'YES', 'CURRENT_TIMESTAMP', false]],
@@ -122,9 +124,9 @@ T::run('Einbindung (Quelltext)', static function () use ($src): void {
     $migration = $src('core/MigrationManager.php');
     $schema = $src('core/SchemaManager.php');
     $runner = $src('core/DatabaseUpdateRunner.php');
-    T::check(str_contains($migration, 'SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29) as $featureTable'), 'Update legt die v29-Tabellen über dieselbe Definition an');
-    T::check(str_contains($schema, 'self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29) as $table'), 'Laufzeitprüfung legt die v29-Tabellen an');
-    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES_V29, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die v29-Tabellen');
+    T::check(str_contains($migration, 'SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30) as $featureTable'), 'Update legt die v29-Tabellen über dieselbe Definition an');
+    T::check(str_contains($schema, 'self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30) as $table'), 'Laufzeitprüfung legt die v29-Tabellen an');
+    T::check(str_contains($runner, 'SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, array_keys(SchemaManager::REQUIRED_COLUMNS)'), 'Datenbank-Update prüft die v29-Tabellen');
     T::check(str_contains($runner, 'SchemaV29::pendingMarkers($this->db) as $marker'), 'Datenbank-Update meldet offene Datenübernahmen');
     T::check(str_contains($migration, '$this->migrate($force);') && str_contains($migration, 'private function migrate(bool $explicit = false): void'), 'MigrationManager reicht „ausdrücklich“ (Reparatur, Datenbank-Update) durch');
     T::check(str_contains($migration, 'SchemaV29::ensureIndexes($this->db, $explicit) + \\CMS\\Services\\Schema\\SchemaV29::migrate($this->db, $explicit)'), 'MigrationManager: Indizes und Übernahmen von v29');
@@ -180,7 +182,7 @@ T::run('Legacy-Schlagwörter: Zerlegung wie im Beitragseditor', static function 
 
 T::run('Dokumentation', static function () use ($repo, $queries): void {
     $doc = (string) file_get_contents($repo . '/DOC/core/DATABASE-SCHEMA.md');
-    T::check(str_contains($doc, 'The base schema (' . count($queries) . ' tables)'), 'DATABASE-SCHEMA.md nennt 121 Tabellen');
+    T::check(str_contains($doc, 'The base schema (' . count($queries) . ' tables)'), 'DATABASE-SCHEMA.md nennt die Tabellenzahl');
     T::check(str_contains($doc, '#### Schema v29 (4.3.6)'), 'Schema-Verlauf nennt v29');
     foreach (SchemaV29::MARKERS as $marker) {
         T::check(str_contains($doc, '`' . $marker . '`'), "Marke {$marker} beschrieben");
@@ -317,7 +319,7 @@ try {
         $createDb($fresh);
         $install = $step($tmp . '/current', $fresh, 'install');
         T::same([], $install['install_errors'] ?? ['?'], 'alle CREATE-Statements ohne Fehler');
-        T::same('v29', $install['schema'] ?? '', 'Schema-Marke v29');
+        T::same(SchemaManager::SCHEMA_VERSION, $install['schema'] ?? '', 'Schema-Marke des aktuellen Codes');
         T::same([], $install['errors'] ?? ['?'], 'keine Fehler im Log');
         T::same([], $step($tmp . '/current', $fresh, 'boot')['errors'] ?? ['?'], 'erster Request ohne Fehler');
         $status = $step($tmp . '/current', $fresh, 'status');
@@ -429,7 +431,7 @@ try {
             $seed($db);
 
             $boot = $step($tmp . '/current', $db, 'boot');
-            T::same('v29', $boot['schema'] ?? '', 'erster Request hebt die Marke auf v29');
+            T::same(SchemaManager::SCHEMA_VERSION, $boot['schema'] ?? '', 'erster Request hebt die Marke auf den aktuellen Stand');
             T::same([], $boot['errors'] ?? ['?'], 'automatische Migration ohne Fehler');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'db_migration_failures'")->fetchColumn(), 'kein gescheiterter Migrationsschritt');
             T::same($allMarkers, $markers($db), 'kleine Tabellen: alle Übernahmen schon beim ersten Request');
@@ -497,7 +499,7 @@ try {
             $pdo->exec("INSERT INTO `{$db}`.cms_comments (post_id, author, author_email, content, status) VALUES (1, 'A', 'a@example.test', 'Hallo', 'approved')");
 
             $boot = $step($tmp . '/current', $db, 'boot');
-            T::same('v29', $boot['schema'] ?? '', 'erster Request hebt die Marke auf v29');
+            T::same(SchemaManager::SCHEMA_VERSION, $boot['schema'] ?? '', 'erster Request hebt die Marke auf den aktuellen Stand');
             T::same([], $boot['errors'] ?? ['?'], 'erster Request ohne Fehler (nichts Großes im Web-Request)');
             T::same([], $indexColumns($db, 'posts', 'idx_posts_author_status_published'), 'posts (> 5 000 Zeilen): Index im Web-Request nicht angelegt');
             T::same([[], []], [$indexColumns($db, 'posts', 'idx_posts_author_locale_de'), $indexColumns($db, 'posts', 'idx_posts_author_locale_en')], 'posts (> 5 000 Zeilen): Indizes je Sprache im Web-Request nicht angelegt');
@@ -543,7 +545,7 @@ try {
             $db = $prefix . 'v435';
             $upgraded = $structure($db);
             $boot = $step($old, $db, 'boot');
-            T::same('v29', $boot['schema'] ?? '', 'alter Code: Marke bleibt v29');
+            T::same(SchemaManager::SCHEMA_VERSION, $boot['schema'] ?? '', 'alter Code: Marke bleibt');
             T::same([], $boot['errors'] ?? ['?'], 'alter Code: erster Request ohne Fehler');
             T::same($upgraded, $structure($db), 'alter Code verändert die Struktur nicht');
             $oldUpdate = $step($old, $db, 'update');
