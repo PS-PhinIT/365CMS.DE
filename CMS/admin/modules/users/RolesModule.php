@@ -48,6 +48,7 @@ class RolesModule
         'security' => ['security.sso'],
         'backups'  => ['backups.offsite'],
         'webhooks' => ['webhooks.manage'],
+        'api'      => ['api.manage'],
         'payments' => ['payments.manage', 'invoices.view', 'invoices.manage'],
         // 4.2.0: Community-Modul (CommunityCapabilities::ALL, PERMISSIONS-MODERATION.md §2).
         'community' => ['community.view', 'community.participate', 'community.moderate', 'community.ban', 'community.manage', 'community.view_private_data'],

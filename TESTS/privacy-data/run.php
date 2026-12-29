@@ -342,7 +342,7 @@ T::run('REFS-18: Banner und Formular ohne festes /datenschutz', static function 
 T::run('REFS-09: Sprachschlüssel für alle eingebauten Löschregeln (de/en)', static function (): void {
     $keys = ['filter_hint', 'page_views', 'core_web_vitals', 'not_found_logs', 'log_files', 'lock_files', 'activity_log', 'audit_log', 'security_log', 'alert_state',
         'sessions', 'sessions_desc', 'password_resets', 'password_resets_desc', 'login_attempts', 'login_attempts_desc', 'email_tokens', 'email_tokens_desc',
-        'mail_queue', 'mail_queue_desc', 'mail_log', 'mail_log_desc', 'webhooks.deliveries', 'webhooks.deliveries_desc', 'invoices.archive', 'invoices.archive_desc'];
+        'mail_queue', 'mail_queue_desc', 'mail_log', 'mail_log_desc', 'webhooks.deliveries', 'webhooks.deliveries_desc', 'invoices.archive', 'invoices.archive_desc', 'api.usage', 'api.usage_desc'];
     foreach (['ip_hash', 'read_states', 'orphan_uploads', 'drafts', 'reports', 'moderation_log', 'warnings', 'bans', 'revisions'] as $rule) {
         $keys[] = 'community.' . $rule;
         $keys[] = 'community.' . $rule . '_desc';

@@ -154,6 +154,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Editor.js block "Vorfallsanzeige" (incident timeline: outages, vulnerabilities, CVE, maintenance) | [admin/pages-posts/INCIDENTS.md](admin/pages-posts/INCIDENTS.md) |
 | Editorial calendar, expiry and review dates (4.0.0 / 4.1.0) | [admin/pages-posts/EDITORIAL-CALENDAR.md](admin/pages-posts/EDITORIAL-CALENDAR.md) |
 | Outbound webhooks | [admin/system-settings/WEBHOOKS.md](admin/system-settings/WEBHOOKS.md) |
+| Managed API and integrations | [admin/system-settings/API-INTEGRATIONS.md](admin/system-settings/API-INTEGRATIONS.md) |
 | Online payments Stripe / Mollie | [admin/subscription/PAYMENTS.md](admin/subscription/PAYMENTS.md) |
 | Invoices and credit notes | [admin/subscription/INVOICES.md](admin/subscription/INVOICES.md) |
 | Roles and capabilities (RBAC) | [admin/users-groups/RBAC.md](admin/users-groups/RBAC.md) |

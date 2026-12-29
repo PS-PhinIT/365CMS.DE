@@ -90,6 +90,8 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `update.failed` | error | Installation eines Updates gescheitert (`cms_update_install_failed`, Audit-Aktion und Typ im Kontext); eine belegte Installationssperre zählt nicht | nächste gelungene Installation |
 | `schema.failed` | critical | Datenbank-Update gescheitert (`cms_schema_update_failed`) | nächstes gelungenes Datenbank-Update |
 | `webhook.endpoint_disabled:<id>` | warning | Empfänger nach 410 oder 20 Fehlschlägen abgeschaltet (`cms_webhook_endpoint_disabled`) | Empfänger wieder eingeschaltet oder gelöscht |
+| `api.client:<id>` | warning | seit 4.4.0: widerrufene, abgelaufene oder abgeschaltete API-Integration wird weiter benutzt, Aufruf von nicht erlaubter IP-Adresse, oder zehn Ablehnungen am Tag mit falschem Geheimnis (`cms_api_client_rejected`) | Integration geändert, erneuert, widerrufen oder gelöscht |
+| `api.login_failures` | warning | seit 4.4.0: eine IP-Adresse hat 20 fehlgeschlagene Anmeldungen an der API in 15 Minuten erreicht | von Hand |
 | `security.bruteforce`, `security.antispam`, `security.firewall` | warning | stündlicher Sicherheits-Scan, Schwelle erreicht | Scan ohne Überschreitung |
 | `payment.after_cancel:<bestellung>` | warning | Zahlungsanbieter meldet eine Zahlung für eine stornierte Bestellung (seit 4.3.0); die Bestellung bleibt storniert | Bestätigen durch den Admin nach der Erstattung beim Anbieter |
 | `payment.unexpected_renewal:<abo>` | warning | Zahlungsanbieter bucht eine Verlängerung für ein Abo ab, das hier unbekannt oder gekündigt ist (seit 4.3.1); `<abo>` ist die Abo-ID in Kleinbuchstaben | Bestätigen durch den Admin, nachdem das Abo beim Anbieter beendet und die Zahlung erstattet ist |

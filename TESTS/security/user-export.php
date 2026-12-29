@@ -31,6 +31,8 @@ T::run('AP-17 / 17.1: Selbstauskunft sammelt die Kern-Tabellen des Kontos ohne G
         $owner = ['user_id'];
         if ($table === 'messages') {
             $owner = ['sender_id', 'recipient_id'];
+        } elseif ($table === 'api_clients') {
+            $owner = ['created_by'];
         }
         $all = array_values(array_unique(array_merge(['id'], $columns, $extra, $owner, [$order])));
         $pdo->exec("CREATE TABLE {$prefix}{$table} (" . implode(', ', array_map(static fn (string $c): string => $c === 'id' ? 'id INTEGER PRIMARY KEY' : $c . ' TEXT', $all)) . ')');

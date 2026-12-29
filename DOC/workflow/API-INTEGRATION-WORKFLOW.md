@@ -42,7 +42,7 @@ token = json.new_token;            // Token rotieren
 console.log(json.url, json.path);  // Auslieferungs-URL, relativer Pfad
 ```
 
-**Server-zu-Server:** Für Integrationen ohne Browser-Session (z. B. CI, Monitoring) ein JWT-Paar verwenden (siehe 3.), nur `/api/v1/status` abfragen oder einen eigenen Endpunkt per Plugin bereitstellen (siehe 2.).
+**Server-zu-Server:** Für das Lesen veröffentlichter Inhalte ab 4.4.0 eine Integration der verwalteten API anlegen (siehe 4.). Sonst ein JWT-Paar verwenden (siehe 3.), nur `/api/v1/status` abfragen oder einen eigenen Endpunkt per Plugin bereitstellen (siehe 2.).
 
 ### 2. Eigenen Endpunkt per Plugin registrieren
 
@@ -107,7 +107,16 @@ Seit 3.4.13 meldet der Router API-Anfragen (`/api/*`) mit `Authorization: Bearer
 
 Plugin-Routen prüfen wie gewohnt `Auth::instance()->isLoggedIn()`; `Auth::instance()->isBearerAuthenticated()` zeigt, ob die Anfrage per Token statt Session kam. `CMS\Services\JwtService` (`generateToken()`, `generateRefreshToken()`, `validateToken()`) steht Plugins für eigene Abläufe zur Verfügung.
 
-### 4. Checkliste vor dem Go-live
+### 4. Verwaltete API (ab 4.4.0)
+
+1. Unter *Einstellungen → API-Integrationen* die API einschalten und eine Integration mit den nötigen Scopes anlegen; Client-ID und Geheimnis im anderen System als Umgebungsvariablen hinterlegen, nie im Quelltext.
+2. Token holen und bis kurz vor `expires_in` wiederverwenden, nicht je Anfrage ein neues.
+3. Bei 401 einmal ein neues Token holen, bei 429 `Retry-After` abwarten.
+4. Endpunkte und Felder aus `/api/v1/openapi.json` übernehmen; daraus lassen sich Clients erzeugen. Unbekannte Felder ignorieren, denn neue kommen innerhalb von `/api/v1` hinzu.
+
+Einrichten und Schutz: [../admin/system-settings/API-INTEGRATIONS.md](../admin/system-settings/API-INTEGRATIONS.md), Endpunkte: [../core/API-REFERENCE.md](../core/API-REFERENCE.md#verwaltete-api-seit-440).
+
+### 5. Checkliste vor dem Go-live
 
 - [ ] Methode und Pfad gegen bestehende Routen geprüft (keine Kollision mit `/api/v1/*` des Core).
 - [ ] Auth, Capability und CSRF für alle schreibenden Aufrufe.

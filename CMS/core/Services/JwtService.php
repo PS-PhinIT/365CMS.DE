@@ -102,6 +102,20 @@ final class JwtService
         return $this->ttl;
     }
 
+    public function getIssuer(): string
+    {
+        return $this->issuer;
+    }
+
+    /**
+     * Abgeleiteter Schlüssel für einen eigenen Zweck (4.4.0), damit Tokens verschiedener Zwecke sich nie gegenseitig ersetzen.
+     * '' ohne eingerichteten Schlüssel oder bei weniger als 32 Zeichen (ein kurzer ließe sich aus einem Token errechnen).
+     */
+    public function deriveKey(string $purpose): string
+    {
+        return strlen($this->secret) >= 32 ? hash_hmac('sha256', '365cms:' . $purpose, $this->secret) : '';
+    }
+
     /**
      * Access-Token für einen User generieren.
      *

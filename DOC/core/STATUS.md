@@ -46,6 +46,7 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 | Zentrale CLI (`CMS/cli.php`), Echtzeit-Alarme (`alert.raised`) | produktiv seit 4.3.0 | [CLI.md](CLI.md), [../admin/system-settings/MONITORING.md](../admin/system-settings/MONITORING.md) |
 | Community-Modul (Forum, Moderation, Anhänge, Benachrichtigungen) | produktiv; Kernmodul `community`, Schema `v27`, standardmäßig deaktiviert | [../member/COMMUNITY.md](../member/COMMUNITY.md), [../admin/community/README.md](../admin/community/README.md) |
 | JSON-API | lesend + Admin-Listen, Session oder optional Bearer-Token (`JWT_SECRET`) | [API-REFERENCE.md](API-REFERENCE.md) |
+| Verwaltete API mit Integrationen, Scopes und OpenAPI | Entwicklungsstand 4.4.0, ab Werk aus | [../admin/system-settings/API-INTEGRATIONS.md](../admin/system-settings/API-INTEGRATIONS.md) |
 
 ### Offene Punkte
 

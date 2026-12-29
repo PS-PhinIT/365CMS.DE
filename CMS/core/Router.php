@@ -1370,6 +1370,32 @@ class Router
         return $this->requestContext;
     }
 
+    /**
+     * Etwas so ausgeben, als wäre `$path` aufgerufen worden (verwaltete API, 4.4.0): Sprache, Sprungmarken und Formularadressen im
+     * Inhalt richten sich nach der Anfrage. Danach gilt wieder die eigentliche Anfrage.
+     *
+     * @template T
+     * @param \Closure(): T $callback
+     * @return T
+     */
+    public function withRequestPath(string $path, \Closure $callback): mixed
+    {
+        [$context, $uri, $query] = [$this->requestContext, $_SERVER['REQUEST_URI'] ?? '/', $_GET];
+        try {
+            $basePath = rtrim((string) SITE_URL_PATH, '/');
+            $relative = $basePath !== '' && str_starts_with($path, $basePath . '/') ? substr($path, strlen($basePath)) : $path;
+            $this->requestContext = Services\ContentLocalizationService::getInstance()->resolveRequestContext($relative);
+            $_SERVER['REQUEST_URI'] = $path;
+            $_GET = [];
+
+            return $callback();
+        } finally {
+            $this->requestContext = $context;
+            $_SERVER['REQUEST_URI'] = $uri;
+            $_GET = $query;
+        }
+    }
+
     public function prepareRenderableContent(string $content, string $type, int $id = 0, array $options = []): string
     {
         $content = Services\EditorService::getInstance()->renderContent($content);

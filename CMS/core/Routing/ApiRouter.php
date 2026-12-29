@@ -55,6 +55,11 @@ final class ApiRouter
         $this->router->addRoute('POST', '/api/media', [$this, 'media']);
         $this->router->addRoute('POST', '/api/v1/auth/token', [$this, 'issueApiToken']);
         $this->router->addRoute('POST', '/api/v1/auth/refresh', [$this, 'refreshApiToken']);
+
+        // Verwaltete API (4.4.0, V44-04): nur eingeschaltet vorhanden, sonst antworten die Adressen wie jede unbekannte mit 404.
+        if (Services\PublicApi\ApiClientService::isEnabled()) {
+            (new Services\PublicApi\ApiController($this->router))->registerRoutes();
+        }
     }
 
     /**

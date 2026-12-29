@@ -57,6 +57,7 @@ CMS/admin/
 | `translations.php` | *Übersetzungen* (`/admin/translations`, Recht `manage_translations`), Modul `modules/translations/TranslationsModule.php`, Views `views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |
 | `webhooks.php` | *Webhooks* (`/admin/webhooks`, Recht `webhooks.manage`), View `views/system/webhooks.php` |
+| `api-integrations.php` | *API-Integrationen* (`/admin/api-integrations`, Recht `api.manage`, 4.4.0), View `views/system/api-integrations.php` |
 | `payments.php` | *Abos › Zahlungen* (`/admin/payments`, Recht `payments.manage`), View `views/subscriptions/payments.php` |
 | `error-report.php` | Fehlerbericht speichern |
 | `monitor-cron-runner.php` | Cron aus dem Admin auslösen (POST) |

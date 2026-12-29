@@ -391,6 +391,32 @@ final class ThemeRouter
         ]);
     }
 
+    /**
+     * Kandidaten der Seitensuche für die verwaltete API (4.4.0, V44-04), nach Relevanz. Ob der Aufrufer sie sehen darf, prüft die API
+     * danach mit ihrer eigenen Sichtbarkeitsregel.
+     *
+     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param list<string> $types `post`, `page` und Schlüssel eigener Inhaltstypen
+     * @return list<array{type: string, id: int}>
+     */
+    public function searchPublicIds(array $parsed, array $types, string $locale): array
+    {
+        $siteSearch = Services\SiteSearchService::getInstance();
+        $results = [];
+        foreach ($types as $type) {
+            $results = array_merge($results, match ($type) {
+                'post' => $this->searchPostsForQuery($siteSearch, $parsed, $locale),
+                'page' => $this->searchPagesForQuery($siteSearch, $parsed, $locale),
+                default => Services\FeatureHooks\SearchIndexHooks::appendIndexResults([], $parsed['query'], 100, ['type' => $type, 'locale' => $locale, 'source' => 'search_page', 'paged' => true]),
+            });
+        }
+
+        return array_map(
+            static fn (array $row): array => ['type' => (string) $row['_type'], 'id' => (int) ($row['id'] ?? $row['_source_id'] ?? 0)],
+            $siteSearch->rank($results, $parsed['terms'], '')
+        );
+    }
+
     /** Such-Scope aus `?type=` (Plural-Werte, Aliase, Plugin-Scopes); ungültige Werte = alle Typen. */
     private function normalizeSearchType(mixed $type): string
     {

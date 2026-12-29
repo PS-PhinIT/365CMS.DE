@@ -23,10 +23,10 @@ T::run('FUN-410-18: AVIF-Neuaufbau bleibt nicht an einem zu großen Bild hängen
 });
 
 T::run('SEC-410-26: delegierbare Admin-Seiten', static function () use ($src): void {
-    T::same(\CMS\Services\AdminMenu\DelegatedAdminAccess::PAGES, ['payments' => 'payments.manage', 'invoices' => 'invoices.view', 'reusable-blocks' => 'blocks.reusable', 'webhooks' => 'webhooks.manage'], 'nur die vier 4.1.0-Seiten mit eigener Capability');
+    T::same(\CMS\Services\AdminMenu\DelegatedAdminAccess::PAGES, ['payments' => 'payments.manage', 'invoices' => 'invoices.view', 'reusable-blocks' => 'blocks.reusable', 'webhooks' => 'webhooks.manage', 'api-integrations' => 'api.manage'], 'nur die vier 4.1.0-Seiten und die API-Integrationen (4.4.0) mit eigener Capability');
     T::check(\CMS\Services\AdminMenu\DelegatedAdminAccess::capabilityFor('settings') === null && \CMS\Services\AdminMenu\DelegatedAdminAccess::capabilityFor('backup-settings') === null, 'Einstellungen und Backups bleiben Admins vorbehalten');
     T::check(str_contains($src('core/Routing/AdminRouter.php'), '!Auth::instance()->isAdmin() && !\CMS\Services\AdminMenu\DelegatedAdminAccess::routerAllows($page)'), 'Router lässt nur delegierte Seiten ohne Admin-Rolle durch');
-    foreach (['payments' => "'payments.manage'", 'invoices' => "'invoices.view'", 'reusable-blocks' => 'CMS_ADMIN_REUSABLE_BLOCKS_CAPABILITY', 'webhooks' => "'webhooks.manage'"] as $page => $cap) {
+    foreach (['payments' => "'payments.manage'", 'invoices' => "'invoices.view'", 'reusable-blocks' => 'CMS_ADMIN_REUSABLE_BLOCKS_CAPABILITY', 'webhooks' => "'webhooks.manage'", 'api-integrations' => "'api.manage'"] as $page => $cap) {
         T::check(str_contains($src("admin/{$page}.php"), "DelegatedAdminAccess::canAccess('{$page}', {$cap})"), "/admin/{$page}: Zugriff über die Capability");
     }
 });

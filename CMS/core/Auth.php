@@ -1213,7 +1213,8 @@ class Auth
         }
 
         $token = Services\JwtService::extractBearerToken();
-        if ($token === null) {
+        // Schlüssel der verwalteten API (4.4.0, V44-04) sind keine JWT und melden kein Konto an.
+        if ($token === null || str_starts_with($token, Services\PublicApi\ApiClientService::KEY_PREFIX)) {
             return false;
         }
 
@@ -1240,6 +1241,20 @@ class Auth
         $this->bearerAuthenticated = true;
 
         return true;
+    }
+
+    /**
+     * Verwaltete API (4.4.0, V44-04): Eine zufällig mitgesendete Browser-Anmeldung zählt für diese Anfrage nicht. Die Sitzung selbst
+     * bleibt unverändert, sie ist vorher schon geschrieben.
+     */
+    public function ignoreSessionForRequest(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $_SESSION = [];
+        $this->currentUser = null;
+        $this->bearerAuthenticated = false;
     }
 
     public function isBearerAuthenticated(): bool

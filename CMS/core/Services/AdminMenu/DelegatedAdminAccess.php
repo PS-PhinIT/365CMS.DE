@@ -26,6 +26,7 @@ final class DelegatedAdminAccess
         'invoices' => 'invoices.view',
         'reusable-blocks' => 'blocks.reusable',
         'webhooks' => 'webhooks.manage',
+        'api-integrations' => 'api.manage',
     ];
 
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */

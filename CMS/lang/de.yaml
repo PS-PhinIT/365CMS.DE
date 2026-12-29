@@ -4215,6 +4215,8 @@ default:
   "retention.rule.mail_log_desc": "Einträge des Mail-Versandprotokolls werden nach der Frist gelöscht."
   "retention.rule.webhooks.deliveries": "Webhook-Zustellprotokoll"
   "retention.rule.webhooks.deliveries_desc": "Zugestellte, aufgegebene und nach 30 Tagen noch offene Webhook-Zustellungen nach 30 Tagen löschen."
+  "retention.rule.api.usage": "Nutzung der API-Integrationen"
+  "retention.rule.api.usage_desc": "Anfragen je Integration und Tag nach 365 Tagen löschen. IP-Adressen stehen dort nicht."
   "retention.rule.invoices.archive": "Rechnungen"
   "retention.rule.invoices.archive_desc": "Aufbewahrung 10 Jahre ab Ende des Ausstellungsjahres (§ 147 AO, § 14b UStG). Keine automatische Löschung; DSGVO-Löschungen setzen einen Sperrvermerk."
   "retention.rule.community.ip_hash": "IP-Kennung an Beiträgen"

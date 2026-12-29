@@ -1307,6 +1307,18 @@ class Security
         return $action !== '' && filter_var($key, FILTER_VALIDATE_IP) !== false;
     }
 
+    /** Einträge einer IP (IPv6 je /64) und Aktion im Fenster, ohne etwas einzutragen. Bei Datenbankfehlern 0. */
+    public static function countDbIpAttempts(string $ip, string $action, int $timeWindow): int
+    {
+        try {
+            return self::countDbRateLimitByIp(self::rateLimitIp($ip), self::normalizeRateLimitAction($action), $timeWindow);
+        } catch (\Throwable $e) {
+            error_log('Security::countDbIpAttempts() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+            return 0;
+        }
+    }
+
     private static function countDbRateLimitByIp(string $key, string $action, int $timeWindow): int
     {
         return self::countRateLimitRows('ip_address = ? AND action = ? AND attempted_at >= ?', [$key, $action, date('Y-m-d H:i:s', time() - $timeWindow)]);

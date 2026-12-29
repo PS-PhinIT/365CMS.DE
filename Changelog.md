@@ -45,7 +45,9 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
 - **Gleichzeitiges Bearbeiten:** Beiträge und Seiten zeigen im Editor und in der Liste, wer sie gerade bearbeitet. Hat jemand inzwischen gespeichert, wird nichts überschrieben: Der Editor zeigt die Unterschiede, die eigene Fassung bleibt dort stehen. Wer sie trotzdem speichert, findet die ersetzte in den Revisionen.
 - **Live-Vorschau:** Beiträge und Seiten zeigen den ungespeicherten Text auf Wunsch neben dem Editor, mit den Vorlagen des aktiven Themes und in der Breite von Smartphone oder Desktop. Die Vorschau speichert nichts; Skripte und Inhalte fremder Websites sind dort aus.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video`, `link-checker`, `edit-lock` und `live-preview`.
+- **Verwaltete API:** *Einstellungen → API-Integrationen* gibt anderen Systemen lesenden Zugriff auf veröffentlichte Inhalte, Kategorien, Schlagwörter, Medienangaben, Suche und Sitemap-Adressen, ohne Konto. Je Integration Scopes, Inhaltstypen, Sprachen, IP-Adressen, Limit und Ablaufdatum. Anmeldung mit Client-ID und Geheimnis gegen kurzlebige Tokens oder mit festem Schlüssel. Ab Werk aus.
+- `/api/v1/openapi.json` beschreibt alle Endpunkte der verwalteten API. Neues Recht `api.manage`, Hooks `cms_api_client_rejected` und `cms_api_client_changed`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video`, `link-checker`, `edit-lock`, `live-preview` und `public-api`.
 
 ### Geändert
 - Aufrufe von Vorschau-Links zählen nicht mehr in der Statistik.
@@ -83,7 +85,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Sollen Menülinks auf englischen Seiten weiter zu einer anderen Seite führen, im *Menü-Editor* unter *Weitere Sprachen* die gewünschte URL eintragen.
 - *Einstellungen → Zeitzone* prüfen: Steht dort eine andere Zone als in `config/app.php`, zeigen Editor und Website ab dem Update die Uhrzeiten dieser Zone. Geplante Beiträge erscheinen zum selben Moment wie zuvor.
 - `published_at` und `post_tag_rel.sort_at` werden von `TIMESTAMP` auf `DATETIME` umgestellt. Bei Tabellen über 5.000 Zeilen übernimmt das *Updates → Datenbank*; vorher eine Sicherung anlegen.
-- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages` und `content_edit_locks`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages`, `content_edit_locks`, `api_clients` und `api_client_usage`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
 - *Medien-Werkzeuge → Verwendungsindex neu aufbauen* einmal ausführen, damit Dateien aus dem Glossar als verwendet zählen.
 - Untertitel: Sind die Einstellungen der Mediathek schon einmal gespeichert worden, dort den Dateityp `vtt` erlauben.
 - Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.

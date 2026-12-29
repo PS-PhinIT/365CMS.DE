@@ -312,6 +312,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_webhook_endpoint_disabled` | Action | `int $endpointId, string $reason`; Empfänger automatisch deaktiviert (410 oder 20 Fehlschläge) |
 | `cms_webhook_endpoint_enabled` | Action | `int $endpointId`; seit 4.3.0: Empfänger beim Speichern (wieder) eingeschaltet |
 | `cms_webhook_endpoint_deleted` | Action | `int $endpointId`; seit 4.3.0: Empfänger gelöscht |
+| `cms_api_client_rejected` | Action | `int $clientId, string $reason`; 4.4.0: verwaltete API hat eine Integration abgelehnt (`revoked`, `expired`, `paused`, `ip`, `wrong_kind`; `wrong_secret` erst ab zehn Ablehnungen am Tag) oder eine IP-Adresse nach zu vielen Fehlversuchen gesperrt (`0`, `too_many_failures`) |
+| `cms_api_client_changed` | Action | `int $clientId, string $action`; 4.4.0: Integration angelegt, geändert, erneuert, widerrufen oder gelöscht (`created`, `updated`, `rotated`, `revoked`, `deleted`) |
 | `cms_cron_feeds` / `cms_cron_<name>` | Action | keine (über `cron.php --task=…`) |
 | `cms_cli_commands` | Filter | `array<string, Command> $commands` (beginnt leer), `array<string, Command> $core` (vorhandene Befehle, nur zum Lesen); seit 4.3.0: Konsolenbefehle `<namensraum>:<aktion>` aus Plugins. Core-Namensräume, ungültige Namen und Werte ohne `CMS\Cli\Command` werden verworfen, seit 4.3.2 auch Befehle mit unbekanntem oder werfendem `preflightProfile()` ([CLI.md](CLI.md#erweiterung-durch-plugins)) |
 | `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |

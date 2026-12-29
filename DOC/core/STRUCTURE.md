@@ -39,11 +39,12 @@ CMS/core/
     ├── Community/             # Kernmodul Community (Forum), seit 4.2.0
     ├── Content/               # ContentStatus, ContentWorkflow (Vier-Augen-Prinzip), ContentExpiryService
     ├── EditorJs/              # Editor.js-Hilfsklassen
-    ├── FeatureHooks/          # Registry + je Funktion eine Hooks-Klasse (u. a. Alert, BackupOffsite, Community, ContentExpiry, ContentWorkflow, Incident, ReusableBlock, Timeline, Webhook)
+    ├── FeatureHooks/          # Registry + je Funktion eine Hooks-Klasse (u. a. Alert, BackupOffsite, Community, ContentExpiry, ContentWorkflow, Incident, PublicApi, ReusableBlock, Timeline, Webhook)
     ├── Incident/              # Editor.js-Block „Vorfallsanzeige“ (IncidentBlock), seit 4.2.23
     ├── Landing/               # Landingpage
     ├── Media/                 # Medienbibliothek, AVIF, Verwendungsindex (+ Usage/)
     ├── Payments/              # Stripe, Mollie, PaymentService, InvoiceService, BillingCycle
+    ├── PublicApi/             # Verwaltete API: Integrationen, Tokens, Endpunkte, OpenAPI, seit 4.4.0
     ├── ReusableBlocks/        # EditorJS Block Vorlagen
     ├── SEO/                   # SEO-Ausgabe, Sitemaps, Analytics
     ├── Security/              # PasswordPolicyService, MfaEnforcementService, CaptchaService (+ Captcha/), LoginLockoutService, UpdateSignatureVerifier, UpdateTrustAnchors

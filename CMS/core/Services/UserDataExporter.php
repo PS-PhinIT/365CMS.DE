@@ -43,6 +43,8 @@ final class UserDataExporter
         'passkeys' => ['passkey_credentials', ['name', 'aaguid', 'user_verified', 'created_at', 'last_used_at'], 'user_id = ?', null, 'id'],
         'sessions' => ['sessions', ['ip_address', 'user_agent', 'created_at', 'last_activity', 'expires_at'], 'user_id = ?', null, 'last_activity'],
         'ai_usage' => ['ai_quota_usage', ['scope_name', 'period_key', 'provider_id', 'request_count', 'character_count', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        // 4.4.0 (V44-04): Integrationen der API, die das Konto angelegt hat, ohne Geheimnis.
+        'api_integrations' => ['api_clients', ['name', 'description', 'kind', 'status', 'created_at'], 'created_by = ?', null, 'id'],
     ];
 
     /**
@@ -92,6 +94,10 @@ final class UserDataExporter
             if (count($rows) > $maxRows) {
                 $rows = array_slice($rows, 0, $maxRows);
                 $truncated[] = $section;
+            }
+            if ($section === 'api_integrations') {
+                // Die Tabelle speichert Unix-Zeiten; in der Auskunft steht ein lesbares Datum.
+                $rows = array_map(static fn (array $row): array => ctype_digit((string) $row['created_at']) ? ['created_at' => date('Y-m-d H:i:s', (int) $row['created_at'])] + $row : $row, $rows);
             }
             $export[$section] = $rows;
         }

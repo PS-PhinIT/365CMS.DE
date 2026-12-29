@@ -65,6 +65,8 @@ final class EventSources
         Hooks::addAction('cms_webhook_endpoint_disabled', $sources->webhookEndpointDisabled(...));
         Hooks::addAction('cms_webhook_endpoint_enabled', $sources->webhookEndpointBack(...));
         Hooks::addAction('cms_webhook_endpoint_deleted', $sources->webhookEndpointBack(...));
+        Hooks::addAction('cms_api_client_rejected', $sources->apiClientRejected(...));
+        Hooks::addAction('cms_api_client_changed', $sources->apiClientChanged(...));
     }
 
     public function cronRunFinished(mixed $task = '', mixed $success = false): void
@@ -268,6 +270,37 @@ final class EventSources
     {
         $id = (int) $id;
         $this->resolve('webhook.endpoint_disabled:' . $id, 'Der Webhook-Empfänger #' . $id . ' ist wieder aktiv oder wurde entfernt.');
+    }
+
+    /** Verwaltete API (4.4.0, V44-04): gesperrter Client wird weiter benutzt, Geheimnisse werden durchprobiert. */
+    public function apiClientRejected(mixed $id = 0, mixed $reason = ''): void
+    {
+        $id = (int) $id;
+        $reasons = [
+            'revoked' => 'Eine widerrufene Integration wird weiter benutzt.',
+            'expired' => 'Eine abgelaufene Integration wird weiter benutzt.',
+            'paused' => 'Eine abgeschaltete Integration wird weiter benutzt.',
+            'ip' => 'Die Zugangsdaten werden von einer nicht erlaubten IP-Adresse aus benutzt.',
+            'wrong_kind' => 'Die Zugangsdaten werden auf dem falschen Weg benutzt.',
+            'wrong_secret' => 'Für eine Integration kommen gehäuft falsche Geheimnisse an.',
+            'too_many_failures' => 'Von einer IP-Adresse kommen so viele fehlgeschlagene Anmeldungen, dass sie vorübergehend gesperrt ist.',
+        ];
+        if (!is_string($reason) || !isset($reasons[$reason])) {
+            return;
+        }
+        $this->raise(new Alert(
+            $id > 0 ? 'api.client:' . $id : 'api.login_failures',
+            'security',
+            'warning',
+            $id > 0 ? 'API-Integration #' . $id . ' abgelehnt' : 'Fehlgeschlagene Anmeldungen an der API',
+            $reasons[$reason] . ' Einzelheiten stehen unter System → API-Integrationen.',
+            ['client_id' => $id, 'reason' => $reason]
+        ));
+    }
+
+    public function apiClientChanged(mixed $id = 0): void
+    {
+        $this->resolve('api.client:' . (int) $id, 'Die API-Integration #' . (int) $id . ' wurde bearbeitet.');
     }
 
     private function raise(Alert $alert): void

@@ -132,13 +132,13 @@ class SchemaManager
      * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
      * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
      * Services\Content\Types), die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation) sowie
-     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links) und die Bearbeitungssperren (V50-07;
-     * Services\Content\EditLockService). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links), die Bearbeitungssperren (V50-07;
+     * Services\Content\EditLockService) und die Clients der verwalteten API (V44-04; Services\PublicApi). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
     public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
-        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks'];
+        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
@@ -184,6 +184,8 @@ class SchemaManager
         'link_targets' => ['id', 'url_hash', 'kind', 'url', 'host', 'status', 'http_status', 'reason', 'final_url', 'fail_count', 'first_failed_at', 'checked_at', 'next_check_at', 'ignored_at', 'created_at'],
         'link_usages' => ['id', 'target_id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'edit_url', 'link_text', 'occurrences', 'seen_at'],
         'content_edit_locks' => ['id', 'content_type', 'content_id', 'user_id', 'locked_at', 'heartbeat_at', 'saved_by', 'saved_at', 'saved_version', 'saved_session'],
+        'api_clients' => ['id', 'client_id', 'name', 'description', 'kind', 'secret_hash', 'secret_version', 'scopes_json', 'types_json', 'locales_json', 'allowed_ips_json', 'rate_limit', 'window_start', 'window_count', 'status', 'expires_at', 'last_used_at', 'last_failed_at', 'last_failure', 'created_by', 'created_at', 'updated_at', 'rotated_at', 'revoked_at'],
+        'api_client_usage' => ['id', 'api_client_id', 'day', 'request_count', 'rejected_count'],
     ];
 
     /**
@@ -2610,6 +2612,47 @@ class SchemaManager
                 UNIQUE KEY uniq_content (content_type, content_id),
                 KEY idx_heartbeat (heartbeat_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Bearbeitungssperren für Beiträge und Seiten'",
+
+            // ── v30 (Release 4.4.0, V44-04): Integrationen der verwalteten API. Das Geheimnis steht nur als Hash hier, Zeiten als
+            // Unix-Zeit (0 = nie).
+            'api_clients' => "CREATE TABLE IF NOT EXISTS {$p}api_clients (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                client_id CHAR(20) NOT NULL,
+                name VARCHAR(100) NOT NULL,
+                description VARCHAR(500) NOT NULL DEFAULT '',
+                kind VARCHAR(10) NOT NULL DEFAULT 'client',
+                secret_hash VARCHAR(255) NOT NULL,
+                secret_version INT UNSIGNED NOT NULL DEFAULT 1,
+                scopes_json TEXT NOT NULL,
+                types_json TEXT NOT NULL,
+                locales_json TEXT NOT NULL,
+                allowed_ips_json TEXT NOT NULL,
+                rate_limit SMALLINT UNSIGNED NOT NULL DEFAULT 60,
+                window_start INT UNSIGNED NOT NULL DEFAULT 0,
+                window_count INT UNSIGNED NOT NULL DEFAULT 0,
+                status VARCHAR(10) NOT NULL DEFAULT 'active',
+                expires_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_used_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_failed_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_failure VARCHAR(30) NOT NULL DEFAULT '',
+                created_by INT UNSIGNED NOT NULL DEFAULT 0,
+                created_at INT UNSIGNED NOT NULL DEFAULT 0,
+                updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+                rotated_at INT UNSIGNED NOT NULL DEFAULT 0,
+                revoked_at INT UNSIGNED NOT NULL DEFAULT 0,
+                UNIQUE KEY uniq_client_id (client_id),
+                KEY idx_created_by (created_by)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Integrationen der verwalteten API'",
+
+            'api_client_usage' => "CREATE TABLE IF NOT EXISTS {$p}api_client_usage (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                api_client_id INT UNSIGNED NOT NULL,
+                day DATE NOT NULL,
+                request_count INT UNSIGNED NOT NULL DEFAULT 0,
+                rejected_count INT UNSIGNED NOT NULL DEFAULT 0,
+                UNIQUE KEY uniq_client_day (api_client_id, day),
+                KEY idx_day (day)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Anfragen je Integration und Tag, ohne IP-Adressen'",
         ];
     }
 

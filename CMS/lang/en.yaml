@@ -4215,6 +4215,8 @@ default:
   "retention.rule.mail_log_desc": "Entries of the mail delivery log are deleted after the period."
   "retention.rule.webhooks.deliveries": "Webhook delivery log"
   "retention.rule.webhooks.deliveries_desc": "Delete delivered, abandoned and still pending webhook deliveries after 30 days."
+  "retention.rule.api.usage": "Use of the API integrations"
+  "retention.rule.api.usage_desc": "Delete requests per integration and day after 365 days. They contain no IP addresses."
   "retention.rule.invoices.archive": "Invoices"
   "retention.rule.invoices.archive_desc": "Kept for 10 years from the end of the year of issue (German tax law, § 147 AO, § 14b UStG). No automatic deletion; GDPR deletions set a restriction flag."
   "retention.rule.community.ip_hash": "IP identifier on posts"

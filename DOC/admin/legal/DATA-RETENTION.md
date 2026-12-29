@@ -37,6 +37,7 @@ where the data lives; comment IP retention is configured on this page.
 | Mail-Protokoll | `mail_log` | 90 Tage | Löschen | Filter `cms_mail_retention_days` |
 | Funktionsnutzung (Telemetrie) | `feature_usage` | 180 Tage | Löschen | Filter `cms_feature_usage_retention_days` |
 | Webhook-Zustellprotokoll | `webhooks.deliveries` | 30 Tage | Löschen (zugestellte, aufgegebene und seit 4.3.4 nach 30 Tagen noch offene Zustellungen; offene werden dabei zuerst aufgegeben) | fest |
+| Nutzung der API-Integrationen (4.4.0) | `api.usage` | 365 Tage | Löschen (Anfragen je Integration und Tag, ohne IP-Adressen) | fest |
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
 | Rechnungen | `invoices.archive` | keine automatische Löschung (10 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
 | Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community → Einstellungen |
