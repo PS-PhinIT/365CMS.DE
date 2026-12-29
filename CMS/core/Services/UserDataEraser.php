@@ -49,7 +49,7 @@ final class UserDataEraser
 
     /**
      * Tabellen ohne Präfix => Spalte mit der Konto-ID, die beim Löschen auf NULL gesetzt wird; die Zeile bleibt.
-     * 4.3.0 (Schema v28): `alert_state.acknowledged_by` (wer einen Alarm bestätigt hat; DOC_PLAN/v4.3/DATA-MODEL.md).
+     * 4.3.0 (Schema v28): `alert_state.acknowledged_by` (wer einen Alarm bestätigt hat; DOC_PLAN/v4/4.3-DATA-MODEL.md).
      */
     public const NULLIFY = [
         'alert_state' => 'acknowledged_by',

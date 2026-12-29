@@ -15,31 +15,33 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Integrierte Plugins | ✅ 4.0.0-Parität hergestellt | Abweichungen nur als neue Anforderung behandeln |
 | v4.1 Bereiche 1–5 | ✅ in 4.1.0 ausgeliefert | v26 bleibt historische Schema-Basis |
 | v4.1 Bereich 6: CLI/Alerting | ✅ in 4.3.0 ausgeliefert (14.12.2026, PR #213): Konsole, Sperren, Vorprüfung, Alarme, Schema v28 | Fehlerbehebungen ab 4.3.1 |
-| Audit 4.3.x | ✅ 47 Befunde ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md)); die sechs „mittel“ in 4.3.1 (20.12.2026, PR #216), „niedrig“ und Hinweise in 4.3.2 (22.12.2026, PR #220), die für 4.4 vorgemerkten Teile, offenen Fragen und fehlenden Tests in 4.3.3 (27.12.2026) | Restpunkte des Betriebs (Abschnitt 5 und 7 des Katalogs) |
-| Übernommene 4.2-Reste | ✅ in 4.3.0 ausgeliefert: WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount` | Reste mit Fremdsystem, Mensch oder Betreiberschlüssel nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
-| Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md) |
+| Audit 4.3.x | ✅ 47 Befunde ([v4/4.3-AUDIT.md](v4/4.3-AUDIT.md)); die sechs „mittel“ in 4.3.1 (20.12.2026, PR #216), „niedrig“ und Hinweise in 4.3.2 (22.12.2026, PR #220), die für 4.4 vorgemerkten Teile, offenen Fragen und fehlenden Tests in 4.3.3 (27.12.2026) | Restpunkte des Betriebs (Abschnitt 5 und 7 des Katalogs) |
+| Übernommene 4.2-Reste | ✅ in 4.3.0 ausgeliefert: WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount` | Reste mit Fremdsystem, Mensch oder Betreiberschlüssel nach [v4/4.3-CARRYOVER-4.2X.md](v4/4.3-CARRYOVER-4.2X.md) |
+| Audit 4.2.0 (AP-01 bis AP-20) | ✅ alle Prüfpunkte geprüft, Befunde behoben und mit 4.2.21 ausgeliefert (13.12.2026); Gate vor 4.3.0 geschlossen | Reste mit Fremdsystem, Mensch oder Betreiberentscheidung nach [v4/4.3-CARRYOVER-4.2X.md](v4/4.3-CARRYOVER-4.2X.md) |
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
-| Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
-| Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4.5/README.md](v4.5/README.md)) | Entscheidungen D50-01, D50-03, D50-05 |
-| Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5.0/BAUKASTEN.md](v5.0/BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
-| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4.4/AUDIT-PLAN.md](v4.4/AUDIT-PLAN.md)) | Korrekturen am Bestand erscheinen als 4.3.x |
+| Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
+| Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
+| Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
+| Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
+| Zwischenaudit je Version | 🟡 läuft für 4.4 ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 |
+| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen am Bestand erscheinen als 4.3.x |
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
-| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4.3.5/README.md](v4.3.5/README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
-| Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4.3.6/README.md](v4.3.6/README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
+| Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4/4.3.5-README.md](v4/4.3.5-README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
+| Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4/4.3.6-README.md](v4/4.3.6-README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4/4.3.6-AUDIT.md](v4/4.3.6-AUDIT.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
 
 ## Noch offene Punkte
 
 ### Release 4.3.0
 
 - [x] Spezifikation von Konsole, Alarmen, Betriebsvertrag, Schema v28, Sicherheit, Tests und Umsetzungsplan
-  ([v4.3/README.md](v4.3/README.md), 07.12.2026).
+  ([v4/4.3-README.md](v4/4.3-README.md), 07.12.2026).
 - [x] Entscheidungen D43-01 bis D43-06 und D43-08 bis D43-10 freigeben, dazu D43-11 bis D43-14
-  ([v4.3/DECISIONS.md](v4.3/DECISIONS.md), 14.12.2026). Alles in PR #213 ist 4.3.0; ab 4.3.1 Fehlerbehebungen.
+  ([v4/4.3-DECISIONS.md](v4/4.3-DECISIONS.md), 14.12.2026). Alles in PR #213 ist 4.3.0; ab 4.3.1 Fehlerbehebungen.
 - [x] Übernommene 4.2-Reste in 4.3.0: WXR-Import in Schritten, LDAP-Anmeldung, Zahlungs-Hinweise, Webhook-Ziel,
   PDF-Umbruch, `community:recount` (Welle W4).
 - [x] Zentrale CLI `CMS/cli.php` mit sicher freigegebenen Unterbefehlen (Wellen W1, W2).
@@ -49,36 +51,36 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
   und MySQL 8.0 (Suite `release-4.3.0`), Doku unter `DOC/`, Pakete und Release-Notiz unter `RELEASE/` (Welle W5).
 - [x] **4.3.0 ausgeliefert** (14.12.2026, unsigniert). Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.0 (Plugins und
   Themes unverändert, `build-public.php --keep-catalog`); hochladen muss ihn der Betreiber.
-- [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md), 10.12.2026);
+- [x] Gate-Punkte aus der 4.2.x-Linie geschlossen ([v4/4.3-CARRYOVER-4.2X.md](v4/4.3-CARRYOVER-4.2X.md), 10.12.2026);
   offen bleibt nur der Ed25519-Schlüssel des Betreibers für 42X-06 (4.2.21 bis 4.2.24 bewusst unsigniert, Entscheidung 13.12.2026;
   4.3.0 ebenfalls unsigniert, Entscheidung 14.12.2026).
 
 ### Release 4.3.1 bis 4.3.3
 
-- [x] Audit 4.3.x: Katalog mit 47 Befunden, davon 6 „mittel“, 0 hoch, 0 kritisch ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), 15.12.2026).
+- [x] Audit 4.3.x: Katalog mit 47 Befunden, davon 6 „mittel“, 0 hoch, 0 kritisch ([v4/4.3-AUDIT.md](v4/4.3-AUDIT.md), 15.12.2026).
 - [x] **4.3.1 ausgeliefert** (20.12.2026, unsigniert, PR #216): AP-431-01 … 06 mit Regressionstests, Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.1; hochladen muss ihn der Betreiber.
 - [x] **4.3.2 ausgeliefert** (22.12.2026, unsigniert, PR #220): AP-432-01 … 04 (Befunde „niedrig“ und Hinweise) mit Regressionstests und den fehlenden Testfällen aus dem Katalog, Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.2 (cms-importer 3.2.1); hochladen muss ihn der Betreiber.
 - [x] **4.3.3 ausgeliefert** (27.12.2026, unsigniert): AP-433-01 … 04 mit den für 4.4 vorgemerkten Teilen aus dem Audit 4.3, den offenen Fragen aus Abschnitt 7 und den fehlenden Testfällen, je mit Regressionstest; Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.3 (cms-importer 3.2.2 im Core-Paket); hochladen muss ihn der Betreiber.
-- [x] Restpunkte nach 4.3.3 ([v4.3/AUDIT-4.3.md](v4.3/AUDIT-4.3.md), Abschnitt 5): REPAIR/OPTIMIZE ohne Sperre `schema` und `createDefaultAdmin()` bei gleichzeitigem Erststart erledigt mit 4.3.4 (AP-434-05, Suiten `ops` und `schema-upgrade`); die Sperrrichtlinie im Verzeichnis bleibt Sache des Betriebs.
+- [x] Restpunkte nach 4.3.3 ([v4/4.3-AUDIT.md](v4/4.3-AUDIT.md), Abschnitt 5): REPAIR/OPTIMIZE ohne Sperre `schema` und `createDefaultAdmin()` bei gleichzeitigem Erststart erledigt mit 4.3.4 (AP-434-05, Suiten `ops` und `schema-upgrade`); die Sperrrichtlinie im Verzeichnis bleibt Sache des Betriebs.
 
 ### Release 4.3.4
 
-- [x] **4.3.4 ausgeliefert** (27.12.2026, unsigniert): AP-434-01 … 07 mit den Restpunkten aus dem Audit von 4.2.0 (Medien und Archive, Fremdtexte und Webhooks, Schlüsselwechsel, Rollen-Hooks und KI, CSV- und Feed-Importe, Abbruch im Update-Tausch, Barrierefreiheit und Moderation), je mit Regressionstest; dazu aktualisierte und bereinigte Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), Schema unverändert v28. Abgleich der Reste in [v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md).
+- [x] **4.3.4 ausgeliefert** (27.12.2026, unsigniert): AP-434-01 … 07 mit den Restpunkten aus dem Audit von 4.2.0 (Medien und Archive, Fremdtexte und Webhooks, Schlüsselwechsel, Rollen-Hooks und KI, CSV- und Feed-Importe, Abbruch im Update-Tausch, Barrierefreiheit und Moderation), je mit Regressionstest; dazu aktualisierte und bereinigte Bibliotheken (alle unter `CMS/assets/`, kein `CMS/vendor/` mehr), Schema unverändert v28. Abgleich der Reste in [v4/4.3-CARRYOVER-4.2X.md](v4/4.3-CARRYOVER-4.2X.md).
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.4, die Core-Pakete liegen seitdem nur noch unter `RELEASE/PUBLIC/core/365cms/`; hochladen muss ihn der Betreiber.
-- [x] Lücken aus der Nachprüfung von 4.3.4 mit 4.3.5 schließen ([v4.3/CARRYOVER-4.2X.md](v4.3/CARRYOVER-4.2X.md#mit-435-geschlossen)): feste Theme-Texte (AP-14.5), umgekehrte Kollision im Content-Import, Audit-Zeile für Update-Reste, Entra `error[]`, Cache des `AdminNoticeService`, Abfragemuster in `ApiRouter`/`FeedService`, zwei Reste zu WCAG 1.4.12.
+- [x] Lücken aus der Nachprüfung von 4.3.4 mit 4.3.5 schließen ([v4/4.3-CARRYOVER-4.2X.md](v4/4.3-CARRYOVER-4.2X.md#mit-435-geschlossen)): feste Theme-Texte (AP-14.5), umgekehrte Kollision im Content-Import, Audit-Zeile für Update-Reste, Entra `error[]`, Cache des `AdminNoticeService`, Abfragemuster in `ApiRouter`/`FeedService`, zwei Reste zu WCAG 1.4.12.
 
 ### Release 4.3.5
 
-- [x] **4.3.5 ausgeliefert** (27.12.2026, unsigniert): Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ für Beiträge ([v4.3.5/README.md](v4.3.5/README.md), Entscheidungen D435-01 … D435-22), die Lücken aus der Nachprüfung von 4.3.4 (siehe oben), Leistung von Kategoriearchiv und Formulareingängen (AP-434-06), Archivprüfung für Update, Sicherung und Doku-Sync sowie die wiederhergestellten Werkzeuge unter `RELEASE/tools/`; Schema unverändert v28.
+- [x] **4.3.5 ausgeliefert** (27.12.2026, unsigniert): Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ für Beiträge ([v4/4.3.5-README.md](v4/4.3.5-README.md), Entscheidungen D435-01 … D435-22), die Lücken aus der Nachprüfung von 4.3.4 (siehe oben), Leistung von Kategoriearchiv und Formulareingängen (AP-434-06), Archivprüfung für Update, Sicherung und Doku-Sync sowie die wiederhergestellten Werkzeuge unter `RELEASE/tools/`; Schema unverändert v28.
   Der Marketplace-Upload `RELEASE/PUBLIC/` steht auf 4.3.5; hochladen muss ihn der Betreiber.
 - [ ] Offen über 4.3.5 hinaus: Bildschirmleser-Stichprobe (42X-04, AP-14.3, Link-Panel), Kategoriezählung auf MySQL 8.0 ab rund 25.000 Beiträgen und Kategoriefilter im Redaktionskalender, Seitenaufteilung des Medienordners (INFO-13), Suchen unter Last und Lauf hinter nginx/PHP-FPM, Kennzeichnung „Anzeige“ für Seiten (Changelog 4.3.5, „Bekannte offene Punkte“).
 
 ### Audit 4.3.x (4.3.6)
 
-- [x] Audit über die Linie 4.3.x am Stand 4.3.5 ([v4.3.6/AUDIT-4.3.6.md](v4.3.6/AUDIT-4.3.6.md), 27.12.2026): zwölf Bereiche und sechs Nachprüfungen, 208 Meldungen, 9 widerlegt, 20 Duplikate, 179 bestätigte Befunde (0 kritisch, 4 hoch, 26 mittel, 75 niedrig, 74 Hinweise).
+- [x] Audit über die Linie 4.3.x am Stand 4.3.5 ([v4/4.3.6-AUDIT.md](v4/4.3.6-AUDIT.md), 27.12.2026): zwölf Bereiche und sechs Nachprüfungen, 208 Meldungen, 9 widerlegt, 20 Duplikate, 179 bestätigte Befunde (0 kritisch, 4 hoch, 26 mittel, 75 niedrig, 74 Hinweise).
 - [x] Entscheidungen des Betreibers: Schema v29 nur hinzufügend (F8-1); F8-3 … F8-13 wie im Katalog vorgeschlagen.
 - [x] AP-436-23 (Schema, Basis) umgesetzt und zuerst zusammengeführt.
 - [x] Pakete „hoch“ umgesetzt: AP-436-01 … AP-436-04 (AUTH-01, RACE-01, PERF-01, PERF-19).
@@ -95,9 +97,9 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 ### Release 4.3.6
 
-- [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4.3.6/README.md](v4.3.6/README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
-- [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4.3.6/ADVISORIES-4.3.6.md](v4.3.6/ADVISORIES-4.3.6.md)).
-- [ ] Offen über 4.3.6 hinaus: siehe [v4.3.6/README.md](v4.3.6/README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
+- [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4/4.3.6-README.md](v4/4.3.6-README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
+- [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4/4.3.6-ADVISORIES.md](v4/4.3.6-ADVISORIES.md)).
+- [ ] Offen über 4.3.6 hinaus: siehe [v4/4.3.6-README.md](v4/4.3.6-README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
 
 ### Inhaltsplattform
 
@@ -108,13 +110,13 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [ ] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
 - [ ] Teil C: Funktionsbereiche Formulare, Downloads, Knowledgebase, Newsletter und Feeds migrieren.
 
-Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
+Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengeführt.
 
 ### Release 4.4.0
 
 - [x] W1: Custom Fields für Beiträge und Seiten, Schema v30 (29.12.2026); Gate geprüft mit den Suiten `custom-fields` und `schema-v30`.
 - [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
-- [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
+- [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
 - [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06).
 - [ ] E2: Backup-Zeitplan und Performance mit kritischem CSS (V44-07, V44-08).
 - [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
@@ -122,19 +124,21 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 - [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
-- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-07, V50-41, V50-64, Widerrufs- und Kündigungsfunktion ([v4.4/ROADMAP.md](v4.4/ROADMAP.md#vorgriffe-auf-50)).
+- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-07, V50-41, V50-64, Widerrufs- und Kündigungsfunktion ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
 - [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
 
 ### Releases 4.5 bis 5.0
 
-Stufen und Abnahme: [v4.5/README.md](v4.5/README.md).
+Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 
 - [ ] 4.5: Redaktion und Zusammenarbeit.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.
 - [ ] 4.9: Suche, Daten, Betrieb, Multisite.
-- [ ] 5.0.0 bis 5.x: visueller Seiten-Baukasten ([v5.0/BAUKASTEN.md](v5.0/BAUKASTEN.md)); mit 5.0.0 entfallen Altspalten und abgekündigte Schnittstellen.
+- [ ] 5.0.0 bis 5.x: visueller Seiten-Baukasten ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)); mit 5.0.0 entfallen Altspalten und abgekündigte Schnittstellen.
+- [ ] 6.0.0 bis 6.5: Plattform mit begrenzten Rechten für Erweiterungen, KI-Agenten, persönlichen Inhalten, Medienarchiv und Portalen ([v6/6.0-FUNKTIONEN.md](v6/6.0-FUNKTIONEN.md)).
+- [ ] Vor jeder Version: [Zwischenaudit](ZWISCHENAUDIT.md) Z1 bis Z10.
 
 ### Community nach P1
 
@@ -157,11 +161,11 @@ Stufen und Abnahme: [v4.5/README.md](v4.5/README.md).
 
 ## Detailquellen
 
-- [v4.1 Übersicht](v4.1/README.md) und [v4.1 Fortschritt](v4.1/PROGRESS.md)
-- Community-Roadmap (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) und [Community-Übersicht](v4.2/README.md)
+- [v4.1 Übersicht](v4/4.1-README.md) und [v4.1 Fortschritt](v4/4.1-PROGRESS.md)
+- Community-Roadmap (archiviert: `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`) und [Community-Übersicht](v4/4.2-README.md)
 - [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md)
-- [Release 4.3](v4.3/README.md)
-- [Release 4.3.5: Link-Eigenschaften und Kennzeichnung „Anzeige“](v4.3.5/README.md)
-- [Release 4.3.6: Audit über die Linie 4.3.x](v4.3.6/README.md) und [Katalog](v4.3.6/AUDIT-4.3.6.md)
-- [Release 4.4](v4.4/README.md)
+- [Release 4.3](v4/4.3-README.md)
+- [Release 4.3.5: Link-Eigenschaften und Kennzeichnung „Anzeige“](v4/4.3.5-README.md)
+- [Release 4.3.6: Audit über die Linie 4.3.x](v4/4.3.6-README.md) und [Katalog](v4/4.3.6-AUDIT.md)
+- [Release 4.4](v4/4.4-README.md)
 - [Admin-Menü-Profile](ADMIN-MENU-PROFILE.md)

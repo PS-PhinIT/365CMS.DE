@@ -2,7 +2,7 @@
 /**
  * Schema v28 (Release 4.3.0, W3.0): Tabelle `alert_state`, einmaliger Update-Schritt `capabilities_v28` (Recht
  * `manage_alerts`, Übernahme von `security_alerts.last_sent`), Integritätsvertrag, Rechte-Katalog, Konto-Löschung und
- * Aufbewahrung (DOC_PLAN/v4.3/DATA-MODEL.md).
+ * Aufbewahrung (DOC_PLAN/v4/4.3-DATA-MODEL.md).
  *
  * Ohne Datenbank: Definition gegen die Spezifikation, Einbindung in MigrationManager/ensureFeatureSchema/DatabaseUpdateRunner,
  * AlertSchema gegen eine SQLite-Attrappe. Neuinstallation, Upgrade v25/v26/v27 → v28, Idempotenz und Reparatur gegen
@@ -109,7 +109,7 @@ T::run('Tabelle alert_state', static function () use ($queries): void {
     T::check(!preg_match('/\bJSON\b(?!_)/i', $sql), 'kein Spaltentyp JSON (context_json ist LONGTEXT)');
 
     $parsed = v27ParseCreate($sql);
-    // Spezifikation DOC_PLAN/v4.3/DATA-MODEL.md: Name, Typ, NULL erlaubt, Default.
+    // Spezifikation DOC_PLAN/v4/4.3-DATA-MODEL.md: Name, Typ, NULL erlaubt, Default.
     $expected = [
         ['alert_key', 'varchar(120)', 'NO', null],
         ['source', 'varchar(40)', 'NO', 'system'],

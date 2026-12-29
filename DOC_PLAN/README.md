@@ -1,6 +1,6 @@
 # 365CMS Planungs- und Workflow-Dokumentation
 
-> **Stand:** 2026-12-14 | **Aktueller Produktstand:** 4.3.0 / Schema v28
+> **Stand:** 2026-12-29 | **Aktueller Produktstand:** siehe [STATUS.md](STATUS.md)
 
 `DOC_PLAN/` bündelt operative Workflows, verbindliche Architekturentscheidungen und historische
 Umsetzungspläne. `DOC/workflow` existiert nicht mehr und darf weder als Ablage noch als Linkziel
@@ -10,14 +10,16 @@ verwendet werden.
 
 1. [STATUS.md](STATUS.md) – verbindliche Gesamtübersicht und einzige Liste der aktuell offenen Punkte
 2. [Roadmap Inhaltsplattform](ROADMAP-CONTENT-PLATFORM.md) – Freigabe-Workflow, eigene Felder/Typen und weitere Sprachen
-3. [Release 4.1](v4.1/README.md) – ausgelieferte Bereiche 1–5 und der nach 4.3.0 verschobene Bereich 6
-4. [Release 4.2: Community](v4.2/README.md) – ausgeliefertes Community-Modul, P2/P3- und Abnahmerest
-5. [Release 4.2.x](v4.2/README.md) – Patches und P1-Abnahmereste
-6. [Release 4.3](v4.3/README.md) – CLI und Alerting
-7. [Release 4.3.5](v4.3.5/README.md) – Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ (ausgeliefert 27.12.2026)
-8. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview, Managed API und die Ergänzungen vom 29.12.2026
-9. [Releases 4.5 bis 4.9](v4.5/README.md) – schrittweiser Ausbau bis 5.0
-10. [Release 5.0](v5.0/README.md) – visueller Seiten-Baukasten; dazu die Funktionsliste aus dem Vergleich mit anderen CMS und Plugins
+3. [Release 4.1](v4/4.1-README.md) – ausgelieferte Bereiche 1–5 und der nach 4.3.0 verschobene Bereich 6
+4. [Release 4.2: Community](v4/4.2-README.md) – ausgeliefertes Community-Modul, P2/P3- und Abnahmerest
+5. [Release 4.2.x](v4/4.2-README.md) – Patches und P1-Abnahmereste
+6. [Release 4.3](v4/4.3-README.md) – CLI und Alerting
+7. [Release 4.3.5](v4/4.3.5-README.md) – Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ (ausgeliefert 27.12.2026)
+8. [Release 4.4](v4/4.4-README.md) – Custom Fields/Typen, N Sprachen, Live Preview, Managed API und die Ergänzungen vom 29.12.2026
+9. [Releases 4.5 bis 4.9](v4/4.5-ROADMAP.md) – schrittweiser Ausbau bis 5.0
+10. [Release 5.0](v5/README.md) – visueller Seiten-Baukasten; dazu die Funktionsliste aus dem Vergleich mit anderen CMS und Plugins
+11. [Releases 6.x](v6/README.md) – Erweiterungen mit begrenzten Rechten, KI-Agenten, Medienarchiv, Portale
+12. [Zwischenaudit](ZWISCHENAUDIT.md) – feste Prüfläufe vor jeder Version ab 4.4
 
 ## Operative Workflows
 
@@ -49,14 +51,14 @@ verwendet werden.
 - ✅ Zahlungen und Rechnungen
 - ✅ CLI und Echtzeit-Alerting, ausgeliefert mit 4.3.0
 
-Details und Liefernachweise: [v4.1/PROGRESS.md](v4.1/PROGRESS.md)
+Details und Liefernachweise: [v4/4.1-PROGRESS.md](v4/4.1-PROGRESS.md)
 
 ### 4.2.0
 
 - ✅ Community-Kernmodul, Moderation, Suche, Profile, Benachrichtigungen und Schema v27
 - 🟡 Community P2/P3 und externe Abnahmepunkte
 
-Details und Restumfang: Community-Roadmap, archiviert (mit 7070b4eaf entfernt): `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`; Übersicht: [v4.2/README.md](v4.2/README.md)
+Details und Restumfang: Community-Roadmap, archiviert (mit 7070b4eaf entfernt): `git show 7070b4eaf^:DOC_PLAN/v4.2/ROADMAP.md`; Übersicht: [v4/4.2-README.md](v4/4.2-README.md)
 
 ### 4.3.0
 
@@ -64,7 +66,7 @@ Details und Restumfang: Community-Roadmap, archiviert (mit 7070b4eaf entfernt): 
 - ✅ gemeinsamer Preflight-/Worker-Betriebsvertrag (Sperren, Vorprüfung, Laufergebnis) – ausgeliefert
 - ✅ übernommene 4.2.x-Reste (WXR-Import in Schritten, Zahlungen, Webhook-Ziel, PDF-Umbruch, LDAP-Anmeldung, `community:recount`) – ausgeliefert
 
-Details: [v4.3/README.md](v4.3/README.md), Umsetzung: [v4.3/IMPLEMENTATION-PLAN.md](v4.3/IMPLEMENTATION-PLAN.md)
+Details: [v4/4.3-README.md](v4/4.3-README.md), Umsetzung: [v4/4.3-IMPLEMENTATION-PLAN.md](v4/4.3-IMPLEMENTATION-PLAN.md)
 
 ### 4.4.0
 
@@ -74,11 +76,12 @@ Details: [v4.3/README.md](v4.3/README.md), Umsetzung: [v4.3/IMPLEMENTATION-PLAN.
 - 🔴 Managed Public API mit Client Credentials/API-Keys und OpenAPI
 - 🔴 Ergänzungen: Performance, Backups, Formulare, Feldtypen, Tabellen, Video, Broken Link Checker
 
-Details: [v4.4/README.md](v4.4/README.md)
+Details: [v4/4.4-README.md](v4/4.4-README.md)
 
 ## Pflegehinweise
 
 - Statusänderungen zuerst in [STATUS.md](STATUS.md) eintragen, danach die betroffene Detaildatei.
 - Ausgelieferte Versionen bleiben als historische Baseline erhalten.
-- Neue Pläne nach Hauptversion direkt unter `DOC_PLAN/v<major>.<minor>/` ablegen.
+- Je Hauptversion gibt es genau einen Ordner (`v4/`, `v5/`, `v6/`) ohne Unterordner. Dateinamen beginnen mit der Version:
+  `v4/4.4-ROADMAP.md`, `v4/4.3.6-AUDIT.md`, Nachweise als `v4/4.2-NACHWEIS-…`. Übergreifende Dokumente liegen direkt in `DOC_PLAN/`.
 - Keine Pfade oder Verweise auf `DOC/workflow` wieder einführen.

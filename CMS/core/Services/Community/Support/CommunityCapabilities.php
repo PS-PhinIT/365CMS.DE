@@ -11,7 +11,7 @@
  * die übergebene Verbindung nutzen, nie den Singleton-Zugriff auf `Database` (DB-410-02).
  *
  * Entscheidungsstelle für den Zugriff ist später `CommunityAccess::can()` (PR #2); diese Klasse regelt nur, wer welche
- * globale Capability von Haus aus hat. Spezifikation: DOC_PLAN/v4.2/PERMISSIONS-MODERATION.md §2.
+ * globale Capability von Haus aus hat. Spezifikation: DOC_PLAN/v4/4.2-PERMISSIONS-MODERATION.md §2.
  *
  * @package CMSv2\Core\Services\Community
  */

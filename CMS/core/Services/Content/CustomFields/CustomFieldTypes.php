@@ -1,7 +1,7 @@
 <?php
 /**
  * Erlaubte Typen eigener Felder (V44-01). Die Liste steht ausschließlich im Code: Definitionen in der Datenbank wählen nur
- * eine dieser Kennungen und können weder Klassen noch Funktionen oder Renderer benennen (DOC_PLAN/v4.4/SECURITY.md).
+ * eine dieser Kennungen und können weder Klassen noch Funktionen oder Renderer benennen (DOC_PLAN/v4/4.4-SECURITY.md).
  *
  * @package CMSv2\Core\Services\Content\CustomFields
  */

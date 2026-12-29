@@ -186,7 +186,7 @@ Die Konsole hat einen eigenen OPcache. `opcache_reset()` auf der Konsole leerte 
 | `update:check` | L | `--refresh` | sucht nach einem Core-Update (Marketplace, sonst GitHub) wie *System → Updates*: installierte und neueste Version, `critical`, Erscheinungsdatum, ob die automatische Installation möglich ist, Anforderungen an PHP und Core. `--refresh` übergeht den Zwischenspeicher. Ein kritisches Update erscheint als Warnung. Seit 4.3.2 muss die gemeldete Version die Form `x.y.z` haben (ein vorangestelltes `v` fällt weg); sonst endet der Befehl bei verfügbarem Update mit Exit 1 (`update_version_invalid`) und `latest_version` ist `null` |
 | `update:preflight` | L | `--exit-on=warning\|error` | dieselbe Vorprüfung wie die Update-Seite: Profil `update` und die Paketprüfung des Core (Signatur, Zielverzeichnisse, Anforderungen, letzte Sicherung). Die Zeilen des Pakets beginnen mit `core.`, die Signaturzeile heißt `signing`. Sperrt eine Zeile, endet der Befehl mit Exit 3 und deren Code |
 
-Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)); das bleibt der Update-Seite vorbehalten.
+Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4/4.3-DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)); das bleibt der Update-Seite vorbehalten.
 
 | Ergebnis von `schema:update` | Status | Exit |
 |---|---|---|
@@ -210,7 +210,7 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4.3/DECI
 | `backup:verify` | L | `<name>`, `--no-restore-test` | Prüfung wie *System → Backups → Prüfen*: Manifest, SHA-256 je Datei, Entschlüsselbarkeit, wichtige Tabellen im Dump und eine Probe-Wiederherstellung in eine temporäre Datenbank (braucht das Recht `CREATE DATABASE`; ohne es nur ein Hinweis). Abweichende Zeilenzahlen gegenüber dem aktuellen Stand sind ein Hinweis, eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`), eine unbekannte Sicherung `backup_not_found`. `--no-restore-test` lässt die Probe-Wiederherstellung aus |
 | `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
 
-| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | Sicherung einspielen wie *System → Backups → Wiederherstellen*, als Notfallweg, wenn das Web nicht mehr läuft ([D43-08](../../DOC_PLAN/v4.3/DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)). Ablauf und Ergebnisse siehe unten |
+| `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | Sicherung einspielen wie *System → Backups → Wiederherstellen*, als Notfallweg, wenn das Web nicht mehr läuft ([D43-08](../../DOC_PLAN/v4/4.3-DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)). Ablauf und Ergebnisse siehe unten |
 
 **`backup:restore` im Einzelnen:**
 

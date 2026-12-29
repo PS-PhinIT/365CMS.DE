@@ -745,7 +745,7 @@ T::run('AP-436-22 / REFS-16: relative Links und Anker in DOC/ und DOC_PLAN/ füh
     } else {
         T::info('git nicht verfügbar: archivierte Verweise (git show …) nicht gegen die Historie geprüft');
     }
-    T::check(str_contains(docVerweiseRead('DOC_PLAN/v4.3/CARRYOVER-4.2X.md'), '`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`'), 'CARRYOVER-4.2X.md zitiert den Audit-Katalog 4.2.0 über git show');
+    T::check(str_contains(docVerweiseRead('DOC_PLAN/v4/4.3-CARRYOVER-4.2X.md'), '`git show 7070b4eaf^:DOC_PLAN/audit/AUDIT-KATALOG-4.2.0.md`'), 'CARRYOVER-4.2X.md zitiert den Audit-Katalog 4.2.0 über git show');
 });
 
 T::run('AP-436-22 / REFS-22: Doku-Pfade in Code-Kommentaren und Suiten existieren', static function (): void {
