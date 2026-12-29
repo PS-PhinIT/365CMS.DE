@@ -124,14 +124,6 @@ class SettingsModule
         ],
     ];
 
-    private const TIMEZONES = [
-        'Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich',
-        'Europe/London', 'Europe/Paris', 'Europe/Rome',
-        'Europe/Madrid', 'Europe/Amsterdam', 'Europe/Brussels',
-        'UTC', 'America/New_York', 'America/Chicago',
-        'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Shanghai',
-    ];
-
     private const LANGUAGES = [
         'de' => 'Deutsch',
         'en' => 'English',
@@ -200,7 +192,7 @@ class SettingsModule
                 'admin_email'          => $settings['admin_email'] ?? '',
                 'language'             => $settings['language'] ?? 'de',
                 'timezone'             => $settings['timezone'] ?? 'Europe/Berlin',
-                'date_format'          => $settings['date_format'] ?? 'd.m.Y',
+                'date_format'          => $settings['date_format'] ?? 'long',
                 'time_format'          => $settings['time_format'] ?? 'H:i',
                 'posts_per_page'       => $settings['posts_per_page'] ?? '10',
                 'comments_enabled'     => ($settings['comments_enabled'] ?? '1') === '1',
@@ -241,7 +233,7 @@ class SettingsModule
                 'tag_base_en'          => $tagBaseEn,
             ],
             'mail'      => $this->getMailData($settings),
-            'timezones' => self::TIMEZONES,
+            'timezones' => \DateTimeZone::listIdentifiers(),
             'languages' => self::LANGUAGES,
         ];
     }
@@ -370,8 +362,8 @@ class SettingsModule
                 'site_favicon'         => $siteFavicon,
                 'admin_email'          => filter_var($post['admin_email'] ?? '', FILTER_VALIDATE_EMAIL) ?: '',
                 'language'             => array_key_exists($post['language'] ?? 'de', self::LANGUAGES) ? ($post['language'] ?? 'de') : 'de',
-                'timezone'             => in_array($post['timezone'] ?? '', self::TIMEZONES, true) ? $post['timezone'] : 'Europe/Berlin',
-                'date_format'          => in_array($post['date_format'] ?? 'd.m.Y', ['d.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true) ? ($post['date_format'] ?? 'd.m.Y') : 'd.m.Y',
+                'timezone'             => is_string($post['timezone'] ?? null) && \CMS\Services\SiteTimeZone::isValid($post['timezone']) ? $post['timezone'] : (string) ($settings['timezone'] ?? 'Europe/Berlin'),
+                'date_format'          => in_array($post['date_format'] ?? 'long', ['long', 'd.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true) ? ($post['date_format'] ?? 'long') : 'long',
                 'time_format'          => in_array($post['time_format'] ?? 'H:i', ['H:i', 'H:i:s', 'g:i A'], true) ? ($post['time_format'] ?? 'H:i') : 'H:i',
                 'posts_per_page'       => (string)max(1, min(100, (int)($post['posts_per_page'] ?? 10))),
                 'comments_enabled'     => !empty($post['comments_enabled']) ? '1' : '0',

@@ -378,6 +378,9 @@ class Bootstrap
         $this->container->bindInstance('db', $this->db);
         Debug::checkpoint('bootstrap.database_ready');
 
+        // 4.4.0 (V44-05): Zeitzone der Website, bevor etwas Zeiten schreibt oder vergleicht.
+        Services\SiteTimeZone::apply($this->db);
+
         // H-10: Inkrementelle DB-Migrationen ausführen (idempotent, version-basiert –
         // nur 1 DB-Query pro Request wenn bereits aktuell). Audit 4.3 F7-2: seit 4.3.3 nur unter der Sperre `schema`;
         // belegt → dieser Request überspringt die Migration.

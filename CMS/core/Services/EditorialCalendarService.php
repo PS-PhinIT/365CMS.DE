@@ -118,19 +118,6 @@ final class EditorialCalendarService
         return ['value' => $value->format('Y-m-d H:i:s'), 'error' => null];
     }
 
-    /**
-     * Zeitzone der Website: gültiger IANA-Bezeichner aus den Einstellungen, sonst die Serverzeitzone.
-     */
-    public static function resolveTimezoneName(?string $configured, string $fallback): string
-    {
-        $configured = trim((string) $configured);
-        if ($configured !== '' && in_array($configured, \DateTimeZone::listIdentifiers(), true)) {
-            return $configured;
-        }
-
-        return $fallback;
-    }
-
     public static function parseDate(string $value): ?\DateTimeImmutable
     {
         return self::parseStrict('Y-m-d', trim($value));
@@ -304,15 +291,10 @@ final class EditorialCalendarService
         return new \DateTimeZone(date_default_timezone_get());
     }
 
+    /** Seit 4.4.0 (V44-05) dieselbe Zone wie im übrigen CMS, siehe SiteTimeZone. */
     public function getSiteTimezone(): \DateTimeZone
     {
-        $configured = '';
-        try {
-            $configured = function_exists('get_option') ? (string) get_option('timezone', '') : '';
-        } catch (\Throwable) {
-        }
-
-        return new \DateTimeZone(self::resolveTimezoneName($configured, date_default_timezone_get()));
+        return $this->getServerTimezone();
     }
 
     public function nowServer(): string
@@ -810,12 +792,7 @@ final class EditorialCalendarService
             }
         }
 
-        $serverName = $this->getServerTimezone()->getName();
-        $hint = $this->getSiteTimezone()->getName() !== $serverName
-            ? sprintf(self::t('calendar.planned_at.timezone_hint'), $serverName)
-            : '';
-
-        return ['date' => $date, 'time' => $time, 'timezone_hint' => $hint];
+        return ['date' => $date, 'time' => $time];
     }
 
     /**

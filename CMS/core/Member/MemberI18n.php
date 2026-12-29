@@ -167,6 +167,7 @@ final class MemberI18n
                 $options = \CMS\Services\OptionStore::getInstance();
                 $storedDate = (string) ($options->get('date_format') ?? '');
                 $storedTime = (string) ($options->get('time_format') ?? '');
+                $storedDate = $storedDate === 'long' ? 'd.m.Y' : $storedDate;
                 if (in_array($storedDate, ['d.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true)) {
                     $dateFormat = $storedDate;
                 }

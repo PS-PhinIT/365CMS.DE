@@ -473,7 +473,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         <input type="time" class="form-control" id="pagePlannedTime" name="planned_time" aria-label="<?= htmlspecialchars(__('calendar.planned_at.time_label')) ?>" aria-describedby="pagePlannedAtHint" value="<?= htmlspecialchars($pagePlannedAtField['time']) ?>" step="60">
                                     </div>
                                 </div>
-                                <div class="form-hint" id="pagePlannedAtHint"><?= htmlspecialchars(trim(__('calendar.planned_at.hint') . ' ' . $pagePlannedAtField['timezone_hint'])) ?></div>
+                                <div class="form-hint" id="pagePlannedAtHint"><?= htmlspecialchars(__('calendar.planned_at.hint')) ?></div>
                             </fieldset>
                             <?php $expiryFields = ['prefix' => 'page', 'expires_at' => $isNew ? null : ($page->expires_at ?? null), 'review_due_at' => $isNew ? null : ($page->review_due_at ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <div class="mb-0">

@@ -137,14 +137,7 @@ final class I18n
 
     private static function siteTimezone(): \DateTimeZone
     {
-        $name = self::$timezone;
-        if ($name === null) {
-            $name = '';
-            try {
-                $name = function_exists('get_option') ? (string) get_option('timezone', '') : '';
-            } catch (\Throwable) {
-            }
-        }
+        $name = (string) self::$timezone;
 
         try {
             return new \DateTimeZone($name !== '' ? $name : date_default_timezone_get());

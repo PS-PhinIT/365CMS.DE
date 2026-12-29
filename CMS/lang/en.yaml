@@ -388,7 +388,6 @@ default:
   "calendar.planned_at.date_label": "Planned date"
   "calendar.planned_at.time_label": "Planned time"
   "calendar.planned_at.hint": "Editorial only: shown in the editorial calendar, does not publish anything."
-  "calendar.planned_at.timezone_hint": "Given in server time (%s)."
   "calendar.planned_at.error_date_missing": "Please also enter a date for the planned time."
   "calendar.planned_at.error_invalid": "The planned date is invalid."
   "posts.sponsored.error_url": "The sponsor URL must start with http:// or https:// and must not exceed 500 characters."

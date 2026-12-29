@@ -272,7 +272,7 @@ Example for a key:
 bin2hex(random_bytes(32))
 ```
 
-Timezone in the template is `Europe/Berlin`.
+Timezone in the template is `Europe/Berlin`; the site timezone under *Settings → General* takes precedence.
 
 **Deutsch**
 
@@ -328,7 +328,7 @@ Beispiel für einen Key:
 bin2hex(random_bytes(32))
 ```
 
-Zeitzone im Template: `Europe/Berlin`.
+Zeitzone im Template: `Europe/Berlin`; Vorrang hat die Zeitzone unter *Einstellungen → Allgemein*.
 
 ---
 

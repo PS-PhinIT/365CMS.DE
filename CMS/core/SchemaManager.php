@@ -402,7 +402,7 @@ class SchemaManager
                 category_id INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                 content_updated_at DATETIME DEFAULT NULL,
                 planned_at DATETIME DEFAULT NULL,
                 expires_at DATETIME DEFAULT NULL,
@@ -666,7 +666,7 @@ class SchemaManager
                 meta_description TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                 content_updated_at DATETIME DEFAULT NULL,
                 planned_at DATETIME DEFAULT NULL,
                 expires_at DATETIME DEFAULT NULL,
@@ -711,7 +711,7 @@ class SchemaManager
                 author_id INT UNSIGNED DEFAULT NULL,
                 author_display_name VARCHAR(150) DEFAULT NULL,
                 author_display_url VARCHAR(500) DEFAULT NULL,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                     content_updated_at DATETIME DEFAULT NULL,
                 revision_type VARCHAR(20) NOT NULL DEFAULT 'legacy',
                 created_by INT UNSIGNED DEFAULT NULL,
@@ -1058,7 +1058,7 @@ class SchemaManager
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 post_id BIGINT UNSIGNED NOT NULL,
                 tag_id INT UNSIGNED NOT NULL,
-                sort_at TIMESTAMP NULL DEFAULT NULL,
+                sort_at DATETIME DEFAULT NULL,
                 UNIQUE KEY unique_post_tag (post_id, tag_id),
                 INDEX idx_tag_id (tag_id),
                 INDEX idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id),
@@ -3491,7 +3491,7 @@ class SchemaManager
         $this->ensureColumnExists(
             $this->prefix . 'post_tag_rel',
             'sort_at',
-            "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at TIMESTAMP NULL DEFAULT NULL"
+            "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at DATETIME DEFAULT NULL"
         );
 
         // v30 (4.4.0, V44-01): Werte der eigenen Felder am Inhalt und in seinen Revisionen.
@@ -3589,6 +3589,17 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v29) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+
+        // v30 (4.4.0, V44-05): Veröffentlichungszeiten als DATETIME, nach den Übernahmen von v29 (sie schreiben noch Zeitpunkte).
+        try {
+            foreach (\CMS\Services\Schema\SchemaV30::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v30) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
     }
 

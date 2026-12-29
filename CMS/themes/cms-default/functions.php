@@ -1628,6 +1628,11 @@ if (!function_exists('meridian_format_date')) {
             return htmlspecialchars($dateStr, ENT_QUOTES, 'UTF-8');
         }
         $locale ??= meridian_current_request_locale();
+        // 4.4.0: Datumsformat aus den Einstellungen; „long“ (ab Werk) schreibt den Monat aus.
+        $format = function_exists('get_option') ? (string) get_option('date_format', 'long') : 'long';
+        if (in_array($format, ['d.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true)) {
+            return date($format, $ts);
+        }
         $day    = (int)date('j', $ts);
         $year   = (int)date('Y', $ts);
         // Weitere Sprachen (4.4.0) zeigen die Theme-Texte auf Englisch, das Datum passt dazu.

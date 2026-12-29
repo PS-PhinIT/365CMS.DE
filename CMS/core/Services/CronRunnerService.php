@@ -576,6 +576,8 @@ final class CronRunnerService
         $cronAdapter = CronExpressionAdapter::getInstance();
         $lastRunRaw = $settings->getString('cron', 'hourly_last_run', '');
         $lastRunTs = $lastRunRaw !== '' ? strtotime($lastRunRaw) : false;
+        // Ortszeit: Nach einem Wechsel der Zeitzone kann der letzte Lauf scheinbar in der Zukunft liegen und bremste sonst den nächsten.
+        $lastRunTs = $lastRunTs !== false && $lastRunTs > time() ? false : $lastRunTs;
         $isDueResult = $this->resolveHourlyDueState($cronAdapter, $scheduleExpression, $lastRunTs, $forceRun);
 
         if (!$isDueResult['is_due']) {
@@ -729,6 +731,8 @@ final class CronRunnerService
         $cronAdapter = CronExpressionAdapter::getInstance();
         $lastRunRaw = $settings->getString('cron', 'daily_last_run', '');
         $lastRunTs = $lastRunRaw !== '' ? strtotime($lastRunRaw) : false;
+        // Ortszeit: Nach einem Wechsel der Zeitzone kann der letzte Lauf scheinbar in der Zukunft liegen und bremste sonst den nächsten.
+        $lastRunTs = $lastRunTs !== false && $lastRunTs > time() ? false : $lastRunTs;
         $isDueResult = $this->resolveDailyDueState($cronAdapter, $scheduleExpression, $lastRunTs, $forceRun);
 
         if (!$isDueResult['is_due']) {

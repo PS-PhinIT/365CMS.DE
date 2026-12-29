@@ -445,6 +445,10 @@ final class DatabaseUpdateRunner
                 foreach (\CMS\Services\Schema\SchemaV29::pendingMarkers($this->db) as $marker) {
                     $missing[] = 'option:' . $marker;
                 }
+                // v30 (4.4.0): Veröffentlichungszeiten, die noch TIMESTAMP sind.
+                foreach (\CMS\Services\Schema\SchemaV30::pending($this->db) as $column) {
+                    $missing[] = 'datetime:' . $column;
+                }
             } catch (\Throwable) {
                 $missing[] = 'schema:unreadable';
             }

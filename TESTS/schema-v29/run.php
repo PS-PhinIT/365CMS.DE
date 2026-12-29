@@ -115,7 +115,7 @@ T::run('Indizes und Spalte sort_at', static function () use ($queries): void {
     }
     $rel = v27ParseCreate((string) $queries['post_tag_rel']);
     $sortAt = array_values(array_filter($rel['columns'], static fn (array $c): bool => $c[0] === 'sort_at'));
-    T::same([['sort_at', 'timestamp', 'YES', null, false]], $sortAt, 'post_tag_rel.sort_at TIMESTAMP NULL DEFAULT NULL');
+    T::same([['sort_at', 'datetime', 'YES', null, false]], $sortAt, 'post_tag_rel.sort_at DATETIME (seit v30)');
     T::check(in_array('sort_at', SchemaManager::REQUIRED_COLUMNS['post_tag_rel'] ?? [], true), 'REQUIRED_COLUMNS: post_tag_rel.sort_at');
     T::same(5000, SchemaV29::REQUEST_ROW_LIMIT, 'Grenze für den Web-Request: 5 000 Zeilen');
 });
@@ -133,7 +133,7 @@ T::run('Einbindung (Quelltext)', static function () use ($src): void {
     $v29At = strpos($migration, 'SchemaV29::ensureIndexes');
     T::check($v29At > strpos($migration, 'AlertSchema::migrate') && $v29At < strpos($migration, '$this->saveVersion(self::SCHEMA_VERSION);'), 'MigrationManager: nach capabilities_v28, vor dem Schreiben der Marke');
     T::check(str_contains($migration, "\$this->failures[] = 'schema_v29 '"), 'ein gescheiterter Schritt landet in db_migration_failures');
-    T::check(str_contains($migration, "ADD COLUMN `sort_at` TIMESTAMP NULL DEFAULT NULL\""), 'MigrationManager ergänzt post_tag_rel.sort_at');
+    T::check(str_contains($migration, "ADD COLUMN `sort_at` DATETIME DEFAULT NULL\""), 'MigrationManager ergänzt post_tag_rel.sort_at');
     T::check(str_contains($migration, "ADD UNIQUE KEY `uniq_type_value` (`type`, `value`)") && strpos($migration, 'DELETE b FROM `{$p}spam_blacklist`') < strpos($migration, 'ADD UNIQUE KEY `uniq_type_value`'), 'Bestandstabelle spam_blacklist: Duplikate entfernen, dann eindeutiger Schlüssel');
     // Der frühere v12-Schritt lief bei jeder Migration über alle Beiträge und stempelte updated_at neu.
     T::check(preg_match('/UPDATE `\{\$p\}posts`\s+SET `published_at`/', $migration) !== 1, 'kein ungebremstes UPDATE posts SET published_at mehr im MigrationManager');
@@ -438,22 +438,24 @@ try {
             T::same([], $step($tmp . '/current', $db, 'status')['missing'] ?? ['?'], 'Integritätsprüfung: nichts fehlt');
 
             $data = $snapshot($db);
+            // published_at ist seit v30 Ortszeit; der Entwurf ohne Datum übernimmt created_at mit dem Versatz der Sitzung.
+            $berlinNow = (new DateTimeZone('Europe/Berlin'))->getOffset(new DateTimeImmutable('now'));
             T::same([
-                ['id' => '101', 'status' => 'published', 'published_at' => '2024-03-01 10:00:00', 'updated_at' => '2024-05-05 05:05:05'],
-                ['id' => '102', 'status' => 'published', 'published_at' => '2024-04-01 08:00:00', 'updated_at' => '2024-05-06 06:06:06'],
+                ['id' => '101', 'status' => 'published', 'published_at' => '2024-03-01 11:00:00', 'updated_at' => '2024-05-05 05:05:05'],
+                ['id' => '102', 'status' => 'published', 'published_at' => '2024-04-01 10:00:00', 'updated_at' => '2024-05-06 06:06:06'],
                 ['id' => '103', 'status' => 'draft', 'published_at' => null, 'updated_at' => '2024-05-07 07:07:07'],
-                ['id' => '104', 'status' => 'published', 'published_at' => '2024-04-04 08:00:00', 'updated_at' => '2024-05-08 08:08:08'],
+                ['id' => '104', 'status' => 'published', 'published_at' => '2024-04-04 10:00:00', 'updated_at' => '2024-05-08 08:08:08'],
             ], $data['posts'], 'published_at: veröffentlichter Beitrag erhält created_at, Entwurf nicht; updated_at bleibt überall');
             T::same([
                 ['id' => '7', 'name' => 'PHP (Sprache)', 'slug' => 'php', 'post_count' => '2'],
             ], array_values(array_filter($data['tags'], static fn (array $t): bool => $t['slug'] === 'php')), 'vorhandenes Schlagwort php: Name bleibt, Zähler neu (2 Beiträge)');
             T::same(['entwurfs-tag', 'neu-im-blog', 'php', 'sicherheit'], array_column($data['tags'], 'slug'), 'neue Schlagwörter aus posts.tags (auch vom Entwurf, wie im Editor)');
             T::same([
-                ['post_id' => '101', 'slug' => 'php', 'sort_at' => '2024-03-01 10:00:00'],
-                ['post_id' => '101', 'slug' => 'sicherheit', 'sort_at' => '2024-03-01 10:00:00'],
-                ['post_id' => '102', 'slug' => 'neu-im-blog', 'sort_at' => '2024-04-01 08:00:00'],
-                ['post_id' => '102', 'slug' => 'php', 'sort_at' => '2024-04-01 08:00:00'],
-                ['post_id' => '103', 'slug' => 'entwurfs-tag', 'sort_at' => '2024-03-03 10:00:00'],
+                ['post_id' => '101', 'slug' => 'php', 'sort_at' => '2024-03-01 11:00:00'],
+                ['post_id' => '101', 'slug' => 'sicherheit', 'sort_at' => '2024-03-01 11:00:00'],
+                ['post_id' => '102', 'slug' => 'neu-im-blog', 'sort_at' => '2024-04-01 10:00:00'],
+                ['post_id' => '102', 'slug' => 'php', 'sort_at' => '2024-04-01 10:00:00'],
+                ['post_id' => '103', 'slug' => 'entwurfs-tag', 'sort_at' => gmdate('Y-m-d H:i:s', strtotime('2024-03-03 10:00:00 UTC') + $berlinNow)],
             ], $data['rel'], 'Zuordnungen: ohne Duplikat, sort_at = COALESCE(published_at, created_at)');
             $keys = array_column($data['page_views'], 'session_id');
             T::check(VisitorKey::isKey($keys[0]) && $keys[0] === $keys[1] && VisitorKey::isKey($keys[2]) && $keys[2] !== $keys[0], 'page_views: Besucherschlüssel, dieselbe Sitzung gleich, andere verschieden', implode(', ', array_map('strval', $keys)));
@@ -507,7 +509,7 @@ try {
             T::same([SchemaV29::MARKER_TAG_SORT_AT], $markers($db), 'nur die Übernahme der kleinen Tabelle post_tag_rel lief');
             T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_settings WHERE option_name = 'db_migration_failures'")->fetchColumn(), 'Aufschub ist kein gescheiterter Schritt');
             $status = $step($tmp . '/current', $db, 'status');
-            T::same(['index:posts.idx_posts_author_status_published', 'index:posts.idx_posts_author_locale_de', 'index:posts.idx_posts_author_locale_en', 'option:schema_v29_published_at', 'option:schema_v29_legacy_tags', 'option:schema_v29_visitor_keys'], $status['missing'] ?? null, 'Integritätsprüfung meldet Indizes und offene Übernahmen');
+            T::same(['index:posts.idx_posts_author_status_published', 'index:posts.idx_posts_author_locale_de', 'index:posts.idx_posts_author_locale_en', 'option:schema_v29_published_at', 'option:schema_v29_legacy_tags', 'option:schema_v29_visitor_keys', 'datetime:posts.published_at'], $status['missing'] ?? null, 'Integritätsprüfung meldet Indizes und offene Übernahmen');
             T::same(true, $status['update_required'] ?? null, 'Updates-Seite bietet das Datenbank-Update an');
             T::same($rows, (int) $pdo->query("SELECT COUNT(*) FROM `{$db}`.cms_posts WHERE published_at IS NULL")->fetchColumn(), 'Beiträge im Web-Request nicht angefasst');
             // Ein weiterer Request (Laufzeitprüfung mit neuem Codestand) baut ebenfalls nichts auf großen Tabellen.
@@ -538,7 +540,7 @@ try {
             $result = $probe($tmp . '/current', $db, 'refresh_sort', '101');
             T::same([], $result['errors'] ?? ['?'], 'ohne Fehler');
             T::same(['2025-01-01 12:00:00'], array_values(array_unique($pdo->query("SELECT sort_at FROM `{$db}`.cms_post_tag_rel WHERE post_id = 101")->fetchAll(PDO::FETCH_COLUMN))), 'sort_at folgt dem neuen published_at');
-            T::same('2024-04-01 08:00:00', (string) $pdo->query("SELECT MIN(sort_at) FROM `{$db}`.cms_post_tag_rel WHERE post_id = 102")->fetchColumn(), 'andere Beiträge unverändert');
+            T::same('2024-04-01 10:00:00', (string) $pdo->query("SELECT MIN(sort_at) FROM `{$db}`.cms_post_tag_rel WHERE post_id = 102")->fetchColumn(), 'andere Beiträge unverändert');
         });
 
         T::run('Rückfall auf den Code von 4.3.5 nach dem Update auf v29', static function () use ($step, $tmp, $old, $prefix, $pdo, $structure): void {

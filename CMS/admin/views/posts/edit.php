@@ -889,7 +889,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         <input type="time" class="form-control" id="plannedTime" name="planned_time" aria-label="<?php echo htmlspecialchars(__('calendar.planned_at.time_label')); ?>" aria-describedby="plannedAtHint" value="<?php echo htmlspecialchars($plannedAtField['time']); ?>" step="60">
                                     </div>
                                 </div>
-                                <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(trim(__('calendar.planned_at.hint') . ' ' . $plannedAtField['timezone_hint'])); ?></div>
+                                <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(__('calendar.planned_at.hint')); ?></div>
                             </fieldset>
                             <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $isNew ? null : ($post['expires_at'] ?? null), 'review_due_at' => $isNew ? null : ($post['review_due_at'] ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <fieldset class="cms-editor-panel__group">

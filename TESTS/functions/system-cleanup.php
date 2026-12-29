@@ -392,23 +392,20 @@ T::run('REFS-15: Sprachkataloge ohne ungenutzte Core-Schlüssel, Meldestatus ein
     T::check(str_contains($services, '`cms_events.*`') && str_contains($services, 'Plugin-Bestand'), 'SERVICES.md begründet den Plugin-Bestand im Core-Katalog');
 });
 
-T::run('CORE-09: Zeitzone ehrlich beschriftet (gilt für Redaktionskalender und Community)', static function (): void {
+T::run('CORE-09: Zeitzone gilt für die ganze Website (seit 4.4.0)', static function (): void {
     $view = sysCleanupRead('CMS/admin/views/settings/general.php');
-    T::check(str_contains($view, '<label for="fld-timezone" class="form-label">Zeitzone für Redaktionskalender und Community</label>'), 'Beschriftung nennt die Wirkung');
+    T::check(str_contains($view, '<label for="fld-timezone" class="form-label">Zeitzone</label>'), 'Beschriftung');
     T::check(str_contains($view, 'aria-describedby="fld-timezone-hint"') && str_contains($view, 'id="fld-timezone-hint"'), 'Hilfetext ist mit dem Feld verknüpft');
-    preg_match('/id="fld-timezone-hint"[^>]*>(.*?)<\/div>/s', $view, $hint);
-    T::check(str_contains($hint[1] ?? '', 'Redaktionskalender') && str_contains($hint[1] ?? '', 'config/app.php'), 'Hilfetext erklärt, dass alle übrigen Zeitangaben bei der Serverzeitzone bleiben', $hint[1] ?? '');
+    T::check(str_contains(sysCleanupRead('CMS/core/Bootstrap.php'), 'Services\\SiteTimeZone::apply($this->db);'), 'Bootstrap setzt die Zone');
 
-    // Der Stand der Wirkung: nur Kalender und Community lesen die Option.
+    // Alle übrigen Stellen nehmen die Zone von PHP; niemand liest die Option an SiteTimeZone vorbei.
     $readers = [];
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(ABSPATH . 'core', FilesystemIterator::SKIP_DOTS)) as $file) {
         if ($file->isFile() && $file->getExtension() === 'php' && preg_match("/get_option\\(\\s*'timezone'/", (string) file_get_contents($file->getPathname())) === 1) {
             $readers[] = basename($file->getPathname());
         }
     }
-    sort($readers);
-    T::same(['EditorialCalendarService.php', 'I18n.php'], $readers, 'nur Redaktionskalender und Community lesen die Option (globale Anwendung erst 4.4)');
-    T::check(str_contains(sysCleanupRead('DOC/admin/system-settings/SYSTEM.md'), 'Zeitzone für Redaktionskalender und Community'), 'SYSTEM.md beschreibt die eingeschränkte Wirkung');
+    T::same([], $readers, 'eine Zone für alle');
 
     // F8-4: globale Anwendung im 4.4-Plan vorgemerkt.
     $catalog44 = sysCleanupRead('DOC_PLAN/v4/4.4-CATALOG.md');
