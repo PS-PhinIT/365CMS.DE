@@ -1,6 +1,6 @@
 # lbuchs/WebAuthn
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
 > **English summary:** lbuchs/WebAuthn is the basis for passkeys and WebAuthn sign-in. Details in German below.
 
 ## Kurzbeschreibung

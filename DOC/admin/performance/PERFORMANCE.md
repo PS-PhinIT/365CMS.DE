@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Performance
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
 > **Routen:** `/admin/performance`, `-cache`, `-media`, `-database`, `-settings`, `-sessions` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_performance` | **Core-Modul:** `performance`
 
 ## English (summary)
@@ -15,7 +15,7 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 |---|---|---|
 | `/admin/performance` | Übersicht: Cache-Status, OPcache, Datenbank, Medien, Sessions, letzte Wartungsereignisse | – |
 | `/admin/performance-cache` | Cache-Verwaltung | `clear_all_cache`, `clear_file_cache`, `rollback_cache_cleanup`, `clear_opcache`, `warmup_opcache`, `save_cache_settings` |
-| `/admin/performance-media` | Medien-Optimierung | `convert_media_to_webp`, `rollback_webp_conversion`, `save_media_settings` |
+| `/admin/performance-media` | Medien-Optimierung | `convert_media_to_webp`, `rollback_webp_conversion`, `repair_media_references`, `save_media_settings` |
 | `/admin/performance-database` | Datenbank-Wartung | `prune_revisions`, `optimize_database`, `repair_tables`, `rollback_database_maintenance` |
 | `/admin/performance-sessions` | Session-Verwaltung | `clear_expired_sessions`, `save_session_settings` |
 | `/admin/performance-settings` | Alle Einstellungen gesammelt | `save_settings` |
@@ -65,6 +65,7 @@ Seit 4.3.7 läuft die Konvertierung als Auftrag `media_webp` (`Media\WebpConvers
 - **Ohne „Originale ersetzen“** entsteht `bild.webp` neben `bild.jpg`; Inhalte bleiben unverändert, das CMS liefert die WebP-Fassung über `<picture>` aus.
 - **Mit „Originale ersetzen“** wird das Original nach `cache/performance-webp-backups/` gesichert, `Media\MediaReferenceRewriter` stellt die Verweise in Beiträgen, Seiten, Revisionen, Hub-Sites, Downloads, Formularen, Bausteinen, Knowledgebase, SEO-Bildern, Landing-Bereichen und Theme-Einstellungen um, Alt-Text und Mediathek-Daten ziehen mit, danach wird das Original gelöscht. Wird das Bild anderswo verwendet (Einstellungen, Benutzerprofile, Newsletter, Plugins), bleibt das Original; der letzte Lauf nennt die Stelle. Feste Verweise in Theme- oder Plugin-Dateien erkennt das CMS nicht.
 - `rollback_webp_conversion` rollt den letzten Lauf zurück, auch einen abgebrochenen und Läufe bis 4.3.6. Grundlage sind Kopf (`.json`) und Journal (`.jsonl`) unter `cache/performance-webp-manifests/`. Die Sicherungen belegen Speicherplatz, bis sie zurückgerollt oder von Hand gelöscht werden.
+- **Verweise auf fehlende Bilder** (`repair_media_references`, seit 4.3.11): Bis 4.3.6 stellte „Originale ersetzen“ die englischen Fassungen und Revisionen nicht um; sie zeigten danach auf gelöschte Dateien. „Verweise prüfen“ zählt nur, „Verweise reparieren“ stellt auf die vorhandene Fassung um oder holt das Original aus der Sicherung zurück. Bilder ohne jede Fassung nennt die Meldung mit Fundstelle (höchstens 50, vollständig über `php cli.php media:repair-references --dry-run`). Der Lauf endet im Admin nach 20 Sekunden und lässt sich wiederholen. `/media-file` liefert die vorhandene Fassung auch ohne Reparatur; direkte Adressen unter `/uploads/` nicht.
 
 Vor dem Kodieren wendet `ImageOrientation` alle acht EXIF-Werte auf JPEG-Pixel an; Drehungen und Spiegelungen werden damit auch in WebP/AVIF/Thumbnails korrekt. GD-Ausgaben setzen `imagesavealpha(true)`, sodass PNG-/WebP-/AVIF-Pfade transparente und halbtransparente Pixel behalten. `ext-exif` liest dabei ausschließlich JPEG-EXIF, nicht PNG-`eXIf` oder WebP-EXIF. Für Thumbnails und WebP mit Fortschrittsanzeige siehe auch den Verarbeitungsjob unter [../media/MEDIA.md](../media/MEDIA.md).
 

@@ -179,5 +179,23 @@ $rollbackConfirmMessage = sprintf(
         </div>
     </div>
 
+    <div class="card mb-4">
+        <div class="card-header">
+            <div>
+                <h3 class="card-title">Verweise auf fehlende Bilder</h3>
+                <div class="text-secondary small">Sucht in Inhalten, englischen Fassungen, Revisionen und Hub-Sites nach Bildern, deren Datei nicht mehr da ist.</div>
+            </div>
+        </div>
+        <div class="card-body">
+            <p>Gibt es eine andere Fassung (zum Beispiel <code>bild.webp</code> statt <code>bild.png</code>), wird der Verweis darauf umgestellt. Originale aus der Sicherung der WebP-Konvertierung werden zurückgeholt. Bilder ohne jede Fassung stehen danach mit Fundstelle in der Meldung und müssen neu hochgeladen werden.</p>
+            <form method="post" class="btn-list">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+                <input type="hidden" name="action" value="repair_media_references">
+                <button type="submit" name="repair_mode" value="check" class="btn btn-outline-primary"<?php echo $webpActive !== null ? ' disabled' : ''; ?>>Verweise prüfen</button>
+                <button type="submit" name="repair_mode" value="apply" class="btn btn-primary"<?php echo $webpActive !== null ? ' disabled' : ''; ?>>Verweise reparieren</button>
+            </form>
+        </div>
+    </div>
+
     <div class="card"><div class="card-header"><h3 class="card-title">Größte Bilder</h3></div><div class="table-responsive"><table class="table table-vcenter card-table table-striped"><thead><tr><th>Datei</th><th>Größe</th><th>Dimensionen</th><th>Format</th></tr></thead><tbody><?php if (empty($largestImages)): ?><tr><td colspan="4" class="text-center text-secondary py-4">Keine Bilddaten gefunden.</td></tr><?php else: ?><?php foreach ($largestImages as $image): ?><tr><td class="text-break"><?php echo htmlspecialchars((string)$image['path']); ?></td><td><?php echo htmlspecialchars($formatBytes((int)$image['size'])); ?></td><td><?php echo (int)$image['width']; ?> × <?php echo (int)$image['height']; ?></td><td><span class="badge bg-<?php echo !empty($image['is_webp']) ? 'success' : 'secondary'; ?>-lt"><?php echo !empty($image['is_webp']) ? 'WebP' : 'Klassisch'; ?></span></td></tr><?php endforeach; ?><?php endif; ?></tbody></table></div></div>
 </div></div>

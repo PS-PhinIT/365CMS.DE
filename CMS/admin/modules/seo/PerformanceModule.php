@@ -11,6 +11,7 @@ use CMS\MigrationManager;
 use CMS\Ops\JobLock;
 use CMS\Services\BatchJobService;
 use CMS\Services\Media\AvifDerivativeService;
+use CMS\Services\Media\MediaReferenceRepairService;
 use CMS\Services\Media\WebpConversionService;
 use CMS\Services\MediaService;
 use CMS\Services\OpcacheWarmupService;
@@ -101,6 +102,7 @@ final class PerformanceModule
         ],
     ];
 
+    private const MAX_MISSING_IMAGES = 50;
     private const MAX_AUDIT_STRING_LENGTH = 240;
     private const MAX_HISTORY_EVENTS = 30;
 
@@ -229,6 +231,7 @@ final class PerformanceModule
             'clear_expired_sessions' => $this->clearExpiredSessions(),
             'convert_media_to_webp' => $this->convertMediaLibraryToWebp($post),
             'rollback_webp_conversion' => $this->rollbackLastWebpConversion(),
+            'repair_media_references' => $this->repairMediaReferences($post),
             'save_settings', 'save_cache_settings', 'save_media_settings', 'save_session_settings' => $this->saveSettings($post, $action),
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
         };
@@ -421,6 +424,7 @@ final class PerformanceModule
             'performance.sessions.clear_expired' => ['section' => 'sessions', 'action' => 'clear_expired_sessions'],
             'performance.media.convert_webp' => ['section' => 'media', 'action' => 'convert_media_to_webp'],
             'performance.media.rollback_webp' => ['section' => 'media', 'action' => 'rollback_webp_conversion'],
+            'performance.media.repair_references' => ['section' => 'media', 'action' => 'repair_media_references'],
             'performance.settings.save', 'performance.settings.save_failed' => ['section' => 'settings', 'action' => 'save_settings'],
             default => null,
         };
@@ -477,6 +481,7 @@ final class PerformanceModule
             'clear_expired_sessions' => 'Abgelaufene Sessions bereinigen',
             'convert_media_to_webp' => 'Medien zu WebP konvertieren',
             'rollback_webp_conversion' => 'WebP-Konvertierung zurückrollen',
+            'repair_media_references' => 'Bildverweise reparieren',
             'save_cache_settings' => 'Cache-Einstellungen speichern',
             'save_media_settings' => 'Medien-Performance speichern',
             'save_session_settings' => 'Session-Einstellungen speichern',
@@ -593,6 +598,7 @@ final class PerformanceModule
         }
 
         return match ($action) {
+            'repair_media_references' => ['mode' => (string) (($post['repair_mode'] ?? '') === 'apply' ? 'live' : 'dry_run')],
             'prune_revisions' => ['revision_keep' => (int) ($post['revision_keep'] ?? 0)],
             'save_cache_settings' => ['settings_scope' => 'cache'],
             'save_media_settings' => ['settings_scope' => 'media'],
@@ -933,6 +939,24 @@ final class PerformanceModule
         }
 
         return ['success' => true, 'message' => sprintf('Zurückrollen gestartet: %d Bild(er).', (int)$started['job']['total']), 'webp_job' => true];
+    }
+
+    /** 4.3.11: Verweise auf fehlende Bilder prüfen oder auf die vorhandene Fassung umstellen. */
+    private function repairMediaReferences(array $post): array
+    {
+        if (WebpConversionService::getInstance()->activeJob() !== null) {
+            return ['success' => false, 'error' => 'Es läuft noch ein WebP-Auftrag. Bitte erst abschließen oder abbrechen.'];
+        }
+        $report = (new MediaReferenceRepairService($this->db))->run(($post['repair_mode'] ?? '') !== 'apply', MediaReferenceRepairService::WEB_SECONDS);
+        $details = [];
+        foreach (array_slice($report['missing'], 0, self::MAX_MISSING_IMAGES) as $entry) {
+            $details[] = 'Fehlt: uploads/' . $entry['path'] . ' (' . implode('; ', $entry['used_in']) . ')';
+        }
+        if (count($report['missing']) > self::MAX_MISSING_IMAGES) {
+            $details[] = sprintf('… und %d weitere. Vollständige Liste: php cli.php media:repair-references --dry-run', count($report['missing']) - self::MAX_MISSING_IMAGES);
+        }
+
+        return ['success' => true, 'message' => MediaReferenceRepairService::summary($report), 'details' => $details];
     }
 
     private function currentUserId(): ?int

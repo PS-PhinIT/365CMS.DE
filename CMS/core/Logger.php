@@ -12,6 +12,7 @@
  *   LOG_PATH   – Verzeichnis für Log-Dateien (Standard: ABSPATH . 'logs/')
  *   LOG_LEVEL  – Minimaler Level der geloggt wird (Standard: 'warning')
  *   CMS_DEBUG  – true → debug-Level aktiv, Ausgabe auch auf STDERR
+ *   LOG_REPEAT_SECONDS – gleiche Warnung höchstens einmal in dieser Zeit (Standard: 3600, 0 = jede schreiben)
  *
  * @package CMSv2\Core
  * @see     https://www.php-fig.org/psr/psr-3/
@@ -67,6 +68,11 @@ class Logger implements LoggerInterface
 
     /** Level ab dem in den AuditLogger gespiegelt wird (CRITICAL+) */
     private const AUDIT_MIN_LEVEL = self::CRITICAL;
+
+    /** Zusammenfassen gleicher Warnungen, siehe registerRepeat() */
+    private const REPEAT_SECONDS = 3600;
+    private const REPEAT_FILE = '.repeats.json';
+    private const REPEAT_MAX_ENTRIES = 500;
 
     // ── Singleton ────────────────────────────────────────────────────────────
 
@@ -176,6 +182,19 @@ class Logger implements LoggerInterface
                 . ' in ' . $this->sanitizeLogLine($e->getFile()) . ':' . $e->getLine();
         }
 
+        // Datei-Log (tagesweise, z. B. logs/cms-2026-02-22.log)
+        $file = $this->logPath . $this->channel . '-' . date('Y-m-d') . '.log';
+        $contextText = !empty($context) ? ' ' . $this->formatContext($context) : '';
+        if ($level === self::WARNING) {
+            $repeats = $this->registerRepeat($message . $contextText, $file);
+            if ($repeats === null) {
+                return;
+            }
+            if ($repeats > 0) {
+                $contextText .= sprintf(' (seit dem letzten Eintrag %d-mal wiederholt)', $repeats);
+            }
+        }
+
         // Formatierte Log-Zeile
         $line = sprintf(
             '[%s] [%s] [%s] %s%s',
@@ -183,11 +202,9 @@ class Logger implements LoggerInterface
             strtoupper($level),
             $this->channel,
             $message,
-            !empty($context) ? ' ' . $this->formatContext($context) : ''
+            $contextText
         );
 
-        // Datei-Log (tagesweise, z. B. logs/cms-2026-02-22.log)
-        $file = $this->logPath . $this->channel . '-' . date('Y-m-d') . '.log';
         // M-03: Kein @ – explizites Fehler-Handling statt stiller Unterdrückung
         $written = file_put_contents($file, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
         if ($written === false) {
@@ -256,6 +273,52 @@ class Logger implements LoggerInterface
     }
 
     // ── Private Helfer ────────────────────────────────────────────────────
+
+    /**
+     * 4.3.11: Gleiche Warnungen zusammenfassen. Ein veraltetes Plugin schrieb sonst bei jedem Seitenaufruf dieselben Zeilen
+     * und verdeckte alles andere. Fehler (error und höher) werden immer geschrieben. Lässt sich der Stand nicht lesen oder
+     * sperren, wird die Zeile geschrieben.
+     *
+     * @return int|null unterdrückte Wiederholungen seit dem letzten Eintrag; null = diese Zeile nicht schreiben
+     */
+    private function registerRepeat(string $line, string $file): ?int
+    {
+        $window = defined('LOG_REPEAT_SECONDS') ? (int) LOG_REPEAT_SECONDS : self::REPEAT_SECONDS;
+        if ($window <= 0 || (defined('CMS_DEBUG') && CMS_DEBUG)) {
+            return 0;
+        }
+        $handle = is_dir($this->logPath) ? @fopen($this->logPath . self::REPEAT_FILE, 'c+') : false;
+        if ($handle === false) {
+            return 0;
+        }
+        try {
+            if (!flock($handle, LOCK_EX)) {
+                return 0;
+            }
+            $entries = json_decode((string) stream_get_contents($handle), true);
+            $entries = is_array($entries) ? $entries : [];
+            $now = time();
+            $key = hash('xxh128', $this->channel . '|' . $line);
+            [$written, $count] = is_array($entries[$key] ?? null) ? array_map('intval', array_pad(array_values($entries[$key]), 2, 0)) : [0, 0];
+            // Jede Tagesdatei enthält die Warnung mindestens einmal, auch nach dem Leeren der Protokolle.
+            clearstatcache(true, $file);
+            $suppress = $written > 0 && $written <= $now && $now - $written < $window
+                && date('Y-m-d', $written) === date('Y-m-d', $now) && is_file($file) && (int) filesize($file) > 0;
+            unset($entries[$key]);
+            $entries[$key] = $suppress ? [$written, $count + 1] : [$now, 0];
+            if (count($entries) > self::REPEAT_MAX_ENTRIES) {
+                $entries = array_slice($entries, -self::REPEAT_MAX_ENTRIES, null, true);
+            }
+            rewind($handle);
+            ftruncate($handle, 0);
+            fwrite($handle, (string) json_encode($entries));
+            fflush($handle);
+
+            return $suppress ? null : $count;
+        } finally {
+            fclose($handle);
+        }
+    }
 
     private function isAboveOrEqual(string $level, string $minLevel): bool
     {

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Allgemeine Einstellungen
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
 > **Route:** `/admin/settings` (Tabs `general`, `content`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_settings`
 
 ## English (summary)
@@ -57,14 +57,16 @@ Die angezeigte „aktive Runtime-URL“ ist der tatsächlich verwendete Wert aus
 
 `CMS/admin/documentation.php` → `DocumentationModule` zeigt die Markdown- und CSV-Dateien aus dem Ordner `DOC/` neben dem `CMS/`-Verzeichnis als navigierbaren Katalog an (`?doc=<pfad>`; nur `.md`/`.csv`, keine Pfad-Traversal, max. 256 KB je Datei). Relative Links zwischen Dokumenten werden umgeschrieben; ein Anker bleibt erhalten (`?doc=<pfad>#anker`). Überschriften erhalten dafür Anker wie auf GitHub (Kleinschreibung, Leerzeichen als `-`, Umlaute bleiben, Wiederholungen mit `-1`, `-2` …). Links aus `DOC/` hinaus (etwa `../Changelog.md` oder `../../DOC_PLAN/…`) und auf Dateien in `DOC/`, die keine `.md`/`.csv` sind, öffnen die Datei im GitHub-Repository: `https://github.com/<owner>/<repo>/blob/<branch>/…`, abgeleitet aus `CMS_DOCS_SYNC_ZIP_URL` (Standard `PS-PhinIT/365CMS.DE`, Branch `main`). Ist dort keine GitHub-Archivadresse (`https://codeload.github.com/<owner>/<repo>/zip/refs/heads/<branch>`) eingetragen oder läge das Ziel außerhalb des Repositorys, erscheint der Link als reiner Text. Lesend, Capability `manage_settings` oder `manage_system`. `/admin/support` leitet auf diese Seite um.
 
-**Doku-Sync (seit 3.4.13):** Benutzer mit `manage_system` sehen links die Karte „Doku-Sync“ mit Status und, falls möglich, dem Button „/DOC jetzt synchronisieren“ (Aktion `sync_docs`, CSRF `admin_documentation`, Bestätigungsdialog). `DocumentationSyncService` wählt den Modus:
+**Dokumentation laden (Doku-Sync):** Die Installations- und Update-Pakete enthalten den Ordner `DOC/` nicht. Fehlt er, bietet die Seite seit 4.3.11 „Von GitHub laden“ an; ist er vorhanden, steht links „Von GitHub aktualisieren“ mit Datum und Stand des letzten Abrufs (Aktion `sync_docs`, Recht `manage_system`, CSRF `admin_documentation`, beim Ersetzen mit Rückfrage). `DocumentationSyncService` wählt den Weg:
 
-| Modus | Voraussetzung | Konfiguration (`config/app.php`, optional) |
+| Weg | Voraussetzung | Konfiguration (`config/app.php`, optional) |
 |---|---|---|
 | Git | `.git` im Repository-Root, `git` und `exec()` verfügbar | `CMS_DOCS_SYNC_REMOTE` (Standard `origin`), `CMS_DOCS_SYNC_BRANCH` (Standard `main`) |
-| GitHub-ZIP | ZIP-Extension, HTTPS über den zentralen HTTP-Client | **Pflicht:** `CMS_DOCS_SYNC_BUNDLE_SHA256` (SHA-256 des freigegebenen Bundles) und `CMS_DOCS_SYNC_BUNDLE_FILES` (Dateianzahl); optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben) |
+| GitHub | PHP-Erweiterung cURL, ausgehend HTTPS zu `api.github.com` und `raw.githubusercontent.com` | optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben): Repository und Branch, Standard `https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main` |
 
-Ohne freigegebenes Bundle zeigt die Karte „ZIP-Sync nicht konfiguriert“. Der Sync ersetzt ausschließlich den Ordner `DOC/` und läuft mit Datei-Lock; lokale Änderungen in `DOC/` gehen verloren.
+`DocumentationGithubSync` fragt den Commit des Branches und die Dateiliste von `DOC/` ab und lädt die Dateien genau dieses Commits. Jede Datei muss zur Prüfsumme (Git-Blob) aus der Liste passen; unveränderte lokale Dateien werden übernommen. Geladen werden nur `.md` und `.csv`. Der Ordner wird erst ersetzt, wenn alles geprüft ist; bei einem Fehler bleibt der bisherige Stand, und die Meldung nennt den Grund. Reichen 40 Sekunden nicht, bleibt der erreichte Stand erhalten und der nächste Klick holt den Rest. GitHub erlaubt ohne Anmeldung 60 Abfragen je Stunde und Adresse, ein Lauf braucht drei. Eigene Dateien in `DOC/` gehen verloren. Core-Updates lassen den Ordner seit 4.3.11 stehen.
+
+Bis 4.3.10 lud der Weg ohne Git das Archiv des ganzen Repositorys und verlangte `CMS_DOCS_SYNC_BUNDLE_SHA256` und `CMS_DOCS_SYNC_BUNDLE_FILES`; beide Konstanten haben keine Wirkung mehr.
 
 ### Verwandte Dokumente
 
