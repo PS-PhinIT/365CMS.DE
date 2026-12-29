@@ -1887,9 +1887,9 @@ final class ThemeRouter
      * @param array<string, mixed> $row
      * @param list<array{name: string, slug: string}>|null $tags
      */
-    private function renderPostPreview(array $row, string $locale, ?array $tags = null): void
+    private function renderPostPreview(array $postRow, string $locale, ?array $tags = null): void
     {
-        $post = Services\ContentLocalizationService::getInstance()->localizePost($row, $locale);
+        $post = Services\ContentLocalizationService::getInstance()->localizePost($postRow, $locale);
         if ($tags === null) {
             $post = $this->attachLegacyCompatibleTagsToPost($post);
         } else {
@@ -1900,7 +1900,7 @@ final class ThemeRouter
         $post = (object) $post;
         if (!empty($post->content)) {
             $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
-                'link_context' => Services\Content\LinkContext::fromRow('post', $row),
+                'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
             ]);
         }
         ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);

@@ -111,10 +111,10 @@ $snapshot = static function () use ($pdo): array {
 
     return $sums;
 };
-/** Was sich zwischen zwei Aufrufen derselben Seite unterscheiden darf: Nonce, Token und der Vorschau-Schlüssel in der Adresse. */
+/** Was sich zwischen zwei Aufrufen derselben Seite unterscheiden darf: Nonce, Token, Startzeit des Kommentarformulars und der Vorschau-Schlüssel in der Adresse. */
 $normalize = static fn (string $html): string => trim((string) preg_replace(
-    ['/nonce="[^"]*"/', '/[a-f0-9]{64}/', '~/preview/[a-zA-Z0-9]+~', '/\s+/'],
-    ['nonce', 'token', '/preview/x', ' '],
+    ['/nonce="[^"]*"/', '/\b\d{10}\.[a-f0-9]{32}\b/', '/[a-f0-9]{64}/', '~/preview/[a-zA-Z0-9]+~', '/\s+/'],
+    ['nonce', 'zeitstempel', 'token', '/preview/x', ' '],
     LivePreviewService::prepareDocument(str_replace('<meta name="' . LivePreviewService::META_NAME . '" content="ok"><base target="_blank">', '', $html))
 ));
 
