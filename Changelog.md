@@ -18,6 +18,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Eine neue Seite oder ein neuer Beitrag unter einer früher umbenannten Adresse ist erreichbar. Bisher leitete die alte automatische Weiterleitung weiter; von Hand angelegte Regeln bleiben unberührt.
 - *Mitgliederprofil*: Scheitert das Speichern, bleiben auch Ort, Social-Link, Bild und eigene Felder unverändert.
 - *Einstellungen → Allgemein*: Der Hinweis zum Standard-Editor nennt jetzt, wofür die Auswahl gilt; Seiten und Beiträge verwenden immer Editor.js.
+- Kategorien mit vielen Beiträgen laden schneller (20.000 Beiträge: etwa 40 ms statt 2,5 s), ebenso die hinteren Seiten großer Schlagwörter.
 - Neue Testsuiten `frontend-assets`, `forms`, `content-publishing` und `public-abuse`.
 
 ### Sicherheit
@@ -30,6 +31,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Autorenseiten unter dem Anmeldenamen (`/author/<name>`) gibt es nur noch für Angemeldete, weil sich Anmeldenamen sonst durchprobieren ließen. Das CMS selbst verlinkt `/author/user-<id>`; eigene Links auf den Namen bitte anpassen.
 - *WordPress-Import* (cms-importer 3.2.3): Kommentare werden nur noch Konten mit derselben bestätigten E-Mail-Adresse zugeordnet. Bisher genügte ein gleicher Anzeigename, und die Datenauskunft dieses Kontos enthielt dann fremde Angaben. Als Autor kommen automatisch nur Konten der Redaktion in Frage.
 - *Newsletter*: Die Bestätigungsmail geht erst nach der Antwort hinaus (PHP-FPM, LiteSpeed). Vorher verriet die Wartezeit, ob eine Adresse schon angemeldet ist.
+- Bibliotheken: `egulias/email-validator` 4.0.7 und `masterminds/html5` 2.15.1 schließen gemeldete Lücken (Zeilenumbrüche in Adressen, hohe Rechenzeit bei tief verschachteltem HTML und langen Domains). `league/commonmark` bleibt auf 2.11.5: Die gemeldete Erweiterung ist nicht enthalten.
 
 ## [4.3.9] - 2026-12-28
 

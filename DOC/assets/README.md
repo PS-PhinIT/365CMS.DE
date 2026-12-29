@@ -27,7 +27,7 @@
 | Auth | `webauthn` | `2.2.0` (1 Datei lokal angepasst) | Passkeys | Auth |
 | Mail | `mailer` | `8.2.2` | Mail-Versand | System |
 | Mail | `mime` | `8.2.2` | MIME-Objekte / Anhänge | System |
-| Mail | `egulias-email-validator` + `doctrine-lexer` | `4.0.5` / `3.0.3` | RFC-Adressvalidierung (Pflicht für `Mime\Address` / SMTP) | System |
+| Mail | `egulias-email-validator` + `doctrine-lexer` | `4.0.7` / `3.0.3` | RFC-Adressvalidierung (Pflicht für `Mime\Address` / SMTP) | System |
 | Search | `tntsearch` | `5.4.0` | Volltextsuche | Suche |
 | Markdown | `commonmark` (Bündel) | `2.11.5` (mit `league/config` 1.2.0, `dflydev/dot-access-data` 3.0.3, `nette/schema` 1.4.0, `nette/utils` 4.1.7; eine gescopte Datei) | Markdown-Renderer der Community (`ContentRenderer`) | Community |
 | SEO | `melbahja-seo` | `3.1.0` (5 Dateien lokal angepasst) | SEO-Helfer | SEO |
@@ -40,7 +40,7 @@
 | Util | `psr` | `Log` 3.0.2, `EventDispatcher` 1.0.0, `Container` 2.0.2, `Clock` 1.0.0, `SimpleCache` 3.0.0 | PSR-Interfaces | Transitiv |
 | Util | `symfony-contracts` | `3.8.1` | Service-/Translation-/EventDispatcher-/HttpClient-/Deprecation-Contracts | Transitiv |
 | Util | `polyfill-*` | `mbstring` `1.44.1`, `intl-idn`/`intl-normalizer` `1.43.0`, `ctype` `1.37.0` | mbstring, ctype, intl-idn, intl-normalizer (nur ohne Extension aktiv) | Transitiv |
-| PDF | `dompdf` | `3.1.6` (mit `php-css-parser` 9.5.0, `html5` 2.13.0) | PDF-Erzeugung | System |
+| PDF | `dompdf` | `3.1.6` (mit `php-css-parser` 9.5.0, `html5` 2.15.1) | PDF-Erzeugung | System |
 | Intern | `css/js/images` | intern | 365CMS-eigene Runtime-Dateien | Admin / Frontend / Member |
 
 ---
@@ -83,7 +83,7 @@ Hinweise zum Abgleich:
 | Auth | `lbuchs/webauthn` | `CMS/assets/webauthn/` | 2.2.0 (lokal angepasst) | 2.2.0 | MIT | [packagist.org/packages/lbuchs/webauthn](https://packagist.org/packages/lbuchs/webauthn) | [lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) |
 | Mail | `symfony/mailer` | `CMS/assets/mailer/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Mailer](https://symfony.com/components/Mailer) | [symfony/mailer](https://github.com/symfony/mailer) |
 | Mail | `symfony/mime` | `CMS/assets/mime/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Mime](https://symfony.com/components/Mime) | [symfony/mime](https://github.com/symfony/mime) |
-| Mail | `egulias/email-validator` | `CMS/assets/egulias-email-validator/` | 4.0.5 | 4.0.5 | MIT | [packagist.org/packages/egulias/email-validator](https://packagist.org/packages/egulias/email-validator) | [egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
+| Mail | `egulias/email-validator` | `CMS/assets/egulias-email-validator/` | 4.0.7 | 4.0.7 | MIT | [packagist.org/packages/egulias/email-validator](https://packagist.org/packages/egulias/email-validator) | [egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
 | Mail | `doctrine/lexer` | `CMS/assets/doctrine-lexer/` | 3.0.3 | 3.0.3 | MIT | [doctrine-project.org/projects/lexer.html](https://www.doctrine-project.org/projects/lexer.html) | [doctrine/lexer](https://github.com/doctrine/lexer) |
 | Search | `teamtnt/tntsearch` | `CMS/assets/tntsearchsrc/`, `CMS/assets/tntsearchhelper/` | 5.4.0 | 5.4.0 | MIT | [packagist.org/packages/teamtnt/tntsearch](https://packagist.org/packages/teamtnt/tntsearch) | [teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
 | Markdown (Bündel) | `league/commonmark` | `CMS/assets/commonmark/commonmark.php` | 2.11.5 | 2.11.5 | BSD-3-Clause | [commonmark.thephpleague.com](https://commonmark.thephpleague.com/) | [thephpleague/commonmark](https://github.com/thephpleague/commonmark) |
@@ -149,7 +149,7 @@ Hinweise zum Abgleich:
 | PDF | `dompdf/dompdf` | `CMS/assets/dompdf/` | 3.1.6 | 3.1.6 | LGPL-2.1 | [dompdf.github.io](https://dompdf.github.io/) | [dompdf/dompdf](https://github.com/dompdf/dompdf) |
 | PDF | `dompdf/php-font-lib` | `CMS/assets/dompdf-php-font-lib/` | 1.0.2 | 1.0.2 | LGPL-2.1-or-later | [packagist.org/packages/dompdf/php-font-lib](https://packagist.org/packages/dompdf/php-font-lib) | [dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
 | PDF | `dompdf/php-svg-lib` | `CMS/assets/dompdf-php-svg-lib/` | 1.0.2 | 1.0.2 | LGPL-3.0-or-later | [packagist.org/packages/dompdf/php-svg-lib](https://packagist.org/packages/dompdf/php-svg-lib) | [dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
-| PDF | `masterminds/html5` | `CMS/assets/masterminds-html5/` | 2.13.0 | 2.13.0 | MIT | [masterminds.github.io/html5-php](https://masterminds.github.io/html5-php/) | [Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
+| PDF | `masterminds/html5` | `CMS/assets/masterminds-html5/` | 2.15.1 | 2.15.1 | MIT | [masterminds.github.io/html5-php](https://masterminds.github.io/html5-php/) | [Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
 | PDF | `sabberworm/php-css-parser` | `CMS/assets/sabberworm-php-css-parser/` | 9.5.0 | 9.5.0 | MIT | [packagist.org/packages/sabberworm/php-css-parser](https://packagist.org/packages/sabberworm/php-css-parser) | [MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
 
 ---

@@ -79,4 +79,49 @@ T::run('Profil: interne Block-Vorlagen bleiben verborgen, Fehler speichert nicht
     T::same('Ulm', $meta('location'), 'vergebener Benutzername: auch der Ort bleibt unverändert');
 });
 
+T::run('Kategorie- und Schlagwortarchiv: große Listen vollständig, ohne Doppelte und in Reihenfolge', static function () use ($site, $pdo): void {
+    // Hauptkategorie, Unterkategorie und Zusatzkategorie; je drei Beiträge teilen sich ein Datum. Jeder zehnte ist Entwurf, geplant
+    // oder ein Altbeitrag nur mit englischer Adresse und darf nirgends erscheinen.
+    $pdo->exec("INSERT INTO cms_post_categories (id, name, slug, parent_id) VALUES (9080, 'Archiv', 'archiv', NULL), (9081, 'Unter', 'archiv-unter', 9080), (9082, 'Fremd', 'archiv-fremd', NULL)");
+    $pdo->exec("INSERT INTO cms_post_tags (id, name, slug) VALUES (9080, 'Archiv', 'archiv')");
+    $visible = [];
+    for ($n = 1; $n <= 330; $n++) {
+        $id = 5000 + $n;
+        $kind = $n % 10 === 0 ? ['draft', 'planned', 'english'][intdiv($n, 10) % 3] : 'visible';
+        $date = $kind === 'planned' ? 'NOW() + INTERVAL 9 DAY' : "'2025-01-01' + INTERVAL " . intdiv($n, 3) . ' HOUR';
+        $category = [9080, 9081, 9082][$n % 3];
+        $pdo->exec("INSERT INTO cms_posts (id, title, slug, slug_en, content, author_id, category_id, status, published_at, created_at) VALUES ({$id}, 'Archivbeitrag {$n}', 'archivbeitrag-{$n}', '"
+            . ($kind === 'english' ? 'archive-post-' . $n : '') . "', '<p>Text</p>', 1, {$category}, '" . ($kind === 'draft' ? 'draft' : 'published') . "', {$date}, NOW())");
+        $pdo->exec("INSERT INTO cms_post_tag_rel (post_id, tag_id, sort_at) SELECT id, 9080, published_at FROM cms_posts WHERE id = {$id}");
+        if ($category === 9082) {
+            $pdo->exec("INSERT INTO cms_post_category_rel (post_id, category_id) VALUES ({$id}, 9080), ({$id}, 9081)");
+        }
+        if ($kind === 'visible') {
+            $visible[$id] = intdiv($n, 3);
+        }
+    }
+    uksort($visible, static fn (int $a, int $b): int => [$visible[$b], $b] <=> [$visible[$a], $a]);
+    $expected = array_map(static fn (int $id): string => (string) ($id - 5000), array_keys($visible));
+
+    $read = static function (string $path) use ($site): array {
+        $found = [];
+        for ($page = 1; $page <= 60; $page++) {
+            $response = $site->request($path . '?page=' . $page);
+            if ($response['status'] !== 200) {
+                break;
+            }
+            // nur die Liste, nicht „Neueste Beiträge“ in der Seitenleiste
+            preg_match('~class="content-main".*?class="pagination"~s', $response['body'], $main);
+            preg_match_all('~/archivbeitrag-(\d+)["/?]~', $main[0] ?? '', $hits);
+            $found = array_merge($found, array_values(array_unique($hits[1])));
+        }
+
+        return $found;
+    };
+    foreach (['/category/archiv', '/tag/archiv'] as $path) {
+        T::same($expected, $read($path), $path . ': alle ' . count($expected) . ' sichtbaren Beiträge genau einmal, neueste zuerst');
+    }
+    T::check(count($expected) > 200, 'die Liste ist groß genug für den Weg über den Index');
+});
+
 T::finish();

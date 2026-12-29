@@ -964,7 +964,8 @@ final class ThemeRouter
         $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
         $categoryPostsSql = "(SELECT id FROM {$prefix}posts WHERE category_id IN ({$categoryPlaceholders})
              UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id IN ({$categoryPlaceholders}))";
-        $where = [\cms_post_publication_where('p'), $this->buildPostLocaleAvailabilityExpression('p', $locale)];
+        $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
+        $where = [\cms_post_publication_where('p'), $localeFilter];
         $params = array_merge($categoryIds, $categoryIds);
 
         if ($query !== '') {
@@ -979,18 +980,40 @@ final class ThemeRouter
         // Ohne Suchbegriff wählte MySQL 8.0 bei 25.000 Beiträgen sonst den Einstieg über posts mit idx_expires (8.334 Zeilen, 5 %
         // gefiltert) statt über die Kategorie; MariaDB war schon vorher richtig.
         $joinOrder = 'STRAIGHT_JOIN ';
-        $countRow = $this->archiveRows(
-            "SELECT {$joinOrder}COUNT(*) AS total
-             FROM {$categoryPostsSql} cat
-             JOIN {$prefix}posts p ON p.id = cat.id
-             WHERE {$whereSql}",
-            $params,
-            $query
-        );
-        if ($countRow === null) {
-            return;
+        // 4.3.10: Ohne Suchbegriff läuft die Zählung über idx_status_locale_* (status, has_locale_*, published_at) und gleicht die Nummern
+        // mit den Beiträgen der Kategorie ab. Über den Primärschlüssel las die Datenbank jeden Beitrag der Kategorie, und bei langen
+        // Texten liegen die Zeilen weit verstreut (20.000 Beiträge mit je 10 KB: 2,5 s je Aufruf). Das Ergebnis steht im
+        // Übersichts-Cache; der Schlüssel nennt die Kategorien, weil sich Unterkategorien ändern können.
+        $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+            ? 'idx_status_locale_' . $locale
+            : '';
+        if ($query === '') {
+            sort($categoryIds);
+            $total = (int) ($this->archiveRepository->listStats(
+                'category:' . (int) ($category->id ?? 0) . ':' . md5(implode(',', $categoryIds)),
+                $locale,
+                $localeFilter,
+                static fn (): array => ['total' => (int) $db->get_var(
+                    $indexHint !== ''
+                        ? "SELECT /*+ INDEX(p {$indexHint}) */ STRAIGHT_JOIN COUNT(*) FROM {$prefix}posts p JOIN {$categoryPostsSql} cat ON cat.id = p.id WHERE {$whereSql}"
+                        : "SELECT STRAIGHT_JOIN COUNT(*) FROM {$categoryPostsSql} cat JOIN {$prefix}posts p ON p.id = cat.id WHERE {$whereSql}",
+                    $params
+                )]
+            )['total'] ?? 0);
+        } else {
+            $countRow = $this->archiveRows(
+                "SELECT {$joinOrder}COUNT(*) AS total
+                 FROM {$categoryPostsSql} cat
+                 JOIN {$prefix}posts p ON p.id = cat.id
+                 WHERE {$whereSql}",
+                $params,
+                $query
+            );
+            if ($countRow === null) {
+                return;
+            }
+            $total = (int) ($countRow[0]->total ?? 0);
         }
-        $total = (int) ($countRow[0]->total ?? 0);
         $totalPages = max(1, (int) ceil($total / $perPage));
         if (($query === '' && $total === 0) || $page > $totalPages) {
             $this->router->render404();
@@ -1002,12 +1025,24 @@ final class ThemeRouter
             return;
         }
         $offset = ($page - 1) * $perPage;
+        $partOffset = $offset;
 
         // Sortiert werden nur IDs, ganze Zeilen nur für die Seite; p.id DESC macht die Reihenfolge bei gleichem Datum eindeutig (kein
         // Doppeln über Seiten). Ohne Suchbegriff der Sortierschlüssel COALESCE(published_at, created_at) in zwei getrennten Teilen: mit
         // Datum ist er published_at, created_at gilt nur für Beiträge ohne Veröffentlichungsdatum (50.000 Beiträge, Kategorie mit 9.900:
         // 35 statt 440 ms). Beide Teile beginnen bei den Beiträgen der Kategorie und lesen die Beitragszeile über den Primärschlüssel.
-        if ($query === '') {
+        // 4.3.10: Ab 200 Beiträgen und ohne Beiträge ohne Datum liest die Liste idx_status_locale_* in Sortierreihenfolge und bricht nach
+        // der Seite ab; kleine Kategorien sind über ihre Beiträge schneller gefunden.
+        if ($query === '' && $indexHint !== '' && $total > 200 && !$this->archiveRepository->hasUndatedPublishedPosts()) {
+            $pickSql = "SELECT /*+ INDEX(p {$indexHint}) */ STRAIGHT_JOIN p.id, p.published_at AS sort_at
+                  FROM {$prefix}posts p
+                  JOIN {$categoryPostsSql} cat ON cat.id = p.id
+                 WHERE {$whereSql}
+                 ORDER BY p.published_at DESC, p.id DESC
+                 LIMIT {$perPage} OFFSET {$offset}";
+            $pickParams = $params;
+            $partOffset = 0;
+        } elseif ($query === '') {
             $pickSql = "SELECT STRAIGHT_JOIN p.id, p.published_at AS sort_at
                   FROM {$categoryPostsSql} cat
                   JOIN {$prefix}posts p ON p.id = cat.id
@@ -1033,7 +1068,7 @@ final class ThemeRouter
                 SELECT part.id, part.sort_at
                   FROM ({$pickSql}) part
                  ORDER BY part.sort_at DESC, part.id DESC
-                 LIMIT {$perPage} OFFSET {$offset}
+                 LIMIT {$perPage} OFFSET {$partOffset}
              ) pick
              JOIN {$prefix}posts p ON p.id = pick.id
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
@@ -1172,7 +1207,21 @@ final class ThemeRouter
             // (tag_id, sort_at, post_id): sort_at = COALESCE(published_at, created_at) des Beitrags (Schema v29, gepflegt beim Speichern).
             // Vorher sortierte die Liste alle Beiträge des Schlagworts per temporärer Tabelle und filesort nach COALESCE(…).
             // Fehlt sort_at bei einer Zuordnung, sortiert sie nach dem Schlüssel der Beiträge (richtig, nur langsamer).
-            $pickSql = (int) ($stats['unsorted'] ?? 1) === 0
+            // 4.3.10: Hintere Seiten lesen über diesen Weg jeden übersprungenen Beitrag aus der Tabelle, bei langen Texten weit
+            // verstreut (20.000 Beiträge mit je 10 KB, letzte Seite: 0,6 s). Ab 200 übersprungenen Beiträgen deshalb über
+            // idx_status_locale_* wie im Kategorie-Archiv; sort_at ist ohne Beiträge ohne Datum gleich published_at.
+            $indexHint = in_array($locale, ['de', 'en'], true) && str_contains($localeFilter, 'has_locale_' . $locale)
+                ? 'idx_status_locale_' . $locale
+                : '';
+            $deepPage = $query === '' && $offset >= 200 && $indexHint !== '' && !$this->archiveRepository->hasUndatedPublishedPosts();
+            $pickSql = $deepPage
+                ? "SELECT /*+ INDEX(p {$indexHint}) */ STRAIGHT_JOIN p.id, p.published_at AS sort_at
+                     FROM {$prefix}posts p
+                     JOIN {$prefix}post_tag_rel ptr ON ptr.post_id = p.id
+                    WHERE {$whereSql}
+                    ORDER BY p.published_at DESC, p.id DESC
+                    LIMIT {$perPage} OFFSET {$offset}"
+                : ((int) ($stats['unsorted'] ?? 1) === 0
                 ? "SELECT STRAIGHT_JOIN ptr.post_id AS id, ptr.sort_at
                      FROM {$prefix}post_tag_rel ptr
                      JOIN {$prefix}posts p ON p.id = ptr.post_id
@@ -1184,7 +1233,7 @@ final class ThemeRouter
                      JOIN {$prefix}posts p ON p.id = ptr.post_id
                     WHERE {$whereSql}
                     ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
-                    LIMIT {$perPage} OFFSET {$offset}";
+                    LIMIT {$perPage} OFFSET {$offset}");
             $posts = $this->archiveRows(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
                 "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
