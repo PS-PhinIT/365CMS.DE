@@ -17,6 +17,9 @@ namespace CMS\Services\Search;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentTypes\SearchDocument;
 use CMS\Services\ContentTypes\SearchDocumentProvider;
 use CMS\Services\SiteSearchService;
@@ -100,6 +103,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
             throw new \RuntimeException('Suchdokumente konnten nicht gelesen werden.', 0, $e);
         }
 
+        ContentLocalizationService::getInstance()->primeTranslations($this->translationType(), array_column($rows, 'id'), $locale);
         $documents = [];
         foreach ($rows as $row) {
             $documents[] = $this->toDocument($row, $locale);
@@ -150,7 +154,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
                 . ' AND c.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
                 [...$where['params'], ...$ids]
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            ContentLocalizationService::getInstance()->primeTranslations($this->translationType(), $ids, $locale);
             foreach ($rows as $row) {
+                $row = TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale);
                 $title = trim(\CMS\PlainText::stripTags($this->firstValue($row, $this->localizedColumns('title', $locale))));
                 if ($title !== '') {
                     $links[(int) $row['id']] = ['title' => $title, 'url' => $this->buildUrl($row, $locale)];
@@ -196,6 +202,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         return array_values(array_map('intval', $ids));
     }
 
+    /** Typ in `content_translations` (4.4.0). */
+    protected function translationType(): string
+    {
+        return $this->type();
+    }
+
     protected function tableName(): string
     {
         return $this->db->getPrefix() . $this->table();
@@ -228,7 +240,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
     protected function localizedColumns(string $field, string $locale): array
     {
         $columns = [];
-        if ($locale !== 'de' && $this->hasColumn($field . '_' . $locale)) {
+        if ($locale !== 'de' && (LocaleRegistry::isTableLocale($locale) || $this->hasColumn($field . '_' . $locale))) {
             $columns[] = $field . '_' . $locale;
         }
         if ($this->hasColumn($field)) {
@@ -287,7 +299,8 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
     {
         $columns = ['id'];
         foreach ($fields as $field) {
-            array_push($columns, ...$this->localizedColumns($field, $locale));
+            // Werte weiterer Sprachen kommen aus content_translations (hydrate()), nicht aus Spalten.
+            array_push($columns, ...array_filter($this->localizedColumns($field, $locale), $this->hasColumn(...)));
         }
         foreach (['published_at', 'created_at', 'updated_at', 'content_updated_at'] as $column) {
             if ($this->hasColumn($column)) {
@@ -319,6 +332,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
      */
     private function toDocument(array $row, string $locale): SearchDocument
     {
+        $row = TranslationRepository::getInstance()->hydrate($this->translationType(), $row, $locale);
         $title = trim(\CMS\PlainText::stripTags($this->firstValue($row, $this->localizedColumns('title', $locale))));
         $content = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('content', $locale)), $locale);
         $excerpt = SiteSearchService::plainText($this->firstValue($row, $this->localizedColumns('excerpt', $locale)), $locale);

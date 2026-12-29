@@ -124,6 +124,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_after_content_entry_save` | Action | `int $id, array $values, array $post` | nach dem Speichern, auch durch Import, Freigabe, Papierkorb und Wiederherstellen (dann `$post` leer) |
 | `content_entry_deleted` | Action | `int $id` | Eintrag endgültig gelöscht |
 | `cms_content_type_saved`, `cms_content_type_deleted` | Action | `string $key, int $id` | Definition gespeichert bzw. gelöscht |
+| `cms_after_translation_save` | Action | `string $type, int $id, string $locale` | Sprachfassung gespeichert, importiert oder gelöscht (`$type`: `post`, `page`, `content_entry`); Deutsch und Englisch melden weiter die Speicher-Hooks ihres Inhalts, Englisch hier nur bei SEO-Angaben |
 
 ### Plugins, Admin, Benutzer, Abos
 

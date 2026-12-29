@@ -268,12 +268,23 @@ class PageManager
             // (danach die ältere Seite). Ohne ORDER BY entschied die Zeilenreihenfolge des Index-Merge.
             $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE (slug_{$normalizedLocale} = ? OR slug = ?) ORDER BY (slug_{$normalizedLocale} = ?) DESC, id ASC LIMIT 1");
             $stmt->execute([$slug, $slug, $slug]);
+        } elseif (($translatedId = $this->translatedPageId($slug, $normalizedLocale)) !== null) {
+            $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE id = ? LIMIT 1");
+            $stmt->execute([$translatedId]);
         } else {
             $stmt = $this->db->prepare("SELECT * FROM {$this->prefix}pages WHERE slug = ? LIMIT 1");
             $stmt->execute([$slug]);
         }
         $result = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $result ?: null;
+        return $result ? Services\Content\Translation\TranslationRepository::getInstance()->hydrate('page', $result, $normalizedLocale) : null;
+    }
+
+    /** Seite, deren Fassung in einer weiteren Sprache (4.4.0) diese Adresse trägt. */
+    private function translatedPageId(string $slug, string $locale): ?int
+    {
+        return Services\Content\Translation\LocaleRegistry::isTableLocale($locale)
+            ? Services\Content\Translation\TranslationRepository::getInstance()->findIdBySlug('page', $slug, $locale)
+            : null;
     }
 
     public function pageMatchesLocaleAvailability(array $page, string $locale): bool

@@ -659,6 +659,16 @@ class Router
                 return;
             }
 
+            // 4.4.0 (V44-02): fehlende Sprachfassung einer Seite, nur mit der Einstellung „Zur deutschen Fassung“.
+            if ($locale !== 'de' && Services\Content\Translation\LocaleRegistry::fallbackFor('page') === 'redirect') {
+                $sourcePage = $pageManager->getPageBySlug($slug, 'de');
+                if ($sourcePage !== null && (string) ($sourcePage['status'] ?? '') === 'published' && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
+                    && Routing\ContentVisibility::decide($sourcePage, 'manage_pages') === Routing\ContentVisibility::PUBLIC) {
+                    $this->redirect($this->buildLocalizedPagePath($sourcePage, 'de'), 302);
+                    return;
+                }
+            }
+
             // Abgelaufen und zurückgestuft (4.1.0, 3c): auf Wunsch 410 Gone statt 404.
             if ($page !== null && Services\Content\ContentExpiryService::instance()->frontendStatusFor($page) === 410) {
                 $this->renderError(410);

@@ -62,6 +62,13 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
     <input type="hidden" name="id" value="<?= $ceId ?>">
     <div class="row g-4">
         <div class="col-xl-8">
+            <?php if ($ceId > 0 && !$ceIsTrash && ($ceMore = \CMS\Services\Content\Translation\LocaleRegistry::additional()) !== []): ?>
+                <p class="mb-3">Weitere Sprachen:
+                    <?php foreach ($ceMore as $ceMoreLocale): ?>
+                        <a class="btn btn-sm btn-outline-secondary ms-1" href="<?= $ceE('/admin/translations?action=edit&type=content_entry&id=' . $ceId . '&locale=' . $ceMoreLocale) ?>"><?= $ceE(\CMS\Services\Content\Translation\LocaleRegistry::label($ceMoreLocale)) ?></a>
+                    <?php endforeach; ?>
+                </p>
+            <?php endif; ?>
             <?php foreach ($ceLocales as $ceSuffix => $ceLocaleLabel): ?>
                 <div class="card mb-4">
                     <div class="card-header"><h3 class="card-title"><?= $ceE($ceLocaleLabel) ?></h3></div>

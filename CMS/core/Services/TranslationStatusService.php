@@ -23,6 +23,8 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -61,7 +63,7 @@ final class TranslationStatusService
         }
     }
 
-    /** Sprachen der Matrix: konfigurierte Inhaltssprachen, für die Spalten existieren. */
+    /** Sprachen der Matrix: Englisch und die eingeschalteten weiteren Sprachen (4.4.0). */
     public function locales(): array
     {
         try {
@@ -70,7 +72,7 @@ final class TranslationStatusService
             $configured = ['en'];
         }
 
-        return array_values(array_intersect(self::COLUMN_LOCALES, $configured)) ?: ['en'];
+        return array_values(array_intersect([...self::COLUMN_LOCALES, ...LocaleRegistry::additional()], $configured)) ?: ['en'];
     }
 
     /** Hooks: Abgleich nach dem Speichern und nach „DE → EN kopieren“. */
@@ -126,6 +128,7 @@ final class TranslationStatusService
                     'status' => $status,
                     'synced_at' => $record['synced_at'] ?? '',
                     'method' => $record['method'] ?? '',
+                    'publication' => $record['publication'] ?? '',
                 ];
                 if ($localeFilter === '' || $localeFilter === $locale) {
                     $counts[$status]++;
@@ -176,10 +179,16 @@ final class TranslationStatusService
     public function markCurrent(string $type, int $id, string $locale, int $userId, string $method = 'manual'): bool
     {
         $row = $this->loadRow($type, $id);
-        if ($row === null || !in_array($locale, self::COLUMN_LOCALES, true) || !$this->hasTranslation($row, $locale)) {
+        if ($row === null) {
             return false;
         }
-        $ok = $this->store($type, $id, $locale, $row, $userId, $method);
+        if (LocaleRegistry::isTableLocale($locale)) {
+            $ok = TranslationRepository::getInstance()->markSource($type, $id, $locale, self::sourceHash($row));
+        } elseif (!in_array($locale, self::COLUMN_LOCALES, true) || !$this->hasTranslation($row, $locale)) {
+            return false;
+        } else {
+            $ok = $this->store($type, $id, $locale, $row, $userId, $method);
+        }
         if ($ok && $method === 'manual') {
             try {
                 AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.marked_current', sprintf('Übersetzung (%s) als aktuell markiert.', strtoupper($locale)), $type === 'post' ? 'posts' : 'pages', $id, ['user_id' => $userId]);
@@ -277,6 +286,22 @@ final class TranslationStatusService
             }
         }
 
+        // Weitere Sprachen führen Quelle und Stand in content_translations selbst.
+        $ids = [];
+        foreach ($rows as $row) {
+            $ids[(string) $row['type']][] = (int) $row['id'];
+        }
+        foreach ($ids as $type => $typeIds) {
+            foreach (TranslationRepository::getInstance()->states($type, $typeIds) as $state) {
+                $records[$type . ':' . (int) $state['entity_id'] . ':' . $state['locale']] = [
+                    'source_hash' => (string) $state['source_version'],
+                    'synced_at' => (string) $state['updated_at'],
+                    'method' => (string) $state['method'],
+                    'publication' => (string) $state['status'],
+                ];
+            }
+        }
+
         return $records;
     }
 
@@ -290,7 +315,7 @@ final class TranslationStatusService
     {
         $records = $this->syncRecords($rows);
         foreach ($rows as $row) {
-            foreach ($locales as $locale) {
+            foreach (array_intersect($locales, self::COLUMN_LOCALES) as $locale) {
                 if ($this->hasTranslation($row, $locale) && !isset($records[$row['type'] . ':' . $row['id'] . ':' . $locale])) {
                     $this->store((string) $row['type'], (int) $row['id'], $locale, $row, null, 'baseline');
                 }
@@ -304,7 +329,7 @@ final class TranslationStatusService
      */
     private function statusFor(array $row, string $locale, ?array $record): string
     {
-        if (!$this->hasTranslation($row, $locale)) {
+        if (LocaleRegistry::isTableLocale($locale) ? $record === null : !$this->hasTranslation($row, $locale)) {
             return 'missing';
         }
         if ($record === null) {
@@ -324,7 +349,7 @@ final class TranslationStatusService
         return trim((string) ($row['title_en'] ?? '')) !== '' || self::hasBody((string) ($row['content_en'] ?? ''));
     }
 
-    private static function hasBody(string $content): bool
+    public static function hasBody(string $content): bool
     {
         $content = trim($content);
         if ($content === '') {

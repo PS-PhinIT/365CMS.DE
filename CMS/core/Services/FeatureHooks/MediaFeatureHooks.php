@@ -100,6 +100,10 @@ final class MediaFeatureHooks
             'cms_knowledgebase_entry_saved' => ['kb_entry', false],
             'cms_knowledgebase_entry_deleted' => ['kb_entry', true],
         ];
+        // 4.4.0 (V44-02): Sprachfassungen zählen zum Inhalt; der Hook nennt dessen Typ und ID.
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guardUsage(static fn () => \CMS\Services\Media\MediaUsageIndex::getInstance()->reindexContent((string) $type, (int) $id));
+        }, 70);
         foreach ($hooks as $hook => [$type, $deleted]) {
             Hooks::addAction($hook, static function (mixed $id = 0) use ($type, $deleted): void {
                 self::guardUsage(static function () use ($type, $deleted, $id): void {

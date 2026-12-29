@@ -27,7 +27,11 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Hooks `cms_after_content_entry_save`, `content_entry_deleted`, `cms_prepare_content_entry_save_payload`, `cms_content_type_saved`, `cms_content_type_deleted` und `cms_register_workflow_types`.
 - Theme-Helfer `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` und `cms_custom_fields_html()`, Filter `cms_custom_fields_html`; `cms-default` gibt Gruppen mit automatischer Ausgabe unter dem Inhalt aus.
 - Export/Import: neuer Typ „Eigene Felder (Definitionen)“.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading` und `schema-v30`.
+- *Übersetzungen → Inhaltssprachen*: weitere Sprachen neben Deutsch und Englisch, mit eigenen Adressen (`/fr/…`), Sitemap, Suche, Feed und hreflang. Fehlt eine Fassung, antwortet die Adresse mit 404 oder leitet zur deutschen weiter, einstellbar für Beiträge und Seiten.
+- *Übersetzungen*: Editor für die weiteren Sprachen mit Entwurf, Veröffentlichung, früheren Versionen und dem deutschen Text zum Vergleich.
+- SEO-Angaben je Sprache: Meta-Titel, Beschreibung, Canonical und Vorschau für soziale Netzwerke, auch für Englisch; `og:locale` auf jeder Seite.
+- Export und Import nehmen die Sprachfassungen von Beiträgen, Seiten und Einträgen mit. Hook `cms_after_translation_save`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30` und `translations`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.
@@ -35,6 +39,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - „CSS minifizieren“ gilt auch für die Stylesheets des Core.
 - *Formulare*: Auf der Spam-Stufe „Niedrig“ gilt bei Formularen mit Datei-Feld der Grenzwert für Absendungen.
 - Videos laden erst beim Abspielen (`preload="none"`), ohne Vorschaubild nur ihre Maße.
+- Englische Seiten bilden Titel und Beschreibung aus dem englischen Text, solange unter *Übersetzungen → SEO* nichts eingetragen ist. Die deutschen SEO-Angaben gelten dort nicht mehr.
 
 ### Behoben
 - Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.
@@ -43,10 +48,13 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Vorabrufe des Browsers zählen nicht mehr als Weiterleitung, 404-Fehler, Download oder Seitenaufruf.
 - Die Textfassung von HTML-Mails behält Zeilenumbrüche und zeigt Sonderzeichen lesbar.
 - *Formulare*: Eigene Einwilligungstexte zeigten in Mails und Eingängen den Platzhalter `{privacy}`.
+- Englische Seiten zeigten gepflegte deutsche Meta-Titel und Beschreibungen, und ein von Hand gesetzter Canonical galt für beide Sprachen.
+- hreflang und Sitemap urteilten verschieden darüber, ob es eine englische Fassung gibt.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
-- Schema v30, nur hinzufügend: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries` und `content_entry_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Schema v30, nur hinzufügend: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations` und `content_translation_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.
 
 ## [4.3.11] - 2026-12-29
 

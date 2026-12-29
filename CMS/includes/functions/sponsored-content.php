@@ -80,7 +80,7 @@ function cms_post_sponsored_badge(array|object $post, string $context = 'list', 
                 $rel = \CMS\Services\Content\LinkRelPolicy::ensureTokens('sponsored noopener', \CMS\Services\Content\SponsoredLinkPolicy::addNofollow() ? ['nofollow'] : []);
                 $sponsorHtml = '<a href="' . htmlspecialchars($sponsorUrl, ENT_QUOTES, 'UTF-8') . '" rel="' . htmlspecialchars($rel, ENT_QUOTES, 'UTF-8') . '">' . $sponsorHtml . '</a>';
             }
-            $template = $locale === 'en'
+            $template = !in_array($locale, ['', 'de'], true)
                 ? 'This post was created in cooperation with {sponsor}.'
                 : 'Dieser Beitrag entstand in Zusammenarbeit mit {sponsor}.';
             $text = str_replace(
@@ -91,7 +91,7 @@ function cms_post_sponsored_badge(array|object $post, string $context = 'list', 
         } else {
             $text = htmlspecialchars($translate(
                 'theme.post.sponsored.disclosure_generic',
-                $locale === 'en' ? 'This post is a paid partnership.' : 'Dieser Beitrag ist eine bezahlte Kooperation.'
+                !in_array($locale, ['', 'de'], true) ? 'This post is a paid partnership.' : 'Dieser Beitrag ist eine bezahlte Kooperation.'
             ), ENT_QUOTES, 'UTF-8');
         }
 

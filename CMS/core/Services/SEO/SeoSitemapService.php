@@ -6,6 +6,8 @@ namespace CMS\Services\SEO;
 use CMS\Contracts\DatabaseInterface;
 use CMS\Contracts\LoggerInterface;
 use CMS\Hooks;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Http\Client as HttpClient;
 use CMS\Services\PermalinkService;
 use CMS\Services\SitemapService;
@@ -47,6 +49,16 @@ final class SeoSitemapService
      * Teile hinzu (`posts-1.xml`, `posts-2.xml` …, Audit 4.3.6 PERF-01): vollständige Liste über bundleFiles().
      */
     public const SITEMAP_FILES = ['sitemap.xml', 'pages.xml', 'posts.xml', 'en-pages.xml', 'en-posts.xml', 'plugins.xml', 'images.xml', 'news.xml'];
+
+    /**
+     * Basisnamen einschließlich der eingeschalteten weiteren Sprachen (`fr-pages.xml`, `fr-posts.xml` …, 4.4.0).
+     *
+     * @return list<string>
+     */
+    public static function sitemapFiles(): array
+    {
+        return ['sitemap.xml', ...array_map(static fn (string $section): string => $section . '.xml', SitemapService::sections()), 'news.xml'];
+    }
 
     /** Audit 4.3.6 PERF-12: Cache-Dauer der Sitemap-Antworten (Sekunden), für Cache-Control, Expires und Surrogate-Control. */
     public const SITEMAP_TTL = 3600;
@@ -165,7 +177,7 @@ final class SeoSitemapService
             }
         }
 
-        if (in_array($fileName, self::SITEMAP_FILES, true)) {
+        if (in_array($fileName, self::sitemapFiles(), true)) {
             // Audit 4.3.6 PERF-01: Abschnitt geteilt (posts-1.xml, posts-2.xml …): Unter dem alten Namen steht ein Index der
             // Teile, keine leere Liste. Wer posts.xml direkt in der Search Console eingereicht hat, sieht so weiter alle URLs.
             $parts = self::numberedParts($dir, $fileName);
@@ -809,7 +821,7 @@ final class SeoSitemapService
 
             $path = $tmpDir . DIRECTORY_SEPARATOR . $fileName;
             if (!is_file($path)) {
-                return in_array($fileName, self::SITEMAP_FILES, true) ? $this->fallbackSitemapContent($fileName) : null;
+                return in_array($fileName, self::sitemapFiles(), true) ? $this->fallbackSitemapContent($fileName) : null;
             }
 
             $content = file_get_contents($path);
@@ -843,6 +855,9 @@ final class SeoSitemapService
         $service->generatePosts($this->getPostSitemapEntries());
         $service->generateEnglishPages($this->getEnglishPageSitemapEntries());
         $service->generateEnglishPosts($this->getEnglishPostSitemapEntries());
+        foreach (LocaleRegistry::additional() as $locale) {
+            $service->generateLocalized($locale, $this->getTranslatedSitemapEntries('page', $locale), $this->getTranslatedSitemapEntries('post', $locale));
+        }
         $service->generatePlugins($this->getPluginSitemapEntries());
 
         if ($this->metaService->getSetting('sitemap_image_enabled', '1') === '1') {
@@ -992,19 +1007,21 @@ final class SeoSitemapService
         ];
 
         $seoMetaMap = null;
+        $canonicals = null;
         foreach ($this->iterateRowsByIdDesc(
             // Release-Prüfung 4.1.0 (PERF, batch:6): ohne content_en, die Bedingung im WHERE genügt (gleiche Zeilen,
-            // aber keine EN-Seiteninhalte mehr im Speicher).
+            // aber keine EN-Seiteninhalte mehr im Speicher). 4.4.0: dieselbe Bedingung wie Auslieferung und hreflang.
             "SELECT id, slug, slug_en, title_en, updated_at
              FROM {$this->prefix}pages
              WHERE status = 'published'
-               AND CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
-               AND CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0",
+               AND (CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
+                    OR CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0)",
             'id'
         ) as $rows) {
             // Release-Prüfung 4.1.0 (PERF, batch:6): SEO-Metadaten in einer Abfrage wie bei den deutschen Sitemaps,
             // statt einer seo_meta-Abfrage je Eintrag.
             $seoMetaMap ??= $rows !== [] ? $this->loadSitemapSeoMeta('page') : [];
+            $canonicals ??= $this->loadTranslationCanonicals('page', 'en');
             foreach ($rows as $row) {
                 $page = (array) $row;
                 $slug = $localization->resolveLocalizedSlug($page, 'en');
@@ -1013,6 +1030,8 @@ final class SeoSitemapService
                 }
 
                 $seoMeta = $seoMetaMap[(int) ($row->id ?? 0)] ?? self::DEFAULT_SITEMAP_META;
+                // Der Canonical ist je Sprache gepflegt (4.4.0); der deutsche gilt nur für die deutsche Adresse.
+                $seoMeta['canonical_url'] = $canonicals[(int) $row->id] ?? '';
                 $path = $localization->buildLocalizedPath('/' . ltrim($slug, '/'), 'en');
                 // FUN-410-49: noindex und Canonical gelten wie in den deutschen Sitemaps (Vergleich mit absoluter URL).
                 if (!$this->isIndexableSitemapEntry(['robots_index' => (bool) ($seoMeta['robots_index'] ?? true), 'canonical_url' => (string) ($seoMeta['canonical_url'] ?? '')], rtrim((string) SITE_URL, '/') . '/' . ltrim($path, '/'))) {
@@ -1035,17 +1054,19 @@ final class SeoSitemapService
     {
         $settings = $this->metaService->getSitemapSettings();
         $seoMetaMap = null;
+        $canonicals = null;
         foreach ($this->iterateRowsByIdDesc(
             // Release-Prüfung 4.1.0 (PERF, batch:6): ohne content_en/excerpt_en, für Slug und Pfad genügen Titel, Slugs und Datum.
             "SELECT id, slug, slug_en, title_en, updated_at, published_at, created_at
              FROM {$this->prefix}posts
              WHERE " . \cms_post_publication_where() . "
-               AND CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
-               AND CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0",
+               AND (CHAR_LENGTH(TRIM(COALESCE(title_en, ''))) > 0
+                    OR CHAR_LENGTH(TRIM(COALESCE(content_en, ''))) > 0)",
             'id'
         ) as $rows) {
             // Release-Prüfung 4.1.0 (PERF, batch:6): eine seo_meta-Abfrage für alle Beiträge statt einer je Eintrag.
             $seoMetaMap ??= $rows !== [] ? $this->loadSitemapSeoMeta('post') : [];
+            $canonicals ??= $this->loadTranslationCanonicals('post', 'en');
             foreach ($rows as $row) {
                 $postData = \CMS\Services\ContentLocalizationService::getInstance()->localizePost((array) $row, 'en');
                 if (trim((string) ($postData['slug'] ?? '')) === '') {
@@ -1053,6 +1074,8 @@ final class SeoSitemapService
                 }
 
                 $seoMeta = $seoMetaMap[(int) ($row->id ?? 0)] ?? self::DEFAULT_SITEMAP_META;
+                // Der Canonical ist je Sprache gepflegt (4.4.0); der deutsche gilt nur für die deutsche Adresse.
+                $seoMeta['canonical_url'] = $canonicals[(int) $row->id] ?? '';
                 $path = PermalinkService::getInstance()->buildPostPath($postData, 'en');
                 // FUN-410-49: wie oben.
                 if (!$this->isIndexableSitemapEntry(['robots_index' => (bool) ($seoMeta['robots_index'] ?? true), 'canonical_url' => (string) ($seoMeta['canonical_url'] ?? '')], rtrim((string) SITE_URL, '/') . '/' . ltrim($path, '/'))) {
@@ -1066,6 +1089,80 @@ final class SeoSitemapService
                 ];
             }
         }
+    }
+
+    /**
+     * Seiten oder Beiträge einer weiteren Sprache (4.4.0, V44-02): öffentlicher Inhalt mit veröffentlichter Sprachfassung,
+     * dieselbe Bedingung wie Auslieferung und hreflang.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function getTranslatedSitemapEntries(string $type, string $locale): \Generator
+    {
+        $localization = \CMS\Services\ContentLocalizationService::getInstance();
+        $settings = $this->metaService->getSitemapSettings();
+        $group = $type === 'post' ? 'posts' : 'pages';
+        if ($type === 'page') {
+            yield [
+                'url' => rtrim((string) SITE_URL, '/') . '/' . $locale,
+                'lastmod' => date(DATE_W3C),
+                'priority' => $settings['pages_priority'],
+                'changefreq' => $settings['pages_changefreq'],
+            ];
+        }
+        $seoMetaMap = null;
+        $canonicals = null;
+        foreach ($this->iterateRowsByIdDesc(
+            "SELECT e.id, e.slug, tr.slug AS localized_slug, GREATEST(e.updated_at, tr.updated_at) AS updated_at, e.published_at, e.created_at
+             FROM {$this->prefix}{$group} e
+             INNER JOIN {$this->prefix}" . TranslationRepository::TABLE . " tr ON tr.site_id = ? AND tr.entity_type = ? AND tr.entity_id = e.id AND tr.locale = ? AND tr.status = ?
+             WHERE " . ($type === 'post' ? \cms_post_publication_where('e') : "e.status = 'published'"),
+            'e.id',
+            [TranslationRepository::SITE_ID, $type, $locale, TranslationRepository::PUBLISHED]
+        ) as $rows) {
+            $seoMetaMap ??= $this->loadSitemapSeoMeta($type);
+            $canonicals ??= $this->loadTranslationCanonicals($type, $locale);
+            foreach ($rows as $row) {
+                $slug = trim((string) ($row->localized_slug ?? '')) !== '' ? (string) $row->localized_slug : (string) $row->slug;
+                if ($slug === '') {
+                    continue;
+                }
+                $seoMeta = $seoMetaMap[(int) $row->id] ?? self::DEFAULT_SITEMAP_META;
+                $seoMeta['canonical_url'] = $canonicals[(int) $row->id] ?? '';
+                $path = $type === 'post'
+                    ? PermalinkService::getInstance()->buildPostPathFromValues($slug, (string) $row->published_at, (string) $row->created_at, $locale)
+                    : $localization->buildLocalizedPath('/' . ltrim($slug, '/'), $locale);
+                if (!$this->isIndexableSitemapEntry($seoMeta, rtrim((string) SITE_URL, '/') . $path)) {
+                    continue;
+                }
+                yield [
+                    'url' => $path,
+                    'lastmod' => (string) $row->updated_at,
+                    'priority' => $seoMeta['sitemap_priority'] !== '' ? $seoMeta['sitemap_priority'] : $settings[$group . '_priority'],
+                    'changefreq' => $seoMeta['sitemap_changefreq'] !== '' ? $seoMeta['sitemap_changefreq'] : $settings[$group . '_changefreq'],
+                ];
+            }
+        }
+    }
+
+    /** @return array<int, string> Inhalts-ID => gepflegter Canonical der Sprachfassung */
+    private function loadTranslationCanonicals(string $type, string $locale): array
+    {
+        $canonicals = [];
+        try {
+            foreach ($this->db->get_results(
+                "SELECT entity_id, meta_json FROM {$this->prefix}" . TranslationRepository::TABLE . "
+                 WHERE site_id = ? AND entity_type = ? AND locale = ? AND meta_json LIKE '%canonical_url%'",
+                [TranslationRepository::SITE_ID, $type, $locale]
+            ) ?: [] as $row) {
+                $meta = json_decode((string) $row->meta_json, true);
+                $canonicals[(int) $row->entity_id] = trim((string) ($meta['canonical_url'] ?? ''));
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return $canonicals;
     }
 
     /**

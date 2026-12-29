@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Search;
 
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
 
 if (!defined('ABSPATH')) {
@@ -43,7 +44,8 @@ final class PageSearchProvider extends AbstractTableSearchProvider implements Re
 
     protected function localeCondition(string $locale): ?string
     {
-        return '';
+        // Weitere Sprachen (4.4.0) liefern ohne veröffentlichte Fassung keine Seite aus.
+        return LocaleRegistry::isTableLocale($locale) ? ContentLocalizationService::getInstance()->buildPageAvailabilitySql('c', $locale) : '';
     }
 
     protected function buildUrl(array $row, string $locale): string

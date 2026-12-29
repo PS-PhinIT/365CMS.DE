@@ -560,6 +560,12 @@ class PagesModule
             return ['success' => false, 'error' => sprintf('Unter „/%s“ liegt die Übersicht des Inhaltstyps „%s“. Bitte einen anderen Slug wählen.', $archiveType->routePrefix, $archiveType->label)];
         }
 
+        foreach (array_unique([$slug, $slugEn]) as $candidate) {
+            if (\CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($candidate)) {
+                return ['success' => false, 'error' => sprintf('Unter „/%s“ liegt die Startseite einer weiteren Sprache. Bitte einen anderen Slug wählen.', $candidate)];
+            }
+        }
+
         if ($this->isSlugTaken($slug, $id)) {
             return ['success' => false, 'error' => 'Dieser Slug ist bereits vergeben.'];
         }
@@ -1613,7 +1619,8 @@ class PagesModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('page', $slug, $ignoreId);
     }
 
     private function isLocalizedSlugTaken(string $slug, int $ignoreId = 0): bool
@@ -1626,7 +1633,8 @@ class PagesModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('page', $slug, $ignoreId);
     }
 
     /**

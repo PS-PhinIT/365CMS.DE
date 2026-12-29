@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace CMS\Services\FeatureHooks;
 
 use CMS\Hooks;
+use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\ContentTypes\SearchDocument;
@@ -61,6 +62,16 @@ final class SearchIndexHooks
                 });
             }, 60);
         }
+
+        // Sprachfassungen (4.4.0): Einträge eigener Inhaltstypen stehen unter dem Schlüssel ihres Typs im Index.
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guard('Index-Aktualisierung', static function () use ($type, $id): void {
+                $indexType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf((int) $id)?->key : $type;
+                if (is_string($indexType) && in_array($type, ['post', 'page', 'content_entry'], true)) {
+                    SearchIndexService::getInstance()->refresh($indexType, (int) $id);
+                }
+            });
+        }, 60);
 
         Hooks::addFilter('search_results', [self::class, 'appendIndexResults'], 90);
 

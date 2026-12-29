@@ -35,6 +35,7 @@ final class Registry
         SystemFeatureHooks::class,
         EditorialCalendarHooks::class,
         ContentOverviewHooks::class,
+        TranslationHooks::class,
         SearchIndexHooks::class,
         ContentExchangeHooks::class,
         MediaFeatureHooks::class,

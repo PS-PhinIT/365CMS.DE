@@ -118,7 +118,7 @@ final class ThemeRouter
         }
         $this->router->addRoute('GET', '/feed', [$this, 'serveRssFeed']);
         $this->router->addRoute('GET', '/sitemap.xml', [$this, 'serveSitemap']);
-        foreach (['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images', 'news'] as $sitemapPart) {
+        foreach ([...Services\SitemapService::sections(), 'news'] as $sitemapPart) {
             $this->router->addRoute('GET', '/' . $sitemapPart . '.xml', fn() => $this->serveSitemapFile($sitemapPart . '.xml'));
             // Audit 4.3.6 PERF-01: Teil-Sitemaps ab 25.000 URLs (posts-1.xml, posts-2.xml …).
             $this->router->addRoute('GET', '/' . $sitemapPart . '-:part.xml', fn(string $part) => $this->serveSitemapFile($sitemapPart . '-' . $part . '.xml'));
@@ -416,6 +416,31 @@ final class ThemeRouter
     }
 
     /**
+     * Weitere Sprachen (4.4.0, V44-02) durchsucht die Seitensuche in `content_translations`, nur veröffentlichte Fassungen.
+     *
+     * @return array{}|array{from: string, title: list<string>, excerpt: list<string>, content: list<string>}
+     */
+    private function translatedSearchSource(string $type, string $locale): array
+    {
+        if (!Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            return [];
+        }
+        $prefix = Database::instance()->getPrefix();
+        $table = Services\Content\Translation\TranslationRepository::TYPES[$type]['table'];
+        $translations = $prefix . Services\Content\Translation\TranslationRepository::TABLE;
+
+        // Typ und Sprache stammen aus festen Listen (TYPES, LocaleRegistry::KNOWN).
+        return [
+            'from' => "(SELECT b.*, tr.title AS tr_title, tr.excerpt AS tr_excerpt, tr.content_json AS tr_content FROM {$prefix}{$table} b"
+                . " INNER JOIN {$translations} tr ON tr.site_id = " . Services\Content\Translation\TranslationRepository::SITE_ID
+                . " AND tr.entity_type = '{$type}' AND tr.entity_id = b.id AND tr.locale = '{$locale}' AND tr.status = 'published')",
+            'title' => ['tr_title'],
+            'excerpt' => ['tr_excerpt'],
+            'content' => ['tr_content'],
+        ];
+    }
+
+    /**
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
      */
@@ -423,7 +448,7 @@ final class ThemeRouter
     {
         $prefix = Database::instance()->getPrefix();
         $english = $locale === 'en';
-        $rows = $siteSearch->searchTable($parsed, [
+        $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('page', $locale) + [
             'table' => "{$prefix}pages",
             'alias' => 'pg',
             'where' => "pg.status = 'published'",
@@ -451,7 +476,7 @@ final class ThemeRouter
     {
         $prefix = Database::instance()->getPrefix();
         $english = $locale === 'en';
-        $rows = $siteSearch->searchTable($parsed, [
+        $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('post', $locale) + [
             'table' => "{$prefix}posts",
             'alias' => 'p',
             'where' => \cms_post_publication_where('p') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', $locale),
@@ -492,7 +517,7 @@ final class ThemeRouter
             $label = '';
         }
 
-        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale === 'en' ? $fallback['en'] : $fallback['de']);
+        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale !== 'de' ? $fallback['en'] : $fallback['de']);
     }
 
     /**
@@ -513,11 +538,15 @@ final class ThemeRouter
         }
 
         $localization = Services\ContentLocalizationService::getInstance();
+        foreach (['post', 'page'] as $primed) {
+            $localization->primeTranslations($primed, array_column(array_filter($results, static fn (array $row): bool => ($row['_type'] ?? '') === $primed), 'id'), $locale);
+        }
         foreach ($results as &$row) {
             $type = (string) ($row['_type'] ?? '');
             if ($type !== 'post' && $type !== 'page') {
                 continue;
             }
+            $row = Services\Content\Translation\TranslationRepository::getInstance()->hydrate($type, $row, $locale);
 
             $slug = $row['slug'] ?? null;
             $translated = trim((string) ($row['title_' . $locale] ?? '')) !== '' || trim((string) ($row['content_' . $locale] ?? '')) !== '';
@@ -729,7 +758,7 @@ final class ThemeRouter
             : '';
         $title = $form !== null && !$isContactPage
             ? (Services\Forms\FormI18n::pick($form['settings']['heading'] ?? [], $locale) ?: (string) $form['title'])
-            : ($locale === 'en' ? 'Contact' : 'Kontakt');
+            : ($locale !== 'de' ? 'Contact' : 'Kontakt');
 
         if (is_file($themeManager->getThemePath() . 'contact.php')) {
             $themeManager->render('contact', [
@@ -1126,9 +1155,9 @@ final class ThemeRouter
 
         ThemeManager::instance()->render('category', [
             'category' => [
-                'name' => $locale === 'en' ? 'Categories' : 'Kategorien',
+                'name' => $locale !== 'de' ? 'Categories' : 'Kategorien',
                 'slug' => '',
-                'description' => $locale === 'en'
+                'description' => $locale !== 'de'
                     ? 'Browse all editorial categories and jump directly into the right topic cluster.'
                     : 'Alle Themenbereiche im Überblick – direkt zum passenden Fachbereich springen.',
             ],
@@ -1403,9 +1432,9 @@ final class ThemeRouter
 
         ThemeManager::instance()->render('tag', [
             'tag' => [
-                'name' => $locale === 'en' ? 'Tags' : 'Schlagwörter',
+                'name' => $locale !== 'de' ? 'Tags' : 'Schlagwörter',
                 'slug' => '',
-                'description' => $locale === 'en'
+                'description' => $locale !== 'de'
                     ? 'Explore recurring topics, tools, releases and keyword clusters across the blog.'
                     : 'Alle Schlagwörter im Überblick – ideal für Serien, Tools, Releases und wiederkehrende Themen.',
             ],
@@ -1613,6 +1642,14 @@ final class ThemeRouter
         $localeAvailability = $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $slugField = $locale === 'en' ? '(p.slug_en = ? OR p.slug = ?)' : 'p.slug = ?';
         $slugParams = $locale === 'en' ? [$slug, $slug] : [$slug];
+        // 4.4.0 (V44-02): Adressen weiterer Sprachen stehen in content_translations, sonst gilt wie bei Englisch der deutsche Slug.
+        $translatedId = Services\Content\Translation\LocaleRegistry::isTableLocale($locale)
+            ? Services\Content\Translation\TranslationRepository::getInstance()->findIdBySlug('post', $slug, $locale)
+            : null;
+        if ($translatedId !== null) {
+            $slugField = 'p.id = ?';
+            $slugParams = [$translatedId];
+        }
         $postRow = $db->get_row(
             "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM {$prefix}posts p
@@ -1646,6 +1683,9 @@ final class ThemeRouter
             }
 
             if (Services\PermalinkService::getInstance()->usesSlugOnlyStructure() && count($segments) === 1 && $this->renderPageFallback($slug)) {
+                return;
+            }
+            if ($this->redirectToSourceLanguage($slug, $locale)) {
                 return;
             }
 
@@ -1915,6 +1955,28 @@ final class ThemeRouter
         header('Cache-Control: no-cache, no-store, must-revalidate');
         echo $indexNowKey;
         exit;
+    }
+
+    /**
+     * Fehlende Sprachfassung (4.4.0, V44-02): Ab Werk 404; mit der Einstellung „Zur deutschen Fassung“ eine vorübergehende
+     * Weiterleitung, wenn der Inhalt auf Deutsch öffentlich ist.
+     */
+    private function redirectToSourceLanguage(string $slug, string $locale): bool
+    {
+        if ($locale === 'de' || Services\Content\Translation\LocaleRegistry::fallbackFor('post') !== 'redirect') {
+            return false;
+        }
+        $prefix = Database::instance()->getPrefix();
+        $row = Database::instance()->get_row(
+            "SELECT p.* FROM {$prefix}posts p WHERE p.slug = ? AND " . \cms_post_publication_where('p') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', 'de') . ' LIMIT 1',
+            [$slug]
+        );
+        if (!$row) {
+            return false;
+        }
+        $this->router->redirect(Services\PermalinkService::getInstance()->buildPostPath($row, 'de'), 302);
+
+        return true;
     }
 
     private function renderPageFallback(string $slug): bool
@@ -2272,12 +2334,23 @@ final class ThemeRouter
                 . ')';
         }
 
+        if (Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            $table = Database::instance()->getPrefix() . Services\Content\Translation\TranslationRepository::TABLE;
+
+            return "EXISTS (SELECT 1 FROM {$table} cts WHERE cts.site_id = " . Services\Content\Translation\TranslationRepository::SITE_ID
+                . " AND cts.entity_type = 'post' AND cts.entity_id = {$alias}.id AND cts.locale = '{$locale}' AND cts.status = 'published'"
+                . ' AND (cts.title LIKE ? OR cts.excerpt LIKE ? OR cts.content_json LIKE ?))';
+        }
+
         return "({$alias}.title LIKE ? OR {$alias}.excerpt LIKE ? OR {$alias}.content LIKE ?)";
     }
 
     private function buildLocalizedPostSearchHaystack(array $post, string $locale): string
     {
         $locale = Services\ContentLocalizationService::getInstance()->normalizeLocale($locale);
+        if (Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            $post = Services\ContentLocalizationService::getInstance()->localizePost($post, $locale);
+        }
 
         if ($locale === 'en') {
             $title = trim((string) ($post['title_en'] ?? '')) !== ''

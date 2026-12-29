@@ -3803,7 +3803,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('post', $slug, $ignoreId);
     }
 
     private function isLocalizedSlugTaken(string $slugEn, int $ignoreId = 0): bool
@@ -3821,7 +3822,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('post', $slugEn, $ignoreId);
     }
 
     private function isCategorySlugTaken(string $slug, int $ignoreId = 0): bool

@@ -29,7 +29,7 @@ $total       = (int) ($total ?? count($results));
 $currentPage = $currentPage ?? 1;
 $totalPages  = $totalPages  ?? 1;
 
-$searchLocale = function_exists('cms_plugin_public_language') ? cms_plugin_public_language() : 'de';
+$searchLocale = meridian_current_request_locale();
 $searchResultUrl = static function (array $item) use ($searchLocale): string {
     $url = trim((string) ($item['url'] ?? ''));
     if ($url !== '') {
@@ -43,7 +43,7 @@ $searchResultUrl = static function (array $item) use ($searchLocale): string {
 
     if ($type === 'page') {
         $slug = \CMS\Services\ContentLocalizationService::getInstance()->resolveLocalizedSlug($item, $searchLocale);
-        return rtrim(SITE_URL, '/') . ($searchLocale === 'en' ? '/en/' : '/') . ltrim($slug, '/');
+        return rtrim(SITE_URL, '/') . (in_array($searchLocale, ['', 'de'], true) ? '/' : '/' . $searchLocale . '/') . ltrim($slug, '/');
     }
 
     // Kategorien, Tags und Verzeichnis-Treffer liefern ihren Pfad im Feld `slug`.

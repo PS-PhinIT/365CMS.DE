@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
 use CMS\VendorRegistry;
@@ -917,17 +918,24 @@ final class IndexingService
             }
         }
 
+        foreach (TranslationRepository::getInstance()->publishedSlugs($contentType, (int) ($row->id ?? 0)) as $locale => $localizedSlug) {
+            $localizedSlug = $localizedSlug !== '' ? $localizedSlug : $slug;
+            $urls[] = $contentType === 'post'
+                ? PermalinkService::getInstance()->buildPostUrlFromValues($localizedSlug, (string) ($row->published_at ?? ''), (string) ($row->created_at ?? ''), $locale)
+                : rtrim((string) SITE_URL, '/') . ContentLocalizationService::getInstance()->buildLocalizedPath('/' . ltrim($localizedSlug, '/'), $locale);
+        }
+
         return array_values(array_unique($urls));
     }
 
     /**
-     * SQL-Ausdruck „EN-Übersetzung vorhanden“ – identisch zur Sitemap (Titel und Inhalt EN befüllt).
+     * SQL-Ausdruck „EN-Übersetzung vorhanden“ – identisch zu Sitemap, hreflang und Auslieferung (Titel oder Inhalt EN befüllt).
      */
     private function buildHasEnglishSql(string $alias = ''): string
     {
         $column = $alias !== '' ? rtrim($alias, '.') . '.' : '';
 
-        return "(CHAR_LENGTH(TRIM(COALESCE({$column}title_en, ''))) > 0 AND CHAR_LENGTH(TRIM(COALESCE({$column}content_en, ''))) > 0)";
+        return "(CHAR_LENGTH(TRIM(COALESCE({$column}title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE({$column}content_en, ''))) > 0)";
     }
 
     private function isContentIndexable(string $contentType, int $contentId): bool

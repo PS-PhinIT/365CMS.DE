@@ -41,7 +41,10 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Content\ContentExpiryService` | Ablauf- und Prüfdaten: `processExpired()` (stündlich, 100 je Lauf, Entwurf oder nur Markierung), `processDueReviews()` (täglich, einmal je Termin), `markReviewed()` (+ Intervall in Monaten) ([POSTS.md](../admin/pages-posts/POSTS.md#gültigkeit-ablauf-und-wiedervorlage)) |
 | `ContentEditPermission` | Element-Rechte für Seiten und Beiträge außerhalb der Editoren (Redaktionskalender, Übersetzungsstatus), gleiche Regeln wie die Editoren |
 | `EditorialCalendarService` | Redaktionskalender: Termine von Beiträgen und Seiten, Verschieben, „Geplantes Datum“ (`planned_at`), Dashboard-Widgets *Meine Entwürfe* und *Demnächst geplant* |
-| `TranslationStatusService` | Übersetzungsstatus von Beiträgen und Seiten (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
+| `Content\Translation\LocaleRegistry` | Inhaltssprachen (4.4.0): eingeschaltete weitere Sprachen, Kennungen für `lang`, hreflang und `og:locale`, Verhalten bei fehlender Fassung |
+| `Content\Translation\TranslationRepository` (+ `TranslationMirror`) | Sprachfassungen in `content_translations` (4.4.0): Lesen mit Vorladen ganzer Listen, Slugs, Versionen; der Spiegel hält Deutsch und Englisch mit den Inhaltsspalten gleich |
+| `Content\Translation\TranslationEditorService` | Sprachfassungen anlegen, speichern, wiederherstellen und löschen, mit Rechten, Slug-Prüfung und Weiterleitung |
+| `TranslationStatusService` | Übersetzungsstatus von Beiträgen und Seiten in allen Inhaltssprachen (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
 | `PermalinkService` | Beitrags-URLs aus der Permalink-Struktur (`/blog/%postname%` …) |
 | `PageTemplateService` | Seitenvorlagen aus dem Theme-Manifest (`theme.json` → `page_templates`), Prüfung der Zusatzfelder |
 | `CommentService` | Kommentare anlegen (pending), moderieren, durch Moderation bearbeiten (`updateByModerator()`), Flood-Limit, Admin-Benachrichtigung |

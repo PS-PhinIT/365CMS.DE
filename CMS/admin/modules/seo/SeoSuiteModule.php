@@ -1412,7 +1412,7 @@ final class SeoSuiteModule
 		// Audit 4.3.6 PERF-01: Abschnitte über 25.000 URLs liegen als posts-1.xml, posts-2.xml … vor.
 		$savedFiles = $bundleDir !== null ? \CMS\Services\SEO\SeoSitemapService::bundleFiles($bundleDir) : [];
 		$fileNames = [];
-		foreach (\CMS\Services\SEO\SeoSitemapService::SITEMAP_FILES as $baseFile) {
+		foreach (\CMS\Services\SEO\SeoSitemapService::sitemapFiles() as $baseFile) {
 			$stem = preg_quote(substr($baseFile, 0, -4), '/');
 			$parts = array_values(array_filter($savedFiles, static fn (string $saved): bool => preg_match('/^' . $stem . '-[0-9]+\.xml$/', $saved) === 1));
 			if ($parts !== [] && !in_array($baseFile, $savedFiles, true)) {

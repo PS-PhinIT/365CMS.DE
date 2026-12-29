@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Logger;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Router;
 use CMS\Routing\ContentVisibility;
 use CMS\Services\ContentLocalizationService;
@@ -80,18 +81,21 @@ final class ContentEntryController
         }
 
         $localization = ContentLocalizationService::getInstance();
+        $rows = $repository->listPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage);
+        $localization->primeTranslations('content_entry', array_column($rows, 'id'), $locale);
         $entries = array_map(static function (array $row) use ($type, $locale, $localization): array {
+            $row = TranslationRepository::getInstance()->hydrate('content_entry', $row, $locale);
             $url = self::absolute($type->entryPath($row, $locale));
 
-            return ['url' => $url] + $localization->localizePage($row, $locale);
-        }, $repository->listPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage));
+            return ['url' => $url] + $localization->localizeEntry($row, $locale);
+        }, $rows);
 
         $archiveUrl = self::absolute($type->archivePath($locale));
         $canonical = $archiveUrl . ($page > 1 ? '?page=' . $page : '');
-        $this->meta($type->labelFor($locale) . ($page > 1 ? ' – ' . self::TEXTS[self::textLocale($locale)]['page'] . ' ' . $page : ''), $type->descriptionFor($locale), $canonical, '', 'website', $page === 1 ? [
-            'de' => self::absolute($type->archivePath('de')),
-            'en' => self::absolute($type->archivePath('en')),
-        ] : []);
+        $this->meta($type->labelFor($locale) . ($page > 1 ? ' – ' . self::TEXTS[self::textLocale($locale)]['page'] . ' ' . $page : ''), $type->descriptionFor($locale), $canonical, '', 'website', $page === 1 ? array_map(
+            self::absolute(...),
+            array_combine($locales = ['de', ...$localization->getContentLocales()], array_map($type->archivePath(...), $locales))
+        ) : []);
         $this->render('archive', $type, [
             'entries' => $entries, 'total' => $total, 'currentPage' => $page, 'totalPages' => $pages, 'archiveUrl' => $archiveUrl,
             'title' => $type->labelFor($locale), 'contentLocale' => $locale, 'isOverview' => true,
@@ -153,13 +157,18 @@ final class ContentEntryController
     /** @param array<string, mixed> $row */
     private function renderEntry(Router $router, ContentTypeDefinition $type, array $row, string $locale, bool $preview): void
     {
-        $hasEnglish = trim((string) ($row['title_en'] ?? '')) !== '' || trim((string) ($row['content_en'] ?? '')) !== '';
-        $alternates = $hasEnglish && trim((string) $row['title']) !== ''
-            ? ['de' => self::absolute($type->entryPath($row, 'de')), 'en' => self::absolute($type->entryPath($row, 'en'))]
-            : [];
-        // Ohne englische Fassung steht unter /en der deutsche Text: Maßgeblich ist dann die deutsche Adresse.
-        $canonical = self::absolute($type->entryPath($row, $locale !== 'de' && !$hasEnglish ? 'de' : $locale));
-        $entry = ContentLocalizationService::getInstance()->localizePage($row, $locale);
+        $row = TranslationRepository::getInstance()->hydrate('content_entry', $row, $locale);
+        $alternates = trim((string) $row['title']) !== '' ? ['de' => self::absolute($type->entryPath($row, 'de'))] : [];
+        if (trim((string) ($row['title_en'] ?? '')) !== '' || trim((string) ($row['content_en'] ?? '')) !== '') {
+            $alternates['en'] = self::absolute($type->entryPath($row, 'en'));
+        }
+        foreach (TranslationRepository::getInstance()->publishedSlugs('content_entry', (int) $row['id']) as $other => $otherSlug) {
+            $alternates[$other] = self::absolute($type->entryPath(['slug_' . $other => $otherSlug] + $row, $other));
+        }
+        // Ohne eigene Fassung steht unter /en oder /fr der deutsche Text: Maßgeblich ist dann die deutsche Adresse.
+        $canonical = self::absolute($type->entryPath($row, isset($alternates[$locale]) ? $locale : 'de'));
+        $alternates = count($alternates) > 1 ? $alternates : [];
+        $entry = ContentLocalizationService::getInstance()->localizeEntry($row, $locale);
         $image = $type->hasImage ? trim((string) ($entry['featured_image'] ?? '')) : '';
         $entry['featured_image'] = $image;
         $excerpt = $type->hasExcerpt ? trim((string) ($entry['excerpt'] ?? '')) : '';

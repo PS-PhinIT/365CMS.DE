@@ -17,6 +17,7 @@ use CMS\Services\Forms\FormValidator;
 foreach (['FormI18n', 'FormFieldTypes', 'FormService', 'FormSettings', 'FormSubmissionService', 'FormCases', 'FormTemplates'] as $class) {
     require_once ABSPATH . 'core/Services/Forms/' . $class . '.php';
 }
+require_once ABSPATH . 'core/Services/Content/Translation/LocaleRegistry.php';
 require_once ABSPATH . 'core/Services/FieldConditions.php';
 require_once ABSPATH . 'core/Services/MailService.php';
 

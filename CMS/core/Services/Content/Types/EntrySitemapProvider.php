@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Services\ContentTypes\SitemapEntryProvider;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -49,6 +50,9 @@ final class EntrySitemapProvider implements SitemapEntryProvider
             }
             if (!empty($row['has_en'])) {
                 yield ['url' => $this->type->entryPath($row, 'en'), 'lastmod' => $lastmod, 'priority' => 0.6, 'changefreq' => 'monthly'];
+            }
+            foreach (TranslationRepository::getInstance()->publishedSlugs('content_entry', (int) $row['id']) as $locale => $slug) {
+                yield ['url' => $this->type->entryPath(['slug_' . $locale => $slug] + $row, $locale), 'lastmod' => $lastmod, 'priority' => 0.6, 'changefreq' => 'monthly'];
             }
         }
     }

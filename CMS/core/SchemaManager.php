@@ -131,11 +131,12 @@ class SchemaManager
     /**
      * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
      * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
-     * Services\Content\Types). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * Services\Content\Types) sowie die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
-    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions'];
+    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
+        'content_translations', 'content_translation_revisions'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
@@ -176,6 +177,8 @@ class SchemaManager
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
         'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
+        'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
+        'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at'],
     ];
 
     /**
@@ -2508,6 +2511,44 @@ class SchemaManager
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 KEY idx_entry (entry_id, id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Revisionen der Einträge'",
+
+            // ── v30 (Release 4.4.0, V44-02): Sprachfassungen. `site_id` ist für mehrere Websites vorgesehen (D44-20), `scope_id`
+            // trennt die Adressen der Einträge je Inhaltstyp. Deutsch und Englisch sind Spiegel der Inhaltsspalten (D44-05).
+            'content_translations' => "CREATE TABLE IF NOT EXISTS {$p}content_translations (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                entity_type VARCHAR(30) NOT NULL,
+                entity_id INT UNSIGNED NOT NULL,
+                scope_id INT UNSIGNED NOT NULL DEFAULT 0,
+                locale VARCHAR(10) NOT NULL,
+                slug VARCHAR(200) DEFAULT NULL,
+                title VARCHAR(255) NOT NULL DEFAULT '',
+                content_json LONGTEXT DEFAULT NULL,
+                excerpt TEXT DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                meta_json TEXT DEFAULT NULL,
+                source_locale VARCHAR(10) DEFAULT NULL,
+                source_version CHAR(40) DEFAULT NULL,
+                method VARCHAR(20) NOT NULL DEFAULT 'edit',
+                updated_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                published_at DATETIME DEFAULT NULL,
+                UNIQUE KEY uniq_entity_locale (site_id, entity_type, entity_id, locale),
+                UNIQUE KEY uniq_locale_slug (site_id, entity_type, scope_id, locale, slug),
+                KEY idx_locale_status (locale, status, entity_type)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen der Inhalte'",
+
+            'content_translation_revisions' => "CREATE TABLE IF NOT EXISTS {$p}content_translation_revisions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                entity_type VARCHAR(30) NOT NULL,
+                entity_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL,
+                snapshot_json LONGTEXT NOT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                KEY idx_entity_locale (entity_type, entity_id, locale, id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen: frühere Versionen'",
         ];
     }
 

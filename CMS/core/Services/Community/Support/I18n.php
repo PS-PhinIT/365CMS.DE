@@ -34,7 +34,10 @@ final class I18n
 
     public static function normalizeLocale(mixed $locale): string
     {
-        return str_starts_with(strtolower(trim((string) $locale)), 'en') ? 'en' : 'de';
+        $locale = strtolower(trim((string) $locale));
+
+        // Weitere Inhaltssprachen (4.4.0) ohne eigenen Katalog: Englisch.
+        return str_starts_with($locale, 'en') || \CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($locale) ? 'en' : 'de';
     }
 
     /**

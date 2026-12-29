@@ -499,6 +499,9 @@ $isEnglishEditorView = $editorLocale === 'en';
                             <div class="btn-group" role="group" aria-label="Inhaltssprache wählen">
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
+                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=page&id=' . (int) ($page['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
+                                <?php endforeach; ?>
                             </div>
                         </div>
                         <div class="card-body">

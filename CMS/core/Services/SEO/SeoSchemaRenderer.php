@@ -351,7 +351,10 @@ final class SeoSchemaRenderer
             if ($sitePath !== '' && str_starts_with($path, $sitePath)) {
                 $path = substr($path, strlen($sitePath)) ?: '/';
             }
-            $locale = preg_match('#^/en(?:/|$)#', $path) === 1 ? 'en' : 'de';
+            $locale = strtolower((string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['locale'] ?? 'de'));
+        }
+        if (\CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            return \CMS\Services\Content\Translation\LocaleRegistry::languageTag($locale);
         }
 
         return str_starts_with($locale, 'en') ? 'en' : 'de-DE';

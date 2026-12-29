@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\LocaleRegistry;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -130,6 +131,10 @@ final class TranslationService
      */
     public function translate(string $message, string $domain = 'default', array $parameters = [], ?string $locale = null): string
     {
+        // Weitere Inhaltssprachen (4.4.0) haben keine eigene Sprachdatei: Texte der Oberfläche erscheinen dort auf Englisch.
+        if ($locale !== null && !in_array($locale, $this->getAvailableLocales(), true) && LocaleRegistry::isTableLocale($locale)) {
+            $locale = 'en';
+        }
         $locale = ($locale !== null && $locale !== $this->locale && $this->ensureLocale($locale)) ? $locale : $this->locale;
         $this->ensureLocale($locale);
 

@@ -11,6 +11,7 @@ namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaReferenceExtractor;
 use CMS\Services\Media\MediaReferenceTitles;
 
@@ -93,6 +94,8 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
                 ['context' => 'content_en', 'value' => (string) ($row->excerpt_en ?? '')],
                 // 4.4.0 (V44-01): Bilder und Links in eigenen Feldern.
                 ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())],
+                // 4.4.0 (V44-02): Texte und Vorschaubilder weiterer Sprachen.
+                ...array_map(static fn (string $text): array => ['context' => 'content', 'value' => $text], TranslationRepository::getInstance()->texts($this->type, $id)),
             ],
         ];
     }

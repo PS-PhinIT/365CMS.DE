@@ -57,7 +57,7 @@ function cms_default_author_label(?string $locale = null): string {
     }
 
     if ($label === '' || $label === 'theme.post.default_author') {
-        return $locale === 'en' ? 'Editorial team' : 'Redaktion';
+        return !in_array($locale, [null, '', 'de'], true) ? 'Editorial team' : 'Redaktion';
     }
 
     return $label;

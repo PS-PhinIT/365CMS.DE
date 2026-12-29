@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace CMS\Services\Downloads;
 
 use CMS\Logger;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -106,7 +107,8 @@ final class DownloadUsageService
             }
             $ids = array_values(array_unique(array_merge(
                 self::extractIds((string) ($row['content'] ?? '')),
-                self::extractIds((string) ($row['content_en'] ?? ''))
+                self::extractIds((string) ($row['content_en'] ?? '')),
+                ...array_map(self::extractIds(...), TranslationRepository::getInstance()->texts($type, $contentId))
             )));
             $this->writeIndex($type, $contentId, $ids);
         } catch (\Throwable $e) {
@@ -162,6 +164,18 @@ final class DownloadUsageService
                     }
                 }
             } while (count($rows) === 200);
+        }
+
+        // 4.4.0 (V44-02): Texte weiterer Sprachen; doppelte Paare verwirft INSERT IGNORE.
+        $translations = $db->getPrefix() . TranslationRepository::TABLE;
+        if ($db->tableExists($translations)) {
+            foreach ($repo->fetchAll("SELECT entity_type, entity_id, content_json FROM {$translations} WHERE locale NOT IN ('de', 'en') AND content_json LIKE ?", ['%"download"%']) as $row) {
+                if (isset(self::CONTENT_TYPES[(string) $row['entity_type']])) {
+                    foreach (self::extractIds((string) $row['content_json']) as $downloadId) {
+                        $entries[] = [$downloadId, (string) $row['entity_type'], (int) $row['entity_id']];
+                    }
+                }
+            }
         }
 
         $existing = array_keys($repo->findItemsByIds(array_column($entries, 0)));

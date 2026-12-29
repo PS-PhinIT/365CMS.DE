@@ -288,6 +288,7 @@ final class FeedService
         $newestItem = self::newestFeedItemTimestamp($posts);
         $xml .= '  <lastBuildDate>' . gmdate(DATE_RSS, $newestItem > 0 ? $newestItem : time()) . "</lastBuildDate>\n";
 
+        $localization->primeTranslations('post', array_map(static fn (mixed $post): int => (int) (((array) $post)['id'] ?? 0), $posts), $locale);
         foreach ($posts as $postRow) {
             $postData = $localization->localizePost((array) $postRow, $locale);
             $title = trim((string) ($postData['title'] ?? 'Beitrag'));

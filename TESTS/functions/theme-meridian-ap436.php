@@ -286,7 +286,7 @@ T::run('THEME-02: Übersichtsseiten und Seitentitel auch bei Installation im Unt
         define('SITE_URL', 'https://example.test/cms');
         function meridian_t(string \$key, array \$params = [], ?string \$locale = null): string { return \$key; }
         \$source = (string) file_get_contents({$functions});
-        foreach (['meridian_site_relative_path', 'meridian_overview_page_label'] as \$name) {
+        foreach (['meridian_site_relative_path', 'meridian_path_without_locale', 'meridian_overview_page_label'] as \$name) {
             if (preg_match('/^( *)function ' . \$name . '\\(.*?^\\1\\}\$/ms', \$source, \$m) === 1) { eval(\$m[0]); }
         }
         \$out = [];

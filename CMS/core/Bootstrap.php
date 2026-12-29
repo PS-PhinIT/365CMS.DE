@@ -949,7 +949,7 @@ class Bootstrap
         }, 46);
         // Sitemaps nach Inhaltsänderungen verwerfen: die nächste Anfrage auf /sitemap.xml erzeugt
         // das Bundle neu, statt bis zum nächsten Tages-Cron veraltete URLs auszuliefern.
-        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted'] as $sitemapInvalidationHook) {
+        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted', 'cms_after_translation_save'] as $sitemapInvalidationHook) {
             Hooks::addAction($sitemapInvalidationHook, static function (): void {
                 try {
                     Services\SEOService::getInstance()->invalidateSavedSitemaps();
@@ -992,6 +992,16 @@ class Bootstrap
                 }
             }, 95);
         }
+        Hooks::addAction('cms_after_translation_save', static function (mixed $contentType = '', mixed $contentId = 0): void {
+            try {
+                $indexing = Services\IndexingService::getInstance();
+                if (in_array($contentType, ['post', 'page'], true) && $indexing->queueContentForIndexNow($contentType, (int) $contentId) > 0) {
+                    $indexing->scheduleIndexNowQueueFlush();
+                }
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('seo.indexing')->warning('IndexNow: Sprachfassung konnte nicht vorgemerkt werden.', ['type' => $contentType, 'exception' => $e]);
+            }
+        }, 95);
         // Tagesaufgaben einzeln absichern: Hooks::doAction() fängt nichts ab, ein Fehler (z. B. Webroot nicht
         // beschreibbar) würde sonst alle späteren Aufgaben – Löschfristen, Papierkorb, Statistik – dauerhaft blockieren.
         Hooks::addAction('cms_cron_daily', static function (): void {

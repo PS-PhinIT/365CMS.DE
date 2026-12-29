@@ -121,10 +121,10 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] E2: Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) und Vorab-Laden (V50-64) (29.12.2026); Gates geprüft mit den Suiten `backup-schedule` und `page-loading` und Bildvergleichen im Browser.
 - [x] E3: Feldtypen Stufe 1 und 2 (V44-09), Formularvorlagen, -mails, Widerruf und Kündigung (V44-10) (29.12.2026); Gates geprüft mit den Suiten `custom-fields` und `forms` und im Browser. Offen für den Betreiber: anwaltliche Prüfung der Rechtstexte.
 - [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
-- [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
+- [ ] W3: Sprachmodell mit weiteren Sprachen, SEO je Sprache und Ausgabe erledigt (V44-02, V44-11.1, V44-06 Nr. 4, 29.12.2026; Suite `translations` mit Französisch und Italienisch); offen Menüs und Kategorien, DeepL und Google, Zeitzone (V44-05), KI-Crawler (V50-41).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
-- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; offen V50-07, V50-41, Widerrufs- und Kündigungsfunktion ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
+- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; Widerrufs- und Kündigungsfunktion mit E3 erledigt; offen V50-07 und V50-41 ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
 - [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
 
 ### Releases 4.5 bis 5.0

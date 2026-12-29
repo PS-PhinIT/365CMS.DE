@@ -311,6 +311,27 @@ final class SearchIndexService
     private const INLINE_BUILD_LIMIT = 500;
 
     /**
+     * Eingeschaltete Inhaltssprachen (4.4.0): fehlende Indizes anlegen. Hat eine Sprache noch einen Index von früher, kennt er
+     * Änderungen aus der Zeit dazwischen nicht; dann wird der Neuaufbau empfohlen.
+     *
+     * @param list<string> $added
+     */
+    public function localesAdded(array $added): void
+    {
+        if ($added === [] || !$this->isAvailable()) {
+            return;
+        }
+        foreach (array_keys($this->providers()) as $type) {
+            foreach ($added as $locale) {
+                if ($this->search()->hasDocumentIndex($type, $locale)) {
+                    SettingsService::getInstance()->set(self::SETTINGS_GROUP, 'rebuild_recommended', '1');
+                }
+            }
+            $this->buildMissing($type);
+        }
+    }
+
+    /**
      * Legt fehlende Indizes eines neu angemeldeten Typs an (4.4.0): Ohne Index übernimmt refresh() nichts, der Typ bliebe bis
      * zum nächsten Neuaufbau unauffindbar. Vorhandene Indizes bleiben unberührt.
      */

@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace CMS\Services\SEO;
 
 use CMS\Services\SeoAnalysisService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -69,6 +71,7 @@ final class SeoHeadRenderer
             'og:type' => $payload['og_type'] ?? 'website',
             'og:url' => $payload['canonical_url'] ?? '',
             'og:site_name' => $payload['og_site_name'] ?? SITE_NAME,
+            'og:locale' => ($payload['content_locale'] ?? '') !== '' ? LocaleRegistry::ogLocale((string) $payload['content_locale']) : '',
         ];
 
         foreach ($ogMap as $property => $value) {
@@ -76,6 +79,15 @@ final class SeoHeadRenderer
                 continue;
             }
             $lines[] = '<meta property="' . htmlspecialchars($property, ENT_QUOTES, 'UTF-8') . '" content="' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '">';
+        }
+
+        $alternates = $this->buildHreflangAlternates($payload);
+        if ($ogMap['og:locale'] !== '') {
+            foreach (array_keys($alternates) as $alternateLocale) {
+                if ($alternateLocale !== 'x-default' && strtolower($alternateLocale) !== $payload['content_locale']) {
+                    $lines[] = '<meta property="og:locale:alternate" content="' . htmlspecialchars(LocaleRegistry::ogLocale(strtolower($alternateLocale)), ENT_QUOTES, 'UTF-8') . '">';
+                }
+            }
         }
 
         $twitterHandle = $this->settings->getTwitterHandle();
@@ -94,7 +106,7 @@ final class SeoHeadRenderer
             $lines[] = '<meta name="' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '" content="' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '">';
         }
 
-        foreach ($this->buildHreflangAlternates($payload) as $hreflang => $alternateUrl) {
+        foreach ($alternates as $hreflang => $alternateUrl) {
             $lines[] = '<link rel="alternate" hreflang="' . htmlspecialchars($hreflang, ENT_QUOTES, 'UTF-8') . '" href="' . htmlspecialchars($alternateUrl, ENT_QUOTES, 'UTF-8') . '">';
         }
 
@@ -161,7 +173,7 @@ final class SeoHeadRenderer
         if ($content === null) {
             $description = $this->settings->getMetaDescription('');
             $genericTitle = (string) SITE_NAME;
-            if ($uri === '/' || $uri === '/en' || $uri === '/en/') {
+            if ($uri === '/' || LocaleRegistry::isLocaleHome($uri)) {
                 // Unter SEO → Meta gepflegte Startseiten-Angaben.
                 $genericTitle = trim($this->settings->getHomepageTitle('')) ?: $genericTitle;
                 $description = trim($this->settings->getHomepageDescription('')) ?: $description;
@@ -206,6 +218,10 @@ final class SeoHeadRenderer
         $description = trim($analysis->resolveMetaDescription($resolvedContext));
         $featuredImage = trim((string) ($this->readField($content, 'featured_image') ?? ''));
         $meta = $this->repository->getContentMeta($contentType, $id);
+        $locale = $this->resolveRequestLocale($uri);
+        if ($locale !== 'de') {
+            [$meta, $title, $description] = $this->localizedMeta($contentType, $id, $locale, $content, $meta, $resolvedContext, $title, $description);
+        }
         foreach (['og_title', 'og_description', 'twitter_title', 'twitter_description'] as $templateField) {
             $meta[$templateField] = $analysis->resolveTemplateVariables((string) ($meta[$templateField] ?? ''), $resolvedContext);
         }
@@ -234,6 +250,7 @@ final class SeoHeadRenderer
             'schema_type' => SeoSchemaRenderer::effectiveTypeFor((string) $meta['schema_type'], $contentType),
             'url' => $canonicalUrl,
             'content_type' => $contentType,
+            'content_locale' => $locale,
             'content_title' => trim($resolvedContext['title']),
             'content_source' => $content,
             'updated_at' => (string) ($this->readField($content, 'content_updated_at') ?: $updatedAt),
@@ -241,6 +258,50 @@ final class SeoHeadRenderer
             'author_name' => trim((string) ($this->readField($content, 'author_name') ?? '')),
             'locale' => (string) ($this->readField($content, 'locale') ?? $this->readField($content, 'content_locale') ?? ''),
         ]);
+    }
+
+    /**
+     * SEO-Angaben einer Sprachfassung (4.4.0, V44-06 Nr. 4): Die gepflegten Angaben des Inhalts sind die der deutschen Fassung.
+     * Titel, Beschreibung, Texte für soziale Netzwerke und Canonical kommen aus der Übersetzung, sonst aus dem übersetzten Text.
+     * Vorschaubild, Robots, Schema-Typ und Kartentyp gelten für alle Sprachen. Eine alte englische Adresse ohne englischen Text
+     * zeigt den deutschen Inhalt und behält dessen Angaben.
+     *
+     * @param object|array<string, mixed> $content
+     * @param array<string, mixed> $meta
+     * @param array<string, string> $context
+     * @return array{0: array<string, mixed>, 1: string, 2: string}
+     */
+    private function localizedMeta(string $contentType, int $id, string $locale, object|array $content, array $meta, array $context, string $title, string $description): array
+    {
+        if ($id <= 0 || !$this->hasLocalizedText($content, $locale)) {
+            return [$meta, $title, $description];
+        }
+        $own = TranslationRepository::getInstance()->meta($contentType, $id, $locale);
+        $analysis = SeoAnalysisService::getInstance();
+        $excerpt = $this->readField($content, 'excerpt_' . $locale);
+        $context = array_merge($context, [
+            // Ein deutscher Kurztext beschreibt keine übersetzte Seite; ohne eigenen gilt der Anfang des Textes.
+            'excerpt' => is_string($excerpt) ? $excerpt : '',
+            'meta_title' => $own['meta_title'] ?? '',
+            'meta_description' => $own['meta_description'] ?? '',
+        ]);
+        foreach (['og_title', 'og_description', 'twitter_title', 'twitter_description'] as $field) {
+            $meta[$field] = $analysis->resolveTemplateVariables($own[$field] ?? '', $context);
+        }
+        $meta['canonical_url'] = $own['canonical_url'] ?? '';
+        $meta['keywords'] = '';
+        foreach (['og_image', 'twitter_image'] as $field) {
+            $meta[$field] = ($own[$field] ?? '') !== '' ? $own[$field] : $meta[$field];
+        }
+
+        return [$meta, trim($analysis->resolveMetaTitle($context)), trim($analysis->resolveMetaDescription($context))];
+    }
+
+    /** @param object|array<string, mixed> $content */
+    private function hasLocalizedText(object|array $content, string $locale): bool
+    {
+        return trim((string) ($this->readField($content, 'title_' . $locale) ?? '')) !== ''
+            || trim((string) ($this->readField($content, 'content_' . $locale) ?? '')) !== '';
     }
 
     /**
@@ -266,7 +327,8 @@ final class SeoHeadRenderer
         if ($sitePath !== '' && str_starts_with($path, $sitePath)) {
             $path = substr($path, strlen($sitePath)) ?: '/';
         }
-        $path = '/' . trim(preg_replace('#^/(?:en|de)(?=/|$)#', '', $path) ?? $path, '/');
+        $locales = implode('|', array_map(static fn (string $locale): string => preg_quote($locale, '#'), ['en', 'de', ...LocaleRegistry::additional()]));
+        $path = '/' . trim(preg_replace('#^/(?:' . $locales . ')(?=/|$)#', '', $path) ?? $path, '/');
 
         $noindexPaths = ['/search', '/suche', '/login', '/register', '/cms-login', '/cms-register', '/cms-password-forgot', '/forgot-password', '/order', '/orders.php'];
         if (in_array($path, $noindexPaths, true) || str_starts_with($path, '/member') || str_starts_with($path, '/mfa-')) {
@@ -420,7 +482,7 @@ final class SeoHeadRenderer
     }
 
     /**
-     * hreflang-Paare für Beiträge/Seiten mit gepflegter englischer Fassung (DE ist x-default).
+     * hreflang aller vorhandenen Sprachfassungen (Deutsch ist x-default): dieselbe Bedingung wie Auslieferung und Sitemap.
      *
      * @param array<string,mixed> $payload
      * @return array<string,string>
@@ -432,7 +494,12 @@ final class SeoHeadRenderer
             && $this->settings->getSetting('technical_hreflang_enabled', '1') !== '0') {
             $alternates = $payload['alternates'];
 
-            return $alternates + (isset($alternates['de']) ? ['x-default' => $alternates['de']] : []);
+            $tagged = [];
+            foreach ($alternates as $locale => $url) {
+                $tagged[LocaleRegistry::languageTag((string) $locale)] = $url;
+            }
+
+            return $tagged + (isset($alternates['de']) ? ['x-default' => $alternates['de']] : []);
         }
 
         $content = $payload['content_source'] ?? null;
@@ -442,41 +509,40 @@ final class SeoHeadRenderer
             return [];
         }
 
-        $hasEnglish = false;
-        foreach (['title_en', 'content_en'] as $field) {
-            if (trim((string) ($this->readField($content, $field) ?? '')) !== '') {
-                $hasEnglish = true;
-                break;
-            }
-        }
         $baseSlug = trim((string) ($this->readField($content, 'slug_base') ?? $this->readField($content, 'slug') ?? ''), '/');
-        if (!$hasEnglish || $baseSlug === '' || $this->isHubPayload($content)) {
+        if ($baseSlug === '' || $this->isHubPayload($content)) {
             return [];
         }
 
+        $type = (string) ($payload['content_type'] ?? '');
+        $slugs = [];
+        $hasBase = $this->readField($content, 'content_has_base');
+        if ($hasBase === null || (bool) $hasBase) {
+            $slugs['de'] = '';
+        }
+        if ($this->hasLocalizedText($content, 'en')) {
+            $slugs['en'] = trim((string) ($this->readField($content, 'slug_en') ?? ''), '/');
+        }
+        if (in_array($type, ['post', 'page'], true)) {
+            $slugs += TranslationRepository::getInstance()->publishedSlugs($type, (int) ($this->readField($content, 'id') ?? 0));
+        }
+        if (count($slugs) < 2) {
+            return [];
+        }
+
+        $alternates = [];
         try {
-            if (($payload['content_type'] ?? '') === 'post') {
-                $permalinks = \CMS\Services\PermalinkService::getInstance();
-                $base = array_merge(is_object($content) ? get_object_vars($content) : $content, ['slug' => $baseSlug]);
-                $alternates = [
-                    'de' => $permalinks->buildPostUrl($base, 'de'),
-                    'en' => $permalinks->buildPostUrl($base, 'en'),
-                ];
-            } else {
-                $englishSlug = trim((string) ($this->readField($content, 'slug_en') ?? ''), '/');
-                $siteUrl = rtrim((string) SITE_URL, '/');
-                $alternates = [
-                    'de' => $siteUrl . '/' . $baseSlug,
-                    'en' => $siteUrl . '/en/' . ($englishSlug !== '' ? $englishSlug : $baseSlug),
-                ];
+            $base = array_merge(is_object($content) ? get_object_vars($content) : $content, ['slug' => $baseSlug]);
+            foreach ($slugs as $locale => $slug) {
+                $alternates[LocaleRegistry::languageTag($locale)] = $type === 'post'
+                    ? \CMS\Services\PermalinkService::getInstance()->buildPostUrl($locale === 'de' ? $base : array_merge($base, ['slug_' . $locale => $slug]), $locale)
+                    : rtrim((string) SITE_URL, '/') . ($locale === 'de' ? '' : '/' . $locale) . '/' . ($slug !== '' ? $slug : $baseSlug);
             }
         } catch (\Throwable) {
             return [];
         }
 
-        $alternates['x-default'] = $alternates['de'];
-
-        return $alternates;
+        return $alternates + (isset($alternates['de']) ? ['x-default' => $alternates['de']] : []);
     }
 
     private function isHubPayload(object|array $content): bool

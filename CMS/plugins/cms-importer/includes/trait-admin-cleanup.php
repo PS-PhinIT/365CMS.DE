@@ -761,6 +761,13 @@ trait CMS_Importer_Admin_Cleanup_Trait
             }
         }
 
+        // Sprachfassungen (365CMS ab 4.4.0) führen Typ und ID als entity_type/entity_id.
+        foreach (['content_translations', 'content_translation_revisions'] as $dependent) {
+            if ($this->has_table($db, $p . $dependent)) {
+                $removed[$dependent] = (int) ($db->execute("DELETE FROM {$p}{$dependent} WHERE entity_type IN ({$placeholders})", $contentTypes)?->rowCount() ?? 0);
+            }
+        }
+
         $whole = [];
         if (in_array('post', $contentTypes, true)) {
             // Kategorien und Schlagwörter entfernt zwar der Fremdschlüssel; ohne ihn (ältere Installationen) bliebe sonst etwas stehen.

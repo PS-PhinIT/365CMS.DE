@@ -83,7 +83,7 @@ if ($showAuthor && $pAuthorId > 0 && trim((string) ($post->author_display_name ?
     $pAuthorBioHtml = $pAuthorBioRaw !== '' ? \CMS\Services\EditorService::getInstance()->renderContent($pAuthorBioRaw) : '';
     $pAuthorProfilePath = (string) ($pAuthorProfile['profile_url'] ?? '');
     if ($pAuthorProfilePath !== '' && str_starts_with($pAuthorProfilePath, '/')) {
-      $pAuthorProfileUrl = rtrim((string) SITE_URL, '/') . (meridian_current_request_locale() === 'en' ? '/en' : '') . $pAuthorProfilePath;
+      $pAuthorProfileUrl = meridian_localized_url($pAuthorProfilePath);
     }
   }
 }

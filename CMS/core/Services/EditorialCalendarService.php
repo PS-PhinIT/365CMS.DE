@@ -20,6 +20,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\AuditLogger;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Database;
@@ -338,6 +339,10 @@ final class EditorialCalendarService
         $locales = ['de'];
         foreach (ContentLocalizationService::getInstance()->getContentLocales() as $locale) {
             // Sprachspalten heißen `*_<code>`; regionale Codes (xx-yy) haben keine gültigen Spaltennamen.
+            if (LocaleRegistry::isTableLocale($locale)) {
+                $locales[] = $locale;
+                continue;
+            }
             if (preg_match('/^[a-z]{2}$/', $locale) === 1
                 && $this->hasColumn('posts', 'title_' . $locale)
                 && $this->hasColumn('pages', 'title_' . $locale)
@@ -510,7 +515,7 @@ final class EditorialCalendarService
         if ($filters['lang'] !== '') {
             $where[] = $isPost
                 ? ContentLocalizationService::getInstance()->buildPostAvailabilitySql($alias, $filters['lang'])
-                : ContentLocalizationService::pageLocaleAvailabilityExpression($filters['lang'], $alias);
+                : ContentLocalizationService::getInstance()->buildPageAvailabilitySql($alias, $filters['lang']);
         }
 
         $params[] = self::EVENT_LIMIT;

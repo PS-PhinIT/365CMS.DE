@@ -4,8 +4,10 @@ declare(strict_types=1);
 /**
  * Übersetzungen – Status je Inhalt und Sprache (fehlt / aktuell / veraltet)
  * Route: /admin/translations[?type=post|page][&locale=en][&status=…][&q=…][&page=n]
+ *        /admin/translations?action=edit&type=…&id=…&locale=… (4.4.0: Sprachfassung bearbeiten; Englisch nur SEO-Angaben)
  *
- * Aktionen (POST, CSRF): `create` (DE → EN kopieren über die bestehenden Modul-Methoden), `mark_current`.
+ * Aktionen (POST, CSRF): `create` (Englisch: DE → EN kopieren über die bestehenden Modul-Methoden; weitere Sprachen: Entwurf mit
+ * dem deutschen Text), `mark_current`, `save`, `restore`, `delete` und `save_locales` (Inhaltssprachen).
  * „Mit KI übersetzen“ öffnet den Editor in der Zielsprache und startet die vorhandene KI-Übersetzung; das Ergebnis
  * erscheint als Vorschau und wird nie automatisch veröffentlicht.
  */
@@ -43,6 +45,8 @@ if (!cms_admin_translations_can_access()) {
     exit;
 }
 
+require_once __DIR__ . '/modules/translations/TranslationsModule.php';
+
 function cms_admin_translations_ai_enabled(): bool
 {
     try {
@@ -62,6 +66,20 @@ $sectionPageConfig = [
     'active_page' => 'translations',
     'csrf_action' => 'admin_translations',
     'module_factory' => static fn (): TranslationStatusService => TranslationStatusService::getInstance(),
+    'request_context_resolver' => static function (): array {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || ($_GET['action'] ?? '') !== 'edit') {
+            return [];
+        }
+        $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
+        $context = (new TranslationsModule())->editContext($scalar('type'), (int) $scalar('id'), $scalar('locale'));
+        if ($context === null) {
+            $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('translations_status.error.not_found')];
+            header('Location: ' . TranslationsModule::ROUTE, true, 303);
+            exit;
+        }
+
+        return $context;
+    },
     'data_loader' => static function (TranslationStatusService $service): array {
         $types = cms_admin_translations_types();
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? trim((string) $_GET[$key]) : '';
@@ -78,6 +96,7 @@ $sectionPageConfig = [
             'filters' => $filters,
             'types' => $types,
             'locales' => $service->locales(),
+            'languages' => (new TranslationsModule())->localeData(),
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -97,11 +116,24 @@ $sectionPageConfig = [
         $locale = is_scalar($post['locale'] ?? null) ? (string) $post['locale'] : 'en';
         $return = is_scalar($post['return'] ?? null) ? (string) $post['return'] : '/admin/translations';
         $userId = (int) (Auth::instance()->currentUser()->id ?? 0);
+        $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
+        $module = new TranslationsModule();
+        if ($action === 'save_locales') {
+            return $module->saveLocales($post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && $locale !== 'en')) {
+            // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.
+            return match ($action) {
+                'save' => $module->save($type, $id, $locale, $post),
+                'restore' => $module->restore($type, $id, $locale, is_scalar($post['revision_id'] ?? null) ? (int) $post['revision_id'] : 0),
+                'delete' => $module->delete($type, $id, $locale),
+                default => $module->createFromSource($type, $id, $locale),
+            } + ['__redirect' => $return];
+        }
         if (!in_array($type, cms_admin_translations_types(), true) || $id <= 0 || !in_array($locale, $service->locales(), true)) {
             return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
         }
 
-        $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
         if ($action === 'mark_current') {
             return $service->markCurrent($type, $id, $locale, $userId)
                 ? ['success' => true, 'message' => __('translations_status.marked'), '__redirect' => $return]

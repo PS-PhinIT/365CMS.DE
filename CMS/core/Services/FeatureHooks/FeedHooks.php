@@ -42,7 +42,7 @@ final class FeedHooks
             FeedService::invalidatePublicFeedCache();
         };
 
-        foreach (['cms_after_post_save', 'cms_after_post_copy_de_to_en', 'post_deleted'] as $hook) {
+        foreach (['cms_after_post_save', 'cms_after_post_copy_de_to_en', 'post_deleted', 'cms_after_translation_save'] as $hook) {
             Hooks::addAction($hook, $invalidate, 90);
         }
 

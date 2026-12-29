@@ -505,6 +505,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <nav class="cms-editor-langs" aria-label="Inhaltssprache">
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? '' : ' is-active'; ?>" href="<?php echo htmlspecialchars($postEditUrlDe); ?>" lang="de" data-lang-tab="de"<?php echo $isEnglishEditorView ? '' : ' aria-current="page"'; ?>>Deutsch</a>
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? ' is-active' : ''; ?>" href="<?php echo htmlspecialchars($postEditUrlEn); ?>" lang="en" data-lang-tab="en"<?php echo $isEnglishEditorView ? ' aria-current="page"' : ''; ?>>English</a>
+                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                    <a class="cms-editor-langs__link" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=post&id=' . (int) ($post['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
+                                <?php endforeach; ?>
                             </nav>
                         </div>
 

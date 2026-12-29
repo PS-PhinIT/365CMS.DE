@@ -703,9 +703,10 @@ final class RedirectService
             return;
         }
         $paths = [];
+        $translatedSlugs = Content\Translation\TranslationRepository::getInstance()->publishedSlugs($type, $id);
         // getContentLocales() nennt nur die weiteren Sprachen.
         foreach (array_unique(['de', ...ContentLocalizationService::getInstance()->getContentLocales()]) as $locale) {
-            $slug = $locale === 'en' && trim((string) ($row->slug_en ?? '')) !== '' ? (string) $row->slug_en : (string) ($row->slug ?? '');
+            $slug = $locale === 'en' && trim((string) ($row->slug_en ?? '')) !== '' ? (string) $row->slug_en : (string) (($translatedSlugs[$locale] ?? '') ?: ($row->slug ?? ''));
             $paths[] = $type === 'post'
                 ? PermalinkService::getInstance()->buildPostPathFromValues($slug, (string) ($row->published_at ?? ''), (string) ($row->created_at ?? ''), $locale)
                 : ContentLocalizationService::getInstance()->buildLocalizedPath('/' . ltrim($slug, '/'), $locale);

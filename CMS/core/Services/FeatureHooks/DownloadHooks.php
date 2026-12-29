@@ -80,6 +80,10 @@ final class DownloadHooks
             }, 70);
         }
 
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guard('Verwendungsindex', static fn () => DownloadUsageService::getInstance()->syncContent((string) $type, (int) $id));
+        }, 70);
+
         // Veröffentlichungs-Checkliste: Inhalte des gerade gespeicherten Beitrags für den Prüfpunkt „Downloads“.
         Hooks::addFilter('cms_prepare_post_save_payload', static function (mixed $payload = [], mixed $post = []): mixed {
             if (is_array($payload)) {

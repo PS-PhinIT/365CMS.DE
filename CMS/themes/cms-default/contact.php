@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 $contactForm = isset($contactForm) && is_array($contactForm) ? $contactForm : null;
 $contactFormHtml = isset($contactFormHtml) ? (string) $contactFormHtml : '';
 $isContactPage = !isset($isContactPage) || (bool) $isContactPage;
-$isEnglish = (string) ($contentLocale ?? 'de') === 'en';
+$isEnglish = !in_array((string) ($contentLocale ?? 'de'), ['', 'de'], true);
 
 $contactHeading = $isContactPage
     ? ($isEnglish ? 'Get in touch' : 'Kontakt aufnehmen')
