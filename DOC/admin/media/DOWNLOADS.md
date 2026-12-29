@@ -23,6 +23,10 @@ Downloads are managed under *Media → Downloads* (`/admin/downloads`, capabilit
 
 Jeder Download hat genau eine aktuelle Version (eindeutiger Index). SHA-256 und Größe berechnet der Server beim Hochladen. Eine Version ist entweder eine Datei im privaten Speicher oder ein externer Link. Die aktuelle Version lässt sich nicht löschen; ältere Versionen bleiben über `/download/<slug>/<version>` erreichbar, solange sie existieren.
 
+### Eigene Felder und Sprachen
+
+Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](../pages-posts/CUSTOM-FIELDS.md)); die Einzelseite gibt öffentliche Felder unter der Beschreibung aus. Übersetzungen entstehen unter *Inhalte → Übersetzungen* ([TRANSLATIONS.md](../pages-posts/TRANSLATIONS.md)).
+
 ### Zugriff
 
 `public`, `logged_in`, `roles` (gewählte Rollen) oder `member` (aktive Mitgliedschaft, optional bestimmte Pakete). Besucher ohne Zugriff sehen in Block und Einzelseite ein Schloss und einen Hinweis, nie eine Datei-Adresse; die Auslieferung leitet zur Anmeldung um bzw. antwortet mit 403. Wer `manage_downloads` hat, hat immer Zugriff. Filter: `cms_download_access`.

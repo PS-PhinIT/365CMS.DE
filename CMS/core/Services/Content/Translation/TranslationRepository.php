@@ -34,14 +34,17 @@ final class TranslationRepository
     public const REVISIONS_KEPT = 20;
 
     /**
-     * Übersetzbare Typen. `scope`: Spalte, innerhalb derer Adressen eindeutig sind (Einträge je Inhaltstyp).
+     * Übersetzbare Typen. `scope`: Spalte, innerhalb derer Adressen eindeutig sind (Einträge je Inhaltstyp). `columns`: Die
+     * Inhaltstabelle hat eigene Spalten für Englisch; sonst steht auch Englisch nur in dieser Tabelle (FeatureTranslation).
      *
-     * @var array<string, array{table: string, scope: string}>
+     * @var array<string, array{table: string, scope: string, columns: bool}>
      */
     public const TYPES = [
-        'post' => ['table' => 'posts', 'scope' => ''],
-        'page' => ['table' => 'pages', 'scope' => ''],
-        'content_entry' => ['table' => 'content_entries', 'scope' => 'content_type_id'],
+        'post' => ['table' => 'posts', 'scope' => '', 'columns' => true],
+        'page' => ['table' => 'pages', 'scope' => '', 'columns' => true],
+        'content_entry' => ['table' => 'content_entries', 'scope' => 'content_type_id', 'columns' => true],
+        'download' => ['table' => 'downloads_items', 'scope' => '', 'columns' => false],
+        'kb_entry' => ['table' => 'kb_entries', 'scope' => '', 'columns' => false],
     ];
 
     /** In die Inhaltszeile eingeblendete Felder: Feld => Spalte bzw. Schlüssel in `meta_json`. */
@@ -66,6 +69,30 @@ final class TranslationRepository
         $this->db = Database::instance();
         $this->table = $this->db->getPrefix() . self::TABLE;
         $this->revisions = $this->db->getPrefix() . self::REVISION_TABLE;
+    }
+
+    /** Steht jede Sprache außer Deutsch, auch Englisch, nur in dieser Tabelle? */
+    public static function isTableOnly(string $type): bool
+    {
+        return (self::TYPES[$type]['columns'] ?? true) === false;
+    }
+
+    /** Ist diese Tabelle für Typ und (eingeschaltete) Sprache die einzige Quelle der Texte? */
+    public static function storesLocale(string $type, string $locale): bool
+    {
+        return isset(self::TYPES[$type]) && (LocaleRegistry::isTableLocale($locale) || ($locale === 'en' && self::isTableOnly($type)));
+    }
+
+    /** @return list<string> eingeschaltete Sprachen, deren Texte nur in dieser Tabelle stehen */
+    public static function localesOf(string $type): array
+    {
+        return self::isTableOnly($type) ? ['en', ...LocaleRegistry::additional()] : LocaleRegistry::additional();
+    }
+
+    /** SQL-Liste der Sprachen, die in den Inhaltsspalten stehen und hier nur gespiegelt sind. */
+    private static function mirroredSql(string $type): string
+    {
+        return self::isTableOnly($type) ? "('de')" : "('de', 'en')";
     }
 
     /**
@@ -146,7 +173,7 @@ final class TranslationRepository
     {
         try {
             $rows = $this->db->execute(
-                "SELECT content_json, excerpt, meta_json FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN ('de', 'en')",
+                "SELECT content_json, excerpt, meta_json FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN " . self::mirroredSql($type),
                 [self::SITE_ID, $type, $id]
             )->fetchAll(\PDO::FETCH_NUM) ?: [];
         } catch (\Throwable) {
@@ -178,7 +205,7 @@ final class TranslationRepository
      */
     public function hydrate(string $type, array $row, string $locale): array
     {
-        if (!LocaleRegistry::isTableLocale($locale) || !isset(self::TYPES[$type]) || !empty($row['_translation_' . $locale])) {
+        if (!LocaleRegistry::isTableLocale($locale) || !isset(self::TYPES[$type]) || self::isTableOnly($type) || !empty($row['_translation_' . $locale])) {
             return $row;
         }
         try {
@@ -220,13 +247,13 @@ final class TranslationRepository
     }
 
     /**
-     * Veröffentlichte Sprachen je Inhalt (nur weitere, eingeschaltete Sprachen) mit ihrer Adresse.
+     * Veröffentlichte Sprachen je Inhalt (nur Sprachen ohne eigene Spalten) mit ihrer Adresse.
      *
      * @return array<string, string> Sprache => Slug ('' = wie im Deutschen)
      */
     public function publishedSlugs(string $type, int $id): array
     {
-        $locales = LocaleRegistry::additional();
+        $locales = self::localesOf($type);
         if ($locales === [] || $id <= 0 || !isset(self::TYPES[$type])) {
             return [];
         }
@@ -245,13 +272,13 @@ final class TranslationRepository
     /** Verwendet ein anderer Inhalt die Adresse in dieser Sprache (oder, ohne `$locale`, in einer der weiteren Sprachen)? */
     public function slugTaken(string $type, string $slug, int $ignoreId, ?string $locale = null, int $scopeId = 0): bool
     {
-        if ($slug === '' || ($locale === null && LocaleRegistry::additional() === [])) {
+        if ($slug === '' || ($locale === null && self::localesOf($type) === [])) {
             return false;
         }
 
         return (int) $this->db->get_var(
             "SELECT COUNT(*) FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND scope_id = ? AND slug = ? AND entity_id <> ? AND "
-                . ($locale !== null ? 'locale = ?' : "locale NOT IN ('de', 'en')"),
+                . ($locale !== null ? 'locale = ?' : 'locale NOT IN ' . self::mirroredSql($type)),
             array_merge([self::SITE_ID, $type, $scopeId, $slug, $ignoreId], $locale !== null ? [$locale] : [])
         ) > 0;
     }
@@ -343,7 +370,7 @@ final class TranslationRepository
      */
     public function states(string $type, array $ids): array
     {
-        $locales = LocaleRegistry::additional();
+        $locales = self::localesOf($type);
         $states = [];
         foreach ($locales !== [] ? array_chunk($ids, 500) : [] as $chunk) {
             array_push($states, ...($this->db->execute(
@@ -375,6 +402,14 @@ final class TranslationRepository
         $this->forget($type, $id);
 
         return $count;
+    }
+
+    /** Alle Fassungen eines Bereichs entfernen, der vollständig zurückgesetzt wird. */
+    public function deleteType(string $type): void
+    {
+        $this->db->execute("DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ?", [self::SITE_ID, $type]);
+        $this->db->execute("DELETE FROM {$this->revisions} WHERE entity_type = ?", [$type]);
+        $this->published = [];
     }
 
     /** @param array<string, mixed> $snapshot */

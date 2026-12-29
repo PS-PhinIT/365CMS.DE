@@ -46,9 +46,11 @@ try {
 
     <?php if (trim((string) ($data['description_html'] ?? '')) !== '') : ?>
         <section class="cms-dl-single__description" aria-label="<?php echo esc_attr(__('downloads.single.description')); ?>">
-            <?php echo (string) $data['description_html']; // beim Speichern mit PurifierService bereinigt ?>
+            <?php echo (string) $data['description_html']; // beim Speichern mit PurifierService bereinigt, Sprachfassungen vom Editor.js-Renderer ?>
         </section>
     <?php endif; ?>
+
+    <?php echo (string) ($data['custom_fields_html'] ?? ''); // eigene Felder, escaped ?>
 
     <?php if ($dlTags !== []) : ?>
         <ul class="cms-dl-single__tags" role="list" aria-label="<?php echo esc_attr(__('downloads.single.tags')); ?>">

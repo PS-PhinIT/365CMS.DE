@@ -145,6 +145,11 @@ function cms_custom_fields_type(array|object $content): ?string {
         }
     }
 
-    return null;
+    // Downloads und Wissensdatenbank (4.4.0): an Spalten, die nur sie haben.
+    return match (true) {
+        array_key_exists('access_level', $row) && array_key_exists('cover_media', $row) => 'download',
+        array_key_exists('keyword', $row) && array_key_exists('tooltip_text', $row) => 'kb_entry',
+        default => null,
+    };
 }
 }

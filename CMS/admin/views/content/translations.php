@@ -115,7 +115,8 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                         </thead>
                         <tbody>
                             <?php foreach ($trsResult['items'] as $trsItem):
-                                $trsEditBase = ['post' => '/admin/posts', 'page' => '/admin/pages', 'content_entry' => '/admin/content-entries'][$trsItem['type']] . '?action=edit&id='; ?>
+                                $trsEditBase = ['post' => '/admin/posts?action', 'page' => '/admin/pages?action', 'content_entry' => '/admin/content-entries?action', 'download' => '/admin/downloads?action', 'kb_entry' => '/admin/knowledgebase?section'][$trsItem['type']] . '=edit&id=';
+                                $trsTableOnly = \CMS\Services\Content\Translation\TranslationRepository::isTableOnly($trsItem['type']); ?>
                                 <tr>
                                     <td>
                                         <a class="fw-bold" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id']); ?>"><?php echo $trsEsc($trsItem['title'] !== '' ? $trsItem['title'] : '#' . $trsItem['id']); ?></a>
@@ -140,15 +141,15 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                                         <input type="hidden" name="locale" value="<?php echo $trsEsc($trsLocale); ?>">
                                                         <input type="hidden" name="return" value="<?php echo $trsEsc($trsReturn); ?>">
                                                         <button type="submit" class="btn btn-sm btn-outline-secondary"><?php echo $trsT('translations_status.action.create'); ?></button>
-                                                        <?php if ($trsLocale !== 'en' && !empty($data['service']['ready'])): ?>
+                                                        <?php if (($trsLocale !== 'en' || $trsTableOnly) && !empty($data['service']['ready'])): ?>
                                                             <button type="submit" name="action" value="translate" class="btn btn-sm btn-outline-primary">Mit <?php echo $trsEsc($data['service']['label']); ?> übersetzen</button>
                                                         <?php endif; ?>
                                                     </form>
                                                 <?php else: ?>
-                                                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
-                                                    <?php if ($trsLocale === 'en'): ?><a class="btn btn-sm btn-ghost-secondary" href="<?php echo $trsEsc(TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], 'en')); ?>"><?php echo $trsT('translations_status.action.seo'); ?></a><?php endif; ?>
+                                                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' && !$trsTableOnly ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
+                                                    <?php if ($trsLocale === 'en' && !$trsTableOnly): ?><a class="btn btn-sm btn-ghost-secondary" href="<?php echo $trsEsc(TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], 'en')); ?>"><?php echo $trsT('translations_status.action.seo'); ?></a><?php endif; ?>
                                                 <?php endif; ?>
-                                                <?php if ($trsLocale === 'en' && !empty($data['ai']) && $trsItem['type'] !== 'content_entry' && $trsStatus !== 'current'): ?>
+                                                <?php if ($trsLocale === 'en' && !empty($data['ai']) && in_array($trsItem['type'], ['post', 'page'], true) && $trsStatus !== 'current'): ?>
                                                     <a class="btn btn-sm btn-outline-primary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=' . $trsLocale . '&ai_translate=1'); ?>"><?php echo $trsT('translations_status.action.ai'); ?></a>
                                                 <?php endif; ?>
                                                 <?php if ($trsStatus === 'outdated'): ?>

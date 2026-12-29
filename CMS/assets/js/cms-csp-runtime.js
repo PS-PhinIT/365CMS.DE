@@ -10,6 +10,8 @@
  *    Editor.js-Plugins, SunEditor …) erhalten den Request-Nonce, damit sie unter
  *    `style-src 'nonce-…'` greifen. Per innerHTML eingeschleuste <style>-Tags
  *    bleiben ohne Nonce und damit blockiert.
+ *    `setAttribute('style', …)` sperrt die Richtlinie ebenfalls; der Aufruf läuft deshalb über `element.style`,
+ *    das sie erlaubt. Ohne das fehlten u. a. im klassischen Editor (SunEditor) Farben und Abstände.
  * 2. Für `require-trusted-types-for 'script'` wird die `default`-Policy registriert:
  *    HTML wird über DOMPurify bereinigt, Script-URLs sind nur same-origin erlaubt,
  *    String-zu-Script (eval, new Function, script.text) bleibt blockiert.
@@ -68,6 +70,15 @@
                 applyNonce(element);
             }
             return element;
+        };
+
+        var nativeSetAttribute = Element.prototype.setAttribute;
+        Element.prototype.setAttribute = function (name, value) {
+            if (arguments.length > 1 && String(name).toLowerCase() === 'style' && this.style && typeof this.style.cssText === 'string') {
+                this.style.cssText = String(value);
+                return;
+            }
+            nativeSetAttribute.apply(this, arguments);
         };
 
         Object.defineProperty(Document.prototype, '__cmsStyleNoncePatched', { value: true });

@@ -51,6 +51,8 @@ class SettingsModule
         ['table' => 'content_entries', 'column' => 'excerpt_en'],
         ['table' => 'content_entries', 'column' => 'featured_image'],
         ['table' => 'content_entries', 'column' => 'custom_fields_json'],
+        ['table' => 'downloads_items', 'column' => 'custom_fields_json'],
+        ['table' => 'kb_entries', 'column' => 'custom_fields_json'],
         ['table' => 'landing_sections', 'column' => 'data'],
         ['table' => 'plugins', 'column' => 'settings'],
         ['table' => 'plugin_meta', 'column' => 'meta_value'],

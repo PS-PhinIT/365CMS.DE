@@ -343,6 +343,9 @@ final class RedirectService
         $type = (int)($post['redirect_type'] ?? 301);
         $notes = trim((string)($post['notes'] ?? ''));
         $isActive = isset($post['is_active']) ? 1 : 0;
+        // Regeln vergleichen nur den Pfad: Ohne Hinweis fiele der Rest der Eingabe still weg (4.4.0, V44-06).
+        $queryNote = str_contains((string)($post['source_path'] ?? ''), '?')
+            ? ' Der Teil ab „?“ gehört nicht zur Quelle: Die Regel gilt für jeden Aufruf von ' . $source . '.' : '';
 
         if ($source === '' || $source === '/') {
             return [
@@ -424,7 +427,7 @@ final class RedirectService
 
                 return [
                     'success' => true,
-                    'message' => 'Weiterleitung aktualisiert.',
+                    'message' => 'Weiterleitung aktualisiert.' . $queryNote,
                     'details' => $this->buildRedirectDetails($source, $target, $siteScope, $type, $notes),
                 ];
             }
@@ -440,7 +443,7 @@ final class RedirectService
 
             return [
                 'success' => true,
-                'message' => 'Weiterleitung angelegt.',
+                'message' => 'Weiterleitung angelegt.' . $queryNote,
                 'details' => $this->buildRedirectDetails($source, $target, $siteScope, $type, $notes),
             ];
         } catch (\Throwable $e) {
@@ -905,6 +908,7 @@ final class RedirectService
             $errors[] = sprintf('Zeile %d%s: %s', $line, $source !== '' ? ' (' . $source . ')' : '', $message);
         };
 
+        $withQuery = 0;
         // Eine Transaktion statt Autocommit je Zeile beschleunigt große Importe deutlich.
         $pdo = $this->db->getPdo();
         $ownsTransaction = !$pdo->inTransaction() && $pdo->beginTransaction();
@@ -920,6 +924,7 @@ final class RedirectService
                 }
 
                 $source = $this->normalizePath($rawSource);
+                $withQuery += str_contains($rawSource, '?') ? 1 : 0;
                 if ($source === '' || $source === '/') {
                     $fail($line, $rawSource, 'Bitte einen gültigen Quellpfad angeben.');
                     continue;
@@ -1038,6 +1043,9 @@ final class RedirectService
             $summary['skipped'],
             $summary['failed']
         );
+        if ($withQuery > 0) {
+            $summaryText .= sprintf(' Bei %d Quelle(n) entfiel der Teil ab „?“: Regeln gelten für den ganzen Pfad.', $withQuery);
+        }
 
         $details = array_slice($errors, 0, self::CSV_IMPORT_MAX_ERROR_DETAILS);
         if (count($errors) > self::CSV_IMPORT_MAX_ERROR_DETAILS) {

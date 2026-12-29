@@ -41,7 +41,7 @@ $dlFormStart = static function (string $action, string $extra = '') use ($dlE, $
 };
 $dlValue = static fn (string $key): string => is_scalar($dlItem[$key] ?? null) ? (string) $dlItem[$key] : '';
 $dlChecked = static fn (bool $on): string => $on ? ' checked' : '';
-$dlLinksText = implode("\n", array_map(static fn (array $link): string => $link['label'] . ' | ' . $link['url'], (array) ($dlItem['external_links'] ?? [])));
+$dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['external_links_text'] : implode("\n", array_map(static fn (array $link): string => $link['label'] . ' | ' . $link['url'], (array) ($dlItem['external_links'] ?? [])));
 ?>
 
 <div class="card mb-4">
@@ -114,7 +114,7 @@ $dlLinksText = implode("\n", array_map(static fn (array $link): string => $link[
                 </div>
                 <div class="col-md-4">
                     <label class="form-label" for="dlTags"><?= $dlT('downloads.admin.field_tags') ?></label>
-                    <input type="text" class="form-control" id="dlTags" name="tags" maxlength="1000" value="<?= $dlE(implode(', ', array_column((array) ($dlItem['tags'] ?? []), 'name'))) ?>" aria-describedby="dlTagsHint">
+                    <input type="text" class="form-control" id="dlTags" name="tags" maxlength="1000" value="<?= $dlE(is_string($dlItem['tags_text'] ?? null) ? $dlItem['tags_text'] : implode(', ', array_column((array) ($dlItem['tags'] ?? []), 'name'))) ?>" aria-describedby="dlTagsHint">
                     <div class="form-hint" id="dlTagsHint"><?= $dlT('downloads.admin.field_tags_hint') ?></div>
                 </div>
                 <div class="col-12">
@@ -162,6 +162,7 @@ $dlLinksText = implode("\n", array_map(static fn (array $link): string => $link[
                     <input type="number" class="form-control w-auto" id="dlSort" name="sort_order" min="-100000" max="100000" step="1" value="<?= (int) ($dlItem['sort_order'] ?? 0) ?>">
                 </div>
             </div>
+            <?php $customFieldsCard = ['type' => 'download', 'row' => $dlItem]; require __DIR__ . '/../partials/custom-fields-card.php'; ?>
         </div>
         <div class="card-footer text-end"><button type="submit" class="btn btn-primary"<?= $dlIsTrash ? ' disabled' : '' ?>><?= $dlT('downloads.admin.save') ?></button></div>
     </form>

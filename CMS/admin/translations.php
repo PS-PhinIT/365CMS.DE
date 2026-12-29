@@ -39,6 +39,11 @@ function cms_admin_translations_types(): array
     if (cms_admin_translations_entry_types() !== []) {
         $types[] = 'content_entry';
     }
+    foreach (\CMS\Services\Content\Translation\FeatureTranslation::CAPABILITIES as $type => $capability) {
+        if (Auth::instance()->hasCapability($capability)) {
+            $types[] = $type;
+        }
+    }
 
     return $types;
 }
@@ -167,7 +172,7 @@ $sectionPageConfig = [
         if ($action === 'translate') {
             return $module->translate($type, $id, $locale) + ['__redirect' => $return];
         }
-        if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && $locale !== 'en')) {
+        if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && ($locale !== 'en' || \CMS\Services\Content\Translation\TranslationRepository::isTableOnly($type)))) {
             // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.
             return match ($action) {
                 'save' => $module->save($type, $id, $locale, $post),
@@ -189,7 +194,7 @@ $sectionPageConfig = [
                 ? ['success' => true, 'message' => __('translations_status.marked'), '__redirect' => $return]
                 : ['success' => false, 'error' => __('translations_status.error.mark'), '__redirect' => $return];
         }
-        if ($action === 'create' && $locale === 'en' && $type !== 'content_entry') {
+        if ($action === 'create' && $locale === 'en' && in_array($type, ['post', 'page'], true)) {
             if ($type === 'post') {
                 require_once __DIR__ . '/modules/posts/PostsModule.php';
                 $result = (new PostsModule())->copyGermanToEnglish($id, $userId);

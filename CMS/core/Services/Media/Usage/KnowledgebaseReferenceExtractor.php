@@ -9,6 +9,8 @@ declare(strict_types=1);
 namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldValueBag;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaReferenceExtractor;
 
 if (!defined('ABSPATH')) {
@@ -46,7 +48,7 @@ final class KnowledgebaseReferenceExtractor implements MediaReferenceExtractor
     {
         $db = Database::instance();
         $row = $db->get_row(
-            'SELECT id, title, slug, ' . implode(', ', self::CONTENT_COLUMNS) . " FROM {$db->getPrefix()}kb_entries WHERE id = ? LIMIT 1",
+            'SELECT id, title, slug, ' . implode(', ', self::CONTENT_COLUMNS) . ", custom_fields_json FROM {$db->getPrefix()}kb_entries WHERE id = ? LIMIT 1",
             [$id]
         );
         if ($row === null) {
@@ -56,6 +58,11 @@ final class KnowledgebaseReferenceExtractor implements MediaReferenceExtractor
         $values = [];
         foreach (self::CONTENT_COLUMNS as $column) {
             $values[] = ['context' => 'content', 'value' => (string) ($row->{$column} ?? '')];
+        }
+        // 4.4.0: eigene Felder und Sprachfassungen.
+        $values[] = ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())];
+        foreach (TranslationRepository::getInstance()->texts('kb_entry', $id) as $text) {
+            $values[] = ['context' => 'content', 'value' => $text];
         }
 
         return [

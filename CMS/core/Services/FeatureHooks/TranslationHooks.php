@@ -34,7 +34,8 @@ final class TranslationHooks
                 self::guard('Spiegel', static fn () => TranslationMirror::getInstance()->sync($type, (int) $id));
             }, 85);
         }
-        foreach (['post_deleted' => 'post', 'page_deleted' => 'page', 'content_entry_deleted' => 'content_entry'] as $hook => $type) {
+        foreach (['post_deleted' => 'post', 'page_deleted' => 'page', 'content_entry_deleted' => 'content_entry',
+            'download_deleted' => 'download', 'cms_knowledgebase_entry_deleted' => 'kb_entry'] as $hook => $type) {
             Hooks::addAction($hook, static function (mixed $id = 0) use ($type): void {
                 self::guard('Aufräumen', static fn () => TranslationRepository::getInstance()->deleteEntity($type, (int) $id));
             }, 85);

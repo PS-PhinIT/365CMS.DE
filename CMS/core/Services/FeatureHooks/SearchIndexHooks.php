@@ -69,7 +69,7 @@ final class SearchIndexHooks
         Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
             self::guard('Index-Aktualisierung', static function () use ($type, $id): void {
                 $indexType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf((int) $id)?->key : $type;
-                if (is_string($indexType) && in_array($type, ['post', 'page', 'content_entry'], true)) {
+                if (is_string($indexType) && in_array($type, ['post', 'page', 'content_entry', 'kb_entry'], true)) {
                     SearchIndexService::getInstance()->refresh($indexType, (int) $id);
                 }
             });

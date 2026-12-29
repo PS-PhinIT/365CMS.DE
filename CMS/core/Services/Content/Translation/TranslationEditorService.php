@@ -3,7 +3,8 @@
  * Sprachfassungen anlegen, bearbeiten und veröffentlichen (4.4.0, V44-02, V44-11).
  *
  * Gilt für die weiteren Sprachen. Titel und Text der englischen Fassung stehen in den Inhaltsspalten und werden im Editor des
- * Inhalts gepflegt; hier lassen sich für Englisch nur die SEO-Angaben ändern.
+ * Inhalts gepflegt; hier lassen sich für Englisch nur die SEO-Angaben ändern. Downloads und Wissensdatenbank haben keine
+ * englischen Spalten: Dort ist Englisch eine Sprachfassung wie jede andere (FeatureTranslation).
  *
  * Regeln: Veröffentlichen braucht das Freigaberecht des Typs, einen Titel und einen Inhalt, sofern die deutsche Fassung einen hat.
  * Ohne Freigaberecht bleibt die Änderung ein Entwurf; eine öffentliche Fassung lässt sich dann nicht ändern. Vor jeder Änderung
@@ -85,6 +86,7 @@ final class TranslationEditorService
         return match ($type) {
             'post' => $auth->hasCapability('edit_all_posts'),
             'page' => $auth->hasCapability('manage_pages'),
+            FeatureTranslation::DOWNLOAD, FeatureTranslation::KB_ENTRY => $auth->hasCapability(FeatureTranslation::CAPABILITIES[$type]),
             default => false,
         };
     }
@@ -92,6 +94,10 @@ final class TranslationEditorService
     /** @param array<string, mixed> $entity */
     public function canPublish(string $type, array $entity, int $userId): bool
     {
+        if (isset(FeatureTranslation::CAPABILITIES[$type])) {
+            // Diese Bereiche kennen keinen Freigabeablauf: Wer sie verwaltet, veröffentlicht auch.
+            return $userId > 0 && Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]);
+        }
         $workflowType = $type;
         if ($type === 'content_entry') {
             $workflowType = ContentEntryRepository::getInstance()->typeOf((int) $entity['id'])?->key ?? '';
@@ -111,7 +117,7 @@ final class TranslationEditorService
         }
         $row = $this->db->execute("SELECT * FROM {$this->db->getPrefix()}{$source['table']} WHERE id = ? AND trashed_at IS NULL", [$id])->fetch(\PDO::FETCH_ASSOC);
 
-        return is_array($row) ? $row : null;
+        return is_array($row) ? FeatureTranslation::source($type, $row) : null;
     }
 
     /** Öffentlicher Pfad des Inhalts in einer Sprache. `$slug` '' = wie im Deutschen. */
@@ -123,6 +129,9 @@ final class TranslationEditorService
         }
         if ($type === 'content_entry') {
             return ContentEntryRepository::getInstance()->typeOf((int) $entity['id'])?->entryPath($row, $locale) ?? '';
+        }
+        if (TranslationRepository::isTableOnly($type)) {
+            return FeatureTranslation::path($type, $slug !== '' ? $slug : (string) $entity['slug'], $locale);
         }
 
         return ContentLocalizationService::getInstance()->buildLocalizedPath('/' . ltrim($slug !== '' ? $slug : (string) $entity['slug'], '/'), $locale);
@@ -143,14 +152,14 @@ final class TranslationEditorService
             return self::error('Diesen Inhalt gibt es nicht mehr.');
         }
         $text = static fn (string $key): string => is_string($input[$key] ?? null) ? $input[$key] : '';
-        $meta = $this->cleanMeta(is_array($input['meta'] ?? null) ? $input['meta'] : []);
+        $meta = $this->cleanMeta($type, is_array($input['meta'] ?? null) ? $input['meta'] : []);
         if (isset($meta['error'])) {
             return self::error($meta['error']);
         }
-        if ($locale === 'en') {
+        if ($locale === 'en' && !TranslationRepository::isTableOnly($type)) {
             return $this->saveEnglishMeta($type, $id, $meta['values'], $userId);
         }
-        if (!LocaleRegistry::isTableLocale($locale)) {
+        if (!TranslationRepository::storesLocale($type, $locale)) {
             return self::error('Diese Sprache ist nicht eingeschaltet.');
         }
 
@@ -164,7 +173,7 @@ final class TranslationEditorService
         if ($title === '') {
             return self::error('Bitte einen Titel angeben.');
         }
-        $content = $this->cleanContent($text('content'), (string) ($existing['content_json'] ?? ''));
+        $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''));
         $status = $text('status') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
         $notice = '';
         if ($status === TranslationRepository::PUBLISHED && !$canPublish) {
@@ -182,6 +191,9 @@ final class TranslationEditorService
         $slug = self::slug($slugInput !== '' ? $slugInput : $title);
         if ($slugInput !== '' && $slug === '') {
             return self::error('Der Slug darf nur Buchstaben von a bis z, Ziffern und Bindestriche enthalten.');
+        }
+        if ($slugInput !== '' && !FeatureTranslation::slugAllowed($type, $slug)) {
+            return self::error(sprintf('Den Slug „%s“ braucht das CMS selbst. Bitte einen anderen wählen.', $slug));
         }
         if ($slugInput === '') {
             $slug = $this->freeSlug($type, $slug, $id, $locale, $scopeId);
@@ -246,6 +258,7 @@ final class TranslationEditorService
             'excerpt' => (string) ($entity['excerpt'] ?? ''),
             'content' => self::withoutBlockIds((string) ($entity['content'] ?? '')),
             'status' => TranslationRepository::DRAFT,
+            'meta' => is_array($entity['source_meta'] ?? null) ? $entity['source_meta'] : [],
         ], $userId, 'copy');
     }
 
@@ -270,7 +283,7 @@ final class TranslationEditorService
     public function delete(string $type, int $id, string $locale, int $userId): array
     {
         $entity = $this->entity($type, $id);
-        $existing = LocaleRegistry::isTableLocale($locale) ? $this->repository->find($type, $id, $locale) : null;
+        $existing = TranslationRepository::storesLocale($type, $locale) ? $this->repository->find($type, $id, $locale) : null;
         if ($entity === null || $existing === null) {
             return self::error('Diese Sprachfassung gibt es nicht.');
         }
@@ -306,10 +319,10 @@ final class TranslationEditorService
      * @param array<mixed> $input
      * @return array{values: array<string, string>, error?: string}
      */
-    private function cleanMeta(array $input): array
+    private function cleanMeta(string $type, array $input): array
     {
         $values = [];
-        foreach (self::META_FIELDS as $field => $max) {
+        foreach (FeatureTranslation::metaFields($type) as $field => $max) {
             $value = is_string($input[$field] ?? null) ? trim(PlainText::stripTags($input[$field])) : '';
             if ($value === '') {
                 continue;
@@ -333,11 +346,14 @@ final class TranslationEditorService
         return preg_match('#^https?://#i', $value) === 1 && filter_var($value, FILTER_VALIDATE_URL) !== false ? $value : '';
     }
 
-    private function cleanContent(string $submitted, string $stored): string
+    private function cleanContent(string $type, string $submitted, string $stored): string
     {
         $submitted = trim($submitted);
         if ($submitted === '' || $submitted === $stored) {
             return $submitted;
+        }
+        if ($type === FeatureTranslation::KB_ENTRY) {
+            return FeatureTranslation::clean($submitted);
         }
         if (!is_array(json_decode($submitted, true, 64))) {
             // Inhalt aus dem Klassischen Editor: in Blöcke überführen.
@@ -357,7 +373,7 @@ final class TranslationEditorService
     /** `/fr/<slug>` findet auch deutsche Slugs; die Adresse eines anderen Inhalts ist deshalb in beiden Listen gesperrt. */
     private function slugInUse(string $type, string $slug, int $id, string $locale, int $scopeId): bool
     {
-        if ($this->repository->slugTaken($type, $slug, $id, $locale, $scopeId)) {
+        if (!FeatureTranslation::slugAllowed($type, $slug) || $this->repository->slugTaken($type, $slug, $id, $locale, $scopeId)) {
             return true;
         }
         $source = TranslationRepository::TYPES[$type];

@@ -47,7 +47,9 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - **Live-Vorschau:** Beiträge und Seiten zeigen den ungespeicherten Text auf Wunsch neben dem Editor, mit den Vorlagen des aktiven Themes und in der Breite von Smartphone oder Desktop. Die Vorschau speichert nichts; Skripte und Inhalte fremder Websites sind dort aus.
 - **Verwaltete API:** *Einstellungen → API-Integrationen* gibt anderen Systemen lesenden Zugriff auf veröffentlichte Inhalte, Kategorien, Schlagwörter, Medienangaben, Suche und Sitemap-Adressen, ohne Konto. Je Integration Scopes, Inhaltstypen, Sprachen, IP-Adressen, Limit und Ablaufdatum. Anmeldung mit Client-ID und Geheimnis gegen kurzlebige Tokens oder mit festem Schlüssel. Ab Werk aus.
 - `/api/v1/openapi.json` beschreibt alle Endpunkte der verwalteten API. Neues Recht `api.manage`, Hooks `cms_api_client_rejected` und `cms_api_client_changed`.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video`, `link-checker`, `edit-lock`, `live-preview` und `public-api`.
+- **Downloads und Wissensdatenbank mehrsprachig:** Fassungen auf Englisch und in weiteren Sprachen unter *Übersetzungen*, mit eigenen Adressen, hreflang und SEO-Angaben. Automatische Glossar-Links führen zur Fassung der Seite. Ohne Fassung steht dort weiter der deutsche Text.
+- *Eigene Felder* auch für Downloads und die Wissensdatenbank, mit Ausgabe auf der Einzelseite. Export und Import der Wissensdatenbank nehmen Felder und Sprachfassungen mit.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video`, `link-checker`, `edit-lock`, `live-preview`, `public-api` und `feature-translations`.
 
 ### Geändert
 - Aufrufe von Vorschau-Links zählen nicht mehr in der Statistik.
@@ -79,13 +81,18 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - **Mediathek:** Verwendete Dateien ließen sich umbenennen und verschieben, danach zeigten die Inhalte ins Leere. Die Sperre dafür griff nie.
 - *Medien-Werkzeuge*: Der Neuaufbau des Verwendungsindex ließ das Glossar aus. Dort verwendete Dateien galten als unbenutzt.
 - Der Broken-Link-Bericht meldete gültige Seiten wie `/kontakt` und `/feed`.
+- **Wissensdatenbank:** Tooltips an automatisch verlinkten Begriffen erschienen in Beiträgen und Seiten nie.
+- *Wissensdatenbank*: Unter `cms-default` fehlten Seitenrand, Spalten und Kartenraster auf `/kb` und `/glossar`.
+- *Downloads*: Lehnt das Speichern eigene Felder ab, bleiben die Eingaben im Formular stehen.
+- *SEO* und *Weiterleitungen*: Ungültige Adressen und Kennungen fielen ohne Meldung weg. Jetzt nennt die Meldung das Feld, und der bisherige Wert bleibt. Bei Weiterleitungen steht dabei, dass der Teil ab „?“ nicht zur Quelle gehört.
+- Skripte konnten unter der Sicherheitsrichtlinie der Seite keine Stile per `setAttribute` setzen, zum Beispiel im klassischen Editor.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
 - Sollen Menülinks auf englischen Seiten weiter zu einer anderen Seite führen, im *Menü-Editor* unter *Weitere Sprachen* die gewünschte URL eintragen.
 - *Einstellungen → Zeitzone* prüfen: Steht dort eine andere Zone als in `config/app.php`, zeigen Editor und Website ab dem Update die Uhrzeiten dieser Zone. Geplante Beiträge erscheinen zum selben Moment wie zuvor.
 - `published_at` und `post_tag_rel.sort_at` werden von `TIMESTAMP` auf `DATETIME` umgestellt. Bei Tabellen über 5.000 Zeilen übernimmt das *Updates → Datenbank*; vorher eine Sicherung anlegen.
-- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages`, `content_edit_locks`, `api_clients` und `api_client_usage`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets`, `link_usages`, `content_edit_locks`, `api_clients` und `api_client_usage`, Spalte `custom_fields_json` an Beiträgen, Seiten, ihren Revisionen, Downloads und Einträgen der Wissensdatenbank.
 - *Medien-Werkzeuge → Verwendungsindex neu aufbauen* einmal ausführen, damit Dateien aus dem Glossar als verwendet zählen.
 - Untertitel: Sind die Einstellungen der Mediathek schon einmal gespeichert worden, dort den Dateityp `vtt` erlauben.
 - Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.

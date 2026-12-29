@@ -106,9 +106,10 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 - [x] Teil B: Feldgruppen und wiederverwendbare Feldtypen für bestehende Inhaltstypen (Beiträge, Seiten; 29.12.2026, Suite `custom-fields`).
 - [x] Teil B: Eigene Inhaltstypen mit Editor, Routing, Vorlagen, Papierkorb, Suche und Austausch (29.12.2026, Suite `content-entries`).
 - [ ] Teil B: Offene Entscheidungen zu Code-/UI-Definitionen und Kommentaren festlegen.
-- [ ] Teil C: Sprachmodell und Migration von festen `*_en`-Spalten auf beliebige Sprachen.
-- [ ] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
-- [ ] Teil C: Funktionsbereiche Formulare, Downloads, Knowledgebase, Newsletter und Feeds migrieren.
+- [x] Teil C: Sprachmodell und Migration von festen `*_en`-Spalten auf beliebige Sprachen.
+- [x] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
+- [x] Teil C: Downloads und Knowledgebase mehrsprachig und mit eigenen Feldern (29.12.2026, Suite `feature-translations`).
+- [ ] Teil C: Formulare, Newsletter und Feeds nur bei Bedarf migrieren.
 
 Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengeführt.
 
@@ -117,7 +118,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] W1: Custom Fields für Beiträge und Seiten, Schema v30 (29.12.2026); Gate geprüft mit den Suiten `custom-fields` und `schema-v30`.
 - [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
 - [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
-- [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; offen sind 15 und 17.
+- [x] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; 15 ist eingegrenzt (D44-34), 17 behoben (29.12.2026).
 - [x] E2: Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) und Vorab-Laden (V50-64) (29.12.2026); Gates geprüft mit den Suiten `backup-schedule` und `page-loading` und Bildvergleichen im Browser.
 - [x] E3: Feldtypen Stufe 1 und 2 (V44-09), Formularvorlagen, -mails, Widerruf und Kündigung (V44-10) (29.12.2026); Gates geprüft mit den Suiten `custom-fields` und `forms` und im Browser. Offen für den Betreiber: anwaltliche Prüfung der Rechtstexte.
 - [x] E4: Tabellenvorlagen mit CSV-Import (V44-12, V44-06 Nr. 8) und Editor-Namen (V44-13) erledigt (29.12.2026, Suite `site-tables`); Video (V44-14) erledigt (Suite `video`); Broken Link Checker (V44-15, V44-06 Nr. 9) erledigt (Suite `link-checker`).

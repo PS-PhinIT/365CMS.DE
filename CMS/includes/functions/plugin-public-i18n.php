@@ -94,6 +94,16 @@ if (!function_exists('cms_plugin_public_language')) {
     }
 }
 
+if (!function_exists('cms_plugin_public_content_locale')) {
+    /** Sprache der Inhalte: anders als `cms_plugin_public_language()` auch eine eingeschaltete weitere Sprache (4.4.0). */
+    function cms_plugin_public_content_locale(?string $normalizedPath = null): string
+    {
+        $path = $normalizedPath ?? cms_plugin_public_request_path();
+
+        return cms_plugin_public_additional_locale(cms_plugin_public_strip_site_prefix($path)) ?: cms_plugin_public_language($path);
+    }
+}
+
 if (!function_exists('cms_plugin_public_path_without_lang')) {
     function cms_plugin_public_path_without_lang(?string $normalizedPath = null): string
     {
@@ -128,8 +138,8 @@ if (!function_exists('cms_plugin_public_localized_path')) {
             $parts[] = $prefix;
         }
 
-        if ($lang === 'en') {
-            $parts[] = 'en';
+        if ($lang === 'en' || cms_plugin_public_additional_locale($lang) !== '') {
+            $parts[] = $lang;
         }
 
         if ($path !== '') {

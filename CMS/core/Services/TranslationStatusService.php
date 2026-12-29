@@ -23,6 +23,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 
@@ -32,7 +33,7 @@ if (!defined('ABSPATH')) {
 
 final class TranslationStatusService
 {
-    public const TYPES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries'];
+    public const TYPES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', 'download' => 'downloads_items', 'kb_entry' => 'kb_entries'];
     public const STATUSES = ['missing', 'current', 'outdated'];
     public const PER_PAGE = 50;
 
@@ -182,7 +183,7 @@ final class TranslationStatusService
         if ($row === null) {
             return false;
         }
-        if (LocaleRegistry::isTableLocale($locale)) {
+        if (TranslationRepository::storesLocale($type, $locale)) {
             $ok = TranslationRepository::getInstance()->markSource($type, $id, $locale, self::sourceHash($row));
         } elseif (!in_array($locale, self::COLUMN_LOCALES, true) || !$this->hasTranslation($row, $locale)) {
             return false;
@@ -237,8 +238,7 @@ final class TranslationStatusService
     private function loadRows(string $type, string $search, ?array $entryTypes = null): array
     {
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type !== 'page' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
-        $sql = "SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at
+        $sql = 'SELECT ' . self::columns($type) . "
                 FROM {$table}
                 WHERE trashed_at IS NULL";
         $params = [];
@@ -251,13 +251,14 @@ final class TranslationStatusService
         }
         $search = trim($search);
         if ($search !== '') {
-            $sql .= ' AND (title LIKE ? OR title_en LIKE ?)';
             $like = '%' . addcslashes(mb_substr($search, 0, 100), '\\%_') . '%';
-            array_push($params, $like, $like);
+            $columns = TranslationRepository::isTableOnly($type) ? ['title'] : ['title', 'title_en'];
+            $sql .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE ?", $columns)) . ')';
+            array_push($params, ...array_fill(0, count($columns), $like));
         }
         $sql .= ' ORDER BY updated_at DESC LIMIT 2000';
 
-        return array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + $row, $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_ASSOC));
+        return array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row), $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /** @return array<string, mixed>|null */
@@ -267,10 +268,18 @@ final class TranslationStatusService
             return null;
         }
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type !== 'page' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
-        $row = $this->db->execute("SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at FROM {$table} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
+        $row = $this->db->execute('SELECT ' . self::columns($type) . " FROM {$table} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
 
-        return is_array($row) ? ['type' => $type, 'id' => (int) $row['id']] + $row : null;
+        return is_array($row) ? ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row) : null;
+    }
+
+    private static function columns(string $type): string
+    {
+        return match (true) {
+            TranslationRepository::isTableOnly($type) => implode(', ', FeatureTranslation::sourceColumns($type)),
+            $type === 'page' => "id, title, content, excerpt, '' AS excerpt_en, title_en, content_en, status, updated_at",
+            default => 'id, title, content, excerpt, excerpt_en, title_en, content_en, status, updated_at',
+        };
     }
 
     /**
@@ -339,7 +348,7 @@ final class TranslationStatusService
      */
     private function statusFor(array $row, string $locale, ?array $record): string
     {
-        if (LocaleRegistry::isTableLocale($locale) ? $record === null : !$this->hasTranslation($row, $locale)) {
+        if (TranslationRepository::storesLocale((string) $row['type'], $locale) ? $record === null : !$this->hasTranslation($row, $locale)) {
             return 'missing';
         }
         if ($record === null) {

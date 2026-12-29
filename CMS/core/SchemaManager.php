@@ -51,7 +51,7 @@ class SchemaManager
      * und Übernahmen auf großen Tabellen laufen nur im Datenbank-Update, nicht im Web-Request (DOC_PLAN/v4/4.3.6-AUDIT.md F8-1).
      *
      * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (eigene Felder und Inhaltstypen) und die Spalte
-     * `custom_fields_json` an `posts`, `pages`, `post_revisions` und `page_revisions` (Services\Content\CustomFields, V44-01).
+     * `custom_fields_json` an `posts`, `pages`, `post_revisions`, `page_revisions`, `downloads_items` und `kb_entries` (Services\Content\CustomFields, V44-01).
      */
     public const SCHEMA_VERSION = 'v30';
 
@@ -141,7 +141,7 @@ class SchemaManager
         'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
-    public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
+    public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
     /**
      * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26,
@@ -158,7 +158,8 @@ class SchemaManager
         'passkey_credentials' => ['user_verified'],
         'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json'],
         'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
-        'kb_entries' => ['expires_at', 'review_due_at'],
+        'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
+        'downloads_items' => ['custom_fields_json'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
         'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
         'login_attempts' => ['action'],
@@ -1242,6 +1243,7 @@ class SchemaManager
                 published_at DATETIME NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 UNIQUE KEY uniq_downloads_items_slug (slug),
                 UNIQUE KEY uniq_downloads_items_legacy (legacy_id),
                 INDEX idx_downloads_items_status (status, updated_at),
@@ -1518,6 +1520,7 @@ class SchemaManager
                 expiry_notified_at DATETIME DEFAULT NULL,
                 review_notified_at DATETIME DEFAULT NULL,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 UNIQUE KEY uniq_slug (slug),
                 KEY idx_keyword (keyword),
                 KEY idx_active_priority (is_active, priority),

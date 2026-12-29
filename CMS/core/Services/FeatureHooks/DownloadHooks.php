@@ -145,7 +145,7 @@ final class DownloadHooks
             $label = $lang === 'en' && $settings->string('nav_label_en') !== '' ? $settings->string('nav_label_en') : $settings->string('nav_label');
             $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
             $active = preg_match('#^(?:/en)?/downloads(?:/|$)#', $path) === 1;
-            echo Registry::navItem(DownloadRenderer::archiveUrl($lang), $label, $active, $context === 'mobile' ? 'mobile' : 'desktop');
+            echo Registry::navItem(DownloadRenderer::archiveUrl(DownloadRenderer::contentLocale()), $label, $active, $context === 'mobile' ? 'mobile' : 'desktop');
         } catch (\Throwable) {
         }
     }

@@ -2090,6 +2090,33 @@ img { display: block; max-width: 100%; }
 .cms-custom-fields__item--embed, .cms-custom-fields__item--form, .cms-custom-fields__item--table, .cms-custom-fields__item--gallery { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 480px) { .cms-custom-fields__item { grid-template-columns: minmax(0, 1fr); } }
 
+/* === WISSENSDATENBANK (/kb, /glossar) ===
+   Grundgerüst; Farben und Varianten kommen aus knowledgebase-public.css und den Einstellungen der Wissensdatenbank. */
+.cms-kb-content { max-width: var(--kb-content-max-width, 1200px); margin: 0 auto; padding: 2rem 1.5rem 3rem; font-family: var(--font-sans); }
+.cms-kb-breadcrumbs__list { display: flex; flex-wrap: wrap; gap: .25rem .5rem; margin: 0 0 1rem; padding: 0; list-style: none; font-size: .85rem; }
+.cms-kb-breadcrumbs a, .cms-kb-article__footer a { color: var(--accent-text); text-decoration: underline; }
+.cms-kb-hero { margin-bottom: 1.5rem; padding: 1.5rem; border: 1px solid var(--rule); border-radius: var(--kb-radius, 14px); }
+.cms-kb-hero h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.5rem); line-height: 1.2; overflow-wrap: anywhere; }
+.cms-kb-hero__intro { margin: .5rem 0 0; }
+.cms-kb-single-layout, .cms-kb-archive-layout, .cms-kb-listing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.cms-kb-related-block { margin-top: 2rem; }
+.cms-kb-article__footer { margin-top: 1.5rem; }
+.cms-kb-sidebar { display: grid; align-content: start; gap: 1.25rem; font-size: .92rem; }
+.cms-kb-sidebar dl { margin: 0; }
+.cms-kb-sidebar dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.cms-kb-filters { margin-bottom: 1.5rem; }
+.cms-kb-filters__form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.cms-kb-filters__field { display: grid; flex: 1 1 11rem; gap: .25rem; min-width: 0; font-size: .85rem; }
+.cms-kb-filters__field input, .cms-kb-filters__field select { width: 100%; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--ink-ghost); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; }
+.cms-kb-entry-grid--cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.cms-kb-entry--card { padding: 1.1rem 1.25rem; border: 1px solid var(--kb-border, var(--rule)); border-radius: var(--kb-radius, 14px); overflow-wrap: anywhere; }
+.cms-kb-entry a { color: var(--accent-text); }
+.cms-kb-entry :is(h2, h3) { margin: .15rem 0 .35rem; font-size: 1.25rem; line-height: 1.3; }
+.cms-kb-filters__actions button { min-height: 2.75rem; padding: .5rem 1.1rem; border: 0; border-radius: 6px; background: var(--ink); color: #fff; font: inherit; cursor: pointer; }
+.cms-kb-chip-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.cms-kb-chip { padding: .2rem .7rem; border: 1px solid var(--rule); border-radius: 999px; font-size: .85rem; }
+@media (min-width: 900px) { .cms-kb-single-layout.has-sidebar { grid-template-columns: minmax(0, 1fr) var(--kb-sidebar-width, 300px); } }
+
 /* === POST FOOTER / TAGS / SHARE === */
 .post-footer-bar { max-width: var(--col); margin: 0 auto; padding: 1.25rem 1.5rem 2rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-top: 1px solid var(--rule); }
 .post-footer-bar .pf-label { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-ghost); }

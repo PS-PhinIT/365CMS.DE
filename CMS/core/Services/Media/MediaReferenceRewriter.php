@@ -42,11 +42,11 @@ final class MediaReferenceRewriter
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],
-        'downloads_items' => ['columns' => ['cover_media', 'summary', 'description'], 'type' => 'download'],
+        'downloads_items' => ['columns' => ['cover_media', 'summary', 'description', 'custom_fields_json'], 'type' => 'download'],
         'form_forms' => ['columns' => ['fields_json', 'settings_json'], 'type' => 'form'],
         'reusable_blocks' => ['columns' => ['content', 'content_en'], 'type' => 'reusable_block'],
         'reusable_block_revisions' => ['columns' => ['content', 'content_en'], 'type' => ''],
-        'kb_entries' => ['columns' => ['excerpt', 'content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links', 'tooltip_text'], 'type' => 'kb_entry'],
+        'kb_entries' => ['columns' => ['excerpt', 'content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links', 'tooltip_text', 'custom_fields_json'], 'type' => 'kb_entry'],
         'theme_customizations' => ['columns' => ['setting_value'], 'type' => 'theme'],
     ];
 

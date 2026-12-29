@@ -10,6 +10,7 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\MachineTranslationService;
@@ -19,6 +20,7 @@ use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationMirror;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Search\SearchIndexService;
 use CMS\Services\SEOService;
 use CMS\Services\SiteTable\SiteTableRepository;
@@ -57,19 +59,20 @@ final class TranslationsModule
     public function editContext(string $type, int $id, string $locale, ?array $form = null): ?array
     {
         if (!isset(TranslationRepository::TYPES[$type]) || !TranslationEditorService::canEdit($type, $id)
-            || ($locale !== 'en' && !LocaleRegistry::isTableLocale($locale))) {
+            || ($locale !== 'en' && !TranslationRepository::storesLocale($type, $locale))) {
             return null;
         }
         $entity = $this->editor->entity($type, $id);
         if ($entity === null) {
             return null;
         }
-        if ($locale === 'en') {
+        $seoOnly = $locale === 'en' && !TranslationRepository::isTableOnly($type);
+        if ($seoOnly) {
             // Titel und Text pflegt der Editor des Inhalts; der Spiegel nimmt hier nur die SEO-Angaben auf.
             TranslationMirror::getInstance()->sync($type, $id);
         }
         $row = $this->repository->find($type, $id, $locale);
-        if ($locale === 'en' && $row === null) {
+        if ($seoOnly && $row === null) {
             return null;
         }
         $values = [
@@ -97,13 +100,15 @@ final class TranslationsModule
                 'type' => $type,
                 'id' => $id,
                 'locale' => $locale,
+                'seo_only' => $seoOnly,
+                'meta_fields' => FeatureTranslation::metaFields($type),
                 'entity' => $entity,
                 'exists' => $row !== null,
                 'values' => $values,
-                'outdated' => $row !== null && $locale !== 'en' && (string) ($row['source_version'] ?? '') !== TranslationStatusService::sourceHash($entity),
+                'outdated' => $row !== null && !$seoOnly && (string) ($row['source_version'] ?? '') !== TranslationStatusService::sourceHash($entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
                 'can_publish' => $this->editor->canPublish($type, $entity, $this->userId),
-                'revisions' => $locale !== 'en' ? $this->repository->revisions($type, $id, $locale) : [],
+                'revisions' => !$seoOnly ? $this->repository->revisions($type, $id, $locale) : [],
                 'public_url' => $public ? rtrim((string) SITE_URL, '/') . $this->editor->path($type, $entity, $locale, (string) ($row['slug'] ?? '')) : '',
             ],
         ];
@@ -123,6 +128,7 @@ final class TranslationsModule
             $input[$field] = is_string($post[$field] ?? null) ? $post[$field] : '';
         }
         $input['meta'] = is_array($post['meta'] ?? null) ? $post['meta'] : [];
+        $input['content'] = self::submittedContent($type, $post);
         $result = $this->editor->save($type, $id, $locale, $input, $this->userId);
         if ($result['success']) {
             return $result + ['__redirect' => self::editUrl($type, $id, $locale)];
@@ -131,6 +137,17 @@ final class TranslationsModule
         $context = $this->editContext($type, $id, $locale, $input);
 
         return $context !== null ? $result + ['render_inline' => true, 'runtime_context' => $context] : $result;
+    }
+
+    /** Inhalt aus dem Formular; bei der Wissensdatenbank ein Feld je Bereich. */
+    private static function submittedContent(string $type, array $post): string
+    {
+        return $type === FeatureTranslation::KB_ENTRY && !isset($post['content'])
+            ? FeatureTranslation::join(array_combine(
+                $columns = ContentSections::columns(),
+                array_map(static fn (string $column): mixed => $post['section_' . $column] ?? '', $columns)
+            ))
+            : (is_string($post['content'] ?? null) ? $post['content'] : '');
     }
 
     /** @return array<string, mixed> */
@@ -151,7 +168,7 @@ final class TranslationsModule
     /** @return array<string, mixed> */
     public function restore(string $type, int $id, string $locale, int $revisionId): array
     {
-        return (TranslationEditorService::canEdit($type, $id) && LocaleRegistry::isTableLocale($locale)
+        return (TranslationEditorService::canEdit($type, $id) && TranslationRepository::storesLocale($type, $locale)
             ? $this->editor->restoreRevision($type, $id, $locale, $revisionId, $this->userId)
             : ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'])
             + ['__redirect' => self::editUrl($type, $id, $locale)];
@@ -372,7 +389,7 @@ final class TranslationsModule
     /** Fehlende Fassung übersetzen und als Entwurf speichern. @return array<string, mixed> */
     public function translate(string $type, int $id, string $locale): array
     {
-        if (!TranslationEditorService::canEdit($type, $id) || !LocaleRegistry::isTableLocale($locale)) {
+        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         try {
@@ -414,7 +431,7 @@ final class TranslationsModule
      */
     public function translateBatch(string $type, string $locale, array $types, array $entryTypes): array
     {
-        if (!in_array($type, $types, true) || !LocaleRegistry::isTableLocale($locale)) {
+        if (!in_array($type, $types, true) || !TranslationRepository::storesLocale($type, $locale)) {
             return ['success' => false, 'error' => 'Bitte Inhalt und Sprache wählen.'];
         }
         set_time_limit(180);
@@ -452,13 +469,18 @@ final class TranslationsModule
     /** Vorschlag im Formular, ohne zu speichern. @return array<string, mixed> */
     public function suggest(string $type, int $id, string $locale, array $post): array
     {
-        $entity = TranslationEditorService::canEdit($type, $id) && LocaleRegistry::isTableLocale($locale) ? $this->editor->entity($type, $id) : null;
+        $entity = TranslationEditorService::canEdit($type, $id) && TranslationRepository::storesLocale($type, $locale) ? $this->editor->entity($type, $id) : null;
         if ($entity === null) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         $form = array_intersect_key($post, array_flip(['title', 'slug', 'excerpt', 'content', 'status', 'meta']));
+        $form['content'] = self::submittedContent($type, $post);
         try {
-            $form = MachineTranslationService::getInstance()->translateContent($entity, $locale) + $form;
+            $translated = MachineTranslationService::getInstance()->translateContent($entity, $locale);
+            if (isset($translated['meta'])) {
+                $translated['meta'] += is_array($form['meta'] ?? null) ? $form['meta'] : [];
+            }
+            $form = $translated + $form;
             $result = ['success' => true, 'message' => 'Titel, Kurztext und Inhalt sind neu übersetzt, aber noch nicht gespeichert.'];
         } catch (TranslationProviderException $e) {
             $result = ['success' => false, 'error' => $e->getMessage()];

@@ -159,17 +159,31 @@ final class MachineTranslationService
 
             return $text;
         });
+        // Zusätzliche Angaben (Downloads, Wissensdatenbank), nur soweit sie im Deutschen ausgefüllt sind.
+        $sourceMeta = array_filter(is_array($source['source_meta'] ?? null) ? $source['source_meta'] : [], static fn (mixed $value): bool => is_string($value) && trim($value) !== '');
+        foreach ($sourceMeta as $field => $value) {
+            $texts['meta.' . $field] = [$value, false];
+        }
         $translated = $this->translate($texts, $target);
         $next = 0;
         $document = EditorJsTextMap::map($document, static function (string $text) use (&$next, $translated): string {
             return $translated[$next++] ?? $text;
         });
 
+        $json = !empty($document['blocks']) ? (string) json_encode($document, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '';
+        if ($json !== '') {
+            $json = TranslationEditorService::withoutBlockIds(isset($document['sections']) ? FeatureTranslation::clean($json) : EditorJsService::getInstance()->sanitize($json));
+        }
+        $meta = [];
+        foreach (array_keys($sourceMeta) as $field) {
+            $meta[$field] = $translated['meta.' . $field];
+        }
+
         return [
             'title' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $translated['title'])), 0, 255),
             'excerpt' => $translated['excerpt'],
-            'content' => !empty($document['blocks']) ? TranslationEditorService::withoutBlockIds(EditorJsService::getInstance()->sanitize((string) json_encode($document, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES))) : '',
-        ];
+            'content' => $json,
+        ] + ($meta !== [] ? ['meta' => $meta] : []);
     }
 
     /**

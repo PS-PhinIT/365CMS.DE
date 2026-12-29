@@ -167,7 +167,7 @@ final class CustomFieldReferences
     {
         $limit = max(1, min(50, $limit));
         $like = '%' . \cms_escape_like(mb_substr(trim($query), 0, 100)) . '%';
-        $names = CustomFieldDefinitionRepository::targets() + CustomFieldSettings::TAXONOMIES + ['user' => 'Benutzer', 'table' => 'Tabelle'];
+        $names = CustomFieldDefinitionRepository::contentTargets() + CustomFieldSettings::TAXONOMIES + ['user' => 'Benutzer', 'table' => 'Tabelle'];
         $results = [];
         foreach ($kinds as $kind) {
             $target = $this->target($kind);
@@ -198,7 +198,7 @@ final class CustomFieldReferences
             CustomFieldTypes::TAXONOMY => array_keys(CustomFieldSettings::TAXONOMIES),
             CustomFieldTypes::USER => ['user'],
             CustomFieldTypes::TABLE => ['table'],
-            default => array_map('strval', array_keys(CustomFieldDefinitionRepository::targets())),
+            default => array_map('strval', array_keys(CustomFieldDefinitionRepository::contentTargets())),
         };
 
         return $field->sources() !== [] ? array_values(array_intersect($all, $field->sources())) : $all;

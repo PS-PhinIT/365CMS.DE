@@ -20,6 +20,8 @@ namespace CMS\Services\Downloads;
 use CMS\Logger;
 use CMS\Router;
 use CMS\Security;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\ThemeManager;
 
 if (!defined('ABSPATH')) {
@@ -335,6 +337,7 @@ final class DownloadFrontendController
 
         $settings = DownloadSettings::getInstance();
         $lang = DownloadRenderer::language();
+        $locale = DownloadRenderer::contentLocale();
         $categorySlug = strtolower(rawurldecode($categorySlug));
         $category = null;
         if ($categorySlug !== '') {
@@ -350,7 +353,7 @@ final class DownloadFrontendController
         if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
             return;
         }
-        $filters = ['status' => 'published', 'search' => $search];
+        $filters = ['status' => 'published', 'search' => $search, 'search_locale' => $locale];
         if ($category !== null) {
             $filters['category_id'] = (int) $category['id'];
         }
@@ -364,6 +367,7 @@ final class DownloadFrontendController
         $renderer = DownloadRenderer::getInstance();
         $models = [];
         if ($items !== []) {
+            $items = FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $items, $locale);
             $versions = $service->repository()->versionsForItems(array_keys($items));
             foreach ($items as $id => $item) {
                 $current = null;
@@ -388,7 +392,7 @@ final class DownloadFrontendController
                     'description' => (string) ($term['description'] ?? ''),
                     'icon' => (string) ($term['icon'] ?? ''),
                     'count' => (int) $term['item_count'],
-                    'url' => DownloadRenderer::categoryUrl((string) $term['slug'], $lang),
+                    'url' => DownloadRenderer::categoryUrl((string) $term['slug'], $locale),
                     'active' => $category !== null && (int) $category['id'] === (int) $term['id'],
                 ];
             }
@@ -401,7 +405,7 @@ final class DownloadFrontendController
             $description = (string) ($category['description'] ?? '') !== '' ? (string) $category['description'] : $description;
         }
 
-        $baseUrl = $category !== null ? DownloadRenderer::categoryUrl((string) $category['slug'], $lang) : DownloadRenderer::archiveUrl($lang);
+        $baseUrl = $category !== null ? DownloadRenderer::categoryUrl((string) $category['slug'], $locale) : DownloadRenderer::archiveUrl($locale);
         $pageUrl = static fn (int $number): string => $baseUrl . (($query = http_build_query(array_filter(['q' => $search, 'page' => $number > 1 ? $number : null]))) !== '' ? '?' . $query : '');
 
         $this->renderPage('archive', $title, [
@@ -413,7 +417,7 @@ final class DownloadFrontendController
             'show_search' => $settings->bool('show_search'),
             'show_categories' => $settings->bool('show_category_overview'),
             'search' => $search,
-            'archive_url' => DownloadRenderer::archiveUrl($lang),
+            'archive_url' => DownloadRenderer::archiveUrl($locale),
             'form_action' => $baseUrl,
             'total' => $result['total'],
             'page' => $result['page'],
@@ -428,14 +432,22 @@ final class DownloadFrontendController
     {
         $service = DownloadService::getInstance();
         $slug = strtolower(rawurldecode($slug));
-        $item = $service->getBySlug($slug);
+        $lang = DownloadRenderer::language();
+        $locale = DownloadRenderer::contentLocale();
+        $item = FeatureTranslation::resolve(FeatureTranslation::DOWNLOAD, $slug, $locale, $service->get(...), $service->getBySlug(...));
         if ($item === null || !$this->isDeliverable($item)) {
             $this->notFound();
 
             return;
         }
 
-        $lang = DownloadRenderer::language();
+        $source = $item;
+        $item = FeatureTranslation::localize(FeatureTranslation::DOWNLOAD, $item, $locale);
+        $localizedSlug = (string) ($item['localized_slug'] ?? $item['slug']);
+        if ($localizedSlug !== $slug) {
+            // Eine Adresse je Sprache: Der deutsche Slug unter /en leitet auf den englischen weiter.
+            self::redirectPermanently(DownloadRenderer::singleUrl($localizedSlug, $locale));
+        }
         $full = $service->withDetails([(int) $item['id'] => $item])[(int) $item['id']];
         $settings = DownloadSettings::getInstance();
         $renderer = DownloadRenderer::getInstance();
@@ -469,17 +481,53 @@ final class DownloadFrontendController
         $title = (string) $item['seo_title'] !== '' ? (string) $item['seo_title'] : (string) $item['title'];
         $description = (string) $item['seo_description'] !== '' ? (string) $item['seo_description'] : DownloadRenderer::excerpt((string) $item['summary'], 300);
 
+        $this->translationMeta($source, $title, $description, $locale, isset($item['translated_locale']));
+
         $this->renderPage('single', $title, [
             'item' => $full,
             'download' => $model,
             'versions' => $versions,
             'tags' => $full['tags'],
-            'description_html' => (string) $item['description'],
-            'archive_url' => DownloadRenderer::archiveUrl($lang),
+            'description_html' => isset($item['translated_locale'])
+                ? \CMS\Services\EditorService::getInstance()->renderContent((string) $item['description'])
+                : (string) $item['description'],
+            'custom_fields_html' => cms_custom_fields_html($full, $locale),
+            'archive_url' => DownloadRenderer::archiveUrl($locale),
             'schema' => $model !== null && (string) $item['status'] === 'published' ? $this->schema($full, $model, $current ?? []) : null,
             'is_draft' => (string) $item['status'] === 'draft',
             'lang' => $lang,
         ], $description, !empty($item['seo_noindex']) || (string) $item['status'] !== 'published', (string) $item['title']);
+    }
+
+    /**
+     * Kopfdaten eines Downloads mit Sprachfassungen: `hreflang` und die Adresse der gezeigten Fassung als Canonical.
+     *
+     * @param array<string, mixed> $source deutsche Zeile
+     */
+    private function translationMeta(array $source, string $title, string $description, string $locale, bool $translated): void
+    {
+        $alternates = FeatureTranslation::alternates(FeatureTranslation::DOWNLOAD, $source);
+        if ($alternates === []) {
+            return;
+        }
+        $seo = \CMS\Services\SEOService::getInstance();
+        $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '';
+        $noIndex = !empty($source['seo_noindex']) || (string) $source['status'] !== 'published';
+        $seo->setRequestMeta(array_filter([
+            'title' => $title . ($siteTitle !== '' ? ' ' . (trim($seo->getTitleSeparator()) ?: '|') . ' ' . $siteTitle : ''),
+            'og_title' => $title,
+            'twitter_title' => $title,
+            'description' => $description,
+            // Ohne eigene Fassung steht unter dieser Sprache der deutsche Text.
+            'canonical_url' => $alternates[$translated ? $locale : LocaleRegistry::SOURCE] ?? '',
+            'og_image' => DownloadRenderer::coverUrl((string) ($source['cover_media'] ?? '')),
+        ]) + ['alternates' => $alternates] + ($noIndex ? ['robots_index' => false, 'robots_follow' => false] : []));
+    }
+
+    private static function redirectPermanently(string $url): never
+    {
+        header('Location: ' . $url, true, 301);
+        exit;
     }
 
     /**
@@ -592,7 +640,7 @@ final class DownloadFrontendController
                 'meta_description' => $description,
                 'content_updated_at' => '',
             ],
-            'contentLocale' => $lang,
+            'contentLocale' => DownloadRenderer::contentLocale(),
         ]);
     }
 

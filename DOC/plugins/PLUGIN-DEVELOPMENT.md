@@ -247,7 +247,7 @@ In production the CSP is enforced with request nonces and Trusted Types. Inline 
 
 #### Localized public routes
 
-`includes/functions/plugin-public-i18n.php` provides `cms_plugin_public_language()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` and related helpers for `/en/…` routes. Plugins must not depend on a shared folder outside their own directory.
+`includes/functions/plugin-public-i18n.php` provides `cms_plugin_public_language()`, `cms_plugin_public_content_locale()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` and related helpers for `/en/…` routes. Plugins must not depend on a shared folder outside their own directory.
 
 #### Example: protected settings page
 
@@ -593,7 +593,7 @@ Im Produktivbetrieb wird die CSP mit Request-Nonces und Trusted Types erzwungen.
 
 #### Lokalisierte öffentliche Routen
 
-`includes/functions/plugin-public-i18n.php` stellt `cms_plugin_public_language()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` und weitere Helfer für `/en/…`-Routen bereit. Plugins hängen nicht von einem gemeinsamen Ordner außerhalb ihres eigenen Verzeichnisses ab.
+`includes/functions/plugin-public-i18n.php` stellt `cms_plugin_public_language()`, `cms_plugin_public_content_locale()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` und weitere Helfer für `/en/…`-Routen bereit. Plugins hängen nicht von einem gemeinsamen Ordner außerhalb ihres eigenen Verzeichnisses ab.
 
 #### Beispiel: geschützte Settings-Seite
 

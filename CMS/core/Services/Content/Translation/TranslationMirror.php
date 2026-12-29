@@ -47,7 +47,7 @@ final class TranslationMirror
     public function sync(string $type, int $id): void
     {
         $source = TranslationRepository::TYPES[$type] ?? null;
-        if ($source === null || $id <= 0) {
+        if ($source === null || !$source['columns'] || $id <= 0) {
             return;
         }
         $row = $this->db->execute('SELECT ' . $this->columns($type) . " FROM {$this->prefix}{$source['table']} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
@@ -93,6 +93,9 @@ final class TranslationMirror
         foreach (TranslationRepository::TYPES as $type => $source) {
             if ($done >= $limit) {
                 break;
+            }
+            if (!$source['columns']) {
+                continue;
             }
             foreach ($this->pending($type, $source['table'], $limit - $done) as $id) {
                 try {

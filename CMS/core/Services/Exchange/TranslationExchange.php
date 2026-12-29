@@ -16,6 +16,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ImportContext;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -44,7 +45,7 @@ final class TranslationExchange
         foreach ($rows as $row) {
             $meta = json_decode((string) $row['meta_json'], true);
             $meta = is_array($meta) ? $meta : [];
-            if ($row['locale'] === 'en') {
+            if ($row['locale'] === 'en' && !TranslationRepository::isTableOnly($type)) {
                 if ($meta !== []) {
                     $records[] = ['locale' => 'en', 'meta' => $meta];
                 }
@@ -77,6 +78,7 @@ final class TranslationExchange
         if (!is_array($entity)) {
             return;
         }
+        $entity = FeatureTranslation::source($type, $entity);
         $repository = TranslationRepository::getInstance();
         $scopeId = $source['scope'] !== '' ? (int) $entity[$source['scope']] : 0;
         foreach (array_slice($records, 0, count(LocaleRegistry::KNOWN)) as $record) {
@@ -85,7 +87,7 @@ final class TranslationExchange
                 continue;
             }
             $meta = [];
-            foreach (TranslationEditorService::META_FIELDS as $field => $max) {
+            foreach (FeatureTranslation::metaFields($type) as $field => $max) {
                 $value = is_array($record['meta'] ?? null) ? ExchangeSupport::text($record['meta'][$field] ?? '', $max) : '';
                 $meta[$field] = in_array($field, ['og_image', 'twitter_image'], true) ? ExchangeSupport::rewriteMedia($value, $context) : $value;
                 if (in_array($field, ['canonical_url', 'og_image', 'twitter_image'], true)) {
@@ -93,7 +95,7 @@ final class TranslationExchange
                 }
             }
             try {
-                if ($locale === 'en') {
+                if ($locale === 'en' && !TranslationRepository::isTableOnly($type)) {
                     $repository->saveMeta($type, $id, 'en', $meta);
                     continue;
                 }
@@ -102,11 +104,12 @@ final class TranslationExchange
                     continue;
                 }
                 $slug = ExchangeSupport::slug(is_string($record['slug'] ?? null) ? $record['slug'] : '', '');
-                $content = is_string($record['content'] ?? null) && $record['content'] !== '' ? ExchangeSupport::editorJson(ExchangeSupport::rewriteMedia($record['content'], $context)) : '';
+                $content = is_string($record['content'] ?? null) && $record['content'] !== '' ? ExchangeSupport::rewriteMedia($record['content'], $context) : '';
+                $content = $type === FeatureTranslation::KB_ENTRY ? FeatureTranslation::clean($content) : ($content !== '' ? ExchangeSupport::editorJson($content) : '');
                 $repository->save($type, $id, $locale, [
                     'scope_id' => $scopeId,
                     // Belegte Adresse: Die Fassung nutzt dann den deutschen Slug.
-                    'slug' => $repository->slugTaken($type, $slug, $id, $locale, $scopeId) ? '' : $slug,
+                    'slug' => !FeatureTranslation::slugAllowed($type, $slug) || $repository->slugTaken($type, $slug, $id, $locale, $scopeId) ? '' : $slug,
                     'title' => $title,
                     'content' => (string) $content,
                     'excerpt' => ExchangeSupport::text($record['excerpt'] ?? '', 5000, true),

@@ -109,6 +109,8 @@ $estimateRelatedReadTime = static function (array $post): int {
                     </div>
                 <?php endif; ?>
 
+                <?php echo (string) ($customFieldsHtml ?? ''); // eigene Felder, escaped ?>
+
                 <?php if ($showRelatedEntries && !empty($relatedPosts)): ?>
                     <section class="cms-kb-related-block" aria-labelledby="cms-kb-related-heading">
                         <h2 id="cms-kb-related-heading" class="cms-kb-related-block__title"><?php echo htmlspecialchars($t('related_heading', 'Verwandte Artikel'), ENT_QUOTES, 'UTF-8'); ?></h2>

@@ -74,7 +74,7 @@ $structure = static function () use ($pdo, $site): array {
 T::run('Neuinstallation und Update von v29', static function () use ($site, $pdo, $structure): void {
     $site->request('/');
     $fresh = $structure();
-    T::same(6, count(array_filter($fresh[0], static fn (array $column): bool => str_ends_with($column['name'], '.custom_fields_json'))), 'Neuinstallation: Wertespalte an sechs Tabellen');
+    T::same(8, count(array_filter($fresh[0], static fn (array $column): bool => str_ends_with($column['name'], '.custom_fields_json'))), 'Neuinstallation: Wertespalte an acht Tabellen');
     $version = static fn (): mixed => $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn();
     T::same('v30', $version(), 'Marke v30 gespeichert');
 

@@ -372,29 +372,38 @@ final class SeoSuiteModule
 
 	public function saveSocialDefaults(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_social_default_og_type' => $this->normalizeAllowedValue((string)($post['default_og_type'] ?? 'website'), self::ALLOWED_OG_TYPES, 'website'),
 			'seo_social_default_image' => $this->normalizeOptionalUrl((string)($post['default_image'] ?? ''), true),
 			'seo_social_default_twitter_card' => $this->normalizeAllowedValue((string)($post['default_twitter_card'] ?? 'summary_large_image'), self::ALLOWED_TWITTER_CARDS, 'summary_large_image'),
 			'seo_social_brand_name' => trim((string)($post['brand_name'] ?? '')),
 			'seo_social_facebook_page' => $this->normalizeOptionalUrl((string)($post['facebook_page'] ?? ''), false),
 			'seo_social_twitter_profile' => trim((string)($post['twitter_profile'] ?? '')),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_social_default_image' => ['Standardbild', $post['default_image'] ?? ''],
+			'seo_social_facebook_page' => ['Facebook-Seite', $post['facebook_page'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Social-Media-Defaults gespeichert.'];
+		return ['success' => true, 'message' => 'Social-Media-Defaults gespeichert.' . $rejected];
 	}
 
 	public function saveSchemaDefaults(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_schema_organization_enabled' => !empty($post['organization_enabled']) ? '1' : '0',
 			'seo_schema_breadcrumb_enabled' => !empty($post['breadcrumb_enabled']) ? '1' : '0',
 			'seo_schema_person_enabled' => !empty($post['person_enabled']) ? '1' : '0',
 			'seo_schema_org_name' => trim((string)($post['org_name'] ?? '')),
 			'seo_schema_org_logo' => $this->normalizeOptionalUrl((string)($post['org_logo'] ?? ''), true),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_schema_org_logo' => ['Logo der Organisation', $post['org_logo'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Schema-Standards gespeichert.'];
+		return ['success' => true, 'message' => 'Schema-Standards gespeichert.' . $rejected];
 	}
 
 	public function saveTechnicalSettings(array $post): array
@@ -608,7 +617,7 @@ final class SeoSuiteModule
 
 	public function saveAnalyticsSettings(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_analytics_ga4_id' => $this->normalizeTrackingId((string)($post['ga4_id'] ?? ''), '/^G-[A-Z0-9\-]+$/i'),
 			'seo_analytics_matomo_url' => $this->normalizeOptionalUrl((string)($post['matomo_url'] ?? ''), false),
 			'seo_analytics_matomo_site_id' => $this->normalizePositiveIntString($post['matomo_site_id'] ?? '1', '1'),
@@ -619,9 +628,16 @@ final class SeoSuiteModule
 			'seo_analytics_anonymize_ip' => !empty($post['anonymize_ip']) ? '1' : '0',
 			'seo_analytics_web_vitals_enabled' => !empty($post['web_vitals_enabled']) ? '1' : '0',
 			'seo_analytics_web_vitals_sample_rate' => (string)max(1, min(100, (int)($post['web_vitals_sample_rate'] ?? 100))),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_analytics_ga4_id' => ['GA4-Mess-ID', $post['ga4_id'] ?? ''],
+			'seo_analytics_matomo_url' => ['Matomo-Adresse', $post['matomo_url'] ?? ''],
+			'seo_analytics_gtm_id' => ['Tag-Manager-ID', $post['gtm_id'] ?? ''],
+			'seo_analytics_fb_pixel_id' => ['Pixel-ID', $post['fb_pixel_id'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.'];
+		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.' . $rejected];
 	}
 
 	public function saveSitemapSettings(array $post): array
@@ -882,6 +898,13 @@ final class SeoSuiteModule
 		$id = (int)($post['content_id'] ?? 0);
 		if (!in_array($contentType, ['page', 'post'], true) || $id <= 0) {
 			return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
+		}
+
+		foreach (['canonical_url' => ['Canonical-URL', false], 'og_image' => ['OG-Bild', true], 'twitter_image' => ['Twitter-Bild', true]] as $field => [$label, $allowRelative]) {
+			$input = trim((string)($post[$field] ?? ''));
+			if ($input !== '' && $this->normalizeOptionalUrl($input, $allowRelative) === '') {
+				return ['success' => false, 'error' => $label . ' ist keine gültige Adresse. Es wurde nichts gespeichert.'];
+			}
 		}
 
 		$table = $contentType === 'page' ? 'pages' : 'posts';
@@ -1600,6 +1623,25 @@ final class SeoSuiteModule
 		}
 	}
 
+
+	/**
+	 * Ungültige Eingaben nicht still verwerfen: Das Feld behält seinen bisherigen Wert, der Rückgabetext nennt es (4.4.0, V44-06).
+	 *
+	 * @param array<string, string> $values Option => geprüfter Wert ('' = leer oder ungültig)
+	 * @param array<string, array{0: string, 1: mixed}> $inputs Option => [Bezeichnung, Eingabe]
+	 */
+	private function dropInvalid(array &$values, array $inputs): string
+	{
+		$labels = [];
+		foreach ($inputs as $option => [$label, $input]) {
+			if (is_scalar($input) && trim((string)$input) !== '' && ($values[$option] ?? '') === '') {
+				unset($values[$option]);
+				$labels[] = $label;
+			}
+		}
+
+		return $labels === [] ? '' : ' Nicht übernommen, weil ungültig: ' . implode(', ', $labels) . '. Dort gilt weiter der bisherige Wert.';
+	}
 
 	private function normalizeOptionalUrl(string $value, bool $allowRelative): string
 	{

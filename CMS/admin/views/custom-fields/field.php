@@ -132,7 +132,7 @@ $cfFlags = [
                             <div class="form-hint" id="cfField_<?= $cfSetting ?>Hint"><?= $cfE($cfSettingHint) ?></div>
                         </div>
                     <?php endforeach; ?>
-                    <?php foreach ([[$cfHasContentSources, 'Erlaubte Inhaltstypen', CustomFieldDefinitionRepository::targets()], [$cfIsTaxonomy, 'Erlaubte Begriffe', CustomFieldSettings::TAXONOMIES]] as [$cfApplies, $cfSourceLabel, $cfSourceChoices]):
+                    <?php foreach ([[$cfHasContentSources, 'Erlaubte Inhaltstypen', CustomFieldDefinitionRepository::contentTargets()], [$cfIsTaxonomy, 'Erlaubte Begriffe', CustomFieldSettings::TAXONOMIES]] as [$cfApplies, $cfSourceLabel, $cfSourceChoices]):
                         if (!$cfShow($cfApplies)) {
                             continue;
                         } ?>

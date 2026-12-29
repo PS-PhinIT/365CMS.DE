@@ -15,6 +15,8 @@ namespace CMS\Services\Downloads;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -48,7 +50,7 @@ final class DownloadRepository
         'requirements', 'external_links', 'is_signed', 'signature_info', 'access_level', 'access_roles', 'access_plans',
         'status', 'previous_status', 'trashed_at', 'trashed_by', 'is_featured', 'sort_order', 'seo_title', 'seo_description',
         'seo_noindex', 'download_count', 'download_count_base', 'legacy_id', 'created_by', 'updated_by', 'published_at',
-        'created_at', 'updated_at',
+        'created_at', 'updated_at', 'custom_fields_json',
     ];
 
     private const VERSION_COLUMNS = [
@@ -177,7 +179,7 @@ final class DownloadRepository
         return (int) $this->db()->get_var(
             'SELECT COUNT(*) FROM ' . $this->table('downloads_items') . ' WHERE slug = ? AND id <> ?',
             [$slug, $exceptId]
-        ) > 0;
+        ) > 0 || TranslationRepository::getInstance()->slugTaken(FeatureTranslation::DOWNLOAD, $slug, $exceptId);
     }
 
     /**
@@ -695,8 +697,9 @@ final class DownloadRepository
         if ($search !== '') {
             $search = function_exists('mb_substr') ? mb_substr($search, 0, 100) : substr($search, 0, 100);
             $like = '%' . addcslashes($search, '%_\\') . '%';
-            $where[] = '(i.title LIKE ? OR i.slug LIKE ? OR i.summary LIKE ? OR v.file_name LIKE ? OR v.version LIKE ?)';
-            array_push($params, $like, $like, $like, $like, $like);
+            $translated = FeatureTranslation::searchSql(FeatureTranslation::DOWNLOAD, 'i', (string) ($filters['search_locale'] ?? ''));
+            $where[] = '(i.title LIKE ? OR i.slug LIKE ? OR i.summary LIKE ? OR v.file_name LIKE ? OR v.version LIKE ?' . ($translated !== '' ? ' OR ' . $translated : '') . ')';
+            array_push($params, $like, $like, $like, $like, $like, ...($translated !== '' ? [$like, $like] : []));
         }
 
         return [implode(' AND ', $where), $params];

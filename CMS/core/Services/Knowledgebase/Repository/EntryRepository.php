@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace CMS\Services\Knowledgebase\Repository;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
 use PDO;
@@ -129,6 +132,14 @@ final class EntryRepository
         $entry = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return is_array($entry) ? $entry : null;
+    }
+
+    /** Aktiver Eintrag außerhalb des Papierkorbs (öffentliche Ausgabe). */
+    public function getActiveEntry(int $id): ?array
+    {
+        $entry = $this->getEntry($id);
+
+        return $entry !== null && (int) $entry['is_active'] === 1 && empty($entry['trashed_at']) ? $entry : null;
     }
 
     public function getEntryBySlug(string $slug): ?array
@@ -339,7 +350,7 @@ final class EntryRepository
         $search = trim((string) ($filters['search'] ?? ''));
         $searchMode = $this->normalizeSearchMode((string) ($filters['search_mode'] ?? 'default'));
         if ($search !== '') {
-            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'count_search');
+            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'count_search', (string) ($filters['search_locale'] ?? ''));
             if ($searchCondition['sql'] !== '') {
                 $conditions[] = $searchCondition['sql'];
                 foreach ($searchCondition['params'] as $paramName => $paramConfig) {
@@ -797,6 +808,10 @@ final class EntryRepository
             'is_whole_word' => $wholeWord,
             'max_links_per_page' => $maxLinksPerPage,
         ];
+        // Eigene Felder (4.4.0): geprüft von CustomFieldService; ohne Angabe bleiben sie unverändert.
+        if (array_key_exists(CustomFieldService::COLUMN, $input)) {
+            $params[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
+        }
         $columns = array_keys($params);
 
         if ($id > 0) {
@@ -964,6 +979,9 @@ final class EntryRepository
 
         $stmt = $db->prepare('DELETE FROM ' . $table);
         $stmt->execute();
+
+        // Ohne das bekämen neue Einträge mit derselben ID die Sprachfassungen der gelöschten.
+        TranslationRepository::getInstance()->deleteType(FeatureTranslation::KB_ENTRY);
 
         try {
             $db->getPdo()->exec('ALTER TABLE ' . $table . ' AUTO_INCREMENT = 1');
@@ -1179,7 +1197,7 @@ final class EntryRepository
         $search = trim((string) ($filters['search'] ?? ''));
         $searchMode = $this->normalizeSearchMode((string) ($filters['search_mode'] ?? 'default'));
         if ($search !== '') {
-            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'entry_search');
+            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'entry_search', (string) ($filters['search_locale'] ?? ''));
             if ($searchCondition['sql'] !== '') {
                 $conditions[] = $searchCondition['sql'];
                 foreach ($searchCondition['params'] as $paramName => $paramConfig) {
@@ -1231,7 +1249,7 @@ final class EntryRepository
     /**
      * @return array{sql: string, params: array<string, array{mixed, int}>}
      */
-    private function buildSearchCondition(string $search, string $searchMode, string $paramPrefix): array
+    private function buildSearchCondition(string $search, string $searchMode, string $paramPrefix, string $locale = ''): array
     {
         $needle = '%' . \cms_escape_like($search) . '%';
         $sqlParts = [
@@ -1247,6 +1265,14 @@ final class EntryRepository
             ":{$paramPrefix}_synonyms" => [$needle, PDO::PARAM_STR],
             ":{$paramPrefix}_excerpt" => [$needle, PDO::PARAM_STR],
         ];
+
+        // 4.4.0: auch Titel und Kurztext der Fassung in der Sprache der Seite.
+        $translated = FeatureTranslation::searchSql(FeatureTranslation::KB_ENTRY, $this->entriesTable(), $locale, ":{$paramPrefix}_tr_title", ":{$paramPrefix}_tr_excerpt");
+        if ($translated !== '') {
+            $sqlParts[] = $translated;
+            $params[":{$paramPrefix}_tr_title"] = [$needle, PDO::PARAM_STR];
+            $params[":{$paramPrefix}_tr_excerpt"] = [$needle, PDO::PARAM_STR];
+        }
 
         if ($searchMode === 'default') {
             $tokens = preg_split('/\s+/u', mb_strtolower($search, 'UTF-8')) ?: [];
@@ -1318,7 +1344,8 @@ final class EntryRepository
             $stmt = $db->prepare($query);
             $stmt->execute($params);
             $exists = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!is_array($exists)) {
+            // Unter /en/kb/… sucht die Seite auch deutsche Slugs: Die Adresse einer fremden Sprachfassung ist deshalb belegt.
+            if (!is_array($exists) && !TranslationRepository::getInstance()->slugTaken(FeatureTranslation::KB_ENTRY, $candidate, $ignoreId)) {
                 return $candidate;
             }
 

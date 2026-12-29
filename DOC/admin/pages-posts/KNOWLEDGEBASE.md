@@ -20,6 +20,12 @@ The knowledge base (formerly the plugin cms-knowledgebase) is part of the core s
 
 Ohne ID legt der Editor einen neuen Eintrag an. Schlägt das Speichern fehl (z. B. ohne Fokusbegriff), bleiben die Eingaben im Formular erhalten.
 
+### Eigene Felder und Sprachen
+
+Gilt eine Feldgruppe für die Wissensdatenbank, zeigt der Editor die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)); die Eintragsseite gibt öffentliche Felder unter dem Inhalt aus. Übersetzungen entstehen unter *Inhalte → Übersetzungen* ([TRANSLATIONS.md](TRANSLATIONS.md)).
+
+Automatisch verlinkte Begriffe zeigen beim Überfahren oder Fokussieren den Tooltip-Text, ersatzweise die Kurzbeschreibung. Escape blendet ihn aus. Skript und Stylesheet lädt nur eine Seite, die solche Links enthält.
+
 ### Inhaltsbereiche
 
 Allgemeine Infos · Funktionsweise & technische Details · Vorteile & Nutzen · Praxisbeispiel & Einsatz · Hinweise & Best Practices · Lizenz & Verfügbarkeit · Fazit · Weiterführende Links. Leere Bereiche erscheinen öffentlich nicht; Shortcodes wie `[site-table id="1"]` werden aufgelöst. Die Inline-Formatierungsleiste (fett, kursiv, Link, Unterstreichen, Markieren, Durchstreichen, Code) ist in den Bereichen aktiv. „Link“ öffnet seit 4.3.5 das Panel „Link-Eigenschaften“ (Adresse, neuer Tab, Linkbeziehung `rel`; auch per Hover und **Strg+K**, siehe [POSTS.md](POSTS.md#links-im-editor-link-eigenschaften)); anders als das bisherige Editor.js-Werkzeug bleiben dabei `sponsored`, `ugc` und „gleicher Tab“ auch in Tabellen und Listen erhalten.

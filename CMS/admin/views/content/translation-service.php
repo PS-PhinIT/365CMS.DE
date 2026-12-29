@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Translation\MachineTranslationService;
 
 $tvData = $data['service'];
@@ -25,7 +26,7 @@ $tvNumber = static fn (int $value): string => number_format($value, 0, ',', '.')
     <?php if ($tvData['ready']): ?>
         <div class="card-body border-bottom">
             <p class="mb-3">Diesen Monat <?= $tvNumber($tvData['used']) ?> von <?= $tvNumber($tvData['limit']) ?> Zeichen an <?= $trsEsc($tvData['label']) ?> gesendet.</p>
-            <?php if ($tvData['locales'] !== [] && $data['types'] !== []): ?>
+            <?php if ($data['types'] !== [] && ($tvData['locales'] !== [] || array_filter($data['types'], TranslationRepository::isTableOnly(...)) !== [])): ?>
                 <form method="post" action="/admin/translations" class="d-flex flex-wrap gap-2 align-items-end">
                     <?= $trsCsrf ?>
                     <div>
@@ -37,12 +38,13 @@ $tvNumber = static fn (int $value): string => number_format($value, 0, ',', '.')
                     <div>
                         <label class="form-label mb-1" for="tvLocale">Sprache</label>
                         <select class="form-select" id="tvLocale" name="locale">
+                            <?php if (array_filter($data['types'], TranslationRepository::isTableOnly(...)) !== []): ?><option value="en">Englisch (nur Downloads und Wissensdatenbank)</option><?php endif; ?>
                             <?php foreach ($tvData['locales'] as $tvLocale): ?><option value="<?= $trsEsc($tvLocale) ?>"><?= $trsEsc(LocaleRegistry::label($tvLocale)) ?></option><?php endforeach; ?>
                         </select>
                     </div>
                     <button type="submit" name="action" value="translate_batch" class="btn btn-primary">Bis zu <?= TranslationsModule::BATCH_ITEMS ?> fehlende übersetzen</button>
                 </form>
-                <p class="form-hint mb-0">Jede Übersetzung wird als Entwurf gespeichert. Vorhandene Fassungen bleiben unverändert. Englisch übersetzt Du im Editor des Inhalts.</p>
+                <p class="form-hint mb-0">Jede Übersetzung wird als Entwurf gespeichert. Vorhandene Fassungen bleiben unverändert. Die englische Fassung von Beiträgen, Seiten und Einträgen übersetzt Du im Editor des Inhalts.</p>
             <?php endif; ?>
         </div>
     <?php endif; ?>

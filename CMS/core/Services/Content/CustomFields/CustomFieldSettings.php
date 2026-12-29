@@ -101,7 +101,7 @@ final class CustomFieldSettings
             }
         }
         if (CustomFieldTypes::hasSources($type)) {
-            $allowed = $type === CustomFieldTypes::TAXONOMY ? self::TAXONOMIES : CustomFieldDefinitionRepository::targets();
+            $allowed = $type === CustomFieldTypes::TAXONOMY ? self::TAXONOMIES : CustomFieldDefinitionRepository::contentTargets();
             $settings['sources'] = array_values(array_intersect(array_map('strval', array_keys($allowed)), is_array($input['sources'] ?? null) ? array_filter($input['sources'], 'is_string') : []));
         }
         if ($type === CustomFieldTypes::TAXONOMY || $type === CustomFieldTypes::USER) {

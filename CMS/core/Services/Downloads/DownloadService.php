@@ -22,6 +22,7 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\MediaService;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\PurifierService;
@@ -1424,6 +1425,11 @@ final class DownloadService
             'seo_description' => self::plainText((string) $value('seo_description'), 500),
             'seo_noindex' => DownloadSettings::toBool($value('seo_noindex', 0)) ? 1 : 0,
         ];
+
+        // Eigene Felder (4.4.0): geprüft von CustomFieldService::applyInput(); ohne Angabe bleiben sie unverändert.
+        if (array_key_exists(CustomFieldService::COLUMN, $input)) {
+            $data[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
+        }
 
         return [$data, $errors];
     }

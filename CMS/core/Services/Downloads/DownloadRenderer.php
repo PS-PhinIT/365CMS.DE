@@ -18,6 +18,8 @@ declare(strict_types=1);
 namespace CMS\Services\Downloads;
 
 use CMS\Logger;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\ThemeManager;
 
 if (!defined('ABSPATH')) {
@@ -67,6 +69,17 @@ final class DownloadRenderer
         return function_exists('cms_plugin_public_language') && cms_plugin_public_language() === 'en' ? 'en' : 'de';
     }
 
+    /** Sprache der Inhalte und Adressen; Beschriftungen gibt es nur auf Deutsch und Englisch (`language()`). */
+    public static function contentLocale(): string
+    {
+        return FeatureTranslation::requestLocale();
+    }
+
+    private static function localePrefix(string $locale): string
+    {
+        return $locale === 'en' || LocaleRegistry::isTableLocale($locale) ? '/' . $locale : '';
+    }
+
     public static function siteBase(): string
     {
         return rtrim(defined('SITE_URL') ? (string) SITE_URL : '', '/');
@@ -77,7 +90,7 @@ final class DownloadRenderer
      */
     public static function archiveUrl(string $lang = 'de', array $query = []): string
     {
-        $url = self::siteBase() . ($lang === 'en' ? '/en' : '') . '/downloads';
+        $url = self::siteBase() . self::localePrefix($lang) . '/downloads';
         $query = array_filter($query, static fn ($value): bool => $value !== '' && $value !== 0 && $value !== null);
 
         return $query !== [] ? $url . '?' . http_build_query($query) : $url;
@@ -85,12 +98,12 @@ final class DownloadRenderer
 
     public static function categoryUrl(string $slug, string $lang = 'de'): string
     {
-        return self::siteBase() . ($lang === 'en' ? '/en' : '') . '/downloads/category/' . rawurlencode($slug);
+        return self::siteBase() . self::localePrefix($lang) . '/downloads/category/' . rawurlencode($slug);
     }
 
     public static function singleUrl(string $slug, string $lang = 'de'): string
     {
-        return self::siteBase() . ($lang === 'en' ? '/en' : '') . '/downloads/' . rawurlencode($slug);
+        return self::siteBase() . self::localePrefix($lang) . '/downloads/' . rawurlencode($slug);
     }
 
     /** Kontrollierte Auslieferungs-URL (nie ein direkter Dateipfad). */
@@ -183,7 +196,7 @@ final class DownloadRenderer
             return $mode === 'preview' ? $this->notice(__('downloads.block.service_unavailable'), 'warning') : '';
         }
 
-        $items = $service->getMany($block['downloadIds']);
+        $items = FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $service->getMany($block['downloadIds']), self::contentLocale());
         $properties = $items !== [] ? $service->repository()->propertyValuesForItems(array_keys($items)) : [];
         $models = [];
         $warnings = [];
@@ -339,6 +352,8 @@ final class DownloadRenderer
     {
         $service = DownloadService::getInstance();
         $lang = self::language();
+        $locale = self::contentLocale();
+        $item = FeatureTranslation::localize(FeatureTranslation::DOWNLOAD, $item, $locale);
         $slug = (string) $item['slug'];
         $state = $service->accessState($item);
         $locked = $state !== DownloadService::ACCESS_GRANTED;
@@ -392,7 +407,7 @@ final class DownloadRenderer
             'slug' => $slug,
             'summary' => (string) ($item['summary'] ?? ''),
             'category' => (string) ($item['category_name'] ?? ''),
-            'category_url' => (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $lang) : '',
+            'category_url' => (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $locale) : '',
             'ext' => $ext,
             'ext_label' => $isExternal ? __('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file'),
             'file_group' => DownloadSettings::fileTypeGroup($ext),
@@ -423,7 +438,7 @@ final class DownloadRenderer
             'lock_state' => $locked ? $state : '',
             'lock_message' => $lockMessage,
             'login_url' => $state === DownloadService::ACCESS_LOGIN ? self::loginUrl() : '',
-            'single_url' => self::singleUrl($slug, $lang),
+            'single_url' => self::singleUrl((string) ($item['localized_slug'] ?? $slug), $locale),
             'button_label' => $buttonLabel,
             'aria_label' => $isExternal
                 ? sprintf(__('downloads.aria.external'), $title, $fileName)

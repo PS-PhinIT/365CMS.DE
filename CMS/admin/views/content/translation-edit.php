@@ -12,10 +12,13 @@ if (!defined('ABSPATH')) {
  * @var string $csrfToken
  */
 
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJsService;
+use CMS\Services\Knowledgebase\Service\SectionContent;
+use CMS\Services\Knowledgebase\Support\ContentSections;
 
 $trE = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $trRoute = TranslationsModule::ROUTE;
@@ -26,13 +29,23 @@ $trLang = LocaleRegistry::languageTag($trLocale);
 $trEntity = $data['entity'];
 $trValues = $data['values'];
 $trMeta = $trValues['meta'];
-$trSeoOnly = $trLocale === 'en';
+$trSeoOnly = (bool) $data['seo_only'];
+$trMetaFields = $data['meta_fields'];
 $trLabel = LocaleRegistry::label($trLocale);
-$trSourceUrl = ['post' => '/admin/posts?action=edit&id=', 'page' => '/admin/pages?action=edit&id=', 'content_entry' => '/admin/content-entries?action=edit&id='][$trType] . $trId;
+$trSourceUrl = ['post' => '/admin/posts?action=edit&id=', 'page' => '/admin/pages?action=edit&id=', 'content_entry' => '/admin/content-entries?action=edit&id=',
+    'download' => '/admin/downloads?action=edit&id=', 'kb_entry' => '/admin/knowledgebase?section=edit&id='][$trType] . $trId;
 $trSourceHtml = '';
+$trSourceSections = [];
 if (!$trSeoOnly) {
     try {
-        $trSourceHtml = \CMS\Services\EditorService::getInstance()->renderContent((string) ($trEntity['content'] ?? ''));
+        if ($trType === FeatureTranslation::KB_ENTRY) {
+            $trSourceSections = FeatureTranslation::split((string) $trEntity['content']);
+            foreach (SectionContent::instance()->renderEntrySections($trSourceSections) as $trSection) {
+                $trSourceHtml .= '<h4>' . $trE($trSection['heading']) . '</h4>' . $trSection['html'];
+            }
+        } else {
+            $trSourceHtml = \CMS\Services\EditorService::getInstance()->renderContent((string) ($trEntity['content'] ?? ''));
+        }
     } catch (\Throwable) {
     }
 }
@@ -109,20 +122,39 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                     <textarea class="form-control" dir="auto" id="trExcerpt" name="excerpt" rows="3" maxlength="5000" lang="<?= $trE($trLang) ?>"<?= trim((string) ($trEntity['excerpt'] ?? '')) !== '' ? ' aria-describedby="trExcerptSource"' : '' ?>><?= $trE($trValues['excerpt']) ?></textarea>
                                     <?php if (trim((string) ($trEntity['excerpt'] ?? '')) !== ''): ?><div class="form-hint" id="trExcerptSource">Deutsch: <?= $trE($trEntity['excerpt']) ?></div><?php endif; ?>
                                 </div>
-                                <div class="form-label">Inhalt</div>
                                 <?php
-                                $trContent = trim((string) $trValues['content']);
-                                try {
-                                    if ($trContent !== '') {
-                                        $trContent = (string) json_encode(EditorJsContentNormalizer::normalize($trContent), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE): string {
+                                    $content = trim($value);
+                                    try {
+                                        if ($content !== '') {
+                                            $content = (string) json_encode(EditorJsContentNormalizer::normalize($content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                                        }
+
+                                        return EditorJsService::getInstance()->render($name, $content, [
+                                            'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
+                                        ]);
+                                    } catch (\Throwable) {
+                                        return '<textarea class="form-control" name="' . $trE($name) . '" rows="10" aria-label="' . $trE($label) . '">' . $trE($value) . '</textarea>';
                                     }
-                                    echo EditorJsService::getInstance()->render('content', $trContent, [
-                                        'height' => 360, 'context' => 'cms-translation', 'aria_label' => 'Inhalt (' . $trLabel . ')', 'content_width' => 920, 'content_padding_x' => 28,
-                                    ]);
-                                } catch (\Throwable) {
-                                    echo '<textarea class="form-control" name="content" rows="10" aria-label="' . $trE('Inhalt (' . $trLabel . ')') . '">' . $trE($trValues['content']) . '</textarea>';
-                                }
-                                ?>
+                                };
+                                if ($trType === FeatureTranslation::KB_ENTRY): ?>
+                                    <div class="mb-3">
+                                        <label class="form-label" for="trTooltip">Tooltip-Text</label>
+                                        <textarea class="form-control" dir="auto" id="trTooltip" name="meta[tooltip_text]" rows="2" maxlength="5000" lang="<?= $trE($trLang) ?>"<?= trim((string) ($trEntity['tooltip_text'] ?? '')) !== '' ? ' aria-describedby="trTooltipSource"' : '' ?>><?= $trE($trMeta['tooltip_text'] ?? '') ?></textarea>
+                                        <?php if (trim((string) ($trEntity['tooltip_text'] ?? '')) !== ''): ?><div class="form-hint" id="trTooltipSource">Deutsch: <?= $trE($trEntity['tooltip_text']) ?></div><?php endif; ?>
+                                    </div>
+                                    <p class="form-hint">Leere Bereiche zeigt die Seite nicht an. Keyword, Synonyme und Kategorie gelten für alle Sprachen.</p>
+                                    <?php $trSections = FeatureTranslation::split((string) $trValues['content']);
+                                    foreach (ContentSections::definitions() as $trSection): ?>
+                                        <section class="mb-4">
+                                            <h4 class="mb-2"><?= $trE($trSection['label']) ?><?= ($trSourceSections[$trSection['column']] ?? '') === '' ? ' <span class="text-secondary fw-normal small">(im Deutschen leer)</span>' : '' ?></h4>
+                                            <?= $trEditor('section_' . $trSection['column'], $trSections[$trSection['column']] ?? '', $trSection['label'] . ' (' . $trLabel . ')', $trSection['height']) ?>
+                                        </section>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <div class="form-label"><?= $trType === FeatureTranslation::DOWNLOAD ? 'Beschreibung' : 'Inhalt' ?></div>
+                                    <?= $trEditor('content', (string) $trValues['content'], 'Inhalt (' . $trLabel . ')', 360) ?>
+                                <?php endif; ?>
                             </div>
                         </div>
                         <details class="card cms-collapsible-card mb-4">
@@ -134,7 +166,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                     <div class="card mb-4">
                         <div class="card-header"><h3 class="card-title">SEO (<?= $trE($trLabel) ?>)</h3></div>
                         <div class="card-body">
-                            <p class="form-hint mt-0">Leere Felder bildet das CMS aus Titel, Kurztext und Text dieser Sprache. Vorschaubild, Robots-Angaben und Schema-Typ gelten für alle Sprachen und stehen beim deutschen Inhalt.</p>
+                            <p class="form-hint mt-0">Leere Felder bildet das CMS aus Titel, Kurztext und Text dieser Sprache.<?= isset($trMetaFields['og_image']) ? ' Vorschaubild, Robots-Angaben und Schema-Typ gelten für alle Sprachen und stehen beim deutschen Inhalt.' : '' ?></p>
                             <div class="mb-3">
                                 <label class="form-label" for="trMetaTitle">Meta-Titel</label>
                                 <input type="text" class="form-control" id="trMetaTitle" name="meta[meta_title]" maxlength="255" lang="<?= $trE($trLang) ?>" value="<?= $trE($trMeta['meta_title'] ?? '') ?>">
@@ -143,6 +175,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                 <label class="form-label" for="trMetaDescription">Meta-Beschreibung</label>
                                 <textarea class="form-control" id="trMetaDescription" name="meta[meta_description]" rows="2" maxlength="2000" lang="<?= $trE($trLang) ?>"><?= $trE($trMeta['meta_description'] ?? '') ?></textarea>
                             </div>
+                            <?php if (isset($trMetaFields['canonical_url'])): ?>
                             <div class="mb-3">
                                 <label class="form-label" for="trCanonical">Canonical</label>
                                 <input type="text" class="form-control" id="trCanonical" name="meta[canonical_url]" maxlength="500" value="<?= $trE($trMeta['canonical_url'] ?? '') ?>" aria-describedby="trCanonicalHint">
@@ -161,6 +194,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                     </fieldset>
                                 <?php endforeach; ?>
                             </div>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </div>

@@ -123,6 +123,18 @@ final class LinkSources
             }
         };
 
+        // Eigene Felder und Sprachfassungen (4.4.0).
+        $extras = function (string $locale) use ($add, $row, $type, $id): void {
+            if (trim((string) ($row['custom_fields_json'] ?? '')) !== '') {
+                $values = CustomFieldValueBag::fromJson((string) $row['custom_fields_json'])->all();
+                array_walk_recursive($values, static fn (mixed $value) => $add($locale, 'custom_fields_json', $value, self::LOOSE));
+            }
+            foreach ($this->translations($type, $id) as $translation) {
+                $add((string) $translation['locale'], 'content_json', $translation['content_json']);
+                $add((string) $translation['locale'], 'excerpt', $translation['excerpt']);
+            }
+        };
+
         switch ($type) {
             case 'post':
             case 'page':
@@ -136,14 +148,7 @@ final class LinkSources
                 if ($type === 'reusable_block') {
                     break;
                 }
-                if (trim((string) ($row['custom_fields_json'] ?? '')) !== '') {
-                    $values = CustomFieldValueBag::fromJson((string) $row['custom_fields_json'])->all();
-                    array_walk_recursive($values, static fn (mixed $value) => $add('de', 'custom_fields_json', $value, self::LOOSE));
-                }
-                foreach ($this->translations($type, $id) as $translation) {
-                    $add((string) $translation['locale'], 'content_json', $translation['content_json']);
-                    $add((string) $translation['locale'], 'excerpt', $translation['excerpt']);
-                }
+                $extras('de');
                 break;
             case 'site_table':
                 $types = [];
@@ -174,11 +179,13 @@ final class LinkSources
                 foreach (self::KB_COLUMNS as $column) {
                     $add('', $column, $row[$column] ?? null);
                 }
+                $extras('');
                 break;
             case 'download':
                 $add('', 'summary', $row['summary'] ?? null);
                 $add('', 'description', $row['description'] ?? null);
                 $add('', 'external_links', $row['external_links'] ?? null, LinkWalker::SETTINGS);
+                $extras('');
                 break;
             case 'landing_section':
                 $add('', 'data', $row['data'] ?? null, LinkWalker::SETTINGS);
@@ -224,8 +231,9 @@ final class LinkSources
         }
         try {
             return $this->db->execute(
-                "SELECT locale, content_json, excerpt FROM {$this->prefix}content_translations WHERE entity_type = ? AND entity_id = ? AND locale NOT IN ('de', 'en')",
-                [$type, $id]
+                "SELECT locale, content_json, excerpt FROM {$this->prefix}content_translations WHERE entity_type = ? AND entity_id = ? AND locale NOT IN ('de', ?)",
+                // Englisch steht bei Beiträgen, Seiten und Einträgen in den Spalten und ist hier nur gespiegelt.
+                [$type, $id, TranslationRepository::isTableOnly($type) ? 'de' : 'en']
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
         } catch (\Throwable) {
             return [];

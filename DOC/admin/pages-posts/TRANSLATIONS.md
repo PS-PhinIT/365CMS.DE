@@ -4,14 +4,14 @@
 
 ## English (summary)
 
-*Content → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts, pages and entries of
-custom content types with the status of each content language: **missing**, **current** or **outdated** (the German source changed after the last sync).
+*Content → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts, pages, entries of
+custom content types, downloads and knowledge base entries with the status of each content language: **missing**, **current** or **outdated** (the German source changed after the last sync).
 
 German and English are always on; their texts stay in the content columns. *Content languages* switches on further languages
 (`manage_settings`), each with its own URLs (`/fr/…`), sitemap files, search index and feed. Their versions are stored in
 `content_translations` with title, slug, excerpt, content, SEO data, status (draft/published) and revisions. If a version is
 missing, posts and pages answer 404 or redirect (302) to the German version, as configured per type; entries of custom content
-types show the German text with the German canonical. Theme and form texts of further languages appear in English.
+types, downloads and knowledge base entries show the German text with the German canonical. Theme and form texts of further languages appear in English.
 
 Categories, tags and hub sites are translated on their own pages, menu items in the menu editor. Without a translation they
 appear in German. An internal menu link leads to the version in the visitor's language if there is one.
@@ -32,6 +32,7 @@ Inhaltstyp, eine Hub-Site oder ein Ordner liegt. Beim Abschalten bleiben die Üb
 |---|---|
 | Beiträge, Seiten | 404 oder Weiterleitung (302) zur deutschen Fassung, einstellbar je Typ; gilt auch für Englisch |
 | Einträge eigener Inhaltstypen | deutscher Text, Canonical zeigt auf die deutsche Adresse |
+| Downloads, Wissensdatenbank | deutscher Text, Canonical zeigt auf die deutsche Adresse; gilt auch für Englisch |
 | Kategorien, Schlagwörter | deutscher Name; das Archiv gibt es nur, wenn es Beiträge in der Sprache enthält |
 | Menüs | deutscher Text; das Ziel ist die Fassung der Sprache, sonst die deutsche Seite |
 | Hub-Sites | deutscher Text; ohne einen übersetzten Text zeigt der Canonical auf die deutsche Adresse |
@@ -66,6 +67,18 @@ Titel, Slug, Kurztext, Inhalt und SEO-Angaben (Titel, Beschreibung, Canonical, V
 deutsche Text zum Vergleich. Öffentlich ist eine Fassung nur mit dem Status *Veröffentlicht* und solange der Inhalt selbst
 öffentlich ist. Ein neuer Slug legt eine Weiterleitung von der alten Adresse an. Die letzten 20 Versionen lassen sich
 wiederherstellen.
+
+### Downloads und Wissensdatenbank
+
+Beide Bereiche haben nur deutsche Felder. Jede andere Sprache, auch Englisch, entsteht im Übersetzungseditor.
+
+- **Downloads:** Titel, Slug, Kurzbeschreibung, Beschreibung, SEO-Titel und SEO-Beschreibung. Die Adresse der Datei
+  (`/download/<slug>`), Versionen, Änderungsprotokoll, Eigenschaften und Kategorien sind für alle Sprachen gleich.
+- **Wissensdatenbank:** Titel, Slug, Kurzbeschreibung, Tooltip-Text und die acht Inhaltsbereiche. Fokusbegriff, Synonyme und
+  Kategorie gelten für alle Sprachen. Automatische Links führen auf fremdsprachigen Seiten zur Fassung dieser Sprache, wenn es
+  sie gibt.
+- Der deutsche Slug unter `/en/…` oder `/fr/…` leitet (301) zum Slug der Sprache weiter, ebenso der Slug einer anderen Sprache.
+- In weiteren Sprachen nennt die Glossar-Sitemap nur übersetzte Einträge.
 
 ### Kategorien, Schlagwörter und Hub-Sites
 
@@ -111,7 +124,7 @@ gehören Dienst, API-Schlüssel, Zeichenlimit je Monat und die Zustimmung *Texte
 ### Rechte
 
 `manage_translations` für die Seite; zusätzlich `edit_all_posts` (Beiträge), `manage_pages` (Seiten) bzw. das Recht des
-Inhaltstyps, bei Kategorien und Schlagwörtern `edit_all_posts`, bei Hub-Sites `manage_settings`. Veröffentlichen und Ändern veröffentlichter Fassungen folgen dem Freigaberecht des Inhalts. Sprachen ein- und
+Inhaltstyps, bei Kategorien und Schlagwörtern `edit_all_posts`, bei Hub-Sites `manage_settings`, bei Downloads `manage_downloads` und bei der Wissensdatenbank `manage_knowledgebase`. Veröffentlichen und Ändern veröffentlichter Fassungen folgen dem Freigaberecht des Inhalts. Sprachen ein- und
 ausschalten und den Übersetzungsdienst einrichten verlangt `manage_settings`. Alle Aktionen sind per CSRF geschützt und stehen im Audit-Log.
 
 ### Dateien

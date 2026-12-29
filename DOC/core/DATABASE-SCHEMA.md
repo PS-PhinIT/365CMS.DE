@@ -229,7 +229,7 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | Tabelle | Spalten | Zweck | Schema |
 |---|---|---|---|
 | `downloads_terms` | id, term_type, name, slug, description, icon, status, sort_order, legacy_id, created_at | Kategorien und Schlagwörter der Downloads (`term_type`) | v25 |
-| `downloads_items` | id, title, slug, summary, description, category_id, cover_media, file_type, author_name, license, requirements, external_links, is_signed, signature_info, access_level, access_roles, access_plans, status, previous_status, trashed_at, trashed_by, is_featured, sort_order, seo_title, seo_description, seo_noindex, download_count, download_count_base, legacy_id, created_by, updated_by, published_at, created_at, updated_at | Downloads mit Zugriffsregeln (`access_level`, `access_roles`, `access_plans`), SEO-Feldern und Papierkorb | v25 |
+| `downloads_items` | id, title, slug, summary, description, category_id, cover_media, file_type, author_name, license, requirements, external_links, is_signed, signature_info, access_level, access_roles, access_plans, status, previous_status, trashed_at, trashed_by, is_featured, sort_order, seo_title, seo_description, seo_noindex, download_count, download_count_base, legacy_id, created_by, updated_by, published_at, created_at, updated_at, custom_fields_json | Downloads mit Zugriffsregeln (`access_level`, `access_roles`, `access_plans`), SEO-Feldern und Papierkorb | v25 |
 | `downloads_versions` | id, download_id, version, status, current_flag, file_area, file_path, file_name, file_ext, mime_type, file_size, sha256, external_url, release_date, changelog, download_count, legacy_id, legacy_path, created_by, created_at | Versionen und Dateien je Download; höchstens eine aktuelle Version (`current_flag`) | v25 |
 | `downloads_item_terms` | download_id, term_id | Zuordnung Download zu Kategorie bzw. Schlagwort | v25 |
 | `downloads_property_values` | download_id, field_key, value | Eigene Eigenschaften je Download | v25 |
@@ -253,7 +253,7 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 
 | Tabelle | Spalten | Zweck | Schema |
 |---|---|---|---|
-| `kb_entries` | id, title, keyword, slug, excerpt, content, content_details, content_benefits, content_practice, content_notes, content_license, content_conclusion, content_links, tooltip_text, synonyms, category, priority, is_active, is_case_sensitive, is_whole_word, max_links_per_page, trashed_at, trashed_by, created_at, expires_at, review_due_at, expiry_notified_at, review_notified_at, updated_at | Knowledgebase-Einträge mit Begriff, Synonymen, Textbausteinen und Verlinkungsregeln; Ablauf und Prüfung wie bei `posts` | v25 |
+| `kb_entries` | id, title, keyword, slug, excerpt, content, content_details, content_benefits, content_practice, content_notes, content_license, content_conclusion, content_links, tooltip_text, synonyms, category, priority, is_active, is_case_sensitive, is_whole_word, max_links_per_page, trashed_at, trashed_by, created_at, expires_at, review_due_at, expiry_notified_at, review_notified_at, updated_at, custom_fields_json | Knowledgebase-Einträge mit Begriff, Synonymen, Textbausteinen und Verlinkungsregeln; Ablauf und Prüfung wie bei `posts` | v25 |
 | `kb_categories` | id, name, slug, sort_order, created_at, updated_at | Kategorien der Knowledgebase | v25 |
 | `kb_settings` | id, setting_key, setting_value, updated_at | Einstellungen der Knowledgebase | v25 |
 
@@ -437,7 +437,7 @@ Entwicklungsstand der Linie 4.4, nur hinzufügend:
 - Tabellen `link_targets` und `link_usages` (ebenfalls `FEATURE_TABLES_V30`): Links der Inhalte und ihr Prüfstand ([BROKEN-LINKS.md](../admin/seo/BROKEN-LINKS.md)); der erste Cron-Lauf füllt sie;
 - Tabelle `content_edit_locks` (ebenfalls `FEATURE_TABLES_V30`): Bearbeitungssperre für Beiträge und Seiten ([POSTS.md](../admin/pages-posts/POSTS.md#gleichzeitiges-bearbeiten)); sie enthält nur flüchtige Angaben und darf jederzeit geleert werden;
 - Tabellen `api_clients` und `api_client_usage` (ebenfalls `FEATURE_TABLES_V30`): Integrationen der verwalteten API und ihre Nutzung je Tag ([API-INTEGRATIONS.md](../admin/system-settings/API-INTEGRATIONS.md));
-- Spalte `custom_fields_json` (`LONGTEXT NULL`), angehängt an `posts`, `pages`, `post_revisions` und `page_revisions` (`SchemaManager::CUSTOM_FIELD_VALUE_TABLES`), Format `{"v":1,"fields":{"schluessel":wert}}`. `NULL` am Inhalt: keine Werte; `NULL` in `post_revisions`: vor 4.4.0 nicht erfasst, die Wiederherstellung behält dann die aktuellen Werte;
+- Spalte `custom_fields_json` (`LONGTEXT NULL`), angehängt an `posts`, `pages`, `post_revisions`, `page_revisions`, `downloads_items` und `kb_entries` (`SchemaManager::CUSTOM_FIELD_VALUE_TABLES`), Format `{"v":1,"fields":{"schluessel":wert}}`. `NULL` am Inhalt: keine Werte; `NULL` in `post_revisions`: vor 4.4.0 nicht erfasst, die Wiederherstellung behält dann die aktuellen Werte;
 - keine Datenübernahme.
 - Rückweg: Ein Code-Stand von 4.3 läuft gegen ein v30-Schema weiter und ignoriert Tabellen und Spalte; sein Datenbank-Update verweigert den Schema-Downgrade. Im alten Code gespeicherte Revisionen enthalten keine Feldwerte.
 

@@ -26,6 +26,9 @@ final class CustomFieldDefinitionRepository
     /** Kerntypen, an die sich Gruppen binden lassen; samt eigenen Inhaltstypen: targets(). @var array<string, string> */
     public const TARGETS = ['post' => 'Beiträge', 'page' => 'Seiten'];
 
+    /** Bereiche mit eigener Tabelle (4.4.0): Felder ja, aber weder Kategorie- und Vorlagenbedingungen noch Ziel von Verknüpfungen. */
+    public const FEATURE_TARGETS = ['download' => 'Downloads', 'kb_entry' => 'Wissensdatenbank'];
+
     public const DISPLAY_NONE = 'none';
     public const DISPLAY_AFTER_CONTENT = 'after_content';
     public const DISPLAYS = [
@@ -71,8 +74,14 @@ final class CustomFieldDefinitionRepository
         CustomFieldReferences::getInstance()->forget();
     }
 
-    /** @return array<string, string> Typ => Bezeichnung: Beiträge, Seiten und eigene Inhaltstypen, auch inaktive */
+    /** @return array<string, string> Typ => Bezeichnung, wo sich Gruppen anzeigen lassen; auch inaktive Inhaltstypen */
     public static function targets(): array
+    {
+        return self::contentTargets() + self::FEATURE_TARGETS;
+    }
+
+    /** @return array<string, string> Beiträge, Seiten und eigene Inhaltstypen: mögliche Ziele einer Verknüpfung */
+    public static function contentTargets(): array
     {
         $targets = self::TARGETS;
         foreach (ContentTypeRepository::getInstance()->all() as $type) {
