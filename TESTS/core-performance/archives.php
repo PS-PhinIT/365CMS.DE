@@ -271,7 +271,7 @@ T::run('Sortierung: Beiträge ohne Datum, gleiche Zeitpunkte, Gleichstand nach i
     }
 
     // Alle öffentlichen Listen mit Gleichstand-Regel (Protokoll der Seiten).
-    foreach (['/' => 'cms_posts p', '/blog' => 'cms_posts p', '/author/admin' => 'cms_posts p', '/tag/schlagwort-5' => 'cms_post_tag_rel ptr', '/feed' => 'cms_posts p'] as $path => $from) {
+    foreach (['/' => 'cms_posts p', '/blog' => 'cms_posts p', '/author/user-1' => 'cms_posts p', '/tag/schlagwort-5' => 'cms_post_tag_rel ptr', '/feed' => 'cms_posts p'] as $path => $from) {
         $page = request($base, $path, null, $stats, 'tie' . md5($path) . bin2hex(random_bytes(2)));
         $lists = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'FROM ' . $from) && preg_match('/ORDER BY (p\.published_at|ptr\.sort_at|COALESCE\(p\.published_at, p\.created_at\)) DESC/', $sql) === 1));
         T::check($lists !== [] && array_filter($lists, static fn (string $sql): bool => preg_match('/ORDER BY \S+ DESC, (p\.id|ptr\.post_id|pick\.id) DESC/', $sql) !== 1 && !str_contains($sql, ', p.id DESC')) === [], $path . ': Listen nach Datum mit Gleichstand-Regel id absteigend', implode("\n---\n", $lists));
@@ -422,7 +422,7 @@ T::run('Listenkennzahlen: ein Cache-Eintrag je Liste, Startseite liest nicht meh
     foreach (array_keys(archiveCacheSizes($siteDir)) as $file) {
         @unlink($siteDir . '/cache/' . $file);
     }
-    foreach (['/', '/blog', '/author/admin', '/', '/blog', '/author/admin'] as $path) {
+    foreach (['/', '/blog', '/author/user-1', '/', '/blog', '/author/user-1'] as $path) {
         request($base, $path, null, '', null);
     }
     $before = archiveCacheSizes($siteDir);
@@ -475,7 +475,7 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
         $archivePdo->query('ANALYZE TABLE cms_posts')->fetchAll();
         $expected = archiveReference($archivePdo, 'p.author_id = 1');
         foreach ([1, 2, (int) ceil(count($expected) / $listPerPage)] as $pageNo) {
-            $path = '/author/admin' . ($pageNo > 1 ? '?page=' . $pageNo : '');
+            $path = '/author/user-1' . ($pageNo > 1 ? '?page=' . $pageNo : '');
             request($base, $path, null, $stats, null);
             $page = request($base, $path, null, $stats, 'au' . $pageNo . bin2hex(random_bytes(2)));
             T::same(200, $page['status'], $path . ': Status 200');
@@ -510,22 +510,22 @@ T::run('Autorenarchiv: Existenz per LIMIT 1, Liste aus dem Index, Reihenfolge (P
         archiveCachesClear($siteDir);
     }
     $archivePdo->query('ANALYZE TABLE cms_posts')->fetchAll();
-    $page = request($base, '/author/admin', null, $stats, 'aex' . bin2hex(random_bytes(3)));
+    $page = request($base, '/author/user-1', null, $stats, 'aex' . bin2hex(random_bytes(3)));
     $expected = archiveReference($archivePdo, 'p.author_id = 1');
     $slice = array_slice($expected, 0, $listPerPage);
-    T::same($slice, archiveShown($page['body'], $slice), '/author/admin (40 Autoren): Beiträge in der Reihenfolge Datum, dann id absteigend');
+    T::same($slice, archiveShown($page['body'], $slice), '/author/user-1 (40 Autoren): Beiträge in der Reihenfolge Datum, dann id absteigend');
     $list = archiveLogged($page, static fn (string $sql): bool => str_contains($sql, 'p.author_id = ?') && str_contains($sql, 'OFFSET'));
     $plan = $list !== '' ? explainRows($archivePdo, $list, [1]) : [];
     $inner = array_values(array_filter($plan, static fn (array $r): bool => ($r['table'] ?? '') === 'p' && !in_array($r['type'] ?? '', ['eq_ref', 'const'], true)));
-    T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_locale_de', '/author/admin (40 Autoren): IDs über idx_posts_author_locale_de', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
-    T::check($plan !== [] && array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], '/author/admin (40 Autoren): ohne filesort', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
+    T::check(count($inner) === 1 && ($inner[0]['key'] ?? '') === 'idx_posts_author_locale_de', '/author/user-1 (40 Autoren): IDs über idx_posts_author_locale_de', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
+    T::check($plan !== [] && array_filter($plan, static fn (array $r): bool => str_contains((string) ($r['Extra'] ?? ''), 'filesort') && ($r['table'] ?? '') === 'p') === [], '/author/user-1 (40 Autoren): ohne filesort', (string) json_encode($plan, JSON_UNESCAPED_UNICODE));
     // Zählung beim Neuaufbau der Kennzahlen (nach jeder Änderung an Beiträgen): ebenfalls ganz aus dem Index je Sprache.
     archiveCachesClear($siteDir);
-    $cold = request($base, '/author/admin', null, $stats, 'acn' . bin2hex(random_bytes(3)));
+    $cold = request($base, '/author/user-1', null, $stats, 'acn' . bin2hex(random_bytes(3)));
     $count = archiveLogged($cold, static fn (string $sql): bool => preg_match('/^\s*SELECT (\/\*\+[^*]*\*\/ )?COUNT\(\*\) FROM cms_posts p WHERE p\.author_id = \?/', $sql) === 1);
     $countPlan = $count !== '' ? explainRows($archivePdo, $count, [1]) : [];
     $countDetail = (string) json_encode($countPlan, JSON_UNESCAPED_UNICODE);
-    T::check(($countPlan[0]['key'] ?? '') === 'idx_posts_author_locale_de' && preg_match('/(^|;\s*)Using index($|;)/', (string) ($countPlan[0]['Extra'] ?? '')) === 1, '/author/admin: Gesamtzahl ganz aus idx_posts_author_locale_de (ohne Zeilenzugriff)', $count . "\n" . $countDetail);
+    T::check(($countPlan[0]['key'] ?? '') === 'idx_posts_author_locale_de' && preg_match('/(^|;\s*)Using index($|;)/', (string) ($countPlan[0]['Extra'] ?? '')) === 1, '/author/user-1: Gesamtzahl ganz aus idx_posts_author_locale_de (ohne Zeilenzugriff)', $count . "\n" . $countDetail);
     $exists = archiveLogged($page, static fn (string $sql): bool => preg_match('/SELECT 1\s+FROM cms_posts\s+WHERE author_id = \?/', $sql) === 1);
     if ($exists !== '') {
         T::check(preg_match('/LIMIT 1\s*$/', $exists) === 1, 'Existenzprüfung des Autors mit LIMIT 1', $exists);

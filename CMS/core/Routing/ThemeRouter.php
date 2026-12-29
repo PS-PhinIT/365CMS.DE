@@ -29,8 +29,6 @@ if (class_exists(__NAMESPACE__ . '\\ThemeRouter', false)) {
 if (!class_exists(__NAMESPACE__ . '\\ThemeRouter', false)) {
 final class ThemeRouter
 {
-    private const SEARCH_RATE_LIMIT = 30;
-    private const SEARCH_RATE_WINDOW = 60;
 
     /**
      * Rückwärtskompatible Aliase für den Such-Scope (`?type=`).
@@ -196,10 +194,9 @@ final class ThemeRouter
         // Jede Suche führt mehrere LIKE-Scans über LONGTEXT-Spalten aus: Kontingent je IP,
         // damit Bots/Flooding die Datenbank nicht auslasten.
         if ($parsed['terms'] !== [] || $location !== '' || $filter !== '') {
-            $clientIp = \CMS\Security::getClientIp();
-            if (!\CMS\Security::checkDbRateLimit($clientIp, 'site_search', self::SEARCH_RATE_LIMIT, self::SEARCH_RATE_WINDOW)) {
+            if (!Services\SiteSearchService::claimSearch()) {
                 http_response_code(429);
-                header('Retry-After: ' . self::SEARCH_RATE_WINDOW);
+                header('Retry-After: ' . Services\SiteSearchService::RATE_WINDOW);
                 ThemeManager::instance()->render('search', [
                     'results' => [],
                     'query' => $query,
@@ -212,7 +209,6 @@ final class ThemeRouter
                 ]);
                 return;
             }
-            \CMS\Security::recordDbRateLimitAttempt($clientIp, 'site_search');
         }
 
         // Ohne verwertbaren Suchbegriff keine Inhaltstreffer (bisher listete eine leere Suche alle Seiten).
@@ -896,6 +892,29 @@ final class ThemeRouter
         return is_scalar($raw) ? max(1, (int) $raw) : 1;
     }
 
+    /**
+     * Zeilen eines Archivs. Mit Suchbegriff liest die Abfrage jeden Beitrag des Begriffs samt Inhalt: dann mit Zeitlimit und begrenzter
+     * Gleichzeitigkeit wie die Seitensuche ohne Index. Bricht sie ab, ist der Hinweis schon ausgegeben (null).
+     *
+     * @param list<mixed> $params
+     * @return list<object>|null
+     */
+    private function archiveRows(string $sql, array $params, string $query): ?array
+    {
+        if ($query === '') {
+            return Database::instance()->get_results($sql, $params) ?: [];
+        }
+
+        $rows = Services\SiteSearchService::getInstance()->limitedRows($sql, $params, 'posts');
+        if ($rows === null) {
+            Services\SiteSearchService::renderUnavailable($query, 503);
+
+            return null;
+        }
+
+        return array_map(static fn(array $row): object => (object) $row, $rows);
+    }
+
     public function renderCategoryArchive(string $slug): void
     {
         $slug = trim(rawurldecode($slug));
@@ -927,9 +946,12 @@ final class ThemeRouter
             $categoryData['slug'] = $categoryData['slug_en'];
         }
 
-        $query = trim(Request::stringFromGet('q'));
+        $query = mb_substr(trim(Request::stringFromGet('q')), 0, 120);
         $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
+        if ($query !== '' && Services\SiteSearchService::rejectThrottled($query)) {
+            return;
+        }
 
         $categoryIds = $this->archiveRepository->getCategoryArchiveIds((int) ($category->id ?? 0));
         if ($categoryIds === []) {
@@ -957,13 +979,18 @@ final class ThemeRouter
         // Ohne Suchbegriff wählte MySQL 8.0 bei 25.000 Beiträgen sonst den Einstieg über posts mit idx_expires (8.334 Zeilen, 5 %
         // gefiltert) statt über die Kategorie; MariaDB war schon vorher richtig.
         $joinOrder = 'STRAIGHT_JOIN ';
-        $total = (int) $db->get_var(
-            "SELECT {$joinOrder}COUNT(*)
+        $countRow = $this->archiveRows(
+            "SELECT {$joinOrder}COUNT(*) AS total
              FROM {$categoryPostsSql} cat
              JOIN {$prefix}posts p ON p.id = cat.id
              WHERE {$whereSql}",
-            $params
+            $params,
+            $query
         );
+        if ($countRow === null) {
+            return;
+        }
+        $total = (int) ($countRow[0]->total ?? 0);
         $totalPages = max(1, (int) ceil($total / $perPage));
         if (($query === '' && $total === 0) || $page > $totalPages) {
             $this->router->render404();
@@ -998,7 +1025,7 @@ final class ThemeRouter
                  WHERE {$whereSql}";
             $pickParams = $params;
         }
-        $posts = $db->get_results(
+        $posts = $this->archiveRows(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
             "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                     " . \cms_post_author_name_sql($locale) . " AS author_name
@@ -1012,8 +1039,12 @@ final class ThemeRouter
              LEFT JOIN {$prefix}users u ON u.id = p.author_id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
              ORDER BY pick.sort_at DESC, pick.id DESC",
-            $pickParams
-        ) ?: [];
+            $pickParams,
+            $query
+        );
+        if ($posts === null) {
+            return;
+        }
 
         ThemeManager::instance()->render('category', [
             'category' => $categoryData,
@@ -1075,7 +1106,7 @@ final class ThemeRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $locale = $this->getResolvedContentLocale();
-        $query = trim(Request::stringFromGet('q'));
+        $query = mb_substr(trim(Request::stringFromGet('q')), 0, 120);
         $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
@@ -1089,6 +1120,9 @@ final class ThemeRouter
         );
 
         if ($tagRow !== null) {
+            if ($query !== '' && Services\SiteSearchService::rejectThrottled($query)) {
+                return;
+            }
             $tagId = (int) ($tagRow->id ?? 0);
             $localeFilter = $this->buildPostLocaleAvailabilityExpression('p', $locale);
             $where = [\cms_post_publication_where('p'), $localeFilter, 'ptr.tag_id = ?'];
@@ -1107,6 +1141,12 @@ final class ThemeRouter
                  FROM {$prefix}post_tag_rel ptr
                  JOIN {$prefix}posts p ON p.id = ptr.post_id
                  WHERE {$whereSql}";
+            if ($query !== '') {
+                $countRows = $this->archiveRows($countSql, $params, $query);
+                if ($countRows === null) {
+                    return;
+                }
+            }
             $countRow = static function () use ($db, $countSql, $params): array {
                 $row = $db->get_row($countSql, $params);
 
@@ -1114,7 +1154,7 @@ final class ThemeRouter
             };
             $stats = $query === ''
                 ? $this->archiveRepository->listStats('tag:' . $tagId, $locale, $localeFilter, $countRow)
-                : $countRow();
+                : ['total' => (int) ($countRows[0]->total ?? 0), 'unsorted' => (int) ($countRows[0]->unsorted ?? 0)];
             $total = (int) ($stats['total'] ?? 0);
 
             $totalPages = max(1, (int) ceil($total / $perPage));
@@ -1145,7 +1185,7 @@ final class ThemeRouter
                     WHERE {$whereSql}
                     ORDER BY COALESCE(p.published_at, p.created_at) DESC, p.id DESC
                     LIMIT {$perPage} OFFSET {$offset}";
-            $posts = $db->get_results(
+            $posts = $this->archiveRows(
                 // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Werte über Platzhalter; Spalten- und Sprachausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
                 "SELECT p.*, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . ",
                         " . \cms_post_author_name_sql($locale) . " AS author_name
@@ -1154,8 +1194,12 @@ final class ThemeRouter
                  LEFT JOIN {$prefix}users u ON u.id = p.author_id
                  LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                  ORDER BY pick.sort_at DESC, pick.id DESC",
-                $params
-            ) ?: [];
+                $params,
+                $query
+            );
+            if ($posts === null) {
+                return;
+            }
 
             $tagSlugDe = trim((string) ($tagRow->slug ?? $normalizedSlug));
             $tagSlugEn = trim((string) ($tagRow->slug_en ?? ''));
@@ -1406,6 +1450,12 @@ final class ThemeRouter
      */
     private function resolveAuthorPageProfile(string $identifier, bool $viewerIsLoggedIn): ?array
     {
+        // Benutzernamen löst die Adresse nur für angemeldete Konten auf, sonst ließen sich Anmeldenamen durchprobieren.
+        // Verlinkt wird überall /author/user-<id>.
+        if (!$viewerIsLoggedIn && preg_match('/^(?:user-)?\d+$/', trim($identifier)) !== 1) {
+            return null;
+        }
+
         $memberService = Services\MemberService::getInstance();
         $author = $memberService->getPublicAuthorProfile($identifier, $viewerIsLoggedIn);
         if ($author !== null) {
@@ -2193,6 +2243,12 @@ final class ThemeRouter
 
     private function resolveSecurityContactEmail(): string
     {
+        // Die öffentliche Kontaktadresse geht vor: ADMIN_EMAIL ist zugleich Anmeldekennung.
+        $contact = trim((string) Services\OptionStore::getInstance()->get('contact_email', ''));
+        if (filter_var($contact, FILTER_VALIDATE_EMAIL) !== false) {
+            return $contact;
+        }
+
         if (defined('ADMIN_EMAIL')) {
             $adminEmail = trim((string) ADMIN_EMAIL);
             if ($adminEmail !== '') {

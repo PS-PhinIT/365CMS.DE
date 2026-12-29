@@ -347,6 +347,9 @@ final class DownloadFrontendController
         }
 
         $search = $settings->bool('show_search') ? DownloadService::plainText(is_scalar($_GET['q'] ?? null) ? (string) $_GET['q'] : '', 100) : '';
+        if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
+            return;
+        }
         $filters = ['status' => 'published', 'search' => $search];
         if ($category !== null) {
             $filters['category_id'] = (int) $category['id'];

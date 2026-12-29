@@ -61,20 +61,20 @@ T::run('Profil: interne Block-Vorlagen bleiben verborgen, Fehler speichert nicht
     $id = $site->createUser('mitglied', 'Mitglied-Passwort-1!');
     $jar = (string) $site->login('mitglied', 'Mitglied-Passwort-1!');
     $bio = '{"blocks":[{"type":"paragraph","data":{"text":"Über mich"}},{"type":"reusableBlock","data":{"id":1}}]}';
-    $send = static function (array $fields) use ($site, $jar): string {
+    $send = static function (array $fields) use ($site, $jar, $id): string {
         $html = $site->request('/member/profile', $jar)['body'];
         preg_match('/value="profile_save"/', $html, $match, PREG_OFFSET_CAPTURE);
         $form = substr($html, (int) strrpos(substr($html, 0, $match[0][1] ?? 0), '<form'));
         $site->request('/member/profile', $jar, $fields + ['csrf_token' => LiveSite::csrfToken($form), 'action' => 'profile_save', 'username' => 'mitglied', 'email' => 'mitglied@example.test']);
 
-        return $site->request('/author/mitglied', $jar)['body'];
+        return $site->request('/author/user-' . $id, $jar)['body'];
     };
     $meta = static fn (string $key): string => (string) $pdo->query("SELECT meta_value FROM cms_user_meta WHERE user_id = {$id} AND meta_key = '{$key}'")->fetchColumn();
     $page = $send(['bio' => $bio, 'location' => 'Ulm']);
     T::check(str_contains($page, 'Über mich') && !str_contains($page, 'INTERNER-TEXT'), 'eigener Text erscheint, die Vorlage nicht');
     T::check(!str_contains($meta('bio'), 'reusableBlock'), 'der Block wird nicht gespeichert', $meta('bio'));
     $pdo->prepare("UPDATE cms_user_meta SET meta_value = ? WHERE user_id = ? AND meta_key = 'bio'")->execute([$bio, $id]);
-    T::check(!str_contains($site->request('/author/mitglied', $jar)['body'], 'INTERNER-TEXT'), 'auch früher gespeicherte Blöcke bleiben ohne Wirkung');
+    T::check(!str_contains($site->request('/author/user-' . $id, $jar)['body'], 'INTERNER-TEXT'), 'auch früher gespeicherte Blöcke bleiben ohne Wirkung');
     $send(['username' => 'admin', 'location' => 'Bonn']);
     T::same('Ulm', $meta('location'), 'vergebener Benutzername: auch der Ort bleibt unverändert');
 });

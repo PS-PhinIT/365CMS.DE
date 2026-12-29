@@ -67,6 +67,9 @@ final class PublicController
         $publicLang = $this->resolvePublicLanguage();
         $uiText = $this->publicUiText($publicLang);
         $search = $this->sanitizeSearchTerm($_GET['q'] ?? '');
+        if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
+            return;
+        }
         $searchMode = $this->sanitizeSearchMode($_GET['search_mode'] ?? 'default');
         $category = $this->sanitizeCategoryFilter($_GET['category'] ?? '');
         $allowedPerPage = [25, 50, 100, 200];
@@ -120,6 +123,9 @@ final class PublicController
         $publicLang = $this->resolvePublicLanguage();
         $uiText = $this->publicUiText($publicLang);
         $search = $this->sanitizeSearchTerm($_GET['q'] ?? '');
+        if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
+            return;
+        }
         $searchMode = $this->sanitizeSearchMode($_GET['search_mode'] ?? 'default');
         $category = $this->sanitizeCategoryFilter($_GET['category'] ?? '');
         $allowedPerPage = [25, 50, 100, 200];

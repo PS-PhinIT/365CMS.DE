@@ -17,11 +17,17 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - *Formulare*: Unbekannte Platzhalter in Mailvorlagen bleiben leer, statt wörtlich in der Mail zu stehen. Text in geschweiften Klammern aus der Nachricht bleibt erhalten.
 - Eine neue Seite oder ein neuer Beitrag unter einer früher umbenannten Adresse ist erreichbar. Bisher leitete die alte automatische Weiterleitung weiter; von Hand angelegte Regeln bleiben unberührt.
 - *Mitgliederprofil*: Scheitert das Speichern, bleiben auch Ort, Social-Link, Bild und eigene Felder unverändert.
-- Neue Testsuiten `frontend-assets`, `forms` und `content-publishing`.
+- *Einstellungen → Allgemein*: Der Hinweis zum Standard-Editor nennt jetzt, wofür die Auswahl gilt; Seiten und Beiträge verwenden immer Editor.js.
+- Neue Testsuiten `frontend-assets`, `forms`, `content-publishing` und `public-abuse`.
 
 ### Sicherheit
 - Mitglieder konnten über ihren Profiltext interne Block-Vorlagen nach Nummer auslesen. Vorlagen, Formulare und Downloads wirken in Profiltexten nicht mehr, auch nicht in früher gespeicherten.
 - Wer einen Formulareingang endgültig löscht (von Hand, per Löschfrist oder Datenschutzanfrage), entfernt damit auch die zugehörigen Mails aus der Warteschlange. Mails von vor dem Update tragen keine Zuordnung; sie verschwinden mit der Aufbewahrungsfrist der Warteschlange.
+- Hinter einem CDN ließ sich mit dem Header `X-Forwarded-Host` eine Seite zwischenspeichern, deren Stile und Skripte auf die `www`-Variante der Adresse zeigten; andere Besucher sahen sie ohne Gestaltung. Es gilt jetzt der `Host`-Header.
+- Die Suchfelder in Kategorien, Schlagwörtern, Wissensdatenbank, Glossar, Downloads und Feeds zählen zum Kontingent der Seitensuche (30 je Minute und IP). In Kategorien und Schlagwörtern bricht eine zu lange Suche ab, statt die Datenbank zu blockieren.
+- Eingangsbestätigungen der Formulare und Bestätigungsmails des Newsletters sind je Postfach begrenzt. Bisher zählte jede Unteradresse (`name+1@…`) einzeln.
+- Die Admin-Adresse steht nicht mehr in den strukturierten Daten der Seiten, dort erscheint nur noch die Kontaktadresse aus den Einstellungen. `security.txt` nennt sie ebenfalls zuerst.
+- Autorenseiten unter dem Anmeldenamen (`/author/<name>`) gibt es nur noch für Angemeldete, weil sich Anmeldenamen sonst durchprobieren ließen. Das CMS selbst verlinkt `/author/user-<id>`; eigene Links auf den Namen bitte anpassen.
 
 ## [4.3.9] - 2026-12-28
 

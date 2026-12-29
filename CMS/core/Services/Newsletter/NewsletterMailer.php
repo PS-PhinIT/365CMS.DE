@@ -24,6 +24,8 @@ if (!defined('ABSPATH')) {
 final class NewsletterMailer
 {
     public const MAIL_SOURCE = 'newsletter';
+    /** Bestätigungsmails je Postfach und Tag, Unteradressen zählen gemeinsam. */
+    public const CONFIRMATION_MAILBOX_LIMIT = 5;
 
     /**
      * Inhalt einer Kampagne: eigener Inhalt, sonst Inhalt der Vorlage.
@@ -120,6 +122,21 @@ final class NewsletterMailer
     }
 
     /**
+     * Höchstens CONFIRMATION_MAILBOX_LIMIT Bestätigungsmails je Postfach und Tag: Jede Unteradresse („opfer+1@“) ist ein eigener
+     * Abonnent mit eigener Wartezeit, erreicht aber dasselbe Postfach.
+     */
+    private static function claimMailbox(string $email): bool
+    {
+        $mailbox = \CMS\Security::mailboxIdentifier($email);
+        if (!\CMS\Security::checkDbIdentifierRateLimit($mailbox, 'newsletter_confirm', self::CONFIRMATION_MAILBOX_LIMIT, 86400)) {
+            return false;
+        }
+        \CMS\Security::recordDbRateLimitAttempt(\CMS\Security::getClientIp(), 'newsletter_confirm', $mailbox);
+
+        return true;
+    }
+
+    /**
      * Bestätigungsmail (Double-Opt-In). Wird direkt versendet; nur wenn das scheitert, über die Warteschlange.
      *
      * RACE-03: Vor dem Versand wird er atomar beansprucht (`NewsletterRepository::claimConfirmationSend()`): höchstens eine Mail je
@@ -134,6 +151,11 @@ final class NewsletterMailer
         $id = (int) ($subscriber['id'] ?? 0);
         $previous = $repo->claimConfirmationSend($id, $force);
         if ($previous === false) {
+            return false;
+        }
+        if (!$force && !self::claimMailbox((string) ($subscriber['email'] ?? ''))) {
+            $repo->releaseConfirmationSend($id, $previous);
+
             return false;
         }
         // Token, Adresse und Sprache nach der Beanspruchung frisch lesen: Der übergebene Stand kann veraltet sein (eine

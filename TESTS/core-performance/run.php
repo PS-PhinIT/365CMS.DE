@@ -75,7 +75,7 @@ function pages(): array
         ['Seite', '/seite-5', null, 19, 200],
         ['Kategorie', '/kategorie/kategorie-3', null, 20, 200],
         ['Schlagwort', '/tag/schlagwort-5', null, 18, 200],
-        ['Autor', '/author/admin', null, 21, 200],
+        ['Autor', '/author/user-1', null, 21, 200],
         ['Suche', '/search?q=Technik', null, 26, 200],
         ['Suche ohne Treffer', '/search?q=xyznichtda', null, 24, 200],
         ['404', '/gibt-es-nicht-12345', null, 19, 404],

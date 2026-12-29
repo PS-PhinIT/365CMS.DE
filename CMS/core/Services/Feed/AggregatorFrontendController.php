@@ -107,6 +107,9 @@ final class AggregatorFrontendController
         }
 
         $search = self::searchTerm();
+        if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
+            return;
+        }
         $filters = ['public' => true];
         if ($search !== '') {
             $filters['search'] = $search;
@@ -165,6 +168,9 @@ final class AggregatorFrontendController
         }
 
         $search = self::searchTerm();
+        if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
+            return;
+        }
         $filters = ['public' => true, 'category_id' => (int) $category['id']];
         if ($search !== '') {
             $filters['search'] = $search;

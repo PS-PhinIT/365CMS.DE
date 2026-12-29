@@ -56,12 +56,13 @@ function coLoadOrdersFunction(string $name): void
 }
 
 T::run('Bestätigungsmail: Kennung je Postfach und Name ohne Satzzeichen-Buchstaben (ACCESS-07)', static function (): void {
-    coLoadOrdersFunction('cms_checkout_confirmation_identifier');
+    defined('ABSPATH') || define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
+    require_once dirname(__DIR__, 2) . '/CMS/core/Security.php';
     coLoadOrdersFunction('cms_checkout_mail_name');
     $same = ['opfer@example.test', 'OPFER@Example.TEST', 'opfer+1@example.test', 'opfer+x+y@example.test', '"opfer"@example.test', '"op\\fer"@example.test', '"opfer+2"@example.test'];
-    T::same(array_fill(0, count($same), 'opfer@example.test'), array_map('cms_checkout_confirmation_identifier', $same), 'Groß-/Kleinschreibung, Subadresse und Anführungszeichen: dieselbe Kennung');
-    T::same(['jdoe@gmail.com', 'jdoe@gmail.com', 'j.doe@example.test', '+x@example.test', 'opfer@[127.0.0.1]'], array_map('cms_checkout_confirmation_identifier', ['J.Doe+news@GoogleMail.com', 'jdoe@gmail.com', 'j.doe@example.test', '+x@example.test', 'opfer@[127.0.0.1]']), 'Punkte nur bei Gmail, „+“ am Anfang bleibt, andere Domains unverändert');
-    T::check(cms_checkout_confirmation_identifier('opfer@example.test') !== cms_checkout_confirmation_identifier('opfer2@example.test'), 'verschiedene Postfächer: verschiedene Kennungen');
+    T::same(array_fill(0, count($same), 'opfer@example.test'), array_map(\CMS\Security::mailboxIdentifier(...), $same), 'Groß-/Kleinschreibung, Subadresse und Anführungszeichen: dieselbe Kennung');
+    T::same(['jdoe@gmail.com', 'jdoe@gmail.com', 'j.doe@example.test', '+x@example.test', 'opfer@[127.0.0.1]'], array_map(\CMS\Security::mailboxIdentifier(...), ['J.Doe+news@GoogleMail.com', 'jdoe@gmail.com', 'j.doe@example.test', '+x@example.test', 'opfer@[127.0.0.1]']), 'Punkte nur bei Gmail, „+“ am Anfang bleibt, andere Domains unverändert');
+    T::check(\CMS\Security::mailboxIdentifier('opfer@example.test') !== \CMS\Security::mailboxIdentifier('opfer2@example.test'), 'verschiedene Postfächer: verschiedene Kennungen');
 
     $cases = [
         'evilꓸcom ꓽ login' => 'evil com login',     // U+A4F8/U+A4FD (Lisu-Tonbuchstaben, \p{Lm})
