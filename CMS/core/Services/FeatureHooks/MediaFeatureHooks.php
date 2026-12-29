@@ -66,6 +66,15 @@ final class MediaFeatureHooks
             }
         }, 62);
 
+        // 4.4.1: abgebrochene Uploads in Teilstücken nach 24 Stunden löschen.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            try {
+                \CMS\Services\Media\ChunkedUploadService::getInstance()->cleanupExpired();
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('media')->warning('Unvollständige Uploads konnten nicht gelöscht werden.', ['exception' => $e->getMessage()]);
+            }
+        }, 63);
+
         if (defined('CMS_MODE') && CMS_MODE === 'web') {
             Hooks::addAction('body_end', [self::class, 'printSchema'], 20);
         }

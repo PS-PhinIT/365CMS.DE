@@ -49,6 +49,7 @@ foreach ($providers as $provider) {
             'summary_enabled' => !empty($provider['summary_enabled']),
             'seo_meta_enabled' => !empty($provider['seo_meta_enabled']),
             'editorjs_enabled' => !empty($provider['editorjs_enabled']),
+            'alt_text_enabled' => !empty($provider['alt_text_enabled']),
             'beta_only' => !empty($provider['beta_only']),
             'secret_configured' => !empty($provider['secret_configured']),
         ];
@@ -739,6 +740,7 @@ if (empty($summary['translation_ready'])) {
                             <div class="col-md-4">
                                 <?php $renderSwitch('ai_seo_meta_enabled', 'SEO-/Meta-Helfer erlauben', !empty($features['ai_seo_meta_enabled'])); ?>
                                 <?php $renderSwitch('ai_editorjs_enabled', 'Editor.js-Integration erlauben', !empty($features['ai_editorjs_enabled'])); ?>
+                                <?php $renderSwitch('ai_alt_text_enabled', 'Alternativtexte für Bilder vorschlagen', !empty($features['ai_alt_text_enabled']), 'Auf Knopfdruck in der Mediathek. Das Bild geht verkleinert und ohne Metadaten an den Provider.'); ?>
                                 <?php $renderSwitch('ai_beta_providers_enabled', 'Beta-Provider ausdrücklich erlauben', !empty($features['ai_beta_providers_enabled']), 'Erforderlich für Provider mit dem Profil „Nur Beta“.'); ?>
                                 <?php $renderSwitch('ai_external_provider_data_sharing_enabled', 'Externe Datenweitergabe erlauben', !empty($features['ai_external_provider_data_sharing_enabled']), 'Erforderlich, bevor Inhalte an Cloud-Provider übermittelt werden.'); ?>
                             </div>
@@ -861,8 +863,9 @@ if (empty($summary['translation_ready'])) {
                                         <div class="col-md-4"><?php $renderSwitch('provider_translation_enabled', 'Übersetzung', !empty($activeProvider['translation_enabled'])); ?></div>
                                         <div class="col-md-4"><?php $renderSwitch('provider_summary_enabled', 'Zusammenfassungen', !empty($activeProvider['summary_enabled'])); ?></div>
                                         <div class="col-md-4"><?php $renderSwitch('provider_rewrite_enabled', 'Content-Entwürfe', !empty($activeProvider['rewrite_enabled'])); ?></div>
-                                        <div class="col-md-6"><?php $renderSwitch('provider_seo_meta_enabled', 'SEO-Metadaten', !empty($activeProvider['seo_meta_enabled'])); ?></div>
-                                        <div class="col-md-6"><?php $renderSwitch('provider_editorjs_enabled', 'Editor.js-Kontext', !empty($activeProvider['editorjs_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_seo_meta_enabled', 'SEO-Metadaten', !empty($activeProvider['seo_meta_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_editorjs_enabled', 'Editor.js-Kontext', !empty($activeProvider['editorjs_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_alt_text_enabled', 'Bilder (Alternativtexte)', !empty($activeProvider['alt_text_enabled']), 'Das Modell muss Bilder verarbeiten können.'); ?></div>
                                     </div>
                                 </div>
                             </div>

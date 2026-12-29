@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\PublicApi;
 
+use CMS\Services\Media\MediaPresentation;
 use CMS\Database;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -80,6 +81,14 @@ final class ApiMediaReader
     }
 
     /** @return array<string, mixed> */
+    /** @return array{x: int, y: int}|null */
+    private static function focus(string $path): ?array
+    {
+        $value = sscanf((string) (MediaPresentation::entries()[$path]['f'] ?? ''), '%d%% %d%%');
+
+        return is_array($value) && isset($value[0], $value[1]) ? ['x' => (int) $value[0], 'y' => (int) $value[1]] : null;
+    }
+
     private function item(string $path, ?object $texts): array
     {
         $file = rtrim((string) UPLOAD_PATH, '/\\') . '/' . $path;
@@ -97,6 +106,8 @@ final class ApiMediaReader
             'title' => trim((string) ($texts->title ?? '')),
             'alt' => trim((string) ($texts->alt_text ?? '')),
             'caption' => trim((string) ($texts->caption ?? '')),
+            // 4.4.1: Prozentwerte für `object-position`, null = Bildmitte.
+            'focus' => self::focus($path),
         ];
     }
 }

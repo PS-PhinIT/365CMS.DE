@@ -41,7 +41,7 @@ final class OpenAiCompatibleProvider extends AbstractPromptingAiProvider
     {
         $payload = [
             'model' => $this->getDefaultModel(),
-            'messages' => $messages,
+            'messages' => self::openAiMessages($messages),
             'temperature' => (float) ($options['temperature'] ?? 0.2),
         ];
 

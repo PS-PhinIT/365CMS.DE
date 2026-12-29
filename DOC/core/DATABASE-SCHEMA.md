@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Schema:** `v30` | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Schema:** `v30` | **Status:** Stable
 
 ## English (summary)
 

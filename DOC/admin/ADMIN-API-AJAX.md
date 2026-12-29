@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: API, AJAX und JSON-Endpunkte
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -36,6 +36,7 @@ Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 40
 | `POST /admin/ai-translate-editorjs` | `admin_ai_editorjs_translation` | KI-Übersetzung von Editor.js-Inhalten (blockweise) |
 | `POST /admin/translation-service` | `admin_translation_service` | Übersetzungsdienst (DeepL, Google Translate) für die englische Ansicht; Antwort wie bei der KI-Übersetzung, gespeichert wird nichts |
 | `POST /admin/ai-generate-seo-metadata` | `admin_ai_seo_metadata` | KI-SEO-Metadaten |
+| `POST /admin/media-edit-api` | `admin_media_edit` | Mediathek: `save` (Alternativtext, Fokuspunkt), `crop`, `replace`, `suggest_alt`; Capability `manage_media` |
 | `POST /admin/error-report` | `admin_error_report` | Fehlerbericht speichern |
 | `POST /admin/monitor-cron-runner` | `admin_system_cron_runner` | Cron direkt/Loopback aus dem Admin |
 

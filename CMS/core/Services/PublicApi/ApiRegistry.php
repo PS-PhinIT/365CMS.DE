@@ -113,7 +113,7 @@ final class ApiRegistry
                 'fields' => ['type' => 'array', 'items' => self::ref('Field')], 'available_locales' => $strings,
             ], $postOnly),
             'Field' => $object(['key' => $string, 'label' => $string, 'type' => $string, 'value' => ['description' => 'Text, Zahl, Ja/Nein oder Liste, je nach Feldtyp'], 'links' => ['type' => 'array', 'items' => $object(['title' => $string, 'url' => $url])]]),
-            'Media' => $object(['path' => $string, 'url' => $url, 'mime_type' => $nullable($string), 'size' => $nullable($integer), 'width' => $nullable($integer), 'height' => $nullable($integer), 'title' => $string, 'alt' => $string, 'caption' => $string]),
+            'Media' => $object(['path' => $string, 'url' => $url, 'mime_type' => $nullable($string), 'size' => $nullable($integer), 'width' => $nullable($integer), 'height' => $nullable($integer), 'title' => $string, 'alt' => $string, 'caption' => $string, 'focus' => $nullable($object(['x' => $integer, 'y' => $integer]))]),
             'Address' => $object(['type' => $string, 'id' => $integer, 'url' => $url, 'updated_at' => $date]),
         ];
     }

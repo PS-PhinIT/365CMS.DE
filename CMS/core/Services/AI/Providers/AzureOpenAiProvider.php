@@ -68,7 +68,7 @@ final class AzureOpenAiProvider extends AbstractPromptingAiProvider
     public function complete(array $messages, array $options = []): string
     {
         $payload = [
-            'messages' => $messages,
+            'messages' => self::openAiMessages($messages),
             'temperature' => (float) ($options['temperature'] ?? 0.2),
         ];
 

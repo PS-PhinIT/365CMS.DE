@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Landingpage
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **Route:** `/admin/landing-page` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_landing_page`
 
 ## English (summary)

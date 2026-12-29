@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Medien-Upload
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/media.php`, `CMS/admin/modules/media/MediaModule.php`, `CMS/core/Services/MediaService.php`, `CMS/core/Services/Media/UploadHandler.php`, `CMS/core/Services/Media/ImageProcessor.php`, `CMS/core/Services/Media/ImageOrientation.php`, `CMS/core/Services/Media/ImageMetadataStripper.php`, `CMS/core/Services/FileUploadService.php`, `CMS/core/Services/MediaDeliveryService.php`, `CMS/core/Services/EditorJsService.php`
 
 ## English (summary)
@@ -44,12 +44,28 @@ There are three upload entry points: the admin media library (`/admin/media`, fo
 
 Fehler liefern `{"error":"…","new_token":"…"}` und werden über den Logger protokolliert. Das zurückgegebene Token immer für den nächsten Upload verwenden.
 
+### Upload in Teilstücken
+
+Seit 4.4.1 nimmt `POST /api/upload` große Dateien in Teilen an (`window.cmsUploadFile()` in `CMS/assets/js/upload-chunks.js`). Jede Anfrage trägt `chunk_action` und das aktuelle Token; jede Antwort enthält ein neues.
+
+| `chunk_action` | Felder | Antwort |
+|---|---|---|
+| `start` | `name`, `size`, `path`, `fingerprint` (optional) | `id`, `offset`, `chunk_size`; bei bekannter `fingerprint` der Stand des offenen Uploads |
+| `append` | `upload_id`, `offset`, `chunk` (Datei), `sha256` (optional) | `offset`, `complete`; `409` mit dem richtigen `offset`, wenn das Teilstück nicht passt |
+| `finish` | `upload_id` | wie beim einfachen Upload |
+| `abort` | `upload_id` | – |
+
+- Beim Start werden Endung, Größe, Zielordner, Kontingent und freier Speicherplatz geprüft. Offen sind je Konto höchstens 20 Uploads, für Mitglieder 5; offene Uploads zählen zum Kontingent.
+- Die Teile liegen unter `upload-parts/` im privaten Speicher. Ein Upload gehört dem Konto, das ihn begonnen hat.
+- Beim Abschluss gelten Rechte und Ziel erneut, dann folgen dieselben Prüfungen wie oben ab Schritt 7. Eine abgelehnte Datei wird gelöscht.
+- Nach 24 Stunden ohne neue Daten entfernt der stündliche Cron den Rest.
+
 ### Validierungsregeln (Admin-Upload)
 
 | Prüfung | Regel |
 |---|---|
-| Batch | max. 20 Dateien, max. 100 MB gesamt, Dateiname max. 180 Zeichen |
-| Größe | `max_upload_size` (Standard `64M`, 1–256 MB) und PHP-Limits (`upload_max_filesize`, `post_max_size`) |
+| Batch (ohne JavaScript) | max. 20 Dateien, max. 100 MB gesamt, Dateiname max. 180 Zeichen |
+| Größe | `max_upload_size` (Standard `64M`, 1–2048 MB); die PHP-Grenzen (`upload_max_filesize`, `post_max_size`) gelten nur je Teilstück |
 | Typgruppen | `allowed_types` (`image`, `document`, `archive`, `video`, `audio`) |
 | Gefährliche Endungen | `php`, `php3`–`php5`, `phtml`, `phar`, `exe`, `com`, `bat`, `cmd`, `ps1`, `sh`, `pl`, `cgi`, `jar`, `msi`, `vbs`, `scr`, `dll`, `asp`, `aspx`, `jspx` (bei `block_dangerous_types`) |
 | Inhalt | MIME via `finfo` passend zur Endung; Bilder werden dekodiert (`validate_image_content`) |
@@ -69,7 +85,7 @@ Metadaten entfernen (`strip_exif`; auch bei erhaltenen Originalen ohne Neukodier
 1. Bild hochladen (Bibliothek oder direkt im Editor-Bildblock).
 2. Alt-Text in der Bibliothek pflegen (Sammelaktion `alt_text_update`, max. 255 Zeichen).
 3. Als Beitragsbild wählen oder im Editor einfügen.
-4. Beim Ersetzen über „Ersetzen“ (gleicher Dateiname) bleiben alle Verweise gültig.
+4. *Datei ersetzen* tauscht den Inhalt, alle Verweise bleiben gültig.
 5. Vor dem Löschen Nutzung prüfen (`usage_filter=used`, Tab „Beitrags- & Site-Medien“).
 
 ### Bekannter Hinweis

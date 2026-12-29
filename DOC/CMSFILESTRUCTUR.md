@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Schema:** v30
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable | **Schema:** v30
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 457 |
+| `CMS/admin/` | 459 |
 | `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 627 |
 | `CMS/themes/` | 39 |
@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 31 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 42 stylesheets |
-| `CMS/assets/js/` | 68 scripts + 35 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 70 scripts + 35 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 Minified companions / Minifizierte Begleiter (since/seit 4.3.6): next to every own admin source matching `css/admin*.css`, `css/editor-ui.css`, `js/admin*.js`, `js/editor-*.js` and `js/editor-blocks/*.js` lies a generated `*.min.css` or `*.min.js` (`CMS\Services\AdminAssetMinifier`). They are not counted or listed above; `cms_asset_url()` serves them while they match their source. / Neben jeder eigenen Admin-Quelle aus diesen Mustern liegt eine erzeugte Datei `*.min.css` bzw. `*.min.js`; sie sind oben nicht gezählt und nicht einzeln genannt. Icon subset / Icon-Teilmenge: `tabler-icons/tabler-icons.admin.css` holds only the Tabler icon classes named in the code (`CMS\Services\AdminIconSubset`); generated together with the minified files. / enthält nur die im Code genannten Tabler-Icon-Klassen und wird mit den minifizierten Dateien erzeugt.
 
@@ -179,7 +179,7 @@ Subdirectories:
 | `core/Cli/` | `AbstractCommand.php`, `Application.php`, `Command.php`, `Input.php`, `Output.php`, `OutputCapture.php` (4.3.3: stray output / Ausgaben neben Output abfangen), `PluginCommands.php` (plugin commands / Plugin-Befehle, `cms_cli_commands`), `SecretInput.php` (password from STDIN / Passwort von STDIN), `UsageException.php` (4.3.0: console framework for `cli.php` / Rahmen der Konsole); `Commands/`: `AlertsAckCommand.php`, `AlertsCheckCommand.php`, `AlertsListCommand.php`, `AlertsResolveCommand.php` (4.3.3), `AlertsTestCommand.php`, `BackupCreateCommand.php`, `BackupListCommand.php`, `BackupOffsiteRetryCommand.php`, `BackupRunDueCommand.php`, `BackupRestoreCommand.php`, `BackupVerifyCommand.php`, `CacheClearCommand.php`, `CheckCommand.php`, `CronRunCommand.php`, `CronStatusCommand.php`, `DiagnoseCommand.php`, `MaintenanceCommand.php`, `OpcacheResetCommand.php`, `QueueReleaseStaleCommand.php`, `QueueRunCommand.php`, `QueueStatusCommand.php`, `RetentionRunCommand.php`, `SchemaStatusCommand.php`, `SchemaUpdateCommand.php`, `SearchReindexCommand.php`, `SitemapRegenerateCommand.php`, `StatusCommand.php`, `UpdateCheckCommand.php`, `UpdatePreflightCommand.php`, `UserCreateCommand.php`, `UserLookup.php`, `UserMfaResetCommand.php`, `UserResetPasswordCommand.php`, `UserUnlockCommand.php`, `WebhooksDeliverCommand.php`; 4.3.0: `CommunityRecountCommand.php`; 4.3.6: `MediaRepairPathsCommand.php` (`media:repair-paths`), `MediaRepairReferencesCommand.php` (4.3.11) |
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
 | `core/Db/` | `SchemaTrackingPdo.php` (4.3.6: PDO connection of `CMS\Database` that reports DDL to the existence cache / PDO-Verbindung, die DDL an den Existenz-Cache meldet) |
-| `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `PublicPageOptimizer.php` and `PrefetchRequest.php` (4.4.0: loading behaviour of public pages / Ladeverhalten öffentlicher Seiten), `ListPagination.php` (4.3.6: page number and page size of admin lists / Seitenzahl und Seitengröße der Admin-Listen), `Request.php`, `SessionLock.php` |
+| `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `PublicPageOptimizer.php` and `PrefetchRequest.php` (4.4.0: loading behaviour of public pages / Ladeverhalten öffentlicher Seiten), `MediaOutputRewriter.php` (4.4.1: focal point and replaced files / Fokuspunkt und ersetzte Dateien), `ListPagination.php` (4.3.6: page number and page size of admin lists / Seitenzahl und Seitengröße der Admin-Listen), `Request.php`, `SessionLock.php` |
 | `core/Member/` | `PluginDashboardRegistry.php`, `MemberI18n.php`, `MemberSanitizer.php` (member-area texts and input sanitising / Texte und Eingabebereinigung des Mitgliederbereichs) |
 | `core/Ops/` | `JobLock.php`, `JobLockException.php`, `OpcacheResetRequest.php` (4.3.2), `OpsContext.php`, `Preflight.php`, `PreflightReport.php`, `Redactor.php`, `RunResult.php` (4.3.0: job locks, pre-flight checks, run results, redaction / Betriebssperren, Vorprüfung, Laufergebnis, Redigieren) |
 | `core/Routing/` | `AdminRouter.php`, `ApiRouter.php`, `MemberRouter.php`, `PublicRouter.php`, `SsoRouter.php` (4.1.0, Entra ID), `PaymentRouter.php` (4.1.0, `/payments/webhook/*`, `/payments/return/*`), `ThemeArchiveRepository.php`, `ThemeRouter.php`, `ContentVisibility.php` (4.3.6, Sichtbarkeit privater und unveröffentlichter Inhalte) |
@@ -417,6 +417,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-icons.js`
 - `admin-knowledgebase.js`
 - `admin-legal-sites.js`
+- `admin-media-edit.js`
 - `admin-media-integrations.js`
 - `admin-media-license.js`
 - `admin-media-tools.js`
@@ -461,6 +462,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `site-tables.js`
 - `tabler-bootstrap-bridge.js`
 - `timeline.js`
+- `upload-chunks.js`
 - `web-vitals.js`
 
 ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
@@ -486,7 +488,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 457 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 459 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -494,7 +496,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 457 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 459 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

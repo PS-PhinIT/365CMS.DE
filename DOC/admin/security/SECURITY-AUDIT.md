@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Sicherheits-Audit
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **Route:** `/admin/security-audit` | **Capability:** `manage_settings` | **Core-Modul:** `security`
 
 ## English (summary)

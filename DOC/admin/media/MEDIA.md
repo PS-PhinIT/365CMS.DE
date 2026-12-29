@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -9,12 +9,13 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 
 - Tabs: `library` (default), `featured`, `check`, `categories`, `settings`.
 - Actions: `upload`, `replace_item`, `replace_items`, `create_folder`, `rename_item`, `move_item`, `delete_item`, `bulk_items`, `assign_category`, `add_category`, `delete_category`, `save_settings`, `start/process/cancel_media_processing_job`.
-- Upload batch: max. 20 files and 100 MB per request, file names max. 180 characters. Raster images above 50 megapixels are rejected before decoding (`ImagePixelLimit`, constant `CMS_MAX_IMAGE_PIXELS`); member uploads via `/api/upload` and images members insert through Editor.js (`/api/media`, folder `editorjs/user-<id>`) share one storage quota (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB; Editor.js images count since 4.3.6).
+- Upload batch without JavaScript: max. 20 files and 100 MB per request, file names max. 180 characters. Raster images above 50 megapixels are rejected before decoding (`ImagePixelLimit`, constant `CMS_MAX_IMAGE_PIXELS`); member uploads via `/api/upload` and images members insert through Editor.js (`/api/media`, folder `editorjs/user-<id>`) share one storage quota (`CMS_MEMBER_UPLOAD_QUOTA_MB`, default 200 MB; Editor.js images count since 4.3.6).
 - Delivery of protected files goes through `GET /media-file?path=…` (`MediaDeliveryService`); empty files are sent with `Content-Length: 0` (since 4.3.4). Hidden paths are never delivered; the exception for old elFinder thumbnails (`.elfinder/.tmb/`) was removed in 4.3.6.
 - `protect_uploads_dir` writes `uploads/.htaccess` only when its content changes (since 4.3.6, no longer on every `MediaService` instantiation). It keeps the rules of the shipped file (`-MultiViews`, scripts and hidden files denied case-insensitively, fallback without `mod_authz_core`); turning the option off keeps those rules and removes only the generated header and cache rules. The image rule is case-insensitive (`IMG_0001.JPG` is shown inline and cached).
 - Editor.js uploads with date folders (`organize_month_year`) return the real path since 4.3.6; `php cli.php media:repair-paths [--dry-run]` moves files misplaced by 4.3.5 and earlier to the path the content references.
 - `strip_exif` (default on) removes EXIF/GPS, XMP, IPTC and comments from JPEG, PNG and WebP on every upload path. Preserved originals (library, member uploads, replace, Editor.js images) are cleaned without re-encoding (`ImageMetadataStripper`, encoded pixels unchanged, ICC profile and orientation retained); other JPEG/PNG paths may re-encode with GD, while WebP is still cleaned without re-encoding. Every GD output applies JPEG EXIF orientation (`ImageOrientation`, all eight values) and keeps alpha. GD's EXIF reader is JPEG-only.
 - Optional AVIF derivatives (`auto_avif`, `AvifDerivativeService`) with `<picture>` output (`display: contents`), deleting an image also removes its generated sizes/WebP/AVIF, and a persistent usage index (`media_usage`, `MediaUsageIndex`, extensible via `cms_register_media_reference_extractors`).
+- Since 4.4.1: focal point and cropping per image, *Replace file* for every file type (name, address and references stay; sizes, WebP and AVIF are rebuilt; the website appends `?v=<time>` for 60 days so browsers fetch the new file), uploads in parts beyond the PHP limits, and optional AI suggestions for alternative texts (off by default).
 
 ## Deutsch
 
@@ -32,6 +33,10 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 | Auslieferung | `CMS/core/Services/MediaDeliveryService.php` → `GET /media-file` | Geschützte Dateien, Member-Uploads; Byte-Bereiche (`Range`), leere Dateien mit `Content-Length: 0` |
 | Upload-API | `ApiRouter`: `POST /api/upload`, `GET\|POST /api/media` | Editor- und Plugin-Uploads. `/api/media` prüft seit 4.3.1 gegen die gespeicherten Medien-Einstellungen (vorher gegen die Werkseinstellungen) |
 | Metadaten | `CMS/config/media-meta.json` | Kategorien, Tags, Alt-Texte. Schreibzugriffe laufen über `MediaRepository::updateMeta()` unter einer Dateisperre (`media-meta.json.lock`), damit sich parallele Uploads, Papierkorb und Import nicht gegenseitig überschreiben. Je Datei: `getFileMeta()`, `setFileMeta()` (ersetzen/entfernen), `mergeFileMeta()` (einzelne Felder). |
+| Fokuspunkt, Ersetzung | `Media/MediaPresentation.php`, `CMS/core/Http/MediaOutputRewriter.php` | Felder `focus` und `replaced_at` der Dateiangaben; Ausgabe in der fertigen Seite |
+| Teilstücke | `Media/ChunkedUploadService.php`, `Media/LocalUploadSource.php`, `CMS/assets/js/upload-chunks.js` | Upload über die PHP-Grenzen hinaus |
+| Bearbeiten | `CMS/admin/media-edit-api.php`, `CMS/assets/js/admin-media-edit.js` | Dialoge „Bild bearbeiten“ und „Datei ersetzen“ |
+| Vorschläge | `Media/AltTextSuggestionService.php` | Alternativtext durch den eingerichteten KI-Anbieter |
 | Einstellungen | `CMS/config/media-settings.json` | siehe Tab „Einstellungen“ |
 
 ### Tab „Bibliothek“ (`library`)
@@ -39,9 +44,43 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 - **Navigation:** Ordnerbaum über `?path=`; Ansicht `?view=list|grid`.
 - **Filter:** Suche `q` (max. 120 Zeichen), `file_type` (`image`, `document`, `video`, `audio`, `archive`, `other`), `extension`, `size_filter` (`tiny` … `huge`), `modified_filter` (`today`, `7d`, `30d`, `year`), `usage_filter` (`used`, `unused`), `category`, `orphan_days` (0/30/90/180/365 Tage ungenutzt).
 - **Ordner `member/`:** enthält Uploads von Mitgliedern. Das Öffnen verlangt eine Bestätigung (`confirm_member=1`).
-- **Einzelaktionen:** Upload, Ersetzen (gleicher Dateiname, Verweise bleiben gültig), Umbenennen, Verschieben, Löschen (in den Papierkorb, [../pages-posts/TRASH.md](../pages-posts/TRASH.md)), Kategorie zuweisen.
+- **Einzelaktionen:** Upload, [Bild bearbeiten](#bild-bearbeiten), [Datei ersetzen](#datei-ersetzen), Umbenennen, Verschieben, Löschen (in den Papierkorb, [../pages-posts/TRASH.md](../pages-posts/TRASH.md)), Kategorie zuweisen.
 - **Umbenennen und Verschieben:** Erzeugte Größen, WebP- und AVIF-Fassungen wandern mit. Dateien, die laut Verwendungsindex in Inhalten stehen (oder Ordner mit solchen Dateien), lassen sich nicht umbenennen oder verschieben, weil die Verweise sonst ins Leere zeigen würden (seit 4.1.6).
 - **Sammelaktionen (`bulk_items`):** `delete`, `move`, `assign_category`, `tag_add`, `tag_replace`, `tag_remove`, `tag_clear` (max. 20 Tags à 40 Zeichen), `alt_text_update` (max. 255 Zeichen je Datei).
+
+### Bild bearbeiten
+
+*Aktionen → Bild bearbeiten* (seit 4.4.1) öffnet einen Dialog mit zwei Bereichen. Alles lässt sich mit Maus, Finger, Tastatur und über Zahlenfelder einstellen.
+
+**Alternativtext und Fokuspunkt.** Der Fokuspunkt ist die Stelle, die sichtbar bleibt, wenn das Theme ein Bild beschneidet, z. B. in Kacheln und Titelbildern. Er steht als `focus` (Prozent von links und oben) in `media-meta.json` und wandert mit Umbenennen, Verschieben, Papierkorb und Export. Die Mitte ist der Normalfall und wird nicht gespeichert.
+
+Auf der Website erhält das `<img>` die Eigenschaft `--cms-focus`. Das Standard-Theme und die Inhaltsblöcke werten sie aus. Eigene Themes ergänzen ihre Regeln:
+
+```css
+.meine-kachel img { object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
+```
+
+Für Hintergrundbilder liefert `CMS\Services\Media\MediaPresentation::focusForUrl($url)` den Wert, z. B. `30% 20%`, sonst einen leeren Text. Die REST-API nennt ihn je Datei als `focus`.
+
+**Zuschneiden.** Ausschnitt frei oder in festem Seitenverhältnis. Das Ergebnis liegt als neue Datei neben dem Original (`name-zuschnitt.jpg`, mit Kategorie, Tags, Lizenz und Alternativtext) oder ersetzt es überall. Möglich für JPEG, PNG, WebP und unbewegte GIFs, mindestens 10 × 10 Pixel. Ein vorhandener Fokuspunkt wird umgerechnet.
+
+**Vorschlag erzeugen.** Erscheint nur, wenn *KI-Dienste → Einstellungen → Alternativtexte für Bilder vorschlagen* an ist und der aktive Anbieter Bilder verarbeiten darf ([../ai/AI-SERVICES.md](../ai/AI-SERVICES.md)). Übertragen wird eine Fassung mit höchstens 1024 Pixeln Kantenlänge ohne Metadaten, Dateiname und Pfad. Der Text landet nur im Feld; gespeichert wird er mit *Speichern*. Dateien unter `member/` und in Systemordnern sind ausgeschlossen.
+
+### Datei ersetzen
+
+*Aktionen → Datei ersetzen* (seit 4.4.1 für alle Dateien, vorher nur für Beitragsbilder) tauscht den Inhalt aus. Name, Adresse, Alternativtext, Kategorie, Tags und Lizenz bleiben, alle Verweise gelten weiter.
+
+- **Bilder** dürfen das Format wechseln: Ein PNG für `foto.jpg` wird als JPEG gespeichert. Andere Dateien brauchen dieselbe Endung.
+- **Bildgrößen, WebP und AVIF** entstehen aus dem neuen Bild neu, und zwar dieselben Fassungen wie zuvor, auch wenn die Automatik inzwischen aus ist. Selbst hochgeladene Dateien mit ähnlichem Namen bleiben unberührt.
+- **Browser-Cache:** Die Website hängt 60 Tage lang `?v=<Zeit>` an die Adresse. Das gilt für Bilder, Videos und Links in Seiten; fest verdrahtete Hintergrundbilder in Stylesheets zeigen das neue Bild erst nach Ablauf der Cache-Dauer.
+- **Maße:** Inhaltsblöcke merken sich Breite und Höhe. Ändert sich das Seitenverhältnis, gelten die Maße der neuen Datei; ein Fokuspunkt wird dann entfernt.
+- Die alte Datei lässt sich nicht wiederherstellen.
+
+### Große Dateien
+
+Dateien über der PHP-Grenze (`upload_max_filesize`, `post_max_size`) überträgt der Browser in Teilstücken von höchstens 8 MB. Es gilt nur noch `max_upload_size` (bis 2048 MB), bei Mitgliedern `member_max_upload_size` und das Speicherkontingent. Reißt die Verbindung ab, sendet der Browser mehrmals nach. Dieselbe Datei erneut zu wählen, setzt den Upload bis zu 24 Stunden lang fort. Unvollständige Uploads liegen im privaten Speicher und werden danach gelöscht. Ablauf und Prüfungen: [../../workflow/MEDIA-UPLOAD-WORKFLOW.md](../../workflow/MEDIA-UPLOAD-WORKFLOW.md#upload-in-teilstücken).
+
+Bilder werden im Arbeitsspeicher bereinigt. Reicht `memory_limit` dafür nicht, lehnt das CMS sie mit einem Hinweis ab.
 
 ### Verwendungsnachweis
 
@@ -82,7 +121,7 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 
 | Gruppe | Option | Standard |
 |---|---|---|
-| Upload | `max_upload_size` | `64M` (1–256 MB) |
+| Upload | `max_upload_size` | `64M` (1–2048 MB) |
 | | `allowed_types` | `image`, `document`, `archive`, `video`, `audio` |
 | Dateinamen | `sanitize_filenames`, `unique_filenames`, `lowercase_filenames` | an, an, aus |
 | Ablage | `organize_month_year` (Unterordner `JJJJ/MM/TT`, auch für Editor.js-Uploads und Theme-Logos) | aus |
@@ -117,7 +156,7 @@ Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkatego
 
 ### Upload-Prüfung
 
-1. Anzahl (≤ 20) und Gesamtgröße (≤ 100 MB) des Batches, Dateinamenslänge (≤ 180). Für Mitglieder-Uploads über `/api/upload` zusätzlich das Speicherkontingent je Mitglied (`Media\MemberUploadQuota`, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, Standard 200 MB, `0` = ohne Grenze; Prüfung und Ablage unter einer Sperre je Mitglied, seit 4.2.6). Bilder, die Mitglieder über ein WYSIWYG-Profilfeld einfügen (`/api/media`), liegen seit 4.3.1 öffentlich unter `editorjs/user-<id>/`; es gelten `member_uploads_enabled`, `member_max_upload_size` und `member_allowed_types`. Seit 4.3.6 zählen sie zum selben Kontingent: Belegt sind `member/user-<id>` und `editorjs/user-<id>` zusammen, sowohl bei `/api/upload` als auch bei `upload_image` und `fetch_image` (Bild per URL, mit der Größe der heruntergeladenen Datei); Prüfung und Ablage laufen unter derselben Sperre je Mitglied. Über dem Kontingent antwortet `/api/media` mit `success: 0`, `code: upload.member_quota_exceeded` und einer Meldung mit der Grenze.
+1. Größe je Datei (`max_upload_size`). Ohne JavaScript zusätzlich Anzahl (≤ 20), Gesamtgröße (≤ 100 MB) und Dateinamenslänge (≤ 180) je Anfrage. Für Mitglieder-Uploads über `/api/upload` zusätzlich das Speicherkontingent je Mitglied (`Media\MemberUploadQuota`, Konstante `CMS_MEMBER_UPLOAD_QUOTA_MB` in `config/app.php`, Standard 200 MB, `0` = ohne Grenze; Prüfung und Ablage unter einer Sperre je Mitglied, seit 4.2.6). Bilder, die Mitglieder über ein WYSIWYG-Profilfeld einfügen (`/api/media`), liegen seit 4.3.1 öffentlich unter `editorjs/user-<id>/`; es gelten `member_uploads_enabled`, `member_max_upload_size` und `member_allowed_types`. Seit 4.3.6 zählen sie zum selben Kontingent: Belegt sind `member/user-<id>` und `editorjs/user-<id>` zusammen, sowohl bei `/api/upload` als auch bei `upload_image` und `fetch_image` (Bild per URL, mit der Größe der heruntergeladenen Datei); Prüfung und Ablage laufen unter derselben Sperre je Mitglied. Über dem Kontingent antwortet `/api/media` mit `success: 0`, `code: upload.member_quota_exceeded` und einer Meldung mit der Grenze.
 2. Erweiterung gegen `allowed_types`; gefährliche Endungen (`php`, `php3`–`php5`, `phtml`, `phar`, `exe`, `com`, `bat`, `cmd`, `ps1`, `sh`, `pl`, `cgi`, `jar`, `msi`, `vbs`, `scr`, `dll`, `asp`, `aspx`, `jspx`) werden abgelehnt, solange `block_dangerous_types` aktiv ist.
 3. MIME-Typ via `finfo` gegen die Erweiterung; Bilder werden bei `validate_image_content` dekodiert. Vorher prüft `Media\ImagePixelLimit` die Bildmaße im Dateikopf: Rasterbilder über 50 Megapixel werden abgelehnt (Schutz vor Dekompressionsbomben, Konstante `CMS_MAX_IMAGE_PIXELS` in `config/app.php`, mindestens 1 Megapixel, seit 4.2.6). Dieselbe Prüfung läuft in allen Bild-Ladern (`ImageProcessor`, `ImageService`, `MediaService`).
 4. Dateiname bereinigen und eindeutig machen (bei JPEG, PNG, GIF und WebP gilt der Dateistamm als belegt, wenn im Ordner schon ein Bild eines dieser Formate mit gleichem Stamm liegt: `urlaub.jpg` neben `urlaub.webp` wird zu `urlaub-1.jpg`, weil die WebP-Begleitdatei sonst das vorhandene WebP-Original überschriebe; ohne `unique_filenames` wird der Upload abgelehnt), dann Bildverarbeitung (Metadaten entfernen und EXIF-Ausrichtung anwenden, siehe „Metadaten, Ausrichtung und Transparenz“; skalieren, WebP, Thumbnails).

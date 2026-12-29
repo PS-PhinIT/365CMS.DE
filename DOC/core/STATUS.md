@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Implementierungsstatus
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Schema:** v30 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Schema:** v30 | **Status:** Stable
 
 ## English (summary)
 
@@ -12,8 +12,8 @@ Runtime snapshot verified against 4.2.0 on 2026-11-23; 4.2.21 to 4.2.23 (2026-12
 
 | Merkmal | Wert | Quelle |
 |---|---|---|
-| Core-Version | `4.4.0`, Release `2026-12-29`, Status `stable` (eigene Felder und Inhaltstypen, weitere Sprachen, Live-Vorschau, verwaltete API, Zeitplan für Sicherungen, Broken Link Checker; 4.3.11: Verweise auf fehlende Bilder, gleiche Warnungen im Protokoll zusammengefasst; 4.3.10: Korrekturen und Absicherung; 4.3.9: Datenbank-Wartung und Kapazitätsprüfung; 4.3.8: Prüfung von Webserver und `.htaccess`; 4.3.7: korrigierte WebP-Massenkonvertierung; davor alle Befunde aus dem Audit der Linie 4.3.x, Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ und Korrekturen aus den Audits von 4.2.0 und 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren und Vorprüfung, Alarme) | `CMS/core/Version.php`, `CMS/update.json` |
-| Schema | `v30` im Release 4.4.0 (133 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, `alert_state` aus `FEATURE_TABLES_V28` sowie `spam_blacklist` und `monitoring_trends` aus `FEATURE_TABLES_V29`, zwölf aus `FEATURE_TABLES_V30`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, `SchemaManager::FEATURE_TABLES_V29`, `SchemaManager::FEATURE_TABLES_V30`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
+| Core-Version | `4.4.1`, Release `2026-12-29`, Status `stable` (Mediathek mit Fokuspunkt, Zuschnitt, Ersetzen und Upload in Teilstücken; 4.4.0: eigene Felder und Inhaltstypen, weitere Sprachen, Live-Vorschau, verwaltete API, Zeitplan für Sicherungen, Broken Link Checker; 4.3.11: Verweise auf fehlende Bilder, gleiche Warnungen im Protokoll zusammengefasst; 4.3.10: Korrekturen und Absicherung; 4.3.9: Datenbank-Wartung und Kapazitätsprüfung; 4.3.8: Prüfung von Webserver und `.htaccess`; 4.3.7: korrigierte WebP-Massenkonvertierung; davor alle Befunde aus dem Audit der Linie 4.3.x, Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ und Korrekturen aus den Audits von 4.2.0 und 4.3.0; seit 4.3.0 Konsole `cli.php`, gemeinsame Sperren und Vorprüfung, Alarme) | `CMS/core/Version.php`, `CMS/update.json` |
+| Schema | `v30` seit 4.4.0 (133 Tabellen: 90 bis `v26`, 28 des Community-Moduls aus `v27`, `FEATURE_TABLES_V27`, `alert_state` aus `FEATURE_TABLES_V28` sowie `spam_blacklist` und `monitoring_trends` aus `FEATURE_TABLES_V29`, zwölf aus `FEATURE_TABLES_V30`) | `SchemaManager::SCHEMA_VERSION`, `MigrationManager::SCHEMA_VERSION`, `SchemaManager::FEATURE_TABLES_V26`, `SchemaManager::FEATURE_TABLES_V27`, `SchemaManager::FEATURE_TABLES_V28`, `SchemaManager::FEATURE_TABLES_V29`, `SchemaManager::FEATURE_TABLES_V30`, [DATABASE-SCHEMA.md](DATABASE-SCHEMA.md) |
 | PHP | ≥ 8.4.1 | `CMS_MIN_PHP_VERSION` in `CMS/config.php` und `CMS\Version::MIN_PHP` (es zählt das Maximum, `Version::minimumPhp()`), `min_php` in `update.json` |
 | Datenbank | MySQL ≥ 5.7 / MariaDB (empfohlen MySQL 8.0+ / MariaDB 10.6+) | Update-Preflight |
 | Standard-Theme | `cms-default` 1.3.0 („Meridian CMS Default“) | `CMS/themes/cms-default/theme.json` |

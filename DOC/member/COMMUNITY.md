@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder: Community (Forum)
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **Adressen:** `/forum`, `/forum/mitglieder/{id}`, `/member/plugin/community`
 
 ## English (summary)

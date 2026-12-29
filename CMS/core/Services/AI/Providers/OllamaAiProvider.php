@@ -70,7 +70,10 @@ final class OllamaAiProvider extends AbstractPromptingAiProvider
             'model' => $this->getDefaultModel(),
             'stream' => false,
             'format' => (string) ($options['format'] ?? ''),
-            'messages' => $messages,
+            // Ollama erwartet Bilder als Base64-Liste an der Nachricht.
+            'messages' => array_map(static fn (array $message): array => isset($message['images'])
+                ? ['images' => array_column($message['images'], 'data')] + $message
+                : $message, $messages),
             'options' => [
                 'temperature' => (float) ($options['temperature'] ?? 0.2),
             ],

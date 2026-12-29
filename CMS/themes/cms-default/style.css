@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.3.0
+Version: 1.3.1
 Author: PHINIT.DE
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -1768,7 +1768,7 @@ img { display: block; max-width: 100%; }
   overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
-.hero-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hero-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
 .hero-image-icon { opacity: .15; z-index: 1; }
 .hero-image-icon svg { width: 90px; height: 90px; fill: #fff; }
 .hero-cat-badge {
@@ -1845,7 +1845,7 @@ img { display: block; max-width: 100%; }
   display: flex; align-items: center; justify-content: center;
   position: relative;
 }
-.art-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.art-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
 .art-thumb svg { width: 28px; height: 28px; fill: rgba(255,255,255,.15); }
 .art-body { min-width: 0; }
 .art-cat {
@@ -1884,7 +1884,7 @@ img { display: block; max-width: 100%; }
   overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
-.card-thumb img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.card-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: var(--cms-focus, 50% 50%); position: absolute; inset: 0; }
 .card-thumb svg { width: 36px; height: 36px; fill: rgba(255,255,255,.12); }
 .card-thumb .card-cat {
   position: absolute;
@@ -2016,7 +2016,7 @@ img { display: block; max-width: 100%; }
 .author-chip .name { font-size: .82rem; font-weight: 600; color: var(--ink); }
 .author-chip .role { font-size: .7rem; color: var(--ink-ghost); }
 .post-featured-image { max-width: var(--col); margin: 0 auto 2rem; padding: 0 1.5rem; }
-.post-featured-image img { width: 100%; border-radius: var(--r); aspect-ratio: 16/9; object-fit: cover; }
+.post-featured-image img { width: 100%; border-radius: var(--r); aspect-ratio: 16/9; object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
 
 /* === POST BODY === */
 .post-body { max-width: var(--col); margin: 0 auto; padding: 0 1.5rem 3rem; font-family: var(--font-serif); font-size: .97rem; line-height: 1.85; color: var(--ink-soft); }
@@ -2085,7 +2085,7 @@ img { display: block; max-width: 100%; }
 .cms-custom-fields__section > summary { padding: .55rem 0; border-top: 1px solid var(--rule); font-weight: 600; cursor: pointer; }
 .cms-custom-fields__links { margin: 0; padding-left: 1.1rem; }
 .cms-custom-fields__gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
-.cms-custom-fields__gallery img { width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.cms-custom-fields__gallery img { width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
 .cms-custom-fields .cms-field-icon, .cms-custom-fields .cms-field-color { vertical-align: -.2em; }
 .cms-custom-fields__item--embed, .cms-custom-fields__item--form, .cms-custom-fields__item--table, .cms-custom-fields__item--gallery { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 480px) { .cms-custom-fields__item { grid-template-columns: minmax(0, 1fr); } }
@@ -2146,7 +2146,7 @@ img { display: block; max-width: 100%; }
 .related-card { border: 1px solid var(--rule); border-radius: var(--r); overflow: hidden; background: var(--surface); transition: box-shadow .15s; }
 .related-card:hover { box-shadow: var(--shadow-sm); }
 .related-card .rc-img { height: 90px; background: var(--ink); display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
-.related-card .rc-img img { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; }
+.related-card .rc-img img { width: 100%; height: 100%; object-fit: cover; object-position: var(--cms-focus, 50% 50%); position: absolute; inset: 0; }
 .related-card .rc-img svg { width: 28px; height: 28px; fill: rgba(255,255,255,.1); }
 .related-card .rc-body { padding: .7rem .8rem; }
 .related-card .rc-cat { font-size: .62rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text, var(--accent)); margin-bottom: .25rem; }
@@ -2530,6 +2530,7 @@ img { display: block; max-width: 100%; }
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: var(--cms-focus, 50% 50%);
 }
 
 .post-featured-figure img,

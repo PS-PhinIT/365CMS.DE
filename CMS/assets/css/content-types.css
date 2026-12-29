@@ -3,7 +3,7 @@
 .cms-entries__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1.5rem; margin: 0 0 2rem; padding: 0; list-style: none; }
 .cms-entries__item { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--rule, rgba(127, 127, 127, .35)); border-radius: var(--r, 4px); background: var(--surface, transparent); }
 .cms-entries__media { display: block; aspect-ratio: 16 / 9; overflow: hidden; }
-.cms-entries__media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cms-entries__media img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: var(--cms-focus, 50% 50%); }
 .cms-entries__body { padding: 1rem 1.25rem 1.25rem; }
 .cms-entries__title { margin: 0; font-size: 1.15rem; line-height: 1.35; overflow-wrap: anywhere; }
 .cms-entries__title a { color: inherit; text-decoration: none; }

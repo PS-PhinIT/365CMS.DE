@@ -4,6 +4,30 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.4.1] - 2026-12-29
+
+### Hinzugefügt
+- *Medien → Bild bearbeiten*: Fokuspunkt je Bild. Schneidet das Theme ein Bild zu, bleibt diese Stelle sichtbar. `cms-default` und die Inhaltsblöcke beachten ihn, andere Themes ergänzen `object-position: var(--cms-focus, 50% 50%)`.
+- *Medien → Bild bearbeiten*: Bilder frei oder in festem Seitenverhältnis zuschneiden, als neue Datei oder anstelle des Originals.
+- *Medien → Datei ersetzen* für jede Datei, bisher nur für Beitragsbilder. Name, Adresse und alle Verweise bleiben, Bildgrößen, WebP und AVIF entstehen neu.
+- Große Dateien werden in Teilstücken hochgeladen, auch über die Grenzen von PHP hinaus. Nach einem Verbindungsabbruch geht der Upload weiter, wo er aufgehört hat. Gilt für Mediathek und Mitgliederbereich.
+- *KI-Dienste*: Vorschläge für Alternativtexte in der Mediathek. Ab Werk aus; gespeichert wird nur, was jemand übernimmt.
+- REST-API: Fokuspunkt je Datei als `focus`. Export und Import nehmen ihn mit. Helfer `MediaPresentation::focusForUrl()` für Themes.
+
+### Geändert
+- *Medien → Einstellungen*: „Maximale Dateigröße“ reicht bis 2048 MB, bisher 256 MB.
+- Bilder, für die der Arbeitsspeicher nicht reicht, werden beim Upload mit einem Hinweis abgelehnt.
+
+### Behoben
+- Nach dem Ersetzen eines Bildes zeigten die erzeugten Größen, WebP- und AVIF-Fassungen weiter das alte Bild.
+- Browser zeigten ein ersetztes Bild bis zu 31 Tage lang in der alten Fassung.
+- Ein Bild mit anderem Seitenverhältnis erschien nach dem Ersetzen in Inhalten verzerrt.
+- Dateigröße und Dateityp in der Mediendatenbank blieben nach dem Ersetzen auf dem alten Stand.
+- Breite Dialoge im Adminbereich waren auf 600 Pixel begrenzt.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v30). Beim Update von 4.3.x gelten die Hinweise zu 4.4.0.
+
 ## [4.4.0] - 2026-12-29
 
 ### Hinzugefügt

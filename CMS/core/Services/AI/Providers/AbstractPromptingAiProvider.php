@@ -43,6 +43,29 @@ abstract class AbstractPromptingAiProvider implements AiProviderInterface
     }
 
     /**
+     * Bilder in das Format der Chat-Schnittstelle von OpenAI bringen, das auch Azure, Mistral und OpenRouter verstehen.
+     *
+     * @param list<array{role:string,content:string,images?:list<array{mime:string,data:string}>}> $messages
+     * @return list<array{role:string,content:string|list<array<string,mixed>>}>
+     */
+    protected static function openAiMessages(array $messages): array
+    {
+        return array_map(static function (array $message): array {
+            $images = (array) ($message['images'] ?? []);
+            unset($message['images']);
+            if ($images === []) {
+                return $message;
+            }
+            $parts = [['type' => 'text', 'text' => $message['content']]];
+            foreach ($images as $image) {
+                $parts[] = ['type' => 'image_url', 'image_url' => ['url' => 'data:' . $image['mime'] . ';base64,' . $image['data']]];
+            }
+
+            return ['role' => $message['role'], 'content' => $parts];
+        }, $messages);
+    }
+
+    /**
      * @param list<string> $segments
      * @param array<string, mixed> $context
      * @return array{system:string,user:string}

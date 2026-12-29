@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Service-Schicht
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Schema:** v30 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Schema:** v30 | **Status:** Stable
 
 ## English (summary)
 
@@ -86,6 +86,9 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Media\WebpConversionService`, `Media\MediaReferenceRewriter` | WebP-Massenkonvertierung unter *Performance → Medien-Optimierung* (seit 4.3.7): Bestand (offen, konvertiert, übersprungen), Auftrag `media_webp` in Batches mit Cron-Fortsetzung, Ersetzen der Originale mit Umstellen der Verweise, Rollback-Manifest ([PERFORMANCE.md](../admin/performance/PERFORMANCE.md)) |
 | `Media\ImageOrientation`, `Media\ImageMetadataStripper` | EXIF-Ausrichtung (alle acht Werte, `exif_read_data`, nur JPEG) vor jedem Neukodieren, Skalieren und vor WebP-, AVIF- und Vorschaubildern; `strip_exif` ohne Neukodierung für erhaltene Originale (JPEG, PNG, WebP: EXIF/GPS, XMP, IPTC, Kommentare und angehängte Daten entfernt, Farbprofil und Ausrichtung bleiben) ([MEDIA.md](../admin/media/MEDIA.md)) |
 | `MediaService` (+ `Media\MediaRepository`, `Media\UploadHandler`, `Media\ImageProcessor`) | Dateisystem-Bibliothek, Metadaten, Kategorien/Tags, Upload-Regeln, `.htaccess`-Schutz (seit 4.3.6 nur bei geändertem Inhalt geschrieben). `uploadFileDetailed()` (seit 4.3.6) liefert Ablagepfad samt Datumsordner und Größe nach der Nachbearbeitung, `uploadFile()` weiter nur den Dateinamen; `memberUploadBytes()` zählt `member/user-<id>` und `editorjs/user-<id>` für das Mitgliederkontingent; `repairMisplacedDatedUpload()` und `Media\UploadPathRepairService` reparieren Fehlablagen bis 4.3.5 (`media:repair-paths`). `Media\MediaReferenceRepairService` (4.3.11) stellt Verweise auf fehlende Bilder um (`media:repair-references`); die Ersatzfassung bestimmt `MediaDeliveryService::findStandIn()`, dieselbe Regel wie bei der Auslieferung. Metadaten-Schreibzugriffe nur über `MediaRepository::updateMeta()` (Dateisperre) bzw. `setFileMeta()`/`mergeFileMeta()` je Datei |
+| `Media\MediaPresentation` | Fokuspunkt und Zeitpunkt der Ersetzung (4.4.1): `focusForUrl()` für Themes, Index für `Http\MediaOutputRewriter` |
+| `Media\ChunkedUploadService`, `Media\LocalUploadSource` | Upload in Teilstücken (4.4.1): `start()`, `append()`, `finish()`, `abort()`, Aufräumen nach 24 Stunden; geprüfte Übergabe der fertigen Datei |
+| `Media\AltTextSuggestionService` | Alternativtext-Vorschlag durch den KI-Anbieter (4.4.1, ab Werk aus) |
 | `MediaUsageService` | Verwendungsnachweis (Beitragsbilder, Inhalte) |
 | `MediaDeliveryService` | geschützte Auslieferung `/media-file` |
 | `FileUploadService` | allgemeiner Upload-Endpunkt `/api/upload` |

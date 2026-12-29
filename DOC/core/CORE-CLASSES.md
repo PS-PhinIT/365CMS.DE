@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Schema:** v30 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Schema:** v30 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.4.0'`, `RELEASE_DATE = '2026-12-29'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.4.1'`, `RELEASE_DATE = '2026-12-29'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -97,6 +97,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Http\Client` | ausgehende HTTP-Anfragen (cURL) mit Host-Prüfung, Timeouts, Größenlimits |
 | `Http\Request` | Request-Hilfen |
 | `Http\PublicPageOptimizer` | 4.4.0: Ladeverhalten der fertigen öffentlichen Seite (kritisches CSS, Skripte verzögern, Lazy Loading, Vorab-Laden) |
+| `Http\MediaOutputRewriter` | 4.4.1: Fokuspunkt und `?v=` nach dem Ersetzen in der fertigen öffentlichen Seite |
 | `Http\PrefetchRequest` | 4.4.0: Vorabrufe erkennen, erlaubte Adressen |
 | `Http\InlineStyleRewriter` | wandelt `style`-Attribute in nonce-geschützte Klassen (CSP) |
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |

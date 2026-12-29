@@ -1,6 +1,6 @@
 # Interne JavaScript-Assets
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **English summary:** `CMS/assets/js/` holds internal 365CMS scripts for the admin, frontend helpers and integrations (plus ES modules without a build step). Details in German below.
 
 ## Kurzbeschreibung

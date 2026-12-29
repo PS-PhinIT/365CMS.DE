@@ -872,8 +872,10 @@ function cms_admin_media_view_config(MediaModule $module, string $tab): array
             'active_page' => 'media',
             'page_assets' => [
                 'js' => [
+                    cms_asset_url('js/upload-chunks.js'),
                     cms_asset_url('js/admin-media-integrations.js'),
                     cms_asset_url('js/admin-media-license.js'),
+                    cms_asset_url('js/admin-media-edit.js'),
                 ],
             ],
             'data' => $module->getLibraryData(),

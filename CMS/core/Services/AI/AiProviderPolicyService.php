@@ -65,6 +65,11 @@ final class AiProviderPolicyService
                 $this->assertProviderCapability($providerConfig, 'rewrite_enabled', 'Der AI-Provider ist nicht für Content-Entwürfe freigegeben.');
                 return;
 
+            case 'alt_text':
+                $this->assertEnabled($features, 'ai_alt_text_enabled', 'Alternativtext-Vorschläge sind aktuell global deaktiviert.');
+                $this->assertProviderCapability($providerConfig, 'alt_text_enabled', 'Der AI-Provider ist nicht für Bilder freigegeben.');
+                return;
+
             case 'health':
                 return;
 

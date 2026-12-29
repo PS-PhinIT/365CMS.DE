@@ -1,0 +1,356 @@
+<?php
+/**
+ * Upload in Teilstücken (V50-17, 4.4.1): Dateien über den PHP-Grenzen `upload_max_filesize` und `post_max_size`.
+ *
+ * Der Browser zerlegt die Datei, der Server hängt die Teilstücke im privaten Speicher aneinander (`private/upload-parts`,
+ * von außen nicht abrufbar). Erst die vollständige Datei läuft durch dieselbe Prüfung und Ablage wie jeder andere Upload
+ * (`FileUploadService::store()`); vorher liegt nichts unter `uploads/`.
+ *
+ * - Ein Vorgang gehört einem Konto. Andere Konten sehen ihn nicht, auch nicht mit der Kennung.
+ * - Der Server kennt als Einziger den Stand: Ein Teilstück muss genau am Ende der bisherigen Datei ansetzen, sonst nennt die
+ *   Antwort die richtige Stelle. So lässt sich ein abgebrochener Upload fortsetzen, ohne dass Teile doppelt landen.
+ * - Größe, Endung, Kontingent und freier Platz werden schon beim Start geprüft, damit nichts umsonst übertragen wird.
+ * - Liegengebliebene Vorgänge verschwinden nach 24 Stunden (stündlicher Cron und jeder neue Start).
+ *
+ * @package CMSv2\Core\Services\Media
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Media;
+
+use CMS\Services\PrivateStorageService;
+use CMS\WP_Error;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class ChunkedUploadService
+{
+    public const STORAGE_AREA = 'upload-parts';
+    public const EXPIRES_AFTER = 86400;
+    /** Offene Vorgänge je Konto. */
+    public const MAX_OPEN_ADMIN = 20;
+    public const MAX_OPEN_MEMBER = 5;
+    private const MAX_CHUNK = 8 * 1024 * 1024;
+    private const MIN_CHUNK = 64 * 1024;
+    /** Platz für Formularfelder und Multipart-Rahmen neben dem Teilstück. */
+    private const REQUEST_OVERHEAD = 64 * 1024;
+
+    private static ?self $instance = null;
+
+    public static function getInstance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function __construct(private readonly ?string $directory = null)
+    {
+    }
+
+    /** Größe eines Teilstücks, die diese PHP-Installation in einer Anfrage annimmt. */
+    public static function chunkSize(?string $uploadMax = null, ?string $postMax = null): int
+    {
+        $limit = self::MAX_CHUNK;
+        $upload = self::iniBytes($uploadMax ?? (string) ini_get('upload_max_filesize'));
+        $post = self::iniBytes($postMax ?? (string) ini_get('post_max_size'));
+        if ($upload > 0) {
+            $limit = min($limit, $upload);
+        }
+        if ($post > 0) {
+            $limit = min($limit, $post - self::REQUEST_OVERHEAD);
+        }
+
+        return max(self::MIN_CHUNK, $limit);
+    }
+
+    /** `8M`, `1G`, `512K` oder Byte; 0 = ohne Grenze. */
+    public static function iniBytes(string $value): int
+    {
+        if (preg_match('/^\s*(\d+)\s*([KMG]?)/i', $value, $match) !== 1) {
+            return 0;
+        }
+
+        return (int) $match[1] * match (strtoupper($match[2])) {
+            'G' => 1024 ** 3,
+            'M' => 1024 ** 2,
+            'K' => 1024,
+            default => 1,
+        };
+    }
+
+    /**
+     * Vorgang anlegen oder einen offenen für dieselbe Datei fortsetzen.
+     *
+     * @param array{name: string, size: int, target: string, purpose?: string, fingerprint?: string} $file
+     * @param int $openLimit höchstens so viele offene Vorgänge des Kontos
+     * @param int $quotaLeft freies Kontingent in Byte, -1 = ohne Grenze; offene Vorgänge werden angerechnet
+     * @return array{id: string, offset: int, size: int, chunk_size: int}|WP_Error
+     */
+    public function start(int $userId, array $file, int $openLimit = self::MAX_OPEN_ADMIN, int $quotaLeft = -1): array|WP_Error
+    {
+        $name = trim((string) $file['name']);
+        $size = (int) $file['size'];
+        if ($userId <= 0 || $name === '' || strlen($name) > 255 || $size <= 0) {
+            return new WP_Error('chunk_invalid', 'Die Angaben zur Datei sind unvollständig.');
+        }
+        $this->cleanupExpired();
+
+        $lock = $this->lock($userId);
+        try {
+            $entry = [
+                'user_id' => $userId,
+                'name' => $name,
+                'size' => $size,
+                'target' => (string) $file['target'],
+                'purpose' => (string) ($file['purpose'] ?? 'upload'),
+                'fingerprint' => substr(preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($file['fingerprint'] ?? '')) ?? '', 0, 80),
+            ];
+            $open = $this->openUploads($userId);
+            foreach ($open as $id => $known) {
+                if ($entry['fingerprint'] !== '' && array_intersect_key($known, $entry) == $entry) {
+                    return ['id' => $id, 'offset' => $this->received($id), 'size' => $size, 'chunk_size' => self::chunkSize()];
+                }
+            }
+            if (count($open) >= max(1, $openLimit)) {
+                return new WP_Error('chunk_too_many', 'Es laufen schon zu viele Uploads. Brich einen ab oder warte, bis er fertig ist.');
+            }
+            if ($quotaLeft >= 0 && array_sum(array_column($open, 'size')) + $size > $quotaLeft) {
+                return new WP_Error('chunk_quota', 'Dein Speicherplatz für Uploads reicht für diese Datei nicht aus.');
+            }
+            $free = @disk_free_space($this->directory());
+            if (is_float($free) && $free < $size * 1.05) {
+                return new WP_Error('chunk_disk_full', 'Auf dem Server ist nicht genug Platz für diese Datei.');
+            }
+
+            $id = bin2hex(random_bytes(16));
+            $entry['created'] = time();
+            $json = json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            if (!is_string($json)
+                || @file_put_contents($this->partFile($id), '') === false
+                || @file_put_contents($this->infoFile($id), $json, LOCK_EX) === false) {
+                $this->remove($id);
+
+                return new WP_Error('chunk_write', 'Der Upload konnte nicht vorbereitet werden.');
+            }
+            @chmod($this->partFile($id), 0600);
+            @chmod($this->infoFile($id), 0600);
+
+            return ['id' => $id, 'offset' => 0, 'size' => $size, 'chunk_size' => self::chunkSize()];
+        } finally {
+            MemberUploadQuota::release($lock);
+        }
+    }
+
+    /**
+     * Teilstück anhängen.
+     *
+     * @param string $sha256 Prüfsumme des Teilstücks vom Browser (nur bei https verfügbar), leer = ohne Vergleich
+     * @return array{offset: int, size: int, complete: bool}|WP_Error bei `chunk_offset` nennt `get_error_data()['offset']` den Stand
+     */
+    public function append(int $userId, string $id, int $offset, string $chunkPath, string $sha256 = ''): array|WP_Error
+    {
+        $entry = $this->entry($userId, $id);
+        if ($entry === null) {
+            return self::unknown();
+        }
+        $length = is_file($chunkPath) ? (int) filesize($chunkPath) : 0;
+        if ($length <= 0 || $length > self::MAX_CHUNK) {
+            return new WP_Error('chunk_size', 'Das Teilstück ist leer oder zu groß.');
+        }
+        if ($sha256 !== '' && !hash_equals(strtolower($sha256), (string) hash_file('sha256', $chunkPath))) {
+            return new WP_Error('chunk_hash', 'Das Teilstück ist beschädigt angekommen.');
+        }
+
+        $target = @fopen($this->partFile($id), 'c+b');
+        if ($target === false) {
+            return self::unknown();
+        }
+        try {
+            if (!flock($target, LOCK_EX)) {
+                return new WP_Error('chunk_write', 'Das Teilstück konnte nicht gespeichert werden.');
+            }
+            // Während des Wartens auf die Sperre kann der Vorgang abgebrochen worden sein.
+            if (!is_file($this->infoFile($id))) {
+                return self::unknown();
+            }
+            $received = (int) (fstat($target)['size'] ?? 0);
+            if ($offset !== $received) {
+                return new WP_Error('chunk_offset', 'Das Teilstück passt nicht an diese Stelle.', ['offset' => $received]);
+            }
+            if ($received + $length > $entry['size']) {
+                return new WP_Error('chunk_overflow', 'Es kamen mehr Daten an als angekündigt.');
+            }
+            $source = @fopen($chunkPath, 'rb');
+            if ($source === false) {
+                return new WP_Error('chunk_write', 'Das Teilstück konnte nicht gelesen werden.');
+            }
+            fseek($target, $received);
+            $written = stream_copy_to_stream($source, $target);
+            fclose($source);
+            if ($written !== $length || !fflush($target)) {
+                // Halbes Teilstück zurücknehmen, damit der Browser es noch einmal schicken kann.
+                ftruncate($target, $received);
+
+                return new WP_Error('chunk_write', 'Das Teilstück konnte nicht gespeichert werden.');
+            }
+            $received += $length;
+
+            return ['offset' => $received, 'size' => $entry['size'], 'complete' => $received === $entry['size']];
+        } finally {
+            flock($target, LOCK_UN);
+            fclose($target);
+        }
+    }
+
+    /**
+     * Vollständige Datei zur Prüfung und Ablage übernehmen. Der Vorgang endet damit, auch wenn die Datei abgelehnt wird; der
+     * Aufrufer verwirft sie dann mit `LocalUploadSource::discard()`.
+     *
+     * @return array{file: array{name: string, type: string, tmp_name: string, error: int, size: int}, target: string, purpose: string}|WP_Error
+     */
+    public function finish(int $userId, string $id, string $purpose = 'upload'): array|WP_Error
+    {
+        $entry = $this->entry($userId, $id);
+        if ($entry === null || $entry['purpose'] !== $purpose) {
+            return self::unknown();
+        }
+        $received = $this->received($id);
+        if ($received !== $entry['size']) {
+            return new WP_Error('chunk_incomplete', 'Der Upload ist noch nicht vollständig.', ['offset' => $received]);
+        }
+        // Umbenennen beendet den Vorgang: Ein zweiter gleichzeitiger Abschluss findet keine Datei mehr.
+        $assembled = $this->directory() . 'done-' . $id . '.tmp';
+        if (!@rename($this->partFile($id), $assembled)) {
+            return self::unknown();
+        }
+        @unlink($this->infoFile($id));
+        if (!LocalUploadSource::trust($assembled)) {
+            @unlink($assembled);
+
+            return new WP_Error('chunk_write', 'Der Upload konnte nicht abgeschlossen werden.');
+        }
+        // Die Ablage vergleicht Änderungszeiten von Bild und Fassungen; maßgeblich ist der Abschluss, nicht der erste Teil.
+        @touch($assembled);
+
+        return [
+            'file' => ['name' => $entry['name'], 'type' => '', 'tmp_name' => $assembled, 'error' => UPLOAD_ERR_OK, 'size' => $entry['size']],
+            'target' => $entry['target'],
+            'purpose' => $entry['purpose'],
+        ];
+    }
+
+    public function abort(int $userId, string $id): bool
+    {
+        if ($this->entry($userId, $id) === null) {
+            return false;
+        }
+        $this->remove($id);
+
+        return true;
+    }
+
+    /** Vorgänge ohne neue Daten seit 24 Stunden löschen. */
+    public function cleanupExpired(?int $now = null): int
+    {
+        $before = ($now ?? time()) - self::EXPIRES_AFTER;
+        $removed = 0;
+        $files = array_merge(...array_map(fn (string $type): array => glob($this->directory() . '*.' . $type) ?: [], ['part', 'json', 'tmp']));
+        foreach ($files as $file) {
+            $id = pathinfo($file, PATHINFO_FILENAME);
+            // Die Angaben ändern sich nach dem Start nicht; das Alter bestimmt die Datei mit den Daten.
+            $reference = str_ends_with($file, '.json') && is_file($this->partFile($id)) ? $this->partFile($id) : $file;
+            clearstatcache(true, $reference);
+            if ((int) @filemtime($reference) < $before && @unlink($file)) {
+                $removed++;
+            }
+        }
+
+        return $removed;
+    }
+
+    /** Verzeichnis im privaten Speicher, auch für Zwischendateien des Zuschnitts. */
+    public function directory(): string
+    {
+        return $this->directory !== null
+            ? rtrim($this->directory, '/\\') . DIRECTORY_SEPARATOR
+            : PrivateStorageService::getInstance()->path(self::STORAGE_AREA);
+    }
+
+    /** @return array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string}|null */
+    private function entry(int $userId, string $id): ?array
+    {
+        if ($userId <= 0 || preg_match('/^[a-f0-9]{32}$/', $id) !== 1 || !is_file($this->partFile($id))) {
+            return null;
+        }
+        $data = json_decode((string) @file_get_contents($this->infoFile($id)), true);
+        if (!is_array($data) || (int) ($data['user_id'] ?? 0) !== $userId) {
+            return null;
+        }
+
+        return [
+            'user_id' => $userId,
+            'name' => (string) ($data['name'] ?? ''),
+            'size' => (int) ($data['size'] ?? 0),
+            'target' => (string) ($data['target'] ?? ''),
+            'purpose' => (string) ($data['purpose'] ?? 'upload'),
+            'fingerprint' => (string) ($data['fingerprint'] ?? ''),
+        ];
+    }
+
+    /** @return array<string, array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string}> */
+    private function openUploads(int $userId): array
+    {
+        $open = [];
+        foreach (glob($this->directory() . '*.json') ?: [] as $file) {
+            $id = pathinfo($file, PATHINFO_FILENAME);
+            $entry = $this->entry($userId, $id);
+            if ($entry !== null) {
+                $open[$id] = $entry;
+            }
+        }
+
+        return $open;
+    }
+
+    private function received(string $id): int
+    {
+        clearstatcache(true, $this->partFile($id));
+
+        return (int) (@filesize($this->partFile($id)) ?: 0);
+    }
+
+    private function remove(string $id): void
+    {
+        @unlink($this->infoFile($id));
+        @unlink($this->partFile($id));
+    }
+
+    /** @return resource|null */
+    private function lock(int $userId)
+    {
+        $handle = @fopen($this->directory() . 'user-' . $userId . '.lock', 'c');
+        if ($handle === false) {
+            return null;
+        }
+        flock($handle, LOCK_EX);
+
+        return $handle;
+    }
+
+    private function partFile(string $id): string
+    {
+        return $this->directory() . $id . '.part';
+    }
+
+    private function infoFile(string $id): string
+    {
+        return $this->directory() . $id . '.json';
+    }
+
+    private static function unknown(): WP_Error
+    {
+        return new WP_Error('chunk_unknown', 'Dieser Upload ist nicht mehr bekannt. Bitte starte ihn neu.');
+    }
+}

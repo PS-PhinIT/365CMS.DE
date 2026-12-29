@@ -1616,16 +1616,24 @@ final class EditorJsRenderer
      */
     public static function resolveImageDimensions(string $url, array $stored = []): ?array
     {
+        $actual = self::localImageDimensions($url);
         $storedWidth = $stored['width'] ?? null;
         $storedHeight = $stored['height'] ?? null;
         if (is_numeric($storedWidth) && is_numeric($storedHeight)) {
             $width = (int) $storedWidth;
             $height = (int) $storedHeight;
             if ($width > 0 && $height > 0 && $width <= 20000 && $height <= 20000) {
-                return [$width, $height];
+                // 4.4.1: Wurde die Datei ersetzt, passt das im Block gespeicherte Seitenverhältnis nicht mehr; dann gilt die Datei.
+                return $actual === null || abs(($width / $height) / ($actual[0] / $actual[1]) - 1) <= 0.02 ? [$width, $height] : $actual;
             }
         }
 
+        return $actual;
+    }
+
+    /** @return array{0:int,1:int}|null Maße einer Datei der Mediathek, null bei fremden Adressen */
+    private static function localImageDimensions(string $url): ?array
+    {
         $url = trim($url);
         if ($url === '' || str_starts_with(strtolower($url), 'data:')) {
             return null;

@@ -274,7 +274,7 @@
     function initNativeUploader() {
         var form = document.getElementById('uploadForm');
         var input = document.getElementById('uploadFiles');
-        if (!form || !input || typeof window.fetch !== 'function') {
+        if (!form || !input || typeof window.cmsUploadFile !== 'function') {
             return;
         }
 
@@ -307,23 +307,23 @@
             var effectiveTargetPath = uploadPath;
             var sequence = Promise.resolve();
 
-            files.forEach(function (file) {
+            files.forEach(function (file, index) {
                 sequence = sequence.then(function () {
-                    var formData = new FormData();
-                    formData.append('file', file, file.name);
-                    formData.append('path', uploadPath);
-                    formData.append('csrf_token', csrfToken);
-
-                    return fetchJson(uploadUrl, {
-                        method: 'POST',
-                        body: formData,
-                        credentials: 'same-origin'
-                    }).then(function (payload) {
-                        if (payload && payload.new_token) {
-                            csrfToken = String(payload.new_token);
-                            input.dataset.csrfToken = csrfToken;
+                    // Große Dateien gehen in Teilstücken (upload-chunks.js), unabhängig von den PHP-Grenzen.
+                    return window.cmsUploadFile({
+                        url: uploadUrl,
+                        file: file,
+                        path: uploadPath,
+                        token: csrfToken,
+                        chunkSize: Number(input.dataset.chunkSize) || 0,
+                        onToken: function (token) {
+                            csrfToken = token;
+                            input.dataset.csrfToken = token;
+                        },
+                        onProgress: function (part) {
+                            setElementText(statusElement, 'Datei ' + (index + 1) + ' von ' + files.length + ': ' + file.name + ' – ' + Math.floor(part * 100) + ' %');
                         }
-
+                    }).then(function (payload) {
                         successCount += 1;
                         if (payload && payload.path) {
                             effectiveTargetPath = resolveParentPath(payload.path);
@@ -333,11 +333,6 @@
                             detail: payload && payload.path ? payload.path : 'Datei erfolgreich hochgeladen.'
                         });
                     }).catch(function (error) {
-                        if (error && error.payload && error.payload.new_token) {
-                            csrfToken = String(error.payload.new_token);
-                            input.dataset.csrfToken = csrfToken;
-                        }
-
                         errorCount += 1;
                         renderUploadResult(resultsElement, 'danger', {
                             title: file.name,

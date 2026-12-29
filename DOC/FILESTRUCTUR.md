@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILESTRUCTUR
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Schema:** v30
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable | **Schema:** v30
 
 ## Table of contents | Inhaltsverzeichnis
 

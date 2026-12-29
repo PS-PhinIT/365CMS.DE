@@ -127,7 +127,8 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI (Welle W5, 29.12.2026, Suite `public-api`).
 - [x] W6: Downloads und Wissensdatenbank, Abnahme A9 und Paket 4.4.0 (29.12.2026; [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a9)). Veröffentlichung durch den Betreiber.
 - [x] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; Widerrufs- und Kündigungsfunktion mit E3 erledigt; V50-41 erledigt; V50-07 erledigt (29.12.2026, Suite `edit-lock`) ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
-- [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
+- [x] 4.4.1 Medien: Fokuspunkt und Zuschnitt, Upload in Teilstücken, Datei ersetzen, Alternativtext-Vorschläge (V50-16 bis V50-19, 29.12.2026, Suite `media-editing`). Offen: Vorschläge mit einem echten KI-Anbieter prüfen.
+- [ ] 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
 
 ### Releases 4.5 bis 5.0
 

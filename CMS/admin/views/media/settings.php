@@ -73,7 +73,8 @@ $s = is_array($settings) ? $settings : [];
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-label" for="maxUploadSize">Maximale Upload-Größe (MB)</label>
-                                <input type="number" class="form-control" id="maxUploadSize" name="max_upload_size" value="<?php echo (int)($s['max_upload_size'] ?? 64); ?>" min="<?php echo (int)($constraints['min_upload_size_mb'] ?? 1); ?>" max="<?php echo (int)($constraints['max_upload_size_mb'] ?? 256); ?>" step="1" inputmode="numeric">
+                                <input type="number" class="form-control" id="maxUploadSize" name="max_upload_size" value="<?php echo (int)($s['max_upload_size'] ?? 64); ?>" min="<?php echo (int)($constraints['min_upload_size_mb'] ?? 1); ?>" max="<?php echo (int)($constraints['max_upload_size_mb'] ?? 256); ?>" step="1" inputmode="numeric" aria-describedby="maxUploadSizeHint">
+                                <div class="form-hint" id="maxUploadSizeHint"><?php echo htmlspecialchars(__('media_edit.settings_size_hint')); ?></div>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label">Erlaubte Dateitypen</label>

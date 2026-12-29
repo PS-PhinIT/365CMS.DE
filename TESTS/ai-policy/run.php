@@ -21,6 +21,7 @@ $features = [
     'ai_translation_enabled' => true,
     'ai_editorjs_enabled' => true,
     'ai_seo_meta_enabled' => true,
+    'ai_alt_text_enabled' => true,
     'ai_summary_enabled' => true,
     'ai_rewrite_enabled' => true,
     'ai_beta_providers_enabled' => false,
@@ -34,6 +35,7 @@ $mockProvider = [
     'translation_enabled' => true,
     'editorjs_enabled' => true,
     'seo_meta_enabled' => true,
+    'alt_text_enabled' => true,
     'summary_enabled' => true,
     'rewrite_enabled' => true,
     'beta_only' => false,
@@ -41,6 +43,7 @@ $mockProvider = [
 
 $policy->assertFeatureAllowed($features, $mockProvider, 'translation');
 $policy->assertFeatureAllowed($features, $mockProvider, 'seo_metadata');
+$policy->assertFeatureAllowed($features, $mockProvider, 'alt_text');
 $policy->assertFeatureAllowed($features, $mockProvider, 'content_summary');
 $policy->assertFeatureAllowed($features, $mockProvider, 'content_rewrite');
 

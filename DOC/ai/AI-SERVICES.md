@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | KI-Dienste
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete user and technical documentation for the protected 365CMS AI Services, including administration, translation, content drafts, SEO metadata, provider policies, quotas, security, and integration assets.
 
 # 365CMS AI Services
@@ -422,7 +422,7 @@ Since 4.3.6 a changed endpoint host (scheme, host or port) discards the stored s
 
 Important global feature keys:
 
-`ai_services_enabled`, `ai_translation_enabled`, `ai_rewrite_enabled`, `ai_summary_enabled`, `ai_seo_meta_enabled`, `ai_editorjs_enabled`, `ai_beta_providers_enabled`, and `ai_external_provider_data_sharing_enabled`.
+`ai_services_enabled`, `ai_translation_enabled`, `ai_rewrite_enabled`, `ai_summary_enabled`, `ai_seo_meta_enabled`, `ai_editorjs_enabled`, `ai_alt_text_enabled`, `ai_beta_providers_enabled`, and `ai_external_provider_data_sharing_enabled`.
 
 Important translation keys:
 
@@ -987,6 +987,7 @@ Token-Actions:
 
 - Übersetzung: `admin_ai_editorjs_translation`;
 - SEO: `admin_ai_seo_metadata`.
+- Alternativtext (`/admin/media-edit-api`, `action=suggest_alt`): `admin_media_edit`.
 
 ### 17. Persistenz der Einstellungen
 

@@ -246,7 +246,7 @@ final class AiServicesModule
         $rows = $this->db->get_results(
             "SELECT user_id, action, severity, description, metadata, created_at
              FROM {$this->dbPrefix}audit_log
-                 WHERE action IN (?, ?, ?, ?, ?, ?) AND created_at >= ?
+                 WHERE action IN (?, ?, ?, ?, ?, ?, ?, ?) AND created_at >= ?
              ORDER BY created_at DESC
              LIMIT ?",
             [
@@ -256,6 +256,8 @@ final class AiServicesModule
                      'ai.editorjs.seo_metadata.failed',
                 'ai.content.creator.processed',
                 'ai.content.creator.failed',
+                'ai.media.alt_text.processed',
+                'ai.media.alt_text.failed',
                 $since,
                 self::USAGE_DATASET_LIMIT,
             ]
@@ -307,7 +309,7 @@ final class AiServicesModule
             'provider_label' => $providerLabel,
             'operation' => str_contains($action, '.seo_metadata.')
                 ? 'SEO-Metadaten'
-                : (str_contains($action, '.content.creator.') ? 'Content Creator' : 'Editor.js-Übersetzung'),
+                : (str_contains($action, '.content.creator.') ? 'Content Creator' : (str_contains($action, '.alt_text.') ? 'Alternativtext' : 'Editor.js-Übersetzung')),
             'target_locale' => $targetLocale,
             'duration_ms' => $this->normalizePositiveNullable($metadata['duration_ms'] ?? null),
             'translated_blocks' => $this->normalizePositiveNullable($metadata['translated_blocks'] ?? null),
@@ -633,6 +635,7 @@ final class AiServicesModule
                 'ai_summary_enabled' => !empty($post['ai_summary_enabled']),
                 'ai_seo_meta_enabled' => !empty($post['ai_seo_meta_enabled']),
                 'ai_editorjs_enabled' => !empty($post['ai_editorjs_enabled']),
+                'ai_alt_text_enabled' => !empty($post['ai_alt_text_enabled']),
                 'ai_beta_providers_enabled' => !empty($post['ai_beta_providers_enabled']),
                 'ai_external_provider_data_sharing_enabled' => !empty($post['ai_external_provider_data_sharing_enabled']),
             ];
@@ -956,6 +959,8 @@ final class AiServicesModule
             'ai.editorjs.seo_metadata.failed',
             'ai.content.creator.processed',
             'ai.content.creator.failed',
+            'ai.media.alt_text.processed',
+            'ai.media.alt_text.failed',
             'ai.provider.healthcheck.processed',
             'ai.provider.healthcheck.failed',
         ];
@@ -1227,6 +1232,7 @@ final class AiServicesModule
             'summary_enabled' => !empty($post['provider_summary_enabled']),
             'seo_meta_enabled' => !empty($post['provider_seo_meta_enabled']),
             'editorjs_enabled' => !empty($post['provider_editorjs_enabled']),
+            'alt_text_enabled' => !empty($post['provider_alt_text_enabled']),
             'allowed_locales' => $this->sanitizeCsvList((string) ($post['provider_allowed_locales'] ?? implode(',', (array) ($currentEntry['allowed_locales'] ?? $defaultEntry['allowed_locales'] ?? ['de', 'en']))), (array) ($defaultEntry['allowed_locales'] ?? ['de', 'en'])),
             'allowed_internal_hosts' => $this->sanitizeCsvList((string) ($post['provider_allowed_internal_hosts'] ?? implode(',', (array) ($currentEntry['allowed_internal_hosts'] ?? $defaultEntry['allowed_internal_hosts'] ?? []))), (array) ($defaultEntry['allowed_internal_hosts'] ?? [])),
             'beta_only' => !empty($post['provider_beta_only']),

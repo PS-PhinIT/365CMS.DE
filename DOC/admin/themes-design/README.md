@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Themes & Gestaltung
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -33,7 +33,7 @@ This folder documents the admin group **Design**. It covers theme management, th
 
 ### Mitgeliefertes Theme
 
-`CMS/themes/cms-default/`, „Meridian CMS Default“, Version **1.3.0** (`theme.json`, setzt 365CMS 4.4.0 voraus). Es bringt einen eigenen Customizer (`admin/customizer.php`) mit zehn Bereichen ([CUSTOMIZER.md](CUSTOMIZER.md)) und registriert acht Menüpositionen. Die Editor.js-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ bringen eigene Stylesheets mit (`assets/css/timeline.css`, `incidents.css`), die nur auf Seiten mit dem Block geladen werden und die Akzentfarbe des Themes übernehmen ([../pages-posts/TIMELINE.md](../pages-posts/TIMELINE.md), [../pages-posts/INCIDENTS.md](../pages-posts/INCIDENTS.md)). Entwicklung eigener Themes: [../../theme/THEME-DEVELOPMENT.md](../../theme/THEME-DEVELOPMENT.md).
+`CMS/themes/cms-default/`, „Meridian CMS Default“, Version **1.3.1** (`theme.json`, setzt 365CMS 4.4.1 voraus). Es bringt einen eigenen Customizer (`admin/customizer.php`) mit zehn Bereichen ([CUSTOMIZER.md](CUSTOMIZER.md)) und registriert acht Menüpositionen. Die Editor.js-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ bringen eigene Stylesheets mit (`assets/css/timeline.css`, `incidents.css`), die nur auf Seiten mit dem Block geladen werden und die Akzentfarbe des Themes übernehmen ([../pages-posts/TIMELINE.md](../pages-posts/TIMELINE.md), [../pages-posts/INCIDENTS.md](../pages-posts/INCIDENTS.md)). Entwicklung eigener Themes: [../../theme/THEME-DEVELOPMENT.md](../../theme/THEME-DEVELOPMENT.md).
 
 ### Hinweis zu DASHBOARD-WIDGETS.md
 

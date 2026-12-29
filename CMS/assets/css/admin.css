@@ -1045,6 +1045,12 @@
     animation: modalSlideIn 0.3s;
 }
 
+/* 4.4.1: Breite Dialoge waren bis dahin ebenfalls auf 600 px begrenzt. */
+.modal-lg > .modal-content,
+.modal-xl > .modal-content {
+    max-width: none;
+}
+
 @keyframes modalSlideIn {
     from {
         opacity: 0;
@@ -7603,3 +7609,18 @@ body.admin-body .admin-section-toolbar__actions {
 .cms-cf-media__item:hover,
 .cms-cf-media__item:focus-visible { border-color: var(--tblr-primary); }
 .cms-cf-media__item img { width: 100%; height: 6rem; object-fit: cover; }
+
+/* Medienbibliothek: Bild bearbeiten (4.4.1) */
+.modal .cms-media-edit-panel { padding: 0; }
+.cms-media-edit { position: relative; display: table; max-width: 100%; margin-inline: auto; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; background: repeating-conic-gradient(var(--tblr-gray-200, #e2e8f0) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.cms-media-edit > img { display: block; max-width: 100%; max-height: 60vh; }
+.cms-media-edit__focus { position: absolute; width: 2.25rem; height: 2.25rem; padding: 0; border: 3px solid #fff; border-radius: 50%; background: rgba(0, 0, 0, .25); box-shadow: 0 0 0 2px #000, inset 0 0 0 2px #000; transform: translate(-50%, -50%); cursor: move; }
+.cms-media-edit__focus:focus-visible { outline: 3px solid var(--tblr-primary); outline-offset: 4px; }
+.cms-media-edit__crop { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid #000; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .5); cursor: move; }
+.cms-media-edit__crop > span { position: absolute; width: 1.5rem; height: 1.5rem; margin: -.75rem; border: 2px solid #000; border-radius: 50%; background: #fff; }
+.cms-media-edit__crop > [data-corner="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.cms-media-edit__crop > [data-corner="ne"] { top: 0; left: 100%; cursor: nesw-resize; }
+.cms-media-edit__crop > [data-corner="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
+.cms-media-edit__crop > [data-corner="se"] { top: 100%; left: 100%; cursor: nwse-resize; }
+.cms-media-edit__focus[hidden],
+.cms-media-edit__crop[hidden] { display: none; }

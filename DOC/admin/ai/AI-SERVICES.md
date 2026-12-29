@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: KI-Dienste (AI Services)
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
 > **Routen:** `/admin/ai-services`, `/admin/ai-translation`, `/admin/ai-content-creator`, `/admin/ai-seo-creator`, `/admin/ai-settings` | **Core-Modul:** `ai_services` | **CSRF-Aktion:** `admin_ai_services`
 
 ## English (summary)
@@ -31,6 +31,7 @@ Aktionen werden nur im passenden Bereich akzeptiert; unbekannte Aktionen werden 
 | Einstellungen ändern | `manage_settings` |
 | Editor-Übersetzung | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_translation` oder Bearbeitungsrecht (`manage_pages` / `edit_all_posts`) |
 | SEO-Metadaten im Editor | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_seo_meta` oder Bearbeitungsrecht |
+| Alternativtext-Vorschlag in der Mediathek | Rolle `admin` und `manage_media` |
 
 Wie der gesamte Adminbereich setzen alle Seiten und KI-Endpunkte die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)). Die Rechte `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` stehen zwar in der Standardrolle Redakteur, wirken aber derzeit nur für Admins; die Rollenmatrix kennzeichnet sie als „derzeit nur Admin“. KI-Funktionen für weitere Rollen (mit Kontingent je Rolle) sind für 4.4.3 vorgesehen.
 
@@ -44,6 +45,7 @@ Unterstützte Typen: `mock` (lokal, Standard), `openai`, `mistral`, `openrouter`
 
 - **Übersetzen:** Button „Mit AI nach EN übersetzen“ im Seiten-/Beitragseditor; blockweise Requests, Vorschau/Diff vor Übernahme.
 - **SEO-Metadaten:** erzeugt Meta-Titel, -Beschreibung, Fokus-Keyphrase, Social-Texte u. a. aus dem Inhalt; nur sichtbar, wenn `ai_services_enabled`, `ai_seo_meta_enabled` und `ai_editorjs_enabled` aktiv sind und der Provider die Editor-Sprache erlaubt.
+- **Alternativtexte (seit 4.4.1):** *Medien → Bild bearbeiten → Vorschlag erzeugen*. Ab Werk aus. Nötig sind `ai_alt_text_enabled`, die Freigabe *Bilder (Alternativtexte)* beim aktiven Anbieter und ein Modell, das Bilder verarbeitet; bei externen Anbietern zusätzlich die Datenweitergabe. Übertragen wird ein verkleinertes JPEG ohne Metadaten und Dateiname. Je Bild zählen 1000 Zeichen zum Kontingent.
 - Ergebnisse sind immer Vorschläge; gespeichert wird erst mit dem normalen Speichern.
 
 ### Typische Einrichtung

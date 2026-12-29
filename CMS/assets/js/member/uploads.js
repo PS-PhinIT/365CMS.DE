@@ -1,7 +1,10 @@
 /**
  * Datei-Upload im Mitgliederbereich (/member/media) über /api/upload.
  * Texte kommen aus `i18n` in #member-media-config.
+ * Große Dateien überträgt `../upload-chunks.js` in Teilstücken.
  */
+
+import '../upload-chunks.js';
 
 function readTexts(root) {
     const element = root.getElementById ? root.getElementById('member-media-config') : null;
@@ -21,30 +24,6 @@ function clear(element) {
     while (element && element.firstChild) {
         element.removeChild(element.firstChild);
     }
-}
-
-async function uploadFile(endpoint, token, path, file, failedText) {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('target_path', path);
-    formData.append('csrf_token', token);
-    formData.append('member_upload', '1');
-
-    const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'X-CSRF-Token': token },
-        body: formData,
-        credentials: 'same-origin',
-    });
-    const payload = await response.json().catch(() => ({}));
-
-    if (!response.ok || payload.success === false) {
-        const error = new Error(payload.error || failedText);
-        error.payload = payload;
-        throw error;
-    }
-
-    return payload;
 }
 
 function parentPath(path) {
@@ -124,20 +103,27 @@ export function init(root = document) {
                 status.textContent = format(texts.progress, { current: index + 1, total: files.length, name: file.name });
 
                 try {
-                    const payload = await uploadFile(endpoint, token, path, file, texts.failed || '');
+                    const payload = await window.cmsUploadFile({
+                        url: endpoint,
+                        file,
+                        path,
+                        token,
+                        chunkSize: Number(form.getAttribute('data-chunk-size')) || 0,
+                        fields: { member_upload: '1' },
+                        onToken: (value) => {
+                            token = value;
+                            form.setAttribute('data-upload-token', value);
+                        },
+                        onProgress: (part) => {
+                            status.textContent = format(texts.progress, { current: index + 1, total: files.length, name: file.name })
+                                + ' – ' + Math.floor(part * 100) + ' %';
+                        },
+                    });
                     results.appendChild(resultItem('success', file.name, ' ' + (texts.success || '')));
-                    if (payload.new_token) {
-                        token = payload.new_token;
-                        form.setAttribute('data-upload-token', token);
-                    }
                     if (payload.path) {
                         targetPath = parentPath(payload.path);
                     }
                 } catch (error) {
-                    if (error && error.payload && error.payload.new_token) {
-                        token = error.payload.new_token;
-                        form.setAttribute('data-upload-token', token);
-                    }
                     hadError = true;
                     results.appendChild(resultItem('danger', file.name, ': ' + ((error && error.message) || texts.failed || '')));
                 }

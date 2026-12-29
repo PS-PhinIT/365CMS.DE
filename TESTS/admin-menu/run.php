@@ -176,6 +176,7 @@ const NOT_IN_MENU = [
     'admin/content-exchange-api.php' => ['endpoint', 'Import/Export: Fortschritt von Export und Import (JSON)'],
     'admin/media-tools-api.php' => ['endpoint', 'Medien-Werkzeuge: Vorschaubilder neu erzeugen (JSON)'],
     'admin/error-report.php' => ['endpoint', 'Fehlerbericht senden (POST)'],
+    'admin/media-edit-api.php' => ['endpoint', 'Medien: Bild bearbeiten, Datei ersetzen, Alternativtext-Vorschlag (JSON)'],
     'admin/media-license-api.php' => ['endpoint', 'Medien: Urheber- und Lizenzangaben (JSON)'],
     'admin/monitor-cron-runner.php' => ['endpoint', 'Cron-Runner der Monitore'],
     'admin/post-editor-api.php' => ['endpoint', 'API des Beitragseditors (JSON)'],

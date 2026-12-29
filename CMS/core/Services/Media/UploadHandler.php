@@ -612,6 +612,10 @@ final class UploadHandler
             return move_uploaded_file($sourcePath, $targetPath);
         }
 
+        if (LocalUploadSource::isTrusted($sourcePath)) {
+            return LocalUploadSource::move($sourcePath, $targetPath);
+        }
+
         if (PHP_SAPI !== 'cli') {
             return false;
         }
