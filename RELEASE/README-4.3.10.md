@@ -13,7 +13,7 @@ Stand 29.12.2026, Datenbankschema `v29`, PHP ab 8.4.1, Theme `cms-default` 1.2.0
 Beim Update von 4.3.5 oder älter gelten zusätzlich die Upgrade-Hinweise zu 4.3.6 im Changelog (eigene Dateien im CMS-Verzeichnis vorher sichern, Schema `v29`, Suchindex neu aufbauen).
 
 ## Geändert
-- `README.md` und `DOC/README.md` nennen keine Versionen und Neuerungen mehr; beides steht nur noch hier.
+- `README.md` und `DOC/README.md` nennen keine Versionen und Neuerungen mehr; beides steht nur noch im Changelog.
 
 ## Behoben
 - **Tabellen verloren Zellen:** Änderte der Server beim Speichern einen Spaltennamen (über 80 Zeichen, HTML, leer oder doppelt), wurde die Spalte leer gespeichert. Im Editor überschrieb eine Spalte die andere, wenn beide denselben Namen bekamen; jetzt hängt er eine Nummer an.
