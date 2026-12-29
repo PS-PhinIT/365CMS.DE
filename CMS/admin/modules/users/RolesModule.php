@@ -747,6 +747,10 @@ class RolesModule
     private function getKnownCapabilities(): array
     {
         $capabilities = self::CAPABILITIES;
+        // 4.4.0 (V44-01): zwei Rechte je eigenem Inhaltstyp.
+        foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $type) {
+            array_push($capabilities['content'], $type->editCapability(), $type->manageCapability());
+        }
         $knownCapabilities = [];
         foreach ($capabilities as $caps) {
             foreach ($caps as $capability) {

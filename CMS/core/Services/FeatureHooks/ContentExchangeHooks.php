@@ -2,7 +2,8 @@
 /**
  * Hooks des Inhalts-Export/-Imports (System → Import/Export).
  *
- * - Export/Import-Provider des Cores: Kategorien, Schlagwörter, Medien, Seiten, Beiträge, Hub-Sites
+ * - Export/Import-Provider des Cores: Kategorien, Schlagwörter, Medien, Seiten, Beiträge, Hub-Sites,
+ *   Definitionen eigener Felder
  *   (Formulare meldet `FormHooks` an).
  * - Täglicher Cron: alte Arbeits- und Staging-Verzeichnisse sowie Exporte (älter als 48 Stunden) entfernen.
  *
@@ -18,6 +19,7 @@ use CMS\Logger;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\Exchange\ContentExchangeService;
 use CMS\Services\Exchange\ContentRowExchangeProvider;
+use CMS\Services\Exchange\CustomFieldGroupExchangeProvider;
 use CMS\Services\Exchange\HubSiteExchangeProvider;
 use CMS\Services\Exchange\MediaExchangeProvider;
 use CMS\Services\Exchange\TaxonomyExchangeProvider;
@@ -37,6 +39,7 @@ final class ContentExchangeHooks
             $registry->register(new ContentRowExchangeProvider('page'));
             $registry->register(new ContentRowExchangeProvider('post'));
             $registry->register(new HubSiteExchangeProvider());
+            $registry->register(new CustomFieldGroupExchangeProvider());
         }, 30);
 
         Hooks::addAction('cms_cron_daily', static function (): void {

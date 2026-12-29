@@ -193,8 +193,13 @@ final class StatusCommand extends AbstractCommand
     {
         $overview = BackupService::getInstance()->getBackupOverview();
         $latest = $overview['latest'];
+        $plans = \CMS\Services\Backup\BackupScheduleService::getInstance()->health();
         if ($latest === null) {
             $this->warnings[] = 'Es gibt keine vollständige Sicherung.';
+        } elseif ($plans !== []) {
+            if (in_array(true, array_column($plans, 'overdue'), true)) {
+                $this->warnings[] = 'Eine geplante Sicherung fehlt.';
+            }
         } elseif (time() - $latest['timestamp'] > Preflight::BACKUP_MAX_AGE_SECONDS) {
             $this->warnings[] = 'Die letzte Sicherung ist älter als 24 Stunden.';
         }

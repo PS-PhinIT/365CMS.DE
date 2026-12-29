@@ -42,6 +42,7 @@ $tablePrefix = \CMS\Database::instance()->getPrefix();
 $tableHints = [
     'post_revisions' => ['#revisionen', 'Revisionen bereinigen'],
     'page_revisions' => ['#revisionen', 'Revisionen bereinigen'],
+    'content_entry_revisions' => ['#revisionen', 'Revisionen bereinigen'],
     'security_log' => ['/admin/data-retention', 'Löschfristen'],
     'page_views' => ['/admin/data-retention', 'Löschfristen'],
     'not_found_logs' => ['/admin/data-retention', 'Löschfristen'],

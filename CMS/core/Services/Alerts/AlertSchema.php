@@ -11,7 +11,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Einmaliger Update-Schritt `capabilities_v28` (Schema v28, 4.3.0, W3.0; DOC_PLAN/v4.3/DATA-MODEL.md).
+ * Einmaliger Update-Schritt `capabilities_v28` (Schema v28, 4.3.0, W3.0; DOC_PLAN/v4/4.3-DATA-MODEL.md).
  *
  * - Recht `manage_alerts` für die Rolle `admin` (Alarme ändern und bestätigen; ansehen bleibt bei `manage_system`).
  *   Vorhandene Zeilen in `role_permissions` werden nie überschrieben (`INSERT IGNORE` auf `uk_role_cap`).

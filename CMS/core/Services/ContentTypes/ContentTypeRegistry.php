@@ -36,6 +36,7 @@ final class ContentTypeRegistry
         TrashProvider::class,
         ExchangeProvider::class,
         SearchDocumentProvider::class,
+        SitemapEntryProvider::class,
     ];
 
     private static ?self $instance = null;
@@ -89,6 +90,22 @@ final class ContentTypeRegistry
         return $registered;
     }
 
+    /**
+     * Meldet Provider eines Typs ab, aber nur die der genannten Klassen: Fremde Provider unter demselben Schlüssel bleiben.
+     *
+     * @param list<class-string<ContentTypeProvider>> $classes
+     */
+    public function unregister(string $type, array $classes): void
+    {
+        $this->boot();
+        foreach (self::CAPABILITIES as $capability) {
+            $provider = $this->providers[$capability][$type] ?? null;
+            if ($provider !== null && in_array($provider::class, $classes, true)) {
+                unset($this->providers[$capability][$type]);
+            }
+        }
+    }
+
     /** @return array<string, TrashProvider> Typ => Provider in Anmeldereihenfolge */
     public function trashProviders(): array
     {
@@ -114,6 +131,13 @@ final class ContentTypeRegistry
     {
         /** @var array<string, SearchDocumentProvider> */
         return $this->providersFor(SearchDocumentProvider::class);
+    }
+
+    /** @return array<string, SitemapEntryProvider> Typ => Provider in Anmeldereihenfolge */
+    public function sitemapProviders(): array
+    {
+        /** @var array<string, SitemapEntryProvider> */
+        return $this->providersFor(SitemapEntryProvider::class);
     }
 
     public function trashProvider(string $type): ?TrashProvider

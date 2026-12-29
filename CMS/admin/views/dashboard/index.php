@@ -462,16 +462,17 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                 <div class="list-group list-group-flush">
                     <?php foreach ($editorialPendingReviews as $review): ?>
                         <?php
-                        $reviewIsPage = ($review['type'] ?? '') === 'page';
+                        $reviewType = (string) ($review['type'] ?? '');
+                        $reviewTypeLabel = in_array($reviewType, ['page', 'post'], true) ? __('calendar.type.' . $reviewType) : \CMS\Services\Content\ContentWorkflow::typeLabel($reviewType);
                         $reviewSubmittedAt = strtotime((string) ($review['submitted_at'] ?? ''));
                         ?>
                         <a href="<?= $editorialEsc(dashboardUrl((string) ($review['edit_url'] ?? ''), '/admin')) ?>" class="list-group-item list-group-item-action">
                             <span class="d-flex align-items-start gap-2">
-                                <i class="ti <?= $reviewIsPage ? 'ti-file' : 'ti-article' ?> text-secondary mt-1" aria-hidden="true"></i>
+                                <i class="ti <?= ['page' => 'ti-file', 'post' => 'ti-article'][$reviewType] ?? 'ti-box' ?> text-secondary mt-1" aria-hidden="true"></i>
                                 <span class="flex-fill text-truncate">
                                     <span class="d-block text-truncate fw-medium"><?= $editorialEsc($review['title'] ?? '') ?></span>
                                     <span class="d-block text-secondary small text-truncate">
-                                        <?= $editorialEsc(__($reviewIsPage ? 'calendar.type.page' : 'calendar.type.post')) ?>
+                                        <?= $editorialEsc($reviewTypeLabel) ?>
                                         <?php if (($review['author_name'] ?? '') !== ''): ?> · <?= $editorialEsc($review['author_name']) ?><?php endif; ?>
                                         <?php if ($reviewSubmittedAt !== false): ?> · eingereicht am <?= $editorialEsc(date('d.m.Y H:i', $reviewSubmittedAt)) ?><?php endif; ?>
                                     </span>

@@ -43,10 +43,11 @@ final class ReusableBlockService
     private const USAGE_TABLES = [
         'post' => ['table' => 'posts', 'edit' => '/admin/posts?action=edit&id=', 'label' => 'Beitrag'],
         'page' => ['table' => 'pages', 'edit' => '/admin/pages?action=edit&id=', 'label' => 'Seite'],
+        'content_entry' => ['table' => 'content_entries', 'edit' => '/admin/content-entries?action=edit&id=', 'label' => 'Eintrag'],
         self::CONTENT_TYPE => ['table' => 'reusable_blocks', 'edit' => '/admin/reusable-blocks?action=edit&id=', 'label' => 'Vorlage'],
     ];
 
-    private const SAVE_HOOKS = ['post' => 'cms_after_post_save', 'page' => 'cms_after_page_save'];
+    private const SAVE_HOOKS = ['post' => 'cms_after_post_save', 'page' => 'cms_after_page_save', 'content_entry' => 'cms_after_content_entry_save'];
 
     private static ?self $instance = null;
 

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldValueBag;
 use CMS\Services\Media\MediaReferenceExtractor;
 use CMS\Services\Media\MediaReferenceTitles;
 
@@ -18,7 +19,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Beiträge und Seiten: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
+ * Beiträge, Seiten und Einträge eigener Inhaltstypen: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
  */
 final class ContentTableReferenceExtractor implements MediaReferenceExtractor, MediaReferenceTitles
 {
@@ -40,6 +41,12 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
     public static function pages(): self
     {
         return new self('page', 'Seite', 'pages', '/admin/pages?action=edit&id=', ['excerpt']);
+    }
+
+    /** 4.4.0: Einträge aller eigenen Inhaltstypen (eine Tabelle, IDs über alle Typen eindeutig). */
+    public static function entries(): self
+    {
+        return new self('content_entry', 'Eintrag', 'content_entries', '/admin/content-entries?action=edit&id=', ['excerpt', 'excerpt_en']);
     }
 
     public function contentType(): string
@@ -67,7 +74,7 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
         $db = Database::instance();
         $excerpts = array_values(array_intersect($this->excerptColumns, ['excerpt', 'excerpt_en']));
         $row = $db->get_row(
-            "SELECT id, title, slug, featured_image, content, content_en" . ($excerpts !== [] ? ', ' . implode(', ', $excerpts) : '')
+            "SELECT id, title, slug, featured_image, content, content_en, custom_fields_json" . ($excerpts !== [] ? ', ' . implode(', ', $excerpts) : '')
                 . " FROM {$db->getPrefix()}{$this->table} WHERE id = ? LIMIT 1",
             [$id]
         );
@@ -84,6 +91,8 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
                 ['context' => 'content', 'value' => (string) ($row->excerpt ?? '')],
                 ['context' => 'content_en', 'value' => (string) ($row->content_en ?? '')],
                 ['context' => 'content_en', 'value' => (string) ($row->excerpt_en ?? '')],
+                // 4.4.0 (V44-01): Bilder und Links in eigenen Feldern.
+                ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())],
             ],
         ];
     }

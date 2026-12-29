@@ -2,7 +2,7 @@
 /**
  * Schema v28 (Release 4.3.0, W3.0): Tabelle `alert_state`, einmaliger Update-Schritt `capabilities_v28` (Recht
  * `manage_alerts`, Übernahme von `security_alerts.last_sent`), Integritätsvertrag, Rechte-Katalog, Konto-Löschung und
- * Aufbewahrung (DOC_PLAN/v4.3/DATA-MODEL.md).
+ * Aufbewahrung (DOC_PLAN/v4/4.3-DATA-MODEL.md).
  *
  * Ohne Datenbank: Definition gegen die Spezifikation, Einbindung in MigrationManager/ensureFeatureSchema/DatabaseUpdateRunner,
  * AlertSchema gegen eine SQLite-Attrappe. Neuinstallation, Upgrade v25/v26/v27 → v28, Idempotenz und Reparatur gegen
@@ -94,8 +94,12 @@ T::run('Versionsstand', static function (): void {
 
 T::run('Tabelle alert_state', static function () use ($queries): void {
     T::same(['alert_state'], SchemaManager::FEATURE_TABLES_V28, 'FEATURE_TABLES_V28 enthält genau alert_state');
-    // Spätere Schema-Versionen hängen ihre Tabellen an (v29: FEATURE_TABLES_V29); alert_state steht direkt vor ihnen.
-    $later = defined(SchemaManager::class . '::FEATURE_TABLES_V29') ? SchemaManager::FEATURE_TABLES_V29 : [];
+    // Spätere Schema-Versionen hängen ihre Tabellen an (FEATURE_TABLES_V29, FEATURE_TABLES_V30); alert_state steht direkt vor ihnen.
+    $later = [];
+    foreach (['V29', 'V30'] as $version) {
+        $constant = SchemaManager::class . '::FEATURE_TABLES_' . $version;
+        $later = [...$later, ...(defined($constant) ? constant($constant) : [])];
+    }
     T::same(119 + count($later), count($queries), '119 Tabellendefinitionen bis v28 (118 bis v27 + 1), dazu die späterer Versionen');
     T::same(['alert_state', ...$later], array_slice(array_keys($queries), 118), 'Definition steht nach den 118 Tabellen bis v27, vor denen späterer Versionen');
     $sql = (string) ($queries['alert_state'] ?? '');
@@ -105,7 +109,7 @@ T::run('Tabelle alert_state', static function () use ($queries): void {
     T::check(!preg_match('/\bJSON\b(?!_)/i', $sql), 'kein Spaltentyp JSON (context_json ist LONGTEXT)');
 
     $parsed = v27ParseCreate($sql);
-    // Spezifikation DOC_PLAN/v4.3/DATA-MODEL.md: Name, Typ, NULL erlaubt, Default.
+    // Spezifikation DOC_PLAN/v4/4.3-DATA-MODEL.md: Name, Typ, NULL erlaubt, Default.
     $expected = [
         ['alert_key', 'varchar(120)', 'NO', null],
         ['source', 'varchar(40)', 'NO', 'system'],

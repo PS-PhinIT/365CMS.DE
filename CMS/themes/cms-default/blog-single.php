@@ -240,6 +240,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
     <?php echo meridian_post_sponsored_badge($post, 'notice'); ?><div class="post-body post-body--detail" data-photoswipe>
       <?php echo $pContent; // Content is trusted ?>
     </div>
+    <?php echo function_exists('cms_custom_fields_html') ? cms_custom_fields_html($post ?? []) : ''; // eigene Felder, escaped ?>
 
     <?php if (!empty($pTags)): ?>
     <div class="post-footer-bar post-footer-bar--detail">

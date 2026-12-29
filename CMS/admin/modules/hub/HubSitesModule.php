@@ -669,7 +669,7 @@ class HubSitesModule
         return $this->db->get_var(
             "SELECT id FROM {$this->prefix}pages WHERE slug = ? LIMIT 1",
             [$slug]
-        ) !== null || $this->isReservedSlug($slug);
+        ) !== null || $this->isReservedSlug($slug) || \CMS\Services\Content\Types\ContentTypeRepository::getInstance()->archiveAt($slug) !== null;
     }
 
     private function isReservedSlug(string $slug): bool

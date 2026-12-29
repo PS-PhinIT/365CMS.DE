@@ -1,0 +1,252 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Eigene Felder – Admin-Modul (4.4.0, V44-01): Feldgruppen und Felder für Beiträge und Seiten pflegen.
+ *
+ * Datenzugriff über CustomFieldDefinitionRepository. Löschen entfernt nur Definitionen; gespeicherte Werte bleiben an den
+ * Inhalten und erscheinen wieder, wenn ein Feld mit demselben Schlüssel und passendem Typ angelegt wird.
+ *
+ * @package CMSv2\Admin\Modules
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+use CMS\AuditLogger;
+use CMS\CacheManager;
+use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldDefinition;
+use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldValidator;
+
+final class CustomFieldsModule
+{
+    public const ROUTE = '/admin/custom-fields';
+    public const ACTIONS = ['save_group', 'delete_group', 'save_field', 'delete_field'];
+    private const REINDEX_HINT = ' Damit die Suche den neuen Stand kennt, bitte unter „Suchindex“ neu aufbauen.';
+
+    private CustomFieldDefinitionRepository $repository;
+
+    public function __construct(?CustomFieldDefinitionRepository $repository = null)
+    {
+        $this->repository = $repository ?? CustomFieldDefinitionRepository::getInstance();
+    }
+
+    /** @param array<string, string|int|null> $query */
+    public static function url(array $query = []): string
+    {
+        $query = array_filter($query, static fn ($value): bool => $value !== null && $value !== '' && $value !== 0);
+
+        return self::ROUTE . ($query !== [] ? '?' . http_build_query($query) : '');
+    }
+
+    /** @return array<string, mixed> */
+    public function getListData(): array
+    {
+        return ['view' => 'list', 'groups' => $this->repository->groups()];
+    }
+
+    /** @return array<string, mixed>|null null = Gruppe existiert nicht */
+    public function getGroupData(int $id): ?array
+    {
+        $group = $id > 0 ? $this->repository->group($id) : [
+            'id' => 0, 'name' => '', 'slug' => '', 'targets' => ['post'], 'display' => CustomFieldDefinitionRepository::DISPLAY_NONE,
+            'sort_order' => 0, 'is_active' => true, 'fields' => [],
+        ];
+
+        return $group !== null ? ['view' => 'group', 'group' => $group] : null;
+    }
+
+    /** @return array<string, mixed>|null null = Feld oder Gruppe existiert nicht */
+    public function getFieldData(int $id, int $groupId): ?array
+    {
+        $field = $id > 0 ? $this->repository->field($id) : null;
+        $group = $this->repository->group($field?->groupId ?? $groupId);
+        if ($group === null || ($id > 0 && $field === null)) {
+            return null;
+        }
+
+        return [
+            'view' => 'field',
+            'group' => $group,
+            'values' => $field !== null ? self::fieldValues($field) : [
+                'id' => 0, 'name' => '', 'key' => '', 'type' => 'text', 'help_text' => '', 'required' => false, 'max_length' => '',
+                'min' => '', 'max' => '', 'options' => '', 'sort_order' => (count($group['fields']) + 1) * 10,
+                'is_public' => true, 'is_searchable' => false, 'is_exportable' => true, 'is_active' => true,
+            ],
+            'usage' => $field !== null ? $this->usage($field->key) : 0,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public function handlePost(array $post): array
+    {
+        $action = is_string($post['action'] ?? null) ? $post['action'] : '';
+        if (!in_array($action, self::ACTIONS, true)) {
+            return ['success' => false, 'error' => 'Unbekannte Aktion.'];
+        }
+        $id = is_scalar($post['id'] ?? null) ? max(0, (int) $post['id']) : 0;
+        $groupId = is_scalar($post['group_id'] ?? null) ? max(0, (int) $post['group_id']) : 0;
+
+        return match ($action) {
+            'save_group' => $this->saveGroup($id, $post),
+            'save_field' => $this->saveField($id, $groupId, $post),
+            'delete_group' => $this->deleteGroup($id),
+            'delete_field' => $this->deleteField($id),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function saveGroup(int $id, array $post): array
+    {
+        $result = $this->repository->saveGroup($id, $post);
+        if (!$result['success']) {
+            $data = $this->getGroupData($id) ?? (array) $this->getGroupData(0);
+            foreach (['name', 'display', 'sort_order'] as $key) {
+                $data['group'][$key] = is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
+            }
+            $data['group']['targets'] = is_array($post['targets'] ?? null) ? $post['targets'] : [];
+            $data['group']['is_active'] = !empty($post['is_active']);
+
+            return $this->inline($result, $data);
+        }
+        $groupId = (int) ($result['id'] ?? 0);
+        $this->changed($id > 0 ? 'custom_field_group.update' : 'custom_field_group.create', 'custom_field_groups', $groupId, (string) ($this->repository->group($groupId)['name'] ?? ''));
+
+        return [
+            'success' => true,
+            'message' => $id > 0 ? 'Feldgruppe gespeichert.' . self::REINDEX_HINT : 'Feldgruppe angelegt. Jetzt die ersten Felder hinzufügen.',
+            '__redirect' => self::url(['action' => 'group', 'id' => $groupId]),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function saveField(int $id, int $groupId, array $post): array
+    {
+        $before = $id > 0 ? $this->repository->field($id) : null;
+        $result = $this->repository->saveField($id, $groupId, $post);
+        if (!$result['success']) {
+            $data = $this->getFieldData($id, $groupId);
+            if ($data === null) {
+                return $result + ['__redirect' => self::url()];
+            }
+            foreach ($data['values'] as $key => $value) {
+                if (is_bool($value)) {
+                    $data['values'][$key] = !empty($post[$key]);
+                } elseif ($key !== 'id' && ($id === 0 || ($key !== 'key' && $key !== 'type'))) {
+                    $data['values'][$key] = is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
+                }
+            }
+
+            return $this->inline($result, $data);
+        }
+
+        $field = $this->repository->field((int) ($result['id'] ?? 0));
+        $this->changed($id > 0 ? 'custom_field.update' : 'custom_field.create', 'custom_fields', (int) ($result['id'] ?? 0), $field->key ?? '');
+        $searchable = static fn (?CustomFieldDefinition $definition): bool => $definition !== null && $definition->active && $definition->public && $definition->searchable;
+        // Bei durchsuchbaren Feldern ändern auch neue Regeln oder Auswahltexte den Indextext.
+        $reindex = $before !== null && ($searchable($before) || $searchable($field));
+
+        return [
+            'success' => true,
+            'message' => ($id > 0 ? 'Feld gespeichert.' : 'Feld angelegt.') . ($reindex ? self::REINDEX_HINT : ''),
+            '__redirect' => self::url(['action' => 'group', 'id' => $field->groupId ?? $groupId]),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function deleteGroup(int $id): array
+    {
+        $group = $this->repository->group($id);
+        if ($group === null || !$this->repository->deleteGroup($id)) {
+            return ['success' => false, 'error' => 'Diese Feldgruppe gibt es nicht mehr.', '__redirect' => self::url()];
+        }
+        $this->changed('custom_field_group.delete', 'custom_field_groups', $id, $group['name']);
+
+        return ['success' => true, 'message' => 'Feldgruppe gelöscht. Gespeicherte Werte bleiben an den Inhalten erhalten.' . self::REINDEX_HINT, '__redirect' => self::url()];
+    }
+
+    /** @return array<string, mixed> */
+    private function deleteField(int $id): array
+    {
+        $field = $this->repository->field($id);
+        if ($field === null || !$this->repository->deleteField($id)) {
+            return ['success' => false, 'error' => 'Dieses Feld gibt es nicht mehr.', '__redirect' => self::url()];
+        }
+        $this->changed('custom_field.delete', 'custom_fields', $id, $field->key);
+
+        return [
+            'success' => true,
+            'message' => 'Feld gelöscht. Gespeicherte Werte bleiben an den Inhalten erhalten.' . ($field->searchable ? self::REINDEX_HINT : ''),
+            '__redirect' => self::url(['action' => 'group', 'id' => $field->groupId]),
+        ];
+    }
+
+    /**
+     * Eingaben nicht verlieren: Formular mit den gesendeten Werten erneut anzeigen.
+     *
+     * @param array<string, mixed> $result
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function inline(array $result, array $data): array
+    {
+        return $result + ['render_inline' => true, 'runtime_context' => ['section' => $data['view'], 'data' => $data]];
+    }
+
+    /** @return array<string, mixed> */
+    private static function fieldValues(CustomFieldDefinition $field): array
+    {
+        $options = [];
+        foreach ($field->options as $value => $label) {
+            $options[] = (string) $value === $label ? $label : $value . '|' . $label;
+        }
+        $number = static fn (?float $value): string => $value !== null ? str_replace('.', ',', CustomFieldValidator::decimal($value)) : '';
+
+        return [
+            'id' => $field->id, 'name' => $field->name, 'key' => $field->key, 'type' => $field->type, 'help_text' => $field->helpText,
+            'required' => $field->required, 'max_length' => $field->maxLength > 0 ? $field->maxLength : '',
+            'min' => $number($field->min), 'max' => $number($field->max), 'options' => implode("\n", $options),
+            'sort_order' => $field->sortOrder, 'is_public' => $field->public, 'is_searchable' => $field->searchable,
+            'is_exportable' => $field->exportable, 'is_active' => $field->ownActive,
+        ];
+    }
+
+    /** Beiträge und Seiten mit einem Wert für diesen Schlüssel. */
+    private function usage(string $key): int
+    {
+        $db = Database::instance();
+        $like = '%"' . addcslashes($key, '\\%_') . '":%';
+        $count = 0;
+        foreach (['posts', 'pages'] as $table) {
+            $count += (int) $db->get_var('SELECT COUNT(*) FROM ' . $db->getPrefix() . $table . ' WHERE ' . CustomFieldService::COLUMN . ' LIKE ?', [$like]);
+        }
+
+        return $count;
+    }
+
+    private function changed(string $action, string $entity, int $id, string $name): void
+    {
+        try {
+            // Definitionen bestimmen die Ausgabe auf bereits zwischengespeicherten Seiten.
+            CacheManager::instance()->clearAll();
+        } catch (\Throwable) {
+        }
+        try {
+            AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, $action, sprintf('Eigene Felder: #%d %s', $id, $name), $entity, $id, [], 'info');
+        } catch (\Throwable) {
+        }
+    }
+}

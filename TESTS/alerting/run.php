@@ -1858,6 +1858,31 @@ T::run('Prüfer backup.stale: nur mit Sicherung, Grenze, Einstellung, Entwarnung
     T::check($f->row('backup.stale')->resolved_at !== null, 'neue Sicherung entwarnt sofort');
 });
 
+T::run('Prüfer backup.stale mit Zeitplan: je Plan, nie gelaufen, Entwarnung, Prüfung', static function (): void {
+    $f = new AlertFixture(alertDatabase());
+    $plans = ['full' => ['overdue' => true, 'due_at' => $f->time - 30000, 'latest' => 0]];
+    $check = new BackupStaleCheck(static fn (): int => $f->time - 90 * 86400, new AlertSettings(null, []), fn (): int => $f->time, static function () use (&$plans): array {
+        return $plans;
+    });
+    $f->raise('backup.stale', 'warning', 'backup');
+    T::same(['backup.stale:full' => 'raised'], $check->run($f->service), 'nur der Plan zählt, auch ohne jede Sicherung');
+    T::check($f->row('backup.stale')->resolved_at !== null, 'die feste Grenze gilt nicht mehr');
+    T::check(str_contains($f->row('backup.stale:full')->message, 'Bisher gibt es noch keine.'), 'Text nennt „noch keine“', $f->row('backup.stale:full')->message);
+    $sources = new EventSources(static fn (): AlertService => $f->service);
+    $sources->backupCreated('x', 'database');
+    T::same(null, $f->row('backup.stale:full')->resolved_at, 'Datenbanksicherung entwarnt den Vollplan nicht');
+    $sources->backupCreated('x', 'full');
+    T::check($f->row('backup.stale:full')->resolved_at !== null, 'Vollsicherung entwarnt sofort');
+    $check->run($f->service);
+    $plans = [];
+    T::same(['backup.stale' => 'raised'], $check->run($f->service), 'Plan aus: wieder feste Grenze');
+    T::check($f->row('backup.stale:full')->resolved_at !== null, 'Alarm des ausgeschalteten Plans ist entwarnt');
+    $sources->backupVerified('x', false);
+    T::same('error', $f->row('backup.verify_failed')->severity, 'gescheiterte Prüfung meldet');
+    $sources->backupVerified('x', true);
+    T::check($f->row('backup.verify_failed')->resolved_at !== null, 'bestandene Prüfung entwarnt');
+});
+
 T::run('Prüfer Mail-Warteschlange: hängend und vergiftet', static function (): void {
     $db = alertDatabase();
     $f = new AlertFixture($db);

@@ -2071,6 +2071,15 @@ img { display: block; max-width: 100%; }
 /* Sichtbarer Werbehinweis hinter Werbelinks (Einstellung „seo_sponsored_link_marker“, D435-18). */
 .cms-ad-marker { margin-left: .2em; color: var(--ink-soft, #44443f); font-size: .85em; white-space: nowrap; }
 
+/* Eigene Felder mit „Automatisch unter dem Inhalt“ (4.4.0, V44-01, cms_custom_fields_html()). */
+.cms-custom-fields { max-width: var(--col); margin: 0 auto; padding: 1.25rem 1.5rem; font-family: var(--font-sans); font-size: .92rem; line-height: 1.5; }
+.cms-custom-fields__item { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: .25rem 1rem; padding: .55rem 0; border-top: 1px solid var(--rule); }
+.cms-custom-fields dt { font-weight: 600; color: var(--ink-soft); }
+.cms-custom-fields dd { margin: 0; overflow-wrap: anywhere; }
+.cms-custom-fields dd a { color: var(--accent-text); text-decoration: underline; }
+.cms-custom-fields dd img { max-width: 100%; height: auto; }
+@media (max-width: 480px) { .cms-custom-fields__item { grid-template-columns: minmax(0, 1fr); } }
+
 /* === POST FOOTER / TAGS / SHARE === */
 .post-footer-bar { max-width: var(--col); margin: 0 auto; padding: 1.25rem 1.5rem 2rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; border-top: 1px solid var(--rule); }
 .post-footer-bar .pf-label { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-ghost); }

@@ -35,7 +35,7 @@ CMS/core/
 └── Services/                  # 92 Fachservices im Wurzelordner, dazu Unterordner (Auswahl):
     ├── AI/ (+ Providers/)      # KI-Dienste
     ├── Alerts/                # Alarmdienst (AlertService, Channels/, Sources/), seit 4.3.0
-    ├── Backup/                # Offsite-Backups S3: OffsiteBackupService, S3Client, S3Config, SigV4Signer
+    ├── Backup/                # Zeitplan (BackupScheduleService) und Offsite-Backups S3: OffsiteBackupService, S3Client, S3Config, SigV4Signer
     ├── Community/             # Kernmodul Community (Forum), seit 4.2.0
     ├── Content/               # ContentStatus, ContentWorkflow (Vier-Augen-Prinzip), ContentExpiryService
     ├── EditorJs/              # Editor.js-Hilfsklassen

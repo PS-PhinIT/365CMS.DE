@@ -74,6 +74,7 @@ if ($pageImageHtml !== '' && class_exists('\CMS\Services\EditorJsRenderer')) {
                 <div class="post-body page-content">
                     <?php echo $pageContent; // Kommt aus DB, bereits sanitiert ?>
                 </div>
+                <?php echo function_exists('cms_custom_fields_html') ? cms_custom_fields_html($page ?? []) : ''; // eigene Felder, escaped ?>
             </article>
         </div>
     </div>

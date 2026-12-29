@@ -1085,20 +1085,41 @@ final class SeoSitemapService
             $this->logger->warning('Plugin-Einträge für die Sitemap konnten nicht ermittelt werden.', [
                 'exception' => $e,
             ]);
-            return [];
+            $entries = [];
         }
 
-        if (!is_array($entries)) {
-            return [];
+        $result = $this->collectForeignEntries(is_array($entries) ? $entries : [], [], self::MAX_PLUGIN_ENTRIES);
+
+        // 4.4.0 (V44-01): Inhaltstypen mit eigener Sitemap-Fähigkeit, nach derselben Prüfung, ohne die Obergrenze für Plugins.
+        foreach (\CMS\Services\ContentTypes\ContentTypeRegistry::getInstance()->sitemapProviders() as $type => $provider) {
+            try {
+                $result = $this->collectForeignEntries($provider->sitemapEntries(), $result, PHP_INT_MAX);
+            } catch (\Throwable $e) {
+                $this->logger->warning('Einträge eines Inhaltstyps für die Sitemap konnten nicht ermittelt werden.', [
+                    'type' => $type,
+                    'exception' => $e,
+                ]);
+            }
         }
 
+        return array_values($result);
+    }
+
+    /**
+     * Prüft fremde Sitemap-Einträge: nur Adressen dieser Website, jede einmal.
+     *
+     * @param iterable<mixed> $entries
+     * @param array<string, array<string, mixed>> $result bereits übernommene Einträge nach Adresse
+     * @return array<string, array<string, mixed>>
+     */
+    private function collectForeignEntries(iterable $entries, array $result, int $max): array
+    {
         $siteHost = strtolower((string) parse_url((string) SITE_URL, PHP_URL_HOST));
-        $result = [];
         foreach ($entries as $entry) {
             if (is_string($entry)) {
                 $entry = ['url' => $entry];
             }
-            if (!is_array($entry) || count($result) >= self::MAX_PLUGIN_ENTRIES) {
+            if (!is_array($entry) || count($result) >= $max) {
                 continue;
             }
 
@@ -1129,7 +1150,7 @@ final class SeoSitemapService
             ];
         }
 
-        return array_values($result);
+        return $result;
     }
 
     /**

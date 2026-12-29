@@ -341,11 +341,11 @@ T::run('REFS-10/11/12/14: toter Code entfernt', static function (): void {
     T::same([], $hits, 'keine Verweise auf entfernte Dateien, Klassen und Hilfsfunktionen in CMS/ und DOC/');
 
     // 4.4-Plan: Grundlage des N-Sprachen-Modells ist die Kopie in den Modulen, nicht der entfernte Dienst.
-    $plan44 = ['CATALOG.md' => sysCleanupRead('DOC_PLAN/v4.4/CATALOG.md'), 'ARCHITECTURE.md' => sysCleanupRead('DOC_PLAN/v4.4/ARCHITECTURE.md'), 'SOURCES.md' => sysCleanupRead('DOC_PLAN/v4.4/SOURCES.md')];
+    $plan44 = ['CATALOG.md' => sysCleanupRead('DOC_PLAN/v4/4.4-CATALOG.md'), 'ARCHITECTURE.md' => sysCleanupRead('DOC_PLAN/v4/4.4-ARCHITECTURE.md'), 'SOURCES.md' => sysCleanupRead('DOC_PLAN/v4/4.4-SOURCES.md')];
     foreach ($plan44 as $name => $text) {
-        T::check(str_contains($text, 'copyGermanToEnglish()') && preg_match('/ContentLanguageCopyService`[^\n]*\n?[^\n]*(?:entfernt|entfiel)/', $text) === 1, 'DOC_PLAN/v4.4/' . $name . ': copyGermanToEnglish() als Basis, ContentLanguageCopyService als entfernt vermerkt');
+        T::check(str_contains($text, 'copyGermanToEnglish()') && preg_match('/ContentLanguageCopyService`[^\n]*\n?[^\n]*(?:entfernt|entfiel)/', $text) === 1, 'DOC_PLAN/v4/4.4-' . $name . ': copyGermanToEnglish() als Basis, ContentLanguageCopyService als entfernt vermerkt');
     }
-    T::check(!str_contains($plan44['SOURCES.md'], '- `CMS/core/Services/ContentLanguageCopyService.php`'), 'DOC_PLAN/v4.4/SOURCES.md listet die gelöschte Datei nicht mehr als Evidenz');
+    T::check(!str_contains($plan44['SOURCES.md'], '- `CMS/core/Services/ContentLanguageCopyService.php`'), 'DOC_PLAN/v4/4.4-SOURCES.md listet die gelöschte Datei nicht mehr als Evidenz');
 
     // Die verbliebenen Geschwister werden genutzt.
     T::check(str_contains(sysCleanupRead('CMS/admin/documentation.php'), 'cms_admin_documentation_redirect_url('), 'REFS-14: documentation.php nutzt cms_admin_documentation_redirect_url()');
@@ -411,7 +411,7 @@ T::run('CORE-09: Zeitzone ehrlich beschriftet (gilt für Redaktionskalender und 
     T::check(str_contains(sysCleanupRead('DOC/admin/system-settings/SYSTEM.md'), 'Zeitzone für Redaktionskalender und Community'), 'SYSTEM.md beschreibt die eingeschränkte Wirkung');
 
     // F8-4: globale Anwendung im 4.4-Plan vorgemerkt.
-    $catalog44 = sysCleanupRead('DOC_PLAN/v4.4/CATALOG.md');
+    $catalog44 = sysCleanupRead('DOC_PLAN/v4/4.4-CATALOG.md');
     T::check(preg_match('/## V44-05 – Zeitzone der Website global anwenden.*?CORE-09.*?F8-4.*?date_default_timezone_set\(\).*?Database::syncSessionTimeZone\(\).*?Migration.*?Upgrade-Hinweis/s', $catalog44) === 1, '4.4-Katalog: V44-05 Zeitzone global (Bootstrap, Datenbanksitzung, Migration, Upgrade-Hinweis)');
-    T::check(str_contains(sysCleanupRead('DOC_PLAN/v4.4/ROADMAP.md'), 'Zeitzone der Website global anwenden (V44-05'), '4.4-Lieferplan nennt V44-05');
+    T::check(str_contains(sysCleanupRead('DOC_PLAN/v4/4.4-ROADMAP.md'), 'Zeitzone der Website global anwenden (V44-05'), '4.4-Lieferplan nennt V44-05');
 });

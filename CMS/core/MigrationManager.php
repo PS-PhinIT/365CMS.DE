@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v29'; // Release 4.3.6, Indizes, Tabellen und Datenübernahmen (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v30'; // Release 4.4.0, eigene Felder (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -441,10 +441,15 @@ class MigrationManager
         // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0), v29 `spam_blacklist`
         // und `monitoring_trends` (4.3.6).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
+        }
+
+        // v30 (4.4.0): Werte der eigenen Felder, am Tabellenende (kein Umbau großer Tabellen).
+        foreach (SchemaManager::CUSTOM_FIELD_VALUE_TABLES as $valueTable) {
+            $migrations[] = "ALTER TABLE `{$p}{$valueTable}` ADD COLUMN `custom_fields_json` LONGTEXT DEFAULT NULL";
         }
 
         foreach ($migrations as $sql) {

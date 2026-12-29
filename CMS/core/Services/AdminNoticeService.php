@@ -228,6 +228,14 @@ final class AdminNoticeService
             return $this->notice('backup_missing', 'warning', 'Kein Backup vorhanden', 'Es wurde noch kein vollständiges Backup gefunden.', '/admin/backups', 'Backups öffnen');
         }
 
+        // 4.4.0: Mit Zeitplan zählt, ob der jüngste Termin erfüllt ist, nicht das Alter.
+        $plans = Backup\BackupScheduleService::getInstance()->health();
+        if ($plans !== []) {
+            return in_array(true, array_column($plans, 'overdue'), true)
+                ? $this->notice('backup_outdated', 'warning', 'Geplante Sicherung fehlt', sprintf('Das letzte Backup stammt vom %s Uhr.', date('d.m.Y H:i', $timestamp)), '/admin/backup-settings', 'Zeitplan öffnen')
+                : null;
+        }
+
         if ((time() - $timestamp) <= self::BACKUP_MAX_AGE) {
             return null;
         }

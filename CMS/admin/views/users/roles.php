@@ -54,6 +54,10 @@ $capLabels = [
     'system'    => 'System',
     'roles'     => 'Rollen',
 ];
+foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $contentType) {
+    $capLabels[$contentType->editCapability()] = $contentType->label . ': eigene Einträge bearbeiten';
+    $capLabels[$contentType->manageCapability()] = $contentType->label . ': alle verwalten und veröffentlichen';
+}
 
 $formatLabel = static function (string $value): string {
     return ucwords(str_replace(['_', '-', '.'], ' ', strtolower($value)));

@@ -111,7 +111,18 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `landing_page_plugins` | Filter | `[]` | Landingpage-Bausteine (`name`, `description`, `version`, `targets`) |
 | `cms_post_sponsorship` | Filter | `?array $sponsorship, array\|object $row` | seit 4.3.5: Kennzeichnung „Anzeige“ eines Beitrags beim Lesen (`null` = nicht gekennzeichnet). Die Rückgabe wird normalisiert; Badge, Linkregel, JSON-LD, RSS und `news.xml` folgen ihr ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)) |
 | `cms_sponsored_badge_html` | Filter | `string $html, array $sponsorship, array\|object $post, string $context, string $locale` | seit 4.3.5: HTML des Badges bzw. Hinweiskastens (`$context` = `list`, `card`, `single`, `compact`, `notice` …) aus `cms_post_sponsored_badge()` |
+| `cms_custom_fields_html` | Filter | `string $html, array $values, array\|object $content, string $locale` | seit 4.4.0: Liste der eigenen Felder aus `cms_custom_fields_html()`; Rückgabe ist HTML und muss escaped sein ([CUSTOM-FIELDS.md](../admin/pages-posts/CUSTOM-FIELDS.md)) |
 | `cms_link_rel_policy` | Filter | `list<string> $add, string $href, string $rel, LinkContext $context, bool $external` | seit 4.3.5: zusätzliche `rel`-Tokens je Link beim Ausgeben von Beiträgen, Seiten und Feed-Volltext. Nur Werte der `rel`-Allowlist werden übernommen, vorhandene lassen sich nicht entfernen |
+
+### Eigene Inhaltstypen (seit 4.4.0)
+
+| Hook | Typ | Argumente | Hinweis |
+|---|---|---|---|
+| `cms_register_workflow_types` | Action | keine | einmal je Request beim ersten Zugriff auf den Freigabe-Ablauf; weitere Typen mit `ContentWorkflow::registerType()` anmelden |
+| `cms_prepare_content_entry_save_payload` | Filter | `array $values, string $type, array $post, int $id, int $userId` | Werte eines Eintrags vor dem Schreiben |
+| `cms_after_content_entry_save` | Action | `int $id, array $values, array $post` | nach dem Speichern, auch durch Import, Freigabe, Papierkorb und Wiederherstellen (dann `$post` leer) |
+| `content_entry_deleted` | Action | `int $id` | Eintrag endgültig gelöscht |
+| `cms_content_type_saved`, `cms_content_type_deleted` | Action | `string $key, int $id` | Definition gespeichert bzw. gelöscht |
 
 ### Plugins, Admin, Benutzer, Abos
 
@@ -270,7 +281,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cron_ran_as_user` | Action | `string $user`; seit 4.3.6: erster Lauf als anderer Benutzer nach einem Lauf als root (entwarnt `cron.as_root`) |
 | `cms_backup_created` | Action | `string $backupName, string $type` (`full` oder `database`; das zweite Argument seit 4.3.0); nach jedem erfolgreichen vollen oder Datenbank-Backup; nicht für den Rollback-Snapshot vor einer Wiederherstellung (seit 4.3.2) |
 | `cms_backup_database_restored` | Action | `string $backupName, bool $withFiles` (seit 4.3.1); nach dem gelungenen Datenbank-Import einer Wiederherstellung, vor dem Datei-Archiv. Der Wartungsmodus von vorher gilt zu diesem Zeitpunkt wieder |
-| `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
+| `cms_backup_verified` | Action | `string $backupName`, `bool $passed`; seit 4.4.0: wöchentliche Prüfung einer geplanten Sicherung mit Probe-Wiederherstellung |
+| `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, seit 4.4.0 beim Zeitplan auch `disk_low` und `verify_failed`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
 | `cms_schema_update_failed` | Action | `string $exceptionClass`; seit 4.3.0: Datenbank-Update gescheitert (Admin, `update.php`, Konsole) |
 | `cms_schema_updated` | Action | `string $fromSchema, string $toSchema`; seit 4.3.0: Datenbank-Update gelungen (alle Wege) |
 | `cms_update_core_checked` | Action | `array{current_version: string, latest_version: string, update_available: bool, critical: bool}`; seit 4.3.0: nach jeder frischen Prüfung auf Core-Updates (Marketplace oder GitHub), nicht für Ergebnisse aus dem Cache und nicht, wenn beide Quellen ausfallen |

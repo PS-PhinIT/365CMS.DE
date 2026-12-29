@@ -84,6 +84,8 @@ final class MediaFeatureHooks
             'cms_after_page_save' => ['page', false],
             'cms_after_page_copy_de_to_en' => ['page', false],
             'page_deleted' => ['page', true],
+            'cms_after_content_entry_save' => ['content_entry', false],
+            'content_entry_deleted' => ['content_entry', true],
             'cms_after_hub_save' => ['hub_site', false],
             // FUN-410-29: endgültiges Löschen einer Hub-Site (HubSiteTrashProvider) entfernt ihre Verwendungen.
             'hub_deleted' => ['hub_site', true],

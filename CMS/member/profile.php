@@ -24,6 +24,7 @@ $profilePercentage = max(0, min(100, (int)($profileCompletion['percentage'] ?? 0
 $pendingEmailChange = \CMS\Services\EmailChangeService::getInstance()->getPending($controller->getUserId());
 $avatarUrl = $controller->getAvatarUrl();
 $maxLengths = ['first_name' => 100, 'last_name' => 100, 'email' => 100, 'phone' => 40, 'company' => 120, 'position' => 120, 'location' => 120, 'username' => 50];
+$rejectedInput = $controller->consumeRejectedProfileInput();
 $profileValue = static function (string $field) use ($user, $meta): string {
     return match ($field) {
         'username' => (string)($user->username ?? ''),
@@ -62,7 +63,7 @@ include __DIR__ . '/partials/header.php';
                     <div class="row g-3">
                         <div class="col-12 col-md-6">
                             <label class="form-label" for="display_name"><?= $e($t('member.profile.display_name')) ?></label>
-                            <input class="form-control" id="display_name" name="display_name" type="text" maxlength="100" autocomplete="nickname" value="<?= $e($user->display_name ?? '') ?>">
+                            <input class="form-control" id="display_name" name="display_name" type="text" maxlength="100" autocomplete="nickname" value="<?= $e($rejectedInput['display_name'] ?? $user->display_name ?? '') ?>">
                         </div>
                         <?php foreach ($profileFields as $field): ?>
                             <?php
@@ -71,7 +72,7 @@ include __DIR__ . '/partials/header.php';
                             $label = (string)($definition['label'] ?? $field);
                             $type = (string)($definition['type'] ?? 'text');
                             $isRequired = in_array($field, $requiredProfileFields, true) || !empty($definition['required']);
-                            $value = $profileValue($field);
+                            $value = $rejectedInput[$field] ?? $profileValue($field);
                             $inputType = in_array($type, ['email', 'url', 'date', 'tel'], true) ? $type : ($field === 'phone' ? 'tel' : 'text');
                             $columnClass = in_array($type, ['textarea', 'wysiwyg'], true) ? 'col-12' : 'col-12 col-md-6';
                             $autocomplete = match ($field) {

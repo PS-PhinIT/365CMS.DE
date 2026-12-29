@@ -133,6 +133,10 @@ function cms_admin_posts_scalar_string(mixed $value, string $fallback = ''): str
 function cms_admin_posts_sanitize_inline_post(array $post): array
 {
     foreach ($post as $key => $value) {
+        // Eigene Felder (V44-01) prüft CustomFieldService; Mehrfachauswahlen sind verschachtelt.
+        if ($key === \CMS\Services\Content\CustomFields\CustomFieldService::FIELD_VALUES && is_array($value)) {
+            continue;
+        }
         if (in_array((string) $key, ['additional_category_ids', 'post_meta'], true)) {
             if (is_array($value)) {
                 foreach ($value as $nestedKey => $nestedValue) {
@@ -443,6 +447,13 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post): ar
             'sponsor_url' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_SPONSOR_URL] ?? ''),
             'disclosure' => cms_admin_posts_scalar_string($post[\CMS\Services\Content\SponsoredContentService::FIELD_DISCLOSURE] ?? ''),
         ];
+    }
+
+    // Eigene Felder (V44-01): gültige Eingaben für Vorschau und Sprachwechsel, Rohwerte für das erneut gezeigte Formular.
+    $customFields = \CMS\Services\Content\CustomFields\CustomFieldService::class;
+    if (cms_admin_posts_scalar_string($post[$customFields::FIELD_PRESENT] ?? '') === '1') {
+        $draftPost[$customFields::COLUMN] = $customFields::getInstance()->applyInput('post', $post, isset($existingPost[$customFields::COLUMN]) ? (string) $existingPost[$customFields::COLUMN] : null, false, true)['json'];
+        $draftPost['custom_fields_form'] = is_array($post[$customFields::FIELD_VALUES] ?? null) ? $post[$customFields::FIELD_VALUES] : [];
     }
 
     // Redaktionskalender: eingegebenes „Geplantes Datum“ nach einem abgelehnten Speichervorgang erhalten.

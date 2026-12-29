@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace CMS\Services\AdminMenu;
 
 use CMS\Auth;
+use CMS\Services\Content\Types\ContentTypeRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -26,6 +27,9 @@ final class DelegatedAdminAccess
         'reusable-blocks' => 'blocks.reusable',
         'webhooks' => 'webhooks.manage',
     ];
+
+    /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
+    public const CONTENT_ENTRIES_PAGE = 'content-entries';
 
     public static function capabilityFor(string $page): ?string
     {
@@ -47,6 +51,16 @@ final class DelegatedAdminAccess
     /** Nur der Router: delegierte Seite und Capability vorhanden (die Seite prüft danach selbst). */
     public static function routerAllows(string $page): bool
     {
+        if ($page === self::CONTENT_ENTRIES_PAGE) {
+            foreach (Auth::instance()->isLoggedIn() ? ContentTypeRepository::getInstance()->all() : [] as $type) {
+                if (Auth::instance()->hasCapability($type->manageCapability()) || Auth::instance()->hasCapability($type->editCapability())) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         return isset(self::PAGES[$page]) && self::canAccess($page);
     }
 }

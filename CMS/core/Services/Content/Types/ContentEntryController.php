@@ -1,0 +1,253 @@
+<?php
+/**
+ * Öffentliche Ansichten der eigenen Inhaltstypen: Übersicht `/<adresse>`, Eintrag `/<adresse>/<slug>` und die Vorschau.
+ *
+ * Vorlagen in dieser Reihenfolge: Theme `content-types/<schlüssel>/<archive|single>.php`, Theme `content-types/<…>.php`,
+ * Kern `views/content-types/<…>.php`. Die Sichtbarkeit entscheidet ContentVisibility wie bei Seiten.
+ *
+ * @package CMSv2\Core\Services\Content\Types
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Content\Types;
+
+use CMS\Logger;
+use CMS\Router;
+use CMS\Routing\ContentVisibility;
+use CMS\Services\ContentLocalizationService;
+use CMS\Services\SEOService;
+use CMS\Services\SiteTableService;
+use CMS\Services\TrackingService;
+use CMS\ThemeManager;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class ContentEntryController
+{
+    private const TEXTS = [
+        'de' => ['home' => 'Startseite', 'empty' => 'Hier gibt es noch keine Einträge.', 'more' => 'Weiterlesen', 'updated' => 'Aktualisiert am', 'pages' => 'Seiten', 'previous' => 'Zurück', 'next' => 'Weiter', 'page' => 'Seite', 'breadcrumb' => 'Brotkrumen'],
+        'en' => ['home' => 'Home', 'empty' => 'There are no entries yet.', 'more' => 'Read more', 'updated' => 'Updated on', 'pages' => 'Pages', 'previous' => 'Previous', 'next' => 'Next', 'page' => 'Page', 'breadcrumb' => 'Breadcrumb'],
+    ];
+
+    private static ?self $instance = null;
+    private static bool $rendering = false;
+
+    public static function instance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function registerRoutes(Router $router): void
+    {
+        foreach (ContentTypeRepository::getInstance()->active() as $type) {
+            // Beim Speichern geprüft; ein später installiertes Plugin mit derselben Adresse behält trotzdem Vorrang.
+            if ($router->hasRouteSegment($type->routePrefix)) {
+                Logger::instance()->withChannel('content.types')->warning('Adresse eines Inhaltstyps ist inzwischen anderweitig belegt.', ['type' => $type->key, 'prefix' => $type->routePrefix]);
+                continue;
+            }
+            if ($type->hasArchive) {
+                $router->addRoute('GET', '/' . $type->routePrefix, fn () => $this->archive($router, $type));
+            }
+            $router->addRoute('GET', '/' . $type->routePrefix . '/:slug', fn (string $slug = '') => $this->single($router, $type, $slug));
+        }
+    }
+
+    public static function printStyles(): void
+    {
+        if (self::$rendering && is_file(ABSPATH . 'assets/css/content-types.css')) {
+            echo '<link rel="stylesheet" href="' . htmlspecialchars(cms_asset_url('css/content-types.css'), ENT_QUOTES, 'UTF-8') . '">' . "\n";
+        }
+    }
+
+    private function archive(Router $router, ContentTypeDefinition $type): void
+    {
+        $locale = self::locale($router);
+        $repository = ContentEntryRepository::getInstance();
+        $total = $repository->countPublic($type, $locale);
+        $pages = max(1, (int) ceil($total / $type->perPage));
+        $requested = $_GET['page'] ?? '1';
+        $page = is_string($requested) && ctype_digit($requested) ? (int) $requested : 0;
+        if ($page < 1 || $page > $pages) {
+            $router->render404();
+            return;
+        }
+        $changed = $repository->lastPublicChange($type, $locale);
+        if ($changed !== '' && !$router->sendConditionalPublicPageHeaders('entries-' . $type->key . '-p' . $page, ['id' => $type->id, 'updated_at' => $changed], $locale)) {
+            return;
+        }
+
+        $localization = ContentLocalizationService::getInstance();
+        $entries = array_map(static function (array $row) use ($type, $locale, $localization): array {
+            $url = self::absolute($type->entryPath($row, $locale));
+
+            return ['url' => $url] + $localization->localizePage($row, $locale);
+        }, $repository->listPublic($type, $locale, ($page - 1) * $type->perPage, $type->perPage));
+
+        $archiveUrl = self::absolute($type->archivePath($locale));
+        $canonical = $archiveUrl . ($page > 1 ? '?page=' . $page : '');
+        $this->meta($type->labelFor($locale) . ($page > 1 ? ' – ' . self::TEXTS[self::textLocale($locale)]['page'] . ' ' . $page : ''), $type->descriptionFor($locale), $canonical, '', 'website', $page === 1 ? [
+            'de' => self::absolute($type->archivePath('de')),
+            'en' => self::absolute($type->archivePath('en')),
+        ] : []);
+        $this->render('archive', $type, [
+            'entries' => $entries, 'total' => $total, 'currentPage' => $page, 'totalPages' => $pages, 'archiveUrl' => $archiveUrl,
+            'title' => $type->labelFor($locale), 'contentLocale' => $locale, 'isOverview' => true,
+        ]);
+        self::track($type->routePrefix, $type->label);
+    }
+
+    private function single(Router $router, ContentTypeDefinition $type, string $slug): void
+    {
+        $locale = self::locale($router);
+        $slug = rawurldecode($slug);
+        $row = preg_match('/^[a-z0-9-]{1,190}$/', $slug) === 1 ? ContentEntryRepository::getInstance()->findBySlug($type, $slug, $locale) : null;
+        $visibility = $row !== null ? ContentVisibility::decide($row, $type->manageCapability()) : ContentVisibility::DENY;
+        // Geplante Einträge haben den Status „veröffentlicht“, sind bis zum Termin aber nur als Vorschau sichtbar.
+        if ($row !== null && $visibility === ContentVisibility::PUBLIC && !\cms_post_is_publicly_visible($row)) {
+            $visibility = ContentVisibility::canViewUnpublished($row, $type->manageCapability()) ? ContentVisibility::PREVIEW : ContentVisibility::DENY;
+        }
+        if ($visibility === ContentVisibility::LOGIN) {
+            $router->redirect(ContentVisibility::loginRedirectPath($locale), 302);
+            return;
+        }
+        if ($row === null || $visibility === ContentVisibility::DENY) {
+            $router->render404();
+            return;
+        }
+
+        // Eine Adresse je Sprache: Der deutsche Slug unter /en leitet auf den englischen weiter.
+        $canonicalPath = $type->entryPath($row, $locale);
+        if (basename($canonicalPath) !== $slug) {
+            $router->redirect($canonicalPath, 301);
+            return;
+        }
+
+        $row['updated_at'] = SiteTableService::getInstance()->resolveContentLastModified((string) ($row['content'] ?? ''), max((string) $row['updated_at'], (string) $row['published_at']));
+        if ($visibility === ContentVisibility::PREVIEW) {
+            ContentVisibility::sendPreviewHeaders();
+        } elseif (!$router->sendConditionalPublicPageHeaders('entry-' . $type->key, $row, $locale)) {
+            return;
+        }
+        $this->renderEntry($router, $type, $row, $locale, $visibility === ContentVisibility::PREVIEW);
+        if ($visibility === ContentVisibility::PUBLIC) {
+            self::track($type->routePrefix . '/' . $row['slug'], (string) $row['title']);
+        }
+    }
+
+    /** Vorschau-Link; Token und Kopfzeilen hat ThemeRouter::renderPreview() schon geprüft bzw. gesendet. */
+    public function renderPreview(Router $router, string $typeKey, int $id): bool
+    {
+        $type = ContentTypeRepository::getInstance()->byKey($typeKey);
+        $row = $type !== null ? ContentEntryRepository::getInstance()->find($type, $id) : null;
+        if ($type === null || $row === null || (string) $row['status'] === 'trash') {
+            return false;
+        }
+        $this->renderEntry($router, $type, $row, self::locale($router), true);
+
+        return true;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function renderEntry(Router $router, ContentTypeDefinition $type, array $row, string $locale, bool $preview): void
+    {
+        $hasEnglish = trim((string) ($row['title_en'] ?? '')) !== '' || trim((string) ($row['content_en'] ?? '')) !== '';
+        $alternates = $hasEnglish && trim((string) $row['title']) !== ''
+            ? ['de' => self::absolute($type->entryPath($row, 'de')), 'en' => self::absolute($type->entryPath($row, 'en'))]
+            : [];
+        // Ohne englische Fassung steht unter /en der deutsche Text: Maßgeblich ist dann die deutsche Adresse.
+        $canonical = self::absolute($type->entryPath($row, $locale !== 'de' && !$hasEnglish ? 'de' : $locale));
+        $entry = ContentLocalizationService::getInstance()->localizePage($row, $locale);
+        $image = $type->hasImage ? trim((string) ($entry['featured_image'] ?? '')) : '';
+        $entry['featured_image'] = $image;
+        $excerpt = $type->hasExcerpt ? trim((string) ($entry['excerpt'] ?? '')) : '';
+        $entry['excerpt'] = $excerpt;
+        $entry['content'] = $type->hasContent && trim((string) ($entry['content'] ?? '')) !== ''
+            ? $router->prepareRenderableContent((string) $entry['content'], $type->key, (int) $entry['id'])
+            : '';
+
+        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview);
+        $this->render('single', $type, [
+            'entry' => $entry,
+            'archiveUrl' => $type->hasArchive ? self::absolute($type->archivePath($locale)) : '',
+            'title' => (string) $entry['title'],
+            'contentLocale' => $locale,
+            'isPreview' => $preview,
+        ]);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function render(string $view, ContentTypeDefinition $type, array $data): void
+    {
+        self::$rendering = true;
+        $theme = ThemeManager::instance();
+        $theme->getHeader(['title' => $data['title']]);
+        $data['texts'] = self::TEXTS[self::textLocale((string) $data['contentLocale'])];
+        $data['homeUrl'] = self::absolute(ContentLocalizationService::getInstance()->buildLocalizedPath('/', (string) $data['contentLocale']));
+        (static function (string $__file, array $__data): void {
+            extract($__data, EXTR_SKIP);
+            include $__file;
+        })($this->viewPath($theme, $view, $type), ['type' => $type] + $data);
+        $theme->getFooter();
+    }
+
+    private function viewPath(ThemeManager $theme, string $view, ContentTypeDefinition $type): string
+    {
+        $themePath = rtrim($theme->getThemePath(), '/\\') . DIRECTORY_SEPARATOR . 'content-types' . DIRECTORY_SEPARATOR;
+        foreach ([$themePath . $type->key . DIRECTORY_SEPARATOR . $view . '.php', $themePath . $view . '.php'] as $file) {
+            if (is_file($file)) {
+                return $file;
+            }
+        }
+
+        return ABSPATH . 'views/content-types/' . $view . '.php';
+    }
+
+    /** @param array<string, string> $alternates */
+    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false): void
+    {
+        try {
+            $seo = SEOService::getInstance();
+            $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '';
+            $separator = trim($seo->getTitleSeparator()) ?: '|';
+            $seo->setRequestMeta(array_filter([
+                'title' => $title . ($siteTitle !== '' ? ' ' . $separator . ' ' . $siteTitle : ''),
+                'og_title' => $title,
+                'twitter_title' => $title,
+                'description' => trim((string) preg_replace('/\s+/u', ' ', $description)),
+                'canonical_url' => $canonical,
+                'og_image' => $image,
+                'og_type' => $ogType,
+                'alternates' => $alternates,
+            ], static fn (mixed $value): bool => $value !== '' && $value !== []) + ($noindex ? ['robots_index' => false, 'robots_follow' => false] : []));
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('content.types')->warning('Kopfdaten konnten nicht gesetzt werden.', ['exception' => $e->getMessage()]);
+        }
+    }
+
+    private static function track(string $slug, string $title): void
+    {
+        try {
+            TrackingService::getInstance()->trackPageView(null, $slug, $title, isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
+        } catch (\Throwable) {
+            // Statistik darf keine Seite verhindern.
+        }
+    }
+
+    private static function locale(Router $router): string
+    {
+        return $router->getRequestLocale() ?: 'de';
+    }
+
+    private static function textLocale(string $locale): string
+    {
+        return isset(self::TEXTS[$locale]) ? $locale : ($locale === 'de' ? 'de' : 'en');
+    }
+
+    private static function absolute(string $path): string
+    {
+        return preg_match('#^https?://#i', $path) === 1 ? $path : rtrim((string) SITE_URL, '/') . '/' . ltrim($path, '/');
+    }
+}

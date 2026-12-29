@@ -307,6 +307,55 @@ final class SearchIndexService
         }
     }
 
+    /** Höchstzahl der Einträge, die buildMissing() sofort indiziert; darüber wird der Neuaufbau empfohlen. */
+    private const INLINE_BUILD_LIMIT = 500;
+
+    /**
+     * Legt fehlende Indizes eines neu angemeldeten Typs an (4.4.0): Ohne Index übernimmt refresh() nichts, der Typ bliebe bis
+     * zum nächsten Neuaufbau unauffindbar. Vorhandene Indizes bleiben unberührt.
+     */
+    public function buildMissing(string $type): void
+    {
+        $provider = $this->isAvailable() ? ($this->providers()[$type] ?? null) : null;
+        if ($provider === null) {
+            return;
+        }
+        foreach ($this->locales() as $locale) {
+            if ($this->search()->hasDocumentIndex($type, $locale) || $this->search()->hasDocumentIndex($type, $locale, true)) {
+                continue;
+            }
+            if ($this->safeCount($provider, $locale) > self::INLINE_BUILD_LIMIT) {
+                SettingsService::getInstance()->set(self::SETTINGS_GROUP, 'rebuild_recommended', '1');
+                continue;
+            }
+            if (!$this->search()->createDocumentIndex($type, $locale)) {
+                continue;
+            }
+            for ($cursor = 0; ($documents = $provider->documents($locale, $cursor, self::BATCH_SIZE)) !== [];) {
+                $this->search()->writeDocuments($type, $locale, $documents, true);
+                $next = max(array_map(static fn (SearchDocument $document): int => $document->id, $documents));
+                if ($next <= $cursor) {
+                    break;
+                }
+                $cursor = $next;
+            }
+            $this->search()->activateDocumentIndex($type, $locale);
+        }
+    }
+
+    /** Entfernt alle Indizes eines Typs, der nicht mehr durchsucht wird (auch ohne angemeldeten Provider). */
+    public function dropType(string $type): void
+    {
+        if (!SearchService::isValidDocumentIndexKey($type, 'de') || !$this->isAvailable()) {
+            return;
+        }
+        foreach ($this->search()->listDocumentIndices() as $index) {
+            if ($index['type'] === $type) {
+                $this->search()->dropDocumentIndex($type, $index['locale'], (bool) $index['building']);
+            }
+        }
+    }
+
     /**
      * Entfernt einen Eintrag aus allen Indizes seines Typs (auch ohne angemeldeten Provider).
      */

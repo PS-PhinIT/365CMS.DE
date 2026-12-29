@@ -80,6 +80,7 @@ class BackupService
     /** Von diesem Service angelegte Backup-Verzeichnisse (inkl. Zähler-Suffix bei Namenskollision). */
     private const OWN_BACKUP_DIRECTORY_PATTERN = '/^(?:full|database)_backup_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{1,2})?$/';
     private const MAX_BACKUP_NAME_ATTEMPTS = 50;
+    private const MAX_HISTORY_ENTRIES = 200;
     /** Ein Backup-Verzeichnis ohne Manifest gilt erst nach dieser Zeit als abgebrochen statt „läuft noch“. */
     private const INCOMPLETE_BACKUP_GRACE_SECONDS = 3600;
     private const LEGACY_HTACCESS_CONTENT = 'deny from all';
@@ -182,7 +183,7 @@ class BackupService
      * Wiederherstellung; kein `cms_backup_created` (keine Offsite-Kopie, keine Aufbewahrung, keine Entwarnung),
      * Manifest-Feld `rollback_for`.
      */
-    private function buildFullBackup(string $rollbackFor = ''): array
+    private function buildFullBackup(string $rollbackFor = '', string $origin = ''): array
     {
         $backupPath = null;
 
@@ -216,6 +217,9 @@ class BackupService
             ];
             if ($rollbackFor !== '') {
                 $manifest['rollback_for'] = $rollbackFor;
+            }
+            if ($origin !== '') {
+                $manifest['origin'] = $origin;
             }
             if ($encryption !== null) {
                 $manifest['encryption'] = $encryption;
@@ -288,7 +292,18 @@ class BackupService
         return $this->reportBackupFailure('database', $this->withBackupLock('create-database', fn (): array => $this->buildStandaloneDatabaseBackup()));
     }
 
-    private function buildStandaloneDatabaseBackup(): array
+    /**
+     * Wie `createFullBackup()` (`full`) bzw. `createStandaloneDatabaseBackup()` (`database`), mit Herkunft im Manifest-Feld
+     * `origin` (4.4.0; `schedule` = Zeitplan).
+     */
+    public function createBackupWithOrigin(string $type, string $origin): array
+    {
+        return $type === 'full'
+            ? $this->reportBackupFailure('full', $this->withBackupLock('schedule-full', fn (): array => $this->buildFullBackup('', $origin)))
+            : $this->reportBackupFailure('database', $this->withBackupLock('schedule-database', fn (): array => $this->buildStandaloneDatabaseBackup($origin)));
+    }
+
+    private function buildStandaloneDatabaseBackup(string $origin = ''): array
     {
         $backupPath = null;
 
@@ -311,6 +326,9 @@ class BackupService
                 'cms_version' => $this->getCmsVersion(),
                 'checksums' => $this->buildBackupChecksums($backupPath, $dbFile),
             ];
+            if ($origin !== '') {
+                $manifest['origin'] = $origin;
+            }
             if ($encryption !== null) {
                 $manifest['encryption'] = $encryption;
             }
@@ -875,6 +893,52 @@ class BackupService
         }
 
         return $overview;
+    }
+
+    /**
+     * Vollständige Sicherungen einer Art mit dem Herkunftskennzeichen `$origin` (4.4.0, Aufbewahrung des Zeitplans).
+     *
+     * @return array<string, int> Name => Zeitpunkt
+     */
+    public function backupsByOrigin(string $origin, string $type): array
+    {
+        $names = [];
+        foreach ($this->completeRecords() as $record) {
+            if ($origin !== '' && ($record['origin'] ?? '') === $origin && ($record['type'] ?? '') === $type) {
+                $names[(string) $record['name']] = (int) $record['timestamp'];
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Zeitpunkt der jüngsten vollständigen Sicherung je Art, 0 = keine; ohne Rollback-Snapshots einer Wiederherstellung.
+     *
+     * @return array{full: int, database: int}
+     */
+    public function latestByType(): array
+    {
+        $latest = ['full' => 0, 'database' => 0];
+        foreach ($this->completeRecords() as $record) {
+            $type = (string) ($record['type'] ?? '');
+            if (isset($latest[$type]) && empty($record['rollback_for'])) {
+                $latest[$type] = max($latest[$type], (int) $record['timestamp']);
+            }
+        }
+
+        return $latest;
+    }
+
+    /** @return iterable<array<string, mixed>> */
+    private function completeRecords(): iterable
+    {
+        foreach (array_keys($this->collectBackupCandidates()) as $item) {
+            $record = $this->readBackupRecord((string) $item);
+            if ($record !== null && ($record['status'] ?? '') === 'ok') {
+                yield $record;
+            }
+        }
     }
 
     /**
@@ -3593,11 +3657,19 @@ class BackupService
         $optionName = 'backup_log_' . time() . '_' . bin2hex(random_bytes(3));
         
         try {
-            return $this->db->insert('settings', [
+            $stored = $this->db->insert('settings', [
                 'option_name' => $optionName,
                 'option_value' => json_encode($logEntry),
                 'autoload' => 0,
             ]) !== false;
+            // 4.4.0: Mit Zeitplan wächst die Historie täglich; die neuesten Einträge genügen (die Übersicht zeigt 15).
+            $table = $this->db->getPrefix() . 'settings';
+            $oldest = (string) $this->db->get_var("SELECT option_name FROM {$table} WHERE option_name LIKE 'backup\\_log\\_%' ORDER BY option_name DESC LIMIT 1 OFFSET " . self::MAX_HISTORY_ENTRIES);
+            if ($oldest !== '') {
+                $this->db->execute("DELETE FROM {$table} WHERE option_name LIKE 'backup\\_log\\_%' AND option_name <= ?", [$oldest]);
+            }
+
+            return $stored;
         } catch (\Exception $e) {
             Logger::instance()->withChannel('backup')->warning('Backup metadata could not be persisted.', [
                 'type' => $type,

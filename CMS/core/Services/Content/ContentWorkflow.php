@@ -51,10 +51,16 @@ final class ContentWorkflow
     public const PREVIEW_TTL_SECONDS = 7 * 86400;
     public const COMMENT_MAX = 2000;
 
-    private const TABLES = [self::TYPE_POST => 'posts', self::TYPE_PAGE => 'pages'];
-    private const CAPABILITIES = [self::TYPE_POST => 'posts.publish', self::TYPE_PAGE => 'pages.publish'];
-    private const SAVE_HOOKS = [self::TYPE_POST => 'cms_after_post_save', self::TYPE_PAGE => 'cms_after_page_save'];
-    private const EDIT_URLS = [self::TYPE_POST => '/admin/posts?action=edit&id=', self::TYPE_PAGE => '/admin/pages?action=edit&id='];
+    private const CORE_TYPES = [
+        self::TYPE_POST => ['table' => 'posts', 'capability' => 'posts.publish', 'save_hook' => 'cms_after_post_save', 'edit_url' => '/admin/posts?action=edit&id=', 'label' => 'Beitrag', 'scope' => ''],
+        self::TYPE_PAGE => ['table' => 'pages', 'capability' => 'pages.publish', 'save_hook' => 'cms_after_page_save', 'edit_url' => '/admin/pages?action=edit&id=', 'label' => 'Seite', 'scope' => ''],
+    ];
+
+    /** @var array<string, array{table:string, capability:string, save_hook:string, edit_url:string, label:string, scope:string}> 4.4.0: eigene Inhaltstypen */
+    private static array $registeredTypes = [];
+    private static bool $typesAnnounced = false;
+    /** Einmal je Anfrage vor dem ersten Zugriff auf die Typen: Hier melden sich weitere Typen über registerType() an. */
+    public const REGISTER_TYPES_ACTION = 'cms_register_workflow_types';
 
     private static ?self $instance = null;
 
@@ -106,16 +112,60 @@ final class ContentWorkflow
         return self::$instance ??= new self();
     }
 
+    // ── Inhaltstypen ────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Meldet einen weiteren Inhaltstyp für Freigabe, Verlauf und Vorschau-Links an (4.4.0, eigene Inhaltstypen). Beiträge und
+     * Seiten lassen sich nicht überschreiben.
+     *
+     * @param array{table:string, capability:string, save_hook:string, edit_url:string, label:string, scope?:string} $config
+     *        table ohne Präfix mit id, title, status, author_id, published_at, updated_at; edit_url endet vor der ID; scope ist
+     *        eine feste Bedingung für geteilte Tabellen, z. B. `content_type_id = 3`
+     */
+    public static function registerType(string $type, array $config): void
+    {
+        if (preg_match('/^[a-z][a-z0-9_]{0,39}$/', $type) === 1 && preg_match('/^[a-z0-9_]+$/', $config['table']) === 1 && !isset(self::CORE_TYPES[$type])) {
+            self::$registeredTypes[$type] = $config + ['scope' => ''];
+        }
+    }
+
+    /** @return array<string, array{table:string, capability:string, save_hook:string, edit_url:string, label:string, scope:string}> */
+    private static function types(): array
+    {
+        if (!self::$typesAnnounced) {
+            self::$typesAnnounced = true;
+            try {
+                Hooks::doAction(self::REGISTER_TYPES_ACTION);
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('content.workflow')->warning('Weitere Inhaltstypen für die Freigabe konnten nicht angemeldet werden.', ['exception' => $e->getMessage()]);
+            }
+        }
+
+        return self::CORE_TYPES + self::$registeredTypes;
+    }
+
+    public static function typeLabel(string $type): string
+    {
+        return self::types()[$type]['label'] ?? $type;
+    }
+
+    private static function scope(string $type): string
+    {
+        $scope = self::types()[$type]['scope'] ?? '';
+
+        return $scope !== '' ? ' AND ' . $scope : '';
+    }
+
     // ── Reine Regeln ────────────────────────────────────────────────────────────────────────────────────────────
 
     public static function isSupportedType(string $type): bool
     {
-        return isset(self::TABLES[$type]);
+        return isset(self::types()[$type]);
     }
 
     public static function capabilityFor(string $type): string
     {
-        return self::CAPABILITIES[$type] ?? '';
+        return self::types()[$type]['capability'] ?? '';
     }
 
     /**
@@ -219,7 +269,7 @@ final class ContentWorkflow
 
     public static function editUrl(string $type, int $id): string
     {
-        return (self::EDIT_URLS[$type] ?? '/admin') . $id;
+        return (self::types()[$type]['edit_url'] ?? '/admin') . $id;
     }
 
     // ── Rechte des aktuellen Kontos ─────────────────────────────────────────────────────────────────────────────
@@ -393,7 +443,7 @@ final class ContentWorkflow
                 : 'Ihnen fehlt das Recht zum Veröffentlichen.'];
         }
 
-        $table = $this->prefix . self::TABLES[$type];
+        $table = $this->prefix . self::types()[$type]['table'];
         $now = $this->now();
         $statement = $this->db->execute(
             "UPDATE {$table} SET status = ?, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND status = ?",
@@ -435,7 +485,7 @@ final class ContentWorkflow
             return ['success' => false, 'error' => 'Zurückgeben darf nur, wer den Inhalt auch freigeben dürfte.'];
         }
 
-        $table = $this->prefix . self::TABLES[$type];
+        $table = $this->prefix . self::types()[$type]['table'];
         $statement = $this->db->execute(
             "UPDATE {$table} SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
             [ContentStatus::DRAFT, $this->now(), $id, ContentStatus::PENDING]
@@ -465,7 +515,7 @@ final class ContentWorkflow
         if ($from !== ContentStatus::DRAFT) {
             return ['success' => false, 'error' => 'Nur Entwürfe können zur Prüfung eingereicht werden.'];
         }
-        $table = $this->prefix . self::TABLES[$type];
+        $table = $this->prefix . self::types()[$type]['table'];
         $changed = $this->db->execute(
             "UPDATE {$table} SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
             [ContentStatus::PENDING, $this->now(), $id, ContentStatus::DRAFT]
@@ -553,7 +603,7 @@ final class ContentWorkflow
     }
 
     /**
-     * Wartende Inhalte beider Typen, älteste Einreichung zuerst. Mit $reviewerId nur solche, die dieses Konto
+     * Wartende Inhalte aller Typen, älteste Einreichung zuerst. Mit $reviewerId nur solche, die dieses Konto
      * freigeben dürfte (Einstellung „zweite Person“: keine eigenen und keine selbst eingereichten).
      *
      * @param callable(string): bool|null $can
@@ -562,7 +612,7 @@ final class ContentWorkflow
     public function pendingItems(int $limit = 10, int $reviewerId = 0, ?callable $can = null, string $onlyType = ''): array
     {
         $items = [];
-        foreach (array_keys(self::TABLES) as $type) {
+        foreach (array_keys(self::types()) as $type) {
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
             }
@@ -593,7 +643,7 @@ final class ContentWorkflow
             $can = static fn (string $capability): bool => $auth->hasCapability($capability);
         }
         $total = 0;
-        foreach (self::TABLES as $type => $table) {
+        foreach (self::types() as $type => ['table' => $table]) {
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
             }
@@ -627,14 +677,14 @@ final class ContentWorkflow
         if ($memo !== null && $now - $memo['at'] <= self::PENDING_MEMO_SECONDS) {
             return $memo;
         }
-        $table = self::TABLES[$type];
+        $table = self::types()[$type]['table'];
         try {
             $rows = $this->db->get_results(
                 "SELECT c.id, c.title, c.author_id, c.updated_at,
                         COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
                  FROM {$this->prefix}{$table} c
                  LEFT JOIN {$this->prefix}users u ON u.id = c.author_id
-                 WHERE c.status = ?
+                 WHERE c.status = ?" . self::scope($type) . "
                  ORDER BY c.updated_at ASC
                  LIMIT " . self::PENDING_ROW_LIMIT,
                 [ContentStatus::PENDING]
@@ -675,7 +725,7 @@ final class ContentWorkflow
         try {
             if ($excludeReviewerId <= 0) {
                 return (int) ($this->db->get_var(
-                    "SELECT COUNT(*) FROM {$this->prefix}{$table} WHERE status = ?",
+                    "SELECT COUNT(*) FROM {$this->prefix}{$table} WHERE status = ?" . self::scope($type),
                     [ContentStatus::PENDING]
                 ) ?? 0);
             }
@@ -688,7 +738,7 @@ final class ContentWorkflow
                  WHERE c.status = ? AND COALESCE(c.author_id, 0) <> {$reviewer}
                    AND COALESCE((SELECT e.user_id FROM {$this->prefix}content_workflow_events e
                                  WHERE e.content_type = ? AND e.action = ? AND e.content_id = c.id
-                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}",
+                                 ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}" . self::scope($type),
                 [ContentStatus::PENDING, $type, self::ACTION_SUBMITTED]
             ) ?? 0);
         } catch (\Throwable $e) {
@@ -878,7 +928,7 @@ final class ContentWorkflow
         }
         try {
             return $this->db->get_row(
-                "SELECT id, title, status, author_id, published_at FROM {$this->prefix}" . self::TABLES[$type] . ' WHERE id = ? LIMIT 1',
+                "SELECT id, title, status, author_id, published_at FROM {$this->prefix}" . self::types()[$type]['table'] . ' WHERE id = ?' . self::scope($type) . ' LIMIT 1',
                 [$id]
             );
         } catch (\Throwable $e) {
@@ -901,7 +951,7 @@ final class ContentWorkflow
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
 
         return $this->db->get_results(
-            "SELECT id, status, author_id FROM {$this->prefix}" . self::TABLES[$type] . " WHERE id IN ({$placeholders})",
+            "SELECT id, status, author_id FROM {$this->prefix}" . self::types()[$type]['table'] . " WHERE id IN ({$placeholders})" . self::scope($type),
             $ids
         ) ?: [];
     }
@@ -997,7 +1047,7 @@ final class ContentWorkflow
                 return;
             }
             $recipients = array_values(array_filter($users, static fn (object $user): bool => in_array((int) ($user->id ?? 0), $ids, true)));
-            $label = $type === self::TYPE_PAGE ? 'Seite' : 'Beitrag';
+            $label = self::typeLabel($type);
             $title = $title !== '' ? $title : '#' . $id;
             $subject = match ($action) {
                 self::ACTION_SUBMITTED => sprintf('Zur Prüfung: %s „%s“', $label, $title),
@@ -1056,7 +1106,7 @@ final class ContentWorkflow
     private function runSaveHook(string $type, int $id, string $status): void
     {
         try {
-            Hooks::doAction(self::SAVE_HOOKS[$type], $id, ['status' => $status, 'workflow' => true], []);
+            Hooks::doAction(self::types()[$type]['save_hook'], $id, ['status' => $status, 'workflow' => true], []);
         } catch (\Throwable $e) {
             $this->logWarning('Folgeaktionen nach Freigabe-Schritt fehlgeschlagen.', $e);
         }

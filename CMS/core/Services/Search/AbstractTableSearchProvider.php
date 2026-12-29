@@ -16,6 +16,7 @@ namespace CMS\Services\Search;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\ContentTypes\SearchDocument;
 use CMS\Services\ContentTypes\SearchDocumentProvider;
 use CMS\Services\SiteSearchService;
@@ -24,7 +25,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-abstract class AbstractTableSearchProvider implements SearchDocumentProvider, RendersOwnSearchResults, ReportsChangedDocuments
+abstract class AbstractTableSearchProvider implements SearchDocumentProvider, ReportsChangedDocuments
 {
     private const EXCERPT_LENGTH = 300;
     private const MAX_BATCH = 500;
@@ -55,6 +56,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
      * @param array<string, mixed> $row
      */
     abstract protected function buildUrl(array $row, string $locale): string;
+
+    /** Zusätzliche feste Bedingung (Alias `c`) für Tabellen, die sich mehrere Typen teilen (4.4.0, eigene Inhaltstypen). */
+    protected function scopeCondition(): string
+    {
+        return '';
+    }
 
     public function countDocuments(string $locale): int
     {
@@ -140,7 +147,8 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
 
         try {
             $ids = $this->db->get_col(
-                'SELECT c.id FROM ' . $this->tableName() . ' c WHERE ' . implode(' OR ', $conditions)
+                'SELECT c.id FROM ' . $this->tableName() . ' c WHERE (' . implode(' OR ', $conditions) . ')'
+                . ($this->scopeCondition() !== '' ? ' AND ' . $this->scopeCondition() : '')
                 . ' ORDER BY c.id ASC LIMIT ' . max(1, $limit),
                 $params
             );
@@ -229,6 +237,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         if ($this->hasColumn('trashed_at')) {
             $conditions[] = 'c.trashed_at IS NULL';
         }
+        if ($this->scopeCondition() !== '') {
+            $conditions[] = $this->scopeCondition();
+        }
         if ($localeCondition !== '') {
             $conditions[] = '(' . $localeCondition . ')';
         }
@@ -250,6 +261,10 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         // Für die Beitrags-URL (PermalinkService) zusätzlich den englischen Slug.
         if ($this->hasColumn('slug_en')) {
             $columns[] = 'slug_en';
+        }
+
+        if ($this->hasColumn(CustomFieldService::COLUMN)) {
+            $columns[] = CustomFieldService::COLUMN;
         }
 
         return implode(', ', array_map(
@@ -277,6 +292,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         if (mb_strlen($excerpt) > self::EXCERPT_LENGTH) {
             $fullExcerpt = $manualExcerpt ? $excerpt : '';
             $excerpt = rtrim(mb_substr($excerpt, 0, self::EXCERPT_LENGTH - 1)) . '…';
+        }
+
+        // 4.4.0 (V44-01): öffentliche Felder mit „in der Suche“, nach dem Auszug, damit er nur aus dem Inhalt entsteht.
+        $customFields = $row[CustomFieldService::COLUMN] ?? null;
+        if (is_string($customFields) && $customFields !== '') {
+            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale, $this->type()));
         }
 
         $updatedAt = '';

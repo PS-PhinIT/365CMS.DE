@@ -27,6 +27,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 
 final class PostRevisionService
 {
@@ -162,6 +163,7 @@ final class PostRevisionService
                     'meta_title' => "ALTER TABLE {$this->table} ADD COLUMN meta_title VARCHAR(255) DEFAULT NULL",
                     'meta_description' => "ALTER TABLE {$this->table} ADD COLUMN meta_description TEXT DEFAULT NULL",
                     'fingerprint' => "ALTER TABLE {$this->table} ADD COLUMN fingerprint CHAR(40) DEFAULT NULL",
+                    'custom_fields_json' => "ALTER TABLE {$this->table} ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL",
                 ];
 
                 foreach ($columns as $column => $sql) {
@@ -197,7 +199,7 @@ final class PostRevisionService
         $row = $this->db->get_row(
             "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.content, p.content_en, p.excerpt, p.excerpt_en,
                     p.status, p.category_id, p.featured_image, p.tags, p.meta_title, p.meta_description,
-                    p.author_id, p.author_display_name, p.author_display_url, p.published_at, p.content_updated_at,
+                    p.author_id, p.author_display_name, p.author_display_url, p.published_at, p.content_updated_at, p.custom_fields_json,
                     c.name AS category_name
              FROM {$this->prefix}posts p
              LEFT JOIN {$this->prefix}post_categories c ON c.id = p.category_id
@@ -235,7 +237,7 @@ final class PostRevisionService
             'content_updated_at' => $this->nullableString($snapshot['content_updated_at'] ?? null),
         ];
 
-        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'category_name', 'tags', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url'] as $field) {
+        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'category_name', 'tags', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'custom_fields_json'] as $field) {
             $value = $snapshot[$field] ?? '';
             $normalized[$field] = is_scalar($value) ? (string) $value : '';
         }
@@ -271,6 +273,11 @@ final class PostRevisionService
             $parts[$field] = ($field === 'content' || $field === 'content_en')
                 ? $this->normalizeContentForFingerprint($value)
                 : trim($value);
+        }
+        // 4.4.0 (V44-01): Eigene Felder nur mit Werten, damit Fingerabdrücke aus älteren Versionen weiter gelten.
+        $customFields = trim(is_scalar($snapshot['custom_fields_json'] ?? null) ? (string) $snapshot['custom_fields_json'] : '');
+        if ($customFields !== '') {
+            $parts['custom_fields_json'] = $customFields;
         }
 
         return sha1((string) json_encode($parts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -498,6 +505,20 @@ final class PostRevisionService
                 'after' => $new,
                 'segments' => $this->diffText($old, $new),
             ];
+        }
+
+        // Revisionen vor 4.4.0 (NULL) haben die eigenen Felder nicht erfasst: kein Unterschied behaupten.
+        if ($previous === null || (($previous['custom_fields_json'] ?? null) !== null && ($revision['custom_fields_json'] ?? null) !== null)) {
+            $customFields = CustomFieldService::getInstance();
+            $oldFields = $customFields->describe($before['custom_fields_json']);
+            $newFields = $customFields->describe($after['custom_fields_json']);
+            foreach ($newFields + $oldFields as $key => $field) {
+                $old = $this->normalizeInlineText($oldFields[$key]['text'] ?? '');
+                $new = $this->normalizeInlineText($newFields[$key]['text'] ?? '');
+                if ($old !== $new) {
+                    $fields[] = ['field' => 'custom_field.' . $key, 'label' => 'Feld: ' . $field['label'], 'before' => $old, 'after' => $new, 'segments' => $this->diffText($old, $new)];
+                }
+            }
         }
 
         $content = [];
@@ -960,8 +981,8 @@ final class PostRevisionService
                 "INSERT INTO {$this->table} (
                     post_id, revision_type, title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en,
                     status, category_id, category_name, tags, featured_image, meta_title, meta_description,
-                    author_id, author_display_name, author_display_url, created_by, published_at, content_updated_at, fingerprint
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    author_id, author_display_name, author_display_url, created_by, published_at, content_updated_at, fingerprint, custom_fields_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     $postId,
                     $type,
@@ -987,6 +1008,7 @@ final class PostRevisionService
                     $this->nullableString($snapshot['published_at'] ?? null),
                     $this->nullableString($snapshot['content_updated_at'] ?? null),
                     $fingerprint,
+                    (string) $snapshot['custom_fields_json'], // '' = erfasst, ohne Werte; NULL = Revision vor 4.4.0
                 ]
             );
 

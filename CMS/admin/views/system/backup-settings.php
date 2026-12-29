@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Backup-Einstellungen: Verschlüsselung, Offsite-Ziel (S3-kompatibel), Verbindungstest, Offsite-Status je Backup.
+ * Backup-Einstellungen: Verschlüsselung, Zeitplan, Offsite-Ziel (S3-kompatibel), Verbindungstest, Offsite-Status je Backup.
  * Der geheime Schlüssel ist nur schreibbar (leer lassen = gespeicherten Wert behalten).
  *
  * @var array<string, mixed> $data
@@ -68,6 +68,8 @@ $bsDisabled = $bsCanOffsite ? '' : ' disabled';
                         </form>
                     </div>
                 </div>
+
+                <?php require __DIR__ . '/../partials/backup-schedule-card.php'; ?>
 
                 <form method="post" action="/admin/backup-settings" class="card mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $bsE($csrfToken) ?>">

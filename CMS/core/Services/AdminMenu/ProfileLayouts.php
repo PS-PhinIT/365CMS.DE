@@ -77,6 +77,11 @@ final class ProfileLayouts
             self::$groupOfCache[$profile] = $map;
         }
 
+        // 4.4.0: eigene Inhaltstypen stehen bei den Seiten, in beiden Profilen.
+        if (str_starts_with($itemId, CoreCatalog::CONTENT_TYPE_PREFIX)) {
+            $itemId = 'content.pages';
+        }
+
         return self::$groupOfCache[$profile][$itemId] ?? null;
     }
 
@@ -114,6 +119,7 @@ final class ProfileLayouts
                 // Für Seiten und Beiträge gemeinsam (Vorlagen, Knowledgebase, Shortcodes, Inhaltsverzeichnis) – eigener Menüpunkt.
                 self::group('building-blocks', 'Bausteine', 'puzzle', [
                     'content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc',
+                    'content.content-types', 'content.custom-fields',
                 ]),
                 self::item('content.comments'),
                 self::group('forms', 'Formulare', 'forms', ['content.forms', 'content.form-submissions', 'content.newsletter']),
@@ -193,7 +199,7 @@ final class ProfileLayouts
                     'content.reusable-blocks',
                 ]),
                 self::group('editorial', 'Redaktion', 'calendar-event', [
-                    'content.editorial-calendar', 'content.changes', 'content.translations',
+                    'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields',
                 ]),
                 self::group('ai', 'KI-Dienste', 'sparkles', [
                     'ai.dashboard', 'ai.translation', 'ai.content-creator', 'ai.seo-creator',

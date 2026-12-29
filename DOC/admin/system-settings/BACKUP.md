@@ -74,6 +74,7 @@ Unvollständige Backups zählen im Sicherheits-Audit nicht als Sicherung.
 | `download` | Einmaliger, sessiongebundener Download-Token je Datei und Teil (`database` oder `files`); nur für vorhandene Teile; verschlüsselte Teile bleiben verschlüsselt |
 | `restore` | Spielt Datenbank-Dump und: falls vorhanden, Datei-Archiv zurück; nur bei Status OK |
 | `delete` | Löscht das Backup |
+| `save_schedule` | Speichert den [Zeitplan](#zeitplan) (Seite *Backup-Einstellungen*, seit 4.4.0) |
 | `set_encryption` | Schaltet die Verschlüsselung neuer Backups ein oder aus (siehe oben) |
 
 Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Historie).
@@ -127,6 +128,19 @@ Vor 4.0.0 lagen die Grenzen bei 5000 Einträgen und 512 MB; größere Archive, d
 - Scheitert ein Schritt, gilt wieder der vorherige Inhalt im Linkziel. Bleibt dabei etwas im Rückfall-Verzeichnis im Linkziel liegen, nennt die Meldung es; es bleibt gesperrt liegen und wird nicht gelöscht. Reste im Linkziel räumt das CMS nicht automatisch auf (die Aufräumprüfung sieht nur das CMS-Verzeichnis); neue Sicherungen lassen diese Verzeichnisse aus, und eine spätere Wiederherstellung lässt sie im Linkziel liegen (sie werden weder getauscht noch gelöscht).
 - Ein Link ohne gültiges Ziel oder auf ein nicht beschreibbares Verzeichnis führt zum Abbruch vor jeder Änderung.
 
+### Zeitplan
+
+Seit 4.4.0 erstellt 365CMS Sicherungen selbst. Die Karte *Zeitplan* unter **Backup-Einstellungen** hat je einen Plan für die Datenbank und für die Vollsicherung: aus (Standard), täglich, wöchentlich oder monatlich, mit Uhrzeit und Tag. Tag 31 meint in kürzeren Monaten den letzten Tag.
+
+- **Start:** Der stündliche Cron startet eine Sicherung beim ersten Lauf nach der Uhrzeit. Waren mehrere Termine ausgefallen, holt er einen Lauf nach. Beim Einschalten oder Ändern eines Plans zählt erst der nächste Termin.
+- **Fehler:** Scheitert ein Lauf oder bricht er ab, folgen höchstens zwei weitere Versuche im Stundentakt, danach erst der nächste Termin.
+- **Prüfung:** Jede geplante Sicherung wird sofort geprüft (Manifest, SHA-256, Entschlüsselung, wichtige Tabellen im Dump). Einmal pro Woche folgt eine Probe-Wiederherstellung der jüngsten in eine temporäre Datenbank; dafür braucht der Datenbankbenutzer das Recht `CREATE DATABASE`, sonst bleibt es bei den Dateien.
+- **Aufbewahrung:** „letzte N“ und „nicht älter als D Tage“ (0 = aus). Gelöscht wird erst nach einer bestandenen Prüfung und nur, was der Zeitplan selbst erstellt hat (`origin` = `schedule` im Manifest). Die eben geprüfte Sicherung bleibt immer.
+- **Überwachung:** Fehlt eine Sicherung sechs Stunden nach dem Termin, melden das der Alarm `backup.stale:<typ>`, der Hinweis im Admin und `cli.php status`. Die feste Grenze `alerts.backup_max_age_hours` gilt nur ohne Zeitplan.
+- **Große Websites:** Ein Cron über eine Webadresse kann am Zeitlimit abbrechen. Dann „Vollsicherung nur über die Konsole starten“ einschalten und stündlich `php cli.php backup:run-due` als Benutzer des Webservers in die Crontab eintragen.
+
+Eine Vollsicherung enthält `uploads/`, `themes/` und `plugins/`, nicht `config/`. Die Konfiguration mit dem Schlüssel getrennt sichern.
+
 ### Backup-Einstellungen und Offsite-Ziel
 
 Seite **Backup-Einstellungen** (`/admin/backup-settings`, Menü *Einstellungen*; Link auch auf `/admin/backups`):
@@ -146,7 +160,7 @@ Ablauf: Nach jedem erfolgreichen Backup (Hook `cms_backup_created`, seit 4.3.0 m
 ### Empfehlungen
 
 - Vor jedem Core-, Plugin- oder Theme-Update sowie vor Site-URL-Migration und Sammel-Löschungen ein Backup erstellen.
-- Nächtliche Sicherung per Crontab, z. B. `php CMS/cli.php backup:create --json` als Benutzer des Webservers; Exit-Code 75 heißt „belegt, später erneut“. Bei `backup:create --offsite` besteht die lokale Sicherung bei Exit 75 schon (seit 4.3.2, `lock_active`); dann nur `backup:offsite-retry` wiederholen, nicht `backup:create`. Eine wöchentliche Prüfung mit `backup:verify` zeigt, ob die Sicherungen einspielbar sind.
+- Einen [Zeitplan](#zeitplan) einschalten oder nächtlich per Crontab sichern, z. B. `php CMS/cli.php backup:create --json` als Benutzer des Webservers; Exit-Code 75 heißt „belegt, später erneut“. Bei `backup:create --offsite` besteht die lokale Sicherung bei Exit 75 schon (seit 4.3.2, `lock_active`); dann nur `backup:offsite-retry` wiederholen, nicht `backup:create`. Eine wöchentliche Prüfung mit `backup:verify` zeigt, ob die Sicherungen einspielbar sind.
 - `CMS_BACKUP_PATH` auf ein Verzeichnis außerhalb des Webroots setzen. Solange Backups in `CMS/backups/` liegen, ist der Ordner per `.htaccess` gesperrt (Apache 2.2 und 2.4); eine ältere Datei mit nur `deny from all` ersetzt das CMS beim nächsten Backup. Unter nginx den Ordner in der Serverkonfiguration sperren.
 - Unter nginx zusätzlich die Arbeitsverzeichnisse des Datei-Restores sperren: `location ~ ^/\.?365cms_restore_ { return 403; }` (seit 4.3.3 im Beispiel in [../../INSTALLATION.md](../../INSTALLATION.md)). Die mitgelieferte `.htaccess` sperrt sie unter Apache.
 - Verschlüsselung einschalten, wenn Backups im Webroot liegen oder extern abgelegt werden; den Schlüssel getrennt sichern.

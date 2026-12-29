@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class PostSearchProvider extends AbstractTableSearchProvider
+final class PostSearchProvider extends AbstractTableSearchProvider implements RendersOwnSearchResults
 {
     public function type(): string
     {

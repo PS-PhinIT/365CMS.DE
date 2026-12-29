@@ -22,6 +22,7 @@ use CMS\Logger;
 use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentMediaPlacementService;
@@ -940,7 +941,7 @@ class PostsModule
      */
     public function save(array $post, int $userId, string $revisionType = PostRevisionService::TYPE_MANUAL): array
     {
-        $invalidInputField = $this->findUnexpectedNonScalarInput($post, ['additional_category_ids', 'post_meta']);
+        $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
         if ($invalidInputField !== '') {
             return ['success' => false, 'error' => 'Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden und erneut speichern.'];
         }
@@ -950,7 +951,7 @@ class PostsModule
             ? strtolower(trim((string) ($post['editor_locale'] ?? 'de')))
             : 'de';
         $existingPost = $id > 0
-            ? (array) ($this->db->get_row("SELECT title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, author_id FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: [])
+            ? (array) ($this->db->get_row("SELECT title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, author_id, custom_fields_json FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: [])
             : [];
         if ($id > 0 && !$this->canAccessPost($id)) {
             return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
@@ -1145,6 +1146,20 @@ class PostsModule
             return $checklistError;
         }
 
+        // Eigene Felder (4.4.0, V44-01): prüfen vor dem Verschieben temporärer Medien. Pflichtfelder gelten erst beim Einreichen
+        // und Veröffentlichen; Autosave überspringt halb getippte Werte.
+        $isCustomFieldAutosave = $revisionType === PostRevisionService::TYPE_AUTOSAVE;
+        $customFields = CustomFieldService::getInstance()->applyInput(
+            'post',
+            $post,
+            isset($existingPost['custom_fields_json']) ? (string) $existingPost['custom_fields_json'] : null,
+            !$isCustomFieldAutosave && $status !== ContentStatus::DRAFT,
+            $isCustomFieldAutosave
+        );
+        if ($customFields['error'] !== null) {
+            return ['success' => false, 'error' => $customFields['error']];
+        }
+
         // Autosave verschiebt keine temporären Medien: Der geöffnete Editor verweist weiter auf die
         // temp-URLs; erst das manuelle Speichern (mit Neuladen des Editors) verschiebt sie.
         $isAutosave = $revisionType === PostRevisionService::TYPE_AUTOSAVE;
@@ -1190,6 +1205,7 @@ class PostsModule
             'author_display_url' => $authorDisplayUrl,
             'post_template' => $postTemplate,
             'post_meta_json' => $postMetaJson,
+            'custom_fields_json' => $customFields['json'],
             'published_at' => $publishedAtInput['value'],
             'content_updated_at' => $contentUpdatedAtInput['value'],
         ];
@@ -1247,7 +1263,7 @@ class PostsModule
                     "UPDATE {$this->prefix}posts 
                      SET title = ?, title_en = ?, slug = ?, slug_en = ?, content = ?, content_en = ?, excerpt = ?, excerpt_en = ?, status = ?,
                          category_id = ?, featured_image = ?, tags = ?,
-                         meta_title = ?, meta_description = ?, author_display_name = ?, author_display_url = ?, post_template = ?, post_meta_json = ?, published_at = ?,
+                         meta_title = ?, meta_description = ?, author_display_name = ?, author_display_url = ?, post_template = ?, post_meta_json = ?, custom_fields_json = ?, published_at = ?,
                          content_updated_at = ?,
                          updated_at = updated_at
                      WHERE id = ?",
@@ -1270,6 +1286,7 @@ class PostsModule
                         (string)($savePayload['author_display_url'] ?? ''),
                         (string)($savePayload['post_template'] ?? 'default'),
                         $savePayload['post_meta_json'],
+                        $savePayload['custom_fields_json'],
                         $resolvedPublishedAt,
                         $savePayload['content_updated_at'],
                         $id,
@@ -1323,8 +1340,8 @@ class PostsModule
 
                 $this->db->execute(
                     "INSERT INTO {$this->prefix}posts
-                     (title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, status, category_id, featured_image, tags, meta_title, meta_description, author_id, author_display_name, author_display_url, post_template, post_meta_json, published_at, content_updated_at, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+                     (title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, status, category_id, featured_image, tags, meta_title, meta_description, author_id, author_display_name, author_display_url, post_template, post_meta_json, custom_fields_json, published_at, content_updated_at, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
                     [
                         (string)$savePayload['title'],
                         (string)($savePayload['title_en'] ?? ''),
@@ -1345,6 +1362,7 @@ class PostsModule
                         (string)($savePayload['author_display_url'] ?? ''),
                         (string)($savePayload['post_template'] ?? 'default'),
                         $savePayload['post_meta_json'],
+                        $savePayload['custom_fields_json'],
                         $resolvedPublishedAt,
                         $savePayload['content_updated_at'],
                     ]
@@ -2585,7 +2603,7 @@ class PostsModule
      */
     public function autosave(array $post, int $userId): array
     {
-        $invalidInputField = $this->findUnexpectedNonScalarInput($post, ['additional_category_ids', 'post_meta']);
+        $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
         if ($invalidInputField !== '') {
             return ['success' => false, 'error' => 'Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden.'];
         }
@@ -2723,7 +2741,7 @@ class PostsModule
         }
 
         $restored = $current;
-        foreach (['title', 'title_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags'] as $field) {
+        foreach (['title', 'title_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags', 'custom_fields_json'] as $field) {
             // NULL = Feld wurde in dieser (älteren) Revision nicht erfasst → aktuellen Wert behalten.
             if (array_key_exists($field, $revision) && $revision[$field] !== null) {
                 $restored[$field] = (string) $revision[$field];
@@ -2785,7 +2803,7 @@ class PostsModule
                 "UPDATE {$this->prefix}posts
                  SET title = ?, title_en = ?, content = ?, content_en = ?, excerpt = ?, excerpt_en = ?,
                      category_id = ?, featured_image = ?, tags = ?, meta_title = ?, meta_description = ?,
-                     author_display_name = ?, author_display_url = ?, updated_at = NOW()
+                     author_display_name = ?, author_display_url = ?, custom_fields_json = ?, updated_at = NOW()
                  WHERE id = ?",
                 [
                     (string) $restored['title'],
@@ -2801,6 +2819,7 @@ class PostsModule
                     (string) $restored['meta_description'],
                     (string) $restored['author_display_name'],
                     (string) $restored['author_display_url'],
+                    (string) $restored['custom_fields_json'] !== '' ? (string) $restored['custom_fields_json'] : null,
                     $postId,
                 ]
             );
@@ -2824,6 +2843,7 @@ class PostsModule
                 'meta_description' => (string) $restored['meta_description'],
                 'author_display_name' => (string) $restored['author_display_name'],
                 'author_display_url' => (string) $restored['author_display_url'],
+                'custom_fields_json' => (string) $restored['custom_fields_json'] !== '' ? (string) $restored['custom_fields_json'] : null,
                 'published_at' => $current['published_at'],
                 'content_updated_at' => $current['content_updated_at'],
             ];
@@ -2893,6 +2913,8 @@ class PostsModule
         $snapshot['author_display_url'] = $this->sanitizeAuthorDisplayUrl((string) ($post['author_display_url'] ?? ''));
         $snapshot['tags'] = $this->serializeTagsForLegacyColumn(is_array($post['tags'] ?? null) ? $post['tags'] : (string) ($post['tags'] ?? ''));
 
+        $snapshot['custom_fields_json'] = (string) CustomFieldService::getInstance()->applyInput('post', $post, (string) $snapshot['custom_fields_json'], false, true)['json'];
+
         $categoryId = (int) ($post['category_id'] ?? 0);
         $assignedCategoryIds = $this->normalizeSelectedCategoryIds($categoryId, $post['additional_category_ids'] ?? []);
         if (!in_array($categoryId, $assignedCategoryIds, true)) {
@@ -2951,7 +2973,7 @@ class PostsModule
 
     private function hasTrackedPostRevisionChanges(array $currentPost, array $newData): bool
     {
-        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'status', 'tags', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'published_at', 'content_updated_at'] as $field) {
+        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'status', 'tags', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'custom_fields_json', 'published_at', 'content_updated_at'] as $field) {
             if (!array_key_exists($field, $newData)) {
                 continue;
             }

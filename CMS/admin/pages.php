@@ -127,6 +127,10 @@ function cms_admin_pages_sanitize_inline_post(array $post): array
                 : json_encode($field, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $value);
             continue;
         }
+        // Eigene Felder (V44-01) prüft CustomFieldService; Mehrfachauswahlen sind verschachtelt.
+        if ($key === \CMS\Services\Content\CustomFields\CustomFieldService::FIELD_VALUES && is_array($value)) {
+            continue;
+        }
         if (!is_scalar($value) && $value !== null) {
             $post[$key] = '';
         }
@@ -299,6 +303,13 @@ function cms_admin_pages_build_inline_edit_data(PagesModule $module, array $post
         $draftPage['title_en'] = (string) ($existingPage['title_en'] ?? $draftPage['title_en'] ?? '');
         $draftPage['slug_en'] = (string) ($existingPage['slug_en'] ?? $draftPage['slug_en'] ?? '');
         $draftPage['content_en'] = $existingPage['content_en'] ?? ($draftPage['content_en'] ?? '');
+    }
+
+    // Eigene Felder (V44-01): gültige Eingaben für Vorschau und Sprachwechsel, Rohwerte für das erneut gezeigte Formular.
+    $customFields = \CMS\Services\Content\CustomFields\CustomFieldService::class;
+    if (cms_admin_pages_scalar_string($post[$customFields::FIELD_PRESENT] ?? '') === '1') {
+        $draftPage[$customFields::COLUMN] = $customFields::getInstance()->applyInput('page', $post, isset($existingPage[$customFields::COLUMN]) ? (string) $existingPage[$customFields::COLUMN] : null, false, true)['json'];
+        $draftPage['custom_fields_form'] = is_array($post[$customFields::FIELD_VALUES] ?? null) ? $post[$customFields::FIELD_VALUES] : [];
     }
 
     // Redaktionskalender: eingegebenes „Geplantes Datum“ nach einem abgelehnten Speichervorgang erhalten.

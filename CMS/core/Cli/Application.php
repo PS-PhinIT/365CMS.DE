@@ -159,6 +159,7 @@ final class Application
             'community:recount' => new Commands\CommunityRecountCommand(),
             'media:repair-paths' => new Commands\MediaRepairPathsCommand(), // Audit 4.3.6 FILES-01
             'media:repair-references' => new Commands\MediaRepairReferencesCommand(), // 4.3.11
+            'backup:run-due' => new Commands\BackupRunDueCommand(), // 4.4.0 V44-07
         ];
     }
 

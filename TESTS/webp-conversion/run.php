@@ -234,6 +234,7 @@ T::run('Zurückrollen', static function () use ($site, $post, $finish, $uploads,
     T::same('done', $job['status'] ?? '', 'Manifest bis 4.3.6 zurückgerollt', json_encode($job));
     T::same('/uploads/2026/bild3.jpg', $value("SELECT featured_image FROM cms_posts WHERE slug = 'webp-a'"), 'Verweis zurückgesetzt');
     T::same('Drei', $value("SELECT alt_text FROM cms_media WHERE filepath = '2026/bild3.jpg'"), 'Datensatz mit richtigem Pfad');
+    clearstatcache(); // filesize($webp) oben liegt im Cache dieses Prozesses, gelöscht hat der Server
     T::check(!is_file($webp) && is_file($source), 'WebP-Datei entfernt, Original bleibt');
 });
 

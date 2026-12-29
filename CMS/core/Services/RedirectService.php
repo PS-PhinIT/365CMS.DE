@@ -35,6 +35,8 @@ final class RedirectService
     public const REDIRECTS_PER_PAGE = 250;
     public const CSV_EXPORT_MAX_ROWS = 20000;
 
+    /** Beginn der Notiz automatisch angelegter Regeln. */
+    public const AUTOMATIC_NOTE = 'Automatisch bei Slug-Änderung';
     /** Beginn der Notizen, an denen automatisch angelegte Regeln zu erkennen sind. */
     private const AUTOMATIC_NOTES = ['Automatisch bei ', 'Legacy-Weiterleitung bei '];
     private const CSV_HEADER_ALIASES = [
@@ -565,7 +567,7 @@ final class RedirectService
      *  - eine Regel, die trotzdem eine Schleife schlösse, wird nicht angelegt; die Schritte davor laufen in einer Transaktion
      *    und werden dann (wie bei jedem Schreibfehler) zurückgenommen.
      */
-    public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = 'Automatisch bei Slug-Änderung angelegt'): array
+    public function createAutomaticRedirect(string $sourcePath, string $targetUrl, string $notes = self::AUTOMATIC_NOTE . ' angelegt'): array
     {
         $source = $this->normalizePath($sourcePath);
         $target = trim($targetUrl);
@@ -653,6 +655,16 @@ final class RedirectService
 
             return ['success' => false, 'error' => 'Redirect konnte nicht angelegt werden: ' . $e->getMessage()];
         }
+    }
+
+    /** Aktive, von Hand eingerichtete Regel für diesen Pfad (alle Websites)? */
+    public function hasManualRule(string $path): bool
+    {
+        return (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}redirect_rules WHERE source_path = ? AND site_scope = '' AND is_active = 1
+             AND COALESCE(notes, '') NOT LIKE ? AND COALESCE(notes, '') NOT LIKE ?",
+            [$this->normalizePath($path), self::AUTOMATIC_NOTES[0] . '%', self::AUTOMATIC_NOTES[1] . '%']
+        ) > 0;
     }
 
     /**

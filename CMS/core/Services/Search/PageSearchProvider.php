@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class PageSearchProvider extends AbstractTableSearchProvider
+final class PageSearchProvider extends AbstractTableSearchProvider implements RendersOwnSearchResults
 {
     public function type(): string
     {

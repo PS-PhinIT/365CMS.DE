@@ -84,6 +84,7 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `cron.as_root` | warning | seit 4.3.6: Cron-Lauf als root (`cms_cron_ran_as_root`); Text nennt die Crontab des Webserver-Benutzers und die Sperre ab 4.4 (Ausnahme `CMS_CRON_ALLOW_ROOT`) | nächster Lauf als anderer Benutzer (`cms_cron_ran_as_user`) |
 | `cron.callback_failed:<hook>` | warning | ein Listener eines Cron-Hooks wirft (`cms_cron_callback_failed`); Hook-Name klein, nur `a-z0-9_.-` | nächster Lauf des Hooks ohne Fehler (`cms_cron_hook_finished`) |
 | `backup.failed:<typ>` | error | volle oder Datenbank-Sicherung gescheitert (`cms_backup_failed`, Fehlercode im Kontext); eine belegte Sperre zählt nicht | nächste Sicherung desselben Typs (`cms_backup_created`, nicht der Rollback-Snapshot einer Wiederherstellung) |
+| `backup.verify_failed` | error | seit 4.4.0: wöchentliche Prüfung einer geplanten Sicherung gescheitert (`cms_backup_verified`) | nächste bestandene Prüfung |
 | `offsite.failed` | error | Offsite-Kopie gescheitert (`cms_backup_offsite_failed`); der Fehlertext des Ziels bleibt im Log | nächster erfolgreicher Upload |
 | `update.critical` | critical | frische Prüfung meldet ein als kritisch markiertes Core-Update (`cms_update_core_checked`) | Prüfung ohne kritisches Update (installiert ≥ angeboten oder nicht mehr kritisch) |
 | `update.failed` | error | Installation eines Updates gescheitert (`cms_update_install_failed`, Audit-Aktion und Typ im Kontext); eine belegte Installationssperre zählt nicht | nächste gelungene Installation |
@@ -100,7 +101,8 @@ Prüfer sehen nach einem Zustand statt auf ein Ereignis zu warten (`Alerts\Sourc
 | Schlüssel | Schwere | Auslöser | Entwarnung |
 |---|---|---|---|
 | `cron.stale` | error | letzter Cron-Lauf (`cron.last_run_at`) älter als das doppelte Intervall des Stundenplans `cron.hourly_expression`, mindestens 2 h; wird zusätzlich bei Admin-Aufrufen geprüft, weil ein stehender Cron sich nicht selbst meldet. Nie gelaufen: kein Alarm | jeder Cron-Lauf |
-| `backup.stale` | warning | letzte Sicherung älter als `alerts.backup_max_age_hours`; ohne Sicherung kein Alarm | jede neue Sicherung |
+| `backup.stale` | warning | letzte Sicherung älter als `alerts.backup_max_age_hours`; ohne Sicherung kein Alarm. Gilt nur ohne Zeitplan | jede neue Sicherung |
+| `backup.stale:<typ>` | warning | seit 4.4.0 mit Zeitplan: sechs Stunden nach dem Termin fehlt die Sicherung (`full` oder `database`), auch wenn noch nie eine lief | jede neue Sicherung dieser Art; eine Vollsicherung entwarnt auch `database` |
 | `mail.queue_stale` | error | fällige Mails (`pending`) warten länger als `alerts.mail_queue_max_age_minutes`; Text mit Anzahl und Alter der ältesten | keine fällige Mail mehr über der Grenze |
 | `mail.queue_poisoned` | warning | Mails der letzten 7 Tage endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (`error_category = stale_lock`) | keine solche Mail mehr im Fenster |
 | `disk.low` | warning / critical | weniger als 2 GB bzw. 1 GB frei auf dem CMS-Volume oder dem Volume der Sicherungen (das knappere zählt; Grenzen wie die Vorprüfung des Updates) | wieder mindestens 2 GB frei |

@@ -16,6 +16,9 @@ declare(strict_types=1);
 
 namespace CMS\Services\AdminMenu;
 
+use CMS\Services\Content\Types\ContentTypeDefinition;
+use CMS\Services\Content\Types\ContentTypeRepository;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -108,6 +111,30 @@ final class CoreCatalog
         return self::$items = $items;
     }
 
+    /** Präfix der Einträge für eigene Inhaltstypen. */
+    public const CONTENT_TYPE_PREFIX = 'content.type-';
+
+    /**
+     * Ein Eintrag je aktivem eigenen Inhaltstyp (4.4.0, V44-01). Getrennt von items(), weil sich die Liste zur Laufzeit ändert.
+     *
+     * @return list<AdminMenuItem>
+     */
+    public static function contentTypeItems(): array
+    {
+        return array_values(array_map(static fn (ContentTypeDefinition $type): AdminMenuItem => new AdminMenuItem(
+            id: self::CONTENT_TYPE_PREFIX . $type->key,
+            label: $type->label,
+            route: $type->adminUrl(),
+            icon: ['type' => 'tabler', 'name' => $type->icon],
+            capabilities: [$type->manageCapability(), $type->editCapability()],
+            file: 'admin/content-entries.php',
+            pageSlug: 'content-entries-' . $type->key,
+            category: '',
+            badge: '',
+            source: 'core',
+        ), ContentTypeRepository::getInstance()->active()));
+    }
+
     /**
      * Einträge, die im Editor weder ausgeblendet noch entfernt werden können.
      *
@@ -159,6 +186,8 @@ final class CoreCatalog
             ['id' => 'content.comments', 'label' => 'Kommentare', 'route' => '/admin/comments', 'icon' => 'messages', 'caps' => ['comments.view'], 'file' => 'admin/comments.php', 'page' => 'comments', 'badge' => 'comments'],
             ['id' => 'content.knowledgebase', 'label' => 'Knowledgebase', 'route' => '/admin/knowledgebase', 'icon' => 'book-2', 'caps' => ['manage_knowledgebase'], 'file' => 'admin/knowledgebase.php', 'page' => 'knowledgebase'],
             ['id' => 'content.reusable-blocks', 'label' => 'EditorJS Block Vorlagen', 'route' => '/admin/reusable-blocks', 'icon' => 'template', 'caps' => ['blocks.reusable'], 'file' => 'admin/reusable-blocks.php', 'page' => 'reusable-blocks'],
+            ['id' => 'content.custom-fields', 'label' => 'Eigene Felder', 'route' => '/admin/custom-fields', 'icon' => 'list-details', 'caps' => self::SETTINGS, 'file' => 'admin/custom-fields.php', 'page' => 'custom-fields'],
+            ['id' => 'content.content-types', 'label' => 'Inhaltstypen', 'route' => '/admin/content-types', 'icon' => 'box', 'caps' => self::SETTINGS, 'file' => 'admin/content-types.php', 'page' => 'content-types'],
             ['id' => 'content.forms', 'label' => 'Formulare', 'route' => '/admin/forms', 'icon' => 'forms', 'caps' => ['manage_forms'], 'file' => 'admin/forms.php', 'page' => 'forms'],
             ['id' => 'content.newsletter', 'label' => 'Newsletter', 'route' => '/admin/newsletter', 'icon' => 'mail-forward', 'caps' => ['manage_newsletter'], 'file' => 'admin/newsletter.php', 'page' => 'newsletter'],
             ['id' => 'content.form-submissions', 'label' => 'Eingänge', 'route' => '/admin/form-submissions', 'icon' => 'inbox', 'caps' => ['view_form_submissions'], 'file' => 'admin/form-submissions.php', 'page' => 'form-submissions', 'badge' => 'form_submissions'],

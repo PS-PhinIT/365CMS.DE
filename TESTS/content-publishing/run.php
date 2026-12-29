@@ -77,6 +77,13 @@ T::run('Profil: interne Block-Vorlagen bleiben verborgen, Fehler speichert nicht
     T::check(!str_contains($site->request('/author/user-' . $id, $jar)['body'], 'INTERNER-TEXT'), 'auch früher gespeicherte Blöcke bleiben ohne Wirkung');
     $send(['username' => 'admin', 'location' => 'Bonn']);
     T::same('Ulm', $meta('location'), 'vergebener Benutzername: auch der Ort bleibt unverändert');
+    // V44-06 Nr. 16: Die Eingaben stehen nach der Ablehnung wieder im Formular, aber nur einmal und ohne Passwort.
+    $send(['username' => 'admin', 'display_name' => 'Bonn <3', 'current_password' => 'Geheim-Wort-9', 'bio' => '<p>Neu</p><script>alert(1)</script>']);
+    $form = $site->request('/member/profile', $jar)['body'];
+    T::check(str_contains($form, 'value="Bonn &lt;3"') && str_contains($form, 'value="admin"'), 'abgewiesene Eingaben stehen wieder im Formular');
+    T::check(!str_contains($form, 'Geheim-Wort-9') && !str_contains($form, 'alert(1)'), 'weder Passwort noch Skript kommen zurück');
+    $form = $site->request('/member/profile', $jar)['body'];
+    T::check(str_contains($form, 'value="mitglied"') && !str_contains($form, 'Bonn'), 'beim nächsten Aufruf gelten wieder die gespeicherten Werte');
 });
 
 T::run('Kategorie- und Schlagwortarchiv: große Listen vollständig, ohne Doppelte und in Reihenfolge', static function () use ($site, $pdo): void {

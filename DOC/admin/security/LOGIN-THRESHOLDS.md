@@ -72,7 +72,7 @@ Die Standardwerte entsprechen dem Verhalten bis 4.0.0.
 - **Erweiterungen** können die Richtlinie über den Filter `cms_password_policy` nur verschärfen; jede Änderung löst
   `cms_password_changed` aus.
 - Dienst: `CMS\Services\Security\PasswordPolicyService`; Spezifikation:
-  [DOC_PLAN/v4.1/01-IDENTITY.md](../../../DOC_PLAN/v4.1/01-IDENTITY.md) §1a.
+  [DOC_PLAN/v4/4.1-01-IDENTITY.md](../../../DOC_PLAN/v4/4.1-01-IDENTITY.md) §1a.
 
 ## MFA-Zwang je Rolle
 
@@ -98,4 +98,4 @@ Vorher/Nachher). Standard: keine Rolle.
 - **Erweiterungen** können den Zwang über den Filter `cms_mfa_enforcement_required` zusätzlich einschalten, aber für eine
   gewählte Rolle nicht aufheben.
 - Dienst: `CMS\Services\Security\MfaEnforcementService`; Spezifikation:
-  [01-IDENTITY.md](../../../DOC_PLAN/v4.1/01-IDENTITY.md) §1b.
+  [4.1-01-IDENTITY.md](../../../DOC_PLAN/v4/4.1-01-IDENTITY.md) §1b.

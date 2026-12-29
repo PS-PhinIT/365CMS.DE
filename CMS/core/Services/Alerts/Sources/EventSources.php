@@ -21,6 +21,7 @@ if (!defined('ABSPATH')) {
  * | `cms_cron_ran_as_root` (`task`, Quelle) / `cms_cron_ran_as_user` (Benutzer) | `cron.as_root` (warning, Audit 4.3.6 UPD-04) | nächster Lauf als anderer Benutzer |
  * | `cms_cron_callback_failed` (`hook`, Klasse) / `cms_cron_hook_finished` (`hook`, Anzahl) | `cron.callback_failed:<hook>` (warning) | Lauf des Hooks ohne Fehler |
  * | `cms_backup_failed` (`typ`, Fehlercode) / `cms_backup_created` (Name, `typ`) | `backup.failed:<typ>` (error) | nächste Sicherung des Typs |
+ * | `cms_backup_verified` (Name, bestanden; 4.4.0) | `backup.verify_failed` (error) | nächste bestandene Prüfung |
  * | `cms_backup_offsite_failed` / `cms_backup_offsite_uploaded` | `offsite.failed` (error) | nächster Upload |
  * | `cms_update_core_checked` (Ergebnis) | `update.critical` (critical) | kein kritisches Update mehr angeboten |
  * | `cms_update_install_failed` (Aktion, Typ) / `cms_update_installed` (Typ, Name, Version) | `update.failed` (error) | nächste Installation |
@@ -53,6 +54,7 @@ final class EventSources
         Hooks::addAction('cms_cron_hook_finished', $sources->cronHookFinished(...));
         Hooks::addAction('cms_backup_failed', $sources->backupFailed(...));
         Hooks::addAction('cms_backup_created', $sources->backupCreated(...));
+        Hooks::addAction('cms_backup_verified', $sources->backupVerified(...));
         Hooks::addAction('cms_backup_offsite_failed', $sources->offsiteFailed(...));
         Hooks::addAction('cms_backup_offsite_uploaded', $sources->offsiteUploaded(...));
         Hooks::addAction('cms_update_core_checked', $sources->coreUpdateChecked(...));
@@ -146,6 +148,28 @@ final class EventSources
         $type = self::part($type, '');
         $this->resolve('backup.failed:' . $type, 'Die Sicherung vom Typ „' . $type . '“ ist wieder gelungen.');
         $this->resolve(BackupStaleCheck::KEY, 'Es gibt wieder eine aktuelle Sicherung.');
+        // 4.4.0: Eine Vollsicherung enthält die Datenbank und deckt deren Zeitplan mit ab.
+        foreach ($type === 'full' ? ['full', 'database'] : [$type] as $covered) {
+            $this->resolve(BackupStaleCheck::KEY . ':' . $covered, 'Es gibt wieder eine aktuelle Sicherung.');
+        }
+    }
+
+    /** 4.4.0: wöchentliche Prüfung des Zeitplans mit Probe-Wiederherstellung. */
+    public function backupVerified(mixed $backupName = '', mixed $passed = false): void
+    {
+        if ($passed === true) {
+            $this->resolve('backup.verify_failed', 'Die wöchentliche Prüfung einer Sicherung ist wieder bestanden.');
+
+            return;
+        }
+        $this->raise(new Alert(
+            'backup.verify_failed',
+            'backup',
+            'error',
+            'Sicherung nicht einspielbar',
+            'Die wöchentliche Prüfung einer geplanten Sicherung ist gescheitert. Unter System → Backups die Sicherung prüfen und eine neue erstellen; Details stehen im Log-Kanal „backup“.',
+            ['backup' => self::part($backupName, 'unknown')]
+        ));
     }
 
     public function offsiteFailed(mixed $backupName = '', mixed $error = ''): void

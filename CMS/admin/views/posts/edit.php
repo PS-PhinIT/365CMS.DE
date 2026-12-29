@@ -650,6 +650,11 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             </div>
                         </details>
 
+                        <?php
+                        $customFieldsCard = ['type' => 'post', 'row' => is_array($post ?? null) ? $post : (array) ($post ?? [])];
+                        require __DIR__ . '/../partials/custom-fields-card.php';
+                        ?>
+
                         <details class="card cms-edit-card cms-collapsible-card cms-collapsible-card--seo">
                             <summary class="card-header cms-collapsible-card__summary">
                                 <h3 class="card-title mb-0">SEO-Card</h3>

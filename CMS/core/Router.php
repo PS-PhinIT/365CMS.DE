@@ -234,6 +234,20 @@ class Router
         $this->routes[$method][$path] = $callback;
     }
 
+    /** Gibt es schon eine Route, deren erster Pfadteil `$segment` ist? Routen mit Platzhalter vorn zählen nicht. */
+    public function hasRouteSegment(string $segment): bool
+    {
+        foreach ($this->routes as $routes) {
+            foreach (array_keys($routes) as $path) {
+                if (explode('/', trim((string) $path, '/'), 2)[0] === $segment) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     public function dispatch(): void
     {
         $method = $this->requestMethod;

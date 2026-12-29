@@ -65,6 +65,7 @@ class PageManager
                 // Seitenvorlagen aus theme.json (`page_templates`) samt validierten Zusatzfeldern.
                 'page_template' => "ALTER TABLE {$this->prefix}pages ADD COLUMN page_template VARCHAR(80) DEFAULT NULL AFTER category_id",
                 'page_meta_json' => "ALTER TABLE {$this->prefix}pages ADD COLUMN page_meta_json TEXT DEFAULT NULL AFTER page_template",
+                'custom_fields_json' => "ALTER TABLE {$this->prefix}pages ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL",
             ];
 
             foreach ($columns as $column => $sql) {
@@ -118,6 +119,7 @@ class PageManager
                 'content_updated_at' => "ALTER TABLE {$this->prefix}page_revisions ADD COLUMN content_updated_at DATETIME DEFAULT NULL AFTER author_id",
                 'page_template' => "ALTER TABLE {$this->prefix}page_revisions ADD COLUMN page_template VARCHAR(80) DEFAULT NULL AFTER content_updated_at",
                 'page_meta_json' => "ALTER TABLE {$this->prefix}page_revisions ADD COLUMN page_meta_json TEXT DEFAULT NULL AFTER page_template",
+                'custom_fields_json' => "ALTER TABLE {$this->prefix}page_revisions ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL",
             ];
 
             foreach ($columns as $column => $sql) {
@@ -169,7 +171,7 @@ class PageManager
         $values = [];
         
         foreach ($data as $key => $value) {
-            if (in_array($key, ['title', 'title_en', 'content', 'content_en', 'status', 'slug', 'slug_en', 'hide_title', 'show_title_toc', 'featured_image', 'meta_title', 'meta_description', 'category_id', 'content_updated_at', 'page_template', 'page_meta_json'], true)) {
+            if (in_array($key, ['title', 'title_en', 'content', 'content_en', 'status', 'slug', 'slug_en', 'hide_title', 'show_title_toc', 'featured_image', 'meta_title', 'meta_description', 'category_id', 'content_updated_at', 'page_template', 'page_meta_json', 'custom_fields_json'], true)) {
                 $fields[] = "$key = ?";
                 $values[] = $value;
             }
@@ -205,7 +207,7 @@ class PageManager
      */
     private function hasTrackedRevisionChanges(array $currentPage, array $newData): bool
     {
-        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'status', 'content_updated_at', 'page_template', 'page_meta_json'] as $field) {
+        foreach (['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'status', 'content_updated_at', 'page_template', 'page_meta_json', 'custom_fields_json'] as $field) {
             if (!array_key_exists($field, $newData)) {
                 continue;
             }
@@ -337,8 +339,8 @@ class PageManager
         }
 
         $hasCreatedBy = $this->db->columnExists($this->prefix . 'page_revisions', 'created_by');
-        $sql = "INSERT INTO {$this->prefix}page_revisions (page_id, title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, content_updated_at, page_template, page_meta_json"
-            . ($hasCreatedBy ? ', created_by' : '') . ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($hasCreatedBy ? ', ?' : '') . ")";
+        $sql = "INSERT INTO {$this->prefix}page_revisions (page_id, title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, content_updated_at, page_template, page_meta_json, custom_fields_json"
+            . ($hasCreatedBy ? ', created_by' : '') . ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($hasCreatedBy ? ', ?' : '') . ")";
         $stmt = $this->db->prepare($sql);
 
         $params = [
@@ -355,6 +357,7 @@ class PageManager
                 trim((string)($page['content_updated_at'] ?? '')) ?: null,
             trim((string)($page['page_template'] ?? '')) ?: null,
             trim((string)($page['page_meta_json'] ?? '')) ?: null,
+            trim((string)($page['custom_fields_json'] ?? '')) ?: null,
         ];
         if ($hasCreatedBy) {
             $currentUserId = (int) (\CMS\Auth::instance()->currentUser()->id ?? 0);
@@ -420,6 +423,7 @@ class PageManager
                        pr.content_updated_at,
                        pr.page_template,
                        pr.page_meta_json,
+                       pr.custom_fields_json,
                        pr.created_at,
                        u.username,
                        u.display_name
