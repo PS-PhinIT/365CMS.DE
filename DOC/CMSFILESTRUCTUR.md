@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 448 |
+| `CMS/admin/` | 450 |
 | `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 627 |
 | `CMS/themes/` | 39 |
@@ -483,7 +483,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 448 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 450 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -491,7 +491,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 448 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 450 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

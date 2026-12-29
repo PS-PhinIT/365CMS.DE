@@ -170,6 +170,7 @@ const NOT_IN_MENU = [
     'admin/admin-ui.php' => ['endpoint', 'gemeinsame Admin-UI-Aktionen (JSON)'],
     'admin/ai-generate-seo-metadata.php' => ['endpoint', 'KI: SEO-Metadaten erzeugen (JSON)'],
     'admin/ai-translate-editorjs.php' => ['endpoint', 'KI: Editor.js-Inhalte übersetzen (JSON)'],
+    'admin/translation-service.php' => ['endpoint', 'Übersetzungsdienst: Editor-Inhalte nach Englisch (JSON)'],
     'admin/editorial-calendar-api.php' => ['endpoint', 'Redaktionskalender: Termine und Verschieben (JSON)'],
     'admin/content-exchange-api.php' => ['endpoint', 'Import/Export: Fortschritt von Export und Import (JSON)'],
     'admin/media-tools-api.php' => ['endpoint', 'Medien-Werkzeuge: Vorschaubilder neu erzeugen (JSON)'],

@@ -91,7 +91,10 @@ $tWithSlug = $tLocale !== 'en';
                         <?php endforeach; ?>
                     </div>
                     <div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <button type="submit" class="btn btn-primary">Speichern</button>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" class="btn btn-primary">Speichern</button>
+                            <?php if (($tService = TranslationsModule::serviceLabel()) !== ''): ?><button type="submit" name="action" value="suggest_terms" class="btn btn-outline-primary">Leere Felder mit <?= $tE($tService) ?> füllen</button><?php endif; ?>
+                        </div>
                         <?php if ($data['pages'] > 1): ?>
                             <div class="d-flex align-items-center gap-2">
                                 <?php if ($data['page'] > 1): ?><a class="btn btn-sm" href="<?= $tE(TranslationsModule::termsUrl($tType, $tLocale, $data['search'], $data['page'] - 1)) ?>">Zurück</a><?php endif; ?>

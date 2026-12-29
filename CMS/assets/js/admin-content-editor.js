@@ -3204,7 +3204,7 @@
             }
 
             clearPreviewPanel();
-            showNotice('info', message || 'Der AI-Vorschlag wurde verworfen, weil sich die EN-Bearbeitung seit der Vorschau geändert hat.');
+            showNotice('info', message || 'Der Vorschlag wurde verworfen, weil sich die EN-Bearbeitung seit der Vorschau geändert hat.');
         }
 
         function stripHtmlPreview(value) {
@@ -3426,7 +3426,7 @@
 
             body.appendChild(title);
             body.appendChild(createPreviewTextBlock('Aktuell EN', currentValue !== '' ? currentValue : '— leer —'));
-            body.appendChild(createPreviewTextBlock('AI-Vorschlag', nextValue !== '' ? nextValue : '— leer —', 'border rounded p-2 bg-primary-subtle text-break small'));
+            body.appendChild(createPreviewTextBlock('Vorschlag', nextValue !== '' ? nextValue : '— leer —', 'border rounded p-2 bg-primary-subtle text-break small'));
             card.appendChild(body);
             column.appendChild(card);
 
@@ -3479,7 +3479,7 @@
 
             header.className = 'card-header d-flex justify-content-between align-items-center gap-3 flex-wrap';
             headerTitle.className = 'fw-semibold';
-            headerTitle.textContent = 'AI-Übersetzung prüfen';
+            headerTitle.textContent = translationServiceName + ' prüfen';
             headerBadges.className = 'd-flex flex-wrap gap-2';
 
             [
@@ -3501,7 +3501,7 @@
 
             body.className = 'card-body';
             intro.className = 'alert alert-info';
-            intro.textContent = 'Die AI-Übersetzung wurde erzeugt, aber noch nicht in die EN-Bearbeitung übernommen. Bitte prüfe die Änderungen bewusst, bevor du sie anwendest.';
+            intro.textContent = translationServiceName + ' wurde erzeugt, aber noch nicht in die EN-Bearbeitung übernommen. Bitte prüfe die Änderungen bewusst, bevor du sie anwendest.';
             body.appendChild(intro);
 
             if (warnings.length > 0) {
@@ -3587,7 +3587,7 @@
                     nextColumn.className = 'col-lg-6';
 
                     currentColumn.appendChild(createPreviewTextBlock('Aktuell EN', item.currentText));
-                    nextColumn.appendChild(createPreviewTextBlock('AI-Vorschlag', item.nextText, 'border rounded p-2 bg-primary-subtle text-break small'));
+                    nextColumn.appendChild(createPreviewTextBlock('Vorschlag', item.nextText, 'border rounded p-2 bg-primary-subtle text-break small'));
                     diffGrid.appendChild(currentColumn);
                     diffGrid.appendChild(nextColumn);
                     diffCard.appendChild(diffHeader);
@@ -4534,7 +4534,7 @@
 
                 field.dataset.translationPreviewInvalidateBound = '1';
                 field.addEventListener('input', function () {
-                    invalidateTranslationPreview('Der AI-Vorschlag wurde verworfen, weil sich Titel, Slug oder Kurzfassung der EN-Bearbeitung seit der Vorschau geändert haben.');
+                    invalidateTranslationPreview('Der Vorschlag wurde verworfen, weil sich Titel, Slug oder Kurzfassung der EN-Bearbeitung seit der Vorschau geändert haben.');
                 });
             });
 
@@ -4544,13 +4544,14 @@
                 if (targetHolder && targetHolder.dataset.translationPreviewInvalidateBound !== '1') {
                     targetHolder.dataset.translationPreviewInvalidateBound = '1';
                     targetHolder.addEventListener('input', function () {
-                        invalidateTranslationPreview('Der AI-Vorschlag wurde verworfen, weil sich der EN-Editorinhalt seit der Vorschau geändert hat.');
+                        invalidateTranslationPreview('Der Vorschlag wurde verworfen, weil sich der EN-Editorinhalt seit der Vorschau geändert hat.');
                     });
                 }
             }
         }
 
         var translationChunkResumeState = null;
+        var translationServiceName = 'AI-Übersetzung';
 
         function waitMs(delayMs) {
             return new Promise(function (resolve) {
@@ -4732,7 +4733,7 @@
 
                 if (!response.ok || !result.success) {
                     throw createTranslationError(
-                        (result && result.error) ? result.error : 'AI-Übersetzung konnte nicht verarbeitet werden.',
+                        (result && result.error) ? result.error : translationServiceName + ' konnte nicht verarbeitet werden.',
                         (result && result.error_code)
                             ? String(result.error_code)
                             : ([401, 403, 405].indexOf(Number(response.status)) !== -1 ? 'not_retryable' : '')
@@ -4809,7 +4810,7 @@
                 return state.mode;
             }
 
-            if (state.targetHadContent && !window.confirm('Die EN-Bearbeitung enthält bereits Inhalte. Die AI-Übersetzung ersetzt Titel, Slug, Kurzfassung und Editor-Inhalt jetzt Block für Block.\n\nOK = blockweise direkt übernehmen\nAbbrechen = erst alles übersetzen und dann als Vorschau prüfen')) {
+            if (state.targetHadContent && !window.confirm('Die EN-Bearbeitung enthält bereits Inhalte. Die Übersetzung ersetzt Titel, Slug, Kurzfassung und Editor-Inhalt jetzt Block für Block.\n\nOK = blockweise direkt übernehmen\nAbbrechen = erst alles übersetzen und dann als Vorschau prüfen')) {
                 state.mode = 'preview';
             } else {
                 state.mode = 'progressive';
@@ -4827,7 +4828,7 @@
                 }
 
                 if (state.cancelled) {
-                    return Promise.reject(createTranslationError('Die AI-Übersetzung wurde abgebrochen.', 'cancelled'));
+                    return Promise.reject(createTranslationError(translationServiceName + ' wurde abgebrochen.', 'cancelled'));
                 }
 
                 chunk = state.chunks[state.nextIndex];
@@ -4872,17 +4873,17 @@
             translationChunkResumeState = null;
 
             if (state.mode === 'preview') {
-                showNotice('info', 'AI-Übersetzung wurde blockweise erzeugt. Bitte Vorschau prüfen und Änderungen nur bei Bedarf übernehmen.' + warningText);
+                showNotice('info', translationServiceName + ' wurde blockweise erzeugt. Bitte Vorschau prüfen und Änderungen nur bei Bedarf übernehmen.' + warningText);
 
                 renderTranslationPreview(aiTranslation, result, output, function () {
                     applyResolvedTranslation(aiTranslation, output).then(function () {
-                        showNotice('success', 'AI-Übersetzung wurde in die EN-Bearbeitung übernommen.' + warningText);
+                        showNotice('success', translationServiceName + ' wurde in die EN-Bearbeitung übernommen.' + warningText);
                     }).catch(function (error) {
-                        showNotice('danger', (error && error.message) ? error.message : 'AI-Übersetzung konnte nicht in die EN-Bearbeitung übernommen werden.');
+                        showNotice('danger', (error && error.message) ? error.message : translationServiceName + ' konnte nicht in die EN-Bearbeitung übernommen werden.');
                     });
                 }, function () {
                     clearPreviewPanel();
-                    showNotice('info', 'AI-Vorschlag wurde verworfen. Die aktuelle EN-Bearbeitung blieb unverändert.' + warningText);
+                    showNotice('info', 'Vorschlag wurde verworfen. Die aktuelle EN-Bearbeitung blieb unverändert.' + warningText);
                 });
 
                 return Promise.resolve();
@@ -4901,7 +4902,7 @@
 
                 return null;
             })).then(function () {
-                showNotice('success', 'AI-Übersetzung wurde Block für Block in die EN-Bearbeitung übernommen (' + String(state.translatedBlocks.length) + ' Blöcke). Dauerhaft gespeichert wird erst beim regulären Speichern.' + warningText);
+                showNotice('success', translationServiceName + ' wurde Block für Block in die EN-Bearbeitung übernommen (' + String(state.translatedBlocks.length) + ' Blöcke). Dauerhaft gespeichert wird erst beim regulären Speichern.' + warningText);
             });
         }
 
@@ -4914,10 +4915,10 @@
             var resumeText = ' Erneut auf den Übersetzen-Button klicken, um ab „' + position + '“ fortzusetzen.';
 
             if (error && error.code === 'cancelled') {
-                return 'AI-Übersetzung wurde vor „' + position + '“ abgebrochen.' + keptText + resumeText;
+                return translationServiceName + ' wurde vor „' + position + '“ abgebrochen.' + keptText + resumeText;
             }
 
-            return 'AI-Übersetzung bei „' + position + '“ fehlgeschlagen: ' + ((error && error.message) ? error.message : 'Unbekannter Fehler.') + keptText + resumeText;
+            return translationServiceName + ' bei „' + position + '“ fehlgeschlagen: ' + ((error && error.message) ? error.message : 'Unbekannter Fehler.') + keptText + resumeText;
         }
 
         function resolveResumableTranslationState(snapshot, targetData) {
@@ -4932,7 +4933,7 @@
                 return null;
             }
 
-            if (!window.confirm('Die letzte AI-Übersetzung wurde bei „' + state.chunks[state.nextIndex].label + '“ unterbrochen.\n\nOK = dort fortsetzen\nAbbrechen = komplett neu übersetzen')) {
+            if (!window.confirm('Die letzte Übersetzung wurde bei „' + state.chunks[state.nextIndex].label + '“ unterbrochen.\n\nOK = dort fortsetzen\nAbbrechen = komplett neu übersetzen')) {
                 return null;
             }
 
@@ -4951,7 +4952,7 @@
             // Sprung aus Inhalte → Übersetzungen (?ai_translate=1): Übersetzung starten; das Ergebnis erscheint als
             // Vorschau und wird erst nach „Übernehmen“ und Speichern wirksam (keine automatische Veröffentlichung).
             try {
-                if (new URLSearchParams(window.location.search).get('ai_translate') === '1') {
+                if (!aiTranslation.label && new URLSearchParams(window.location.search).get('ai_translate') === '1') {
                     window.setTimeout(function () {
                         if (!button.disabled) {
                             button.click();
@@ -4966,6 +4967,10 @@
                 var state = null;
                 var cancelButton = null;
 
+                if (translationServiceName !== (aiTranslation.label || 'AI-Übersetzung')) {
+                    translationServiceName = aiTranslation.label || 'AI-Übersetzung';
+                    translationChunkResumeState = null;
+                }
                 clearNotice();
                 clearPreviewPanel();
                 setButtonBusy(button, true, 'Übersetze …');
@@ -4990,7 +4995,7 @@
 
                     return runChunkedTranslation(aiTranslation, state, function (currentState, chunk) {
                         setButtonBusy(button, true, 'Übersetze ' + chunk.label + ' …');
-                        showNotice('info', 'AI-Übersetzung läuft Block für Block (' + String(currentState.nextIndex + 1) + ' von ' + String(currentState.chunks.length) + ': ' + chunk.label + '). Bitte währenddessen nicht im EN-Editor arbeiten.');
+                        showNotice('info', translationServiceName + ' läuft Block für Block (' + String(currentState.nextIndex + 1) + ' von ' + String(currentState.chunks.length) + ': ' + chunk.label + '). Bitte währenddessen nicht im EN-Editor arbeiten.');
                     }).then(function () {
                         return finishChunkedTranslation(aiTranslation, state);
                     });
@@ -5000,7 +5005,7 @@
                         return;
                     }
 
-                    showNotice('danger', (error && error.message) ? error.message : 'AI-Übersetzung konnte nicht verarbeitet werden.');
+                    showNotice('danger', (error && error.message) ? error.message : translationServiceName + ' konnte nicht verarbeitet werden.');
                 }).finally(function () {
                     if (cancelButton) {
                         cancelButton.remove();
@@ -5127,6 +5132,10 @@
         if (config.aiTranslation) {
             registerPreviewInvalidation(config.aiTranslation);
             handleAiTranslation(config.aiTranslation);
+        }
+        if (config.serviceTranslation) {
+            registerPreviewInvalidation(config.serviceTranslation);
+            handleAiTranslation(config.serviceTranslation);
         }
 
         if (config.aiSeoMetadata) {

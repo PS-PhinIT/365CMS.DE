@@ -12,6 +12,8 @@ use CMS\Logger;
 use CMS\Security;
 use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\MachineTranslationService;
+use CMS\Services\Content\Translation\Provider\TranslationProviderException;
 use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationMirror;
@@ -324,6 +326,211 @@ final class TranslationsModule
         $hub = $id > 0 ? (new SiteTableRepository($db, $db->getPrefix()))->getTableById($id) : null;
 
         return $hub !== null && ($hub['settings']['content_mode'] ?? '') === 'hub' ? $hub : null;
+    }
+
+    // ── Übersetzungsdienst ──────────────────────────────────────────────────
+
+    /** Beiträge, Seiten und Einträge je Stapel; der Rest folgt mit dem nächsten Aufruf. */
+    public const BATCH_ITEMS = 10;
+    private const BATCH_SECONDS = 40;
+
+    /** @return array<string, mixed> */
+    public function serviceData(): array
+    {
+        return MachineTranslationService::getInstance()->status() + [
+            'providers' => array_map(static fn ($provider): string => $provider->label(), MachineTranslationService::providers()),
+            'can_manage' => self::canManageLocales(),
+            'locales' => LocaleRegistry::additional(),
+        ];
+    }
+
+    /** Name des einsatzbereiten Dienstes, sonst ''. */
+    public static function serviceLabel(): string
+    {
+        $status = MachineTranslationService::getInstance()->status();
+
+        return $status['ready'] ? $status['label'] : '';
+    }
+
+    /** @return array<string, mixed> */
+    public function saveService(array $post): array
+    {
+        if (!self::canManageLocales()) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $result = MachineTranslationService::getInstance()->saveSettings($post);
+        if ($result['success']) {
+            $status = MachineTranslationService::getInstance()->status();
+            AuditLogger::instance()->log(AuditLogger::CAT_SETTING, 'translations.service', 'Übersetzungsdienst gespeichert.', 'settings', null, [
+                'provider' => $status['provider'], 'allow_external' => $status['enabled'], 'limit' => $status['limit'],
+            ]);
+        }
+
+        return $result;
+    }
+
+    /** Fehlende Fassung übersetzen und als Entwurf speichern. @return array<string, mixed> */
+    public function translate(string $type, int $id, string $locale): array
+    {
+        if (!TranslationEditorService::canEdit($type, $id) || !LocaleRegistry::isTableLocale($locale)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        try {
+            $result = $this->translateToDraft($type, $id, $locale);
+        } catch (TranslationProviderException $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+
+        return $result['success']
+            ? ['success' => true, 'message' => 'Entwurf übersetzt. Bitte prüfen, bevor er veröffentlicht wird.', '__redirect' => self::editUrl($type, $id, $locale)]
+            : $result;
+    }
+
+    /** @return array{success: bool, error?: string, message?: string} */
+    private function translateToDraft(string $type, int $id, string $locale): array
+    {
+        $entity = $this->editor->entity($type, $id);
+        if ($entity === null) {
+            return ['success' => false, 'error' => 'Diesen Inhalt gibt es nicht mehr.'];
+        }
+        if ($this->repository->find($type, $id, $locale) !== null) {
+            return ['success' => false, 'error' => 'Diese Sprachfassung gibt es schon.'];
+        }
+        $translated = MachineTranslationService::getInstance()->translateContent($entity, $locale);
+        if ($this->repository->find($type, $id, $locale) !== null) {
+            // Während der Übersetzung von jemand anderem angelegt.
+            return ['success' => false, 'error' => 'Diese Sprachfassung gibt es schon.'];
+        }
+
+        return $this->editor->save($type, $id, $locale, $translated + ['slug' => '', 'status' => TranslationRepository::DRAFT], $this->userId, MachineTranslationService::METHOD);
+    }
+
+    /**
+     * Die nächsten fehlenden Fassungen als Entwürfe anlegen.
+     *
+     * @param list<string> $types Arten, die das Konto bearbeiten darf
+     * @param list<int> $entryTypes
+     * @return array<string, mixed>
+     */
+    public function translateBatch(string $type, string $locale, array $types, array $entryTypes): array
+    {
+        if (!in_array($type, $types, true) || !LocaleRegistry::isTableLocale($locale)) {
+            return ['success' => false, 'error' => 'Bitte Inhalt und Sprache wählen.'];
+        }
+        set_time_limit(180);
+        $started = microtime(true);
+        $result = TranslationStatusService::getInstance()->matrix(['types' => [$type], 'type' => $type, 'entry_types' => $entryTypes, 'locale' => $locale, 'status' => 'missing']);
+        $done = 0;
+        $error = '';
+        foreach ($result['items'] as $item) {
+            if ($done >= self::BATCH_ITEMS || microtime(true) - $started > self::BATCH_SECONDS) {
+                break;
+            }
+            if (!TranslationEditorService::canEdit($type, (int) $item['id'])) {
+                continue;
+            }
+            try {
+                $saved = $this->translateToDraft($type, (int) $item['id'], $locale);
+            } catch (TranslationProviderException $e) {
+                $error = $e->getMessage();
+                break;
+            }
+            if ($saved['success']) {
+                $done++;
+            } else {
+                $error = sprintf('„%s“: %s', $item['title'], $saved['error'] ?? '');
+            }
+        }
+        $left = max(0, (int) $result['total'] - $done);
+        $message = $done > 0
+            ? sprintf('%s angelegt. %s', $done === 1 ? 'Ein Entwurf' : $done . ' Entwürfe', $left > 0 ? sprintf('Es fehlen noch %d.', $left) : 'Es fehlt keiner mehr.')
+            : ($error === '' ? 'Es fehlt keine Fassung.' : '');
+
+        return $error !== '' ? ['success' => false, 'error' => trim($message . ' ' . $error)] : ['success' => true, 'message' => $message];
+    }
+
+    /** Vorschlag im Formular, ohne zu speichern. @return array<string, mixed> */
+    public function suggest(string $type, int $id, string $locale, array $post): array
+    {
+        $entity = TranslationEditorService::canEdit($type, $id) && LocaleRegistry::isTableLocale($locale) ? $this->editor->entity($type, $id) : null;
+        if ($entity === null) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $form = array_intersect_key($post, array_flip(['title', 'slug', 'excerpt', 'content', 'status', 'meta']));
+        try {
+            $form = MachineTranslationService::getInstance()->translateContent($entity, $locale) + $form;
+            $result = ['success' => true, 'message' => 'Titel, Kurztext und Inhalt sind neu übersetzt, aber noch nicht gespeichert.'];
+        } catch (TranslationProviderException $e) {
+            $result = ['success' => false, 'error' => $e->getMessage()];
+        }
+
+        return $result + ['render_inline' => true, 'runtime_context' => $this->editContext($type, $id, $locale, $form)];
+    }
+
+    /** Leere Felder der angezeigten Begriffe füllen, ohne zu speichern. @return array<string, mixed> */
+    public function suggestTerms(string $type, string $locale, array $post): array
+    {
+        $form = is_array($post['terms'] ?? null) ? array_slice($post['terms'], 0, self::TERMS_PER_PAGE, true) : [];
+        $context = $this->termsContext($type, $locale, is_string($post['q'] ?? null) ? $post['q'] : '', is_scalar($post['page'] ?? null) ? (int) $post['page'] : 1, $form);
+        if ($context === null) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $texts = [];
+        foreach ($context['data']['items'] as $index => $item) {
+            foreach (['name', 'description'] as $field) {
+                if (trim($item['values'][$field]) === '' && trim((string) $item['source'][$field]) !== '') {
+                    $texts[$index . ':' . $field] = [(string) $item['source'][$field], false];
+                }
+            }
+        }
+
+        return $this->fill($texts, $locale, $context, static function (string $key, string $text) use (&$context): void {
+            [$index, $field] = explode(':', $key);
+            $context['data']['items'][(int) $index]['values'][$field] = $text;
+        });
+    }
+
+    /** Leere Felder einer Hub-Site füllen, ohne zu speichern. @return array<string, mixed> */
+    public function suggestHub(int $id, string $locale, array $post): array
+    {
+        $context = $this->hubContext($id, $locale);
+        if ($context === null) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $texts = [];
+        foreach ($context['data']['texts'] as $key => $text) {
+            $value = is_array($post['texts'] ?? null) && is_string($post['texts'][$key] ?? null) ? trim($post['texts'][$key]) : '';
+            $context['data']['values'][$key] = $value;
+            if ($value === '') {
+                $texts[$key] = [$text['text'], $text['rich'] && strip_tags($text['text']) !== $text['text']];
+            }
+        }
+
+        return $this->fill($texts, $locale, $context, static function (string $key, string $text) use (&$context): void {
+            $context['data']['values'][$key] = $text;
+        });
+    }
+
+    /**
+     * @param array<string, array{0: string, 1: bool}> $texts
+     * @param array<string, mixed> $context
+     * @return array<string, mixed>
+     */
+    private function fill(array $texts, string $locale, array &$context, callable $apply): array
+    {
+        $result = ['success' => true, 'message' => 'Es gibt keine leeren Felder zu übersetzen.'];
+        if ($texts !== []) {
+            try {
+                foreach (MachineTranslationService::getInstance()->translate($texts, $locale) as $key => $text) {
+                    $apply((string) $key, $text);
+                }
+                $result['message'] = 'Leere Felder sind übersetzt, aber noch nicht gespeichert.';
+            } catch (TranslationProviderException $e) {
+                $result = ['success' => false, 'error' => $e->getMessage()];
+            }
+        }
+
+        return $result + ['render_inline' => true, 'runtime_context' => $context];
     }
 
     // ── Sprachen ────────────────────────────────────────────────────────────

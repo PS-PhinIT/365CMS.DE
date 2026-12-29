@@ -77,13 +77,20 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
 
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
+            <?php // Die Eingabetaste löst die erste Schaltfläche aus; sie muss speichern und darf nichts an den Übersetzungsdienst senden. ?>
+            <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
             <div class="row g-4">
                 <div class="col-xl-8">
                     <?php if ($trSeoOnly): ?>
                         <div class="alert alert-info" role="status">Titel, Slug und Text der englischen Fassung stehen im <a href="<?= $trE($trSourceUrl . '&lang=en') ?>">Editor des Inhalts</a>. Hier pflegst du die SEO-Angaben.</div>
                     <?php else: ?>
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title"><?= $trE($trLabel) ?></h3></div>
+                            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <h3 class="card-title"><?= $trE($trLabel) ?></h3>
+                                <?php if (!$trLocked && ($trService = TranslationsModule::serviceLabel()) !== ''): ?>
+                                    <button type="submit" name="action" value="suggest" class="btn btn-sm btn-outline-primary" formnovalidate>Aus dem Deutschen mit <?= $trE($trService) ?> übersetzen</button>
+                                <?php endif; ?>
+                            </div>
                             <div class="card-body">
                                 <div class="row g-3 mb-3">
                                     <div class="col-md-7">

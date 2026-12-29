@@ -361,12 +361,18 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
 {
     $normalizedView = cms_admin_pages_normalize_view($view);
     $editorLocale = cms_admin_pages_normalize_editor_locale($editorLocale);
+    // Übersetzungsdienst (4.4.0, V44-11.4): nur in der EN-Ansicht und nur, wenn er eingerichtet ist.
+    $translationService = $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('page')
+        ? \CMS\Services\Content\Translation\MachineTranslationService::getInstance()->status() : ['ready' => false, 'label' => ''];
+    $translationServiceLabel = $translationService['ready'] ? $translationService['label'] : '';
     $aiTranslationEnabled = !class_exists(CoreModuleService::class)
         || CoreModuleService::getInstance()->isModuleEnabled('ai_services');
     $aiSeoMetadataState = cms_admin_pages_ai_seo_metadata_state($editorLocale);
     $aiSeoMetadataEnabled = $aiSeoMetadataState['available'];
     $baseTemplateVars = [
         'editorMediaToken' => Security::instance()->generateToken('editorjs_media'),
+        'translationServiceLabel' => $translationServiceLabel,
+        'translationServiceToken' => $translationServiceLabel !== '' ? Security::instance()->generateToken('admin_translation_service') : '',
         'aiTranslationEnabled' => $aiTranslationEnabled,
         'aiTranslationToken' => $aiTranslationEnabled ? Security::instance()->generateToken('admin_ai_editorjs_translation') : '',
         'aiTranslationUrl' => $aiTranslationEnabled ? '/admin/ai-translate-editorjs' : '',

@@ -20,7 +20,7 @@ $tLocale = (string) $data['locale'];
 $tLang = LocaleRegistry::languageTag($tLocale);
 $tDir = LocaleRegistry::direction($tLocale);
 $tGroup = '';
-$tMissing = count(array_diff_key($data['texts'], $data['values']));
+$tMissing = count(array_filter(array_keys($data['texts']), static fn (string $key): bool => trim((string) ($data['values'][$key] ?? '')) === ''));
 ?>
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
@@ -77,7 +77,10 @@ $tMissing = count(array_diff_key($data['texts'], $data['values']));
                         </div>
                     <?php endforeach; ?>
                 </div>
-                <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+                <div class="card-footer d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary">Speichern</button>
+                    <?php if (($tService = TranslationsModule::serviceLabel()) !== ''): ?><button type="submit" name="action" value="suggest_hub" class="btn btn-outline-primary">Leere Felder mit <?= $tE($tService) ?> füllen</button><?php endif; ?>
+                </div>
             </form>
         <?php endif; ?>
     </div>

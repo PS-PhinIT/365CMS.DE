@@ -47,6 +47,9 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Content\Translation\TermTranslationService` | Name, Slug und Beschreibung von Kategorien und Schlagwörtern je Sprache, mit Slug-Prüfung, Weiterleitung, Export und Import |
 | `Content\Translation\HubTranslationService` | Hub-Sites in weiteren Sprachen: Zuordnung deutscher Text => Übersetzung |
 | `Content\Translation\MenuLocalizer` | Menüs in der Sprache der Seite: eigene Texte und Ziele je Eintrag, sonst die Fassung des verlinkten Inhalts |
+| `Content\Translation\MachineTranslationService` | Übersetzungsdienst: Einstellungen, Zustimmung, Monatslimit (`ai_quota_usage`, Bereich `translation_monthly`), Übersetzen von Inhalten und einzelnen Texten. Speichert keine Inhalte |
+| `Content\Translation\Provider\TranslationProviderInterface` (`DeepLProvider`, `GoogleTranslateProvider`) | Anbieter des Übersetzungsdienstes; weitere über den Filter `cms_translation_providers` |
+| `Content\Translation\EditorJsTextMap` | übersetzbare Texte in Editor.js-Blöcken, ohne Programmcode, Adressen und Einstellungen |
 | `TranslationStatusService` | Übersetzungsstatus von Beiträgen, Seiten und Einträgen eigener Inhaltstypen in allen Inhaltssprachen (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
 | `PermalinkService` | Beitrags-URLs aus der Permalink-Struktur (`/blog/%postname%` …) |
 | `PageTemplateService` | Seitenvorlagen aus dem Theme-Manifest (`theme.json` → `page_templates`), Prüfung der Zusatzfelder |

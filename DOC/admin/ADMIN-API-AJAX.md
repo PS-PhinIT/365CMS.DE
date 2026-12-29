@@ -34,6 +34,7 @@ Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 40
 | Pfad | CSRF-Aktion | Zweck |
 |---|---|---|
 | `POST /admin/ai-translate-editorjs` | `admin_ai_editorjs_translation` | KI-Übersetzung von Editor.js-Inhalten (blockweise) |
+| `POST /admin/translation-service` | `admin_translation_service` | Übersetzungsdienst (DeepL, Google Translate) für die englische Ansicht; Antwort wie bei der KI-Übersetzung, gespeichert wird nichts |
 | `POST /admin/ai-generate-seo-metadata` | `admin_ai_seo_metadata` | KI-SEO-Metadaten |
 | `POST /admin/error-report` | `admin_error_report` | Fehlerbericht speichern |
 | `POST /admin/monitor-cron-runner` | `admin_system_cron_runner` | Cron direkt/Loopback aus dem Admin |

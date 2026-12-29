@@ -16,6 +16,9 @@ types show the German text with the German canonical. Theme and form texts of fu
 Categories, tags and hub sites are translated on their own pages, menu items in the menu editor. Without a translation they
 appear in German. An internal menu link leads to the version in the visitor's language if there is one.
 
+*Translation service* connects DeepL or Google Translate. It is off by default, needs an API key and explicit consent to send texts,
+and stops at a monthly character limit. Results are drafts or unsaved suggestions; existing versions are never overwritten.
+
 ## Deutsch
 
 ### Inhaltssprachen
@@ -76,6 +79,28 @@ Die Karte *Kategorien, Schlagwörter und Hub-Sites* zeigt je Sprache, wie viele 
 
 Menüs: siehe [MENUS.md](../themes-design/MENUS.md).
 
+### Übersetzungsdienst
+
+*Übersetzungsdienst* bindet DeepL oder Google Translate an, unabhängig von den KI-Diensten. Ab Werk ist er aus. Zum Einrichten
+gehören Dienst, API-Schlüssel, Zeichenlimit je Monat und die Zustimmung *Texte an den gewählten Dienst senden*.
+
+| Wo | Ergebnis |
+|---|---|
+| Übersicht, *Mit … übersetzen* | neuer Entwurf für eine fehlende Fassung |
+| Übersicht, *Bis zu 10 fehlende übersetzen* | Entwürfe für die nächsten zehn fehlenden Fassungen einer Sprache |
+| Übersetzungseditor | Titel, Kurztext und Inhalt im Formular, ungespeichert |
+| Kategorien, Schlagwörter, Hub-Sites | leere Felder im Formular gefüllt, ungespeichert |
+| Editor von Beiträgen und Seiten, englische Ansicht | Vorschau wie bei der KI-Übersetzung |
+
+- Vorhandene Fassungen überschreibt der Dienst nie von selbst.
+- Programmcode im Text bleibt unverändert, Code-Blöcke werden nicht gesendet.
+- Gezählt werden die gesendeten Zeichen samt HTML, also etwas mehr, als der Anbieter berechnet. Reicht das Limit nicht, geht
+  nichts hinaus. Das Limit gilt je Dienst für die ganze Website und beginnt mit jedem Monat (UTC) neu.
+- Die Schlüssel sind verschlüsselt gespeichert. DeepL-Schlüssel mit der Endung `:fx` nutzen den kostenlosen Tarif; bei Google
+  muss im Projekt die Cloud Translation API eingeschaltet sein.
+- Gesendet wird auch der Text von Entwürfen. Enthält er personenbezogene Daten, ist ein Vertrag zur Auftragsverarbeitung mit dem
+  Anbieter nötig.
+
 ### SEO je Sprache
 
 - Leere Angaben bildet das CMS aus Titel, Kurztext und Text derselben Sprache, nie aus den deutschen Angaben.
@@ -87,10 +112,10 @@ Menüs: siehe [MENUS.md](../themes-design/MENUS.md).
 
 `manage_translations` für die Seite; zusätzlich `edit_all_posts` (Beiträge), `manage_pages` (Seiten) bzw. das Recht des
 Inhaltstyps, bei Kategorien und Schlagwörtern `edit_all_posts`, bei Hub-Sites `manage_settings`. Veröffentlichen und Ändern veröffentlichter Fassungen folgen dem Freigaberecht des Inhalts. Sprachen ein- und
-ausschalten verlangt `manage_settings`. Alle Aktionen sind per CSRF geschützt und stehen im Audit-Log.
+ausschalten und den Übersetzungsdienst einrichten verlangt `manage_settings`. Alle Aktionen sind per CSRF geschützt und stehen im Audit-Log.
 
 ### Dateien
 
 `CMS/admin/translations.php`, `CMS/admin/modules/translations/TranslationsModule.php`,
-`CMS/admin/views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub}.php`, `CMS/core/Services/Content/Translation/`,
+`CMS/admin/views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service}.php`, `CMS/core/Services/Content/Translation/`,
 `CMS/core/Services/TranslationStatusService.php`, `CMS/core/Services/FeatureHooks/{TranslationHooks,ContentOverviewHooks}.php`

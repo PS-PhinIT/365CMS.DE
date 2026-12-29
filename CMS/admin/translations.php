@@ -120,6 +120,7 @@ $sectionPageConfig = [
             'languages' => ($module = new TranslationsModule())->localeData(),
             'texts' => $module->textOverview(),
             'hubs' => $module->hubs(),
+            'service' => $module->serviceData(),
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -149,6 +150,22 @@ $sectionPageConfig = [
         }
         if ($action === 'save_hub') {
             return $module->saveHub($id, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'save_service') {
+            return $module->saveService($post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'translate_batch') {
+            return $module->translateBatch($type, $locale, cms_admin_translations_types(), cms_admin_translations_entry_types()) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if (in_array($action, ['suggest', 'suggest_terms', 'suggest_hub'], true)) {
+            return match ($action) {
+                'suggest_terms' => $module->suggestTerms($type, $locale, $post),
+                'suggest_hub' => $module->suggestHub($id, $locale, $post),
+                default => $module->suggest($type, $id, $locale, $post),
+            } + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'translate') {
+            return $module->translate($type, $id, $locale) + ['__redirect' => $return];
         }
         if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && $locale !== 'en')) {
             // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.

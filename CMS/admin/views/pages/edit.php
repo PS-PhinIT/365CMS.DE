@@ -20,6 +20,7 @@ if (!defined('ABSPATH')) {
 use CMS\Services\ContentLocalizationService;
 
 $aiTranslationEnabled = !empty($aiTranslationEnabled);
+$translationServiceLabel = (string) ($translationServiceLabel ?? '');
 $aiSeoMetadataEnabled = !empty($aiSeoMetadataEnabled);
 $aiSeoMetadataUnavailableReason = is_string($aiSeoMetadataUnavailableReason ?? null) ? trim($aiSeoMetadataUnavailableReason) : '';
 $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
@@ -524,6 +525,9 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         <?php if ($aiTranslationEnabled): ?>
                                             <button type="button" class="btn btn-primary btn-sm" id="translatePageDeToEnButton">Mit AI nach EN übersetzen</button>
                                         <?php endif; ?>
+                                        <?php if ($translationServiceLabel !== ''): ?>
+                                            <button type="button" class="btn btn-outline-primary btn-sm" id="translatePageDeToEnServiceButton">Mit <?php echo htmlspecialchars($translationServiceLabel); ?> nach EN übersetzen</button>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                                 <div class="mb-3 text-secondary small">Die EN-Bearbeitung läuft als eigene Admin-Seite. Die deutsche Fassung bleibt parallel erhalten und wird beim Speichern nicht durch einen In-Page-Tabwechsel gefährdet.</div>
@@ -958,6 +962,21 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'buttonId' => 'translatePageDeToEnButton',
                 'endpointUrl' => (string) ($aiTranslationUrl ?? '/admin/ai-translate-editorjs'),
                 'csrfToken' => (string) ($aiTranslationToken ?? ''),
+                'contentType' => 'page',
+                'sourceLocale' => 'de',
+                'targetLocale' => 'en',
+                'sourceEditorKey' => 'de',
+                'targetEditorKey' => 'en',
+                'sourceTitleId' => 'pageTitle',
+                'targetTitleId' => 'pageTitleEn',
+                'sourceSlugId' => 'pageSlug',
+                'targetSlugId' => 'pageSlugEn',
+            ] : null,
+            'serviceTranslation' => ($translationServiceLabel !== '' && $isEnglishEditorView) ? [
+                'buttonId' => 'translatePageDeToEnServiceButton',
+                'endpointUrl' => '/admin/translation-service',
+                'csrfToken' => (string) ($translationServiceToken ?? ''),
+                'label' => 'Übersetzung mit ' . $translationServiceLabel,
                 'contentType' => 'page',
                 'sourceLocale' => 'de',
                 'targetLocale' => 'en',

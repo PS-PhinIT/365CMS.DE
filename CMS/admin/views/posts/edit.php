@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 
 
 $aiTranslationEnabled = !empty($aiTranslationEnabled);
+$translationServiceLabel = (string) ($translationServiceLabel ?? '');
 $aiSeoMetadataEnabled = !empty($aiSeoMetadataEnabled);
 $aiSeoMetadataUnavailableReason = is_string($aiSeoMetadataUnavailableReason ?? null) ? trim($aiSeoMetadataUnavailableReason) : '';
 $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
@@ -521,7 +522,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <?php endif; ?>
                         </div>
 
-                        <?php if ($isEnglishEditorView && (!$isNew || $aiTranslationEnabled)): ?>
+                        <?php if ($isEnglishEditorView && (!$isNew || $aiTranslationEnabled || $translationServiceLabel !== '')): ?>
                             <div class="cms-editor-writing__toolbar btn-list">
                                 <?php if (!$isNew): ?>
                                     <button
@@ -537,6 +538,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 <?php endif; ?>
                                 <?php if ($aiTranslationEnabled): ?>
                                     <button type="button" class="btn btn-primary btn-sm" id="translatePostDeToEnButton">Mit AI nach EN übersetzen</button>
+                                <?php endif; ?>
+                                <?php if ($translationServiceLabel !== ''): ?>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="translatePostDeToEnServiceButton">Mit <?php echo htmlspecialchars($translationServiceLabel); ?> nach EN übersetzen</button>
                                 <?php endif; ?>
                             </div>
                         <?php endif; ?>
@@ -1314,6 +1318,23 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 'buttonId' => 'translatePostDeToEnButton',
                 'endpointUrl' => (string) ($aiTranslationUrl ?? '/admin/ai-translate-editorjs'),
                 'csrfToken' => (string) ($aiTranslationToken ?? ''),
+                'contentType' => 'post',
+                'sourceLocale' => 'de',
+                'targetLocale' => 'en',
+                'sourceEditorKey' => 'de',
+                'targetEditorKey' => 'en',
+                'sourceTitleId' => 'title',
+                'targetTitleId' => 'titleEn',
+                'sourceSlugId' => 'slug',
+                'targetSlugId' => 'slugEn',
+                'sourceExcerptId' => 'excerpt',
+                'targetExcerptId' => 'excerptEn',
+            ] : null,
+            'serviceTranslation' => ($translationServiceLabel !== '' && $isEnglishEditorView) ? [
+                'buttonId' => 'translatePostDeToEnServiceButton',
+                'endpointUrl' => '/admin/translation-service',
+                'csrfToken' => (string) ($translationServiceToken ?? ''),
+                'label' => 'Übersetzung mit ' . $translationServiceLabel,
                 'contentType' => 'post',
                 'sourceLocale' => 'de',
                 'targetLocale' => 'en',

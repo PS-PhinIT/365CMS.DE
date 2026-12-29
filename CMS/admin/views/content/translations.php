@@ -140,6 +140,9 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                                         <input type="hidden" name="locale" value="<?php echo $trsEsc($trsLocale); ?>">
                                                         <input type="hidden" name="return" value="<?php echo $trsEsc($trsReturn); ?>">
                                                         <button type="submit" class="btn btn-sm btn-outline-secondary"><?php echo $trsT('translations_status.action.create'); ?></button>
+                                                        <?php if ($trsLocale !== 'en' && !empty($data['service']['ready'])): ?>
+                                                            <button type="submit" name="action" value="translate" class="btn btn-sm btn-outline-primary">Mit <?php echo $trsEsc($data['service']['label']); ?> übersetzen</button>
+                                                        <?php endif; ?>
                                                     </form>
                                                 <?php else: ?>
                                                     <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
@@ -178,6 +181,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
         </div>
         <p class="text-secondary small mt-3"><?php echo $trsT('translations_status.hint'); ?></p>
         <?php require __DIR__ . '/translation-texts.php'; ?>
+        <?php require __DIR__ . '/translation-service.php'; ?>
         <?php require __DIR__ . '/translation-languages.php'; ?>
         <?php endif; ?>
     </div>
