@@ -39,6 +39,7 @@ All performance screens are rendered by `CMS/admin/performance-page.php` with th
 | `perf_critical_css_keep` | leer | Klassen, IDs und Elemente, die immer bleiben; `*` als Platzhalter |
 | `perf_delay_js`, `perf_delay_js_timeout` | leer, 5 s | Teile von Skriptadressen, die erst nach einer Eingabe oder der Wartezeit laden |
 | `perf_embeds_mode`, `perf_embeds_link_only` | `click`, leer | Einbettungen als Zwei-Klick (`click`) oder nur als Link (`link`); zweite Option: Anbieter, die immer nur Link sind |
+| `embed_peertube_hosts`, `embed_sharepoint_hosts` | leer | eigene Videoserver, je Zeile einer; nur ihre Videos werden eingebettet (4.4.0) |
 | `perf_prefetch` | aus | verlinkte Seiten vorab laden |
 | `perf_retention_revisions` | 0 (aus) | Revisionen, die der tägliche Lauf je Inhalt behält: 20, 10 oder 5 |
 | `perf_retention_cache` | aus | Cache-Dateien löschen, die seit mindestens einem Tag abgelaufen sind |

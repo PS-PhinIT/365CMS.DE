@@ -26,6 +26,7 @@ Die Core-Blöcke registrieren sich serverseitig in `EditorJsBlockRegistry` (Sani
 | `download-block.js` | Download (`download`) | |
 | `form-block.js` | Formular (`form`) | |
 | `reusable-block.js` | Vorlagen (`reusableBlock`) | |
+| `video-block.js` | Video (`video`, 4.4.0) | Anbieter oder eigene Datei, Untertitel; Vorschau ohne Verbindung zum Anbieter |
 | `timeline-block.js` | Zeitleiste (`timeline`, 4.2.21) | bis 25 Einträge; lädt `css/timeline-editor.css` |
 | `incident-block.js` | Vorfallsanzeige (`incidents`, 4.2.23) | bis 50 Vorfälle je Block, je Vorfall bis 6 Links und 20 Statusmeldungen; lädt `css/incidents-editor.css` |
 

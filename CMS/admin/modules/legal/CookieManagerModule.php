@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\EditorJs\EmbedProviders;
 
 class CookieManagerModule
 {
@@ -67,9 +68,7 @@ class CookieManagerModule
         'matomo' => ['name' => 'Matomo', 'provider' => 'Matomo', 'category_slug' => 'analytics', 'description' => 'Datenschutzfreundliche Webanalyse.', 'patterns' => ['matomo', '_paq']],
         'facebook_pixel' => ['name' => 'Facebook Pixel', 'provider' => 'Meta', 'category_slug' => 'marketing', 'description' => 'Conversion- und Remarketing-Tracking für Facebook/Instagram.', 'patterns' => ['connect.facebook.net', 'fbq(']],
         'linkedin_insight' => ['name' => 'LinkedIn Insight Tag', 'provider' => 'LinkedIn', 'category_slug' => 'marketing', 'description' => 'Kampagnen- und Zielgruppenmessung für LinkedIn Ads.', 'patterns' => ['snap.licdn.com', '_linkedin_partner_id']],
-        'youtube' => ['name' => 'YouTube', 'provider' => 'Google', 'category_slug' => 'external_media', 'description' => 'Eingebettete YouTube-Videos.', 'patterns' => ['youtube.com/embed', 'youtu.be/', 'youtube-nocookie.com']],
-        'vimeo' => ['name' => 'Vimeo', 'provider' => 'Vimeo', 'category_slug' => 'external_media', 'description' => 'Eingebettete Vimeo-Videos.', 'patterns' => ['player.vimeo.com', 'vimeo.com']],
-        'google_maps' => ['name' => 'Google Maps', 'provider' => 'Google', 'category_slug' => 'external_media', 'description' => 'Karten und Standort-Einbindungen.', 'patterns' => ['maps.googleapis.com', 'www.google.com/maps/embed', 'google.com/maps/embed']],
+        ...EmbedProviders::COOKIE_SERVICES,
         'hubspot' => ['name' => 'HubSpot', 'provider' => 'HubSpot', 'category_slug' => 'marketing', 'description' => 'CRM-, Form- und Marketing-Automation.', 'patterns' => ['js.hs-scripts.com', 'hs-script-loader']],
         'cms_core' => ['name' => '365CMS Kernfunktionen', 'provider' => '365CMS', 'category_slug' => 'necessary', 'description' => 'Session-, Login-, Sicherheits- und Formularfunktionen.', 'patterns' => ['csrf_token', 'PHPSESSID'], 'is_essential' => true],
     ];
@@ -907,11 +906,7 @@ class CookieManagerModule
             || str_contains($content, 'googletagmanager.com/')
             || str_contains($content, 'connect.facebook.net')
             || str_contains($content, 'snap.licdn.com')
-            || str_contains($content, 'player.vimeo.com')
-            || str_contains($content, 'youtube.com/embed')
-            || str_contains($content, 'youtube-nocookie.com')
-            || str_contains($content, 'maps.googleapis.com')
-            || str_contains($content, 'google.com/maps/embed')
+            || array_any(array_merge(...array_column(EmbedProviders::COOKIE_SERVICES, 'patterns')), static fn (string $pattern): bool => str_contains($content, $pattern))
             || str_contains($content, '_paq');
     }
 

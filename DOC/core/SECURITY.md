@@ -44,7 +44,7 @@ trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 
 - Mit `CMS_DEBUG = true` wird die Richtlinie nur als `Content-Security-Policy-Report-Only` gesendet.
 - Zusätzliche HTTPS-Hosts für `script-src`, `connect-src`, `img-src` (z. B. Matomo) gibt Code über `Security::allowCspSources()` frei, typischerweise im Hook `cms_csp_prepare`.
 - **Inline-Styles:** `style-src` enthält kein `'unsafe-inline'`, der Browser blockiert also `style="…"`-Attribute. In vollständigen HTML-Antworten schreibt `Http\InlineStyleRewriter` sie in nonce-geschützte Klassen um (`style-src-attr`); die Editor.js-Ausgabe trägt seit 4.1.0 ihr Layout nur über Klassen und `data`-Attribute.
-- **Einbettungen** (`frame-src`): nur YouTube (`youtube-nocookie.com`), Vimeo und Google Maps aus `EditorJs\EmbedConsent::FRAME_SOURCES`, geladen erst nach Klick oder Einwilligung.
+- **Einbettungen** (`frame-src`): nur Anbieter aus `EditorJs\EmbedProviders::CATALOG` (seit 4.4.0) und vom Admin eingetragene PeerTube- und SharePoint-Server, geladen erst nach Klick oder Einwilligung.
 - Konsequenz für Entwickler: keine Inline-Skripte, keine `on*=`-Attribute, kein `eval`; JavaScript als Datei, DOM-Zuweisungen über Trusted-Types-Policies.
 
 ### 4. Sessions

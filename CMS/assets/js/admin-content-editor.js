@@ -1282,7 +1282,8 @@
                         { label: 'Bild', icon: '▧', block: 'image', description: 'Bild hochladen oder URL nutzen' },
                         { label: 'Bild + Text', icon: '▣', block: 'mediaText', data: { imagePosition: 'left', imageWidth: '40' }, description: 'Bild links oder rechts neben Text' },
                         { label: 'Galerie', icon: '▦', block: 'imageGallery', description: 'Mehrere Bilder als Galerie' },
-                        { label: 'Embed', icon: '▶', block: 'embed', description: 'YouTube/Vimeo/Codepen usw.' },
+                        { label: 'Video', icon: '▶', block: 'video', description: 'Eigenes Video oder YouTube, Vimeo, Twitch usw.' },
+                        { label: 'Embed', icon: '⧉', block: 'embed', description: 'Google Maps, Codepen usw.' },
                         { label: 'Link-Karte', icon: '↗', block: 'linkTool', description: 'Link mit Vorschau' },
                         { label: 'Anhang', icon: '⎙', block: 'attaches', description: 'Download-Datei anhängen' },
                         // Core-Blöcke aus der EditorJsBlockRegistry; ohne geladenes Tool-Skript blendet isEditorToolAvailable() sie aus.

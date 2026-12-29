@@ -11,7 +11,7 @@ if (!defined('CMS_ADMIN_PERFORMANCE_VIEW')) exit;
  */
 
 use CMS\Http\PublicPageOptimizer;
-use CMS\Services\EditorJs\EmbedConsent;
+use CMS\Services\EditorJs\EmbedProviders;
 use CMS\Services\Performance\CriticalCssService;
 
 $ldEsc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -62,13 +62,22 @@ $ldKb = static fn (int $bytes): string => number_format($bytes / 1024, 1, ',', '
                 <option value="link"<?php echo ($settings['perf_embeds_mode'] ?? 'click') === 'link' ? ' selected' : ''; ?>>Nur Link zum Anbieter</option>
             </select>
             <div class="form-label mt-3">Immer nur als Link</div>
-            <?php foreach (EmbedConsent::PROVIDERS as $ldProvider => $ldInfo): ?>
+            <?php foreach (EmbedProviders::CATALOG as $ldProvider => $ldInfo): ?>
                 <label class="form-check form-check-inline">
                     <input class="form-check-input" type="checkbox" name="perf_embeds_link_only[]" value="<?php echo $ldEsc($ldProvider); ?>"<?php echo in_array($ldProvider, $ldLinkOnly, true) ? ' checked' : ''; ?>>
                     <span class="form-check-label"><?php echo $ldEsc($ldInfo['name']); ?></span>
                 </label>
             <?php endforeach; ?>
-            <div class="form-hint">Gespeicherte Inhalte ändern sich nicht. Eigene Videos sind nicht betroffen.</div>
+            <div class="form-hint mb-3">Gespeicherte Inhalte ändern sich nicht. Eigene Videos sind nicht betroffen.</div>
+            <div class="row g-3">
+                <?php foreach (['peertube' => ['PeerTube-Server', 'video.example.org'], 'sharepoint' => ['SharePoint für Microsoft Stream', 'firma.sharepoint.com']] as $ldOwn => [$ldOwnLabel, $ldOwnExample]): $ldOwnKey = EmbedProviders::HOST_OPTIONS[$ldOwn]; ?>
+                <div class="col-md-6">
+                    <label class="form-label" for="fld-<?php echo $ldOwnKey; ?>"><?php echo $ldEsc($ldOwnLabel); ?></label>
+                    <textarea class="form-control font-monospace" id="fld-<?php echo $ldOwnKey; ?>" name="<?php echo $ldOwnKey; ?>" rows="2" spellcheck="false" placeholder="<?php echo $ldEsc($ldOwnExample); ?>"><?php echo $ldEsc($settings[$ldOwnKey] ?? ''); ?></textarea>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <div class="form-hint">Je Zeile ein Server, dessen Videos eingebettet werden dürfen. Videos aus Microsoft 365 sieht nur, wer dort die Berechtigung hat.</div>
         </fieldset>
 
         <fieldset>

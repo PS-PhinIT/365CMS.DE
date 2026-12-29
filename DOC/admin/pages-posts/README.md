@@ -17,6 +17,7 @@ This folder documents the sidebar entry **Pages & Posts** (*Seiten & Beiträge*,
 | EditorJS Block Vorlagen | `/admin/reusable-blocks` | `blocks.reusable` | [BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md) |
 | Inhaltstypen | `/admin/content-types`, `/admin/content-entries?type=…` | `manage_settings`, je Typ `edit_content_…`/`manage_content_…` | [CONTENT-TYPES.md](CONTENT-TYPES.md) |
 | Eigene Felder | `/admin/custom-fields` | `manage_settings` | [CUSTOM-FIELDS.md](CUSTOM-FIELDS.md) |
+| Editor.js-Block „Video“ | Beitrags- und Seiteneditor | wie der Editor | [VIDEO.md](VIDEO.md) |
 | Editor.js-Block „Zeitleiste“ | Beitrags- und Seiteneditor | wie der Editor | [TIMELINE.md](TIMELINE.md) |
 | Editor.js-Block „Vorfallsanzeige“ | Beitrags- und Seiteneditor | wie der Editor | [INCIDENTS.md](INCIDENTS.md) |
 | Freigabe (Vier-Augen-Prinzip) | `/admin/posts`, `/admin/pages`, `/preview/<token>` | `posts.publish` / `pages.publish` | [REVIEW.md](REVIEW.md) |

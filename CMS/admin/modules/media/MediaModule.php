@@ -150,7 +150,7 @@ class MediaModule
     {
         return [
             'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico'],
-            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'],
+            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'vtt'],
             'audio' => ['mp3', 'wav', 'aac', 'flac', 'm4a'],
             'document' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv'],
             'archive' => ['zip', 'rar', '7z', 'tar', 'gz'],

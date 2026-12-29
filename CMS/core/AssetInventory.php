@@ -348,6 +348,7 @@ final class AssetInventory
         ['Formular', 'editor-blocks/form-block.js', 'Formular aus dem Formular-Baukasten'],
         ['Vorlagen', 'editor-blocks/reusable-block.js', 'Wiederverwendbare Blöcke'],
         ['Zeitleiste', 'editor-blocks/timeline-block.js', 'Ereignisse als Zeitleiste'],
+        ['Video', 'editor-blocks/video-block.js', 'Eigene Videos und Videos fremder Anbieter'],
         ['Vorfallsanzeige', 'editor-blocks/incident-block.js', 'Störungen und Sicherheitsvorfälle'],
     ];
 

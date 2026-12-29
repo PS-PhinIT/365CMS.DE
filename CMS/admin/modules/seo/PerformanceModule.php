@@ -11,7 +11,7 @@ use CMS\Http\PublicPageOptimizer;
 use CMS\MigrationManager;
 use CMS\Ops\JobLock;
 use CMS\Services\BatchJobService;
-use CMS\Services\EditorJs\EmbedConsent;
+use CMS\Services\EditorJs\EmbedProviders;
 use CMS\Services\Media\AvifDerivativeService;
 use CMS\Services\Media\MediaReferenceRepairService;
 use CMS\Services\Media\WebpConversionService;
@@ -64,6 +64,8 @@ final class PerformanceModule
         'perf_delay_js_timeout' => '5',
         'perf_embeds_mode' => 'click',
         'perf_embeds_link_only' => '',
+        'embed_peertube_hosts' => '',
+        'embed_sharepoint_hosts' => '',
         'perf_prefetch' => '0',
         'perf_retention_revisions' => '0',
         'perf_retention_cache' => '0',
@@ -124,6 +126,8 @@ final class PerformanceModule
             'perf_delay_js_timeout',
             'perf_embeds_mode',
             'perf_embeds_link_only',
+            'embed_peertube_hosts',
+            'embed_sharepoint_hosts',
             'perf_prefetch',
         ],
         'save_retention_settings' => [
@@ -1886,7 +1890,8 @@ final class PerformanceModule
                 'perf_critical_css_keep', 'perf_delay_js' => implode("\n", PublicPageOptimizer::lines(is_string($post[$key] ?? null) ? $post[$key] : '')),
                 'perf_delay_js_timeout' => (string)max(1, min(30, (int)($post[$key] ?? $default))),
                 'perf_embeds_mode' => ($post[$key] ?? '') === 'link' ? 'link' : 'click',
-                'perf_embeds_link_only' => implode(',', array_values(array_intersect(array_keys(EmbedConsent::PROVIDERS), array_map('strval', array_filter((array)($post[$key] ?? []), 'is_scalar'))))),
+                'perf_embeds_link_only' => implode(',', array_values(array_intersect(array_keys(EmbedProviders::CATALOG), array_map('strval', array_filter((array)($post[$key] ?? []), 'is_scalar'))))),
+                'embed_peertube_hosts', 'embed_sharepoint_hosts' => implode("\n", EmbedProviders::parseHosts($key === 'embed_sharepoint_hosts' ? 'sharepoint' : 'peertube', is_string($post[$key] ?? null) ? $post[$key] : '')['hosts']),
                 'perf_retention_revisions' => in_array((int)($post[$key] ?? 0), RevisionMaintenanceService::KEEP_OPTIONS, true) ? (string)(int)$post[$key] : '0',
                 default => (string)max(0, (int)($post[$key] ?? $default)),
             };
@@ -1976,6 +1981,17 @@ final class PerformanceModule
                 if (preg_match($pattern, $line) !== 1) {
                     return sprintf('%s: „%s“ ist ungültig. %s', $label, mb_substr($line, 0, 60), $hint);
                 }
+            }
+        }
+
+        foreach (['peertube' => 'PeerTube-Server', 'sharepoint' => 'SharePoint'] as $provider => $label) {
+            $key = EmbedProviders::HOST_OPTIONS[$provider];
+            $parsed = EmbedProviders::parseHosts($provider, is_string($post[$key] ?? null) ? $post[$key] : '');
+            if ($parsed['invalid'] !== []) {
+                return sprintf('%s: „%s“ ist kein gültiger Server. Bitte nur den Namen angeben, zum Beispiel %s.', $label, mb_substr($parsed['invalid'][0], 0, 60), $provider === 'sharepoint' ? 'firma.sharepoint.com' : 'video.example.org');
+            }
+            if (count($parsed['hosts']) > EmbedProviders::MAX_OWN_HOSTS) {
+                return $label . ': höchstens ' . EmbedProviders::MAX_OWN_HOSTS . ' Einträge.';
             }
         }
 

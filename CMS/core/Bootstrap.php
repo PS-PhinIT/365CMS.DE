@@ -744,8 +744,16 @@ class Bootstrap
                     return;
                 }
 
-                echo '<script src="' . htmlspecialchars(cms_asset_url('js/cms-embed-consent.js'), ENT_QUOTES, 'UTF-8') . '" defer></script>' . "\n";
+                echo Services\EditorJs\EmbedConsent::scriptTag() . "\n";
             }, 21);
+
+            // Eigene Videoserver (PeerTube, SharePoint) aus den Einstellungen; die festen Anbieter stehen immer in frame-src.
+            Hooks::addAction('cms_csp_prepare', static function (): void {
+                $sources = Services\EditorJs\EmbedProviders::ownFrameSources();
+                if ($sources !== []) {
+                    Security::instance()->allowCspSources(['frame-src' => $sources]);
+                }
+            });
 
             // Analytics: CSP nur für konfigurierte Anbieter öffnen, Loader lädt erst nach Einwilligung
             $analyticsCspReady = false;

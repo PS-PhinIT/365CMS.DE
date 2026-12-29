@@ -121,7 +121,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 - Bei `privacy_use_local_fonts = 1` keine Google-Fonts laden; lokale Schriften kommen aus der Schriftverwaltung ([../admin/themes-design/FONTS.md](../admin/themes-design/FONTS.md)).
 - Eigene Cookie-Banner nur ausgeben, wenn `CookieConsentService::getInstance()->isManagedExternally()` **false** ist.
-- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur YouTube (`youtube-nocookie.com`), Vimeo und Google Maps (CSP `frame-src`).
+- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur die Anbieter aus `EditorJs\EmbedProviders` (CSP `frame-src`).
 
 ### 7. Customizer, Menüs, Mitgliederbereich
 

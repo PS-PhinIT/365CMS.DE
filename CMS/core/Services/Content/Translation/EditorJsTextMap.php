@@ -41,6 +41,7 @@ final class EditorJsTextMap
         'details' => ['summary', 'content'],
         'carousel' => ['*.caption'],
         'accordion' => ['title'],
+        'video' => ['title=', 'caption'],
         'timeline' => ['title=', 'items.*.label=', 'items.*.title=', 'items.*.text'],
     ];
 

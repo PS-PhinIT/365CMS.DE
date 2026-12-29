@@ -49,6 +49,7 @@ CMS/core/
     ├── Security/              # PasswordPolicyService, MfaEnforcementService, CaptchaService (+ Captcha/), LoginLockoutService, UpdateSignatureVerifier, UpdateTrustAnchors
     ├── SiteTable/             # Tabellen & Hub-Sites
     ├── Timeline/              # Editor.js-Block „Zeitleiste“ (TimelineBlock), seit 4.2.21
+    ├── Video/                 # Editor.js-Block „Video“ (VideoBlock), seit 4.4.0
     ├── Webhooks/              # WebhookService
     └── …                      # Downloads, Exchange, Feed, Forms, Knowledgebase, Legal, Newsletter, Retention, Search, Trash, AdminMenu, ContentTypes, PluginMigration (vollständig: ../CMSFILESTRUCTUR.md)
 ```

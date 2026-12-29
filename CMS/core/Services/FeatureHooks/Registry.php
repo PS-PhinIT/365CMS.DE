@@ -31,6 +31,7 @@ final class Registry
         FormHooks::class,
         TimelineHooks::class,
         IncidentHooks::class,
+        VideoHooks::class,
         TrashHooks::class,
         SystemFeatureHooks::class,
         EditorialCalendarHooks::class,

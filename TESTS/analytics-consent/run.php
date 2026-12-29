@@ -125,6 +125,7 @@ namespace {
         // 8) Audit 4.2.0 (AP-17 INFO-4, AP-16.3): Einbettungen mit Einwilligung unter erzwungener CSP mit Trusted Types.
         //    Platzhalter aus EmbedConsent; vor dem Klick keine Anfrage beim Anbieter, nach dem Klick genau ein iframe mit der
         //    datensparsamen Adresse, „künftig ohne Rückfrage“ setzt die Kategorie external_media, Widerruf entlädt.
+        require_once ABSPATH . 'core/Services/EditorJs/EmbedProviders.php';
         require_once ABSPATH . 'core/Services/EditorJs/EmbedConsent.php';
         $embeds = [
             ['https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1&start=30', 'Big Buck Bunny', 'Mit Untertitel'],
@@ -139,7 +140,8 @@ namespace {
         }
         $embedInput = tempnam(sys_get_temp_dir(), 'cms-embed-');
         file_put_contents($embedInput, json_encode([
-            'frameSources' => \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES,
+            'frameSources' => \CMS\Services\EditorJs\EmbedProviders::frameSources(),
+            'allowed' => \CMS\Services\EditorJs\EmbedProviders::allowedFrames(),
             'placeholders' => $placeholders,
             'control' => '<iframe src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ" title="Kontrolle"></iframe>',
         ]));

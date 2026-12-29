@@ -222,7 +222,7 @@ final class CookieConsentService
             ];
             $sections[] = [
                 'title' => 'Externe Medien',
-                'description' => 'Eingebettete Videos und Karten (YouTube, Vimeo, Google Maps) werden ohne Rückfrage geladen.',
+                'description' => 'Eingebettete Videos und Karten (z. B. YouTube, Vimeo, Google Maps) werden ohne Rückfrage geladen.',
                 'linkedCategory' => 'external_media',
             ];
         }

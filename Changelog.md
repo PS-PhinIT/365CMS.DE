@@ -36,9 +36,11 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *SEO → Sitemap & robots.txt*: Schalter je KI-Crawler (Training, KI-Suche, Abruf auf Wunsch eines Nutzers) und eine `llms.txt` mit Links zu öffentlichen Inhalten. Ab Werk ist nichts gesperrt und die `llms.txt` aus.
 - *Tabellen*: acht Vorlagen (Produkte, Leistungen, Verzeichnis, Stundenplan, Teilnehmer, Inventar, Vergleich, Statistik) mit Spaltentypen für Zahl, Preis, Datum, Bild, Link und Ja/Nein. Zahlen und Daten sortieren richtig, „Zeilen pro Seite“ gilt auch unter 20, und die Stile wirken auf allen Seiten. Tabellen ohne Vorlage behalten ihr Aussehen.
 - *Tabellen*: CSV-Datei in den Editor laden, wahlweise ersetzend oder anhängend.
+- Block *Video* im Block Editor: YouTube mit Shorts, Playlists und Live, Vimeo auch nicht gelistet, Dailymotion, Twitch, Wistia, Loom, TikTok und Facebook, mit Startzeit, Format und eigenem Vorschaubild. PeerTube und Microsoft Stream für Server, die unter *Performance → Einstellungen → Ladeverhalten* eingetragen sind. Vor dem Klick gibt es keine Verbindung zum Anbieter, auch nicht im Editor.
+- Block *Video*: eigene Dateien mit Vorschaubild und Untertiteln (WebVTT).
 - *Übersetzungen → Übersetzungsdienst*: DeepL oder Google Translate, mit verschlüsseltem API-Schlüssel und Zeichenlimit je Monat. Ab Werk aus. Übersetzt einzelne oder bis zu zehn fehlende Fassungen als Entwurf und füllt leere Felder von Kategorien, Schlagwörtern und Hub-Sites als Vorschlag. Weitere Dienste über den Filter `cms_translation_providers`.
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone` und `ai-crawlers`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers` und `video`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.
@@ -51,6 +53,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Einstellungen → Datumsformat* wirkt auch im Theme. Ab Werk bleibt es bei der ausgeschriebenen Form.
 - Interne Menülinks führen auf englischen Seiten zur englischen Fassung, wenn es sie gibt. Bisher führten gespeicherte Menüs immer zur deutschen Seite.
 - *Einstellungen → Beiträge & Sites* nennt die Editoren „Block Editor (EditorJS)“ und „Classic Editor (SunEditor)“.
+- Im Block Editor wird eine eingefügte Adresse von YouTube oder Vimeo ein Video-Block statt eines Embed-Blocks. Vorhandene Embed-Blöcke bleiben, wie sie sind.
+- Platzhalter für Einbettungen erscheinen auf englischen Seiten auf Englisch.
 - Hub-Sites ohne englischen Text nennen unter `/en/…` die deutsche Adresse als Canonical.
 
 ### Behoben
@@ -71,6 +75,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Einstellungen → Zeitzone* prüfen: Steht dort eine andere Zone als in `config/app.php`, zeigen Editor und Website ab dem Update die Uhrzeiten dieser Zone. Geplante Beiträge erscheinen zum selben Moment wie zuvor.
 - `published_at` und `post_tag_rel.sort_at` werden von `TIMESTAMP` auf `DATETIME` umgestellt. Bei Tabellen über 5.000 Zeilen übernimmt das *Updates → Datenbank*; vorher eine Sicherung anlegen.
 - Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations` und `content_translation_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Untertitel: Sind die Einstellungen der Mediathek schon einmal gespeichert worden, dort den Dateityp `vtt` erlauben.
 - Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.
 
 ## [4.3.11] - 2026-12-29

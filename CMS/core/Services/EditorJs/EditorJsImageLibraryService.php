@@ -24,12 +24,19 @@ final class EditorJsImageLibraryService
     /** Endungen für die Dateiauswahl eigener Felder (4.4.0, V44-09), zusätzlich zu den Bildern. */
     private const FILE_EXTENSIONS = [
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'csv', 'md', 'zip', '7z', 'rar', 'gz',
-        'mp3', 'ogg', 'wav', 'm4a', 'flac', 'mp4', 'webm', 'mov', 'svg', 'avif', 'ics', 'vcf', 'epub', 'json', 'xml', 'ps1',
+        'mp3', 'ogg', 'wav', 'm4a', 'flac', 'mp4', 'webm', 'mov', 'vtt', 'svg', 'avif', 'ics', 'vcf', 'epub', 'json', 'xml', 'ps1',
     ];
 
-    /** Alle auswählbaren Dateien der Mediathek (Bilder und Dokumente). @return array{success:int,items?:array<int,array<string,mixed>>} */
-    public function listFiles(): array
+    /** Nur Dateien einer Art, für den Block „Video“ (4.4.0, V44-14). Ohne Filter fehlten ältere Videos hinter der Obergrenze. */
+    private const FILE_TYPES = ['video' => ['mp4', 'webm', 'ogg', 'ogv', 'm4v', 'mov'], 'captions' => ['vtt']];
+
+    /** Alle auswählbaren Dateien der Mediathek (Bilder und Dokumente), mit `$type` nur Videos (`video`) oder Untertitel (`captions`). @return array{success:int,items?:array<int,array<string,mixed>>} */
+    public function listFiles(string $type = ''): array
     {
+        if (isset(self::FILE_TYPES[$type])) {
+            return $this->listByExtension('', '', self::FILE_TYPES[$type]);
+        }
+
         return $this->listByExtension('', '', array_merge(self::IMAGE_EXTENSIONS, self::FILE_EXTENSIONS));
     }
 

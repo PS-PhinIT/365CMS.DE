@@ -220,6 +220,10 @@ namespace {
             echo \CMS\Services\EditorJsRenderer::getInstance()->render($fixtureJson);
             break;
 
+        case 'frames':
+            echo json_encode(['sources' => \CMS\Services\EditorJs\EmbedProviders::frameSources(), 'allowed' => \CMS\Services\EditorJs\EmbedProviders::allowedFrames()], JSON_UNESCAPED_SLASHES);
+            break;
+
         case 'editor':
             $contexts = cspEditorContexts();
             $context = (string) ($argv[2] ?? 'post');

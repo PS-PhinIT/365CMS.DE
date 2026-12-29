@@ -1486,6 +1486,48 @@
 }
 
 
+/* Block „Video“ (4.4.0): Hochformat und Quadrat füllen nicht die ganze Breite, Vorschaubild liegt hinter dem Hinweis. */
+.editorjs-video--tall,
+.editorjs-video--square {
+    margin-inline: auto;
+}
+
+.editorjs-video--tall {
+    max-width: 22rem;
+}
+
+.editorjs-video--square {
+    max-width: 32rem;
+}
+
+.editorjs-embed__poster {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    object-fit: cover;
+}
+
+.editorjs-embed__poster + .editorjs-embed__consent {
+    background: rgba(15, 23, 42, .84);
+}
+
+.editorjs-video__player {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 90vh;
+    border-radius: 14px;
+    background: #0f172a;
+}
+
+.editorjs-video--wide .editorjs-video__player { aspect-ratio: 16 / 9; }
+.editorjs-video--tall .editorjs-video__player { aspect-ratio: 9 / 16; }
+.editorjs-video--square .editorjs-video__player { aspect-ratio: 1; }
+
+
 /*
  * Bild + Text: Werte wie bisher im style-Attribut (px), mit höherer Spezifität. Damit bleibt das Layout
  * unverändert – auch unter 768px, wo die bisherigen Inline-Werte (Bildbreite, Abstand) die Regeln der

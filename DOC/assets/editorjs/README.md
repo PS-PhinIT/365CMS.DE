@@ -43,6 +43,7 @@ Neben den Upstream-Tools bringt der Core eigene Blöcke mit. Jeder Block registr
 | `download` | Download | `Downloads\DownloadRenderer` (`DownloadHooks`) | `download-block.js` | `css/downloads.css` |
 | `form` | Formular | `Forms\FormBlock` (`FormHooks`) | `form-block.js` | `css/forms-public.css`, `js/forms-public.js` |
 | `reusableBlock` | Vorlagen | `ReusableBlocks\ReusableBlock` (`ReusableBlockHooks`) | `reusable-block.js` | Blöcke der Vorlage |
+| `video` | Video (seit 4.4.0) | `Video\VideoBlock` (`VideoHooks`) | `video-block.js` | `css/editorjs-content.css`, `js/cms-embed-consent.js` |
 | `timeline` | Zeitleiste (seit 4.2.21) | `Timeline\TimelineBlock` (`TimelineHooks`) | `timeline-block.js`, lädt `css/timeline-editor.css` | `css/timeline.css`, `js/timeline.js` |
 | `incidents` | Vorfallsanzeige (seit 4.2.23) | `Incident\IncidentBlock` (`IncidentHooks`) | `incident-block.js`, lädt `css/incidents-editor.css` | `css/incidents.css`, `js/incidents.js` |
 

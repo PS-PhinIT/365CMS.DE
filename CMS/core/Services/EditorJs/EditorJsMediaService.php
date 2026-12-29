@@ -70,7 +70,7 @@ final class EditorJsMediaService
                     break;
 
                 case 'list_files':
-                    $this->json($this->imageLibraryService->listFiles());
+                    $this->json($this->imageLibraryService->listFiles(is_string($_GET['type'] ?? null) ? $_GET['type'] : ''));
                     break;
 
                 case 'upload_image':

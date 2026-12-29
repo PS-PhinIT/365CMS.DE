@@ -118,8 +118,8 @@ class Security
             "connect-src 'self'" . $this->getExtraCspSources('connect-src'),
             "media-src 'self' data: blob:" . $this->getSiteOriginCspSource(),
             // Audit 4.2.0 (AP-17, INFO-4): Einbettungen nur von den freigegebenen Anbietern und erst nach Klick oder
-            // Einwilligung (Services\EditorJs\EmbedConsent, js/cms-embed-consent.js); 'self' wie bisher über default-src.
-            "frame-src 'self' " . implode(' ', \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES),
+            // Einwilligung (Services\EditorJs\EmbedProviders, js/cms-embed-consent.js); 'self' wie bisher über default-src.
+            "frame-src 'self' " . implode(' ', \CMS\Services\EditorJs\EmbedProviders::frameSources()) . $this->getExtraCspSources('frame-src'),
             "object-src 'none'",
             "frame-ancestors 'none'",
             "base-uri 'self'",
@@ -142,7 +142,7 @@ class Security
     /**
      * Erlaubt zusätzliche HTTPS-Quellen für einzelne CSP-Direktiven (z. B. einen
      * explizit konfigurierten Analytics-Anbieter) und sendet die CSP neu.
-     * Nur script-src, connect-src und img-src; nur https-Hosts ohne Pfad.
+     * Nur script-src, connect-src, img-src und frame-src; nur https-Hosts ohne Pfad.
      *
      * @param array<string, list<string>> $sourcesByDirective
      */
@@ -154,7 +154,7 @@ class Security
 
         $added = false;
         foreach ($sourcesByDirective as $directive => $sources) {
-            if (!in_array($directive, ['script-src', 'connect-src', 'img-src'], true)) {
+            if (!in_array($directive, ['script-src', 'connect-src', 'img-src', 'frame-src'], true)) {
                 continue;
             }
 

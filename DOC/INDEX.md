@@ -148,6 +148,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | EditorJS block templates | [admin/pages-posts/BLOCK-TEMPLATES.md](admin/pages-posts/BLOCK-TEMPLATES.md) |
 | Content types | [admin/pages-posts/CONTENT-TYPES.md](admin/pages-posts/CONTENT-TYPES.md) |
 | Custom fields | [admin/pages-posts/CUSTOM-FIELDS.md](admin/pages-posts/CUSTOM-FIELDS.md) |
+| Editor.js block "Video" | [admin/pages-posts/VIDEO.md](admin/pages-posts/VIDEO.md) |
 | Editor.js block "Zeitleiste" (timeline) | [admin/pages-posts/TIMELINE.md](admin/pages-posts/TIMELINE.md) |
 | Editor.js block "Vorfallsanzeige" (incident timeline: outages, vulnerabilities, CVE, maintenance) | [admin/pages-posts/INCIDENTS.md](admin/pages-posts/INCIDENTS.md) |
 | Editorial calendar, expiry and review dates (4.0.0 / 4.1.0) | [admin/pages-posts/EDITORIAL-CALENDAR.md](admin/pages-posts/EDITORIAL-CALENDAR.md) |
