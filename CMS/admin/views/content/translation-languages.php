@@ -23,7 +23,7 @@ $tlData = $data['languages'];
         <?= $trsCsrf ?>
         <input type="hidden" name="action" value="save_locales">
         <div class="card-body">
-            <p class="text-secondary">Jede eingeschaltete Sprache bekommt eigene Adressen wie <code>/fr/…</code>, eine eigene Sitemap und einen eigenen Suchindex. Deutsch und Englisch sind immer eingeschaltet. Menüs, Schaltflächen und andere Texte des Themes erscheinen in weiteren Sprachen auf Englisch. Beim Abschalten bleiben die Übersetzungen gespeichert.</p>
+            <p class="text-secondary">Jede eingeschaltete Sprache bekommt eigene Adressen wie <code>/fr/…</code>, eine eigene Sitemap und einen eigenen Suchindex. Deutsch und Englisch sind immer eingeschaltet. Texte und Ziele der Menüs trägst Du im <a href="/admin/menu-editor">Menü-Editor</a> je Sprache ein. Schaltflächen und andere feste Texte des Themes erscheinen in weiteren Sprachen auf Englisch. Beim Abschalten bleiben die Übersetzungen gespeichert.</p>
             <fieldset class="mb-4"<?= $tlData['can_manage'] ? '' : ' disabled' ?>>
                 <legend class="form-label">Weitere Sprachen</legend>
                 <div class="row g-2">

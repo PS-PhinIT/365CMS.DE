@@ -15,7 +15,9 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Hooks;
+use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
@@ -289,7 +291,7 @@ final class ContentLocalizationService
         $post['slug_base'] = (string) ($post['slug_base'] ?? $post['slug'] ?? '');
         $post['slug'] = $this->resolveLocalizedSlug($post, $locale);
 
-        return $post;
+        return TermTranslationService::getInstance()->localizePostCategory($post, $locale);
     }
 
     public function resolveLocalizedSlug(array $payload, string $locale): string
@@ -306,10 +308,14 @@ final class ContentLocalizationService
         return trim((string) ($payload['slug'] ?? ''));
     }
 
+    /** Übersetzbare Einstellungen einer Hub-Site. */
+    private const HUB_FIELDS = ['hub_badge', 'hub_description', 'hub_hero_title', 'hub_hero_text', 'hub_cta_label', 
+        'hub_meta_audience', 'hub_meta_owner', 'hub_meta_update_cycle', 'hub_meta_focus', 'hub_meta_kpi'];
+
     public function localizeHubSettings(array $settings, string $locale, array $context = []): array
     {
         if ($locale !== 'de') {
-            foreach (['hub_badge', 'hub_description', 'hub_hero_title', 'hub_hero_text', 'hub_cta_label', 'hub_meta_audience', 'hub_meta_owner', 'hub_meta_update_cycle', 'hub_meta_focus', 'hub_meta_kpi'] as $key) {
+            foreach (self::HUB_FIELDS as $key) {
                 $localizedKey = $key . '_' . $locale;
                 if (array_key_exists($localizedKey, $settings) && trim((string)($settings[$localizedKey] ?? '')) !== '') {
                     $settings[$key] = (string)$settings[$localizedKey];
@@ -317,6 +323,7 @@ final class ContentLocalizationService
             }
         }
 
+        $settings = HubTranslationService::getInstance()->localize($settings, self::HUB_FIELDS, (int) ($context['table']['id'] ?? 0), $locale);
         $settings['content_locale'] = $locale;
         $settings['content_base_locale'] = 'de';
 
@@ -342,6 +349,14 @@ final class ContentLocalizationService
                 }
 
                 $cards[$index] = $card;
+            }
+        }
+
+        if (LocaleRegistry::isTableLocale($locale)) {
+            $translations = HubTranslationService::getInstance();
+            $hubId = (int) ($context['table']['id'] ?? 0);
+            foreach ($cards as $index => $card) {
+                $cards[$index] = is_array($card) ? $translations->localize($card, ['title', 'summary', 'badge', 'meta', 'meta_left', 'meta_right', 'image_alt', 'button_text'], $hubId, $locale) : $card;
             }
         }
 

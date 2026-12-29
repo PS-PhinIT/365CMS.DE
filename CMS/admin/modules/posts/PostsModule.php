@@ -2245,6 +2245,7 @@ class PostsModule
                 return ['success' => false, 'error' => 'Kategorie wurde nicht gefunden oder bereits gelöscht.'];
             }
 
+            \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('category', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_category_delete', $id);
             }
@@ -2496,6 +2497,7 @@ class PostsModule
                 return ['success' => false, 'error' => 'Tag wurde nicht gefunden oder bereits gelöscht.'];
             }
 
+            \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('tag', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_tag_delete', $id);
             }
@@ -3836,7 +3838,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int) $this->db->get_var($sql, $params) > 0;
+        return (int) $this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TermTranslationService::getInstance()->slugTaken('category', $slug, $ignoreId);
     }
 
     private function isTagSlugTaken(string $slug, int $ignoreId = 0): bool
@@ -3849,8 +3852,10 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int) $this->db->get_var($sql, $params) > 0;
+        return (int) $this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TermTranslationService::getInstance()->slugTaken('tag', $slug, $ignoreId);
     }
+
     private function isCategoryDescendant(int $candidateParentId, int $categoryId): bool
     {
         if ($candidateParentId <= 0 || $categoryId <= 0) {

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Routing;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\TermTranslationService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -509,22 +510,21 @@ final class ThemeArchiveRepository
             $counts[(int) $row['id']] = (int) $row['count'];
         }
 
+        $terms = TermTranslationService::getInstance();
         $items = [];
         foreach ($categories as $category) {
+            $category = (object) $terms->localize('category', (array) $category, $locale);
             $categoryId = (int) ($category->id ?? 0);
             $count = $counts[$categoryId] ?? 0;
             $slug = trim((string) ($category->slug ?? ''));
-            $slugEn = trim((string) ($category->slug_en ?? ''));
 
             if ($count <= 0 || $slug === '') {
                 continue;
             }
 
-            $localizedSlug = $locale === 'en' && $slugEn !== '' ? $slugEn : $slug;
-
             $items[] = [
                 'title' => trim((string) ($category->name ?? 'Kategorie')),
-                'slug' => $localizedSlug,
+                'slug' => $slug,
                 'description' => trim((string) ($category->description ?? '')),
                 'count' => $count,
             ];
@@ -562,7 +562,7 @@ final class ThemeArchiveRepository
         $prefix = $db->getPrefix();
         $grouped = static fn (string $having, string $tail, array $params = []): array => $db->get_results(
             // nosemgrep: php.lang.security.injection.tainted-sql-string.tainted-sql-string -- Sichtbarkeitsausdruck aus fester Liste bzw. geprüftem Sprachcode, LIMIT als Ganzzahl
-            "SELECT t.name, t.slug, t.slug_en, x.post_count
+            "SELECT t.id, t.name, t.slug, t.slug_en, x.post_count
              FROM (
                  SELECT ptr.tag_id, COUNT(DISTINCT ptr.post_id) AS post_count
                  FROM {$prefix}post_tag_rel ptr
@@ -592,18 +592,19 @@ final class ThemeArchiveRepository
             }
         }
 
+        $terms = TermTranslationService::getInstance();
         $items = [];
         foreach ($rows as $row) {
+            $row = (object) $terms->localize('tag', (array) $row, $locale);
             $slug = trim((string) ($row->slug ?? ''));
             $count = (int) ($row->post_count ?? 0);
             if ($slug === '' || $count <= 0) {
                 continue;
             }
-            $slugEn = trim((string) ($row->slug_en ?? ''));
             $title = trim((string) ($row->name ?? ''));
             $items[] = [
                 'title' => $title !== '' ? $title : $slug,
-                'slug' => $locale === 'en' && $slugEn !== '' ? $slugEn : $slug,
+                'slug' => $slug,
                 'description' => '',
                 'count' => $count,
             ];
@@ -637,7 +638,7 @@ final class ThemeArchiveRepository
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $rows = $db->get_results(
-            "SELECT t.name, t.slug, t.slug_en
+            "SELECT t.id, t.name, t.slug, t.slug_en
              FROM {$prefix}post_tags t
              INNER JOIN {$prefix}post_tag_rel ptr ON ptr.tag_id = t.id
              WHERE ptr.post_id = ?
@@ -646,10 +647,9 @@ final class ThemeArchiveRepository
         ) ?: [];
 
         return array_values(array_filter(array_map(static function (object $row) use ($locale): array {
-            $name = trim((string) ($row->name ?? ''));
-            $slugDe = trim((string) ($row->slug ?? ''));
-            $slugEn = trim((string) ($row->slug_en ?? ''));
-            $slug = $locale === 'en' && $slugEn !== '' ? $slugEn : $slugDe;
+            $tag = TermTranslationService::getInstance()->localize('tag', (array) $row, $locale);
+            $name = trim((string) ($tag['name'] ?? ''));
+            $slug = trim((string) ($tag['slug'] ?? ''));
 
             return $name !== '' && $slug !== ''
                 ? ['name' => $name, 'slug' => $slug]

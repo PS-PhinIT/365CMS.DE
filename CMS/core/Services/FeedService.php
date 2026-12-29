@@ -154,13 +154,14 @@ final class FeedService
         $categoryIds = [];
         $tagId = 0;
         $termName = '';
+        $terms = Content\Translation\TermTranslationService::getInstance();
         if ($categorySlug !== '') {
             $category = $db->get_row(
                 "SELECT id, name FROM {$prefix}post_categories
-                 WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
-                 ORDER BY (slug = ?) DESC, id ASC
+                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                 ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
-                [$categorySlug, $categorySlug, $categorySlug]
+                [$translatedId = $terms->idBySlug('category', $categorySlug, $locale), $categorySlug, $categorySlug, $translatedId, $categorySlug]
             );
             if ($category === null) {
                 http_response_code(404);
@@ -170,22 +171,22 @@ final class FeedService
             if ($categoryIds === []) {
                 $categoryIds = [(int) ($category->id ?? 0)];
             }
-            $termName = trim((string) ($category->name ?? ''));
+            $termName = trim((string) $terms->localize('category', (array) $category, $locale)['name']);
         }
         if ($tagSlug !== '') {
             $tag = $db->get_row(
                 "SELECT id, name FROM {$prefix}post_tags
-                 WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
-                 ORDER BY (slug = ?) DESC, id ASC
+                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                 ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
-                [$tagSlug, $tagSlug, $tagSlug]
+                [$translatedId = $terms->idBySlug('tag', $tagSlug, $locale), $tagSlug, $tagSlug, $translatedId, $tagSlug]
             );
             if ($tag === null) {
                 http_response_code(404);
                 exit;
             }
             $tagId = (int) ($tag->id ?? 0);
-            $termName = trim((string) ($tag->name ?? ''));
+            $termName = trim((string) $terms->localize('tag', (array) $tag, $locale)['name']);
         }
         if ($termName !== '') {
             $siteDescription = $siteTitle . ' – ' . $termName;

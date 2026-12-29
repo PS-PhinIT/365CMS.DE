@@ -126,7 +126,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 ### 7. Customizer, Menüs, Mitgliederbereich
 
 - **Customizer:** `admin/customizer.php` wird unter `/admin/theme-editor` eingebunden ([../admin/themes-design/CUSTOMIZER.md](../admin/themes-design/CUSTOMIZER.md)). Werte über `ThemeCustomizer::instance()->get($bereich, $schluessel, $standard)` lesen, als CSS-Variablen ausgeben.
-- **Menüs:** `ThemeManager::instance()->getMenu('primary')` liefert die Einträge (`title`, `url`, `target`, `icon`, `parent_id`).
+- **Menüs:** `ThemeManager::instance()->getLocalizedMenu('primary', $locale)` (seit 4.4.0, sonst `getMenu('primary')`) liefert die Einträge (`title`, `url`, `target`, `icon`, `parent_id`).
 - **Mitgliederbereich:** `member/<seite>.php` im Theme überschreibt die Core-Seite; `member/dashboard.php` aktiviert zusätzlich die Route `/dashboard`.
 
 ### 8. Versionierung & Auslieferung

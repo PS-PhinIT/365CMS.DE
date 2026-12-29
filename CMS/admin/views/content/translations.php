@@ -115,7 +115,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                         </thead>
                         <tbody>
                             <?php foreach ($trsResult['items'] as $trsItem):
-                                $trsEditBase = $trsItem['type'] === 'post' ? '/admin/posts?action=edit&id=' : '/admin/pages?action=edit&id='; ?>
+                                $trsEditBase = ['post' => '/admin/posts', 'page' => '/admin/pages', 'content_entry' => '/admin/content-entries'][$trsItem['type']] . '?action=edit&id='; ?>
                                 <tr>
                                     <td>
                                         <a class="fw-bold" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id']); ?>"><?php echo $trsEsc($trsItem['title'] !== '' ? $trsItem['title'] : '#' . $trsItem['id']); ?></a>
@@ -129,7 +129,9 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                             <span class="badge <?php echo $trsBadge[$trsStatus] ?? 'bg-secondary-lt'; ?>"><?php echo $trsT('translations_status.status.' . $trsStatus); ?></span>
                                             <?php if (($trsCell['publication'] ?? '') === 'draft'): ?><span class="badge bg-secondary-lt"><?php echo $trsT('translations_status.draft'); ?></span><?php endif; ?>
                                             <div class="d-flex flex-wrap gap-1 mt-1">
-                                                <?php if ($trsStatus === 'missing'): ?>
+                                                <?php if ($trsStatus === 'missing' && $trsLocale === 'en' && $trsItem['type'] === 'content_entry'): ?>
+                                                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=en'); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
+                                                <?php elseif ($trsStatus === 'missing'): ?>
                                                     <form method="post" action="/admin/translations" class="d-inline">
                                                         <?php echo $trsCsrf; ?>
                                                         <input type="hidden" name="action" value="create">
@@ -143,7 +145,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                                     <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsLocale === 'en' ? $trsEditBase . (int) $trsItem['id'] . '&lang=en' : TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], $trsLocale)); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>
                                                     <?php if ($trsLocale === 'en'): ?><a class="btn btn-sm btn-ghost-secondary" href="<?php echo $trsEsc(TranslationsModule::editUrl($trsItem['type'], (int) $trsItem['id'], 'en')); ?>"><?php echo $trsT('translations_status.action.seo'); ?></a><?php endif; ?>
                                                 <?php endif; ?>
-                                                <?php if ($trsLocale === 'en' && !empty($data['ai']) && $trsStatus !== 'current'): ?>
+                                                <?php if ($trsLocale === 'en' && !empty($data['ai']) && $trsItem['type'] !== 'content_entry' && $trsStatus !== 'current'): ?>
                                                     <a class="btn btn-sm btn-outline-primary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=' . $trsLocale . '&ai_translate=1'); ?>"><?php echo $trsT('translations_status.action.ai'); ?></a>
                                                 <?php endif; ?>
                                                 <?php if ($trsStatus === 'outdated'): ?>
@@ -175,6 +177,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
             <?php endif; ?>
         </div>
         <p class="text-secondary small mt-3"><?php echo $trsT('translations_status.hint'); ?></p>
+        <?php require __DIR__ . '/translation-texts.php'; ?>
         <?php require __DIR__ . '/translation-languages.php'; ?>
         <?php endif; ?>
     </div>

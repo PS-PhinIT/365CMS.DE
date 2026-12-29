@@ -265,6 +265,7 @@ final class HubSiteTrashProvider implements TrashableProvider
             return $this->error('delete', $id, $e);
         }
 
+        \CMS\Services\Content\Translation\HubTranslationService::getInstance()->delete($id);
         try {
             Hooks::doAction(self::DELETED_HOOK, $id);
         } catch (\Throwable $e) {

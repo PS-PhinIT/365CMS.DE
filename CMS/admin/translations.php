@@ -36,8 +36,22 @@ function cms_admin_translations_types(): array
     if (Auth::instance()->hasCapability('manage_pages')) {
         $types[] = 'page';
     }
+    if (cms_admin_translations_entry_types() !== []) {
+        $types[] = 'content_entry';
+    }
 
     return $types;
+}
+
+/** @return list<int> Inhaltstypen, deren Einträge das Konto verwalten darf */
+function cms_admin_translations_entry_types(): array
+{
+    static $ids = null;
+
+    return $ids ??= array_values(array_map(
+        static fn ($type): int => $type->id,
+        array_filter(\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->active(), \CMS\Services\Content\Types\ContentEntryService::canManage(...))
+    ));
 }
 
 if (!cms_admin_translations_can_access()) {
@@ -67,11 +81,17 @@ $sectionPageConfig = [
     'csrf_action' => 'admin_translations',
     'module_factory' => static fn (): TranslationStatusService => TranslationStatusService::getInstance(),
     'request_context_resolver' => static function (): array {
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || ($_GET['action'] ?? '') !== 'edit') {
+        $action = $_GET['action'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !in_array($action, ['edit', 'terms', 'hub'], true)) {
             return [];
         }
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
-        $context = (new TranslationsModule())->editContext($scalar('type'), (int) $scalar('id'), $scalar('locale'));
+        $module = new TranslationsModule();
+        $context = match ($action) {
+            'terms' => $module->termsContext($scalar('type'), $scalar('locale'), $scalar('q'), (int) $scalar('page')),
+            'hub' => $module->hubContext((int) $scalar('id'), $scalar('locale')),
+            default => $module->editContext($scalar('type'), (int) $scalar('id'), $scalar('locale')),
+        };
         if ($context === null) {
             $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('translations_status.error.not_found')];
             header('Location: ' . TranslationsModule::ROUTE, true, 303);
@@ -85,6 +105,7 @@ $sectionPageConfig = [
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? trim((string) $_GET[$key]) : '';
         $filters = [
             'types' => $types,
+            'entry_types' => cms_admin_translations_entry_types(),
             'type' => in_array($scalar('type'), $types, true) ? $scalar('type') : '',
             'locale' => in_array($scalar('locale'), $service->locales(), true) ? $scalar('locale') : '',
             'status' => in_array($scalar('status'), TranslationStatusService::STATUSES, true) ? $scalar('status') : '',
@@ -96,7 +117,9 @@ $sectionPageConfig = [
             'filters' => $filters,
             'types' => $types,
             'locales' => $service->locales(),
-            'languages' => (new TranslationsModule())->localeData(),
+            'languages' => ($module = new TranslationsModule())->localeData(),
+            'texts' => $module->textOverview(),
+            'hubs' => $module->hubs(),
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -121,6 +144,12 @@ $sectionPageConfig = [
         if ($action === 'save_locales') {
             return $module->saveLocales($post) + ['__redirect' => TranslationsModule::ROUTE];
         }
+        if ($action === 'save_terms') {
+            return $module->saveTerms($type, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'save_hub') {
+            return $module->saveHub($id, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
         if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && $locale !== 'en')) {
             // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.
             return match ($action) {
@@ -134,12 +163,16 @@ $sectionPageConfig = [
             return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
         }
 
+        if ($type === 'content_entry' && !\CMS\Services\Content\Translation\TranslationEditorService::canEdit($type, $id)) {
+            return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
+        }
+
         if ($action === 'mark_current') {
             return $service->markCurrent($type, $id, $locale, $userId)
                 ? ['success' => true, 'message' => __('translations_status.marked'), '__redirect' => $return]
                 : ['success' => false, 'error' => __('translations_status.error.mark'), '__redirect' => $return];
         }
-        if ($action === 'create' && $locale === 'en') {
+        if ($action === 'create' && $locale === 'en' && $type !== 'content_entry') {
             if ($type === 'post') {
                 require_once __DIR__ . '/modules/posts/PostsModule.php';
                 $result = (new PostsModule())->copyGermanToEnglish($id, $userId);

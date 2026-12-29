@@ -44,7 +44,10 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Content\Translation\LocaleRegistry` | Inhaltssprachen (4.4.0): eingeschaltete weitere Sprachen, Kennungen für `lang`, hreflang und `og:locale`, Verhalten bei fehlender Fassung |
 | `Content\Translation\TranslationRepository` (+ `TranslationMirror`) | Sprachfassungen in `content_translations` (4.4.0): Lesen mit Vorladen ganzer Listen, Slugs, Versionen; der Spiegel hält Deutsch und Englisch mit den Inhaltsspalten gleich |
 | `Content\Translation\TranslationEditorService` | Sprachfassungen anlegen, speichern, wiederherstellen und löschen, mit Rechten, Slug-Prüfung und Weiterleitung |
-| `TranslationStatusService` | Übersetzungsstatus von Beiträgen und Seiten in allen Inhaltssprachen (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
+| `Content\Translation\TermTranslationService` | Name, Slug und Beschreibung von Kategorien und Schlagwörtern je Sprache, mit Slug-Prüfung, Weiterleitung, Export und Import |
+| `Content\Translation\HubTranslationService` | Hub-Sites in weiteren Sprachen: Zuordnung deutscher Text => Übersetzung |
+| `Content\Translation\MenuLocalizer` | Menüs in der Sprache der Seite: eigene Texte und Ziele je Eintrag, sonst die Fassung des verlinkten Inhalts |
+| `TranslationStatusService` | Übersetzungsstatus von Beiträgen, Seiten und Einträgen eigener Inhaltstypen in allen Inhaltssprachen (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
 | `PermalinkService` | Beitrags-URLs aus der Permalink-Struktur (`/blog/%postname%` …) |
 | `PageTemplateService` | Seitenvorlagen aus dem Theme-Manifest (`theme.json` → `page_templates`), Prüfung der Zusatzfelder |
 | `CommentService` | Kommentare anlegen (pending), moderieren, durch Moderation bearbeiten (`updateByModerator()`), Flood-Limit, Admin-Benachrichtigung |

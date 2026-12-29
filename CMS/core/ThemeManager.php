@@ -1064,6 +1064,14 @@ class ThemeManager
     }
 
     /**
+     * Menü in der Sprache der Seite (4.4.0): Texte und Ziele je Sprache, siehe MenuLocalizer.
+     */
+    public function getLocalizedMenu(string $location, string $locale): array
+    {
+        return Services\Content\Translation\MenuLocalizer::localize($this->getMenu($location), $locale);
+    }
+
+    /**
      * Save menu items for a named location.
      */
     public function saveMenu(string $location, array $items): bool

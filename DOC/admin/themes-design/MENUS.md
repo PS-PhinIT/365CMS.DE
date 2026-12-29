@@ -46,13 +46,24 @@ Die Übersicht zeigt je Position, welches Menü zugewiesen ist.
 | Icon | optional, max. 100 Zeichen (z. B. Tabler-Icon-Name) |
 | Elterneintrag (`parent_id`) | für Untermenüs; zirkuläre Verweise werden auf oberste Ebene zurückgesetzt |
 
+### Weitere Sprachen (seit 4.4.0)
+
+Unter *Weitere Sprachen* hat jeder Eintrag Text und URL je Inhaltssprache. Beides ist freiwillig:
+
+- Ohne Text erscheint der deutsche.
+- Ohne URL führt ein interner Link zur Fassung der Sprache: Seiten, Beiträge, Einträge eigener Inhaltstypen, Kategorien,
+  Schlagwörter, Hub-Sites sowie Blog, Suche, Kontakt, Sitemap, Autoren, Downloads und Anmeldung. Gibt es keine Fassung, bleibt
+  das deutsche Ziel.
+- Externe Adressen, Anker und Links mit Sprachkürzel (`/en/…`) bleiben, wie sie sind.
+- Seiten von Plugins melden ihr Ziel über den Filter `cms_menu_localized_target`.
+
 Der Editor bietet eine Auswahlliste aller veröffentlichten Seiten an (Seiten-Picker). Einträge mit Titel „Startseite“/„Home“ oder URL `/` werden als Startseiten-Link erkannt.
 
 ### Speicherung und Ausgabe
 
 1. `cms_menus` (`id`, `name`, `location`) und `cms_menu_items` werden vom Modul bei Bedarf angelegt.
 2. Nach `save_items` schreibt das Modul die normalisierten Einträge zusätzlich über `ThemeManager::saveMenu()` nach `menu_<location>`.
-3. Themes lesen mit `ThemeManager::instance()->getMenu('primary')`. Für `primary` gibt es den Fallback auf die alte Option `site_menu`.
+3. Themes lesen mit `ThemeManager::instance()->getLocalizedMenu('primary', $locale)` (seit 4.4.0) oder unübersetzt mit `getMenu('primary')`. Für `primary` gibt es den Fallback auf die alte Option `site_menu`.
 4. Beim Aufruf des Editors gleicht das Modul `cms_menu_items` mit `menu_<location>` ab. Seit 4.1.0 baut es den Spiegel nur neu auf, wenn Einträge, Reihenfolge oder Verschachtelung abweichen, und dann für jedes Menü in einer Transaktion. Unveränderte Menüs behalten ihre Zeilen-IDs.
 
 ### Verwandte Dokumente

@@ -405,6 +405,10 @@ final class SeoHeadRenderer
         }
 
         $pageData = $GLOBALS['page'] ?? null;
+        if ((is_array($pageData) || is_object($pageData)) && $this->readField($pageData, 'content_translated') === false) {
+            // Hub-Site ohne Übersetzung: derselbe Inhalt wie unter der deutschen Adresse (4.4.0).
+            return [self::normalizeCanonicalPath((string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['base_uri'] ?? $path)), true];
+        }
         $archive = $GLOBALS['cms_current_archive'] ?? null;
         if ($pageData === null && is_array($archive) && in_array($archive['type'] ?? '', ['category', 'tag'], true)
             && function_exists('cms_get_archive_path')) {

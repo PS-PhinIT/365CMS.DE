@@ -1876,7 +1876,7 @@ function meridian_nav_menu(string $location, string $currentPath = ''): void
 {
     $items = [];
     try {
-        $items = \CMS\ThemeManager::instance()->getMenu($location);
+        $items = theme_get_menu($location);
     } catch (\Throwable $e) {
         // Kein Menü vorhanden
     }
@@ -3000,7 +3000,7 @@ function meridian_archive_alternate_url(string $type, array $archive, string $cu
         return null;
     }
     $slugEn = trim((string) ($archive['slug_en'] ?? ''));
-    $targetSlug = $targetLocale === 'en' && $slugEn !== '' ? $slugEn : $slugDe;
+    $targetSlug = \CMS\Services\Content\Translation\TermTranslationService::getInstance()->slug($type, (int) ($archive['id'] ?? 0), $targetLocale, $slugDe, $slugEn);
     if ($targetLocale !== $currentLocale) {
         try {
             $repository = new \CMS\Routing\ThemeArchiveRepository();
@@ -3232,14 +3232,8 @@ function meridian_load_categories(string $localeAvailability): array
 
         // Audit 4.3.6 (CORE-04): unter /en der englische Slug (kanonische Archiv-URL /en/category/<slug_en>).
         $locale = meridian_current_request_locale();
-        $rows = array_map(static function (object $category) use ($locale): array {
-            $row = (array) $category;
-            if ($locale === 'en' && trim((string) ($row['slug_en'] ?? '')) !== '') {
-                $row['slug'] = trim((string) $row['slug_en']);
-            }
-
-            return $row;
-        }, $categories);
+        $terms = \CMS\Services\Content\Translation\TermTranslationService::getInstance();
+        $rows = array_map(static fn (object $category): array => $terms->localize('category', (array) $category, $locale), $categories);
 
         // Audit 4.2.0 (AP-12.1): Beitragszahlen aus dem gemeinsamen Übersichts-Cache des Cores (verworfen bei jeder Änderung an
         // Beiträgen und Kategorien, spätestens nach 10 Minuten oder zur nächsten geplanten Veröffentlichung) statt bei jedem
@@ -3337,7 +3331,7 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
     try {
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
-        $sql    = "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+        $sql    = "SELECT p.id, p.category_id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                    WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'")
@@ -3371,7 +3365,7 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $rows   = $db->get_results(
-            "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+            "SELECT p.id, p.category_id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
              FROM (SELECT id FROM {$prefix}posts WHERE category_id = ? UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
              JOIN {$prefix}posts p ON p.id = cat.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
@@ -3519,12 +3513,13 @@ function theme_account_path(): string
 function theme_get_menu(string $location): array
 {
     try {
-        $items = \CMS\ThemeManager::instance()->getMenu($location) ?? [];
+        // Texte und Ziele der Sprache aus dem Menü-Editor (4.4.0).
+        $items = \CMS\ThemeManager::instance()->getLocalizedMenu($location, meridian_current_request_locale());
     } catch (\Throwable $e) {
         return [];
     }
 
-    // Audit 4.3.6 (THEME-11): Standardeinträge des Seeds in der Seitensprache; gespeicherte Menüs bleiben unverändert.
+    // Audit 4.3.6 (THEME-11): Standardeinträge des Seeds in der Seitensprache.
     return array_map(static fn ($item) => is_array($item) ? meridian_menu_item_localize($item) : $item, $items);
 }
 

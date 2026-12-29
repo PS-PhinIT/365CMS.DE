@@ -67,7 +67,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center<?php echo ($currentMenu && (int)$currentMenu->id === (int)$menu->id) ? ' active' : ''; ?>">
                             <div>
                                 <div><?php echo htmlspecialchars($menu->name); ?></div>
-                                <small class="<?php echo ($currentMenu && (int)$currentMenu->id === (int)$menu->id) ? 'text-white-50' : 'text-muted'; ?>">
+                                <small class="text-muted">
                                     <?php echo (int)$menu->item_count; ?> Items
                                     <?php if (!empty($menu->location)): ?>
                                         · <?php echo htmlspecialchars($locations[$menu->location] ?? $menu->location); ?>
@@ -100,7 +100,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                             <div class="d-flex align-items-start justify-content-between gap-2 menu-theme-location">
                                 <div class="menu-theme-location__text">
                                     <div class="fw-medium"><?php echo htmlspecialchars($locationLabel); ?></div>
-                                    <div class="small <?php echo $isActiveLocation ? 'text-white-50' : 'text-muted'; ?>">
+                                    <div class="small text-muted">
                                         <code><?php echo htmlspecialchars($locationSlug); ?></code>
                                         <?php if ($assignedMenu): ?>
                                             · <?php echo htmlspecialchars((string) ($assignedMenu->name ?? '')); ?>
@@ -164,25 +164,25 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                     </div>
                     <div class="card-body">
                         <div class="row g-2">
-                            <div class="col-md-4">
+                            <div class="col-md-6">
                                 <input type="text" id="newItemTitle" aria-label="Titel des Menüpunkts" class="form-control" placeholder="Titel" maxlength="255">
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-md-6">
                                 <input type="text" id="newItemUrl" aria-label="URL oder Slug des Menüpunkts" class="form-control" placeholder="URL oder Slug (z.B. kontakt, /kontakt oder https://...)">
                                 <div class="form-hint mt-1">Für reine Elternpunkte kann das Feld zunächst leer bleiben; beim Speichern wird daraus automatisch ein Platzhalter.</div>
                             </div>
-                            <div class="col-md-2">
+                            <div class="col-md-4">
                                 <select id="newItemParent" aria-label="Übergeordneter Menüpunkt" class="form-select">
                                     <option value="0">Hauptebene</option>
                                 </select>
                             </div>
-                            <div class="col-md-1">
+                            <div class="col-md-4">
                                 <select id="newItemTarget" aria-label="Linkziel" class="form-select">
                                     <option value="_self">Gleich</option>
                                     <option value="_blank">Neu</option>
                                 </select>
                             </div>
-                            <div class="col-md-1">
+                            <div class="col-md-4">
                                 <button type="button" class="btn btn-primary w-100" id="btnAddItem">Hinzufügen</button>
                             </div>
                         </div>

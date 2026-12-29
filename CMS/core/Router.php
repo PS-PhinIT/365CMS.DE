@@ -234,6 +234,12 @@ class Router
         $this->routes[$method][$path] = $callback;
     }
 
+    /** Gibt es für diesen Pfad eine eigene Route ohne Platzhalter? */
+    public function hasRoute(string $path, string $method = 'GET'): bool
+    {
+        return isset($this->routes[$method][$path]);
+    }
+
     /** Gibt es schon eine Route, deren erster Pfadteil `$segment` ist? Routen mit Platzhalter vorn zählen nicht. */
     public function hasRouteSegment(string $segment): bool
     {

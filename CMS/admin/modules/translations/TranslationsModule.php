@@ -10,7 +10,9 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationMirror;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -164,6 +166,166 @@ final class TranslationsModule
         return $result + ['__redirect' => $result['success'] ? self::ROUTE : self::editUrl($type, $id, $locale)];
     }
 
+    // ── Kategorien, Schlagwörter und Hub-Sites ──────────────────────────────
+
+    public const TERMS_PER_PAGE = 50;
+
+    public static function canEditTexts(string $type): bool
+    {
+        $auth = Auth::instance();
+
+        return $auth->hasCapability('manage_translations') && match ($type) {
+            'category', 'tag' => $auth->hasCapability('edit_all_posts'),
+            HubTranslationService::TYPE => $auth->hasCapability('manage_settings'),
+            default => false,
+        };
+    }
+
+    /** @return list<string> Sprachen, in denen ein Text dieser Art hier bearbeitet wird */
+    public static function textLocales(string $type): array
+    {
+        // Englische Hub-Texte stehen im Editor der Hub-Site.
+        return $type === HubTranslationService::TYPE ? LocaleRegistry::additional() : ['en', ...LocaleRegistry::additional()];
+    }
+
+    public static function termsUrl(string $type, string $locale, string $search = '', int $page = 1): string
+    {
+        return self::ROUTE . '?' . http_build_query(array_filter(['action' => 'terms', 'type' => $type, 'locale' => $locale, 'q' => $search, 'page' => $page > 1 ? $page : null], static fn (mixed $value): bool => $value !== null && $value !== ''));
+    }
+
+    public static function hubUrl(int $id, string $locale): string
+    {
+        return self::ROUTE . '?' . http_build_query(['action' => 'hub', 'id' => $id, 'locale' => $locale]);
+    }
+
+    /** @return array<string, array{label: string, total: int, done: array<string, int>}> Stand je Art und Sprache */
+    public function textOverview(): array
+    {
+        $db = Database::instance();
+        $prefix = $db->getPrefix();
+        $overview = [];
+        foreach (TermTranslationService::TYPES as $type => $table) {
+            $total = self::canEditTexts($type) ? (int) $db->get_var("SELECT COUNT(*) FROM {$prefix}{$table}") : 0;
+            if ($total > 0) {
+                $overview[$type] = ['label' => $type === 'category' ? 'Kategorien' : 'Schlagwörter', 'total' => $total, 'done' => []];
+                foreach (self::textLocales($type) as $locale) {
+                    $overview[$type]['done'][$locale] = count(TermTranslationService::getInstance()->all($type, $locale));
+                }
+            }
+        }
+
+        return $overview;
+    }
+
+    /** @return list<object> Hub-Sites für die Liste */
+    public function hubs(): array
+    {
+        if (!self::canEditTexts(HubTranslationService::TYPE) || self::textLocales(HubTranslationService::TYPE) === []) {
+            return [];
+        }
+        $db = Database::instance();
+
+        return $db->get_results("SELECT id, table_name FROM {$db->getPrefix()}site_tables WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL ORDER BY table_name ASC LIMIT 200") ?: [];
+    }
+
+    /** @return array<string, mixed>|null */
+    public function termsContext(string $type, string $locale, string $search, int $page, ?array $form = null): ?array
+    {
+        if (!isset(TermTranslationService::TYPES[$type]) || !self::canEditTexts($type) || !in_array($locale, self::textLocales($type), true)) {
+            return null;
+        }
+        $db = Database::instance();
+        $table = $db->getPrefix() . TermTranslationService::TYPES[$type];
+        $search = mb_substr(trim($search), 0, 100);
+        $where = $search !== '' ? 'WHERE name LIKE ?' : '';
+        $params = $search !== '' ? ['%' . \cms_escape_like($search) . '%'] : [];
+        $total = (int) $db->get_var("SELECT COUNT(*) FROM {$table} {$where}", $params);
+        $pages = max(1, (int) ceil($total / self::TERMS_PER_PAGE));
+        $page = max(1, min($pages, $page));
+        $translations = TermTranslationService::getInstance()->all($type, $locale);
+        $items = [];
+        foreach ($db->get_results("SELECT id, name, slug, slug_en, description FROM {$table} {$where} ORDER BY name ASC, id ASC LIMIT " . self::TERMS_PER_PAGE . ' OFFSET ' . (($page - 1) * self::TERMS_PER_PAGE), $params) ?: [] as $row) {
+            $values = $translations[(int) $row->id] ?? ['name' => '', 'slug' => '', 'description' => ''];
+            foreach (is_array($form[(int) $row->id] ?? null) ? $form[(int) $row->id] : [] as $field => $value) {
+                if (isset($values[$field]) && is_string($value)) {
+                    $values[$field] = $value;
+                }
+            }
+            $items[] = ['id' => (int) $row->id, 'source' => (array) $row, 'values' => $values];
+        }
+
+        return [
+            'section' => 'terms',
+            'view_file' => dirname(__DIR__, 2) . '/views/content/translation-terms.php',
+            'page_title' => 'Begriffe übersetzen',
+            'data' => ['type' => $type, 'locale' => $locale, 'locales' => self::textLocales($type), 'search' => $search, 'page' => $page, 'pages' => $pages, 'total' => $total, 'items' => $items],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function saveTerms(string $type, string $locale, array $post): array
+    {
+        if (!self::canEditTexts($type)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $terms = is_array($post['terms'] ?? null) ? array_slice($post['terms'], 0, self::TERMS_PER_PAGE, true) : [];
+        $search = is_string($post['q'] ?? null) ? $post['q'] : '';
+        $page = is_scalar($post['page'] ?? null) ? (int) $post['page'] : 1;
+        $result = TermTranslationService::getInstance()->save($type, $locale, $terms, $this->userId);
+        if ($result['success']) {
+            return $result + ['__redirect' => self::termsUrl($type, $locale, $search, $page)];
+        }
+        $context = $this->termsContext($type, $locale, $search, $page, $terms);
+
+        return $context !== null ? $result + ['render_inline' => true, 'runtime_context' => $context] : $result;
+    }
+
+    /** @return array<string, mixed>|null */
+    public function hubContext(int $id, string $locale): ?array
+    {
+        $hub = $this->hub($id);
+        if ($hub === null || !self::canEditTexts(HubTranslationService::TYPE) || !LocaleRegistry::isTableLocale($locale)) {
+            return null;
+        }
+
+        return [
+            'section' => 'hub',
+            'view_file' => dirname(__DIR__, 2) . '/views/content/translation-hub.php',
+            'page_title' => 'Hub-Site übersetzen',
+            'data' => [
+                'id' => $id,
+                'name' => (string) $hub['name'],
+                'locale' => $locale,
+                'locales' => self::textLocales(HubTranslationService::TYPE),
+                'texts' => HubTranslationService::texts($hub),
+                'values' => HubTranslationService::getInstance()->map($id, $locale),
+                'public_url' => trim((string) ($hub['settings']['hub_slug'] ?? '')) !== ''
+                    ? rtrim((string) SITE_URL, '/') . \CMS\Services\ContentLocalizationService::getInstance()->buildLocalizedPath('/' . $hub['settings']['hub_slug'], $locale) : '',
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function saveHub(int $id, string $locale, array $post): array
+    {
+        $hub = $this->hub($id);
+        if ($hub === null || !self::canEditTexts(HubTranslationService::TYPE)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+
+        return HubTranslationService::getInstance()->save($hub, $locale, is_array($post['texts'] ?? null) ? $post['texts'] : [], $this->userId)
+            + ['__redirect' => self::hubUrl($id, $locale)];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function hub(int $id): ?array
+    {
+        $db = Database::instance();
+        $hub = $id > 0 ? (new SiteTableRepository($db, $db->getPrefix()))->getTableById($id) : null;
+
+        return $hub !== null && ($hub['settings']['content_mode'] ?? '') === 'hub' ? $hub : null;
+    }
+
     // ── Sprachen ────────────────────────────────────────────────────────────
 
     /** @return array<string, mixed> */
@@ -172,7 +334,7 @@ final class TranslationsModule
         $counts = [];
         $db = Database::instance();
         try {
-            foreach ($db->get_results("SELECT locale, COUNT(*) AS n FROM {$db->getPrefix()}" . TranslationRepository::TABLE . " WHERE locale NOT IN ('de', 'en') GROUP BY locale") as $row) {
+            foreach ($db->get_results("SELECT locale, COUNT(*) AS n FROM {$db->getPrefix()}" . TranslationRepository::TABLE . " WHERE locale NOT IN ('de', 'en') AND entity_type IN ('" . implode("', '", array_keys(TranslationRepository::TYPES)) . "') GROUP BY locale") as $row) {
                 $counts[(string) $row->locale] = (int) $row->n;
             }
         } catch (\Throwable) {

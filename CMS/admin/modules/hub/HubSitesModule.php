@@ -444,6 +444,7 @@ class HubSitesModule
 
         try {
             $this->db->execute("DELETE FROM {$this->prefix}site_tables WHERE id = ?", [$id]);
+            \CMS\Services\Content\Translation\HubTranslationService::getInstance()->delete($id);
             $this->resetHubDomainAssignmentsCache();
             \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
             return ['success' => true, 'message' => 'Routing / Hub Site gelöscht.'];
@@ -502,7 +503,10 @@ class HubSitesModule
                 $params
             );
 
-            return ['success' => true, 'id' => (int)$this->db->insert_id(), 'slug' => (string)$settings['hub_slug'], 'message' => 'Routing / Hub Site dupliziert.'];
+            $newId = (int) $this->db->insert_id();
+            \CMS\Services\Content\Translation\HubTranslationService::getInstance()->copy($id, $newId);
+
+            return ['success' => true, 'id' => $newId, 'slug' => (string)$settings['hub_slug'], 'message' => 'Routing / Hub Site dupliziert.'];
         } catch (\Throwable $e) {
             return $this->failResult('hub.duplicate.failed', 'Hub-Site konnte nicht dupliziert werden.', $e, ['site_id' => $id]);
         }

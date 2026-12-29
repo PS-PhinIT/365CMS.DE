@@ -31,7 +31,10 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Übersetzungen*: Editor für die weiteren Sprachen mit Entwurf, Veröffentlichung, früheren Versionen und dem deutschen Text zum Vergleich.
 - SEO-Angaben je Sprache: Meta-Titel, Beschreibung, Canonical und Vorschau für soziale Netzwerke, auch für Englisch; `og:locale` auf jeder Seite.
 - Export und Import nehmen die Sprachfassungen von Beiträgen, Seiten und Einträgen mit. Hook `cms_after_translation_save`.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30` und `translations`.
+- *Übersetzungen*: Kategorien, Schlagwörter und Hub-Sites in weiteren Sprachen, bei Begriffen mit eigenem Slug und auch auf Englisch. Export und Import der Begriffe nehmen die Übersetzungen mit.
+- *Übersetzungen*: Die Übersicht zeigt auch Einträge eigener Inhaltstypen.
+- *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations` und `translation-texts`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.
@@ -40,6 +43,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Formulare*: Auf der Spam-Stufe „Niedrig“ gilt bei Formularen mit Datei-Feld der Grenzwert für Absendungen.
 - Videos laden erst beim Abspielen (`preload="none"`), ohne Vorschaubild nur ihre Maße.
 - Englische Seiten bilden Titel und Beschreibung aus dem englischen Text, solange unter *Übersetzungen → SEO* nichts eingetragen ist. Die deutschen SEO-Angaben gelten dort nicht mehr.
+- Interne Menülinks führen auf englischen Seiten zur englischen Fassung, wenn es sie gibt. Bisher führten gespeicherte Menüs immer zur deutschen Seite.
+- Hub-Sites ohne englischen Text nennen unter `/en/…` die deutsche Adresse als Canonical.
 
 ### Behoben
 - Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.
@@ -50,9 +55,11 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Formulare*: Eigene Einwilligungstexte zeigten in Mails und Eingängen den Platzhalter `{privacy}`.
 - Englische Seiten zeigten gepflegte deutsche Meta-Titel und Beschreibungen, und ein von Hand gesetzter Canonical galt für beide Sprachen.
 - hreflang und Sitemap urteilten verschieden darüber, ob es eine englische Fassung gibt.
+- *Menü-Editor*: Angaben zum gewählten Menü waren weiß auf hellem Grund, und „Hinzufügen“ war auf mittleren Breiten abgeschnitten.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
+- Sollen Menülinks auf englischen Seiten weiter zu einer anderen Seite führen, im *Menü-Editor* unter *Weitere Sprachen* die gewünschte URL eintragen.
 - Schema v30, nur hinzufügend: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations` und `content_translation_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
 - Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.
 

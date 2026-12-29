@@ -4,14 +4,17 @@
 
 ## English (summary)
 
-*Content → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts and pages with the
-status of each content language: **missing**, **current** or **outdated** (the German source changed after the last sync).
+*Content → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts, pages and entries of
+custom content types with the status of each content language: **missing**, **current** or **outdated** (the German source changed after the last sync).
 
 German and English are always on; their texts stay in the content columns. *Content languages* switches on further languages
 (`manage_settings`), each with its own URLs (`/fr/…`), sitemap files, search index and feed. Their versions are stored in
 `content_translations` with title, slug, excerpt, content, SEO data, status (draft/published) and revisions. If a version is
 missing, posts and pages answer 404 or redirect (302) to the German version, as configured per type; entries of custom content
 types show the German text with the German canonical. Theme and form texts of further languages appear in English.
+
+Categories, tags and hub sites are translated on their own pages, menu items in the menu editor. Without a translation they
+appear in German. An internal menu link leads to the version in the visitor's language if there is one.
 
 ## Deutsch
 
@@ -26,6 +29,9 @@ Inhaltstyp, eine Hub-Site oder ein Ordner liegt. Beim Abschalten bleiben die Üb
 |---|---|
 | Beiträge, Seiten | 404 oder Weiterleitung (302) zur deutschen Fassung, einstellbar je Typ; gilt auch für Englisch |
 | Einträge eigener Inhaltstypen | deutscher Text, Canonical zeigt auf die deutsche Adresse |
+| Kategorien, Schlagwörter | deutscher Name; das Archiv gibt es nur, wenn es Beiträge in der Sprache enthält |
+| Menüs | deutscher Text; das Ziel ist die Fassung der Sprache, sonst die deutsche Seite |
+| Hub-Sites | deutscher Text; ohne einen übersetzten Text zeigt der Canonical auf die deutsche Adresse |
 | Theme, Formulare, Feed-Texte, Plugins | Englisch |
 | Wiederverwendbare Blöcke | Deutsch |
 
@@ -58,6 +64,18 @@ deutsche Text zum Vergleich. Öffentlich ist eine Fassung nur mit dem Status *Ve
 öffentlich ist. Ein neuer Slug legt eine Weiterleitung von der alten Adresse an. Die letzten 20 Versionen lassen sich
 wiederherstellen.
 
+### Kategorien, Schlagwörter und Hub-Sites
+
+Die Karte *Kategorien, Schlagwörter und Hub-Sites* zeigt je Sprache, wie viele Begriffe übersetzt sind.
+
+- **Begriffe:** Name, Slug und Beschreibung. Ohne Namen gibt es keine Übersetzung. Ein leerer Slug entsteht aus dem Namen; die
+  alte Archivadresse leitet weiter. Den englischen Slug trägt man beim Begriff selbst ein.
+- **Hub-Sites:** alle Texte einer Hub-Site mit dem deutschen Text daneben. Gespeichert wird je deutschem Text: Beim Umsortieren
+  der Kacheln bleibt die Übersetzung, nach einer Änderung am deutschen Text ist er neu zu übersetzen. Englisch steht weiter im
+  Editor der Hub-Site.
+
+Menüs: siehe [MENUS.md](../themes-design/MENUS.md).
+
 ### SEO je Sprache
 
 - Leere Angaben bildet das CMS aus Titel, Kurztext und Text derselben Sprache, nie aus den deutschen Angaben.
@@ -68,11 +86,11 @@ wiederherstellen.
 ### Rechte
 
 `manage_translations` für die Seite; zusätzlich `edit_all_posts` (Beiträge), `manage_pages` (Seiten) bzw. das Recht des
-Inhaltstyps. Veröffentlichen und Ändern veröffentlichter Fassungen folgen dem Freigaberecht des Inhalts. Sprachen ein- und
+Inhaltstyps, bei Kategorien und Schlagwörtern `edit_all_posts`, bei Hub-Sites `manage_settings`. Veröffentlichen und Ändern veröffentlichter Fassungen folgen dem Freigaberecht des Inhalts. Sprachen ein- und
 ausschalten verlangt `manage_settings`. Alle Aktionen sind per CSRF geschützt und stehen im Audit-Log.
 
 ### Dateien
 
 `CMS/admin/translations.php`, `CMS/admin/modules/translations/TranslationsModule.php`,
-`CMS/admin/views/content/{translations,translation-edit,translation-languages}.php`, `CMS/core/Services/Content/Translation/`,
+`CMS/admin/views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub}.php`, `CMS/core/Services/Content/Translation/`,
 `CMS/core/Services/TranslationStatusService.php`, `CMS/core/Services/FeatureHooks/{TranslationHooks,ContentOverviewHooks}.php`

@@ -511,14 +511,18 @@ T::run('THEME-11: Standardziele unter /en mit Sprachpräfix', static function ()
     T::check(str_contains($deHeader, 'action="' . $base . '/search"'), 'Deutsche Kopf-Suche weiter /search');
 });
 
-T::run('THEME-11: gespeicherte Menüs ohne Kennzeichen bleiben unverändert', static function () use ($base, $pdo): void {
+T::run('THEME-11: gespeicherte Menüs führen auf englischen Seiten zu englischen Zielen (4.4.0)', static function () use ($base, $pdo): void {
     $saved = (string) $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'menu_primary'")->fetchColumn();
     $pdo->prepare("UPDATE cms_settings SET option_value = ? WHERE option_name = 'menu_primary'")->execute([json_encode([
         ['label' => 'Eigener Blog', 'url' => '/blog', 'target' => '_self'],
+        ['label' => 'Plugin', 'url' => '/plugin-ohne-englisch', 'target' => '_self'],
     ], JSON_UNESCAPED_UNICODE)]);
     try {
         $header = tcSection(tcRequest($base, '/en/')['body'], '/<nav class="primary-nav"/i', '/<\/nav>/i');
-        T::check(preg_match('#href="/blog"[^>]*>\s*Eigener Blog#', $header) === 1, 'Vom Betreiber gespeicherter Menüeintrag behält Text und Ziel (/blog)', trim(strip_tags($header)));
+        T::check(preg_match('#href="/en/blog"[^>]*>\s*Eigener Blog#', $header) === 1, 'Gespeicherter Eintrag behält den Text und führt zum englischen Blog', trim(strip_tags($header)));
+        T::check(str_contains($header, 'href="/plugin-ohne-englisch"'), 'Ziel ohne englische Fassung bleibt', trim(strip_tags($header)));
+        $german = tcSection(tcRequest($base, '/')['body'], '/<nav class="primary-nav"/i', '/<\/nav>/i');
+        T::check(str_contains($german, 'href="/blog"'), 'Deutsche Seite unverändert', trim(strip_tags($german)));
     } finally {
         $pdo->prepare("UPDATE cms_settings SET option_value = ? WHERE option_name = 'menu_primary'")->execute([$saved]);
     }

@@ -32,7 +32,7 @@ if (!defined('ABSPATH')) {
 
 final class TranslationStatusService
 {
-    public const TYPES = ['post' => 'posts', 'page' => 'pages'];
+    public const TYPES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries'];
     public const STATUSES = ['missing', 'current', 'outdated'];
     public const PER_PAGE = 50;
 
@@ -78,7 +78,7 @@ final class TranslationStatusService
     /** Hooks: Abgleich nach dem Speichern und nach „DE → EN kopieren“. */
     public static function register(): void
     {
-        foreach (['cms_after_post_save' => 'post', 'cms_after_page_save' => 'page'] as $hook => $type) {
+        foreach (['cms_after_post_save' => 'post', 'cms_after_page_save' => 'page', 'cms_after_content_entry_save' => 'content_entry'] as $hook => $type) {
             Hooks::addAction($hook, static function (mixed $id = 0) use ($type): void {
                 self::getInstance()->syncIfTranslationChanged($type, (int) $id);
             }, 80);
@@ -91,7 +91,7 @@ final class TranslationStatusService
     }
 
     /**
-     * @param array{types?:list<string>,type?:string,locale?:string,status?:string,search?:string} $filters
+     * @param array{types?:list<string>,entry_types?:list<int>,type?:string,locale?:string,status?:string,search?:string} $filters
      * @return array{items:list<array<string,mixed>>,counts:array<string,int>,total:int,page:int,pages:int}
      */
     public function matrix(array $filters, int $page = 1, int $perPage = self::PER_PAGE): array
@@ -108,7 +108,7 @@ final class TranslationStatusService
 
         $rows = [];
         foreach ($types as $type) {
-            $rows = array_merge($rows, $this->loadRows($type, (string) ($filters['search'] ?? '')));
+            $rows = array_merge($rows, $this->loadRows($type, (string) ($filters['search'] ?? ''), $filters['entry_types'] ?? null));
         }
 
         $this->baselineUntracked($rows, $locales);
@@ -191,7 +191,7 @@ final class TranslationStatusService
         }
         if ($ok && $method === 'manual') {
             try {
-                AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.marked_current', sprintf('Übersetzung (%s) als aktuell markiert.', strtoupper($locale)), $type === 'post' ? 'posts' : 'pages', $id, ['user_id' => $userId]);
+                AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.marked_current', sprintf('Übersetzung (%s) als aktuell markiert.', strtoupper($locale)), self::TYPES[$type], $id, ['user_id' => $userId]);
             } catch (\Throwable) {
             }
         }
@@ -230,20 +230,30 @@ final class TranslationStatusService
 
     // ── Intern ──────────────────────────────────────────────────────────────
 
-    /** @return list<array<string, mixed>> */
-    private function loadRows(string $type, string $search): array
+    /**
+     * @param list<int>|null $entryTypes erlaubte Inhaltstypen bei Einträgen, null = alle
+     * @return list<array<string, mixed>>
+     */
+    private function loadRows(string $type, string $search, ?array $entryTypes = null): array
     {
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type === 'post' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
+        $excerpt = $type !== 'page' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
         $sql = "SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at
                 FROM {$table}
                 WHERE trashed_at IS NULL";
         $params = [];
+        if ($type === 'content_entry' && $entryTypes !== null) {
+            if ($entryTypes === []) {
+                return [];
+            }
+            $sql .= ' AND content_type_id IN (' . implode(',', array_fill(0, count($entryTypes), '?')) . ')';
+            $params = array_values($entryTypes);
+        }
         $search = trim($search);
         if ($search !== '') {
             $sql .= ' AND (title LIKE ? OR title_en LIKE ?)';
             $like = '%' . addcslashes(mb_substr($search, 0, 100), '\\%_') . '%';
-            $params = [$like, $like];
+            array_push($params, $like, $like);
         }
         $sql .= ' ORDER BY updated_at DESC LIMIT 2000';
 
@@ -257,7 +267,7 @@ final class TranslationStatusService
             return null;
         }
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type === 'post' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
+        $excerpt = $type !== 'page' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
         $row = $this->db->execute("SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at FROM {$table} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
 
         return is_array($row) ? ['type' => $type, 'id' => (int) $row['id']] + $row : null;

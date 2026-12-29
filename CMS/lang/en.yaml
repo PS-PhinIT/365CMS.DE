@@ -2156,6 +2156,7 @@ default:
   "content_changes.filter.reset": "Reset"
   "content_changes.type.post": "Post"
   "content_changes.type.page": "Page"
+  "content_changes.type.content_entry": "Entry"
   "content_changes.change.created": "Created"
   "content_changes.change.updated": "Updated"
   "content_changes.change.status": "Status changed"
