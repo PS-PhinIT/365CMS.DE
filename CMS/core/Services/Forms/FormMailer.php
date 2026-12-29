@@ -111,7 +111,7 @@ final class FormMailer
                     $mailHeaders['Bcc'] = implode(', ', $bcc);
                 }
             }
-            $ok = self::dispatch($recipient, $subject, $body, $mailHeaders) && $ok;
+            $ok = self::dispatch($recipient, $subject, $body, $mailHeaders, (int) ($context['submission_id'] ?? 0)) && $ok;
         }
 
         return $ok;
@@ -160,7 +160,7 @@ final class FormMailer
             $headers['Reply-To'] = $recipients[0];
         }
 
-        return self::dispatch($summary['sender_email'], $subject, $body, $headers);
+        return self::dispatch($summary['sender_email'], $subject, $body, $headers, (int) ($context['submission_id'] ?? 0));
     }
 
     /**
@@ -275,21 +275,32 @@ final class FormMailer
      */
     public static function replace(string $template, array $vars): string
     {
-        $text = strtr($template, $vars);
+        // Unbekannte Platzhalter der Vorlage leeren (Tippfehler, entfernte Felder), bevor die Angaben eingesetzt werden:
+        // Text in geschweiften Klammern, den die absendende Person geschrieben hat, bleibt stehen.
+        $template = (string) preg_replace_callback(
+            '/\{(?:field:)?[a-z][a-z0-9_]*\}/i',
+            static fn (array $match): string => array_key_exists($match[0], $vars) ? $match[0] : '',
+            $template
+        );
 
-        // Unbekannte Feld-Platzhalter leeren (z. B. nicht ausgefüllte Felder).
-        return (string) preg_replace('/\{field:[a-z0-9_]+\}/i', '', $text);
+        return strtr($template, $vars);
+    }
+
+    /** Herkunft in der Mail-Warteschlange; mit Nummer des Eingangs, damit dessen Löschung auch die Mails entfernt. */
+    public static function queueSource(int $submissionId): string
+    {
+        return $submissionId > 0 ? 'forms:' . $submissionId : 'forms';
     }
 
     /**
      * @param array<string, string> $headers
      */
-    private static function dispatch(string $to, string $subject, string $body, array $headers): bool
+    private static function dispatch(string $to, string $subject, string $body, array $headers, int $submissionId): bool
     {
         try {
             $queue = MailQueueService::getInstance();
             if ($queue->shouldQueue($headers)) {
-                $result = $queue->enqueuePlain($to, $subject, $body, $headers, null, 'forms');
+                $result = $queue->enqueuePlain($to, $subject, $body, $headers, null, self::queueSource($submissionId));
 
                 return !empty($result['success']);
             }

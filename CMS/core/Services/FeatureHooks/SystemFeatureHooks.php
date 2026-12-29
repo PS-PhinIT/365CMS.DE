@@ -24,6 +24,7 @@ use CMS\Hooks;
 use CMS\Services\AdminNoticeService;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Legal\AccessibilityStatementService;
+use CMS\Services\RedirectService;
 use CMS\Services\Retention\CommentIpRetention;
 use CMS\Services\Retention\MailRetention;
 
@@ -39,6 +40,12 @@ final class SystemFeatureHooks
         Hooks::addAction('cms_cron_daily', [self::class, 'registerRetentionRules'], 1);
         // 4.3.4 (NEW-BC-01): auch für `retention:run` auf der Konsole und jeden anderen Leser der Regeln.
         Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRules'], 5);
+        // Vor Sitemap und Suche: Ein veröffentlichter Inhalt schaltet alte automatische Weiterleitungen von seiner Adresse ab.
+        foreach (['cms_after_post_save' => 'post', 'cms_after_page_save' => 'page'] as $hook => $type) {
+            Hooks::addAction($hook, static function (mixed $id = 0) use ($type): void {
+                RedirectService::getInstance()->releaseForContent($type, (int) (is_scalar($id) ? $id : 0));
+            }, 5);
+        }
         AdminNoticeService::registerCheck(
             'Barrierefreiheitserklärung',
             static fn (): ?array => AccessibilityStatementService::getInstance()->reviewNotice()

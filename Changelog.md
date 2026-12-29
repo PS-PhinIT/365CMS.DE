@@ -13,7 +13,15 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - **Tabellen verloren Zellen:** Änderte der Server beim Speichern einen Spaltennamen (über 80 Zeichen, HTML, leer oder doppelt), wurde die Spalte leer gespeichert. Im Editor überschrieb eine Spalte die andere, wenn beide denselben Namen bekamen; jetzt hängt er eine Nummer an.
 - *Performance*: Minimiertes CSS zerstörte Ausdrücke wie `calc(100% + 4px)`, Selektoren mit Leerzeichen vor `:` und relative Verweise auf Bilder und Schriften; minimiertes JavaScript konnte bei Kommentaren, regulären Ausdrücken und Anweisungen ohne Semikolon brechen. Beide nutzen jetzt das geprüfte Verfahren des Adminbereichs.
 - *Performance → Lazy Loading* wirkt auch auf Bilder des Standard-Themes. In Übersichten lädt das erste Bild sofort.
-- Neue Testsuite `frontend-assets`.
+- *Formulare*: Eine Absendung über der PHP-Grenze `post_max_size` zeigt eine Meldung mit der Grenze statt eines leeren Formulars; die Schnittstelle antwortet mit 413. Hinweis und Meldung am Dateifeld nennen die tatsächlich wirksame Grenze.
+- *Formulare*: Unbekannte Platzhalter in Mailvorlagen bleiben leer, statt wörtlich in der Mail zu stehen. Text in geschweiften Klammern aus der Nachricht bleibt erhalten.
+- Eine neue Seite oder ein neuer Beitrag unter einer früher umbenannten Adresse ist erreichbar. Bisher leitete die alte automatische Weiterleitung weiter; von Hand angelegte Regeln bleiben unberührt.
+- *Mitgliederprofil*: Scheitert das Speichern, bleiben auch Ort, Social-Link, Bild und eigene Felder unverändert.
+- Neue Testsuiten `frontend-assets`, `forms` und `content-publishing`.
+
+### Sicherheit
+- Mitglieder konnten über ihren Profiltext interne Block-Vorlagen nach Nummer auslesen. Vorlagen, Formulare und Downloads wirken in Profiltexten nicht mehr, auch nicht in früher gespeicherten.
+- Wer einen Formulareingang endgültig löscht (von Hand, per Löschfrist oder Datenschutzanfrage), entfernt damit auch die zugehörigen Mails aus der Warteschlange. Mails von vor dem Update tragen keine Zuordnung; sie verschwinden mit der Aufbewahrungsfrist der Warteschlange.
 
 ## [4.3.9] - 2026-12-28
 

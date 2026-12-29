@@ -372,14 +372,36 @@ final class FormSubmissionService
     /**
      * Endgültig löschen inklusive hochgeladener Dateien.
      */
-    public function deletePermanently(int $id): bool
+    public function deletePermanently(int $id, bool $purgeMails = true): bool
     {
         $uploads = FormUploadService::getInstance();
         foreach ($this->files($id) as $file) {
             $uploads->deleteStoredFile($file);
         }
+        $deleted = $this->db->execute("DELETE FROM {$this->table} WHERE id = ?", [$id])->rowCount() > 0;
+        if ($purgeMails) {
+            $this->purgeQueuedMails([$id]);
+        }
 
-        return $this->db->execute("DELETE FROM {$this->table} WHERE id = ?", [$id])->rowCount() > 0;
+        return $deleted;
+    }
+
+    /**
+     * Benachrichtigung und Bestätigung enthalten alle Angaben: Mit dem Eingang verschwinden sie aus der Mail-Warteschlange, auch die
+     * bereits versandten. Eine gerade laufende Zustellung wird nicht abgebrochen.
+     *
+     * @param list<int> $ids
+     */
+    private function purgeQueuedMails(array $ids): void
+    {
+        $sources = array_map(static fn (int $id): string => FormMailer::queueSource($id), array_values(array_filter($ids, static fn (int $id): bool => $id > 0)));
+        foreach (array_chunk($sources, 200) as $chunk) {
+            try {
+                $this->db->execute("DELETE FROM {$this->db->getPrefix()}mail_queue WHERE source IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ')', $chunk);
+            } catch (\Throwable $e) {
+                \CMS\Logger::instance()->withChannel('forms')->warning('Mails zu gelöschten Formulareingängen konnten nicht entfernt werden.', ['exception' => $e::class]);
+            }
+        }
     }
 
     /**
@@ -388,11 +410,13 @@ final class FormSubmissionService
     public function deleteMany(array $ids): int
     {
         $deleted = 0;
-        foreach (array_unique(array_filter(array_map('intval', $ids))) as $id) {
-            if ($this->deletePermanently($id)) {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        foreach ($ids as $id) {
+            if ($this->deletePermanently($id, false)) {
                 $deleted++;
             }
         }
+        $this->purgeQueuedMails($ids);
 
         return $deleted;
     }

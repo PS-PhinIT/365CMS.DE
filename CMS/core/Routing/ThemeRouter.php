@@ -658,6 +658,11 @@ final class ThemeRouter
             }
         }
 
+        if (Services\Forms\FormFrontendController::isOversizedPost() && ($form = $forms->contactForm($_GET)) !== null) {
+            Services\Forms\FormFrontendController::instance()->handleOversizedPost($form);
+            return;
+        }
+
         // POST ohne Formular-Kennung: ältere Theme-Vorlagen verarbeiten ihr eigenes Formular weiterhin selbst.
         $this->renderContactView($forms->contactForm($_GET), true);
     }
@@ -673,6 +678,10 @@ final class ThemeRouter
 
         if (Services\Forms\FormFrontendController::isFormPost()) {
             Services\Forms\FormFrontendController::instance()->handlePost($form);
+            return;
+        }
+        if (Services\Forms\FormFrontendController::isOversizedPost()) {
+            Services\Forms\FormFrontendController::instance()->handleOversizedPost($form);
             return;
         }
 
