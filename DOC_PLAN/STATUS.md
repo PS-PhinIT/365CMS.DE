@@ -23,8 +23,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
 | Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
-| Visueller Seiten-Baukasten | 🔴 für 4.5.x vorgemerkt ([v4.5/README.md](v4.5/README.md)) | Entscheidungen D45-01 bis D45-06 |
-| Release 5.0 | 🔴 Funktionsliste steht ([v5.0/README.md](v5.0/README.md)) | Entscheidungen D50-01 bis D50-05 |
+| Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4.5/README.md](v4.5/README.md)) | Entscheidungen D50-01, D50-03, D50-05 |
+| Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5.0/BAUKASTEN.md](v5.0/BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4.4/AUDIT-PLAN.md](v4.4/AUDIT-PLAN.md)) | Korrekturen am Bestand erscheinen als 4.3.x |
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
@@ -122,10 +122,19 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 - [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
+- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-07, V50-41, V50-64, Widerrufs- und Kündigungsfunktion ([v4.4/ROADMAP.md](v4.4/ROADMAP.md#vorgriffe-auf-50)).
+- [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
 
-### Release 4.5.x
+### Releases 4.5 bis 5.0
 
-- [ ] Visueller Seiten-Baukasten: Entscheidungen, dann Umsetzung in Stufen ([v4.5/README.md](v4.5/README.md)).
+Stufen und Abnahme: [v4.5/README.md](v4.5/README.md).
+
+- [ ] 4.5: Redaktion und Zusammenarbeit.
+- [ ] 4.6: Zugriff, Mitglieder, Verkauf.
+- [ ] 4.7: Formulare, Bereiche, Vorlagen.
+- [ ] 4.8: Automation, Newsletter, Statistik.
+- [ ] 4.9: Suche, Daten, Betrieb, Multisite.
+- [ ] 5.0.0 bis 5.x: visueller Seiten-Baukasten ([v5.0/BAUKASTEN.md](v5.0/BAUKASTEN.md)); mit 5.0.0 entfallen Altspalten und abgekündigte Schnittstellen.
 
 ### Community nach P1
 

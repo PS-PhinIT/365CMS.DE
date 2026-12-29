@@ -108,11 +108,28 @@ Fallback und öffentliche Inhalte werden ohne Browser-Session geprüft.
 - Live Preview;
 - read-only Managed API + OpenAPI;
 - Integrationsschlüssel/Client Credentials;
-- Ergänzungen V44-06 bis V44-15.
+- Ergänzungen V44-06 bis V44-15;
+- Vorgriffe auf 5.0 aus der Tabelle unten.
 
 **4.4.x/4.5 bei Bedarf:**
 
 - Custom Fields/Translations auf jedem weiteren Domain-Typ;
 - GraphQL;
 - Schreibzugriff für dynamisch definierte Typen;
-- komplexe Automationen oder relationale Feldtypen.
+- relationale Feldtypen (Automationen: 4.8).
+
+## Vorgriffe auf 5.0
+
+Auftrag vom 29.12.2026. Vollständige Verteilung: [Weg bis 5.0](../v4.5/README.md).
+
+| In | Punkt | Umfang | Gate |
+|---|---|---|---|
+| E2 | V50-64 | Seiten vorab laden, nur für anonyme Besucher; Bestellung, Konto, Admin und Abmelden ausgenommen | kein Vorabruf löst eine Aktion oder Zählung aus |
+| E3 | Recht | Widerrufs- und Kündigungsfunktion ohne Anmeldung mit Eingangsbestätigung (V44-10) | Absenden ohne Konto erzeugt Vorgang und Bestätigung; Texte vor Veröffentlichung anwaltlich prüfen |
+| W3 | V50-41 | Schalter je KI-Crawler, `llms.txt` | `robots.txt` enthält genau die gewählten Regeln, eigene Zeilen bleiben |
+| W4 | V50-07 | Bearbeitungssperre und Konfliktwarnung für Beiträge und Seiten | zwei gleichzeitige Bearbeiter verlieren keinen Text |
+| 4.4.1 | V50-16 bis V50-19 | Fokuspunkt, Upload in Teilstücken, Datei ersetzen, Alternativtext-Vorschläge | Verweise und Bildgrößen stimmen nach dem Ersetzen |
+| 4.4.2 | V50-29, V50-39, V50-40, V50-44 | Consent Mode, interne Linkvorschläge, strukturierte Daten aus Feldern, Fachglossar und XLIFF | Gültigkeit der strukturierten Daten im Test geprüft |
+| 4.4.3 | V50-54, V50-55, V50-56, V50-61 | Dateiprüfung, neue Geräte und geleakte Passwörter, Fehlerschutz, Stückliste | ein defektes Plugin sperrt den Admin nicht aus |
+
+E2 und W3 bis W5 berücksichtigen außerdem die [Vorbereitungen für spätere Versionen](../v4.5/README.md#was-44-schon-vorbereitet).

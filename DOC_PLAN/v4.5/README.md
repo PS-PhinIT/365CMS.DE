@@ -1,70 +1,61 @@
-# 365CMS 4.5: visueller Seiten-Baukasten
+# 365CMS 4.5 bis 4.9: Weg bis 5.0
 
-> **Stand:** 2026-12-29 | **Ziel:** 4.5.x | **Status:** vorgemerkt, Umsetzung nach 4.4.0 | **Arbeitsname:** Layout Studio (D45-01)
+> **Stand:** 2026-12-29 | **Voraussetzung:** 4.4.0 | **Status:** geplant | **Nummern:** [FUNKTIONEN.md](../v5.0/FUNKTIONEN.md)
 
-Ein Baukasten, mit dem sich Seiten, Vorlagen und Popups direkt in der Ansicht gestalten lassen. Maßstab ist der
-Funktionsumfang des WordPress-Plugins Elementor samt der Pro-Funktionen. Übernommen werden Funktionen, nicht Code, Texte, Symbole,
-Vorlagen, Oberflächendesign oder Marke; die Umsetzung entsteht eigenständig für 365CMS.
+Festgelegt am 29.12.2026: Die Funktionen aus der Liste für 5.0 erscheinen schrittweise in 4.4.x bis 4.9.x, sobald ihre Grundlage steht.
+5.0.0 bis 5.x gehört dem [visuellen Seiten-Baukasten](../v5.0/BAUKASTEN.md), der auf diesen Funktionen aufbaut.
 
-## Funktionsumfang
+## Überblick
 
-| ID | Bereich | Umfang | Grundlage in 365CMS |
+| Version | Schwerpunkt | Punkte | Warum hier |
 |---|---|---|---|
-| V45-01 | Editor | Bearbeiten in der Seite, Ziehen und Ablegen, Strukturbaum, Rückgängig, Kopieren von Element und Stil, Tastatur, Rechtsklickmenü, Autosave, Fassungen | Live-Vorschau (4.4 W4), Revisionen |
-| V45-02 | Aufbau | Bereiche mit Flexbox und Raster, Verschachtelung, freie Breiten, Abstände, Überlagerung | – |
-| V45-03 | Responsive | Werte je Gerät, eigene Umbruchpunkte, Ausblenden je Gerät | – |
-| V45-04 | Gestaltungssystem | globale Farben, Schriften, Variablen und wiederverwendbare Klassen, Zustände wie Hover | Theme-Customizer, Font-Manager |
-| V45-05 | Grundelemente | Überschrift, Text, Bild, Video, Schaltfläche, Symbol, Trenner, Abstand, Liste, Reiter, Akkordeon, Zähler, Fortschritt, Sterne, Hinweis, Karte, HTML | Blöcke des Block Editors, Video (V44-14) |
-| V45-06 | Erweiterte Elemente | Galerie, Karussell, Bildvergleich, Preistabelle, Preisliste, Countdown, Flip-Karte, Animierte Überschrift, Zitat, Kundenstimmen, Teilen-Leiste, Inhaltsverzeichnis, Suche, Anmeldung, Menü, Mega-Menü, Brotkrumen | Tabellen (V44-12), Menüs, TOC |
-| V45-07 | Dynamische Inhalte | Werte aus Beitrag, Seite, eigenem Typ und eigenen Feldern; Schleifen-Raster und -Karussell mit Filter und Seiten | Custom Fields und Inhaltstypen (4.4 W1/W2, V44-09) |
-| V45-08 | Theme-Baukasten | Kopf, Fuß, Einzelansicht, Archiv, Suche, 404; Regeln, wo eine Vorlage gilt | `ThemeManager`, Vorlagen eigener Typen |
-| V45-09 | Popups | Modal, Leiste, Vollbild, Einschub; Auslöser und Häufigkeit | Cookie-Manager hat Vorrang |
-| V45-10 | Formulare | Einbetten und Gestalten, mehrere Schritte, bedingte Felder, Aktionen nach dem Absenden | Formularmodul (V44-10), Webhooks |
-| V45-11 | Bewegung | Einblenden, Hover, Scroll-Effekte, haftende Elemente; achtet auf `prefers-reduced-motion` | – |
-| V45-12 | Vorlagen | Bibliothek für Seiten, Abschnitte und Bausteine, global verknüpfte Bausteine mit Abweichung je Einsatz, Export und Import, fertige Websites als Paket | Blockvorlagen, Content Exchange, Marketplace |
-| V45-13 | Rechte | Rollen dürfen alles, nur Inhalte oder nichts ändern; eigenes CSS nur mit eigenem Recht | Rollen und Rechte |
-| V45-14 | KI | Texte, Übersetzung und Abschnitte vorschlagen | KI-Dienste, V44-11 |
-| V45-15 | Shop-Elemente | nur, falls 365CMS ein Shop-Modul bekommt | nicht vorhanden |
-| V45-16 | Schnittstelle für Plugins | eigene Elemente mit Schema, Renderer und Bedienfeldern | Block-Registry |
+| 4.4.0 | Vorgriffe in laufenden Wellen | V50-07, V50-41, V50-64; Widerrufs- und Kündigungsfunktion | klein, oder das Gesetz gilt schon |
+| 4.4.1 | Medien | V50-16 bis V50-19 | hängt von keiner anderen Welle ab |
+| 4.4.2 | SEO und Sprachen | V50-29, V50-39, V50-40, V50-44 | baut auf Linkprüfung, Feldtypen und Sprachmodell aus 4.4.0 auf |
+| 4.4.3 | Sicherheit | V50-54, V50-55, V50-56, V50-61 | Schutz vor den größeren Umbauten |
+| 4.5.x | Redaktion und Zusammenarbeit | V50-04, V50-08 bis V50-14 | die Arbeitsfassung ist Grundlage für Release-Pakete und den Baukasten |
+| 4.6.x | Zugriff, Mitglieder, Verkauf | V50-02, V50-03, V50-21, V50-22, V50-23 | zeitversetzte Freigabe braucht die Zugriffsregeln |
+| 4.7.x | Formulare, Bereiche, Vorlagen | V50-28, V50-35, V50-36, V50-47 bis V50-50, V50-60 | spätere Elemente des Baukastens, hier schon als Block |
+| 4.8.x | Automation, Newsletter, Statistik | V50-05, V50-30 bis V50-34, V50-51 | Regeln nutzen Ereignisse aus 4.6 und 4.7 |
+| 4.9.x | Suche, Daten, Betrieb, Plattform | V50-01, V50-06, V50-42, V50-43, V50-45, V50-57, V50-58, V50-62 | größte Eingriffe, mit Zugriffsregeln und Aktionsregister als Grundlage |
+| 5.0.0 bis 5.x | Baukasten | [BAUKASTEN.md](../v5.0/BAUKASTEN.md); mit 5.0.0 entfallen die alten `*_en`-Spalten und abgekündigte Schnittstellen | neues Inhaltsformat und Bruch der Kompatibilität, deshalb Hauptversion |
+| daneben | Ausbau | alles mit *5.x*, danach die Module | Shop, Kurse, Helpdesk, CRM, Buchung |
 
-Betriebsangebote des Anbieters (Hosting, Mailversand, Seitenverwaltung als Dienst) gehören nicht dazu. Der genaue Abgleich
-Element für Element erfolgt vor dem Start am dann aktuellen Stand; Elementor hat 2026 seinen Editor neu aufgebaut
-(einfaches HTML je Element, Klassen, Variablen, Komponenten), das ist auch hier die passende Richtung.
+## Stufen und Abnahme
 
-## Leitplanken
+Die Stufen von 4.4.x stehen in [v4.4/ROADMAP.md](../v4.4/ROADMAP.md#vorgriffe-auf-50).
 
-- Gespeichert wird geprüftes, versioniertes JSON, nie freies PHP, JavaScript oder Ereignis-Attribute.
-- Ausgabe auf dem Server als schlankes HTML ohne unnötige Hüllen; CSS je Seite als Datei oder mit Nonce, vereinbar mit CSP,
-  Trusted Types und kritischem CSS (V44-08).
-- Beiträge und Seiten im Block Editor bleiben unverändert. Der Baukasten ist eine Wahl je Seite, der Wechsel zeigt vorher, was
-  verloren ginge.
-- Lebenszyklus wie bei jedem Inhalt: Freigabe, Papierkorb, Suche, Sprachen, Austausch, Medienindex.
-- Oberfläche per Tastatur bedienbar, Ausgabe barrierefrei.
-
-## Stufen
-
-| Stufe | Inhalt | Gate |
+| Version | Inhalt | Gate |
 |---|---|---|
-| 4.5.0 | V45-01 bis V45-05, V45-13, V45-16 | eine Startseite entsteht ohne Code; Vorschau und Website stimmen überein; keine CSP-Verstöße |
-| 4.5.1 | V45-07, V45-08 | Kopf, Fuß, Archiv und Einzelansicht eines eigenen Typs kommen aus dem Baukasten |
-| 4.5.2 | V45-06, V45-10, V45-11 | alle Elemente bestehen Tastatur- und Screenreader-Prüfung |
-| 4.5.3 | V45-09, V45-12, V45-14 | eine Website lässt sich als Paket exportieren und woanders einspielen |
+| 4.5.0 | Arbeitsfassung, Befehlspalette (V50-04, V50-11) | Besucher sehen bis zur Veröffentlichung die alte Fassung |
+| 4.5.1 | Notizen, Release-Pakete, mehrstufige Freigabe (V50-08 bis V50-10) | ein Paket erscheint ganz oder gar nicht |
+| 4.5.2 | Listenansichten, Barrierefreiheits-Prüfer, Als Benutzer ansehen (V50-12 bis V50-14) | in der fremden Ansicht ist kein Schreiben möglich, jeder Aufruf steht im Protokoll |
+| 4.6.0 | Rechte je Bereich und Feld, Zugriffsregeln (V50-02, V50-03) | gesperrter Inhalt erscheint weder in Suche, Feed, Sitemap noch API |
+| 4.6.1 | Zeitversetzte Freigabe, Gutscheine, Testphasen (V50-21, V50-22) | nach Ablauf ist der Inhalt auf allen Wegen gesperrt |
+| 4.6.2 | E-Rechnung (V50-23) | besteht die Prüfung nach EN 16931; Fristen ab 2027/2028 vorher prüfen, notfalls vorziehen |
+| 4.7.0 | Formulare mit Fortsetzen, Berechnung, Zahlung; Umfragen (V50-35, V50-36) | der Betrag wird nur auf dem Server berechnet |
+| 4.7.1 | Einwilligungsnachweis, Karte, Teilen, QR-Codes, PDF (V50-28, V50-49, V50-50) | keine Verbindung zu Kartendiensten vor der Einwilligung |
+| 4.7.2 | iCal, Karriereseite, Einstellungen als Dateien, Rezepte (V50-47, V50-48, V50-60) | ein Rezept ergibt eine vollständige Website |
+| 4.8.0 | Aktionsregister, Regeln, Webhooks (V50-05, V50-30, V50-31) | jede Aktion prüft ihr Recht, Regeln laufen nicht im Kreis |
+| 4.8.1 | Newsletter-Serien, Rückläufer (V50-32, V50-33) | keine Mail an Abgemeldete |
+| 4.8.2 | Statistik, Mastodon und Bluesky (V50-34, V50-51) | Statistik ohne Cookies und ohne Personenbezug |
+| 4.9.0 | Filtersuche, Livesuche, Tabellenimporte (V50-42, V50-43, V50-45) | Suche bleibt bei 50.000 Inhalten im Zeitbudget |
+| 4.9.1 | Seiten-Cache, automatische Updates, Umzug (V50-06, V50-57, V50-58) | kein Token und kein Inhalt Angemeldeter im Cache; ein fehlgeschlagenes Update stellt sich selbst zurück |
+| 4.9.2 | Multisite, MCP-Server (V50-01, V50-62), beide ab Werk aus | keine Daten einer Website in der anderen; eine einzelne Website verhält sich wie vorher |
 
-## Entscheidungen
+Verschiebungen innerhalb einer Linie sind möglich, die Abhängigkeiten bleiben. Der Seiten-Cache (V50-06) kann früher kommen, wenn die
+Messung zu V44-08 zeigt, dass er mehr bringt als die übrigen Maßnahmen. Automatische Updates setzen signierte Pakete voraus (D50-03).
 
-| ID | Frage | Empfehlung |
+## Was 4.4 schon vorbereitet
+
+Diese Festlegungen kosten jetzt wenig und ersparen später einen Umbau:
+
+| Vorbereitung | In | Für |
 |---|---|---|
-| D45-01 | Name | „Layout Studio“ als Arbeitsname; vor Veröffentlichung Markenrecherche |
-| D45-02 | Datenformat | eigenes JSON-Baumformat, nicht Editor.js; Blöcke lassen sich als Element einbetten |
-| D45-03 | Import von Elementor-Vorlagen | nicht in 4.5; Struktur und Lizenz der Vorlagen wären gesondert zu klären |
-| D45-04 | Geltungsbereich zuerst | Seiten und eigene Inhaltstypen, Beiträge später |
-| D45-05 | Technik der Oberfläche | ES-Module ohne Framework wie im übrigen Admin; Prototyp entscheidet |
-| D45-06 | Themes | `cms-default` zuerst, andere Themes über einen dokumentierten Vertrag |
-
-## Quellen
-
-Abgerufen am 29.12.2026: [Free und Pro im Vergleich](https://elementor.com/help/elementor-pro-vs-free/),
-[Popup Builder](https://elementor.com/features/popup-builder/), [Theme Builder](https://elementor.com/old/features/theme-builder-ed/),
-[Editor 4.0](https://elementor.com/blog/editor-40-atomic-forms-pro-interactions/),
-[Editor 4.2 für Entwickler](https://developers.elementor.com/elementor-editor-4-2-developers-update/). Ausgewertet wurden
-Suchzusammenfassungen dieser Seiten, dazu Fachwissen; die Elementliste ist daher nicht abschließend.
+| Neue Tabellen mit Adressen erhalten `site_id` (Standard 1), auch in den eindeutigen Schlüsseln | W3 | V50-01 |
+| Eine gemeinsame Prüfung „darf diese Person diesen Inhalt sehen?“ für Website, Suche, Feed, Sitemap, Vorschau und API | W4, W5 | V50-03 |
+| Rechte über eine Funktion mit Typ, Datensatz und Feld prüfen, nicht mit verstreuten Rollenabfragen | W5 | V50-02 |
+| Endpunkte mit Name, Eingabeschema und Recht registrieren; daraus entsteht OpenAPI und später das Aktionsregister | W5 | V50-05, V50-62 |
+| Cache-Regeln je Antwort an einer Stelle; Token und Einwilligung liegen nicht fest im HTML | E2 | V50-06 |
+| Vorschau rendert über denselben Weg wie die Website und nimmt auch andere Inhaltsformate an | W4 | Baukasten |
+| Lesen nur noch über das Übersetzungsmodell; ab 4.5 warnt das Protokoll bei direktem Zugriff auf `*_en` | W3 | Wegfall der Altspalten in 5.0.0 |

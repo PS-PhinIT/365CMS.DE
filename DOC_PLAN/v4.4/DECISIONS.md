@@ -24,6 +24,8 @@
 | D44-17 | Classic Editor auch für Beiträge und Seiten? | nein; Blöcke gingen beim Wechsel verloren. Nur Benennung und richtiger Hinweistext | V44-13 |
 | D44-18 | Externe Linkprüfung ab Werk | aus | V44-15 |
 | D44-19 | Korrektur von Sortierung und Stilen bestehender Tabellen | nur für Tabellen mit Vorlage, Bestand unverändert | V44-06, V44-12 |
+| D44-20 | `site_id` in neuen Tabellen mit Adressen | ja, Standard 1, Teil der eindeutigen Schlüssel (für V50-01) | V44-02 |
+| D44-21 | Vorgriffe auf 5.0 | wie in [ROADMAP.md](ROADMAP.md#vorgriffe-auf-50); 4.4.0 wartet nicht auf 4.4.1 bis 4.4.3 | – |
 
 Abweichungen benötigen eine dokumentierte Kompatibilitäts- und Security-Begründung,
 nicht nur eine kürzere Implementierung.

@@ -14,8 +14,11 @@ neues Framework oder eine zweite Sicherheitsarchitektur einzuführen:
 
 Am 29.12.2026 kamen Ergänzungen hinzu (V44-06 bis V44-15): Performance mit kritischem CSS, SEO und Übersetzungsdienste je
 Sprache, Formularvorlagen, zeitgesteuerte Backups, über 30 Feldtypen, acht Tabellenvorlagen, die Editor-Namen „Classic
-Editor“ und „Block Editor“, ein Broken Link Checker und die Video-Einbettung. Der visuelle Seiten-Baukasten folgt in
-[4.5](../v4.5/README.md).
+Editor“ und „Block Editor“, ein Broken Link Checker und die Video-Einbettung. Der visuelle Seiten-Baukasten folgt mit
+[5.0](../v5.0/BAUKASTEN.md).
+
+Außerdem setzt 4.4 einzelne Punkte aus der [Funktionsliste bis 5.0](../v5.0/FUNKTIONEN.md) vorab um: V50-07, V50-41, V50-64 und die
+Widerrufs- und Kündigungsfunktion in 4.4.0, Medien, SEO und Sicherheit in 4.4.1 bis 4.4.3 ([ROADMAP.md](ROADMAP.md#vorgriffe-auf-50)).
 
 ## Leitplanken
 

@@ -291,6 +291,9 @@ Bestätigungsmail funktioniert. Es gibt nur die Vorlagen „leer“ und „Konta
 3. Bedingte Anzeige mit demselben Regelformat wie V44-09, zuerst serverseitig geprüft.
 4. Schutzstufe „niedrig“ mit Datei-Feld nur mit Ratenlimit.
 5. Eigene Suite `forms`.
+6. Widerrufs- und Kündigungsfunktion (D50-02): ohne Anmeldung erreichbar, zwei Schritte mit eindeutiger Beschriftung, sofortige
+   Eingangsbestätigung mit Datum und Uhrzeit, Vorgang an Bestellung oder Paket geknüpft. Für Betreiber, die an Verbraucher
+   verkaufen; abschaltbar.
 
 **Hinweis:** Rechtliche Vorlagen sind keine Rechtsberatung; das steht im Admin an der Vorlage.
 
@@ -355,7 +358,7 @@ Eigene Seite *SEO → Broken Link Checker* statt des Berichts unter *Technisches
 
 - GraphQL als Parallel-API, solange REST/OpenAPI den Use Case erfüllt;
 - benutzerdefinierte PHP-Typen oder SQL-Felder aus der Admin-Oberfläche;
-- ein visueller Seiten-Baukasten (geplant für [4.5](../v4.5/README.md));
+- ein visueller Seiten-Baukasten (geplant für [5.0](../v5.0/BAUKASTEN.md));
 - neue Zahlungs-, Mitglieder- oder Community-Domänen;
 - Umzug der Community- oder Download-Inhalte in die neue Übersetzungstabelle ohne
   eigene Provider-Migration und Abnahme.
