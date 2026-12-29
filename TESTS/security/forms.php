@@ -92,7 +92,10 @@ T::run('Formulare: Eingangsbestätigung spiegelt keine Links und keine langen Fr
     $send = substr($mailer, $start, (int) strpos($mailer, 'public static function placeholders(') - $start);
     $claim = strpos($send, 'FormSpamGuard::claimConfirmation(');
     T::check($claim !== false && $claim < (int) strpos($send, 'self::dispatch('), 'Limit je Empfängeradresse greift vor dem Versand');
-    T::check(str_contains($send, 'self::confirmationVars($vars)'), 'Bestätigung nutzt die entschärften Platzhalter');
+    T::same(1, substr_count($send, 'self::confirmationVars($vars'), 'Bestätigung nutzt die entschärften Platzhalter');
+    // Widerruf und Kündigung nennen den Inhalt länger, aber ebenso ohne Links und mit Obergrenze.
+    $case = FormMailer::confirmationVars(['{fields}' => 'Grund: https://boese.example/x ' . str_repeat('wort ', 3000)], 6000);
+    T::check(!str_contains($case['{fields}'], 'https://boese.example') && mb_strlen($case['{fields}']) <= 6002, 'längere Feldliste bleibt entschärft und begrenzt', mb_substr($case['{fields}'], 0, 120));
 
     foreach (['de', 'en'] as $locale) {
         $yaml = (string) file_get_contents(ABSPATH . 'lang/' . $locale . '.yaml');
