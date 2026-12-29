@@ -4,6 +4,17 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [Unreleased]
+
+### Geändert
+- Die README nennt keine Versionen und Neuerungen mehr; beides steht nur noch hier.
+
+### Behoben
+- **Tabellen verloren Zellen:** Änderte der Server beim Speichern einen Spaltennamen (über 80 Zeichen, HTML, leer oder doppelt), wurde die Spalte leer gespeichert. Im Editor überschrieb eine Spalte die andere, wenn beide denselben Namen bekamen; jetzt hängt er eine Nummer an.
+- *Performance*: Minimiertes CSS zerstörte Ausdrücke wie `calc(100% + 4px)`, Selektoren mit Leerzeichen vor `:` und relative Verweise auf Bilder und Schriften; minimiertes JavaScript konnte bei Kommentaren, regulären Ausdrücken und Anweisungen ohne Semikolon brechen. Beide nutzen jetzt das geprüfte Verfahren des Adminbereichs.
+- *Performance → Lazy Loading* wirkt auch auf Bilder des Standard-Themes. In Übersichten lädt das erste Bild sofort.
+- Neue Testsuite `frontend-assets`.
+
 ## [4.3.9] - 2026-12-28
 
 ### Hinzugefügt

@@ -149,7 +149,7 @@ class TablesModule
                 $table = (array)$table;
                 $normalizedColumns = $this->normalizeColumns(\CMS\Json::decodeArray($table['columns_json'] ?? null, []));
                 $table['columns'] = $normalizedColumns['columns'];
-                $normalizedRows = $this->normalizeRows(\CMS\Json::decodeArray($table['rows_json'] ?? null, []), $table['columns']);
+                $normalizedRows = $this->normalizeRows(\CMS\Json::decodeArray($table['rows_json'] ?? null, []), $table['columns'], $normalizedColumns['sources']);
                 $table['rows'] = $normalizedRows['rows'];
                 $table['settings'] = array_merge(
                     self::DEFAULT_SETTINGS,
@@ -320,7 +320,7 @@ class TablesModule
                 return ['success' => false, 'error' => $normalizedColumns['error']];
             }
 
-            $normalizedRows = $this->normalizeRows($rows, $normalizedColumns['columns']);
+            $normalizedRows = $this->normalizeRows($rows, $normalizedColumns['columns'], $normalizedColumns['sources']);
             if ($normalizedRows['error'] !== '') {
                 return ['success' => false, 'error' => $normalizedRows['error']];
             }
@@ -533,15 +533,17 @@ class TablesModule
         $table['table_name'] = (string) ($formValues['table_name'] ?? ($table['table_name'] ?? ''));
         $table['description'] = (string) ($formValues['description'] ?? ($table['description'] ?? ''));
 
+        $columnSources = [];
         $columns = $this->decodeEditorArrayPayload($formValues['columns_json'] ?? null);
         if (is_array($columns)) {
             $normalizedColumns = $this->normalizeColumns($columns);
+            $columnSources = $normalizedColumns['sources'];
             $table['columns'] = $normalizedColumns['columns'];
         }
 
         $rows = $this->decodeEditorArrayPayload($formValues['rows_json'] ?? null);
         if (is_array($rows)) {
-            $normalizedRows = $this->normalizeRows($rows, is_array($table['columns'] ?? null) ? $table['columns'] : []);
+            $normalizedRows = $this->normalizeRows($rows, is_array($table['columns'] ?? null) ? $table['columns'] : [], $columnSources);
             $table['rows'] = $normalizedRows['rows'];
         }
 
@@ -600,17 +602,20 @@ class TablesModule
         if (count($columns) > self::MAX_COLUMNS) {
             return [
                 'columns' => [],
+                'sources' => [],
                 'error' => 'Es sind maximal ' . self::MAX_COLUMNS . ' Spalten erlaubt.',
             ];
         }
 
         $normalized = [];
+        $sources = [];
         $seenLabels = [];
 
         foreach ($columns as $index => $column) {
             if (!is_array($column)) {
                 return [
                     'columns' => [],
+                    'sources' => [],
                     'error' => 'Ungültige Spaltendefinition in Zeile ' . ($index + 1) . '.',
                 ];
             }
@@ -620,11 +625,14 @@ class TablesModule
                 $label = 'Spalte ' . ($index + 1);
             }
 
-            if (isset($seenLabels[$label])) {
-                $label .= ' ' . ($index + 1);
+            $base = $label;
+            for ($number = $index + 1; isset($seenLabels[$label]); $number++) {
+                $suffix = ' ' . $number;
+                $label = mb_substr($base, 0, self::MAX_COLUMN_LABEL_LENGTH - mb_strlen($suffix)) . $suffix;
             }
 
             $seenLabels[$label] = true;
+            $sources[] = (string)($column['label'] ?? '');
             $normalized[] = [
                 'label' => $label,
                 'type' => 'text',
@@ -633,6 +641,7 @@ class TablesModule
 
         return [
             'columns' => $normalized,
+            'sources' => $sources,
             'error' => '',
         ];
     }
@@ -640,9 +649,11 @@ class TablesModule
     /**
      * @param array<int, mixed> $rows
      * @param array<int, array{label:string,type:string}> $columns
+     * @param list<string> $sources eingesandter Name je Spalte: Unter ihm stehen die Zellen, auch wenn der Server den Namen gekürzt,
+     *                              bereinigt oder wegen eines Doppels ergänzt hat
      * @return array{rows:array<int, array<string, string>>,error:string}
      */
-    private function normalizeRows(array $rows, array $columns): array
+    private function normalizeRows(array $rows, array $columns, array $sources = []): array
     {
         if ($rows !== [] && $columns === []) {
             return [
@@ -670,8 +681,8 @@ class TablesModule
             }
 
             $normalizedRow = [];
-            foreach ($columnLabels as $label) {
-                $cellValue = $row[$label] ?? '';
+            foreach ($columnLabels as $position => $label) {
+                $cellValue = $row[$sources[$position] ?? $label] ?? $row[$label] ?? '';
                 if (is_array($cellValue) || is_object($cellValue)) {
                     $cellValue = '';
                 }

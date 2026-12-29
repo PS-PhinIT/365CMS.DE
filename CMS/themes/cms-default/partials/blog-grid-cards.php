@@ -75,7 +75,7 @@ $svgs = [
                 <?php endif; ?>
                 <img src="<?php echo htmlspecialchars($gImage['url'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo function_exists('meridian_picture_img_srcset_attributes') ? meridian_picture_img_srcset_attributes($gImage, '(max-width: 720px) calc(100vw - 2rem), 360px') : ''; ?>
                      alt="<?php echo $gTitle; ?>"
-                     <?php echo function_exists('meridian_image_loading_attributes') ? meridian_image_loading_attributes(false) : 'loading="lazy" decoding="async"'; ?>
+                     <?php echo function_exists('meridian_list_image_loading_attributes') ? meridian_list_image_loading_attributes() : 'loading="lazy" decoding="async"'; ?>
                      <?php echo $gImageDimensions; ?>
                      style="width:100%;height:100%;object-fit:cover;opacity:.85;">
             </picture>

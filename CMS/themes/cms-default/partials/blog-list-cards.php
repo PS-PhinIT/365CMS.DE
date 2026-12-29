@@ -54,7 +54,7 @@ if (empty($listPosts)) {
                 <?php endif; ?>
                 <img src="<?php echo htmlspecialchars($iImage['url'], ENT_QUOTES, 'UTF-8'); ?>"<?php echo function_exists('meridian_picture_img_srcset_attributes') ? meridian_picture_img_srcset_attributes($iImage, '100px') : ''; ?>
                      alt="<?php echo $iTitle; ?>"
-                     <?php echo function_exists('meridian_image_loading_attributes') ? meridian_image_loading_attributes(false) : 'loading="lazy" decoding="async"'; ?>
+                     <?php echo function_exists('meridian_list_image_loading_attributes') ? meridian_list_image_loading_attributes() : 'loading="lazy" decoding="async"'; ?>
                      <?php echo $iImageDimensions; ?>>
             </picture>
         </a>

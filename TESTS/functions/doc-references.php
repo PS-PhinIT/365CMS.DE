@@ -69,13 +69,12 @@ T::run('Doku: Tabellenzahl, Veröffentlichungsdatum und PHP-Mindestversion', sta
     $minPhp = (string) ($manifest['min_php'] ?? '');
     T::check($released !== '' && $minPhp !== '', 'CMS/update.json enthält released und min_php');
 
-    // README.md: Datum mit oder ohne Code-Formatierung (`released `YYYY-MM-DD``), geprüft wird der Wert.
-    $readme = docRefRead('README.md');
-    T::check(
-        str_contains($readme, 'released ' . $released) || str_contains($readme, 'released `' . $released . '`'),
-        'README.md nennt das Veröffentlichungsdatum aus update.json',
-        'released ' . $released
-    );
+    // Die README beschreibt das Produkt; Versionen und Neuerungen stehen nur im Changelog. Fremde Versionen (PHP, MySQL) und der
+    // Lizenzhinweis zu früheren Fassungen bleiben.
+    $current = (string) ($manifest['version'] ?? '');
+    $readme = str_replace('Versions up to 4.2.0 were published under different terms.', '', docRefRead('README.md'));
+    T::check($current !== '' && !str_contains($readme, $current) && !str_contains($readme, $released)
+        && preg_match('/\b(?:Release|Version|Since|Seit|seit)\s+\*{0,2}[1-9]\.\d+(?:\.\d+)?/', $readme) !== 1, 'README.md nennt keine Version und keine Neuerungen');
 
     foreach (['DOC/README.md' => "RELEASE_DATE = '" . $released . "'",
         'DOC/core/STATUS.md' => 'Release `' . $released . '`', 'DOC/core/CORE-CLASSES.md' => "RELEASE_DATE = '" . $released . "'",

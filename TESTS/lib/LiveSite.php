@@ -276,8 +276,12 @@ final class LiveSite
         unset($env['PHP_CLI_SERVER_WORKERS']);
         $env['PHP_CLI_SERVER_WORKERS'] = '2';
         $log = $this->dir . '/logs/server.log';
+        // PHP unter der Mindestversion: Versionsschranke für diesen Server herabsetzen (wie core-performance/router.php), als
+        // vorangestellte Datei, damit sie auch für direkt ausgelieferte PHP-Dateien wie `orders.php` gilt.
+        $prepend = $this->dir . '/private/live-prepend.php';
+        file_put_contents($prepend, "<?php\nif (version_compare(PHP_VERSION, '8.4.1', '<') && !defined('CMS_MIN_PHP_VERSION')) {\n    define('CMS_MIN_PHP_VERSION', PHP_VERSION);\n}\n");
         $this->server = proc_open(
-            [PHP_BINARY, '-d', 'log_errors=1', '-d', 'error_log=' . $log, '-d', 'display_errors=0', '-S', '127.0.0.1:' . $port, '-t', $this->dir, $this->writeRouter()],
+            [PHP_BINARY, '-d', 'auto_prepend_file=' . $prepend, '-d', 'log_errors=1', '-d', 'error_log=' . $log, '-d', 'display_errors=0', '-S', '127.0.0.1:' . $port, '-t', $this->dir, $this->writeRouter()],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']],
             $pipes,
             $this->dir,
@@ -305,6 +309,7 @@ final class LiveSite
         $router = $this->dir . '/private/live-router.php';
         file_put_contents($router, <<<'PHP'
 <?php
+require_once __DIR__ . '/live-prepend.php'; // der Server stellt dem Router selbst nichts voran
 $root = (string) $_SERVER['DOCUMENT_ROOT'];
 $path = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 // wie `RewriteRule ^admin/ index.php` und `^member/ index.php`: diese Bereiche immer über index.php

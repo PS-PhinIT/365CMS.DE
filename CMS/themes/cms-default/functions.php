@@ -947,6 +947,10 @@ if (!function_exists('meridian_is_image_lazy_loading_enabled')) {
         } catch (\Throwable) {
             $lazyLoadingEnabled = true;
         }
+        // Der Schalter unter „Performance“ gilt für die ganze Website, nicht nur für Bilder im Block-Editor-Inhalt.
+        if ($lazyLoadingEnabled && function_exists('get_option')) {
+            $lazyLoadingEnabled = (string) get_option('perf_lazy_loading', '1') !== '0';
+        }
 
         return $lazyLoadingEnabled;
     }
@@ -969,6 +973,18 @@ if (!function_exists('meridian_image_loading_attributes')) {
         }
 
         return 'loading="lazy" decoding="async"';
+    }
+}
+
+if (!function_exists('meridian_list_image_loading_attributes')) {
+    /** Listen und Karten: Das erste Bild der Seite steht im sichtbaren Bereich und lädt sofort, alle weiteren verzögert. */
+    function meridian_list_image_loading_attributes(): string
+    {
+        static $first = true;
+        $attributes = meridian_image_loading_attributes($first);
+        $first = false;
+
+        return $attributes;
     }
 }
 
