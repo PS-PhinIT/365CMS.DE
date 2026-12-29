@@ -50,7 +50,7 @@ class SchemaManager
      * Datenübernahmen aus Services\Schema\SchemaV29 (`published_at`, Legacy-Schlagwörter, gehashte Sitzungskennungen). Indexaufbau
      * und Übernahmen auf großen Tabellen laufen nur im Datenbank-Update, nicht im Web-Request (DOC_PLAN/v4.3.6/AUDIT-4.3.6.md F8-1).
      *
-     * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (Feldgruppen und Felder) und die Spalte
+     * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (eigene Felder und Inhaltstypen) und die Spalte
      * `custom_fields_json` an `posts`, `pages`, `post_revisions` und `page_revisions` (Services\Content\CustomFields, V44-01).
      */
     public const SCHEMA_VERSION = 'v30';
@@ -129,12 +129,13 @@ class SchemaManager
     public const FEATURE_TABLES_V29 = ['spam_blacklist', 'monitoring_trends'];
 
     /**
-     * v30 (Release 4.4.0): Definitionen der eigenen Felder. Die Werte stehen als versioniertes JSON in `custom_fields_json` am
-     * Inhalt (D44-01). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
+     * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
+     * Services\Content\Types). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
-    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields'];
+    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
@@ -172,6 +173,9 @@ class SchemaManager
         'monitoring_trends' => ['id', 'captured_hour', 'captured_at', 'response_time_ms', 'response_status_code', 'response_has_error', 'disk_used_percent', 'disk_free_bytes', 'disk_total_bytes', 'cron_last_run_at', 'cron_lag_minutes', 'created_at', 'updated_at'],
         'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
         'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
+        'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
+        'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
+        'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
     ];
 
     /**
@@ -2435,6 +2439,73 @@ class SchemaManager
                 UNIQUE KEY uniq_field_key (field_key),
                 INDEX idx_group_sort (group_id, sort_order)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Felder: Felddefinitionen'",
+
+            // ── v30 (Release 4.4.0, V44-01): eigene Inhaltstypen, eine Eintragstabelle für alle Typen (D44-02) ─────
+            'content_types' => "CREATE TABLE IF NOT EXISTS {$p}content_types (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(40) NOT NULL,
+                label VARCHAR(150) NOT NULL,
+                settings_json TEXT DEFAULT NULL,
+                route_prefix VARCHAR(100) NOT NULL,
+                field_schema_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_slug (slug),
+                UNIQUE KEY uniq_route_prefix (route_prefix)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Definitionen'",
+
+            'content_entries' => "CREATE TABLE IF NOT EXISTS {$p}content_entries (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                content_type_id INT UNSIGNED NOT NULL,
+                title VARCHAR(255) NOT NULL DEFAULT '',
+                title_en VARCHAR(255) DEFAULT NULL,
+                slug VARCHAR(190) NOT NULL,
+                slug_en VARCHAR(190) DEFAULT NULL,
+                content LONGTEXT DEFAULT NULL,
+                content_en LONGTEXT DEFAULT NULL,
+                excerpt TEXT DEFAULT NULL,
+                excerpt_en TEXT DEFAULT NULL,
+                featured_image VARCHAR(500) DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                author_id INT UNSIGNED DEFAULT NULL,
+                custom_fields_json LONGTEXT DEFAULT NULL,
+                published_at DATETIME DEFAULT NULL,
+                previous_status VARCHAR(20) DEFAULT NULL,
+                trash_slug VARCHAR(190) DEFAULT NULL,
+                trash_slug_en VARCHAR(190) DEFAULT NULL,
+                trashed_at DATETIME DEFAULT NULL,
+                trashed_by INT UNSIGNED DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_type_slug (content_type_id, slug),
+                UNIQUE KEY uniq_type_slug_en (content_type_id, slug_en),
+                KEY idx_type_status_published (content_type_id, status, published_at),
+                KEY idx_type_updated (content_type_id, updated_at),
+                KEY idx_status_trashed (status, trashed_at),
+                KEY idx_author (author_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Einträge aller Typen'",
+
+            'content_entry_revisions' => "CREATE TABLE IF NOT EXISTS {$p}content_entry_revisions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                entry_id INT UNSIGNED NOT NULL,
+                revision_type VARCHAR(20) NOT NULL DEFAULT 'manual',
+                fingerprint CHAR(40) DEFAULT NULL,
+                title VARCHAR(255) NOT NULL DEFAULT '',
+                title_en VARCHAR(255) DEFAULT NULL,
+                slug VARCHAR(190) DEFAULT NULL,
+                slug_en VARCHAR(190) DEFAULT NULL,
+                content LONGTEXT DEFAULT NULL,
+                content_en LONGTEXT DEFAULT NULL,
+                excerpt TEXT DEFAULT NULL,
+                excerpt_en TEXT DEFAULT NULL,
+                featured_image VARCHAR(500) DEFAULT NULL,
+                status VARCHAR(20) DEFAULT NULL,
+                custom_fields_json LONGTEXT DEFAULT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                KEY idx_entry (entry_id, id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Revisionen der Einträge'",
         ];
     }
 

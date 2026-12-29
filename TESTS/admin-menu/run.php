@@ -158,6 +158,7 @@ const MANUAL_ACCESS = [
  * tiles    = Kachelseiten der Gruppen im Anzeigemodus „tiles“ (MenuBuilder::CONFIGURATION_ROUTE).
  */
 const NOT_IN_MENU = [
+    'admin/content-entries.php' => ['legacy', 'Einträge eigener Inhaltstypen; Menüpunkte je Typ entstehen zur Laufzeit'],
     'admin/configuration.php' => ['tiles', '/admin/configuration'],
     'admin/cms-logs.php' => ['alias', '/admin/logs'],
     'admin/deletion-requests.php' => ['alias', '/admin/data-requests'],
@@ -944,7 +945,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same('tools', $classicPositions['seo.redirects'] ?? null, 'classic: Weiterleitungen unter Werkzeuge');
     T::same('tools', $classicPositions['seo.not-found'] ?? null, 'classic: 404-Monitor unter Werkzeuge');
     T::same('Alle Beiträge', am_node($classic, 'content.posts')['label'] ?? null, 'classic: Beschriftung „Alle Beiträge“');
-    T::same(['content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc', 'content.custom-fields'],
+    T::same(['content.reusable-blocks', 'content.knowledgebase', 'content.hub-sites', 'content.site-tables', 'content.toc', 'content.content-types', 'content.custom-fields'],
         am_group_items($classic, 'building-blocks'), 'classic: Bausteine mit Vorlagen, Knowledgebase, Hub-Sites, Tabellen, Inhaltsverzeichnis, eigenen Feldern');
     T::same('Bausteine', am_node($classic, 'building-blocks')['label'] ?? null, 'classic: Gruppe heißt „Bausteine“');
     T::same(['content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.editorial-calendar'],
@@ -969,7 +970,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same('comments', am_node($structured, 'content.comments')['badge'] ?? null, 'structured: Kommentare mit Badge');
     T::same([], array_values(array_diff(['media.library', 'media.categories', 'media.check', 'media.downloads', 'media.tools'], am_group_items($structured, 'media'))),
         'structured: Medien mit Mediathek, Medienkategorien, Medien-Check, Downloads, Medien-Werkzeuge');
-    T::same(['content.editorial-calendar', 'content.changes', 'content.translations', 'content.custom-fields'], am_group_items($structured, 'editorial'), 'structured: Redaktion');
+    T::same(['content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields'], am_group_items($structured, 'editorial'), 'structured: Redaktion');
     T::same(array_search('editorial', $structuredTop, true) + 1, array_search('ai', $structuredTop, true), 'structured: KI-Dienste direkt nach Redaktion');
     T::same(['design.menus', 'content.post-categories', 'content.post-tags', 'content.hub-sites', 'content.site-tables', 'content.toc', 'seo.redirects', 'seo.not-found'],
         am_group_items($structured, 'structure'), 'structured: Struktur');

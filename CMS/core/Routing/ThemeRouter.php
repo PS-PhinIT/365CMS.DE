@@ -1671,6 +1671,14 @@ final class ThemeRouter
             return;
         }
 
+        if ($link['type'] !== Services\Content\ContentWorkflow::TYPE_PAGE) {
+            // 4.4.0 (V44-01): Einträge eigener Inhaltstypen über dieselben Vorlagen wie ihre Einzelansicht.
+            if (!Services\Content\Types\ContentEntryController::instance()->renderPreview($this->router, (string) $link['type'], (int) $link['id'])) {
+                $this->router->render404();
+            }
+            return;
+        }
+
         $page = PageManager::instance()->getPage((int) $link['id']);
         if ($page === null || (string) ($page['status'] ?? '') === 'trash') {
             $this->router->render404();

@@ -1,0 +1,200 @@
+<?php
+/**
+ * Einträge eigener Inhaltstypen lesen (`content_entries`). Jede Abfrage ist an einen Typ gebunden; Schreiben: ContentEntryService.
+ *
+ * @package CMSv2\Core\Services\Content\Types
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Content\Types;
+
+use CMS\Database;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class ContentEntryRepository
+{
+    private static ?self $instance = null;
+
+    private Database $db;
+    private string $prefix;
+    private string $table;
+
+    public static function getInstance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function __construct(?Database $db = null)
+    {
+        $this->db = $db ?? Database::instance();
+        $this->prefix = $this->db->getPrefix();
+        $this->table = $this->prefix . 'content_entries';
+    }
+
+    /** @return array<string, mixed>|null */
+    public function find(ContentTypeDefinition $type, int $id): ?array
+    {
+        $row = $id > 0 ? $this->db->get_row("SELECT * FROM {$this->table} WHERE id = ? AND content_type_id = ? LIMIT 1", [$id, $type->id]) : null;
+
+        return $row !== null ? (array) $row : null;
+    }
+
+    /** Typ eines Eintrags; Verlauf, Medien- und Vorlagenindex kennen nur die (über alle Typen eindeutige) ID. */
+    public function typeOf(int $id): ?ContentTypeDefinition
+    {
+        $typeId = $id > 0 ? $this->db->get_var("SELECT content_type_id FROM {$this->table} WHERE id = ? LIMIT 1", [$id]) : null;
+
+        return is_numeric($typeId) ? ContentTypeRepository::getInstance()->find((int) $typeId) : null;
+    }
+
+    /**
+     * Eintrag zu einem Adressteil. Wie bei Seiten gilt für Englisch zuerst der englische, dann der deutsche Slug.
+     *
+     * @return array<string, mixed>|null jeder Status, die Sichtbarkeit prüft der Aufrufer
+     */
+    public function findBySlug(ContentTypeDefinition $type, string $slug, string $locale): ?array
+    {
+        if ($slug === '') {
+            return null;
+        }
+        $row = $locale === 'en'
+            ? $this->db->get_row(
+                "SELECT e.*, u.display_name AS author_name FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
+                 WHERE e.content_type_id = ? AND (e.slug_en = ? OR e.slug = ?) ORDER BY (e.slug_en = ?) DESC, e.id ASC LIMIT 1",
+                [$type->id, $slug, $slug, $slug]
+            )
+            : $this->db->get_row(
+                "SELECT e.*, u.display_name AS author_name FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
+                 WHERE e.content_type_id = ? AND e.slug = ? LIMIT 1",
+                [$type->id, $slug]
+            );
+        if ($row === null) {
+            return null;
+        }
+        $row = (array) $row;
+
+        // Nur englisch gepflegte Einträge haben keine deutsche Ansicht (wie Seiten).
+        return $locale === 'de' && trim((string) $row['title']) === '' ? null : $row;
+    }
+
+    public function countPublic(ContentTypeDefinition $type, string $locale): int
+    {
+        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table} e WHERE " . self::publicWhere($type, $locale));
+    }
+
+    /** @return list<array<string, mixed>> neueste zuerst */
+    public function listPublic(ContentTypeDefinition $type, string $locale, int $offset, int $limit): array
+    {
+        return array_map(static fn (object $row): array => (array) $row, $this->db->get_results(
+            "SELECT e.* FROM {$this->table} e WHERE " . self::publicWhere($type, $locale) . '
+             ORDER BY COALESCE(e.published_at, e.created_at) DESC, e.id DESC LIMIT ' . max(1, min(100, $limit)) . ' OFFSET ' . max(0, $offset)
+        ) ?: []);
+    }
+
+    /** Neueste öffentliche Änderung (für die Prüfwerte der Übersicht) oder ''. */
+    public function lastPublicChange(ContentTypeDefinition $type, string $locale): string
+    {
+        return (string) ($this->db->get_var("SELECT MAX(GREATEST(e.updated_at, COALESCE(e.published_at, e.updated_at))) FROM {$this->table} e WHERE " . self::publicWhere($type, $locale)) ?? '');
+    }
+
+    /**
+     * Adressen für die Sitemap, blockweise nach ID.
+     *
+     * @return \Generator<int, array<string, mixed>> Zeilen mit id, slug, slug_en, title, has_en, updated_at
+     */
+    public function publicRows(ContentTypeDefinition $type, int $batch = 500): \Generator
+    {
+        $lastId = 0;
+        do {
+            $rows = $this->db->get_results(
+                "SELECT e.id, e.slug, e.slug_en, e.title, e.updated_at, e.published_at,
+                        (CHAR_LENGTH(TRIM(COALESCE(e.title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(e.content_en, ''))) > 0) AS has_en
+                 FROM {$this->table} e WHERE " . self::publicWhere($type, 'en') . ' AND e.id > ? ORDER BY e.id ASC LIMIT ' . max(1, $batch),
+                [$lastId]
+            ) ?: [];
+            foreach ($rows as $row) {
+                $lastId = (int) $row->id;
+                yield (array) $row;
+            }
+        } while (count($rows) === $batch);
+    }
+
+    /**
+     * @param array{status?:string, search?:string, author?:int} $filter author > 0: nur Einträge dieses Kontos
+     * @return array{items: list<array<string, mixed>>, total:int, page:int, pages:int}
+     */
+    public function adminList(ContentTypeDefinition $type, array $filter, int $page, int $perPage): array
+    {
+        [$where, $params] = $this->adminWhere($type, $filter);
+        $total = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->table} e WHERE {$where}", $params);
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($pages, $page));
+        $items = $this->db->get_results(
+            "SELECT e.id, e.title, e.title_en, e.slug, e.slug_en, e.status, e.author_id, e.published_at, e.updated_at, e.trashed_at, e.trash_slug,
+                    COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
+             FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
+             WHERE {$where} ORDER BY e.updated_at DESC, e.id DESC LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
+            $params
+        ) ?: [];
+
+        return ['items' => array_map(static fn (object $row): array => (array) $row, $items), 'total' => $total, 'page' => $page, 'pages' => $pages];
+    }
+
+    /** @return array<string, int> Status => Anzahl; `all` ohne Papierkorb */
+    public function statusCounts(ContentTypeDefinition $type, int $authorId = 0): array
+    {
+        [$where, $params] = $this->adminWhere($type, ['status' => 'any', 'author' => $authorId]);
+        $counts = ['all' => 0];
+        foreach ($this->db->get_results("SELECT e.status, COUNT(*) AS n FROM {$this->table} e WHERE {$where} GROUP BY e.status", $params) ?: [] as $row) {
+            $counts[(string) $row->status] = (int) $row->n;
+            $counts['all'] += (string) $row->status !== 'trash' ? (int) $row->n : 0;
+        }
+
+        return $counts;
+    }
+
+    public function slugTaken(ContentTypeDefinition $type, string $slug, int $ignoreId, bool $english = false): bool
+    {
+        return (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->table} WHERE content_type_id = ? AND id <> ? AND " . ($english ? '(slug_en = ? OR slug = ?)' : 'slug = ?'),
+            $english ? [$type->id, $ignoreId, $slug, $slug] : [$type->id, $ignoreId, $slug]
+        ) > 0;
+    }
+
+    /** @return array{0:string, 1:list<mixed>} */
+    private function adminWhere(ContentTypeDefinition $type, array $filter): array
+    {
+        $where = ['e.content_type_id = ?'];
+        $params = [$type->id];
+        $status = (string) ($filter['status'] ?? '');
+        if ($status === '') {
+            $where[] = "e.status <> 'trash'";
+        } elseif ($status !== 'any') {
+            $where[] = 'e.status = ?';
+            $params[] = $status;
+        }
+        if ((int) ($filter['author'] ?? 0) > 0) {
+            $where[] = 'e.author_id = ?';
+            $params[] = (int) $filter['author'];
+        }
+        $search = trim((string) ($filter['search'] ?? ''));
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '%_\\') . '%';
+            $where[] = '(e.title LIKE ? OR e.title_en LIKE ? OR e.slug LIKE ?)';
+            array_push($params, $like, $like, $like);
+        }
+
+        return [implode(' AND ', $where), $params];
+    }
+
+    /** Öffentlich sichtbar und in der Sprache vorhanden; Englisch zeigt ohne Übersetzung die deutsche Fassung. */
+    private static function publicWhere(ContentTypeDefinition $type, string $locale): string
+    {
+        return 'e.content_type_id = ' . $type->id . ' AND ' . \cms_post_publication_where('e')
+            . ($locale === 'de' ? " AND e.title <> ''" : '');
+    }
+}

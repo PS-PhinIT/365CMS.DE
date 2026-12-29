@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Beiträge und Seiten: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
+ * Beiträge, Seiten und Einträge eigener Inhaltstypen: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
  */
 final class ContentTableReferenceExtractor implements MediaReferenceExtractor, MediaReferenceTitles
 {
@@ -41,6 +41,12 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
     public static function pages(): self
     {
         return new self('page', 'Seite', 'pages', '/admin/pages?action=edit&id=', ['excerpt']);
+    }
+
+    /** 4.4.0: Einträge aller eigenen Inhaltstypen (eine Tabelle, IDs über alle Typen eindeutig). */
+    public static function entries(): self
+    {
+        return new self('content_entry', 'Eintrag', 'content_entries', '/admin/content-entries?action=edit&id=', ['excerpt', 'excerpt_en']);
     }
 
     public function contentType(): string

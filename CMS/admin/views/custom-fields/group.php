@@ -36,7 +36,7 @@ $cfTargets = (array) ($cfGroup['targets'] ?? []);
                 </div>
                 <fieldset class="mb-3">
                     <legend class="form-label required">Erscheint bei</legend>
-                    <?php foreach (CustomFieldDefinitionRepository::TARGETS as $cfTarget => $cfTargetLabel): ?>
+                    <?php foreach (CustomFieldDefinitionRepository::targets() as $cfTarget => $cfTargetLabel): ?>
                         <label class="form-check">
                             <input type="checkbox" class="form-check-input" name="targets[]" value="<?= $cfE($cfTarget) ?>"<?= in_array($cfTarget, $cfTargets, true) ? ' checked' : '' ?>>
                             <span class="form-check-label"><?= $cfE($cfTargetLabel) ?></span>

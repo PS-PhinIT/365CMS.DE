@@ -70,6 +70,15 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
      */
     abstract protected function deleteDependentData(int $id): array;
 
+    /**
+     * Zusätzliche Bedingung (` AND …`) für Tabellen, die sich mehrere Typen teilen (4.4.0, eigene Inhaltstypen); `$alias` mit
+     * Punkt, z. B. `t.`. Nur feste Werte, keine Platzhalter.
+     */
+    protected function scopeSql(string $alias = ''): string
+    {
+        return '';
+    }
+
     public function countTrashed(string $search = ''): int
     {
         [$where, $params] = $this->trashWhere($search);
@@ -129,7 +138,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     public function isTrashed(int $id): bool
     {
         return $id > 0 && (string) ($this->db->get_var(
-            "SELECT status FROM {$this->prefix}{$this->table()} WHERE id = ? LIMIT 1",
+            "SELECT status FROM {$this->prefix}{$this->table()} WHERE id = ?{$this->scopeSql()} LIMIT 1",
             [$id]
         ) ?? '') === 'trash';
     }
@@ -333,7 +342,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     {
         try {
             $this->db->execute(
-                "UPDATE {$this->prefix}{$this->table()} SET trashed_at = ?, updated_at = updated_at WHERE status = 'trash' AND trashed_at IS NULL",
+                "UPDATE {$this->prefix}{$this->table()} SET trashed_at = ?, updated_at = updated_at WHERE status = 'trash' AND trashed_at IS NULL{$this->scopeSql()}",
                 [date('Y-m-d H:i:s')]
             );
         } catch (\Throwable $e) {
@@ -344,7 +353,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
         }
 
         $ids = $this->db->get_col(
-            "SELECT id FROM {$this->prefix}{$this->table()} WHERE status = 'trash' AND trashed_at < ? ORDER BY trashed_at ASC, id ASC LIMIT ?",
+            "SELECT id FROM {$this->prefix}{$this->table()} WHERE status = 'trash' AND trashed_at < ?{$this->scopeSql()} ORDER BY trashed_at ASC, id ASC LIMIT ?",
             [$trashedBefore->format('Y-m-d H:i:s'), max(1, $limit)]
         );
 
@@ -356,7 +365,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
      */
     protected function trashWhere(string $search): array
     {
-        $where = "t.status = 'trash'";
+        $where = "t.status = 'trash'" . $this->scopeSql('t.');
         $params = [];
         $search = trim($search);
         if ($search !== '') {
@@ -383,7 +392,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
 
         $trashColumns = $this->supportsSlugParking() ? ', trash_slug, trash_slug_en' : '';
         $row = $this->db->get_row(
-            "SELECT id, title, title_en, status, previous_status, slug, slug_en{$trashColumns} FROM {$this->prefix}{$this->table()} WHERE id = ? LIMIT 1",
+            "SELECT id, title, title_en, status, previous_status, slug, slug_en{$trashColumns} FROM {$this->prefix}{$this->table()} WHERE id = ?{$this->scopeSql()} LIMIT 1",
             [$id]
         );
         if ($row === null) {
@@ -410,7 +419,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     protected function isSlugTaken(string $slug, int $ignoreId): bool
     {
         return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}{$this->table()} WHERE slug = ? AND id <> ?",
+            "SELECT COUNT(*) FROM {$this->prefix}{$this->table()} WHERE slug = ? AND id <> ?{$this->scopeSql()}",
             [$slug, $ignoreId]
         ) > 0;
     }
@@ -418,7 +427,7 @@ abstract class AbstractContentTrashProvider implements TrashableProvider
     protected function isLocalizedSlugTaken(string $slug, int $ignoreId): bool
     {
         return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}{$this->table()} WHERE (slug_en = ? OR slug = ?) AND id <> ?",
+            "SELECT COUNT(*) FROM {$this->prefix}{$this->table()} WHERE (slug_en = ? OR slug = ?) AND id <> ?{$this->scopeSql()}",
             [$slug, $slug, $ignoreId]
         ) > 0;
     }

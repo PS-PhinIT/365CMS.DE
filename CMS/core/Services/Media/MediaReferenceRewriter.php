@@ -35,6 +35,8 @@ final class MediaReferenceRewriter
         'pages' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'page_meta_json', 'custom_fields_json'], 'type' => 'page'],
         'post_revisions' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'custom_fields_json'], 'type' => ''],
         'page_revisions' => ['columns' => ['content', 'content_en', 'excerpt', 'page_meta_json', 'custom_fields_json'], 'type' => ''],
+        'content_entries' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'custom_fields_json'], 'type' => 'content_entry'],
+        'content_entry_revisions' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'custom_fields_json'], 'type' => ''],
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],

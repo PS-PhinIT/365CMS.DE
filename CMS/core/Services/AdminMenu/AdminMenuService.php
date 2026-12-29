@@ -260,7 +260,7 @@ final class AdminMenuService
 
         $preferred = function_exists('cms_admin_menu_get_preferred_parents') ? cms_admin_menu_get_preferred_parents() : [];
 
-        return MenuRegistry::create($registeredPluginMenus, $preferred, $isAssigned, rtrim($siteUrl, '/'));
+        return MenuRegistry::create($registeredPluginMenus, $preferred, $isAssigned, rtrim($siteUrl, '/'), [...CoreCatalog::items(), ...CoreCatalog::contentTypeItems()]);
     }
 
     public function builder(): MenuBuilder
@@ -366,6 +366,7 @@ final class AdminMenuService
             'site' => $active['site_key'],
             'layout_version' => $active['version'],
             'plugins' => $registry->pluginFingerprint(),
+            'content_types' => array_map(static fn (AdminMenuItem $item): array => [$item->id, $item->label, $item->icon], CoreCatalog::contentTypeItems()),
             'capabilities' => $capabilities,
             'modules' => $modules,
             'files' => $files,
@@ -458,7 +459,7 @@ final class AdminMenuService
     {
         if (self::$catalogIds === null) {
             self::$catalogIds = [];
-            foreach (CoreCatalog::items() as $item) {
+            foreach ([...CoreCatalog::items(), ...CoreCatalog::contentTypeItems()] as $item) {
                 self::$catalogIds[$item->id] = true;
             }
         }

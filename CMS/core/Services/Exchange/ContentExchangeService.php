@@ -579,9 +579,16 @@ final class ContentExchangeService
         $db = Database::instance();
         $p = $db->getPrefix();
         try {
+            $ids = [];
+            foreach ($this->providers() as $provider) {
+                if ($provider instanceof ReportsExchangeAuthors) {
+                    array_push($ids, ...array_map('intval', $provider->exchangeAuthorIds()));
+                }
+            }
+            $more = $ids !== [] ? ' OR u.id IN (' . implode(',', array_unique($ids)) . ')' : '';
             $rows = $db->execute(
                 "SELECT DISTINCT u.id, u.username, u.display_name FROM {$p}users u
-                 WHERE u.id IN (SELECT author_id FROM {$p}posts) OR u.id IN (SELECT author_id FROM {$p}pages)"
+                 WHERE u.id IN (SELECT author_id FROM {$p}posts) OR u.id IN (SELECT author_id FROM {$p}pages)" . $more
             )->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\Throwable) {
             return [];

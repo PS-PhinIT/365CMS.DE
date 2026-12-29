@@ -34,7 +34,7 @@ $wfCanPublish = $wfService->canPublish($wfType, $wfUserId, (int) ($workflowPanel
 $wfHistory = $wfService->history($wfType, $wfId, 20);
 $wfPreviewLinks = $wfStatus !== ContentStatus::TRASH ? $wfService->activePreviewLinks($wfType, $wfId) : [];
 $wfSecondPerson = $wfService->isSecondPersonRequired();
-$wfLabel = $wfType === ContentWorkflow::TYPE_PAGE ? 'Seite' : 'Beitrag';
+$wfLabel = ContentWorkflow::typeLabel($wfType);
 $wfEsc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
 $wfDate = static function (string $value): string {
     $timestamp = strtotime($value);
@@ -99,7 +99,7 @@ $wfCommentId = 'workflowComment' . ucfirst($wfType);
 
         <h4 class="h5 mb-1">Verlauf</h4>
         <?php if ($wfHistory === []): ?>
-            <p class="form-hint mb-0">Noch keine Einträge für diese<?php echo $wfType === ContentWorkflow::TYPE_PAGE ? ' Seite' : 'n Beitrag'; ?>.</p>
+            <p class="form-hint mb-0">Noch keine Einträge im Verlauf.</p>
         <?php else: ?>
             <ol class="list-unstyled mb-0 cms-workflow-history" aria-label="Freigabe-Verlauf: <?php echo $wfEsc($wfLabel); ?>">
                 <?php foreach ($wfHistory as $wfEvent): ?>

@@ -38,6 +38,7 @@ final class Registry
         SearchIndexHooks::class,
         ContentExchangeHooks::class,
         MediaFeatureHooks::class,
+        ContentTypeHooks::class,
         ContentWorkflowHooks::class,
         SponsoredContentHooks::class,
         ReusableBlockHooks::class,

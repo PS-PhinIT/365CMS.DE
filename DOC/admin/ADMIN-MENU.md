@@ -132,7 +132,7 @@ Unzulässige Zeichen im Slug werden durch `-` ersetzt. Administratoren können P
 - Profil *Klassisch*: Die frühere Gruppe *Seiten* (nur noch „Alle Seiten“) ist in *Beiträge* aufgegangen; die Gruppe `posts` heißt jetzt **„Inhalte“** (Unterpunkte *Beiträge*, *Seiten*, *Kategorien*, *Schlagwörter*, *Redaktionskalender*).
 - Profil *Klassisch*: Neue Gruppe `building-blocks` **„Bausteine“** (Symbol Puzzle) mit *EditorJS Block Vorlagen* (`content.reusable-blocks`, `/admin/reusable-blocks`), *Knowledgebase*, *Hub-Sites*, *Tabellen* und *Inhaltsverzeichnis*. Diese Punkte gelten für Seiten und Beiträge gemeinsam und standen vorher unter *Seiten* bzw. *Medien*.
 - Profil *Strukturiert*: „EditorJS Block Vorlagen“ steht in der Gruppe *Medien*.
-- Seit 4.4.0: *Eigene Felder* (`content.custom-fields`, `/admin/custom-fields`) in *Klassisch* unter *Bausteine*, in *Strukturiert* unter *Redaktion*.
+- Seit 4.4.0: *Eigene Felder* (`content.custom-fields`, `/admin/custom-fields`) in *Klassisch* unter *Bausteine*, in *Strukturiert* unter *Redaktion*. Daneben *Inhaltstypen* (`content.content-types`, `/admin/content-types`). Jeder eigene Inhaltstyp bekommt einen Eintrag `content.type-<schlüssel>` in der Gruppe, in der *Seiten* steht.
 - Neue Katalog-Einträge: `subscriptions.payments` (*Zahlungen*), `settings.sso` (*SSO (Entra ID)*), `system.webhooks` (*Webhooks*), dazu die Seite *Backup-Einstellungen*.
 - **Eigene, gespeicherte Layouts bleiben unverändert**; neue Einträge landen dort in der Auffanggruppe (siehe Reihenfolge oben).
 

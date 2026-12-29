@@ -996,11 +996,18 @@ class Bootstrap
                 $last = (string) get_option('sitemap_scheduled_check_at', '');
                 if ($last !== '') {
                     $db = Database::instance();
-                    $live = $db->get_var(
-                        "SELECT 1 FROM {$db->getPrefix()}posts WHERE status = 'published' AND published_at > ? AND published_at <= ? LIMIT 1",
-                        [$last, $now]
-                    );
-                    if ($live !== null && $live !== false) {
+                    $live = false;
+                    foreach (['posts', 'content_entries'] as $scheduledTable) {
+                        try {
+                            $live = $live || (string) $db->get_var(
+                                "SELECT 1 FROM {$db->getPrefix()}{$scheduledTable} WHERE status = 'published' AND published_at > ? AND published_at <= ? LIMIT 1",
+                                [$last, $now]
+                            ) === '1';
+                        } catch (\Throwable) {
+                            // `content_entries` fehlt, solange das Datenbank-Update auf 4.4.0 aussteht.
+                        }
+                    }
+                    if ($live) {
                         Services\SEOService::getInstance()->invalidateSavedSitemaps();
                         // Release-Prüfung 4.1.0 (PERF, cache:1): neu live gegangene Beiträge erscheinen in Listen anderer Seiten.
                         CacheManager::bumpSiteContentVersion();
@@ -1012,7 +1019,7 @@ class Bootstrap
         }, 46);
         // Sitemaps nach Inhaltsänderungen verwerfen: die nächste Anfrage auf /sitemap.xml erzeugt
         // das Bundle neu, statt bis zum nächsten Tages-Cron veraltete URLs auszuliefern.
-        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted'] as $sitemapInvalidationHook) {
+        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted'] as $sitemapInvalidationHook) {
             Hooks::addAction($sitemapInvalidationHook, static function (): void {
                 try {
                     Services\SEOService::getInstance()->invalidateSavedSitemaps();

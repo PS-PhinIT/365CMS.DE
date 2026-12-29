@@ -146,6 +146,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Sign-in with Microsoft Entra ID (SSO, 4.1.0) | [admin/security/SSO-ENTRA.md](admin/security/SSO-ENTRA.md) |
 | Four-eyes review, preview links | [admin/pages-posts/REVIEW.md](admin/pages-posts/REVIEW.md) |
 | EditorJS block templates | [admin/pages-posts/BLOCK-TEMPLATES.md](admin/pages-posts/BLOCK-TEMPLATES.md) |
+| Content types | [admin/pages-posts/CONTENT-TYPES.md](admin/pages-posts/CONTENT-TYPES.md) |
 | Custom fields | [admin/pages-posts/CUSTOM-FIELDS.md](admin/pages-posts/CUSTOM-FIELDS.md) |
 | Editor.js block "Zeitleiste" (timeline) | [admin/pages-posts/TIMELINE.md](admin/pages-posts/TIMELINE.md) |
 | Editor.js block "Vorfallsanzeige" (incident timeline: outages, vulnerabilities, CVE, maintenance) | [admin/pages-posts/INCIDENTS.md](admin/pages-posts/INCIDENTS.md) |

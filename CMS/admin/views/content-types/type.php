@@ -1,0 +1,154 @@
+<?php
+declare(strict_types=1);
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Eigene Inhaltstypen – Typ anlegen/bearbeiten.
+ *
+ * @var array<string, mixed> $ctData
+ * @var array<string, mixed> $ctValues
+ * @var int $ctId
+ * @var callable $ctE
+ * @var string $csrfToken
+ */
+
+use CMS\Services\Content\Types\ContentTypeDefinition;
+
+$ctInput = static function (string $name, string $label, string $hint = '', bool $required = false, int $max = 150) use ($ctValues, $ctE): string {
+    $id = 'ct' . str_replace('_', '', ucwords($name, '_'));
+
+    return '<label class="form-label' . ($required ? ' required' : '') . '" for="' . $id . '">' . $ctE($label) . '</label>'
+        . '<input type="text" class="form-control" id="' . $id . '" name="' . $name . '" maxlength="' . $max . '" value="' . $ctE($ctValues[$name] ?? '') . '"'
+        . ($required ? ' required' : '') . ($hint !== '' ? ' aria-describedby="' . $id . 'Hint"' : '') . '>'
+        . ($hint !== '' ? '<div class="form-hint" id="' . $id . 'Hint">' . $ctE($hint) . '</div>' : '');
+};
+$ctFlags = [
+    'Bearbeiten' => ['content' => 'Inhalt mit Block-Editor', 'excerpt' => 'Kurztext', 'image' => 'Beitragsbild'],
+    'Website' => ['archive' => 'Übersichtsseite mit allen Einträgen', 'search' => 'In der Suche', 'sitemap' => 'In der Sitemap', 'is_active' => 'Aktiv: öffentlich erreichbar'],
+];
+$ctIconNames = ['box' => 'Kiste', 'list-details' => 'Liste', 'photo' => 'Bild', 'calendar' => 'Kalender', 'tags' => 'Etiketten', 'users' => 'Personen', 'star' => 'Stern', 'book' => 'Buch', 'map' => 'Karte', 'building' => 'Gebäude'];
+$ctEntries = (int) ($ctData['entries'] ?? 0);
+$ctGroups = (array) ($ctData['field_groups'] ?? []);
+?>
+<div class="row g-4">
+    <div class="col-lg-8">
+        <form method="post" action="<?= $ctE(ContentTypesModule::ROUTE) ?>">
+            <input type="hidden" name="csrf_token" value="<?= $ctE($csrfToken) ?>">
+            <input type="hidden" name="action" value="save">
+            <input type="hidden" name="id" value="<?= $ctId ?>">
+
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Bezeichnung und Adresse</h3></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6"><?= $ctInput('label', 'Mehrzahl', 'Name im Menü und Überschrift der Übersicht, z. B. „Referenzen“.', true) ?></div>
+                        <div class="col-md-6"><?= $ctInput('singular', 'Einzahl', 'Zum Beispiel „Referenz“. Leer: wie Mehrzahl.') ?></div>
+                        <div class="col-md-6"><?= $ctInput('label_en', 'Mehrzahl (English)', 'Für englische Seiten. Leer: deutsche Bezeichnung.') ?></div>
+                        <div class="col-md-6"><?= $ctInput('singular_en', 'Einzahl (English)') ?></div>
+                        <div class="col-md-6">
+                            <?php if ($ctId > 0): ?>
+                                <div class="form-label">Schlüssel</div>
+                                <div class="form-control-plaintext"><code><?= $ctE($ctValues['key']) ?></code></div>
+                                <div class="form-hint">Steht nach dem Anlegen fest: Rechte, eigene Felder und Vorlagen verweisen darauf.</div>
+                            <?php else: ?>
+                                <?= $ctInput('key', 'Schlüssel', 'Kleinbuchstaben, Ziffern, Unterstriche. Leer: aus der Mehrzahl gebildet. Später nicht mehr änderbar.', false, 30) ?>
+                            <?php endif; ?>
+                        </div>
+                        <div class="col-md-6"><?= $ctInput('route_prefix', 'Adressanfang', 'Einträge liegen unter /adressanfang/slug. Leer: wie der Schlüssel.' . ($ctEntries > 0 ? ' Alte Adressen leiten nach einer Änderung nicht weiter.' : ''), false, 60) ?></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Bereiche</h3></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <?php foreach ($ctFlags as $ctLegend => $ctItems): ?>
+                            <fieldset class="col-md-6">
+                                <legend class="form-label"><?= $ctE($ctLegend) ?></legend>
+                                <?php foreach ($ctItems as $ctFlag => $ctFlagLabel): ?>
+                                    <label class="form-check">
+                                        <input type="checkbox" class="form-check-input" name="<?= $ctE($ctFlag) ?>" value="1"<?= !empty($ctValues[$ctFlag]) ? ' checked' : '' ?>>
+                                        <span class="form-check-label"><?= $ctE($ctFlagLabel) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </fieldset>
+                        <?php endforeach; ?>
+                    </div>
+                    <p class="form-hint mb-0">Abgeschaltete Bereiche löschen keine Inhalte. Nach dem Wiedereinschalten sind die Werte wieder da.</p>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Übersicht und Darstellung</h3></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6"><?= $ctInput('description', 'Einleitung der Übersicht', 'Auch Meta-Beschreibung der Übersicht.', false, 500) ?></div>
+                        <div class="col-md-6"><?= $ctInput('description_en', 'Einleitung (English)', '', false, 500) ?></div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ctPerPage">Einträge je Übersichtsseite</label>
+                            <input type="number" class="form-control" id="ctPerPage" name="per_page" min="1" max="100" value="<?= $ctE($ctValues['per_page'] ?? 12) ?>">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="ctIcon">Symbol im Adminmenü</label>
+                            <select class="form-select" id="ctIcon" name="icon">
+                                <?php foreach (ContentTypeDefinition::ICONS as $ctIcon): ?>
+                                    <option value="<?= $ctE($ctIcon) ?>"<?= ($ctValues['icon'] ?? '') === $ctIcon ? ' selected' : '' ?>><?= $ctE($ctIconNames[$ctIcon] ?? $ctIcon) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mb-4">
+                <button type="submit" class="btn btn-primary"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $ctId > 0 ? 'Speichern' : 'Inhaltstyp anlegen' ?></button>
+                <a class="btn" href="<?= $ctE(ContentTypesModule::ROUTE) ?>">Abbrechen</a>
+            </div>
+        </form>
+    </div>
+
+    <?php if ($ctId > 0): ?>
+        <div class="col-lg-4">
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Eigene Felder</h3></div>
+                <div class="card-body">
+                    <p class="mb-2"><?= $ctGroups === [] ? 'Noch keine Feldgruppe zugeordnet.' : 'Feldgruppen: ' . $ctE(implode(', ', $ctGroups)) ?></p>
+                    <a href="/admin/custom-fields">Eigene Felder verwalten</a>
+                </div>
+            </div>
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Rechte</h3></div>
+                <div class="card-body">
+                    <p>Unter „Rollen“ vergibst du:</p>
+                    <ul class="mb-0">
+                        <li><code>edit_content_<?= $ctE($ctValues['key']) ?></code>: eigene Einträge schreiben und einreichen</li>
+                        <li><code>manage_content_<?= $ctE($ctValues['key']) ?></code>: alle Einträge bearbeiten und veröffentlichen</li>
+                    </ul>
+                </div>
+            </div>
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title">Löschen</h3></div>
+                <div class="card-body">
+                    <?php if ($ctEntries > 0): ?>
+                        <p class="mb-0">Der Typ hat noch <?= $ctEntries ?> <?= $ctEntries === 1 ? 'Eintrag' : 'Einträge' ?>, auch im Papierkorb. Lösche sie zuerst endgültig, oder schalte den Typ ab.</p>
+                    <?php else: ?>
+                        <form method="post" action="<?= $ctE(ContentTypesModule::ROUTE) ?>">
+                            <input type="hidden" name="csrf_token" value="<?= $ctE($csrfToken) ?>">
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="id" value="<?= $ctId ?>">
+                            <label class="form-check mb-2">
+                                <input type="checkbox" class="form-check-input" name="confirmed" value="1" required>
+                                <span class="form-check-label">Inhaltstyp samt vergebener Rechte löschen.</span>
+                            </label>
+                            <button type="submit" class="btn btn-outline-danger w-100"><i class="ti ti-trash me-1" aria-hidden="true"></i>Löschen</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+</div>

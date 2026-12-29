@@ -22,7 +22,7 @@ final class RevisionMaintenanceService
     public const KEEP_OPTIONS = [20, 10, 5];
 
     /** Tabelle (ohne Präfix) => Spalte mit der ID des Inhalts */
-    public const TABLES = ['post_revisions' => 'post_id', 'page_revisions' => 'page_id'];
+    public const TABLES = ['post_revisions' => 'post_id', 'page_revisions' => 'page_id', 'content_entry_revisions' => 'entry_id'];
 
     private const DELETE_CHUNK = 200;
 
@@ -75,6 +75,10 @@ final class RevisionMaintenanceService
     /** @return array<int,int> Inhalts-ID => Anzahl der Revisionen, nur Inhalte mit mehr als `$min` */
     private function perContent(string $table, string $column, int $min): array
     {
+        // Tabellen neuer Versionen fehlen, solange das Datenbank-Update aussteht.
+        if (!$this->db->tableExists($this->db->getPrefix() . $table)) {
+            return [];
+        }
         $rows = $this->db->get_results(
             "SELECT {$column} AS content_id, COUNT(*) AS revisions FROM {$this->db->getPrefix()}{$table} GROUP BY {$column} HAVING COUNT(*) > " . $min
         );

@@ -5,13 +5,13 @@
 
 ## English (summary)
 
-*Eigene Felder* (custom fields) add structured values to posts and pages. A field group bundles fields and defines whether they appear for posts, pages or both. Values are stored as versioned JSON in `custom_fields_json` next to the content and in every revision, so saving, autosave, restoring a post revision, the recycle bin, search and import/export keep them. Every value is checked against its definition when it is saved, imported and read. Only active, public fields reach the website. Deleting a definition never deletes values. Themes read fields through `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` and `cms_custom_fields_html()`. Values currently apply to all languages of a content item.
+*Eigene Felder* (custom fields) add structured values to posts, pages and entries of your own content types. A field group bundles fields and defines the types they appear for. Values are stored as versioned JSON in `custom_fields_json` next to the content and in every revision, so saving, autosave, restoring a post revision, the recycle bin, search and import/export keep them. Every value is checked against its definition when it is saved, imported and read. Only active, public fields reach the website. Deleting a definition never deletes values. Themes read fields through `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` and `cms_custom_fields_html()`. Values currently apply to all languages of a content item.
 
 ## Deutsch
 
 ### Feldgruppe und Felder
 
-Eine Feldgruppe hat einen Namen, die Inhaltstypen (Beiträge, Seiten), eine Reihenfolge und die Ausgabe: *Nur über das Theme* oder *Automatisch unter dem Inhalt*. Jedes Feld hat Bezeichnung, Schlüssel und Typ. **Schlüssel und Typ stehen nach dem Anlegen fest**, weil gespeicherte Werte am Schlüssel hängen. Schlüssel sind über alle Gruppen eindeutig; Spaltennamen wie `title` sind gesperrt.
+Eine Feldgruppe hat einen Namen, die Inhaltstypen (Beiträge, Seiten, [eigene Typen](CONTENT-TYPES.md)), eine Reihenfolge und die Ausgabe: *Nur über das Theme* oder *Automatisch unter dem Inhalt*. Jedes Feld hat Bezeichnung, Schlüssel und Typ. **Schlüssel und Typ stehen nach dem Anlegen fest**, weil gespeicherte Werte am Schlüssel hängen. Schlüssel sind über alle Gruppen eindeutig; Spaltennamen wie `title` sind gesperrt.
 
 | Typ | Wert | Prüfung |
 |---|---|---|
@@ -34,7 +34,7 @@ Eine Feldgruppe hat einen Namen, die Inhaltstypen (Beiträge, Seiten), eine Reih
 
 ### Im Editor
 
-Beiträge und Seiten zeigen die Karte *Eigene Felder*, sobald es aktive Felder für den Typ gibt. Eine ungültige Eingabe lehnt das Speichern mit Meldung ab, die Eingaben bleiben im Formular. Der Autosave überspringt ungültige Werte. Die Werte gelten für alle Sprachfassungen.
+Beiträge, Seiten und Einträge eigener Typen zeigen die Karte *Eigene Felder*, sobald es aktive Felder für den Typ gibt. Eine ungültige Eingabe lehnt das Speichern mit Meldung ab, die Eingaben bleiben im Formular. Der Autosave überspringt ungültige Werte. Die Werte gelten für alle Sprachfassungen.
 
 ### Was mit Werten passiert
 

@@ -116,6 +116,9 @@ if (!function_exists('cms_custom_fields_type')) {
  */
 function cms_custom_fields_type(array|object $content): ?string {
     $row = is_array($content) ? $content : get_object_vars($content);
+    if ((int) ($row['content_type_id'] ?? 0) > 0) {
+        return \CMS\Services\Content\Types\ContentTypeRepository::getInstance()->find((int) $row['content_type_id'])?->key;
+    }
     foreach (['post' => ['post_template', 'post_meta_json'], 'page' => ['page_template', 'page_meta_json']] as $type => $columns) {
         foreach ($columns as $column) {
             if (array_key_exists($column, $row)) {

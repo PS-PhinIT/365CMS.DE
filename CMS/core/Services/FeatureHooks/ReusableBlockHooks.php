@@ -26,7 +26,7 @@ if (!defined('ABSPATH')) {
 
 final class ReusableBlockHooks
 {
-    private const TABLES = ['post' => 'posts', 'page' => 'pages'];
+    private const TABLES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries'];
 
     public static function register(): void
     {
@@ -51,11 +51,18 @@ final class ReusableBlockHooks
         Hooks::addAction('cms_after_page_save', static function (mixed $id = 0): void {
             self::sync('page', (int) $id);
         }, 30);
+        Hooks::addAction('cms_after_content_entry_save', static function (mixed $id = 0): void {
+            self::sync('content_entry', (int) $id);
+        }, 30);
         Hooks::addAction('post_deleted', static function (mixed $id = 0): void {
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('post', (int) $id));
         });
         Hooks::addAction('page_deleted', static function (mixed $id = 0): void {
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('page', (int) $id));
+        });
+
+        Hooks::addAction('content_entry_deleted', static function (mixed $id = 0): void {
+            self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('content_entry', (int) $id));
         });
 
         Hooks::addAction(MediaUsageIndex::REGISTER_ACTION, static function (mixed $index = null): void {

@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-abstract class AbstractTableSearchProvider implements SearchDocumentProvider, RendersOwnSearchResults, ReportsChangedDocuments
+abstract class AbstractTableSearchProvider implements SearchDocumentProvider, ReportsChangedDocuments
 {
     private const EXCERPT_LENGTH = 300;
     private const MAX_BATCH = 500;
@@ -56,6 +56,12 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
      * @param array<string, mixed> $row
      */
     abstract protected function buildUrl(array $row, string $locale): string;
+
+    /** Zusätzliche feste Bedingung (Alias `c`) für Tabellen, die sich mehrere Typen teilen (4.4.0, eigene Inhaltstypen). */
+    protected function scopeCondition(): string
+    {
+        return '';
+    }
 
     public function countDocuments(string $locale): int
     {
@@ -141,7 +147,8 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
 
         try {
             $ids = $this->db->get_col(
-                'SELECT c.id FROM ' . $this->tableName() . ' c WHERE ' . implode(' OR ', $conditions)
+                'SELECT c.id FROM ' . $this->tableName() . ' c WHERE (' . implode(' OR ', $conditions) . ')'
+                . ($this->scopeCondition() !== '' ? ' AND ' . $this->scopeCondition() : '')
                 . ' ORDER BY c.id ASC LIMIT ' . max(1, $limit),
                 $params
             );
@@ -229,6 +236,9 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         }
         if ($this->hasColumn('trashed_at')) {
             $conditions[] = 'c.trashed_at IS NULL';
+        }
+        if ($this->scopeCondition() !== '') {
+            $conditions[] = $this->scopeCondition();
         }
         if ($localeCondition !== '') {
             $conditions[] = '(' . $localeCondition . ')';

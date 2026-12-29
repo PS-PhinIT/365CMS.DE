@@ -94,7 +94,7 @@ final class CustomFieldGroupExchangeProvider implements ExchangeProvider
     {
         $name = ExchangeSupport::text($record['name'] ?? '', 150);
         $slug = mb_substr(ExchangeSupport::slug(is_string($record['slug'] ?? null) ? $record['slug'] : '', $name), 0, 90);
-        $targets = is_array($record['targets'] ?? null) ? array_intersect(array_keys(CustomFieldDefinitionRepository::TARGETS), array_filter($record['targets'], 'is_string')) : [];
+        $targets = is_array($record['targets'] ?? null) ? array_intersect(array_keys(CustomFieldDefinitionRepository::targets()), array_filter($record['targets'], 'is_string')) : [];
         if ($name === '' || $slug === '' || $targets === []) {
             return new ImportPreview(ImportPreview::ACTION_INVALID, $name !== '' ? $name : '#' . (int) ($record['id'] ?? 0), '', (string) __('exchange.error.invalid_record'));
         }

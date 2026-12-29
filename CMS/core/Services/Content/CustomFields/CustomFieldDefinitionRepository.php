@@ -14,6 +14,7 @@ namespace CMS\Services\Content\CustomFields;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Slug;
 
 if (!defined('ABSPATH')) {
@@ -22,7 +23,7 @@ if (!defined('ABSPATH')) {
 
 final class CustomFieldDefinitionRepository
 {
-    /** Inhaltstypen, an die sich Gruppen binden lassen. @var array<string, string> */
+    /** Kerntypen, an die sich Gruppen binden lassen; samt eigenen Inhaltstypen: targets(). @var array<string, string> */
     public const TARGETS = ['post' => 'Beiträge', 'page' => 'Seiten'];
 
     public const DISPLAY_NONE = 'none';
@@ -67,6 +68,17 @@ final class CustomFieldDefinitionRepository
     public function forget(): void
     {
         $this->groups = null;
+    }
+
+    /** @return array<string, string> Typ => Bezeichnung: Beiträge, Seiten und eigene Inhaltstypen, auch inaktive */
+    public static function targets(): array
+    {
+        $targets = self::TARGETS;
+        foreach (ContentTypeRepository::getInstance()->all() as $type) {
+            $targets[$type->key] ??= $type->label;
+        }
+
+        return $targets;
     }
 
     // ── Lesen ───────────────────────────────────────────────────────────────
@@ -388,7 +400,7 @@ final class CustomFieldDefinitionRepository
     /** @return list<string> */
     private static function normalizeTargets(mixed $targets): array
     {
-        return array_values(array_intersect(array_keys(self::TARGETS), is_array($targets) ? array_filter($targets, 'is_string') : []));
+        return array_values(array_intersect(array_keys(self::targets()), is_array($targets) ? array_filter($targets, 'is_string') : []));
     }
 
     private static function sortOrder(mixed $value): int

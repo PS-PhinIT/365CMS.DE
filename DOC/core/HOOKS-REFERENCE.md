@@ -114,6 +114,16 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_custom_fields_html` | Filter | `string $html, array $values, array\|object $content, string $locale` | seit 4.4.0: Liste der eigenen Felder aus `cms_custom_fields_html()`; Rückgabe ist HTML und muss escaped sein ([CUSTOM-FIELDS.md](../admin/pages-posts/CUSTOM-FIELDS.md)) |
 | `cms_link_rel_policy` | Filter | `list<string> $add, string $href, string $rel, LinkContext $context, bool $external` | seit 4.3.5: zusätzliche `rel`-Tokens je Link beim Ausgeben von Beiträgen, Seiten und Feed-Volltext. Nur Werte der `rel`-Allowlist werden übernommen, vorhandene lassen sich nicht entfernen |
 
+### Eigene Inhaltstypen (seit 4.4.0)
+
+| Hook | Typ | Argumente | Hinweis |
+|---|---|---|---|
+| `cms_register_workflow_types` | Action | keine | einmal je Request beim ersten Zugriff auf den Freigabe-Ablauf; weitere Typen mit `ContentWorkflow::registerType()` anmelden |
+| `cms_prepare_content_entry_save_payload` | Filter | `array $values, string $type, array $post, int $id, int $userId` | Werte eines Eintrags vor dem Schreiben |
+| `cms_after_content_entry_save` | Action | `int $id, array $values, array $post` | nach dem Speichern, auch durch Import, Freigabe, Papierkorb und Wiederherstellen (dann `$post` leer) |
+| `content_entry_deleted` | Action | `int $id` | Eintrag endgültig gelöscht |
+| `cms_content_type_saved`, `cms_content_type_deleted` | Action | `string $key, int $id` | Definition gespeichert bzw. gelöscht |
+
 ### Plugins, Admin, Benutzer, Abos
 
 | Hook | Typ | Argumente |

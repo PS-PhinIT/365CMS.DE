@@ -6,19 +6,21 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
-Entwicklungsstand der Linie 4.4 (Welle 1 von 6: eigene Felder). 4.4.0 erscheint erst mit allen Wellen.
+Entwicklungsstand der Linie 4.4 (Wellen 1 und 2: eigene Felder und eigene Inhaltstypen). 4.4.0 erscheint erst mit allen Wellen.
 
 ### Hinzugefügt
 - *Bausteine → Eigene Felder*: Feldgruppen mit elf Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
+- *Bausteine → Inhaltstypen*: eigene Sammlungen neben Beiträgen und Seiten mit Menüpunkt, zwei Rechten je Typ, Übersicht und Einzelansicht (DE/EN), Freigabe mit Vorschau-Link, Fassungen, Papierkorb, Suche, Sitemap, eigenen Feldern sowie Export und Import. Themes überschreiben die Ausgabe mit `content-types/<schlüssel>/archive.php` und `single.php`.
+- Hooks `cms_after_content_entry_save`, `content_entry_deleted`, `cms_prepare_content_entry_save_payload`, `cms_content_type_saved`, `cms_content_type_deleted` und `cms_register_workflow_types`.
 - Theme-Helfer `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` und `cms_custom_fields_html()`, Filter `cms_custom_fields_html`; `cms-default` gibt Gruppen mit automatischer Ausgabe unter dem Inhalt aus.
 - Export/Import: neuer Typ „Eigene Felder (Definitionen)“.
-- Neue Testsuiten `custom-fields` und `schema-v30`.
+- Neue Testsuiten `custom-fields`, `content-entries` und `schema-v30`.
 
 ### Behoben
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
-- Schema v30, nur hinzufügend: Tabellen `custom_field_groups` und `custom_fields`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Schema v30, nur hinzufügend: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries` und `content_entry_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
 
 ## [4.3.9] - 2026-12-28
 

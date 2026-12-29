@@ -17,7 +17,7 @@ CMS/admin/
 ├── *-page.php                 # gemeinsame Controller für Seitengruppen (siehe unten)
 ├── logs/                      # /admin/logs/<section>: index, operational, security-audit, php-errors, channels
 ├── modules/                   # Fachlogik je Bereich
-│   ├── comments/  community/  content/  custom-fields/  dashboard/  downloads/  feeds/  forms/  hub/
+│   ├── comments/  community/  content/  content-types/  custom-fields/  dashboard/  downloads/  feeds/  forms/  hub/
 │   ├── knowledgebase/  landing/  legal/  media/  member/  menus/  newsletter/
 │   ├── pages/  plugins/  posts/  reusable-blocks/  security/  seo/  settings/  subscriptions/
 │   └── system/  tables/  themes/  toc/  trash/  users/
@@ -51,6 +51,8 @@ CMS/admin/
 | `plugin-assignment.php` | *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-assignment`), View `views/settings/plugin-assignment.php` |
 | `reusable-blocks.php` | *EditorJS Block Vorlagen* (`/admin/reusable-blocks`, Recht `blocks.reusable`), Modul `modules/reusable-blocks/ReusableBlocksModule.php`, Views `views/reusable-blocks/{index,list,edit}.php` |
 | `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` |
+| `content-types.php` | *Inhaltstypen* (`/admin/content-types`, Recht `manage_settings`), Modul `modules/content-types/ContentTypesModule.php`, Views `views/content-types/{index,list,type}.php` |
+| `content-entries.php` | Einträge eines Inhaltstyps (`/admin/content-entries?type=<schlüssel>`, Rechte `edit_content_<schlüssel>`/`manage_content_<schlüssel>`), Modul `modules/content-types/ContentEntriesModule.php`, Views `views/content-entries/{index,list,edit}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |
 | `webhooks.php` | *Webhooks* (`/admin/webhooks`, Recht `webhooks.manage`), View `views/system/webhooks.php` |
 | `payments.php` | *Abos › Zahlungen* (`/admin/payments`, Recht `payments.manage`), View `views/subscriptions/payments.php` |

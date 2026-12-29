@@ -427,6 +427,14 @@ final class SeoHeadRenderer
      */
     private function buildHreflangAlternates(array $payload): array
     {
+        // 4.4.0: Seiten mit eigenen Kopfdaten nennen ihre Sprachfassungen selbst (`alternates`).
+        if (is_array($payload['alternates'] ?? null) && $payload['alternates'] !== [] && !empty($payload['robots_index'])
+            && $this->settings->getSetting('technical_hreflang_enabled', '1') !== '0') {
+            $alternates = $payload['alternates'];
+
+            return $alternates + (isset($alternates['de']) ? ['x-default' => $alternates['de']] : []);
+        }
+
         $content = $payload['content_source'] ?? null;
         if ((!is_array($content) && !is_object($content)) || empty($payload['robots_index'])
             || $this->settings->getSetting('technical_hreflang_enabled', '1') === '0'
@@ -531,6 +539,7 @@ final class SeoHeadRenderer
             'schema_type' => (string) ($this->requestMeta['schema_type'] ?? 'WebPage'),
             'url' => $canonicalUrl,
             'content_type' => 'request',
+            'alternates' => (array) ($this->requestMeta['alternates'] ?? []),
             'updated_at' => date(DATE_W3C),
         ];
     }
@@ -552,6 +561,13 @@ final class SeoHeadRenderer
             $value = $this->sanitizeRequestUrl($payload[$key] ?? '');
             if ($value !== '') {
                 $normalized[$key] = $value;
+            }
+        }
+
+        foreach (is_array($payload['alternates'] ?? null) ? $payload['alternates'] : [] as $locale => $url) {
+            $url = $this->sanitizeRequestUrl($url);
+            if ($url !== '' && preg_match('/^[a-z]{2}(?:-[a-z]{2})?$/i', (string) $locale) === 1) {
+                $normalized['alternates'][(string) $locale] = $url;
             }
         }
 

@@ -36,6 +36,7 @@ final class ContentTypeRegistry
         TrashProvider::class,
         ExchangeProvider::class,
         SearchDocumentProvider::class,
+        SitemapEntryProvider::class,
     ];
 
     private static ?self $instance = null;
@@ -114,6 +115,13 @@ final class ContentTypeRegistry
     {
         /** @var array<string, SearchDocumentProvider> */
         return $this->providersFor(SearchDocumentProvider::class);
+    }
+
+    /** @return array<string, SitemapEntryProvider> Typ => Provider in Anmeldereihenfolge */
+    public function sitemapProviders(): array
+    {
+        /** @var array<string, SitemapEntryProvider> */
+        return $this->providersFor(SitemapEntryProvider::class);
     }
 
     public function trashProvider(string $type): ?TrashProvider

@@ -14,11 +14,12 @@ if (!defined('ABSPATH')) {
 
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 
+$cfTargets = CustomFieldDefinitionRepository::targets();
 $cfGroups = (array) ($cfData['groups'] ?? []);
 ?>
 <div class="card mb-4">
     <div class="card-body">
-        <p class="mb-0">Eigene Felder ergänzen Beiträge und Seiten um strukturierte Angaben, zum Beispiel Produktversion, Schwierigkeitsgrad oder Prüfdatum. Eine Feldgruppe fasst zusammengehörige Felder zusammen und legt fest, bei welchen Inhalten sie im Editor erscheinen.</p>
+        <p class="mb-0">Eigene Felder ergänzen Beiträge, Seiten und eigene Inhaltstypen um strukturierte Angaben, zum Beispiel Produktversion, Schwierigkeitsgrad oder Prüfdatum. Eine Feldgruppe fasst zusammengehörige Felder zusammen und legt fest, bei welchen Inhalten sie im Editor erscheinen.</p>
     </div>
 </div>
 
@@ -43,7 +44,7 @@ $cfGroups = (array) ($cfData['groups'] ?? []);
                     <?php foreach ($cfGroups as $cfItem): ?>
                         <tr>
                             <td><a href="<?= $cfE(CustomFieldsModule::url(['action' => 'group', 'id' => (int) $cfItem['id']])) ?>"><?= $cfE($cfItem['name']) ?></a></td>
-                            <td><?= $cfE(implode(', ', array_map(static fn (string $target): string => CustomFieldDefinitionRepository::TARGETS[$target], $cfItem['targets']))) ?></td>
+                            <td><?= $cfE(implode(', ', array_map(static fn (string $target): string => $cfTargets[$target] ?? $target, $cfItem['targets']))) ?></td>
                             <td><?= $cfItem['fields'] === [] ? '<span class="text-secondary">keine</span>' : $cfE(implode(', ', array_map(static fn ($field): string => $field->name, $cfItem['fields']))) ?></td>
                             <td><?= $cfE(CustomFieldDefinitionRepository::DISPLAYS[$cfItem['display']]) ?></td>
                             <td><?= $cfItem['is_active'] ? '<span class="badge bg-green-lt text-green">Aktiv</span>' : '<span class="badge bg-secondary-lt">Inaktiv</span>' ?></td>
