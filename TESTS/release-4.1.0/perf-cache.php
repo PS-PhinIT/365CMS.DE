@@ -30,7 +30,7 @@ T::run('PERF cache:0: Cache leeren lässt Flags und fremde APCu-Schlüssel stehe
 
     $cache = $src('core/CacheManager.php');
     T::check(!preg_match('/glob\(\$this->cacheDir \. \'\*\'\)\s*\?:\s*\[\];\s*(?:\$success|\$count)/', $cache), 'clear()/clearAll() löschen nicht mehr cache/* pauschal');
-    T::check(substr_count($cache, 'foreach ($this->ownCacheFiles() as $file)') === 2, 'clear() und clearAll() löschen nur eigene Dateien');
+    T::check(substr_count($cache, 'foreach ($this->ownCacheFiles() as $file)') === 3, 'clear(), clearAll() und pruneExpired() (4.4.0) löschen nur eigene Dateien');
     T::check(substr_count($cache, 'apcu_clear_cache();') === 1 && str_contains($cache, "new \\APCUIterator('/^' . preg_quote(self::APCU_PREFIX, '/') . '/'"), 'APCu: nur Namensraum 365cms: (Vollleerung nur als Rückfall ohne APCUIterator)');
     T::check(str_contains($cache, "private const APCU_PREFIX = '365cms:';") && str_contains($cache, 'return self::APCU_PREFIX . hash('), 'Präfix der Schlüssel und des Löschmusters ist dieselbe Konstante');
 });

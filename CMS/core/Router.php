@@ -260,6 +260,14 @@ class Router
 
         $this->applyRequestCacheHeaders($routingUri, $method);
 
+        // 4.4.0 (V50-64): Ein Vorabruf darf nichts auslösen; Konto, Bestellung, Downloads und Aktionen lädt erst der Klick.
+        if (Http\PrefetchRequest::isPrefetch() && !Http\PrefetchRequest::isSafePath($routingUri)
+            && Services\OptionStore::getInstance()->get('perf_prefetch', '0') === '1') {
+            http_response_code(503);
+            header('Cache-Control: no-store');
+            return;
+        }
+
         // Apache-ErrorDocument (siehe .htaccess): Der Webserver leitet eigene Fehler (z. B. 403 für gesperrte
         // Pfade) intern an index.php weiter und setzt REDIRECT_STATUS. Normales Rewrite-Routing liefert 200.
         $webServerErrorStatus = (int) ($_SERVER['REDIRECT_STATUS'] ?? 0);

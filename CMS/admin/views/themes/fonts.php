@@ -563,6 +563,19 @@ $fontManagerConfig = [
                         </label>
                         <div class="form-hint">Schaltet Theme und Core auf lokal gespeicherte Schrift-CSS um und unterdrückt Google-Fonts-Requests im Frontend.</div>
                     </div>
+                    <fieldset class="mt-3">
+                        <legend class="form-label mb-1">Schriftschnitte</legend>
+                        <?php foreach (\CMS\Services\LocalFontStyles::WEIGHTS as $weight): ?>
+                            <label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="font_weights[]" value="<?php echo $weight; ?>" <?php echo in_array($weight, (array) ($data['fontWeights'] ?? []), true) ? 'checked' : ''; ?>><span class="form-check-label"><?php echo $weight; ?></span></label>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <fieldset class="mt-2">
+                        <legend class="form-label mb-1">Zeichensätze</legend>
+                        <?php foreach (\CMS\Services\LocalFontStyles::SUBSETS as $subset => $subsetLabel): ?>
+                            <label class="form-check"><input class="form-check-input" type="checkbox" name="font_subsets[]" value="<?php echo $subset; ?>" <?php echo in_array($subset, (array) ($data['fontSubsets'] ?? []), true) ? 'checked' : ''; ?>><span class="form-check-label"><?php echo htmlspecialchars($subsetLabel); ?></span></label>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <div class="form-hint">Die Website bindet nur die gewählten Schnitte und Zeichensätze der lokalen Schriften ein. 400 ist normaler Text, 700 fett. Fehlt einer Schrift jeder gewählte Schnitt, bleibt sie vollständig. Ohne Auswahl gilt keine Einschränkung.</div>
                 </div>
                 <div class="card-footer text-end">
                     <button type="submit" class="btn btn-primary" data-pending-text="Speichert …">

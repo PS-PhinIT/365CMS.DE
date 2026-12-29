@@ -639,7 +639,7 @@ final class AttachmentService
     /** Einen Abruf zählen (Controller in PR #4 nur bei `inline === false` und Erstabruf). `false` bei Fehler oder fehlender Zeile. */
     public function countDownload(int $attachmentId): bool
     {
-        if ($attachmentId < 1 || $attachmentId > self::MAX_ID) {
+        if ($attachmentId < 1 || $attachmentId > self::MAX_ID || \CMS\Http\PrefetchRequest::isPrefetch()) {
             return false;
         }
         try {

@@ -118,13 +118,13 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
 - [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
 - [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; offen sind 15 und 17.
-- [ ] E2: Backup-Zeitplan (V44-07) umgesetzt; Performance mit kritischem CSS (V44-08) offen.
+- [x] E2: Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) und Vorab-Laden (V50-64) (29.12.2026); Gates geprüft mit den Suiten `backup-schedule` und `page-loading` und Bildvergleichen im Browser.
 - [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
 - [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
 - [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
-- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-07, V50-41, V50-64, Widerrufs- und Kündigungsfunktion ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
+- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; offen V50-07, V50-41, Widerrufs- und Kündigungsfunktion ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
 - [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
 
 ### Releases 4.5 bis 5.0

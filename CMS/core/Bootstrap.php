@@ -852,85 +852,8 @@ class Bootstrap
                         return;
                     }
 
-                    $db = Database::instance();
-                    $requestedFontSlugs = Hooks::applyFilters('local_font_slugs', []);
-                    $requestedFontSlugs = array_values(array_unique(array_filter(array_map(
-                        static fn($slug): string => preg_replace('/[^a-z0-9_-]/i', '', (string)$slug) ?? '',
-                        is_array($requestedFontSlugs) ? $requestedFontSlugs : []
-                    ))));
-
-                    if ($requestedFontSlugs === []) {
-                        foreach (\CMS\Services\OptionStore::getInstance()->getMany(['font_heading', 'font_body']) as $fontSettingValue) {
-                            $slug = preg_replace('/[^a-z0-9_-]/i', '', (string) ($fontSettingValue ?? ''));
-                            if ($slug !== '') {
-                                $requestedFontSlugs[] = $slug;
-                            }
-                        }
-
-                        $requestedFontSlugs = array_values(array_unique($requestedFontSlugs));
-                    }
-
-                    if ($requestedFontSlugs === []) {
-                        return;
-                    }
-
-                    $placeholders = implode(',', array_fill(0, count($requestedFontSlugs), '?'));
-                    $fonts = $db->get_results(
-                        "SELECT slug, css_path, file_path FROM {$db->getPrefix()}custom_fonts WHERE slug IN ({$placeholders}) AND css_path IS NOT NULL AND css_path != ''",
-                        $requestedFontSlugs
-                    ) ?: [];
-
-                    $fontMap = [];
-                    foreach ($fonts as $font) {
-                        $slug = preg_replace('/[^a-z0-9_-]/i', '', (string)($font->slug ?? ''));
-                        if ($slug === '') {
-                            continue;
-                        }
-                        $fontMap[$slug] = [
-                            'css' => (string)($font->css_path ?? ''),
-                            'file' => (string)($font->file_path ?? ''),
-                        ];
-                    }
-
-                    // Nur Dateien direkt unter uploads/fonts/ – DB-Werte nie ungeprüft als Pfad verwenden.
-                    $isManagedFontPath = static fn (string $path, string $extensionPattern): bool => preg_match(
-                        '#^uploads/fonts/[A-Za-z0-9._-]+\.(?:' . $extensionPattern . ')$#',
-                        $path
-                    ) === 1 && !str_contains($path, '..');
-                    $buildFontUrl = static fn (string $path): string => function_exists('cms_runtime_base_url')
-                        ? cms_runtime_base_url($path)
-                        : rtrim((string) SITE_URL, '/') . '/' . $path;
-
-                    $preloadTags = '';
-                    $stylesheetTags = '';
-                    foreach ($requestedFontSlugs as $slug) {
-                        if (!isset($fontMap[$slug])) {
-                            continue;
-                        }
-
-                        $cssPath = ltrim(str_replace('\\', '/', $fontMap[$slug]['css']), '/');
-                        if (!$isManagedFontPath($cssPath, 'css')) {
-                            continue;
-                        }
-
-                        $cssMtime = @filemtime(ABSPATH . $cssPath);
-                        if ($cssMtime === false) {
-                            continue;
-                        }
-
-                        // Primärschnitt (latin, normal, 400) vorladen: spart die Kette HTML → CSS → Font.
-                        $filePath = ltrim(str_replace('\\', '/', $fontMap[$slug]['file']), '/');
-                        if ($isManagedFontPath($filePath, 'woff2') && is_file(ABSPATH . $filePath)) {
-                            $preloadTags .= '<link rel="preload" href="' . htmlspecialchars($buildFontUrl($filePath), ENT_QUOTES, 'UTF-8')
-                                . '" as="font" type="font/woff2" crossorigin>' . "\n";
-                        }
-
-                        // CSS wird per .htaccess ein Jahr immutable gecacht → Version für Neu-Downloads anhängen.
-                        $stylesheetTags .= '<link rel="stylesheet" href="'
-                            . htmlspecialchars($buildFontUrl($cssPath) . '?ver=' . $cssMtime, ENT_QUOTES, 'UTF-8') . '">' . "\n";
-                    }
-
-                    echo $preloadTags . $stylesheetTags;
+                    $slugs = Hooks::applyFilters('local_font_slugs', []);
+                    echo Services\LocalFontStyles::render(is_array($slugs) ? array_values($slugs) : [], Security::instance()->nonceAttr());
                 } catch (\Throwable $e) {
                     // Tabelle existiert noch nicht – ignorieren
                 }
@@ -971,6 +894,13 @@ class Bootstrap
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\SeoTrendService::getInstance()->runScheduledSnapshot();
         }, 30);
+        // 4.4.0 (V44-08): Kurzfassungen der Stylesheets aus den zuletzt gemerkten Seiten.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            $critical = Services\Performance\CriticalCssService::getInstance();
+            if (Services\OptionStore::getInstance()->get('perf_critical_css', '0') === '1' && $critical->hasPending()) {
+                $critical->generate(Http\PublicPageOptimizer::lines((string) Services\OptionStore::getInstance()->get('perf_critical_css_keep', '')));
+            }
+        }, 50);
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\MonitoringTrendService::getInstance()->runScheduledSnapshot();
         }, 35);

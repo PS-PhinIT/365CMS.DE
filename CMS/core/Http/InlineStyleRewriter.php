@@ -80,7 +80,8 @@ final class InlineStyleRewriter
             return $buffer;
         }
 
-        return $this->rewrite($buffer);
+        // 4.4.0 (V44-08): Ladeverhalten zuerst, damit auch dessen Ausgabe durch die CSP-Umschreibung läuft.
+        return $this->rewrite(PublicPageOptimizer::process($buffer, $this->nonce));
     }
 
     /**

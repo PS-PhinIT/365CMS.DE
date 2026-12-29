@@ -151,8 +151,7 @@ final class SearchTermStatsService
             return false;
         }
 
-        $purpose = strtolower((string) ($server['HTTP_SEC_PURPOSE'] ?? $server['HTTP_PURPOSE'] ?? $server['HTTP_X_MOZ'] ?? ''));
-        if ($purpose !== '' && str_contains($purpose, 'prefetch')) {
+        if (\CMS\Http\PrefetchRequest::isPrefetch($server)) {
             return false;
         }
 

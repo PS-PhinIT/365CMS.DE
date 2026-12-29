@@ -849,6 +849,43 @@ class CacheManager implements CacheInterface
     }
 
     /**
+     * Löscht eigene Cache-Dateien, deren Laufzeit seit mindestens `$graceSeconds` vorbei ist (4.4.0, Aufbewahrung). Bisher
+     * verschwand eine abgelaufene Datei erst, wenn jemand denselben Schlüssel las. Unlesbare Dateien bleiben.
+     *
+     * @return int gelöschte Dateien, mit `$dryRun` die Anzahl der fälligen
+     */
+    public function pruneExpired(int $graceSeconds = 0, bool $dryRun = false): int
+    {
+        $limit = time() - max(0, $graceSeconds);
+        $count = 0;
+        foreach ($this->ownCacheFiles() as $file) {
+            // Seit der Frist geschrieben: kann nicht so lange abgelaufen sein.
+            if ((int) @filemtime($file) > $limit) {
+                continue;
+            }
+            // set() hängt die Ablaufzeit an das Ende der Nutzlast; dafür genügen die letzten Bytes (Base64, Vierergruppen).
+            $size = (int) @filesize($file);
+            $handle = @fopen($file, 'rb');
+            if ($handle === false) {
+                continue;
+            }
+            fseek($handle, max(0, $size - 64));
+            $tail = (string) fread($handle, 64);
+            fclose($handle);
+            // Bei sehr kleinen Einträgen reicht das Ende bis in die Prüfsumme vor dem Doppelpunkt.
+            $tail = base64_decode(substr($tail, (int) strpos(':' . $tail, ':', 1)), true);
+            if (!is_string($tail) || preg_match('/"e":(\d+)\}$/D', $tail, $match) !== 1 || (int) $match[1] > $limit) {
+                continue;
+            }
+            if ($dryRun || @unlink($file)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
      * Release-Prüfung 4.1.0 (PERF, cache:0): true nur für Dateinamen aus getCacheFile() (128 Hex-Zeichen + .cache).
      */
     public static function isOwnCacheFileName(string $basename): bool

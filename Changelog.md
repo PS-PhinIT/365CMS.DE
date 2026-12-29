@@ -6,25 +6,36 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
-Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan für Sicherungen). 4.4.0 erscheint erst mit allen Wellen.
+Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan für Sicherungen, Ladeverhalten). 4.4.0 erscheint erst mit allen Wellen.
 
 ### Hinzugefügt
 - *Bausteine → Eigene Felder*: Feldgruppen mit elf Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
 - *Bausteine → Inhaltstypen*: eigene Sammlungen neben Beiträgen und Seiten mit Menüpunkt, zwei Rechten je Typ, Übersicht und Einzelansicht (DE/EN), Freigabe mit Vorschau-Link, Fassungen, Papierkorb, Suche, Sitemap, eigenen Feldern sowie Export und Import. Themes überschreiben die Ausgabe mit `content-types/<schlüssel>/archive.php` und `single.php`.
 - *Backup-Einstellungen → Zeitplan*: Sicherungen der Datenbank und Vollsicherungen laufen täglich, wöchentlich oder monatlich von selbst. Jede wird geprüft, einmal pro Woche folgt eine Probe-Wiederherstellung. Alte geplante Sicherungen werden nach Anzahl und Alter entfernt, von Hand erstellte nie. Ab Werk aus.
+- *Performance → Einstellungen → Ladeverhalten*: kritisches CSS je Theme und Vorlage. Die benötigten Regeln stehen im Seitenkopf, die vollen Stylesheets laden danach. Erzeugt wird stündlich oder auf Knopfdruck, nie im Aufruf eines Besuchers. Ab Werk aus, andere Themes als `cms-default` brauchen eine Freigabe.
+- *Ladeverhalten*: einzelne Skripte erst bei der ersten Eingabe oder nach einer Wartezeit laden. Einwilligungen gehen vor.
+- *Ladeverhalten*: Einbettungen von YouTube, Vimeo und Google Maps nur als Link ausgeben, für alle oder je Anbieter.
+- *Ladeverhalten*: verlinkte Seiten vorab laden, nur für Besucher ohne Anmeldung. Konto, Bestellung, Downloads, Suche, An- und Abmelden sind ausgenommen. Ab Werk aus; Filter `cms_prefetch_blocked_segments`.
+- *Font Manager*: Schriftschnitte und Zeichensätze der lokalen Schriften wählbar.
+- *Datenbank-Wartung → Regelmäßig bereinigen*: alte Revisionen und abgelaufene Cache-Dateien täglich löschen. Ab Werk aus.
 - Konsole `backup:run-due` für fällige Sicherungen ohne Zeitlimit des Webservers.
 - Alarme `backup.stale:<typ>` (geplante Sicherung fehlt, auch wenn noch nie eine lief) und `backup.verify_failed`; Hook `cms_backup_verified`.
 - Hooks `cms_after_content_entry_save`, `content_entry_deleted`, `cms_prepare_content_entry_save_payload`, `cms_content_type_saved`, `cms_content_type_deleted` und `cms_register_workflow_types`.
 - Theme-Helfer `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` und `cms_custom_fields_html()`, Filter `cms_custom_fields_html`; `cms-default` gibt Gruppen mit automatischer Ausgabe unter dem Inhalt aus.
 - Export/Import: neuer Typ „Eigene Felder (Definitionen)“.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries` und `schema-v30`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading` und `schema-v30`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.
+- Lokale Schriften stehen in einem Block im Seitenkopf statt in je einer CSS-Datei pro Familie.
+- „CSS minifizieren“ gilt auch für die Stylesheets des Core.
+- Videos laden erst beim Abspielen (`preload="none"`), ohne Vorschaubild nur ihre Maße.
 
 ### Behoben
 - Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.
 - *Mitgliederprofil*: Lehnt das Profil eine Angabe ab, bleiben die übrigen Eingaben im Formular stehen. Das Passwort ist neu einzugeben.
+- Der Schalter „Lazy Loading“ wirkt auf der ganzen öffentlichen Seite; bisher ignorierten ihn Teile von Themes und Plugins.
+- Vorabrufe des Browsers zählen nicht mehr als Weiterleitung, 404-Fehler, Download oder Seitenaufruf.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**

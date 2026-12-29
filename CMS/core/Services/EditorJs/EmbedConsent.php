@@ -133,9 +133,13 @@ final class EmbedConsent
             return '';
         }
 
-        self::$rendered = true;
         $esc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
         $linkUrl = $sourceUrl !== '' ? $sourceUrl : $resolved['src'];
+        if (self::isLinkOnly($resolved['provider'])) {
+            return '<div class="editorjs-block editorjs-embed editorjs-embed--link-only"><a href="' . $esc($linkUrl) . '" target="_blank" rel="noopener noreferrer">'
+                . $esc($provider['link']) . '</a>' . ($captionHtml !== '' ? '<p>' . $captionHtml . '</p>' : '') . '</div>';
+        }
+        self::$rendered = true;
 
         return '<figure class="editorjs-block editorjs-embed editorjs-embed--consent" data-cms-embed-provider="' . $esc($resolved['provider']) . '">'
             . '<div class="editorjs-embed__frame editorjs-embed__frame--sized editorjs-embed__frame--consent" data-width="' . $width . '" data-height="' . $height . '">'
@@ -180,6 +184,20 @@ final class EmbedConsent
 
             return self::placeholder($resolved, '', $title !== '' ? $title : 'Eingebetteter Inhalt', max(200, min(1920, $width)), max(120, min(1080, $height)));
         }, $html);
+    }
+
+    /**
+     * Gibt die Website Einbettungen dieses Anbieters nur als Link aus (Performance → Einstellungen, 4.4.0, V44-08)? Gespeicherte
+     * Inhalte bleiben unverändert; nach dem Zurückstellen erscheint wieder der Zwei-Klick-Platzhalter.
+     */
+    public static function isLinkOnly(string $provider): bool
+    {
+        if (!function_exists('get_option')) {
+            return false;
+        }
+
+        return (string) get_option('perf_embeds_mode', 'click') === 'link'
+            || in_array($provider, explode(',', (string) get_option('perf_embeds_link_only', '')), true);
     }
 
     public static function hasRendered(): bool

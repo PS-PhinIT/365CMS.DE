@@ -117,6 +117,23 @@ $tableHints = [
         </div>
     </div>
 
+    <form method="post" class="card mb-4" id="regelmaessig">
+        <?php echo $hiddenFields('save_retention_settings'); ?>
+        <div class="card-header"><h3 class="card-title">Regelmäßig bereinigen</h3></div>
+        <div class="card-body">
+            <p class="text-secondary">Läuft einmal täglich mit der <a href="/admin/data-retention">Datenaufbewahrung</a>, ohne Backup davor.</p>
+            <label for="fld-perf_retention_revisions" class="form-label">Revisionen je Inhalt behalten</label>
+            <select id="fld-perf_retention_revisions" name="perf_retention_revisions" class="form-select mb-3">
+                <option value="0">Alle (aus)</option>
+                <?php foreach (\CMS\Services\RevisionMaintenanceService::KEEP_OPTIONS as $keep): ?>
+                    <option value="<?php echo $keep; ?>"<?php echo (int) ($data['settings']['perf_retention_revisions'] ?? 0) === $keep ? ' selected' : ''; ?>>die neuesten <?php echo $keep; ?></option>
+                <?php endforeach; ?>
+            </select>
+            <label class="form-check mb-0"><input class="form-check-input" type="checkbox" name="perf_retention_cache" value="1"<?php echo ($data['settings']['perf_retention_cache'] ?? '0') === '1' ? ' checked' : ''; ?>><span class="form-check-label">Abgelaufene Cache-Dateien löschen</span></label>
+        </div>
+        <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+    </form>
+
     <?php if (!empty($safety['available'])): ?>
         <div class="card mb-4">
             <div class="card-header d-flex justify-content-between align-items-center">

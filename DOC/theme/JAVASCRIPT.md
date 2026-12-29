@@ -19,6 +19,7 @@ Theme JavaScript must be external, deferred and compatible with the strict CSP (
 ```
 
 - Externe Dateien brauchen kein Nonce (Quelle `'self'`), Inline-Skripte schon: `<script <?= \CMS\Security::instance()->nonceAttr() ?>>`.
+- *Performance → Einstellungen → Ladeverhalten* kann Skripte verzögern (4.4.0): Sie laden erst nach einer Eingabe oder einer Wartezeit, also oft nach `DOMContentLoaded`. Ein Skript, das dafür taugen soll, prüft `document.readyState`, statt nur auf das Ereignis zu warten.
 - Mit `perf_minify_js = 1` liefert `AssetOptimizerService::getAssetUrl()` eine minifizierte Variante.
 - Daten an Skripte über `data-*`-Attribute oder JSON in `<script type="application/json" …nonce>` übergeben, nicht über Inline-Code.
 

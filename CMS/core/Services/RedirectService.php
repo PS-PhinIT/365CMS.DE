@@ -154,10 +154,12 @@ final class RedirectService
             return null;
         }
 
-        $this->db->execute(
-            "UPDATE {$this->prefix}redirect_rules SET hits = hits + 1, last_hit_at = NOW(), updated_at = updated_at WHERE id = ?",
-            [(int)$bestMatch->id]
-        );
+        if (!\CMS\Http\PrefetchRequest::isPrefetch()) {
+            $this->db->execute(
+                "UPDATE {$this->prefix}redirect_rules SET hits = hits + 1, last_hit_at = NOW(), updated_at = updated_at WHERE id = ?",
+                [(int)$bestMatch->id]
+            );
+        }
 
         return [
             'id' => (int)$bestMatch->id,
@@ -171,7 +173,7 @@ final class RedirectService
     public function logNotFound(string $path, array $context = []): void
     {
         $normalized = $this->normalizePath($path);
-        if ($this->shouldIgnorePath($normalized)) {
+        if ($this->shouldIgnorePath($normalized) || \CMS\Http\PrefetchRequest::isPrefetch()) {
             return;
         }
 

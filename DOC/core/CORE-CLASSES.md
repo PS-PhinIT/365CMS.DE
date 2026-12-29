@@ -96,6 +96,8 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 |---|---|
 | `Http\Client` | ausgehende HTTP-Anfragen (cURL) mit Host-Prüfung, Timeouts, Größenlimits |
 | `Http\Request` | Request-Hilfen |
+| `Http\PublicPageOptimizer` | 4.4.0: Ladeverhalten der fertigen öffentlichen Seite (kritisches CSS, Skripte verzögern, Lazy Loading, Vorab-Laden) |
+| `Http\PrefetchRequest` | 4.4.0: Vorabrufe erkennen, erlaubte Adressen |
 | `Http\InlineStyleRewriter` | wandelt `style`-Attribute in nonce-geschützte Klassen (CSP) |
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |
 | `Contracts\CacheInterface`, `DatabaseInterface`, `LoggerInterface` | Schnittstellen für Cache, Datenbank, Logger |

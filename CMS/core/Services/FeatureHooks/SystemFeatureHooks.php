@@ -66,5 +66,8 @@ final class SystemFeatureHooks
         foreach (MailRetention::rules() as $rule) {
             DataRetentionService::registerRule($rule);
         }
+        foreach (\CMS\Services\Retention\PerformanceRetention::rules() as $rule) {
+            DataRetentionService::registerRule($rule);
+        }
     }
 }

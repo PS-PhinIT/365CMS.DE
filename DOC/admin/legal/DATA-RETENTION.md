@@ -31,6 +31,8 @@ where the data lives; comment IP retention is configured on this page.
 | Formulareingänge | `forms.submissions` | 365 Tage (je Formular änderbar) | Löschen samt Dateien | Formulare → Einstellungen |
 | Papierkorb | `trash` | 30 Tage | Endgültig löschen (verwendete Medien bleiben) | Papierkorb |
 | Kommentar-IP-Adressen | `comment_ips` | nie | Kürzen (letzter Block 0) oder entfernen | diese Seite |
+| Revisionen (4.4.0) | `revisions` | aus | Löschen; behält je Inhalt die neuesten 20, 10 oder 5, einstellbar unter *Performance → Datenbank-Wartung* |
+| Abgelaufener Cache (4.4.0) | `cache_files` | aus | Löschen (Cache-Dateien, die seit mindestens einem Tag abgelaufen sind) |
 | Mail-Queue (erledigte Jobs) | `mail_queue` | 30 Tage | Löschen (nur versendet oder endgültig fehlgeschlagen, offene Jobs bleiben) | Filter `cms_mail_retention_days` |
 | Mail-Protokoll | `mail_log` | 90 Tage | Löschen | Filter `cms_mail_retention_days` |
 | Funktionsnutzung (Telemetrie) | `feature_usage` | 180 Tage | Löschen | Filter `cms_feature_usage_retention_days` |

@@ -449,6 +449,8 @@ class ThemeManager
             if (file_exists($file)) {
                 $this->publishCurrentContent($template, $data);
 
+                Http\PublicPageOptimizer::prepare($this->activeTheme, $template);
+
                 // Pre-render hook
                 Hooks::doAction('before_render', $template);
                 

@@ -28,7 +28,7 @@ CMS/core/
 │   └── SSO/                   # Entra ID: EntraSsoService, EntraIdProvider, EntraSettings, IdentityLinker, OidcFlowState, Store
 ├── Cli/                       # Konsole cli.php: Application, Command, Input, Output; Commands/ mit den Core-Befehlen (seit 4.3.0)
 ├── Contracts/                 # CacheInterface, DatabaseInterface, LoggerInterface
-├── Http/                      # Client, Request, InlineStyleRewriter, SessionLock
+├── Http/                      # Client, Request, InlineStyleRewriter, PublicPageOptimizer, PrefetchRequest, SessionLock
 ├── Member/                    # PluginDashboardRegistry, MemberI18n, MemberSanitizer
 ├── Ops/                       # JobLock, Preflight, RunResult, Redactor, OpsContext (Betrieb, seit 4.3.0)
 ├── Routing/                   # ApiRouter, AdminRouter, MemberRouter, PublicRouter, SsoRouter, PaymentRouter, ThemeRouter, ThemeArchiveRepository, ContentVisibility

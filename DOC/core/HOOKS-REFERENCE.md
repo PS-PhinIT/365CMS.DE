@@ -59,6 +59,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `register_menu_locations` | Filter | `$locations` | Menüpositionen ergänzen |
 | `site_favicon_default` | Filter | `$relativePath` | Standard-Favicon |
 | `local_font_slugs` | Filter | `$slugs` | lokal ausgelieferte Schriften |
+| `cms_prefetch_blocked_segments` | Filter | `list<string> $segments` | 4.4.0: weitere Pfadteile, die Browser nicht vorab laden dürfen (`Http\PrefetchRequest`); die eingebauten Sperren lassen sich nicht aufheben |
 | `cms_csp_prepare` | Action | – | vor dem Senden der CSP: zusätzliche Quellen mit `Security::allowCspSources()` |
 | `main_nav` | Action | `string $context` (`'desktop'` \| `'mobile'`) | Das ausgelieferte Theme ruft den Hook im Desktop- und im mobilen Menü auf. Verbraucher hängen passendes Theme-Markup an; keine Rückgabe. Eigene Themes müssen den Hook an beiden Ausgabestellen selbst auslösen. |
 

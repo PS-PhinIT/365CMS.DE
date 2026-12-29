@@ -2198,8 +2198,7 @@ final class ThemeRouter
             return false;
         }
 
-        $purpose = strtolower((string) ($_SERVER['HTTP_SEC_PURPOSE'] ?? $_SERVER['HTTP_PURPOSE'] ?? $_SERVER['HTTP_X_MOZ'] ?? ''));
-        if ($purpose !== '' && str_contains($purpose, 'prefetch')) {
+        if (\CMS\Http\PrefetchRequest::isPrefetch()) {
             return false;
         }
 

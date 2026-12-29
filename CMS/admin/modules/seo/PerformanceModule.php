@@ -7,14 +7,17 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Hooks;
+use CMS\Http\PublicPageOptimizer;
 use CMS\MigrationManager;
 use CMS\Ops\JobLock;
 use CMS\Services\BatchJobService;
+use CMS\Services\EditorJs\EmbedConsent;
 use CMS\Services\Media\AvifDerivativeService;
 use CMS\Services\Media\MediaReferenceRepairService;
 use CMS\Services\Media\WebpConversionService;
 use CMS\Services\MediaService;
 use CMS\Services\OpcacheWarmupService;
+use CMS\Services\Performance\CriticalCssService;
 use CMS\Services\PerformanceSafetyNetService;
 use CMS\Services\RevisionMaintenanceService;
 
@@ -54,6 +57,16 @@ final class PerformanceModule
         'perf_auto_clear_content_cache' => '1',
         'perf_session_timeout_admin' => '28800',
         'perf_session_timeout_member' => '2592000',
+        'perf_critical_css' => '0',
+        'perf_critical_css_themes' => '',
+        'perf_critical_css_keep' => '',
+        'perf_delay_js' => '',
+        'perf_delay_js_timeout' => '5',
+        'perf_embeds_mode' => 'click',
+        'perf_embeds_link_only' => '',
+        'perf_prefetch' => '0',
+        'perf_retention_revisions' => '0',
+        'perf_retention_cache' => '0',
     ];
 
     private const BOOLEAN_SETTING_KEYS = [
@@ -65,6 +78,9 @@ final class PerformanceModule
         'perf_webp_uploads',
         'perf_strip_exif',
         'perf_auto_clear_content_cache',
+        'perf_critical_css',
+        'perf_prefetch',
+        'perf_retention_cache',
     ];
 
     private const SETTING_KEYS_BY_ACTION = [
@@ -99,6 +115,20 @@ final class PerformanceModule
         'save_session_settings' => [
             'perf_session_timeout_admin',
             'perf_session_timeout_member',
+        ],
+        'save_loading_settings' => [
+            'perf_critical_css',
+            'perf_critical_css_themes',
+            'perf_critical_css_keep',
+            'perf_delay_js',
+            'perf_delay_js_timeout',
+            'perf_embeds_mode',
+            'perf_embeds_link_only',
+            'perf_prefetch',
+        ],
+        'save_retention_settings' => [
+            'perf_retention_revisions',
+            'perf_retention_cache',
         ],
     ];
 
@@ -175,6 +205,7 @@ final class PerformanceModule
 
                 return [
                     'database' => $database,
+                    'settings' => $this->getSettings(),
                     'safety' => [
                         'database' => $this->safetyNetService->getLatestDatabaseSnapshot(),
                     ],
@@ -232,7 +263,9 @@ final class PerformanceModule
             'convert_media_to_webp' => $this->convertMediaLibraryToWebp($post),
             'rollback_webp_conversion' => $this->rollbackLastWebpConversion(),
             'repair_media_references' => $this->repairMediaReferences($post),
-            'save_settings', 'save_cache_settings', 'save_media_settings', 'save_session_settings' => $this->saveSettings($post, $action),
+            'generate_critical_css' => $this->generateCriticalCss(),
+            'clear_critical_css' => $this->clearCriticalCss(),
+            'save_settings', 'save_cache_settings', 'save_media_settings', 'save_session_settings', 'save_loading_settings', 'save_retention_settings' => $this->saveSettings($post, $action),
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
         };
 
@@ -485,6 +518,10 @@ final class PerformanceModule
             'save_cache_settings' => 'Cache-Einstellungen speichern',
             'save_media_settings' => 'Medien-Performance speichern',
             'save_session_settings' => 'Session-Einstellungen speichern',
+            'save_loading_settings' => 'Ladeverhalten speichern',
+            'save_retention_settings' => 'Regelmäßige Bereinigung speichern',
+            'generate_critical_css' => 'Kritisches CSS erzeugen',
+            'clear_critical_css' => 'Kritisches CSS verwerfen',
             'save_settings' => $section === 'settings' ? 'Performance-Einstellungen speichern' : 'Performance-Einstellungen speichern',
             default => $action !== '' ? $action : 'Performance-Maßnahme',
         };
@@ -603,6 +640,8 @@ final class PerformanceModule
             'save_cache_settings' => ['settings_scope' => 'cache'],
             'save_media_settings' => ['settings_scope' => 'media'],
             'save_session_settings' => ['settings_scope' => 'sessions'],
+            'save_loading_settings' => ['settings_scope' => 'loading'],
+            'save_retention_settings' => ['settings_scope' => 'retention'],
             'save_settings' => ['settings_scope' => $section],
             default => [],
         };
@@ -1823,6 +1862,12 @@ final class PerformanceModule
         $settings = $this->getSettings();
         $settingKeys = self::SETTING_KEYS_BY_ACTION[$action] ?? self::SETTING_KEYS_BY_ACTION['save_settings'];
         $settingsToSave = [];
+        if ($action === 'save_loading_settings') {
+            $error = self::validateLoadingInput($post);
+            if ($error !== '') {
+                return ['success' => false, 'error' => $error];
+            }
+        }
 
         foreach ($settingKeys as $key) {
             $default = $settings[$key] ?? self::DEFAULT_SETTINGS[$key] ?? '0';
@@ -1837,6 +1882,12 @@ final class PerformanceModule
                 'perf_lazy_loading_eager_images' => (string)max(0, min(5, (int)($post[$key] ?? $default))),
                 'perf_session_timeout_admin' => (string)max(300, min(604800, (int)($post[$key] ?? $default))),
                 'perf_session_timeout_member' => (string)max(300, min(31536000, (int)($post[$key] ?? $default))),
+                'perf_critical_css_themes' => $this->toggleReleasedTheme((string)$default, !empty($post['perf_critical_css_release'])),
+                'perf_critical_css_keep', 'perf_delay_js' => implode("\n", PublicPageOptimizer::lines(is_string($post[$key] ?? null) ? $post[$key] : '')),
+                'perf_delay_js_timeout' => (string)max(1, min(30, (int)($post[$key] ?? $default))),
+                'perf_embeds_mode' => ($post[$key] ?? '') === 'link' ? 'link' : 'click',
+                'perf_embeds_link_only' => implode(',', array_values(array_intersect(array_keys(EmbedConsent::PROVIDERS), array_map('strval', array_filter((array)($post[$key] ?? []), 'is_scalar'))))),
+                'perf_retention_revisions' => in_array((int)($post[$key] ?? 0), RevisionMaintenanceService::KEEP_OPTIONS, true) ? (string)(int)$post[$key] : '0',
                 default => (string)max(0, (int)($post[$key] ?? $default)),
             };
         }
@@ -1902,7 +1953,76 @@ final class PerformanceModule
             'warning'
         );
 
+        // Eine geänderte Ausnahmeliste gilt sofort, nicht erst nach dem nächsten Besuch jeder Vorlage.
+        if ($action === 'save_loading_settings' && $settingsToSave['perf_critical_css'] === '1' && $settingsToSave['perf_critical_css_keep'] !== $settings['perf_critical_css_keep']) {
+            $this->runCriticalCss(true);
+        }
+
         return ['success' => true, 'message' => 'Performance-Einstellungen gespeichert.'];
+    }
+
+    /** Leer = in Ordnung, sonst die Meldung für das Formular. */
+    private static function validateLoadingInput(array $post): string
+    {
+        foreach ([
+            'perf_critical_css_keep' => ['Ausnahmen für kritisches CSS', '/^[.#]?[A-Za-z0-9_*-]{1,100}$/D', 'Erlaubt sind Klassen (.name), IDs (#name) und Elementnamen, mit * als Platzhalter.'],
+            'perf_delay_js' => ['Verzögerte Skripte', '~^[A-Za-z0-9._/-]{3,200}$~D', 'Bitte je Zeile einen Teil der Skriptadresse ohne Leerzeichen angeben, mindestens drei Zeichen.'],
+        ] as $key => [$label, $pattern, $hint]) {
+            $lines = PublicPageOptimizer::lines(is_string($post[$key] ?? null) ? $post[$key] : '');
+            if (count($lines) > 100) {
+                return $label . ': höchstens 100 Zeilen.';
+            }
+            foreach ($lines as $line) {
+                if (preg_match($pattern, $line) !== 1) {
+                    return sprintf('%s: „%s“ ist ungültig. %s', $label, mb_substr($line, 0, 60), $hint);
+                }
+            }
+        }
+
+        return '';
+    }
+
+    private function toggleReleasedTheme(string $stored, bool $released): string
+    {
+        $theme = \CMS\ThemeManager::instance()->getActiveThemeSlug();
+        $themes = array_diff(PublicPageOptimizer::lines($stored), [$theme]);
+
+        return implode("\n", $released && $theme !== PublicPageOptimizer::RELEASED_THEME ? [...$themes, $theme] : $themes);
+    }
+
+    /** @return array{busy: bool, templates: int, sheets: int, skipped: int} */
+    private function runCriticalCss(bool $all): array
+    {
+        return CriticalCssService::getInstance()->generate(PublicPageOptimizer::lines($this->getSettings()['perf_critical_css_keep']), $all);
+    }
+
+    private function generateCriticalCss(): array
+    {
+        if ($this->getSettings()['perf_critical_css'] !== '1') {
+            return ['success' => false, 'error' => 'Kritisches CSS ist ausgeschaltet. Bitte zuerst einschalten und speichern.'];
+        }
+        try {
+            $result = $this->runCriticalCss(true);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('performance')->error('Kritisches CSS konnte nicht erzeugt werden.', ['exception' => $e]);
+
+            return ['success' => false, 'error' => 'Kritisches CSS konnte nicht erzeugt werden. Details stehen im Log-Kanal „performance“.'];
+        }
+        if ($result['busy']) {
+            return ['success' => false, 'error' => 'Die Erzeugung läuft gerade. Bitte in einer Minute noch einmal versuchen.'];
+        }
+        if ($result['templates'] === 0) {
+            return ['success' => false, 'error' => 'Noch keine Seite erfasst. Bitte die Website abgemeldet aufrufen (Startseite, einen Beitrag, eine Seite) und danach erneut erzeugen.'];
+        }
+
+        return ['success' => true, 'message' => sprintf('Kritisches CSS für %d Vorlagen erzeugt: %d Stylesheets gekürzt, %d laden vollständig.', $result['templates'], $result['sheets'], $result['skipped'])];
+    }
+
+    private function clearCriticalCss(): array
+    {
+        CriticalCssService::getInstance()->clear();
+
+        return ['success' => true, 'message' => 'Kritisches CSS verworfen. Die Stylesheets laden vollständig, bis neue Kurzfassungen erzeugt sind.'];
     }
 
     private function normalizeBrowserCacheTtl(mixed $value): string

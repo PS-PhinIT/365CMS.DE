@@ -125,7 +125,7 @@ $retentionFormatDays = static function (int $days): string {
                                     </span>
                                 </div>
                             </td>
-                            <td class="text-nowrap"><?php echo $retentionEsc($retentionFormatDays($ruleDays)); ?></td>
+                            <td class="text-nowrap"><?php echo $retentionEsc(($rule['limit'] ?? '') !== '' ? $rule['limit'] : $retentionFormatDays($ruleDays)); ?></td>
                             <td class="text-nowrap">
                                 <?php echo $retentionEsc(($rule['action'] ?? '') === 'anonymize' ? __('retention.action.anonymize') : __('retention.action.delete')); ?>
                             </td>
