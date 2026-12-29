@@ -62,7 +62,7 @@ Die angezeigte „aktive Runtime-URL“ ist der tatsächlich verwendete Wert aus
 | Weg | Voraussetzung | Konfiguration (`config/app.php`, optional) |
 |---|---|---|
 | Git | `.git` im Repository-Root, `git` und `exec()` verfügbar | `CMS_DOCS_SYNC_REMOTE` (Standard `origin`), `CMS_DOCS_SYNC_BRANCH` (Standard `main`) |
-| GitHub | PHP-Erweiterung cURL, ausgehend HTTPS zu `api.github.com` und `raw.githubusercontent.com` | `CMS_DOCS_SYNC_ZIP_URL` nennt Repository und Branch (Standard `https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main`); bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben |
+| GitHub | PHP-Erweiterung cURL, ausgehend HTTPS zu `api.github.com` und `raw.githubusercontent.com` | optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben): Repository und Branch, Standard `https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main` |
 
 `DocumentationGithubSync` fragt den Commit des Branches und die Dateiliste von `DOC/` ab und lädt die Dateien genau dieses Commits. Jede Datei muss zur Prüfsumme (Git-Blob) aus der Liste passen; unveränderte lokale Dateien werden übernommen. Geladen werden nur `.md` und `.csv`. Der Ordner wird erst ersetzt, wenn alles geprüft ist; bei einem Fehler bleibt der bisherige Stand, und die Meldung nennt den Grund. Reichen 40 Sekunden nicht, bleibt der erreichte Stand erhalten und der nächste Klick holt den Rest. GitHub erlaubt ohne Anmeldung 60 Abfragen je Stunde und Adresse, ein Lauf braucht drei. Eigene Dateien in `DOC/` gehen verloren. Core-Updates lassen den Ordner seit 4.3.11 stehen.
 
