@@ -60,7 +60,7 @@ final class FormSubmissionService
      *
      * @param array<string, mixed> $form
      * @param array<string, mixed> $values Bereinigte Werte aus `FormValidator` (Dateien: Liste der Originalnamen)
-     * @param array<string, mixed> $context user_id, locale, source_url, consent_text, privacy_url, status, created_at, legacy_id, meta
+     * @param array<string, mixed> $context user_id, locale, source_url, consent_text, privacy_url, status, created_at, legacy_id, meta, subject (ohne Betreff-Feld)
      */
     public function create(array $form, array $values, array $context = []): int
     {
@@ -98,7 +98,7 @@ final class FormSubmissionService
             'user_id' => !empty($context['user_id']) ? (int) $context['user_id'] : null,
             'sender_name' => self::cut($summary['sender_name'], 255),
             'sender_email' => self::cut($summary['sender_email'], 254),
-            'subject' => self::cut($summary['subject'], 500),
+            'subject' => self::cut($summary['subject'] !== '' ? $summary['subject'] : (string) ($context['subject'] ?? ''), 500),
             'data_json' => FormService::encode($data),
             'meta_json' => FormService::encode($meta),
             'locale' => $locale,
@@ -148,6 +148,9 @@ final class FormSubmissionService
             $label = FormI18n::pick($field['label'] ?? [], $locale);
             if ($type === 'consent' && $label === '') {
                 $label = FormI18n::t('forms.field.consent_label', $locale);
+            }
+            if ($type === 'consent') {
+                $label = str_replace('{privacy}', FormI18n::t('forms.consent.privacy_link', $locale), $label);
             }
             $data[] = [
                 'name' => $name,

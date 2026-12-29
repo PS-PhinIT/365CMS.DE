@@ -721,7 +721,11 @@ class MailService
 
     private function createPlainTextBody(string $htmlBody): string
     {
-        return strip_tags(str_replace(['<br>', '<br/>', '<br />'], "\n", $htmlBody));
+        // Kopf und Stil entfallen, Umbrüche bleiben, Zeichen erscheinen lesbar statt als `&amp;`.
+        $text = (string) preg_replace('~<(head|style|script)\b.*?</\1>~is', '', $htmlBody);
+        $text = (string) preg_replace('~(?:<br\s*/?>|</(?:p|div|h[1-6]|li|tr|table)>)[ \t]*\n?~i', "\n", str_replace("\r\n", "\n", $text));
+
+        return trim(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**

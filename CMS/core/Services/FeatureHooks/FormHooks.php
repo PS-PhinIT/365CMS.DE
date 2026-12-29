@@ -26,6 +26,7 @@ use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\DataRetentionService;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\Forms\FormBlock;
+use CMS\Services\Forms\FormCases;
 use CMS\Services\Forms\FormContentProvider;
 use CMS\Services\Forms\FormFrontendController;
 use CMS\Services\Forms\FormMemberSection;
@@ -70,6 +71,11 @@ final class FormHooks
             BadgeProvider::FORM_SUBMISSIONS,
             static fn (): int => FormService::getInstance()->isAvailable() ? FormSubmissionService::getInstance()->countNew() : 0
         );
+
+        // 4.4.0 (V44-10): „Vertrag widerrufen“ und „Verträge hier kündigen“ auf jeder Seite, falls das Theme sie nicht selbst ausgibt.
+        Hooks::addAction('body_end', static function (): void {
+            self::guard('Widerruf und Kündigung', static fn () => FormCases::printFallbackLinks());
+        }, 5);
 
         Hooks::addAction('cms_init', [self::class, 'registerRetentionRule'], 20);
 

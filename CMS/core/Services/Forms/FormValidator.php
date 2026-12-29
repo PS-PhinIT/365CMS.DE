@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Forms;
 
+use CMS\Services\FieldConditions;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -19,6 +21,8 @@ if (!defined('ABSPATH')) {
 final class FormValidator
 {
     /**
+     * Bedingt angezeigte Felder, deren Regel nicht zutrifft, fehlen in `values` und liefern keinen Fehler (4.4.0, V44-10).
+     *
      * @param list<array<string, mixed>> $fields Normalisierte Felder
      * @param array<string, mixed> $input Rohwerte (`$_POST['fields']`)
      * @param array<string, list<array<string, mixed>>> $files Hochgeladene Dateien je Feldname
@@ -46,6 +50,12 @@ final class FormValidator
             $values[$name] = $result['value'];
             if ($result['error'] !== null) {
                 $errors[$name] = $result['error'];
+            }
+        }
+
+        foreach (FieldConditions::visible(FormFieldTypes::conditions($fields), $values) as $name => $visible) {
+            if (!$visible) {
+                unset($values[$name], $errors[$name]);
             }
         }
 

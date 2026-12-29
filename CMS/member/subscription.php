@@ -42,6 +42,7 @@ $renewalAlertClass = match ($renewalSeverity) {
     default => 'alert-info',
 };
 $isEnglish = MemberI18n::locale() === 'en';
+$caseLinks = \CMS\Services\Forms\FormCases::links(MemberI18n::locale());
 $money = static fn (float $amount): string => '€ ' . number_format($amount, 2, $isEnglish ? '.' : ',', $isEnglish ? ',' : '.');
 
 include __DIR__ . '/partials/header.php';
@@ -155,6 +156,9 @@ include __DIR__ . '/partials/header.php';
                                     <td>
                                         <div class="fw-medium"><?= $e($order->order_number ?? ('#' . (int)($order->id ?? 0))) ?></div>
                                         <div class="text-secondary small"><?= $e($order->resolved_customer_email ?? $order->customer_email ?? $order->email ?? '') ?></div>
+                                        <?php foreach ($caseLinks as $caseLink): ?>
+                                            <a class="small d-block" href="<?= $e($caseLink['url'] . '?ref=' . rawurlencode((string) ($order->order_number ?? ''))) ?>"><?= $e($caseLink['label']) ?></a>
+                                        <?php endforeach; ?>
                                     </td>
                                     <td><?= $e(($order->plan_name ?? '') !== '' ? $order->plan_name : $t('member.common.unknown')) ?></td>
                                     <td><span class="badge bg-<?= $e($statusClass) ?>-lt"><?= $e($statusLabel) ?></span></td>

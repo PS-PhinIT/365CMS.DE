@@ -2707,6 +2707,8 @@ textarea:focus-visible,
 .footer-legal a { color: rgba(255,255,255,.6); }
 .ft-col a:hover,
 .footer-legal a:hover { color: #fff; }
+.footer-legal a.footer-legal__case { color: #fff; border: 1px solid rgba(255,255,255,.6); border-radius: 4px; padding: .2rem .6rem; }
+.footer-legal a.footer-legal__case:hover { border-color: #fff; }
 .newsletter-widget button { background: var(--accent-dark, #a06b18); }
 .recent-num,
 .error-code { color: var(--ink-ghost); }

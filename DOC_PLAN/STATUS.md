@@ -21,7 +21,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
-| Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
+| Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, mit E3 32 Feldtypen, nicht veröffentlicht | Stufe 3 (Wiederholung, Gruppe) in einem eigenen Release |
 | Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
@@ -119,7 +119,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
 - [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; offen sind 15 und 17.
 - [x] E2: Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) und Vorab-Laden (V50-64) (29.12.2026); Gates geprüft mit den Suiten `backup-schedule` und `page-loading` und Bildvergleichen im Browser.
-- [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
+- [x] E3: Feldtypen Stufe 1 und 2 (V44-09), Formularvorlagen, -mails, Widerruf und Kündigung (V44-10) (29.12.2026); Gates geprüft mit den Suiten `custom-fields` und `forms` und im Browser. Offen für den Betreiber: anwaltliche Prüfung der Rechtstexte.
 - [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
 - [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.

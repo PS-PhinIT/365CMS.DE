@@ -62,7 +62,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/views/` | 31 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 40 stylesheets |
-| `CMS/assets/js/` | 66 scripts + 30 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/js/` | 68 scripts + 30 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 Minified companions / Minifizierte Begleiter (since/seit 4.3.6): next to every own admin source matching `css/admin*.css`, `css/editor-ui.css`, `js/admin*.js`, `js/editor-*.js` and `js/editor-blocks/*.js` lies a generated `*.min.css` or `*.min.js` (`CMS\Services\AdminAssetMinifier`). They are not counted or listed above; `cms_asset_url()` serves them while they match their source. / Neben jeder eigenen Admin-Quelle aus diesen Mustern liegt eine erzeugte Datei `*.min.css` bzw. `*.min.js`; sie sind oben nicht gezählt und nicht einzeln genannt. Icon subset / Icon-Teilmenge: `tabler-icons/tabler-icons.admin.css` holds only the Tabler icon classes named in the code (`CMS\Services\AdminIconSubset`); generated together with the minified files. / enthält nur die im Code genannten Tabler-Icon-Klassen und wird mit den minifizierten Dateien erzeugt.
 
@@ -399,6 +399,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin-content-editor.js`
 - `admin-content-exchange.js`
 - `admin-cookie-manager.js`
+- `admin-custom-fields.js`
 - `admin-dashboard.js`
 - `admin-data-requests.js`
 - `admin-downloads.js`
@@ -448,6 +449,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `editor-init.js`
 - `editor-link-properties.js`
 - `feeds.js`
+- `field-conditions.js`
 - `forms-public.js`
 - `incidents.js`
 - `knowledgebase-tooltip.js`

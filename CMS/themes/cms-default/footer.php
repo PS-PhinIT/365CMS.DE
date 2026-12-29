@@ -186,6 +186,8 @@ $renderFooterMenuLinks = static function (array $items): void {
         <?php endif; ?>
         <?php endforeach; ?>
       <?php endif; ?>
+      <?php // 4.4.0 (V44-10): „Vertrag widerrufen“ und „Verträge hier kündigen“, sofern eingeschaltet. ?>
+      <?php echo class_exists('\\CMS\\Services\\Forms\\FormCases') ? \CMS\Services\Forms\FormCases::linksHtml(null, 'footer-legal__case') : ''; ?>
     </div>
   </div>
 </footer>

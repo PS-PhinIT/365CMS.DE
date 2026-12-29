@@ -201,6 +201,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente | Hinweis |
 |---|---|---|---|
 | `cms_form_submitted` | Action | `int $submissionId`, `array $form`, `array $data` | nach dem Speichern eines Formulareingangs (`FormFrontendController`); Fehler in Callbacks werden protokolliert und brechen die Absendung nicht ab |
+| `cms_form_case_received` | Action | `int $submissionId`, `string $type` (`withdrawal`, `cancellation`), `array $case` (`reference`, `match`, `order_id`, `order_number`, `subscription_id`, `plan`) | Widerruf oder Kündigung ist eingegangen und gespeichert; Bestellung und Abo bleiben unverändert. Seit 4.4.0 |
 | `contact_submitted` | Action | `int $submissionId`, `int $formId`, `array $meta` | Kompatibilität zum früheren Plugin cms-contact; neue Erweiterungen nutzen `cms_form_submitted` |
 | `cms_after_download_save` | Action | `int $id`, `array $item` | nach dem Speichern eines Downloads |
 | `cms_download_trashed` | Action | `int $id` | Download in den Papierkorb verschoben |

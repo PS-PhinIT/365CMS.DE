@@ -73,7 +73,9 @@ final class FormMemberSection
         $notice = null;
 
         if ((string) ($_POST['member_contact_action'] ?? '') === 'delete_submission' && $userId > 0 && $id > 0) {
-            $deleted = FormSubmissionService::getInstance()->deleteForUser($id, $userId);
+            // Widerruf und Kündigung bleiben als Nachweis bis zum Ende der Löschfrist.
+            $submission = FormSubmissionService::getInstance()->find($id);
+            $deleted = !isset($submission['meta']['case']) && FormSubmissionService::getInstance()->deleteForUser($id, $userId);
             $notice = $deleted
                 ? ['success', FormI18n::t('forms.member.deleted')]
                 : ['danger', FormI18n::t('forms.member.delete_failed')];
@@ -132,7 +134,7 @@ final class FormMemberSection
             echo '<tr><td class="text-nowrap">' . $e(self::formatDate((string) $submission['created_at'])) . '</td>'
                 . '<td>' . $e($submission['form_title']) . '</td>'
                 . '<td><a href="' . $e($base . '?view=' . (int) $submission['id']) . '">' . $e($subject) . '</a></td>'
-                . '<td class="text-nowrap">' . self::deleteForm((int) $submission['id']) . '</td></tr>';
+                . '<td class="text-nowrap">' . (isset($submission['meta']['case']) ? '' : self::deleteForm((int) $submission['id'])) . '</td></tr>';
         }
         echo '</tbody></table></div>';
     }
@@ -156,7 +158,7 @@ final class FormMemberSection
             echo '<dt class="col-sm-4">' . $e($entry['label'] ?? '') . '</dt><dd class="col-sm-8">' . ($text !== '' ? nl2br($e($text)) : '–') . '</dd>';
         }
         echo '</dl>';
-        echo self::deleteForm((int) $submission['id']);
+        echo isset($submission['meta']['case']) ? '<p class="text-secondary">' . $e(FormI18n::t('forms.case.member_note')) . '</p>' : self::deleteForm((int) $submission['id']);
     }
 
     private static function deleteForm(int $id): string

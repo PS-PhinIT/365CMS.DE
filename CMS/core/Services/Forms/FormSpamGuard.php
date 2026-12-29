@@ -33,6 +33,7 @@ final class FormSpamGuard
     public const HONEYPOT_FIELD = 'website_url';
     public const TIME_FIELD = '_ts';
     public const MIN_SECONDS = 3;
+    private const DEFAULT_RATE_LIMIT = 5;
     public const RATE_WINDOW = 3600;
     /** Höchstalter der signierten Startzeit (wie die Rechenaufgabe). */
     public const MAX_AGE = 86400;
@@ -108,7 +109,8 @@ final class FormSpamGuard
     /**
      * Prüft eine Absendung.
      *
-     * `silent` = Honeypot ausgefüllt: Erfolg vortäuschen, nichts speichern und nichts versenden.
+     * `silent` = Honeypot ausgefüllt: Erfolg vortäuschen, nichts speichern und nichts versenden
+     * (außer bei Widerruf und Kündigung: dort sichtbarer Fehler).
      *
      * @param array<string, mixed> $form
      * @param array<string, mixed> $post Roh-POST
@@ -122,10 +124,16 @@ final class FormSpamGuard
 
         if (trim((string) (is_scalar($post[self::HONEYPOT_FIELD] ?? null) ? $post[self::HONEYPOT_FIELD] : '')) !== '') {
             self::logRejection('honeypot', $form);
+            // Einen Widerruf oder eine Kündigung nie scheinbar annehmen: Auch der Browser kann das Feld ausgefüllt haben.
+            if (FormCases::type($form) !== '') {
+                return self::error('honeypot', FormI18n::t('forms.error.case_retry', $locale));
+            }
 
             return ['status' => 'silent', 'reason' => 'honeypot', 'message' => ''];
         }
-        if ($level === 'low') {
+        // 4.4.0 (V44-10): Mit Datei-Feld gilt der Grenzwert auch auf der niedrigen Stufe, sonst ließe sich der Speicher füllen.
+        $low = $level === 'low';
+        if ($low && !FormFieldTypes::hasType($form['fields'] ?? [], 'file')) {
             return self::ok();
         }
 
@@ -133,18 +141,21 @@ final class FormSpamGuard
             is_scalar($post[self::TIME_FIELD] ?? null) ? (string) $post[self::TIME_FIELD] : '',
             (string) ($form['form_key'] ?? '')
         );
-        if ($startedAt === null) {
+        if ($startedAt === null && !$low) {
             self::logRejection('invalid_timestamp', $form);
 
             return self::error('invalid_timestamp', FormI18n::t('forms.error.expired', $locale));
         }
-        if (time() - $startedAt < self::MIN_SECONDS) {
+        if (!$low && time() - $startedAt < self::MIN_SECONDS) {
             self::logRejection('too_fast', $form);
 
             return self::error('too_fast', FormI18n::t('forms.error.too_fast', $locale));
         }
 
-        $limit = (int) ($form['settings']['rate_limit'] ?? 5);
+        $limit = (int) ($form['settings']['rate_limit'] ?? self::DEFAULT_RATE_LIMIT);
+        if ($low && $limit <= 0) {
+            $limit = self::DEFAULT_RATE_LIMIT;
+        }
         $action = self::rateLimitAction($form);
         if ($limit > 0 && !Security::checkDbRateLimit($ip, $action, $limit, self::RATE_WINDOW)) {
             self::logRejection('rate_limited', $form);
@@ -168,6 +179,11 @@ final class FormSpamGuard
 
                 return self::error('rate_limited', FormI18n::t('forms.error.rate_limit', $locale));
             }
+        }
+
+        // Widerruf und Kündigung sind rechtlich wirksame Erklärungen: Eine Wortliste darf sie nicht abweisen.
+        if ($low || FormCases::type($form) !== '') {
+            return self::ok();
         }
 
         $summary = FormSubmissionService::summary($form['fields'] ?? [], $values);

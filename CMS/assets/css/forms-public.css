@@ -60,6 +60,11 @@
   min-width: 0;
 }
 
+.cms-form__field[hidden],
+.cms-form__static[hidden] {
+  display: none;
+}
+
 .cms-form__field--half { grid-column: span 3; }
 .cms-form__field--third { grid-column: span 2; }
 .cms-form__field--two-third { grid-column: span 4; }

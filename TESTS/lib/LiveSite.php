@@ -150,7 +150,8 @@ final class LiveSite
             curl_setopt_array($ch, [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar]);
         }
         if ($post !== null) {
-            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($post)]);
+            curl_setopt_array($ch, [CURLOPT_POST => true, // Dateien (`CURLFile`) gehen als multipart; die Schlüssel sind dann schon ausgeschrieben (`fields[name]`).
+                CURLOPT_POSTFIELDS => array_filter($post, static fn (mixed $value): bool => $value instanceof \CURLFile) !== [] ? $post : http_build_query($post)]);
         }
         $body = (string) curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

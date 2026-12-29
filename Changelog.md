@@ -6,12 +6,15 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
-Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan für Sicherungen, Ladeverhalten). 4.4.0 erscheint erst mit allen Wellen.
+Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, Zeitplan für Sicherungen, Ladeverhalten). 4.4.0 erscheint erst mit allen Wellen.
 
 ### Hinzugefügt
 - *Bausteine → Eigene Felder*: Feldgruppen mit 32 Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Dabei sind Galerie, Datei, Einbettung, Farbe, Symbol, Schieberegler, Reiter, Akkordeon und Verweise auf Inhalte, Kategorien, Benutzer, Formulare und Tabellen. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
 - *Eigene Felder*: Standardwert, Platzhalter, Vor- und Nachsatz und Breite je Feld, Anzeige unter Bedingungen, Gruppen nur für bestimmte Kategorien, Vorlagen oder Rollen. Bilder und Dateien kommen aus der Mediathek.
 - *Bausteine → Inhaltstypen*: eigene Sammlungen neben Beiträgen und Seiten mit Menüpunkt, zwei Rechten je Typ, Übersicht und Einzelansicht (DE/EN), Freigabe mit Vorschau-Link, Fassungen, Papierkorb, Suche, Sitemap, eigenen Feldern sowie Export und Import. Themes überschreiben die Ausgabe mit `content-types/<schlüssel>/archive.php` und `single.php`.
+- *Formulare*: neue Vorlagen für Angebot, Rückruf und Termin, Support, Feedback, Bewerbung, Sicherheitslücke, Auskunft und Löschung (DSGVO), Widerruf und Kündigung, mit Texten in Deutsch und Englisch und eigener Löschfrist. Neue Formulare starten inaktiv.
+- **Widerrufs- und Kündigungsfunktion:** Ist eines der beiden Formulare aktiv, steht auf jeder Seite „Vertrag widerrufen“ oder „Verträge hier kündigen“, ohne Anmeldung. Der Eingang wird sofort mit Vorgangsnummer, Datum und Uhrzeit bestätigt und der Bestellung zugeordnet; Bestellung und Abo ändert nur der Admin. Die Vorlagen sind keine Rechtsberatung, die Texte bitte anwaltlich prüfen lassen.
+- *Formulare*: bedingte Anzeige je Feld, eigener Benachrichtigungstext, Mails als HTML, Empfänger nach Auswahlfeld, Warnung bei unbekannten Platzhaltern; neue Platzhalter `{case_number}` und `{received_at}`, Hook `cms_form_case_received`.
 - *Backup-Einstellungen → Zeitplan*: Sicherungen der Datenbank und Vollsicherungen laufen täglich, wöchentlich oder monatlich von selbst. Jede wird geprüft, einmal pro Woche folgt eine Probe-Wiederherstellung. Alte geplante Sicherungen werden nach Anzahl und Alter entfernt, von Hand erstellte nie. Ab Werk aus.
 - *Performance → Einstellungen → Ladeverhalten*: kritisches CSS je Theme und Vorlage. Die benötigten Regeln stehen im Seitenkopf, die vollen Stylesheets laden danach. Erzeugt wird stündlich oder auf Knopfdruck, nie im Aufruf eines Besuchers. Ab Werk aus, andere Themes als `cms-default` brauchen eine Freigabe.
 - *Ladeverhalten*: einzelne Skripte erst bei der ersten Eingabe oder nach einer Wartezeit laden. Einwilligungen gehen vor.
@@ -30,6 +33,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan f�
 - Die Backup-Historie behält die neuesten 200 Einträge.
 - Lokale Schriften stehen in einem Block im Seitenkopf statt in je einer CSS-Datei pro Familie.
 - „CSS minifizieren“ gilt auch für die Stylesheets des Core.
+- *Formulare*: Auf der Spam-Stufe „Niedrig“ gilt bei Formularen mit Datei-Feld der Grenzwert für Absendungen.
 - Videos laden erst beim Abspielen (`preload="none"`), ohne Vorschaubild nur ihre Maße.
 
 ### Behoben
@@ -37,6 +41,8 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan f�
 - *Mitgliederprofil*: Lehnt das Profil eine Angabe ab, bleiben die übrigen Eingaben im Formular stehen. Das Passwort ist neu einzugeben.
 - Der Schalter „Lazy Loading“ wirkt auf der ganzen öffentlichen Seite; bisher ignorierten ihn Teile von Themes und Plugins.
 - Vorabrufe des Browsers zählen nicht mehr als Weiterleitung, 404-Fehler, Download oder Seitenaufruf.
+- Die Textfassung von HTML-Mails behält Zeilenumbrüche und zeigt Sonderzeichen lesbar.
+- *Formulare*: Eigene Einwilligungstexte zeigten in Mails und Eingängen den Platzhalter `{privacy}`.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**

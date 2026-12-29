@@ -22,6 +22,7 @@ $fsId = (int) ($fsItem['id'] ?? 0);
 $fsStatus = (string) ($fsItem['status'] ?? 'new');
 $fsIsTrash = $fsStatus === 'trash';
 $fsMeta = is_array($fsItem['meta'] ?? null) ? $fsItem['meta'] : [];
+$fsCase = is_array($fsMeta['case'] ?? null) ? $fsMeta['case'] : null;
 $fsConsent = is_array($fsMeta['consent'] ?? null) ? $fsMeta['consent'] : [];
 $fsFiles = is_array($fsItem['files'] ?? null) ? $fsItem['files'] : [];
 $fsUser = is_array($fsData['user'] ?? null) ? $fsData['user'] : null;
@@ -130,6 +131,31 @@ $fsAction = static function (string $action, string $label, string $class, array
     </div>
 
     <div class="col-lg-4">
+        <?php if ($fsCase !== null): ?>
+            <?php $fsMatch = in_array($fsCase['match'] ?? '', ['verified', 'number', 'account', 'none'], true) ? (string) $fsCase['match'] : 'none'; ?>
+            <div class="card mb-4">
+                <div class="card-header"><h3 class="card-title"><?= $fsT('forms.case.' . (($fsCase['type'] ?? '') === 'cancellation' ? 'cancellation' : 'withdrawal')) ?></h3></div>
+                <div class="card-body">
+                    <dl class="mb-0">
+                        <dt><?= $fsT('forms.case.number') ?></dt>
+                        <dd><?= $fsE(\CMS\Services\Forms\FormCases::number((string) ($fsCase['type'] ?? ''), $fsId, (string) ($fsItem['created_at'] ?? ''))) ?></dd>
+                        <dt><?= $fsT('forms.case.received') ?></dt>
+                        <dd><?= $fsE(\CMS\Services\Forms\FormCases::receivedAt((string) ($fsItem['created_at'] ?? ''), \CMS\Services\Forms\FormI18n::siteLocale())) ?></dd>
+                        <dt><?= $fsT('forms.case.order') ?></dt>
+                        <dd>
+                            <?php if ((string) ($fsCase['order_number'] ?? '') !== ''): ?>
+                                <a href="/admin/orders"><?= $fsE((string) $fsCase['order_number']) ?></a>
+                            <?php else: ?>
+                                <?= $fsE((string) ($fsCase['reference'] ?? '')) ?: '–' ?>
+                            <?php endif; ?>
+                            <?php if ((string) ($fsCase['plan'] ?? '') !== ''): ?><div><?= $fsT('forms.case.plan') ?>: <?= $fsE((string) $fsCase['plan']) ?></div><?php endif; ?>
+                            <span class="badge bg-<?= $fsMatch === 'verified' ? 'green' : ($fsMatch === 'none' ? 'red' : 'yellow') ?>-lt mt-1 text-wrap text-start"><?= $fsT('forms.case.match_' . $fsMatch) ?></span>
+                        </dd>
+                    </dl>
+                    <p class="form-hint mb-0 mt-3"><?= $fsT('forms.case.admin_note') ?></p>
+                </div>
+            </div>
+        <?php endif; ?>
         <div class="card">
             <div class="card-header"><h3 class="card-title"><?= $fsT('forms.inbox.details') ?></h3></div>
             <div class="card-body">

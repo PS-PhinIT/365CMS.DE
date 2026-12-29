@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Forms;
 
+use CMS\Services\FieldConditions;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -30,8 +32,8 @@ final class FormFieldTypes
 
     public const WIDTHS = ['full', 'half', 'third', 'two-third'];
 
-    /** Rollen verbinden Felder mit Absendername, Antwortadresse, Betreff und Nachricht. */
-    public const ROLES = ['', 'name', 'email', 'subject', 'message'];
+    /** Rollen verbinden Felder mit Absendername, Antwortadresse, Betreff, Nachricht und (Widerruf, Kündigung) Bestell- oder Vertragsnummer. */
+    public const ROLES = ['', 'name', 'email', 'subject', 'message', 'reference'];
 
     public const MAX_FIELDS = 60;
     public const MAX_OPTIONS = 100;
@@ -254,6 +256,11 @@ final class FormFieldTypes
             'options' => [],
             'validation' => [],
         ];
+        // 4.4.0 (V44-10): bedingte Anzeige, Format wie bei den eigenen Feldern; ohne Regeln fehlt der Eintrag.
+        $conditions = FieldConditions::normalize($raw['conditions'] ?? null);
+        if ($conditions !== null) {
+            $field['conditions'] = $conditions;
+        }
 
         if (in_array($type, self::STATIC_TYPES, true)) {
             $field['content'] = FormI18n::texts($raw['content'] ?? ($raw['label'] ?? ''), $type === 'heading' ? 200 : 2000, $type === 'paragraph');
@@ -327,7 +334,63 @@ final class FormFieldTypes
             }
         }
 
-        return self::assignRoles($fields);
+        return self::assignRoles(self::dropUnknownConditions($fields));
+    }
+
+    /**
+     * Regeln entfernen, die auf fehlende Felder, das eigene Feld, Texte oder Datei-Felder verweisen.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return list<array<string, mixed>>
+     */
+    private static function dropUnknownConditions(array $fields): array
+    {
+        $sources = [];
+        foreach ($fields as $field) {
+            if (self::isInput($field['type']) && $field['type'] !== 'file') {
+                $sources[$field['name']] = true;
+            }
+        }
+        foreach ($fields as $index => $field) {
+            if (!isset($field['conditions'])) {
+                continue;
+            }
+            $rules = array_values(array_filter(
+                $field['conditions']['rules'],
+                static fn (array $rule): bool => isset($sources[$rule['field']]) && $rule['field'] !== $field['name']
+            ));
+            if ($rules === []) {
+                unset($fields[$index]['conditions']);
+            } else {
+                $fields[$index]['conditions']['rules'] = $rules;
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * Regeln der Felder für `FieldConditions::visible()`; leer, wenn kein Feld bedingt angezeigt wird.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return array<string, array{match: string, rules: list<array{field: string, op: string, value: string}>}>
+     */
+    public static function conditions(array $fields): array
+    {
+        $conditions = [];
+        foreach ($fields as $field) {
+            if (is_array($field['conditions'] ?? null)) {
+                $conditions[(string) $field['name']] = $field['conditions'];
+            }
+        }
+
+        return $conditions;
+    }
+
+    /** @param list<array<string, mixed>> $fields */
+    public static function hasType(array $fields, string $type): bool
+    {
+        return in_array($type, array_column($fields, 'type'), true);
     }
 
     /**
