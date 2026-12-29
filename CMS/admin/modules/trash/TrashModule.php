@@ -56,7 +56,7 @@ final class TrashModule
             $type = $type !== '' ? $type : (string) (array_key_first($providers) ?? '');
         }
 
-        $search = mb_substr(trim(strip_tags(is_scalar($query['q'] ?? null) ? (string) $query['q'] : '')), 0, 100);
+        $search = mb_substr(trim(\CMS\PlainText::stripTags(is_scalar($query['q'] ?? null) ? (string) $query['q'] : '')), 0, 100);
         $items = [];
         $total = 0;
         $pages = 1;

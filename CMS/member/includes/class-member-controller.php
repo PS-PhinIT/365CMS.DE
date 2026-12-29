@@ -1120,7 +1120,7 @@ final class MemberController
 
     private function sanitizeMemberMediaItemName(string $name): string
     {
-        $name = trim(strip_tags($name));
+        $name = trim(\CMS\PlainText::stripTags($name));
         if ($name === '' || preg_match('#[\\\\/:*?"<>|\x00-\x1F]#', $name) === 1) {
             return '';
         }
@@ -1333,14 +1333,14 @@ final class MemberController
         $emailNotice = '';
         $userId = $this->getUserId();
         $result = $this->memberService->updateProfile($userId, $data, $emailNotice);
-        $this->memberService->setUserMeta($userId, 'location', $location);
-        $this->memberService->setUserMeta($userId, 'social', $social);
-        $this->memberService->setUserMeta($userId, 'avatar', $avatar);
-        foreach ($customValues as $fieldKey => $fieldValue) {
-            $this->memberService->setUserMeta($userId, $fieldKey, $fieldValue);
-        }
-
         if ($result === true) {
+            // Nur gemeinsam speichern: Eine Fehlermeldung heißt, dass sich nichts geändert hat.
+            $this->memberService->setUserMeta($userId, 'location', $location);
+            $this->memberService->setUserMeta($userId, 'social', $social);
+            $this->memberService->setUserMeta($userId, 'avatar', $avatar);
+            foreach ($customValues as $fieldKey => $fieldValue) {
+                $this->memberService->setUserMeta($userId, $fieldKey, $fieldValue);
+            }
             $this->flash('success', trim(MemberI18n::t('member.profile.saved') . ' ' . (string)$emailNotice));
         } else {
             $this->flash('danger', (string)$result);
@@ -1361,7 +1361,7 @@ final class MemberController
             return '';
         }
 
-        $sanitized = \CMS\Services\EditorService::getInstance()->sanitize($value);
+        $sanitized = \CMS\Services\EditorJs\EditorJsSanitizer::withoutRegisteredBlocks(\CMS\Services\EditorService::getInstance()->sanitize($value));
         if (trim($sanitized) === '') {
             return '';
         }

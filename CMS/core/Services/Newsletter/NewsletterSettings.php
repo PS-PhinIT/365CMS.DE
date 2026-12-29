@@ -156,9 +156,7 @@ final class NewsletterSettings
 
     public static function slug(string $value): string
     {
-        $slug = trim((string) preg_replace('/[^a-z0-9-]+/', '-', strtolower(trim($value))), '-');
-
-        return mb_substr($slug, 0, 80);
+        return \CMS\Slug::fromText($value, 80);
     }
 
     /**
@@ -205,9 +203,9 @@ final class NewsletterSettings
             } elseif ($key === 'default_segment') {
                 $value = self::slug($raw) ?: 'general';
             } elseif (in_array($key, self::TEXTAREA_KEYS, true)) {
-                $value = mb_substr(trim(strip_tags($raw)), 0, 4000);
+                $value = mb_substr(trim(\CMS\PlainText::stripTags($raw)), 0, 4000);
             } else {
-                $value = mb_substr(trim(strip_tags($raw)), 0, 255);
+                $value = mb_substr(trim(\CMS\PlainText::stripTags($raw)), 0, 255);
             }
             $stmt->execute([$key, $value]);
         }

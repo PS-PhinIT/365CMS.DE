@@ -381,7 +381,7 @@ class SubscriptionSettingsModule
 
     private function sanitizeText(string $value, int $maxLength, string $fallback = ''): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return $fallback;
         }

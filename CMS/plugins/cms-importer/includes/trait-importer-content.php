@@ -257,7 +257,7 @@ trait CMS_Importer_Service_Content_Trait
      */
     private function sanitize_title(string $text): string
     {
-        return trim(strip_tags($text));
+        return trim(\CMS\PlainText::stripTags($text));
     }
 
     /**
@@ -297,7 +297,8 @@ trait CMS_Importer_Service_Content_Trait
     }
 
     /**
-     * Ermittelt die CMS-User-ID anhand des WP-Author-Logins (Username oder E-Mail).
+     * Ermittelt die CMS-User-ID anhand des WP-Author-Logins (Username oder E-Mail). Nur Konten der Redaktion: Ein Mitglied
+     * mit zufällig oder absichtlich gleichem Namen soll nicht als Autor der Website erscheinen.
      */
     private function resolve_author_id(\CMS\Database $db, string $p, string $login): int
     {
@@ -306,7 +307,7 @@ trait CMS_Importer_Service_Content_Trait
         }
         try {
             $id = $db->get_var(
-                "SELECT id FROM {$p}users WHERE username = ? OR email = ? LIMIT 1",
+                "SELECT id FROM {$p}users WHERE (username = ? OR email = ?) AND role NOT IN ('member', 'moderator', '') LIMIT 1",
                 [$login, $login]
             );
             return (int) ($id ?? 0);
@@ -337,7 +338,7 @@ trait CMS_Importer_Service_Content_Trait
 
     private function resolve_import_author_display_name(): ?string
     {
-        $displayName = trim(strip_tags((string) ($this->options['author_display_name'] ?? '')));
+        $displayName = trim(\CMS\PlainText::stripTags((string) ($this->options['author_display_name'] ?? '')));
         if ($displayName === '') {
             return null;
         }

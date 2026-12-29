@@ -507,7 +507,7 @@ class CommentService
             return ['success' => false, 'changed' => false, 'error' => 'Der Autorname darf nicht leer sein.'];
         }
 
-        $cleanContent = $this->purifyContent($content);
+        $cleanContent = $this->escapedPlainText($content);
         if ($cleanContent === '') {
             return ['success' => false, 'changed' => false, 'error' => 'Der Kommentar darf nicht leer sein.'];
         }
@@ -677,23 +677,37 @@ class CommentService
         return [$where, $params];
     }
 
+    /**
+     * Kommentartext als Klartext. Gespeichert ist bereinigtes HTML (`A &amp; B`); wer es für die Ausgabe erneut escapt, zeigt den
+     * Lesern sonst die Zeichenfolge `&amp;`. Das Ergebnis muss bei der Ausgabe escapt werden.
+     */
+    public static function plainText(string $content): string
+    {
+        return html_entity_decode(strip_tags($content), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
     private function sanitizeAuthorName(string $authorName): string
     {
-        $authorName = trim(strip_tags($authorName));
+        $authorName = trim(\CMS\PlainText::stripTags($authorName));
         $authorName = preg_replace('/\s+/u', ' ', $authorName) ?? '';
 
         return $this->substringUtf8($authorName, 0, self::MAX_AUTHOR_LENGTH);
     }
 
-    /** Profil `strict`; Umbrüche immer als "\n" (HTMLPurifier gibt PHP_EOL aus, der Fallback lässt "\r\n" stehen). */
-    private function purifyContent(string $content): string
+    /**
+     * Kommentare sind Klartext: Tags entfernen, den Rest escapt speichern (`A &amp; B`, `&lt;3`). HTMLPurifier verwarf bei
+     * „Danke <3 toller Beitrag“ alles ab dem „<“. Umbrüche immer als "\n". Rückweg: plainText().
+     */
+    private function escapedPlainText(string $content): string
     {
-        return trim(str_replace(["\r\n", "\r"], "\n", PurifierService::getInstance()->purify($content, 'strict')));
+        $content = \CMS\PlainText::stripTags(str_replace(["\r\n", "\r"], "\n", $content));
+
+        return htmlspecialchars(trim($content), ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     private function sanitizeCommentContent(string $content): string
     {
-        $cleanContent = $this->purifyContent($content);
+        $cleanContent = $this->escapedPlainText($content);
         if ($cleanContent === '') {
             return '';
         }

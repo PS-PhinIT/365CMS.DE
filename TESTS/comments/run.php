@@ -250,7 +250,8 @@ T::run('Bearbeiten im Admin (CommentsModule)', static function () use ($submit, 
 
         $result = (new CommentsModule())->edit($id, 'Leser', "Zeile 1\r\n\r\nZeile <b>3</b>");
         T::same(true, $result['success'] ?? null, $name . ': gespeichert');
-        T::same("Zeile 1\n\nZeile <b>3</b>", $row()?->content, $name . ': Umbrüche bleiben erhalten');
+        // Seit 4.3.10 sind Kommentare Klartext: Das Theme gab Tags schon immer escapt aus, `<b>` stand dort wörtlich im Text.
+        T::same("Zeile 1\n\nZeile 3", $row()?->content, $name . ': Umbrüche bleiben erhalten, Tags entfallen');
     }
     $instance->setValue(null, $purifier);
 });

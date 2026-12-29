@@ -892,7 +892,7 @@ final class MediaRepository
 
     private function normalizeCategoryName(string $name): string
     {
-        $name = trim(strip_tags($name));
+        $name = trim(\CMS\PlainText::stripTags($name));
 
         return function_exists('mb_substr')
             ? mb_substr($name, 0, self::CATEGORY_NAME_MAX_LENGTH, 'UTF-8')
@@ -925,7 +925,7 @@ final class MediaRepository
 
     private function normalizeTagName(string $tag): string
     {
-        $tag = trim(strip_tags($tag));
+        $tag = trim(\CMS\PlainText::stripTags($tag));
         $tag = preg_replace('/[\x00-\x1F\x7F]+/u', '', $tag) ?? '';
         $tag = preg_replace('/\s+/u', ' ', $tag) ?? '';
 

@@ -181,46 +181,14 @@ function cms_checkout_mail_name(string $name, int $maxLength = 60): string
 }
 
 /**
- * Audit 4.3.6 (ACCESS-07): Kennung der Empfängeradresse für die Grenze je Empfänger. Varianten, die dasselbe Postfach
- * erreichen, zählen gemeinsam: Groß-/Kleinschreibung, Anführungszeichen um den lokalen Teil („"opfer"@“, auch mit
- * Escapes), Subadressen („opfer+1@“) und bei gmail.com/googlemail.com Punkte im lokalen Teil. Versendet wird an die
- * Adresse wie eingegeben.
- */
-function cms_checkout_confirmation_identifier(string $email): string
-{
-    $email = strtolower(trim($email));
-    $at = strrpos($email, '@');
-    if ($at === false) {
-        return $email;
-    }
-    $local = substr($email, 0, $at);
-    $domain = rtrim(substr($email, $at + 1), '.');
-    if (strlen($local) >= 2 && str_starts_with($local, '"') && str_ends_with($local, '"')) {
-        $local = (string) preg_replace('/\\\\(.)/s', '$1', substr($local, 1, -1));
-    }
-    $plus = strpos($local, '+');
-    if ($plus !== false && $plus > 0) {
-        $local = substr($local, 0, $plus);
-    }
-    if ($domain === 'googlemail.com') {
-        $domain = 'gmail.com';
-    }
-    if ($domain === 'gmail.com') {
-        $local = str_replace('.', '', $local);
-    }
-
-    return $local . '@' . $domain;
-}
-
-/**
  * Audit 4.3.6 (ACCESS-07): Reserviert eine Bestellbestätigung für die Empfängeradresse, höchstens `$limit` je `$window`
  * Sekunden (Standard 3 je 24 Stunden) über alle IPs und Sitzungen. Zählt vor dem Versand und prüft danach erneut
  * (gleichzeitige Bestellungen), wie FormSpamGuard::claimConfirmation(). Adressvarianten desselben Postfachs zählen
- * gemeinsam (cms_checkout_confirmation_identifier()).
+ * gemeinsam (Security::mailboxIdentifier()).
  */
 function cms_checkout_claim_confirmation(string $email, int $limit = 3, int $window = 86400): bool
 {
-    $identifier = trim($email) === '' ? '' : cms_checkout_confirmation_identifier($email);
+    $identifier = trim($email) === '' ? '' : Security::mailboxIdentifier($email);
     if ($identifier === '' || $identifier === '@') {
         return false;
     }

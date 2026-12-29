@@ -473,7 +473,7 @@ class PackagesModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return '';
         }
@@ -483,11 +483,7 @@ class PackagesModule
 
     private function sanitizeSlug(string $value): string
     {
-        $value = strtolower(trim($value));
-        $value = str_replace(' ', '-', $value);
-        $value = preg_replace('/[^a-z0-9-]/', '', $value) ?? '';
-        $value = preg_replace('/-+/', '-', $value) ?? '';
-        $value = trim($value, '-');
+        $value = \CMS\Slug::fromText($value);
 
         if ($value === '') {
             return '';

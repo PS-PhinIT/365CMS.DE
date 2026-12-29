@@ -47,6 +47,51 @@ function cms_admin_section_shell_result_message(mixed $result, string $fallback)
     return (string) ($result['message'] ?? $result['error'] ?? $fallback);
 }
 
+/**
+ * Eingaben eines abgewiesenen Formulars für die folgende Seite merken; js/admin.js trägt sie wieder ein. Ohne das wäre etwa ein
+ * fertiger Newsletter-Text nach „Betreff fehlt“ verloren. Passwörter, Schlüssel und Tokens werden nie gemerkt.
+ */
+function cms_admin_section_shell_remember_input(string $target, array $post): void
+{
+    $fields = [];
+    $size = 0;
+    $collect = static function (array $values, string $prefix) use (&$collect, &$fields, &$size): void {
+        foreach ($values as $key => $value) {
+            $name = $prefix === '' ? (string) $key : $prefix . '[' . $key . ']';
+            if (preg_match('/pass|pwd|secret|token|credential|nonce|csrf|(?:^|[_\[-])(?:api|private|access|account|license)?_?key(?:$|[\]_-])/i', $name) === 1) {
+                continue;
+            }
+            if (is_array($value)) {
+                $collect($value, $name);
+            } elseif (is_scalar($value)) {
+                $fields[] = [$name, (string) $value];
+                $size += strlen($name) + strlen((string) $value);
+            }
+        }
+    };
+    $collect($post, '');
+
+    if ($fields !== [] && $size <= 524288) {
+        $_SESSION['admin_form_input'] = ['target' => $target, 'time' => time(), 'fields' => $fields];
+    }
+}
+
+/**
+ * @return list<array{0: string, 1: string}>
+ */
+function cms_admin_section_shell_pull_input(): array
+{
+    $stored = $_SESSION['admin_form_input'] ?? null;
+    unset($_SESSION['admin_form_input']);
+
+    return is_array($stored)
+        && is_array($stored['fields'] ?? null)
+        && (string) ($stored['target'] ?? '') === (string) ($_SERVER['REQUEST_URI'] ?? '')
+        && time() - (int) ($stored['time'] ?? 0) <= 120
+        ? $stored['fields']
+        : [];
+}
+
 function cms_admin_section_shell_pull_flash(string $sessionKey): ?array
 {
     $alert = $_SESSION[$sessionKey] ?? null;
@@ -436,11 +481,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'error_details' => $result['error_details'] ?? [],
             'report_payload' => $result['report_payload'] ?? [],
         ]);
+        if (empty($result['success'])) {
+            cms_admin_section_shell_remember_input($redirectTarget, $_POST);
+        }
 
         cms_admin_section_shell_redirect($redirectTarget, 303);
     }
 }
 
+$rejectedInput = $_SERVER['REQUEST_METHOD'] === 'GET' ? cms_admin_section_shell_pull_input() : [];
 $csrfToken = Security::instance()->generateToken($csrfAction);
 $data = $resolvedData;
 if ($data === null) {
@@ -463,6 +512,10 @@ try {
     require $viewFile;
 } catch (\Throwable $exception) {
     cms_admin_section_shell_render_view_failure($exception, $routePath, $viewFile, $pageTitle);
+}
+if ($rejectedInput !== []) {
+    echo '<script type="application/json" id="cms-rejected-input">'
+        . json_encode($rejectedInput, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP) . '</script>';
 }
 try {
     require __DIR__ . '/footer.php';

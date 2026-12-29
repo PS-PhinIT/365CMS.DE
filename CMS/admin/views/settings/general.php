@@ -509,7 +509,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                 <option value="editorjs" <?php echo $s['editor_type'] === 'editorjs' ? 'selected' : ''; ?>>Editor.js</option>
                                 <option value="suneditor" <?php echo $s['editor_type'] === 'suneditor' ? 'selected' : ''; ?>>SunEditor</option>
                             </select>
-                            <small id="settingsEditorTypeHint" class="form-hint">Gilt für Seiten und Beiträge beim Erstellen und Bearbeiten.</small>
+                            <small id="settingsEditorTypeHint" class="form-hint">Gilt für formatierte Textfelder wie die Vorstellung im Mitgliederprofil. Seiten und Beiträge verwenden immer Editor.js.</small>
                         </div>
                         <div>
                             <label class="form-label" for="settingsPostEditorWidth">Beitrags-Editorbreite</label>

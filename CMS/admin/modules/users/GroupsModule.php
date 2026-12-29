@@ -477,10 +477,8 @@ class GroupsModule
             $slug = $fallback;
         }
 
-        $slug = strtolower($slug);
-        $slug = preg_replace('/[^a-z0-9]+/i', '-', $slug) ?? '';
         // user_groups.slug ist VARCHAR(100)
-        $slug = trim(substr(trim($slug, '-'), 0, 100), '-');
+        $slug = \CMS\Slug::fromText($slug, 100);
 
         return $slug !== '' ? $slug : 'gruppe';
     }

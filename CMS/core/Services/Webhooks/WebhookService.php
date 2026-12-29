@@ -221,7 +221,7 @@ final class WebhookService
      */
     public function createEndpoint(string $name, string $url, array $events, int $userId): array
     {
-        $name = mb_substr(trim(strip_tags($name)), 0, 100);
+        $name = mb_substr(trim(\CMS\PlainText::stripTags($name)), 0, 100);
         $url = trim($url);
         $events = $this->cleanEvents($events);
         if ($name === '') {
@@ -266,7 +266,7 @@ final class WebhookService
         if ($current === null) {
             return ['success' => false, 'error' => 'Empfänger nicht gefunden.'];
         }
-        $name = mb_substr(trim(strip_tags($name)), 0, 100);
+        $name = mb_substr(trim(\CMS\PlainText::stripTags($name)), 0, 100);
         // W4.4: Ein geändertes Ziel wird wie beim Anlegen aufgelöst; ein unverändertes nur formal geprüft, damit
         // Umbenennen oder Wiedereinschalten nicht an einer kurzen DNS-Störung scheitert.
         $urlError = trim($url) !== $current['url'] ? $this->checkTarget(trim($url)) : self::validateUrl(trim($url));

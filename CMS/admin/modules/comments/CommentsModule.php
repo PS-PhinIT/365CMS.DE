@@ -458,7 +458,7 @@ class CommentsModule
     {
         $commentId = (int)$this->commentField($comment, 'id', 0);
         $author = trim((string)$this->commentField($comment, 'author', ''));
-        $content = trim((string)$this->commentField($comment, 'content', ''));
+        $content = trim(\CMS\Services\CommentService::plainText((string)$this->commentField($comment, 'content', '')));
         $status = trim((string)$this->commentField($comment, 'status', 'pending'));
         $userId = (int)$this->commentField($comment, 'user_id', 0);
         $postDate = (string)$this->commentField($comment, 'post_date', '');
@@ -654,7 +654,7 @@ class CommentsModule
 
     private function buildExcerpt(string $content): string
     {
-        $plainText = trim(preg_replace('/\s+/u', ' ', strip_tags($content)) ?? '');
+        $plainText = trim(preg_replace('/\s+/u', ' ', $content) ?? '');
 
         return cms_truncate_text($plainText, 120, '');
     }

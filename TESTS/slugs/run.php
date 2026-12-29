@@ -17,8 +17,33 @@ if (!defined('ABSPATH')) {
     define('ABSPATH', $root);
 }
 require_once $root . 'core/Slug.php';
+require_once $root . 'core/PlainText.php';
 
+use CMS\PlainText;
 use CMS\Slug;
+
+T::run('Klartextfelder: Text mit „<“ bleibt, Tags verschwinden (CMS\\PlainText)', static function (): void {
+    foreach ([
+        'TLS <1.2 deaktivieren' => 'TLS <1.2 deaktivieren', 'Danke <3 toller Beitrag' => 'Danke <3 toller Beitrag', 'x <= y => z' => 'x <= y => z',
+        'a <b ohne Ende' => 'a < b ohne Ende', 'Ende <' => 'Ende <', '<b>fett</b> und <a href="/x" title="a>b">Link</a>' => 'fett und Link', 'a<!-- c -->b' => 'ab',
+        '<script>x</script>y' => 'xy', '<<b>script>x' => 'script>x', '<img src=x onerror=alert(1)' => '< img src=x onerror=alert(1)',
+    ] as $input => $expected) {
+        T::same($expected, PlainText::stripTags((string) $input), (string) $input);
+    }
+    $alphabet = ['<', '<', '>', 'a', '/', '!', '?', '"', "'", ' ', '3', "\x02", '-'];
+    mt_srand(4310);
+    $unsafe = [];
+    for ($i = 0; $i < 60000; $i++) {
+        $text = '';
+        for ($length = mt_rand(2, 12); $length > 0; $length--) {
+            $text .= $alphabet[array_rand($alphabet)];
+        }
+        if (preg_match('#<[a-zA-Z/!?]#', PlainText::stripTags($text)) === 1) {
+            $unsafe[] = $text;
+        }
+    }
+    T::same([], $unsafe, '60000 zufällige Zeichenfolgen: nie bleibt der Anfang eines Tags stehen');
+});
 
 T::run('Umlaute und Akzente', static function (): void {
     T::same('uebersicht-groesse-der-postfaecher-pruefen', Slug::fromText('Übersicht: Größe der Postfächer prüfen'), 'Übersicht: Größe der Postfächer prüfen');
@@ -106,7 +131,7 @@ T::run('Einbindung', static function () use ($root): void {
     T::check(preg_match('/function generateSlug\(string \$title\): string\s*\{\s*\$slug = Slug::fromText\(\$title\);/', $pageManager) === 1, 'PageManager::generateSlug nutzt Slug::fromText');
 
     $pages = (string) file_get_contents($root . 'admin/modules/pages/PagesModule.php');
-    T::check(preg_match('/function normalizeSlug\(string \$slug\): string\s*\{\s*return Slug::fromText\(\$slug\);/', $pages) === 1, 'PagesModule::normalizeSlug nutzt Slug::fromText');
+    T::check(preg_match('/function normalizeSlug\(string \$slug\): string\s*\{[^}]*return Slug::fromText\(\$slug, 200\);/', $pages) === 1, 'PagesModule::normalizeSlug nutzt Slug::fromText');
 
     // 4.3.6 (REFS-12): Die Sprachkopie DE→EN läuft nur über die Module; der nie genutzte ContentLanguageCopyService ist entfernt.
     T::check(!is_file($root . 'core/Services/ContentLanguageCopyService.php'), 'ContentLanguageCopyService ist entfernt (eine Implementierung der Sprachkopie)');

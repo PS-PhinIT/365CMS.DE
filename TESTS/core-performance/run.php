@@ -75,7 +75,7 @@ function pages(): array
         ['Seite', '/seite-5', null, 19, 200],
         ['Kategorie', '/kategorie/kategorie-3', null, 20, 200],
         ['Schlagwort', '/tag/schlagwort-5', null, 18, 200],
-        ['Autor', '/author/admin', null, 21, 200],
+        ['Autor', '/author/user-1', null, 21, 200],
         ['Suche', '/search?q=Technik', null, 26, 200],
         ['Suche ohne Treffer', '/search?q=xyznichtda', null, 24, 200],
         ['404', '/gibt-es-nicht-12345', null, 19, 404],
@@ -763,7 +763,7 @@ T::run('Indizes für Startseite „Beliebt“ und Admin-Listen: EXPLAIN ohne Vol
 // Audit 4.2 NEW-01 (Lasttest): Das Kategoriearchiv prüfte vor 4.3.5 „Haupt- ODER Zusatzkategorie“ per OR mit EXISTS für jeden
 // veröffentlichten Beitrag (EXPLAIN: p über idx_status_published, DEPENDENT SUBQUERY auf post_category_rel, filesort); bei 50.000
 // Beiträgen 1,2 s je Aufruf, unter Last p95 8,7 s. Jetzt erst die Beiträge der Kategorie über idx_category und idx_category_id.
-T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.2 NEW-01)', static function () use ($dbName, $base, $stats, $scale): void {
+T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.2 NEW-01)', static function () use ($dbName, $base, $stats, $scale, $siteDir): void {
     $pdo = sitePdo($dbName);
     $pdo->query('ANALYZE TABLE cms_posts, cms_post_category_rel')->fetchAll();
     // Kategorie und Unterkategorien wie ThemeArchiveRepository::getCategoryArchiveIds().
@@ -791,12 +791,14 @@ T::run('Kategoriearchiv: EXPLAIN liest nur die Beiträge der Kategorie (Audit 4.
         T::check($expected !== [] && $shown === $expected, $path . ': dieselben ' . count($expected) . ' Beiträge in derselben Reihenfolge wie die bisherige Abfrage', 'erwartet ' . implode(',', $expected) . "\nangezeigt " . implode(',', array_values(array_unique($m[1]))));
     }
     foreach (['/kategorie/kategorie-3', '/kategorie/kategorie-3?page=20'] as $path) {
+        // Seit 4.3.10 steht die Gesamtzahl im Übersichts-Cache: leeren, sonst fehlt die Zählung im Protokoll.
+        @unlink($siteDir . '/cache/' . hash('sha512', 'theme_archive_list_counts') . '.cache');
         $page = request($base, $path, null, $stats, 'k' . md5($path));
         T::same(200, $page['status'], $path . ': Status 200');
-        $logged = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?(COUNT\(\*\)|p\.\*)/', $sql) === 1));
+        $logged = array_values(array_filter($page['log'], static fn (string $sql): bool => str_contains($sql, 'post_category_rel') && preg_match('/^\s*SELECT\s+(\/\*\+[^*]*\*\/\s*)?(STRAIGHT_JOIN\s+)?(COUNT\(\*\)|p\.\*)/', $sql) === 1));
         T::check(count($logged) === 2, $path . ': Zählung und Liste im Protokoll der Seite (' . count($logged) . ')');
         foreach ($logged as $sql) {
-            $kind = preg_match('/^\s*SELECT\s+(STRAIGHT_JOIN\s+)?COUNT\(\*\)/', $sql) === 1 ? 'Zählung' : 'Liste';
+            $kind = preg_match('/^\s*SELECT\s+(\/\*\+[^*]*\*\/\s*)?(STRAIGHT_JOIN\s+)?COUNT\(\*\)/', $sql) === 1 ? 'Zählung' : 'Liste';
             // Ohne Suchbegriff sind alle Platzhalter Kategorie-IDs: je Teilabfrage zweimal (Haupt- und Zusatzkategorie).
             $placeholders = substr_count($sql, '?');
             if (!T::check($placeholders > 0 && $placeholders % (2 * count($ids)) === 0, $path . ' ' . $kind . ': Platzhalter je Teilabfrage für ' . count($ids) . ' Kategorien zweimal (' . $placeholders . ')')) {

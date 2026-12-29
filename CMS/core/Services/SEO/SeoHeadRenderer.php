@@ -601,7 +601,7 @@ final class SeoHeadRenderer
             return '';
         }
 
-        $value = trim(strip_tags((string) $value));
+        $value = trim(\CMS\PlainText::stripTags((string) $value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 

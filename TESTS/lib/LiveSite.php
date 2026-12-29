@@ -270,6 +270,20 @@ final class LiveSite
         }
     }
 
+    /** PHP-Code in einem eigenen Prozess mit Konfiguration und Autoloader der Installation (wie `cron.php`); Ausgabe samt Fehlern. */
+    public function runPhp(string $code): string
+    {
+        $script = $this->dir . '/private/live-script.php';
+        file_put_contents($script, "<?php\nrequire_once __DIR__ . '/live-prepend.php';\nrequire dirname(__DIR__) . '/config.php';\n"
+            . "spl_autoload_register(static function (string \$class): void {\n"
+            . "    \$file = dirname(__DIR__) . '/core/' . str_replace('\\\\', '/', substr(\$class, 4)) . '.php';\n"
+            . "    if (str_starts_with(\$class, 'CMS\\\\') && is_file(\$file)) {\n        require_once \$file;\n    }\n});\n" . $code);
+        $output = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1');
+        unlink($script);
+
+        return $output;
+    }
+
     private function startServer(int $port): void
     {
         $env = getenv();

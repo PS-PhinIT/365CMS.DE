@@ -411,6 +411,9 @@ T::run('RACE-03: erneute Anmeldung nach Abmeldung innerhalb von 10 Minuten (News
     // 30 parallele Anmeldungen einer abgemeldeten Adresse, deren letzte Mail Sekunden alt ist: genau eine Mail mit dem gültigen Token.
     $repo->unsubscribeById((int) $result['id']);
     T::check($dbRow()['optin_sent_at'] !== null && $dbRow()['status'] === 'unsubscribed', 'abgemeldet, letzte Mail eben erst');
+    // Tagesgrenze je Postfach (CONFIRMATION_MAILBOX_LIMIT): oben sind schon fünf Versuche gezählt, hier geht es um die Gleichzeitigkeit.
+    T::same(false, \CMS\Security::checkDbIdentifierRateLimit($email, 'newsletter_confirm', \CMS\Services\Newsletter\NewsletterMailer::CONFIRMATION_MAILBOX_LIMIT, 86400), 'Tagesgrenze je Postfach erreicht');
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action = 'newsletter_confirm'");
     $log = sys_get_temp_dir() . '/cms-rate-limits-nl-' . getmypid() . '.log';
     @unlink($log);
     $results = rlParallel($db, rlJobs(30, ['action' => 'newsletter-subscribe', 'args' => ['email' => $email, 'mailLog' => $log]]));

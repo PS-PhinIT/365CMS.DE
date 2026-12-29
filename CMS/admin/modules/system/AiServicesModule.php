@@ -1089,7 +1089,7 @@ final class AiServicesModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return '';
         }
@@ -1099,7 +1099,7 @@ final class AiServicesModule
 
     private function sanitizePromptBody(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = str_replace(["\r\n", "\r"], "\n", $value);
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
@@ -1118,7 +1118,7 @@ final class AiServicesModule
             return $allowEmpty ? '' : '';
         }
 
-        $value = filter_var($value, FILTER_SANITIZE_URL) ?: '';
+        $value = filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL) ?: '';
         $value = function_exists('mb_substr') ? mb_substr($value, 0, self::MAX_URL_LENGTH) : substr($value, 0, self::MAX_URL_LENGTH);
         if ($value === '' || filter_var($value, FILTER_VALIDATE_URL) === false) {
             return '';

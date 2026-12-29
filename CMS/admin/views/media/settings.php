@@ -49,7 +49,7 @@ $s = is_array($settings) ? $settings : [];
                 Upload-Größen liegen zwischen <?php echo (int)($constraints['min_upload_size_mb'] ?? 1); ?> und <?php echo (int)($constraints['max_upload_size_mb'] ?? 256); ?> MB,
                 JPEG-Qualität zwischen <?php echo (int)($constraints['jpeg_quality_min'] ?? 60); ?> und <?php echo (int)($constraints['jpeg_quality_max'] ?? 100); ?>,
                 Bildmaße zwischen <?php echo (int)($constraints['dimension_min'] ?? 1); ?> und <?php echo (int)($constraints['dimension_max'] ?? 8000); ?> px
-                sowie Thumbnail-Kanten zwischen <?php echo (int)($constraints['thumbnail_min'] ?? 50); ?> und <?php echo (int)($constraints['thumbnail_max'] ?? 6000); ?> px.
+                sowie Thumbnail-Kanten zwischen <?php echo (int)($constraints['thumbnail_min'] ?? 50); ?> und <?php echo (int)($constraints['thumbnail_max'] ?? 6000); ?> px (Klein und Mittel bis 4000 px).
             </p>
         </div>
 
@@ -211,13 +211,14 @@ $s = is_array($settings) ? $settings : [];
                                     if ($wKey === '' || $hKey === '') {
                                         continue;
                                     }
+                                    $thumbMax = (int) ($sizeConfig['max'] ?? $constraints['thumbnail_max'] ?? 6000);
                                 ?>
                                     <div class="col-sm-6 col-md-3 mb-3">
                                         <label class="form-label fw-bold" for="thumb-size-<?php echo htmlspecialchars($wKey, ENT_QUOTES); ?>"><?php echo htmlspecialchars($label); ?></label>
                                         <div class="input-group input-group-sm">
-                                            <input type="number" class="form-control" id="thumb-size-<?php echo htmlspecialchars($wKey, ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars($label . ' – Breite', ENT_QUOTES); ?>" name="<?php echo htmlspecialchars($wKey, ENT_QUOTES); ?>" value="<?php echo (int)($s[$wKey] ?? 0); ?>" min="<?php echo (int)($constraints['thumbnail_min'] ?? 50); ?>" max="<?php echo (int)($constraints['thumbnail_max'] ?? 6000); ?>" inputmode="numeric" placeholder="B">
+                                            <input type="number" class="form-control" id="thumb-size-<?php echo htmlspecialchars($wKey, ENT_QUOTES); ?>" aria-label="<?php echo htmlspecialchars($label . ' – Breite', ENT_QUOTES); ?>" name="<?php echo htmlspecialchars($wKey, ENT_QUOTES); ?>" value="<?php echo (int)($s[$wKey] ?? 0); ?>" min="<?php echo (int)($constraints['thumbnail_min'] ?? 50); ?>" max="<?php echo $thumbMax; ?>" inputmode="numeric" placeholder="B">
                                             <span class="input-group-text">×</span>
-                                            <input type="number" class="form-control" aria-label="<?php echo htmlspecialchars($label . ' – Höhe', ENT_QUOTES); ?>" name="<?php echo htmlspecialchars($hKey, ENT_QUOTES); ?>" value="<?php echo (int)($s[$hKey] ?? 0); ?>" min="<?php echo (int)($constraints['thumbnail_min'] ?? 50); ?>" max="<?php echo (int)($constraints['thumbnail_max'] ?? 6000); ?>" inputmode="numeric" placeholder="H">
+                                            <input type="number" class="form-control" aria-label="<?php echo htmlspecialchars($label . ' – Höhe', ENT_QUOTES); ?>" name="<?php echo htmlspecialchars($hKey, ENT_QUOTES); ?>" value="<?php echo (int)($s[$hKey] ?? 0); ?>" min="<?php echo (int)($constraints['thumbnail_min'] ?? 50); ?>" max="<?php echo $thumbMax; ?>" inputmode="numeric" placeholder="H">
                                         </div>
                                     </div>
                                 <?php endforeach; ?>

@@ -341,7 +341,7 @@ $relatedPosts = ($showRelated && function_exists('meridian_get_related_posts'))
             $commentDateRaw = (string) ($comment->post_date ?? '');
             $commentDate = $commentDateRaw !== '' ? meridian_format_date($commentDateRaw, false) : '';
             $commentDateIso = $commentDateRaw !== '' ? date(DATE_ATOM, strtotime($commentDateRaw) ?: time()) : '';
-            $commentText = nl2br(htmlspecialchars((string) ($comment->content ?? ''), ENT_QUOTES, 'UTF-8'));
+            $commentText = nl2br(htmlspecialchars(\CMS\Services\CommentService::plainText((string) ($comment->content ?? '')), ENT_QUOTES, 'UTF-8'));
             $commentInitials = meridian_author_initials($commentAuthor !== '' ? $commentAuthor : meridian_t('theme.comments.guest'));
             $commentIsAnonymous = !empty($comment->is_anonymous);
           ?>

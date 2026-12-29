@@ -548,25 +548,26 @@ function cms_runtime_host_is_allowed(string $hostname, string $siteHost): bool {
 /**
  * Liefert den aktuellen Host der Anfrage.
  *
- * Host-Header sind fälschbar und landen in Script-/Asset-URLs gecachter Seiten. Daher zählt
- * X-Forwarded-Host nur hinter vertrauenswürdigen Proxys, und es werden ausschließlich Hosts der
- * eigenen Installation übernommen; sonst gilt der Host aus SITE_URL.
+ * Host-Header sind fälschbar und landen in Script-/Asset-URLs gecachter Seiten. Daher werden
+ * ausschließlich Hosts der eigenen Installation übernommen; sonst gilt der Host aus SITE_URL.
+ * X-Forwarded-Host zählt nur hinter vertrauenswürdigen Proxys und nur, wenn der Host-Header selbst nicht zur
+ * Installation gehört (Proxy mit internem Zielhost): Ein CDN reicht den Header des Besuchers durch, nimmt ihn aber
+ * nicht in den Cache-Schlüssel auf. Seine www-Variante gilt deshalb als Host aus SITE_URL.
  */
 function cms_runtime_host(): string {
     $siteUrl = (string) (defined('SITE_URL') ? SITE_URL : '');
     $siteHost = strtolower(trim((string) parse_url($siteUrl, PHP_URL_HOST), '.'));
     $sitePort = (int) parse_url($siteUrl, PHP_URL_PORT);
 
-    $candidates = [];
+    $candidates = ['host' => (string) ($_SERVER['HTTP_HOST'] ?? '')];
     if (trim((string) ($_SERVER['HTTP_X_FORWARDED_HOST'] ?? '')) !== '' && cms_runtime_request_via_trusted_proxy()) {
-        $candidates[] = (string) $_SERVER['HTTP_X_FORWARDED_HOST'];
+        $candidates['forwarded'] = (string) $_SERVER['HTTP_X_FORWARDED_HOST'];
     }
-    $candidates[] = (string) ($_SERVER['HTTP_HOST'] ?? '');
-    $candidates[] = (string) ($_SERVER['SERVER_NAME'] ?? '');
+    $candidates['server'] = (string) ($_SERVER['SERVER_NAME'] ?? '');
 
     $isLoopbackSite = in_array($siteHost, ['localhost', '127.0.0.1', '[::1]'], true);
 
-    foreach ($candidates as $candidate) {
+    foreach ($candidates as $origin => $candidate) {
         $candidate = trim($candidate);
         if ($candidate === '') {
             continue;
@@ -586,6 +587,9 @@ function cms_runtime_host(): string {
         $hostname = trim((string) $match[1], '.');
         if (!cms_runtime_host_is_allowed($hostname, $siteHost)) {
             continue;
+        }
+        if ($origin === 'forwarded' && ($hostname === 'www.' . $siteHost || 'www.' . $hostname === $siteHost)) {
+            $hostname = $siteHost;
         }
 
         $port = isset($match[2]) ? (int) $match[2] : 0;

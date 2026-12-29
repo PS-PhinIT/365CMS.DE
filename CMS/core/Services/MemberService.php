@@ -571,7 +571,7 @@ class MemberService
         $avatarUrl = in_array('avatar', $allowedFields, true)
             ? $this->normalizePublicMediaUrl((string)($meta['avatar'] ?? ''))
             : '';
-        $bio = in_array('bio', $allowedFields, true) ? trim((string)($meta['bio'] ?? '')) : '';
+        $bio = in_array('bio', $allowedFields, true) ? trim(EditorJs\EditorJsSanitizer::withoutRegisteredBlocks((string)($meta['bio'] ?? ''))) : '';
 
         return [
             'id' => $userId,

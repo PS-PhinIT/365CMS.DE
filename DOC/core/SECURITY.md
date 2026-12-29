@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
 
 ## English (summary)
 
@@ -19,7 +19,7 @@ Security is layered: transport (HTTPS redirect strategy, HSTS), response headers
 
 HTTPS wird auch hinter Proxys erkannt (`X-Forwarded-Proto`, `X-Forwarded-SSL`, `Front-End-Https`, Port 443).
 
-Runtime-URLs (`cms_runtime_base_url()`, Asset-, Theme- und Script-URLs) nutzen nur Hosts der eigenen Installation: `SITE_URL`-Host, dessen `www`-Variante und hinterlegte Hub-Domains; andere `Host`-Werte fallen auf `SITE_URL` zurück. `X-Forwarded-Host` und eine Herabstufung per `X-Forwarded-Proto: http` gelten nur hinter vertrauenswürdigen Proxys (`CMS_TRUSTED_PROXIES`). Das verhindert Web-Cache-Poisoning über gefälschte Header.
+Runtime-URLs (`cms_runtime_base_url()`, Asset-, Theme- und Script-URLs) nutzen nur Hosts der eigenen Installation: `SITE_URL`-Host, dessen `www`-Variante und hinterlegte Hub-Domains; andere `Host`-Werte fallen auf `SITE_URL` zurück. Eine Herabstufung per `X-Forwarded-Proto: http` gilt nur hinter vertrauenswürdigen Proxys (`CMS_TRUSTED_PROXIES`). `X-Forwarded-Host` zählt ebenfalls nur dort und nur, wenn der `Host`-Header selbst nicht zur Installation gehört (Proxy mit internem Zielhost); die `www`-Variante darin wird auf den Host aus `SITE_URL` zurückgeführt. Das verhindert Web-Cache-Poisoning über gefälschte Header.
 
 ### 2. Sicherheitsheader (`Security::setSecurityHeaders()`)
 

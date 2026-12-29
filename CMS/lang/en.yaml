@@ -462,6 +462,7 @@ default:
   "forms.error.option": "This selection is not allowed."
   "forms.error.file_type": "This file type is not allowed. Allowed: %s."
   "forms.error.file_size": "The file is too large (maximum %s)."
+  "forms.error.total_size": "Your entries including files are too large (maximum %s)."
   "forms.error.file_count": "Please choose no more than %d files."
   "forms.error.file_upload": "The file could not be uploaded."
   "forms.error.captcha": "The security question was not answered correctly."

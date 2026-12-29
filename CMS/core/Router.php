@@ -286,7 +286,7 @@ class Router
                 (string)($_SERVER['HTTP_HOST'] ?? '')
             );
             if (is_array($redirect) && !empty($redirect['target_url'])) {
-                $this->redirect((string)$redirect['target_url'], (int)($redirect['redirect_type'] ?? 301));
+                $this->redirectToRuleTarget((string)$redirect['target_url'], (int)($redirect['redirect_type'] ?? 301));
             }
         }
 
@@ -1423,6 +1423,42 @@ class Router
 
         http_response_code($status);
         echo $this->buildRedirectFallbackPage(SITE_URL . $locationPath, $status);
+        exit;
+    }
+
+    /**
+     * Weiterleitung aus der SEO-Verwaltung. Anders als redirect() darf das Ziel auch eine fremde http(s)-Adresse sein, weil es
+     * ein Administrator eingetragen hat; Umlaute und Sonderzeichen in Pfaden werden kodiert. Ungültige Ziele werden übergangen,
+     * statt wie früher alle Aufrufe auf die Startseite zu schicken.
+     */
+    private function redirectToRuleTarget(string $target, int $status): void
+    {
+        $target = trim($target);
+        if ($target === '' || preg_match('/[\x00-\x1F\x7F]/', $target) === 1) {
+            return;
+        }
+
+        if (preg_match('#^https?://#i', $target) !== 1) {
+            $target = (string) preg_replace_callback(
+                '#[^A-Za-z0-9\-._~%!$&()*+,;=:@/?\#]#',
+                static fn (array $match): string => rawurlencode($match[0]),
+                $target
+            );
+            if ($this->normalizeInternalRedirectPath($target) !== '') {
+                $this->redirect($target, $status);
+            }
+
+            return;
+        }
+
+        $target = Http\Client::asciiUrl($target);
+        if (filter_var($target, FILTER_VALIDATE_URL) === false) {
+            return;
+        }
+
+        $status = $this->normalizeRedirectStatus($status);
+        http_response_code($status);
+        header('Location: ' . $target, true, $status);
         exit;
     }
 

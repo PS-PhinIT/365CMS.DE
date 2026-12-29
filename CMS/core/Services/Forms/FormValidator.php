@@ -267,7 +267,22 @@ final class FormValidator
         $global = max(1, (int) ($limits['upload_max_kb'] ?? FormSettings::DEFAULT_UPLOAD_MAX_KB));
         $field = (int) ($validation['max_size_kb'] ?? 0);
 
-        return $field > 0 ? min($field, $global) : $global;
+        // Über den PHP-Grenzen kommt keine Datei an; Hinweis und Fehlermeldung nennen deshalb den kleineren Wert.
+        return max(1, min(array_filter([$global, $field, self::iniKb('upload_max_filesize'), self::iniKb('post_max_size')], static fn (int $kb): bool => $kb > 0)));
+    }
+
+    /** Größenangabe aus der php.ini in KB, 0 = ohne Grenze. */
+    public static function iniKb(string $directive): int
+    {
+        $value = trim((string) ini_get($directive));
+        $factor = match (strtoupper(substr($value, -1))) {
+            'G' => 1048576,
+            'M' => 1024,
+            'K' => 1,
+            default => 1 / 1024,
+        };
+
+        return max(0, (int) floor((float) $value * $factor));
     }
 
     public static function formatKb(int $kb): string

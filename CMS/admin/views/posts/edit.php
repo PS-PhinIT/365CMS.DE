@@ -181,10 +181,9 @@ if ($publishedAtValue !== '') {
         $publishDate = date('Y-m-d', $publishedTimestamp);
         $publishTime = date('H:i', $publishedTimestamp);
     }
-} elseif ($isNew) {
-    $publishDate = date('Y-m-d');
-    $publishTime = date('H:i');
 }
+// Neue Beiträge ohne vorbelegtes Datum: Sonst behielte ein Entwurf den Tag, an dem er angelegt wurde, und stünde nach der
+// Veröffentlichung im Blog weit hinten. Leer bedeutet „Zeitpunkt der Veröffentlichung“.
 $isScheduledPost = $post !== null && \cms_post_is_scheduled($post);
 $contentUpdatedAtValue = (string)($post['content_updated_at'] ?? '');
 $contentUpdatedDate = '';
@@ -865,14 +864,14 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <div class="row g-2">
                                 <div class="col-6">
                                     <label class="form-label" for="publishDate">Datum</label>
-                                    <input type="date" class="form-control" id="publishDate" name="publish_date" value="<?php echo htmlspecialchars($publishDate); ?>">
+                                    <input type="date" class="form-control" id="publishDate" name="publish_date" aria-describedby="publishDateHint" value="<?php echo htmlspecialchars($publishDate); ?>">
                                 </div>
                                 <div class="col-6">
                                     <label class="form-label" for="publishTime">Uhrzeit</label>
-                                    <input type="time" class="form-control" id="publishTime" name="publish_time" value="<?php echo htmlspecialchars($publishTime); ?>" step="60">
+                                    <input type="time" class="form-control" id="publishTime" name="publish_time" aria-describedby="publishDateHint" value="<?php echo htmlspecialchars($publishTime); ?>" step="60">
                                 </div>
                             </div>
-                            <div class="form-hint mb-3">Für „Planen“ muss der Zeitpunkt in der Zukunft liegen.</div>
+                            <div class="form-hint mb-3" id="publishDateHint">Leer = Zeitpunkt der Veröffentlichung. Für „Planen“ muss der Zeitpunkt in der Zukunft liegen.</div>
                             <fieldset class="cms-editor-panel__group mb-3">
                                 <legend class="form-label"><?php echo htmlspecialchars(__('calendar.planned_at.label')); ?></legend>
                                 <div class="row g-2">

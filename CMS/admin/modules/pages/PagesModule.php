@@ -1124,7 +1124,7 @@ class PagesModule
 
     private function sanitizePlainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return function_exists('mb_substr')
@@ -1388,7 +1388,7 @@ class PagesModule
     private function normalizeRevisionTextValue(mixed $value): string
     {
         $stringValue = is_scalar($value) || $value === null ? (string) $value : '';
-        $stringValue = preg_replace('/\s+/u', ' ', trim(strip_tags($stringValue))) ?? '';
+        $stringValue = preg_replace('/\s+/u', ' ', trim(\CMS\PlainText::stripTags($stringValue))) ?? '';
 
         return $stringValue;
     }
@@ -1595,7 +1595,8 @@ class PagesModule
 
     private function normalizeSlug(string $slug): string
     {
-        return Slug::fromText($slug);
+        // pages.slug und pages.slug_en sind VARCHAR(200)
+        return Slug::fromText($slug, 200);
     }
 
     /**

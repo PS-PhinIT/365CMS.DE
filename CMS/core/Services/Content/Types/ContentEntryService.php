@@ -399,12 +399,12 @@ final class ContentEntryService
 
     private static function line(string $value, int $max): string
     {
-        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', strip_tags($value))), 0, $max);
+        return mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', \CMS\PlainText::stripTags($value))), 0, $max);
     }
 
     private static function multiline(string $value, int $max): ?string
     {
-        $value = str_replace(["\r\n", "\r"], "\n", strip_tags($value));
+        $value = str_replace(["\r\n", "\r"], "\n", \CMS\PlainText::stripTags($value));
         $value = mb_substr(trim((string) preg_replace('/[\x00-\x09\x0B-\x1F\x7F]+/u', ' ', $value)), 0, $max);
 
         return $value !== '' ? $value : null;

@@ -209,8 +209,9 @@ final class FormSpamGuard
      */
     public static function claimConfirmation(string $email): bool
     {
-        $identifier = strtolower(trim($email));
-        if ($identifier === '') {
+        // Adressvarianten desselben Postfachs („opfer+1@“) zählen gemeinsam, versendet wird an die Adresse wie eingegeben.
+        $identifier = Security::mailboxIdentifier($email);
+        if ($identifier === '' || $identifier === '@') {
             return false;
         }
         if (!Security::checkDbIdentifierRateLimit($identifier, self::CONFIRMATION_ACTION, self::CONFIRMATION_LIMIT, self::RATE_WINDOW)) {

@@ -606,11 +606,7 @@ final class HubTemplateProfileManager
 
     private function sanitizeTemplateKey(string $value): string
     {
-        $value = strtolower(trim($value));
-        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $value = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $value) ?: $value;
-        $value = (string)preg_replace('/[^a-z0-9]+/i', '-', $value);
-        return trim($value, '-');
+        return \CMS\Slug::fromText(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     private function normalizeColor(string $value, string $fallback): string
@@ -847,7 +843,7 @@ final class HubTemplateProfileManager
             return '#';
         }
 
-        return filter_var($value, FILTER_SANITIZE_URL) ?: '#';
+        return filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL) ?: '#';
     }
 
     private function truncateText(string $value, int $maxLength): string
@@ -862,7 +858,7 @@ final class HubTemplateProfileManager
 
     private function sanitizePlainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return $this->truncateText($value, $maxLength);

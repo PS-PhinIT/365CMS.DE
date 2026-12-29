@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Verzeichnisstruktur
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
 
 ## English (summary)
 
@@ -16,7 +16,7 @@ CMS/core/
 ├── Bootstrap.php  Container.php  Router.php  Hooks.php  Api.php
 ├── Database.php  SchemaManager.php  MigrationManager.php  DatabaseUpdateRunner.php
 ├── Security.php  Auth.php  Totp.php
-├── CacheManager.php  Logger.php  AuditLogger.php  Debug.php  Json.php  Slug.php
+├── CacheManager.php  Logger.php  AuditLogger.php  Debug.php  Json.php  Slug.php  PlainText.php
 ├── PageManager.php  TableOfContents.php  ThemeManager.php  PluginManager.php  SubscriptionManager.php
 ├── VendorRegistry.php  Version.php  WP_Error.php  ConfigCustomConstants.php
 ├── core-root-entries.json     # Core-Einträge im CMS-Root (Core-Update entfernt nur diese, seit 4.3.6)

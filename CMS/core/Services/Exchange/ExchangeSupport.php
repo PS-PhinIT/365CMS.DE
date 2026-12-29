@@ -24,7 +24,7 @@ final class ExchangeSupport
         $value = is_scalar($value) ? (string) $value : '';
         $value = $multiline
             ? (preg_replace('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]+/u', '', $value) ?? '')
-            : trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', strip_tags($value)) ?? '');
+            : trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', \CMS\PlainText::stripTags($value)) ?? '');
 
         return mb_substr($value, 0, $max);
     }

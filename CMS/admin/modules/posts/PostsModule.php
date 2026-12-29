@@ -1022,13 +1022,13 @@ class PostsModule
             $excerptEn = $this->sanitizePlainText((string) ($existingPost['excerpt_en'] ?? ''), 2000);
         }
 
-        $slugEn     = $this->normalizeSlug($slugEn);
+        $slugEn     = $this->normalizeSlug($slugEn, 255);
         $slugSource = $slug !== ''
             ? $slug
             : ($slugEn !== ''
                 ? $slugEn
                 : $this->generateSlug($title !== '' ? $title : $titleEn));
-        $slug       = $this->normalizeSlug($slugSource);
+        $slug       = $this->normalizeSlug($slugSource, 255);
         $legacyTags = $this->serializeTagsForLegacyColumn($rawTags);
 
         if ($title === '' && $titleEn === '') {
@@ -2901,7 +2901,7 @@ class PostsModule
             $post['content' . $suffix . '_original'] ?? ''
         );
         $snapshot['excerpt' . $suffix] = $this->sanitizePlainText((string) ($post['excerpt' . $suffix] ?? ''), 2000);
-        $slug = $this->normalizeSlug(trim((string) ($post['slug' . $suffix] ?? '')));
+        $slug = $this->normalizeSlug(trim((string) ($post['slug' . $suffix] ?? '')), 255);
         if ($slug !== '') {
             $snapshot['slug' . $suffix] = $slug;
         }
@@ -3144,7 +3144,7 @@ class PostsModule
 
     private function sanitizeAuthorDisplayName(string $value): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
 
         if ($value === '') {
             return '';
@@ -3427,7 +3427,7 @@ class PostsModule
 
     private function sanitizePlainText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return function_exists('mb_substr')

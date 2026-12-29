@@ -838,7 +838,7 @@ final class SiteTableContentSource
 
     private static function plain(string $value): string
     {
-        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', trim(strip_tags($value))) ?? '';
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', trim(\CMS\PlainText::stripTags($value))) ?? '';
 
         return $value;
     }

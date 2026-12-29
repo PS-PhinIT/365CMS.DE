@@ -576,7 +576,7 @@ class MemberDashboardModule
             $values = [
                 'member_dashboard_onboarding_enabled' => !empty($post['onboarding_enabled']) ? '1' : '0',
                 'member_dashboard_onboarding_title' => $this->sanitizeTextSetting((string)($post['onboarding_title'] ?? 'Dein nächster Schritt'), 120),
-                'member_dashboard_onboarding_intro' => trim(strip_tags((string)($post['onboarding_intro'] ?? ''))),
+                'member_dashboard_onboarding_intro' => trim(\CMS\PlainText::stripTags((string)($post['onboarding_intro'] ?? ''))),
                 'member_dashboard_onboarding_steps' => json_encode($steps, JSON_UNESCAPED_UNICODE),
                 'member_dashboard_onboarding_cta_label' => $this->sanitizeTextSetting((string)($post['onboarding_cta_label'] ?? 'Profil vervollständigen'), 80),
                 'member_dashboard_onboarding_cta_url' => $this->normalizeActionUrl((string)($post['onboarding_cta_url'] ?? '/member/profile'), '/member/profile'),
@@ -1220,7 +1220,7 @@ class MemberDashboardModule
 
             $widgets = [];
             $seenPlugins = [];
-            foreach ($registry->getAll() as $section) {
+            foreach ($registry->getAllForAdmin() as $section) {
                 if (!empty($section['parent_slug'])) {
                     continue;
                 }
@@ -2020,7 +2020,7 @@ class MemberDashboardModule
 
     private function sanitizeTextSetting(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
 
         if ($value === '') {
             return '';
@@ -2053,7 +2053,7 @@ class MemberDashboardModule
             return '/' . ltrim($value, '/');
         }
 
-        $sanitized = trim((string)filter_var($value, FILTER_SANITIZE_URL));
+        $sanitized = trim((string)filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL));
         if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
             return '';
         }
@@ -2073,7 +2073,7 @@ class MemberDashboardModule
             return '/' . ltrim($value, '/');
         }
 
-        $sanitized = trim((string)filter_var($value, FILTER_SANITIZE_URL));
+        $sanitized = trim((string)filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL));
         if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
             return $fallback;
         }

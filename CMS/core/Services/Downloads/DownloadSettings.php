@@ -371,7 +371,7 @@ final class DownloadSettings
                 continue;
             }
             // Bezeichnungen sind reiner Text (landen u. a. im Block-Menü des Editors).
-            $label = self::cut(trim(strip_tags((string) ($field['label'] ?? ''))), 120);
+            $label = self::cut(trim(\CMS\PlainText::stripTags((string) ($field['label'] ?? ''))), 120);
             $type = (string) ($field['type'] ?? 'text');
             $type = in_array($type, self::PROPERTY_TYPES, true) ? $type : 'text';
             $options = [];
@@ -405,7 +405,7 @@ final class DownloadSettings
     public static function appendPropertyField(array $fields, string $label, string $type = 'text'): array
     {
         $fields = self::normalizePropertyFields($fields);
-        $label = self::cut(trim(strip_tags($label)), 120);
+        $label = self::cut(trim(\CMS\PlainText::stripTags($label)), 120);
         $key = substr(trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower(strtr($label, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'ß' => 'ss', 'Ä' => 'ae', 'Ö' => 'oe', 'Ü' => 'ue']))), '_'), 0, 40);
         $key = rtrim($key, '_');
         foreach ($fields as $field) {

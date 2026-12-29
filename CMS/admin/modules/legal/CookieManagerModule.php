@@ -244,7 +244,7 @@ class CookieManagerModule
             'cookie_consent_enabled',
             'cookie_banner_position',
             'cookie_banner_text',
-            'cookie_banner_style',
+            'cookie_banner_theme',
             'cookie_primary_color',
             'cookie_lifetime_days',
             'cookie_policy_url',
@@ -301,11 +301,10 @@ class CookieManagerModule
             'cookie_banner_position' => in_array($post['cookie_banner_position'] ?? '', ['bottom', 'top', 'center'], true)
                 ? $post['cookie_banner_position'] : 'bottom',
             'cookie_banner_text'     => $this->sanitizeLimitedHtml((string)($post['cookie_banner_text'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br>'),
-            'cookie_banner_style'    => in_array($post['cookie_banner_style'] ?? '', ['light', 'dark', 'custom'], true)
-                ? $post['cookie_banner_style'] : 'dark',
+            'cookie_banner_theme'    => ($post['cookie_banner_theme'] ?? '') === 'dark' ? 'dark' : 'light',
             'cookie_primary_color'   => preg_match('/^#[a-f0-9]{6}$/i', (string)($post['cookie_primary_color'] ?? '')) === 1
                 ? strtolower((string)$post['cookie_primary_color']) : '#3b82f6',
-            'cookie_lifetime_days'   => (string)max(1, min(365, (int)($post['cookie_lifetime_days'] ?? 30))),
+            'cookie_lifetime_days'   => (string)max(1, min(365, (int)($post['cookie_lifetime_days'] ?? 182))),
             'cookie_policy_url'      => $this->normalizePolicyUrl((string)($post['cookie_policy_url'] ?? '')),
             'cookie_accept_text'     => $this->sanitizeText((string)($post['cookie_accept_text'] ?? 'Akzeptieren'), 80, 'Akzeptieren'),
             'cookie_reject_text'     => $this->sanitizeText((string)($post['cookie_reject_text'] ?? 'Ablehnen'), 80, 'Ablehnen'),
@@ -332,7 +331,7 @@ class CookieManagerModule
                 [
                     'consent_enabled' => $keys['cookie_consent_enabled'],
                     'banner_position' => $keys['cookie_banner_position'],
-                    'banner_style' => $keys['cookie_banner_style'],
+                    'banner_theme' => $keys['cookie_banner_theme'],
                 ],
                 'info'
             );
@@ -1121,7 +1120,7 @@ class CookieManagerModule
             return '/' . ltrim($url, '/');
         }
 
-        $sanitized = trim((string)filter_var($url, FILTER_SANITIZE_URL));
+        $sanitized = trim((string)filter_var(\CMS\Http\Client::asciiUrl($url), FILTER_SANITIZE_URL));
         if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
             return '';
         }
@@ -1132,7 +1131,7 @@ class CookieManagerModule
 
     private function sanitizeText(string $value, int $maxLength, string $fallback = ''): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return $fallback;
         }
@@ -1156,7 +1155,7 @@ class CookieManagerModule
         $normalized = [];
 
         foreach ($parts as $part) {
-            $cookie = preg_replace('/[^a-zA-Z0-9_.-]/', '', trim((string)$part)) ?? '';
+            $cookie = preg_replace('/[^a-zA-Z0-9_.*-]/', '', trim((string)$part)) ?? '';
             if ($cookie === '' || isset($normalized[$cookie])) {
                 continue;
             }
@@ -1172,8 +1171,7 @@ class CookieManagerModule
     private function sanitizeSlug(string $value, string $fallbackSource, string $prefix, int $maxLength = 120): string
     {
         $source = $value !== '' ? $value : $fallbackSource;
-        $slug = preg_replace('/[^a-z0-9-]/', '', strtolower(str_replace(' ', '-', $source))) ?? '';
-        $slug = trim($slug, '-');
+        $slug = \CMS\Slug::fromText($source);
 
         if ($slug === '') {
             $slug = $prefix . '-' . date('His');

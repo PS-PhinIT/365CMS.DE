@@ -70,7 +70,7 @@ $sectionPageConfig = [
             'type' => in_array($scalar('type'), $types, true) ? $scalar('type') : '',
             'locale' => in_array($scalar('locale'), $service->locales(), true) ? $scalar('locale') : '',
             'status' => in_array($scalar('status'), TranslationStatusService::STATUSES, true) ? $scalar('status') : '',
-            'search' => mb_substr(strip_tags($scalar('q')), 0, 100),
+            'search' => mb_substr(\CMS\PlainText::stripTags($scalar('q')), 0, 100),
         ];
 
         return [
