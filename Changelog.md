@@ -18,6 +18,7 @@ Entwicklungsstand der Linie 4.4 (Wellen 1 und 2: eigene Felder und eigene Inhalt
 
 ### Behoben
 - Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.
+- *Mitgliederprofil*: Lehnt das Profil eine Angabe ab, bleiben die übrigen Eingaben im Formular stehen. Das Passwort ist neu einzugeben.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**

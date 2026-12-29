@@ -1262,34 +1262,28 @@ final class MemberController
 
         // Ungültige Eingaben werden nicht still verworfen, sondern gemeldet (MD-09).
         if (trim((string)($_POST['website'] ?? '')) !== '' && $data['website'] === '') {
-            $this->flash('danger', MemberI18n::t('member.profile.invalid_website'));
-            $this->redirect('/member/profile');
+            $this->rejectProfile(MemberI18n::t('member.profile.invalid_website'), $profileDefinitions);
         }
         if (trim((string)($_POST['phone'] ?? '')) !== '' && $data['phone'] === '') {
-            $this->flash('danger', MemberI18n::t('member.profile.invalid_phone'));
-            $this->redirect('/member/profile');
+            $this->rejectProfile(MemberI18n::t('member.profile.invalid_phone'), $profileDefinitions);
         }
         if (trim((string)($_POST['birth_date'] ?? '')) !== '' && $data['birth_date'] === '') {
-            $this->flash('danger', MemberI18n::t('member.profile.invalid_birth_date'));
-            $this->redirect('/member/profile');
+            $this->rejectProfile(MemberI18n::t('member.profile.invalid_birth_date'), $profileDefinitions);
         }
         foreach (self::PROFILE_TEXT_LIMITS as $field => $limit) {
             if (mb_strlen(trim((string)($_POST[$field] ?? '')), 'UTF-8') > $limit) {
-                $this->flash('danger', MemberI18n::t('member.profile.too_long', ['field' => $labelOf($field), 'max' => $limit]));
-                $this->redirect('/member/profile');
+                $this->rejectProfile(MemberI18n::t('member.profile.too_long', ['field' => $labelOf($field), 'max' => $limit]), $profileDefinitions);
             }
         }
 
         $social = MemberSanitizer::profileUrl((string)($_POST['social'] ?? ($currentMeta['social'] ?? '')));
         if (trim((string)($_POST['social'] ?? '')) !== '' && $social === '') {
-            $this->flash('danger', MemberI18n::t('member.profile.invalid_social'));
-            $this->redirect('/member/profile');
+            $this->rejectProfile(MemberI18n::t('member.profile.invalid_social'), $profileDefinitions);
         }
 
         $avatar = $this->normalizeProfileMediaUrl((string)($_POST['avatar'] ?? ($currentMeta['avatar'] ?? '')));
         if (trim((string)($_POST['avatar'] ?? '')) !== '' && $avatar === '') {
-            $this->flash('danger', MemberI18n::t('member.profile.invalid_avatar'));
-            $this->redirect('/member/profile');
+            $this->rejectProfile(MemberI18n::t('member.profile.invalid_avatar'), $profileDefinitions);
         }
 
         $customValues = [];
@@ -1304,8 +1298,7 @@ final class MemberController
             );
 
             if (trim((string)($_POST[(string)$fieldKey] ?? '')) !== '' && (string)($definition['type'] ?? 'text') === 'url' && $customValues[(string)$fieldKey] === '') {
-                $this->flash('danger', MemberI18n::t('member.profile.invalid_url_field', ['field' => (string)($definition['label'] ?? $fieldKey)]));
-                $this->redirect('/member/profile');
+                $this->rejectProfile(MemberI18n::t('member.profile.invalid_url_field', ['field' => (string)($definition['label'] ?? $fieldKey)]), $profileDefinitions);
             }
         }
 
@@ -1316,8 +1309,7 @@ final class MemberController
         ], $customValues);
         foreach ($requiredFields as $requiredField) {
             if (trim((string)($submittedValues[$requiredField] ?? '')) === '') {
-                $this->flash('danger', MemberI18n::t('member.profile.required_missing', ['field' => $labelOf($requiredField)]));
-                $this->redirect('/member/profile');
+                $this->rejectProfile(MemberI18n::t('member.profile.required_missing', ['field' => $labelOf($requiredField)]), $profileDefinitions);
             }
         }
 
@@ -1325,8 +1317,7 @@ final class MemberController
         if (strcasecmp($data['email'], (string)($currentUser->email ?? '')) !== 0) {
             $reauth = $this->auth->verifyCurrentPassword($this->getUserId(), (string)($_POST['current_password'] ?? ''));
             if ($reauth !== true) {
-                $this->flash('danger', MemberI18n::t('member.profile.email_not_changed', ['reason' => (string)$reauth]));
-                $this->redirect('/member/profile');
+                $this->rejectProfile(MemberI18n::t('member.profile.email_not_changed', ['reason' => (string)$reauth]), $profileDefinitions);
             }
         }
 
@@ -1343,10 +1334,48 @@ final class MemberController
             }
             $this->flash('success', trim(MemberI18n::t('member.profile.saved') . ' ' . (string)$emailNotice));
         } else {
-            $this->flash('danger', (string)$result);
+            $this->rejectProfile((string)$result, $profileDefinitions);
         }
 
         $this->redirect('/member/profile');
+    }
+
+    /**
+     * Profil abgewiesen: Meldung zeigen und die Eingaben für den nächsten Aufruf merken, sonst müsste das Mitglied alles neu tippen.
+     * Passwörter werden nie gemerkt, formatierte Texte nur bereinigt.
+     *
+     * @param array<string,mixed> $definitions
+     */
+    private function rejectProfile(string $message, array $definitions): never
+    {
+        $input = [];
+        foreach (['display_name', ...array_map('strval', array_keys($definitions))] as $field) {
+            $value = $_POST[$field] ?? null;
+            if (!is_string($value) || $field === 'current_password') {
+                continue;
+            }
+            $type = (string)($definitions[$field]['type'] ?? 'text');
+            $input[$field] = $field === 'bio' || $type === 'wysiwyg' ? $this->sanitizeWysiwygProfileFieldValue($value) : mb_substr($value, 0, 2000, 'UTF-8');
+        }
+        $_SESSION['member_profile_input'] = ['user' => $this->getUserId(), 'time' => time(), 'values' => $input];
+        $this->flash('danger', $message);
+        $this->redirect('/member/profile');
+    }
+
+    /**
+     * Eingaben des zuletzt abgewiesenen Profilformulars (einmalig, höchstens zwei Minuten alt).
+     *
+     * @return array<string,string>
+     */
+    public function consumeRejectedProfileInput(): array
+    {
+        $stored = $_SESSION['member_profile_input'] ?? null;
+        unset($_SESSION['member_profile_input']);
+        if (!is_array($stored) || (int)($stored['user'] ?? 0) !== $this->getUserId() || time() - (int)($stored['time'] ?? 0) > 120) {
+            return [];
+        }
+
+        return array_filter((array)($stored['values'] ?? []), 'is_string');
     }
 
     /**
