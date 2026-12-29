@@ -1115,7 +1115,7 @@ final class CmsAuthPageService
     /** Fließtext des Showcase: kein HTML, höchstens 600 Zeichen, jede nicht leere Zeile wird ein Absatz. */
     private function sanitizeShowcaseText(mixed $value): string
     {
-        $text = $this->sanitizeMultilineText(strip_tags((string) $value), 600);
+        $text = $this->sanitizeMultilineText(\CMS\PlainText::stripTags((string) $value), 600);
         $lines = array_map('trim', explode("\n", $text));
 
         return trim(implode("\n", $lines));
@@ -1368,7 +1368,7 @@ final class CmsAuthPageService
 
     private function sanitizeText(mixed $value, int $maxLength): string
     {
-        $text = trim(strip_tags((string) $value));
+        $text = trim(\CMS\PlainText::stripTags((string) $value));
         if (function_exists('mb_substr')) {
             return (string) mb_substr($text, 0, $maxLength);
         }
@@ -1378,7 +1378,7 @@ final class CmsAuthPageService
 
     private function sanitizeTextarea(mixed $value, int $maxLength): string
     {
-        $text = trim(preg_replace('/\s+/u', ' ', strip_tags((string) $value)) ?? '');
+        $text = trim(preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string) $value)) ?? '');
         if (function_exists('mb_substr')) {
             return (string) mb_substr($text, 0, $maxLength);
         }

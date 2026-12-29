@@ -60,7 +60,7 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `lbuchs/webauthn` | `assets/webauthn/` | 2.2.0 (lokal angepasst) | MIT | `licenses/webauthn.txt` | [github.com/lbuchs/WebAuthn](https://github.com/lbuchs/WebAuthn) |
 | `symfony/mailer` | `assets/mailer/` | 8.2.2 | MIT | `assets/mailer/LICENSE` | [github.com/symfony/mailer](https://github.com/symfony/mailer) |
 | `symfony/mime` | `assets/mime/` | 8.2.2 | MIT | `assets/mime/LICENSE` | [github.com/symfony/mime](https://github.com/symfony/mime) |
-| `egulias/email-validator` | `assets/egulias-email-validator/` | 4.0.5 | MIT | `assets/egulias-email-validator/LICENSE` | [github.com/egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
+| `egulias/email-validator` | `assets/egulias-email-validator/` | 4.0.7 | MIT | `assets/egulias-email-validator/LICENSE` | [github.com/egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
 | `doctrine/lexer` | `assets/doctrine-lexer/` | 3.0.3 | MIT | `assets/doctrine-lexer/LICENSE` | [github.com/doctrine/lexer](https://github.com/doctrine/lexer) |
 | `teamtnt/tntsearch` | `assets/tntsearchsrc/`, `assets/tntsearchhelper/` | 5.4.0 | MIT | `licenses/tntsearch.txt` | [github.com/teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
 | `league/commonmark` | `assets/commonmark/commonmark.php` | 2.11.5 | BSD-3-Clause | `assets/commonmark/LICENSE` | [github.com/thephpleague/commonmark](https://github.com/thephpleague/commonmark) |
@@ -116,7 +116,7 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `dompdf/dompdf` | `assets/dompdf/` | 3.1.6 | LGPL-2.1 | `assets/dompdf/LICENSE.LGPL` | [github.com/dompdf/dompdf](https://github.com/dompdf/dompdf) |
 | `dompdf/php-font-lib` | `assets/dompdf-php-font-lib/` | 1.0.2 | LGPL-2.1-or-later | `assets/dompdf-php-font-lib/LICENSE` | [github.com/dompdf/php-font-lib](https://github.com/dompdf/php-font-lib) |
 | `dompdf/php-svg-lib` | `assets/dompdf-php-svg-lib/` | 1.0.2 | LGPL-3.0-or-later | `assets/dompdf-php-svg-lib/LICENSE` | [github.com/dompdf/php-svg-lib](https://github.com/dompdf/php-svg-lib) |
-| `masterminds/html5` | `assets/masterminds-html5/` | 2.13.0 | MIT | `assets/masterminds-html5/LICENSE.txt` | [github.com/Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
+| `masterminds/html5` | `assets/masterminds-html5/` | 2.15.1 | MIT | `assets/masterminds-html5/LICENSE.txt` | [github.com/Masterminds/html5-php](https://github.com/Masterminds/html5-php) |
 | `sabberworm/php-css-parser` | `assets/sabberworm-php-css-parser/` | 9.5.0 | MIT | `assets/sabberworm-php-css-parser/LICENSE` | [github.com/MyIntervals/PHP-CSS-Parser](https://github.com/MyIntervals/PHP-CSS-Parser) |
 | Bootstrap (in `tabler.min.js`) | `assets/tabler/js/` | 5.3.8 | MIT | `licenses/bootstrap.txt` | [github.com/twbs/bootstrap](https://github.com/twbs/bootstrap) |
 | Popper (in `tabler.min.js`) | `assets/tabler/js/` | 2.11.8 | MIT | `licenses/popper.txt` | [github.com/floating-ui/floating-ui](https://github.com/floating-ui/floating-ui) |

@@ -1636,14 +1636,14 @@ final class EntryRepository
 
     private function sanitizeText(string $value, int $maxLength = 255): string
     {
-        $value = function_exists('sanitize_text_field') ? sanitize_text_field($value) : trim(strip_tags($value));
+        $value = function_exists('sanitize_text_field') ? sanitize_text_field($value) : trim(\CMS\PlainText::stripTags($value));
         return mb_substr($value, 0, $maxLength, 'UTF-8');
     }
 
     private function sanitizeTextarea(string $value): string
     {
         $value = str_replace(["\r\n", "\r"], "\n", $value);
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         return mb_substr($value, 0, 2000, 'UTF-8');
     }
 

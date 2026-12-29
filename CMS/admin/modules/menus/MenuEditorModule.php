@@ -316,7 +316,7 @@ class MenuEditorModule
 
     private function normalizeMenuName(mixed $value): string
     {
-        $normalized = trim(strip_tags((string) $value));
+        $normalized = trim(\CMS\PlainText::stripTags((string) $value));
 
         if ($normalized === '') {
             return '';
@@ -807,7 +807,7 @@ class MenuEditorModule
 
     private function normalizeMenuItemTitle(mixed $value): string
     {
-        $normalized = trim(strip_tags((string) $value));
+        $normalized = trim(\CMS\PlainText::stripTags((string) $value));
 
         if ($normalized === '') {
             return '';
@@ -842,7 +842,7 @@ class MenuEditorModule
             return '#';
         }
 
-        $sanitized = filter_var($url, FILTER_SANITIZE_URL);
+        $sanitized = filter_var(\CMS\Http\Client::asciiUrl($url), FILTER_SANITIZE_URL);
         if (!is_string($sanitized) || $sanitized === '') {
             return '';
         }
@@ -1027,7 +1027,7 @@ class MenuEditorModule
     private function buildThemeNodeFromEditorItem(array $item): ?array
     {
         $label = trim((string)($item['title'] ?? $item['label'] ?? ''));
-        $url   = filter_var((string)($item['url'] ?? ''), FILTER_SANITIZE_URL);
+        $url   = filter_var(\CMS\Http\Client::asciiUrl((string)($item['url'] ?? '')), FILTER_SANITIZE_URL);
 
         if ($label === '' || $url === '') {
             return null;
@@ -1037,7 +1037,7 @@ class MenuEditorModule
             'label'  => $label,
             'url'    => $url,
             'target' => ((string)($item['target'] ?? '_self')) === '_blank' ? '_blank' : '_self',
-            'icon'   => trim(strip_tags((string)($item['icon'] ?? ''))),
+            'icon'   => trim(\CMS\PlainText::stripTags((string)($item['icon'] ?? ''))),
         ];
 
         $children = [];

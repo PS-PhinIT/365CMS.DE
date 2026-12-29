@@ -622,7 +622,7 @@ final class FeedAggregatorModule
 
     private static function text(mixed $value, int $max, bool $multiline = false): string
     {
-        $value = is_scalar($value) ? strip_tags((string) $value) : '';
+        $value = is_scalar($value) ? \CMS\PlainText::stripTags((string) $value) : '';
         $value = $multiline
             ? (preg_replace('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]+/u', '', $value) ?? '')
             : (preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '');

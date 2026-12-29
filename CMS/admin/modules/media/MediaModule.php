@@ -242,8 +242,8 @@ class MediaModule
             'allowed_types' => $this->expandTypeGroups(['image', 'document', 'archive', 'video', 'audio']),
             'member_allowed_types' => $this->expandTypeGroups(['image', 'document']),
             'thumbnail_sizes' => [
-                ['label' => 'Small', 'width_field' => 'thumbnail_small_w', 'height_field' => 'thumbnail_small_h'],
-                ['label' => 'Medium', 'width_field' => 'thumbnail_medium_w', 'height_field' => 'thumbnail_medium_h'],
+                ['label' => 'Small', 'width_field' => 'thumbnail_small_w', 'height_field' => 'thumbnail_small_h', 'max' => 4000],
+                ['label' => 'Medium', 'width_field' => 'thumbnail_medium_w', 'height_field' => 'thumbnail_medium_h', 'max' => 4000],
                 ['label' => 'Large', 'width_field' => 'thumbnail_large_w', 'height_field' => 'thumbnail_large_h'],
                 ['label' => 'Banner', 'width_field' => 'thumbnail_banner_w', 'height_field' => 'thumbnail_banner_h'],
             ],
@@ -2008,7 +2008,7 @@ class MediaModule
         $normalized = [];
 
         foreach ($rawTags as $tag) {
-            $normalizedTag = trim(strip_tags((string) $tag));
+            $normalizedTag = trim(\CMS\PlainText::stripTags((string) $tag));
             $normalizedTag = preg_replace('/[\x00-\x1F\x7F]+/u', '', $normalizedTag) ?? '';
             $normalizedTag = preg_replace('/\s+/u', ' ', $normalizedTag) ?? '';
 
@@ -2133,14 +2133,14 @@ class MediaModule
 
     private function sanitizeCategoryName(string $name): string
     {
-        $name = trim(strip_tags($name));
+        $name = trim(\CMS\PlainText::stripTags($name));
 
         return function_exists('mb_substr') ? mb_substr($name, 0, self::CATEGORY_NAME_MAX_LENGTH) : substr($name, 0, self::CATEGORY_NAME_MAX_LENGTH);
     }
 
     private function sanitizeFolderName(string $name): string
     {
-        $name = trim(strip_tags($name));
+        $name = trim(\CMS\PlainText::stripTags($name));
         if ($name === '' || preg_match('#[\\/:*?"<>|]#', $name) === 1) {
             return '';
         }
@@ -2155,7 +2155,7 @@ class MediaModule
 
     private function sanitizeSearch(string $search): string
     {
-        $search = trim(strip_tags($search));
+        $search = trim(\CMS\PlainText::stripTags($search));
 
         return function_exists('mb_substr') ? mb_substr($search, 0, self::SEARCH_MAX_LENGTH) : substr($search, 0, self::SEARCH_MAX_LENGTH);
     }

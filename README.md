@@ -7,7 +7,6 @@
 **Self-hosted PHP CMS for websites, blogs and member portals.**<br>
 No framework, no build step, no Composer run on the server.
 
-[![Version](https://img.shields.io/badge/version-4.3.9-2563eb?style=flat-square)](https://github.com/PS-PhinIT/365CMS.DE/releases)
 [![PHP](https://img.shields.io/badge/PHP-8.4.1%2B-777BB4?style=flat-square&logo=php&logoColor=white)](https://www.php.net/)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-utf8mb4-4479A1?style=flat-square&logo=mysql&logoColor=white)](#requirements)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-orange?style=flat-square)](LICENSE)
@@ -21,9 +20,19 @@ No framework, no build step, no Composer run on the server.
   <img src="SCREENSHOTS/365CMS-Dashboard_1.png" alt="365CMS admin dashboard" width="100%" />
 </p>
 
-| Posts | Block editor | Media library | Site health |
+| Posts | Block editor | Media library | Editorial calendar |
 |:---:|:---:|:---:|:---:|
-| ![Post list](SCREENSHOTS/365CMS-PostList_1.png) | ![Editing a new post](SCREENSHOTS/365CMS-NewPost_1.png) | ![Media library](SCREENSHOTS/365CMS-Medien_1.png) | ![Site health](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
+| ![Post list](SCREENSHOTS/365CMS-PostList_1.png) | ![Editing a post in the block editor](SCREENSHOTS/365CMS-NewPost_1.png) | ![Media library](SCREENSHOTS/365CMS-Medien_1.png) | ![Editorial calendar](SCREENSHOTS/365CMS-Kalender_1.png) |
+
+| Default theme | Community forum | Member area | Newsletter |
+|:---:|:---:|:---:|:---:|
+| ![Blog front page with the default theme](SCREENSHOTS/365CMS-Blog_1.png) | ![Forum topic with a marked solution](SCREENSHOTS/365CMS-Community_1.png) | ![Member dashboard](SCREENSHOTS/365CMS-Mitglieder_1.png) | ![Newsletter overview](SCREENSHOTS/365CMS-Newsletter_1.png) |
+
+| Forms | Redirects | Performance | Site health |
+|:---:|:---:|:---:|:---:|
+| ![Form list](SCREENSHOTS/365CMS-Formulare_1.png) | ![Redirect rules](SCREENSHOTS/365CMS-Weiterleitungen_1.png) | ![Performance overview](SCREENSHOTS/365CMS-Performance_1.png) | ![Site health tiles](SCREENSHOTS/365CMS-Website-Zustand_1.png) |
+
+The screenshots show the German admin interface with sample data.
 
 ## Contents
 
@@ -47,7 +56,7 @@ No framework, no build step, no Composer run on the server.
 
 It is built for people who run a company site, a technical blog or a member portal and do not want to assemble the basics from a dozen plugins. Forms, newsletter, knowledge base, downloads, feed aggregator and a community forum ship in the core. Security measures such as a strict Content Security Policy, passkeys and per-role MFA are part of the core as well.
 
-Current version: **4.3.9**, released `2026-12-28`. Release 4.3.9 reworks Performance → Database (revisions of posts and pages, optimising only where it pays) and no longer rates the server load; see [README-4.3.9.md](RELEASE/README-4.3.9.md). Release 4.3.8 added Diagnose → Webserver, which checks and repairs `.htaccess` files, provides rules for nginx, IIS and Caddy and shows hosting tips, and removes a directive that made Apache with mod_brotli answer every request with 500. Release 4.3.7 fixed the bulk WebP conversion under Performance → Media (counter, automatic batches with progress, references), without a schema change. Release 4.3.6 implemented all 179 findings of the audit of the 4.3.x line (security, abuse protection, performance of archives, search, sitemaps and admin lists, privacy, backups and core updates, the default theme `cms-default` 1.2.0) with database schema `v29`. Release 4.3.5 added link properties in the editor (URL, title, target and link relation `nofollow`, `sponsored` or `ugc`) and an “Anzeige” (advertisement) label for sponsored posts, and closed the gaps found in the review of 4.3.4, without a schema change. Release 4.3.4 fixed the remaining points of the audit of 4.2.0 and updated and trimmed the bundled libraries, without a schema change. Release 4.3.3 implemented the remaining points of the audit of 4.3.0 that were planned for 4.4 (manual all-clear of alerts, LDAP accounts matched by directory ID, console output of plugins, locks and restore, importer transactions, payments), without a schema change; Release 4.3.2 fixed the low findings and notes of the audit of 4.3.0 (alerts, console and backups, locks, LDAP sign-in, importer), without a schema change. Release 4.3.1 fixed the medium findings of the audit of 4.3.0 (LDAP sign-in, Editor.js uploads by members, scheduled posts, restoring backups, alerts, payments after cancellation), without a schema change. Release 4.3.0 added the command-line console (`cli.php`), shared locks for background jobs and alerts by admin notice, mail and webhook.
+What changed in each version is in the [changelog](Changelog.md).
 
 ## Features
 
@@ -149,7 +158,7 @@ git clone https://github.com/PS-PhinIT/365CMS.DE.git
 
 **From the admin.** *Admin > Updates* (`/admin/updates`) reads the update manifest `update.json` from 365cms.de, with GitHub as fallback. The updater downloads only from allowlisted hosts, checks the SHA-256 checksum from the manifest and installs only newer versions. `config/`, `uploads/`, `private/`, `backups/`, `logs/` and `cache/` stay untouched. Afterwards run the database update on the same page.
 
-**By hand.** Since 4.3.4 the packages of the current release are in [`RELEASE/PUBLIC/core/365cms/`](RELEASE/PUBLIC/core/365cms/), the same files 365cms.de serves under `/marketplace/core/365cms/`; [`RELEASE/`](RELEASE/) keeps the release notes:
+**By hand.** The packages of the current release are in [`RELEASE/PUBLIC/core/365cms/`](RELEASE/PUBLIC/core/365cms/), the same files 365cms.de serves under `/marketplace/core/365cms/`; [`RELEASE/`](RELEASE/) keeps the release notes:
 
 | File | Content |
 |:---|:---|
@@ -219,7 +228,7 @@ To build your own, start with [THEME-DEVELOPMENT.md](DOC/theme/THEME-DEVELOPMENT
 
 Pull requests are welcome. Keep them focused, describe changed behaviour in `DOC/` and in [Changelog.md](Changelog.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (96 suites, most of them without a database).
+Before you open a pull request, run `php -l` on changed files and the test runner `run-all.php` (100 suites, most of them without a database).
 
 ## Reporting security issues
 
@@ -233,7 +242,7 @@ Bundled components keep their own licences (MIT, BSD, ISC, Apache-2.0, LGPL, SIL
 
 ## Changelog
 
-All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`, for example [README-4.3.9.md](RELEASE/README-4.3.9.md).
+All changes are listed in [Changelog.md](Changelog.md) (German). Release notes per package are in `RELEASE/README-<version>.md`.
 
 ---
 
@@ -241,7 +250,7 @@ All changes are listed in [Changelog.md](Changelog.md) (German). Release notes p
 
 ## Deutsch
 
-**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Aktuell ist Version **4.3.9** vom 28.12.2026 mit überarbeiteter Datenbank-Wartung (Revisionen bereinigen, Optimieren nur bei Bedarf, keine Warnung wegen Serverlast; [README-4.3.9.md](RELEASE/README-4.3.9.md)); 4.3.8 brachte *Diagnose → Webserver* (prüft und repariert `.htaccess`-Dateien, Regeln für nginx, IIS und Caddy, Hoster-Tipps); 4.3.7 korrigierte die WebP-Massenkonvertierung; 4.3.6 behob alle 179 Befunde aus dem Audit der Linie 4.3.x (Sicherheit, Missbrauchsschutz, Leistung von Archiven, Suche, Sitemaps und Admin-Listen, Datenschutz, Sicherungen und Core-Update, Standard-Theme `cms-default` 1.2.0) und Datenbankschema `v29`; 4.3.5 brachte Link-Eigenschaften im Editor, die Kennzeichnung „Anzeige“ für Beiträge und die Restpunkte aus der Nachprüfung von 4.3.4; 4.3.4 brachte die Restpunkte aus dem Audit von 4.2.0 und aktualisierte, bereinigte Bibliotheken; 4.3.3 brachte die restlichen, bisher für 4.4 vorgemerkten Punkte aus dem Audit von 4.3.0; 4.3.2 behob die Befunde „niedrig“, 4.3.1 behob die Befunde „mittel“; 4.3.0 brachte die Konsole `cli.php`, gemeinsame Sperren für Hintergrundaufgaben und Alarme per Admin-Hinweis, Mail und Webhook.
+**365CMS** ist ein selbst gehostetes CMS in PHP ohne Framework und ohne Build-Schritt, für Firmenwebsites, Fachblogs und Mitgliederportale. Formulare, Newsletter, Knowledgebase, Downloads, Feed-Aggregator und ein Community-Forum gehören zum Core. Was sich je Version geändert hat, steht im [Changelog](Changelog.md).
 
 **Auf einen Blick**
 

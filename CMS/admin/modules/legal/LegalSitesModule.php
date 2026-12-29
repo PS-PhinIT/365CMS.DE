@@ -1112,7 +1112,7 @@ class LegalSitesModule
             return $validated !== false ? (string)$validated : '';
         }
 
-        $normalizedValue = trim(strip_tags((string)$value));
+        $normalizedValue = trim(\CMS\PlainText::stripTags((string)$value));
         $maxLength = in_array($key, [
             'legal_profile_external_media_providers',
             'legal_profile_payment_providers',

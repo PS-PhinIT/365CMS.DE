@@ -769,14 +769,14 @@ final class NewsletterRepository
 
     public static function text(string $value, int $max): string
     {
-        $value = (string) preg_replace('/[[:cntrl:]]+/u', ' ', strip_tags($value));
+        $value = (string) preg_replace('/[[:cntrl:]]+/u', ' ', \CMS\PlainText::stripTags($value));
 
         return mb_substr(trim($value), 0, $max);
     }
 
     public static function plain(string $value): string
     {
-        $value = str_replace("\r\n", "\n", strip_tags($value));
+        $value = str_replace("\r\n", "\n", \CMS\PlainText::stripTags($value));
 
         return mb_substr(trim((string) preg_replace('/[^\P{C}\n\t]+/u', '', $value)), 0, 100000);
     }

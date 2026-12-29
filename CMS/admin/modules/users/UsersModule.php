@@ -755,7 +755,7 @@ class UsersModule
 
     private function safeUiText(string $value, int $maxLength = 160, string $fallback = ''): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', '', $value) ?? '';
         if ($value === '') {
             $value = $fallback;

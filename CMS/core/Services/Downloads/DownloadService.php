@@ -1624,7 +1624,7 @@ final class DownloadService
     public static function plainText(string $value, int $max, bool $multiline = false): string
     {
         $value = str_replace("\0", '', $value);
-        $value = strip_tags($value);
+        $value = \CMS\PlainText::stripTags($value);
         if ($multiline) {
             $value = str_replace(["\r\n", "\r"], "\n", $value);
             $value = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $value);

@@ -312,6 +312,23 @@
                 .join('');
         }
 
+        // Die Zellen einer Zeile stehen unter dem Spaltennamen: Zwei gleiche Namen überschrieben sich gegenseitig.
+        function uniqueColumnLabel(label, ignoreIndex) {
+            var candidate = label;
+            var number = 2;
+            var taken = function (value) {
+                return columns.some(function (column, index) {
+                    return index !== ignoreIndex && column.label === value;
+                });
+            };
+            while (taken(candidate)) {
+                var suffix = ' ' + number;
+                candidate = Array.from(label).slice(0, maxColumnLabelLength - suffix.length).join('') + suffix;
+                number += 1;
+            }
+            return candidate;
+        }
+
         function showValidationMessage(message) {
             if (typeof cmsAlert === 'function') {
                 cmsAlert('danger', message);
@@ -445,7 +462,7 @@
                 labelInput.maxLength = maxColumnLabelLength;
                 labelInput.addEventListener('change', function () {
                     var oldLabel = columns[columnIndex].label;
-                    var newLabel = sanitizeText(labelInput.value, maxColumnLabelLength) || ('Spalte ' + (columnIndex + 1));
+                    var newLabel = uniqueColumnLabel(sanitizeText(labelInput.value, maxColumnLabelLength) || ('Spalte ' + (columnIndex + 1)), columnIndex);
                     columns[columnIndex].label = newLabel;
                     labelInput.value = newLabel;
                     rows.forEach(function (row) {
@@ -490,7 +507,7 @@
                     return;
                 }
 
-                columns.push({ label: 'Spalte ' + (columns.length + 1), type: 'text' });
+                columns.push({ label: uniqueColumnLabel('Spalte ' + (columns.length + 1), -1), type: 'text' });
                 renderColumns();
             });
         }

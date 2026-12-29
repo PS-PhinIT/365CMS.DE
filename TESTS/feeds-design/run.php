@@ -12,6 +12,7 @@ declare(strict_types=1);
 define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once ABSPATH . 'core/PlainText.php';
 require_once ABSPATH . 'core/Services/Feed/AggregatorSettings.php';
 
 use CMS\Services\Feed\AggregatorSettings as A;

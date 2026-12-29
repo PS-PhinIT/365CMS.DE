@@ -30,6 +30,35 @@ final class EditorJsSanitizer
         return $type !== '' && (in_array($type, self::ALLOWED_TYPES, true) || EditorJsBlockRegistry::has($type));
     }
 
+    /**
+     * Texte von Mitgliedern (Profil): ohne die über `EditorJsBlockRegistry` angemeldeten Blöcke, auch verschachtelt. Sie laden Inhalte
+     * nach Nummer (Block-Vorlage, Formular, Download) und prüfen nicht, ob das schreibende Konto diese Inhalte sehen darf.
+     */
+    public static function withoutRegisteredBlocks(string $json): string
+    {
+        $data = json_decode($json, true);
+        if (!is_array($data) || !is_array($data['blocks'] ?? null)) {
+            return $json;
+        }
+        $clean = static function (array $value) use (&$clean): array {
+            $isList = array_is_list($value);
+            $result = [];
+            foreach ($value as $key => $item) {
+                if (is_array($item)) {
+                    if (is_string($item['type'] ?? null) && EditorJsBlockRegistry::has($item['type'])) {
+                        continue;
+                    }
+                    $item = $clean($item);
+                }
+                $result[$key] = $item;
+            }
+
+            return $isList ? array_values($result) : $result;
+        };
+
+        return (string) json_encode($clean($data), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
     public function sanitize(string $json): string
     {
         $data = EditorJsContentNormalizer::normalize($json);

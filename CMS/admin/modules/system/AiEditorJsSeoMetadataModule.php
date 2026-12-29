@@ -266,7 +266,7 @@ final class AiEditorJsSeoMetadataModule
 
     private function sanitizeLogMessage(string $value): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
 
         return function_exists('mb_substr') ? mb_substr($value, 0, 180, 'UTF-8') : substr($value, 0, 180);
     }

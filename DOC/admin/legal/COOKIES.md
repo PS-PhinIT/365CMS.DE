@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Cookie-Manager & Einwilligung
 
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable
 > **Route:** `/admin/cookie-manager` (Alt-Route `/admin/cookies`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cookies` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -36,11 +36,11 @@ Durchsucht `CMS/themes/`, `CMS/includes/` und `CMS/assets/js/` sowie die Analyti
 | Option | Bedeutung |
 |---|---|
 | `cookie_consent_enabled` (Fallback `cookie_banner_enabled`) | Consent-Banner aktiv |
-| `cookie_banner_position`, `cookie_banner_style` | Position und Darstellung |
+| `cookie_banner_position`, `cookie_banner_theme` | Position und Darstellung (`light` oder `dark`; Standard hell) |
 | `cookie_banner_text`, `cookie_essential_text` | Texte |
 | `cookie_accept_text`, `cookie_reject_text` | Button-Beschriftungen |
 | `cookie_policy_url` | Link zur Datenschutzerklärung. Seit 4.3.6 gilt er nur, wenn er extern ist (`https://…`) oder auf eine veröffentlichte Seite zeigt; sonst verlinkt der Banner die unter *Recht → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`, `Legal\LegalPageLinks::privacyUrl()`) und ohne eine solche gar nicht (vorher fest `/datenschutz`, auf frischen Installationen eine 404-Seite). Ein leeres (oder ungültiges) Feld speichert seit 4.3.6 einen leeren Wert (= zugeordnete Datenschutzerklärung) statt `/datenschutz`. Die Zuordnung der Datenschutzerklärung setzt `cookie_policy_url` und seit 4.3.6 auch `forms.privacy_url` |
-| `cookie_lifetime_days` | Gültigkeit der Entscheidung |
+| `cookie_lifetime_days` | Gültigkeit der Entscheidung in Tagen (1–365, Standard 182); danach fragt der Banner erneut |
 | `cookie_matomo_*` | Matomo-Details: selbst gehostete URL, Site-ID, Hosting-Region, IP-Anonymisierung, ohne Cookies, DNT, Log-Aufbewahrung, DSGVO-Hinweis |
 
 ### Ablauf im Frontend

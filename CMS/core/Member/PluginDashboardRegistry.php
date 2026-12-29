@@ -261,6 +261,20 @@ class PluginDashboardRegistry
     }
 
     /**
+     * Wie getAll(), aber einschließlich der in der Verwaltung ausgeblendeten Bereiche – sonst ließen sie sich dort nicht wieder
+     * einschalten.
+     *
+     * @return array[]
+     */
+    public function getAllForAdmin(): array
+    {
+        $sections = array_filter($this->sections, fn(array $s) => $this->checkCapability($s['capability']));
+        uasort($sections, fn(array $a, array $b) => $a['priority'] <=> $b['priority']);
+
+        return array_values($sections);
+    }
+
+    /**
      * Lädt alle member_dashboard_plugin_* Einstellungen einmalig aus der DB.
      */
     private function loadAdminVisibility(): void

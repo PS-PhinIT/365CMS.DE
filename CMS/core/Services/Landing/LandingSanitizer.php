@@ -25,7 +25,7 @@ final class LandingSanitizer
 
     public function sanitizePlainText(string $value, int $maxLength = 255): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return '';
         }
@@ -88,7 +88,7 @@ final class LandingSanitizer
             return '';
         }
 
-        $value = strip_tags($value);
+        $value = \CMS\PlainText::stripTags($value);
         $value = preg_replace('/\{year\}/i', '{year}', $value) ?? $value;
         return mb_substr($value, 0, 255);
     }

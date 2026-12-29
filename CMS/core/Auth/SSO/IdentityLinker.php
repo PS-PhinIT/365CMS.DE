@@ -315,7 +315,7 @@ final class IdentityLinker
      */
     private static function displayName(array $claims, string $fallback): string
     {
-        $name = trim(strip_tags(is_string($claims['name'] ?? null) ? $claims['name'] : ''));
+        $name = trim(\CMS\PlainText::stripTags(is_string($claims['name'] ?? null) ? $claims['name'] : ''));
         $name = (string) preg_replace('/[\x00-\x1F\x7F]/u', '', $name);
 
         return $name !== '' ? mb_substr($name, 0, 100) : $fallback;

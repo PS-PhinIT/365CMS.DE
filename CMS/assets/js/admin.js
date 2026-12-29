@@ -909,8 +909,86 @@ function initModalAccessibleNames() {
     });
 }
 
+/**
+ * Trägt die Eingaben eines abgewiesenen Formulars wieder ein (section-page-shell.php, #cms-rejected-input).
+ * Versteckte Felder, Passwörter und Dateien bleiben unberührt.
+ */
+function restoreRejectedInput() {
+    var source = document.getElementById('cms-rejected-input');
+    var entries;
+    if (!source) {
+        return;
+    }
+    try {
+        entries = JSON.parse(source.textContent || '[]');
+    } catch (error) {
+        return;
+    }
+    // „feld[]“ kommt vom Server als „feld[0]“, „feld[1]“ … zurück.
+    var valuesFor = function (name) {
+        var list = name.slice(-2) === '[]';
+        var base = name.slice(0, -2);
+        return entries.filter(function (entry) {
+            return list ? entry[0].indexOf(base + '[') === 0 && /^\[\d+\]$/.test(entry[0].slice(base.length)) : entry[0] === name;
+        }).map(function (entry) {
+            return entry[1];
+        });
+    };
+    var visible = function (field) {
+        return field.name && ['hidden', 'password', 'file', 'submit', 'button', 'image', 'reset'].indexOf(field.type) === -1;
+    };
+    var form = Array.prototype.slice.call(document.querySelectorAll('form')).filter(function (candidate) {
+        return candidate.method === 'post' && ['action', 'id', 'section', 'settings_section', 'tab'].every(function (name) {
+            var field = candidate.elements.namedItem(name);
+            var sent = valuesFor(name);
+            // Dialoge bekommen ihre ID erst beim Öffnen; dort zählt nur die Aktion.
+            return !(field instanceof HTMLInputElement) || field.type !== 'hidden' || (name === 'id' && candidate.closest('.modal'))
+                || (sent.length ? sent[0] === field.value : field.value === '');
+        }) && Array.prototype.some.call(candidate.elements, function (field) {
+            return visible(field) && valuesFor(field.name).length > 0;
+        });
+    })[0];
+    if (!form) {
+        return;
+    }
+
+    var modal = form.closest('.modal');
+    var idField = form.elements.namedItem('id');
+    if (modal && modal.id) {
+        openModal(modal.id);
+        if (idField instanceof HTMLInputElement && idField.type === 'hidden') {
+            idField.value = valuesFor('id')[0] || '';
+        }
+    }
+
+    var used = {};
+    Array.prototype.forEach.call(form.elements, function (field) {
+        if (!visible(field)) {
+            return;
+        }
+        var values = valuesFor(field.name);
+        if (field.type === 'checkbox' || field.type === 'radio') {
+            field.checked = values.indexOf(field.value) !== -1;
+        } else if (field.tagName === 'SELECT' && field.multiple) {
+            Array.prototype.forEach.call(field.options, function (option) {
+                option.selected = values.indexOf(option.value) !== -1;
+            });
+        } else {
+            var index = used[field.name] || 0;
+            used[field.name] = index + 1;
+            if (values[index] === undefined) {
+                return;
+            }
+            field.value = values[index];
+        }
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     cleanupStaleGlobalOverlays();
+    restoreRejectedInput();
     
     // Confirmation for destructive actions
     const deleteButtons = document.querySelectorAll('[data-confirm]');

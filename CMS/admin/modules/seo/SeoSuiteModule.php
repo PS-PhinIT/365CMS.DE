@@ -1516,7 +1516,7 @@ final class SeoSuiteModule
 			return '/' . ltrim($value, '/');
 		}
 
-		$sanitized = trim((string)filter_var($value, FILTER_SANITIZE_URL));
+		$sanitized = trim((string)filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL));
 		if ($sanitized === '' || filter_var($sanitized, FILTER_VALIDATE_URL) === false) {
 			return '';
 		}

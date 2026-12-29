@@ -1689,7 +1689,7 @@ JS;
         $value = trim((string) $value);
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', '', $value) ?? '';
         if ($stripTags) {
-            $value = strip_tags($value);
+            $value = \CMS\PlainText::stripTags($value);
         }
 
         return function_exists('mb_substr') ? mb_substr($value, 0, max(1, $maxLength), 'UTF-8') : substr($value, 0, max(1, $maxLength));
@@ -1707,7 +1707,7 @@ JS;
 
         $value = str_replace(["\r\n", "\r"], "\n", trim((string) $value));
         $value = preg_replace('/[\x00-\x09\x0B-\x1F\x7F]+/u', '', $value) ?? '';
-        $value = strip_tags($value);
+        $value = \CMS\PlainText::stripTags($value);
 
         return function_exists('mb_substr') ? mb_substr($value, 0, max(1, $maxLength), 'UTF-8') : substr($value, 0, max(1, $maxLength));
     }

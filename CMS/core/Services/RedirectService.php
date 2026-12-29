@@ -35,6 +35,8 @@ final class RedirectService
     public const REDIRECTS_PER_PAGE = 250;
     public const CSV_EXPORT_MAX_ROWS = 20000;
 
+    /** Beginn der Notizen, an denen automatisch angelegte Regeln zu erkennen sind. */
+    private const AUTOMATIC_NOTES = ['Automatisch bei ', 'Legacy-Weiterleitung bei '];
     private const CSV_HEADER_ALIASES = [
         'redirect_id' => ['redirect_id', 'id', 'regel_id'],
         'source_path' => ['source_path', 'source', 'quelle', 'quellpfad', 'request_path', 'pfad', '404_pfad'],
@@ -654,6 +656,50 @@ final class RedirectService
     }
 
     /**
+     * Schaltet automatisch angelegte Regeln ab, die von wieder vergebenen Adressen wegführen. Von Hand eingerichtete bleiben.
+     *
+     * @param list<string> $paths
+     */
+    public function releaseAutomaticRules(array $paths): void
+    {
+        foreach (array_unique(array_map($this->normalizePath(...), $paths)) as $path) {
+            if ($path === '' || $path === '/') {
+                continue;
+            }
+            $this->db->execute(
+                "UPDATE {$this->prefix}redirect_rules SET is_active = 0
+                 WHERE source_path = ? AND site_scope = '' AND is_active = 1 AND (notes LIKE ? OR notes LIKE ?)",
+                [$path, self::AUTOMATIC_NOTES[0] . '%', self::AUTOMATIC_NOTES[1] . '%']
+            );
+        }
+    }
+
+    /**
+     * Ein veröffentlichter Beitrag oder eine Seite gewinnt gegen automatische Weiterleitungen, die von der eigenen Adresse wegführen.
+     * Sonst wäre ein neuer Inhalt unter einer früher umbenannten Adresse nicht erreichbar.
+     */
+    public function releaseForContent(string $type, int $id): void
+    {
+        $table = ['post' => 'posts', 'page' => 'pages'][$type] ?? '';
+        if ($table === '' || $id <= 0) {
+            return;
+        }
+        $row = $this->db->get_row("SELECT * FROM {$this->prefix}{$table} WHERE id = ? AND status = 'published' LIMIT 1", [$id]);
+        if ($row === null) {
+            return;
+        }
+        $paths = [];
+        // getContentLocales() nennt nur die weiteren Sprachen.
+        foreach (array_unique(['de', ...ContentLocalizationService::getInstance()->getContentLocales()]) as $locale) {
+            $slug = $locale === 'en' && trim((string) ($row->slug_en ?? '')) !== '' ? (string) $row->slug_en : (string) ($row->slug ?? '');
+            $paths[] = $type === 'post'
+                ? PermalinkService::getInstance()->buildPostPathFromValues($slug, (string) ($row->published_at ?? ''), (string) ($row->created_at ?? ''), $locale)
+                : ContentLocalizationService::getInstance()->buildLocalizedPath('/' . ltrim($slug, '/'), $locale);
+        }
+        $this->releaseAutomaticRules($paths);
+    }
+
+    /**
      * Lokaler Pfad eines Ziels (relativ oder auf dem Host der Installation), sonst '' (fremde Domain).
      */
     private function internalTargetPath(string $target): string
@@ -1074,7 +1120,8 @@ final class RedirectService
 
     private function isValidTarget(string $target): bool
     {
-        return str_starts_with($target, '/') || filter_var($target, FILTER_VALIDATE_URL) !== false;
+        return str_starts_with($target, '/')
+            || (preg_match('#^https?://#i', $target) === 1 && filter_var($target, FILTER_VALIDATE_URL) !== false);
     }
 
     private function isSameTargetAsSource(string $source, string $target): bool
@@ -1100,7 +1147,8 @@ final class RedirectService
             return HttpClient::asciiUrl($target);
         }
 
-        if (filter_var($target, FILTER_VALIDATE_URL) !== false) {
+        // Andere Schemas (`javascript:`, `ftp:` …) nicht in einen Pfad umdeuten; isValidTarget() weist sie ab.
+        if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $target) === 1) {
             return $target;
         }
 

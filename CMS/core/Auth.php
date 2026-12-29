@@ -1045,7 +1045,7 @@ class Auth
      */
     public static function normalizeLoginIdentifier(string $value): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', '', $value) ?? '';
 
         return function_exists('mb_substr') ? mb_substr($value, 0, 254, 'UTF-8') : substr($value, 0, 254);
@@ -1062,7 +1062,7 @@ class Auth
     private function normalizeDisplayName(mixed $value, string $fallback): string
     {
         $displayName = $this->normalizeScalarString($value, self::DISPLAY_NAME_MAX_LENGTH);
-        $displayName = trim(strip_tags($displayName));
+        $displayName = trim(\CMS\PlainText::stripTags($displayName));
 
         return $displayName !== '' ? $displayName : $fallback;
     }

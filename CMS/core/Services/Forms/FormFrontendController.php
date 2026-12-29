@@ -45,6 +45,41 @@ final class FormFrontendController
     }
 
     /**
+     * Absendung größer als `post_max_size`? PHP verwirft dann `$_POST` und `$_FILES` vollständig, auch die Formular-Kennung.
+     */
+    public static function isOversizedPost(): bool
+    {
+        $limit = FormValidator::iniKb('post_max_size');
+
+        return strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST'
+            && $_POST === []
+            && $_FILES === []
+            && $limit > 0
+            && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $limit * 1024;
+    }
+
+    /**
+     * Zu große Absendung: mit Meldung zurück zum Formular. Die Seite steht nur noch im Referer; ein fremder Host zählt nicht.
+     *
+     * @param array<string, mixed> $form
+     */
+    public function handleOversizedPost(array $form): void
+    {
+        $locale = FormI18n::requestLocale();
+        $fallback = self::formPath((string) $form['form_key'], $locale);
+        $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+        $siteUrl = defined('SITE_URL') ? rtrim((string) SITE_URL, '/') : '';
+        $path = $siteUrl !== '' && str_starts_with($referer, $siteUrl . '/') ? substr($referer, strlen($siteUrl)) : '';
+        $this->storeFlash((string) $form['form_key'], ['status' => 'error', 'message' => self::oversizedMessage($locale), 'errors' => [], 'old' => []]);
+        $this->redirect(self::safeReturnPath($path, $fallback) . '#cms-form-' . $form['form_key']);
+    }
+
+    private static function oversizedMessage(string $locale): string
+    {
+        return sprintf(FormI18n::t('forms.error.total_size', $locale), FormValidator::formatKb(FormValidator::iniKb('post_max_size')));
+    }
+
+    /**
      * Rückmeldung nach dem Absenden für ein Formular abholen (einmalig).
      *
      * @return array<string, mixed>|null
@@ -103,6 +138,9 @@ final class FormFrontendController
         $form = FormService::getInstance()->findPublic(FormService::normalizeKey($key));
         if ($form === null) {
             $this->json(404, ['success' => false, 'error' => FormI18n::t('forms.error.not_found', $locale)]);
+        }
+        if (self::isOversizedPost()) {
+            $this->json(413, ['success' => false, 'error' => self::oversizedMessage($locale)]);
         }
 
         $result = $this->process($form, $_POST, $_FILES, [

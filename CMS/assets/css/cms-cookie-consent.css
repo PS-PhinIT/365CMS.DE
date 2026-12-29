@@ -6,8 +6,29 @@
     --cms-cc-text: #0f172a;
     --cms-cc-muted: #596373;
     --cms-cc-overlay: rgba(15, 23, 42, 0.58);
+    --cms-cc-banner: rgba(255, 255, 255, 0.98);
+    --cms-cc-secondary: #0f172a;
     position: relative;
     z-index: 1400;
+}
+
+#cms-cookie-consent-root[data-theme="dark"] {
+    --cms-cc-surface: #0f172a;
+    --cms-cc-surface-soft: #1e293b;
+    --cms-cc-border: #334155;
+    --cms-cc-text: #f1f5f9;
+    --cms-cc-muted: #cbd5e1;
+    --cms-cc-banner: rgba(15, 23, 42, 0.98);
+    --cms-cc-secondary: #334155;
+    color-scheme: dark;
+}
+
+/* Akzentfarben sind für helle Flächen gewählt; auf Dunkel bleiben Links in Textfarbe und unterstrichen lesbar. */
+#cms-cookie-consent-root[data-theme="dark"] .cmp-cookie-banner__text a,
+#cms-cookie-consent-root[data-theme="dark"] .cmp-cookie-service__link,
+#cms-cookie-consent-root[data-theme="dark"] .cmp-cookie-modal__meta a {
+    color: var(--cms-cc-text);
+    text-decoration: underline;
 }
 
 #cms-cookie-consent-root * {
@@ -30,7 +51,7 @@
     padding: 1.25rem;
     border: 1px solid var(--cms-cc-border);
     border-radius: 20px;
-    background: rgba(255, 255, 255, 0.98);
+    background: var(--cms-cc-banner);
     box-shadow: 0 28px 60px -38px rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(12px);
 }
@@ -91,12 +112,12 @@
 }
 
 .cmp-cookie-button--secondary {
-    background: #0f172a;
+    background: var(--cms-cc-secondary);
     color: #fff;
 }
 
 .cmp-cookie-button--ghost {
-    background: #fff;
+    background: var(--cms-cc-surface);
     border-color: var(--cms-cc-border);
     color: var(--cms-cc-text);
 }
@@ -151,7 +172,7 @@
     display: grid;
     gap: 1rem;
     padding: 1.25rem;
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    background: linear-gradient(180deg, var(--cms-cc-surface) 0%, var(--cms-cc-surface-soft) 100%);
 }
 
 .cmp-cookie-modal__close {
@@ -168,7 +189,7 @@
     padding: 1rem;
     border: 1px solid var(--cms-cc-border);
     border-radius: 20px;
-    background: rgba(255, 255, 255, 0.96);
+    background: var(--cms-cc-surface);
 }
 
 .cmp-cookie-section__top {

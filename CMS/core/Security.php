@@ -550,7 +550,7 @@ class Security
             
             case 'text':
             default:
-                return strip_tags(trim($input));
+                return \CMS\PlainText::stripTags(trim($input));
         }
     }
     
@@ -922,6 +922,39 @@ class Security
 
             return 0;
         }
+    }
+
+    /**
+     * Audit 4.3.6 (ACCESS-07): Kennung der Empfängeradresse für Versandgrenzen je Empfänger
+     * (Bestellbestätigung, Eingangsbestätigung der Formulare, Newsletter-Bestätigung). Varianten, die dasselbe Postfach
+     * erreichen, zählen gemeinsam: Groß-/Kleinschreibung, Anführungszeichen um den lokalen Teil („"opfer"@“, auch mit
+     * Escapes), Subadressen („opfer+1@“) und bei gmail.com/googlemail.com Punkte im lokalen Teil. Versendet wird an die
+     * Adresse wie eingegeben.
+     */
+    public static function mailboxIdentifier(string $email): string
+    {
+        $email = strtolower(trim($email));
+        $at = strrpos($email, '@');
+        if ($at === false) {
+            return $email;
+        }
+        $local = substr($email, 0, $at);
+        $domain = rtrim(substr($email, $at + 1), '.');
+        if (strlen($local) >= 2 && str_starts_with($local, '"') && str_ends_with($local, '"')) {
+            $local = (string) preg_replace('/\\\\(.)/s', '$1', substr($local, 1, -1));
+        }
+        $plus = strpos($local, '+');
+        if ($plus !== false && $plus > 0) {
+            $local = substr($local, 0, $plus);
+        }
+        if ($domain === 'googlemail.com') {
+            $domain = 'gmail.com';
+        }
+        if ($domain === 'gmail.com') {
+            $local = str_replace('.', '', $local);
+        }
+
+        return $local . '@' . $domain;
     }
 
     /**

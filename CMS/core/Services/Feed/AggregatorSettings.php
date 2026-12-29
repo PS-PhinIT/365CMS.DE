@@ -326,7 +326,7 @@ final class AggregatorSettings
 
     private static function line(string $value, int $max): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
 
         return mb_substr(trim(preg_replace('/\s{2,}/u', ' ', $value) ?? ''), 0, $max);
@@ -334,7 +334,7 @@ final class AggregatorSettings
 
     private static function listText(string $value, int $max): string
     {
-        $lines = preg_split('/\R/u', strip_tags($value)) ?: [];
+        $lines = preg_split('/\R/u', \CMS\PlainText::stripTags($value)) ?: [];
         $clean = [];
         foreach ($lines as $line) {
             $line = trim(preg_replace('/[\x00-\x1F\x7F]+/u', '', $line) ?? '');

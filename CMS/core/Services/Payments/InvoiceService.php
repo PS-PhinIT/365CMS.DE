@@ -571,7 +571,7 @@ final class InvoiceService
      */
     public function saveSettings(array $post): array
     {
-        $text = static fn (string $key, int $max): string => mb_substr(trim(strip_tags(is_scalar($post[$key] ?? null) ? (string) $post[$key] : '')), 0, $max);
+        $text = static fn (string $key, int $max): string => mb_substr(trim(\CMS\PlainText::stripTags(is_scalar($post[$key] ?? null) ? (string) $post[$key] : '')), 0, $max);
         $values = [];
         foreach (['number_format', 'cancellation_format'] as $key) {
             $values[$key] = $text($key, 40);
@@ -711,7 +711,7 @@ final class InvoiceService
             'small_amount' => !empty($source['small_amount']),
             'order' => (array) ($source['order'] ?? []),
             'cancels' => ['id' => $invoiceId, 'number' => $original['invoice_number'], 'issued_at' => substr($original['issued_at'], 0, 10)],
-            'reason' => mb_substr(trim(strip_tags($reason)), 0, 300),
+            'reason' => mb_substr(trim(\CMS\PlainText::stripTags($reason)), 0, 300),
             'payment_note' => '',
         ];
 

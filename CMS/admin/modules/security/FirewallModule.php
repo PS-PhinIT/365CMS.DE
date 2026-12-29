@@ -783,7 +783,7 @@ class FirewallModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim(strip_tags($value))) ?? '';
+        $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim(\CMS\PlainText::stripTags($value))) ?? '';
 
         return function_exists('mb_substr') ? mb_substr($value, 0, $maxLength) : substr($value, 0, $maxLength);
     }

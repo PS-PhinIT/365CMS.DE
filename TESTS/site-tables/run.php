@@ -187,6 +187,20 @@ T::run('AIHUB-02: „Überschreiben“ behält die Domains der Ziel-Hub-Site; un
     T::same(ImportResult::UPDATED, $null->status, 'columns_json NULL: weiterhin importierbar');
 });
 
+T::run('Tabellen-Editor: Zellen bleiben, wenn der Server einen Spaltennamen ändert', static function (): void {
+    require_once ABSPATH . 'admin/modules/tables/TablesModule.php';
+    $module = (new ReflectionClass(TablesModule::class))->newInstanceWithoutConstructor();
+    $long = str_repeat('Langer Name ', 10);
+    $columns = [['label' => 'Preis <b>netto</b>'], ['label' => $long], ['label' => 'Menge'], ['label' => ''], ['label' => ' Rand '], ['label' => 'A'], ['label' => 'A 7'], ['label' => 'A']];
+    $row = ['Preis <b>netto</b>' => '10', $long => 'lang', 'Menge' => '3', '' => 'leer', ' Rand ' => 'r', 'A' => 'a', 'A 7' => 'a7'];
+    $normalized = (new ReflectionMethod(TablesModule::class, 'normalizeColumns'))->invoke($module, $columns);
+    $rows = (new ReflectionMethod(TablesModule::class, 'normalizeRows'))->invoke($module, [$row], $normalized['columns'], ...(isset($normalized['sources']) ? [$normalized['sources']] : []));
+    $labels = array_column($normalized['columns'], 'label');
+    T::same(['10', 'lang', '3', 'leer', 'r', 'a', 'a7', 'a'], array_values($rows['rows'][0] ?? []), 'jede Zelle steht weiter in ihrer Spalte');
+    T::same(count($columns), count(array_unique($labels)), 'Spaltennamen sind eindeutig', implode(' | ', $labels));
+    T::same($labels, array_map(strval(...), array_keys($rows['rows'][0] ?? [])), 'Zeilen nutzen die gespeicherten Spaltennamen');
+});
+
 T::run('ACCESS-02: Export-Schalter und Format vor der Einbindungsprüfung (keine LIKE-Suche für abgeschaltete Exporte)', static function (): void {
     $db = siteTablesDatabase();
     siteTable($db, 1, 'Ohne Export');

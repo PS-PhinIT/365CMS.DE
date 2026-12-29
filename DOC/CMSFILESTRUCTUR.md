@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2026-12-28 | **Version:** 4.3.9 | **Status:** Stable | **Schema:** v29
+> **Stand:** 2026-12-29 | **Version:** 4.3.10 | **Status:** Stable | **Schema:** v29
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -157,6 +157,7 @@ Root-Klassen in `CMS/core/`:
 - `Logger.php`
 - `MigrationManager.php`
 - `PageManager.php`
+- `PlainText.php`
 - `PluginManager.php`
 - `Router.php`
 - `SchemaManager.php` (`SCHEMA_VERSION = 'v29'` seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`)

@@ -839,7 +839,7 @@ final class ReusableBlockService
 
     public static function cleanTitle(string $title): string
     {
-        $title = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', strip_tags($title)));
+        $title = trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', \CMS\PlainText::stripTags($title)));
 
         return function_exists('mb_substr') ? mb_substr($title, 0, self::TITLE_MAX, 'UTF-8') : substr($title, 0, self::TITLE_MAX);
     }

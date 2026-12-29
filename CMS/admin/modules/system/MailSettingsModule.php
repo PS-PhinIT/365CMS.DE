@@ -702,7 +702,7 @@ class MailSettingsModule
 
     private function sanitizeText(string $value, int $maxLength): string
     {
-        $value = trim(strip_tags($value));
+        $value = trim(\CMS\PlainText::stripTags($value));
         if ($value === '') {
             return '';
         }
@@ -732,7 +732,7 @@ class MailSettingsModule
             return $allowEmpty ? '' : '';
         }
 
-        $value = filter_var($value, FILTER_SANITIZE_URL) ?: '';
+        $value = filter_var(\CMS\Http\Client::asciiUrl($value), FILTER_SANITIZE_URL) ?: '';
         $value = function_exists('mb_substr') ? mb_substr($value, 0, self::MAX_URL_LENGTH) : substr($value, 0, self::MAX_URL_LENGTH);
         if ($value === '' || filter_var($value, FILTER_VALIDATE_URL) === false) {
             return '';

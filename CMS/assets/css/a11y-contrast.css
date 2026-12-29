@@ -77,7 +77,7 @@
    Gefahr 4,5:1): die Fläche wird abgedunkelt, die Schrift bleibt weiß. Mit `text-dark` bleibt die helle Fläche stehen,
    dunkle Schrift erreicht dort schon über 7:1. */
 :is(.badge, .avatar):is(.bg-success, .bg-green):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-success) 62%, #000) !important; }
-:is(.badge, .avatar):is(.bg-warning, .bg-yellow):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-warning) 55%, #000) !important; }
+:is(.badge, .avatar):is(.bg-warning, .bg-yellow):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-warning) 55%, #000) !important; color: #fff !important; }
 :is(.badge, .avatar):is(.bg-info, .bg-azure):not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-info) 62%, #000) !important; }
 :is(.badge, .avatar).bg-cyan:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-cyan) 62%, #000) !important; }
 :is(.badge, .avatar).bg-teal:not(.text-dark) { background-color: color-mix(in srgb, var(--tblr-teal) 62%, #000) !important; }

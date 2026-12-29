@@ -36,6 +36,8 @@ final class LandingHeaderService
 
             $data = Json::decodeArray($result['data'] ?? null, []);
             $data = is_array($data) ? $data : [];
+            $buttons = is_array($data['header_buttons'] ?? null) ? $data['header_buttons'] : [];
+            $firstButton = is_array($buttons[0] ?? null) ? $buttons[0] : [];
 
             return [
                 'id' => (int)($result['id'] ?? 0),
@@ -47,7 +49,10 @@ final class LandingHeaderService
                 'logo_position' => $data['logo_position'] ?? 'top',
                 'header_layout' => $data['header_layout'] ?? 'standard',
                 'description' => $data['description'] ?? 'Ein leistungsstarkes, sicheres und erweiterbares CMS.',
-                'header_buttons' => is_array($data['header_buttons'] ?? null) ? $data['header_buttons'] : [],
+                'header_buttons' => $buttons,
+                // Felder „CTA Button“ der Verwaltung: Text und Adresse des ersten Buttons.
+                'cta_text' => (string)($firstButton['text'] ?? ''),
+                'cta_url' => (string)($firstButton['url'] ?? ''),
                 'bg_image' => (string)($data['bg_image'] ?? ''),
                 'github_url' => $data['github_url'] ?? '',
                 'github_text' => $data['github_text'] ?? '💻 GitHub Projekt',
@@ -82,14 +87,24 @@ final class LandingHeaderService
             ]
             : ($existing['colors'] ?? $this->defaults->getDefaultColors());
 
+        $buttons = $data['header_buttons'] ?? $existing['header_buttons'] ?? [];
+        $buttons = is_array($buttons) ? array_values($buttons) : [];
+        if (!isset($data['header_buttons']) && (isset($data['cta_text']) || isset($data['cta_url']))) {
+            $first = is_array($buttons[0] ?? null) ? $buttons[0] : [];
+            $first['text'] = (string)($data['cta_text'] ?? $first['text'] ?? '');
+            $first['url'] = (string)($data['cta_url'] ?? $first['url'] ?? '');
+            // Beide Felder leer: Button entfernen, die übrigen rücken nach.
+            array_splice($buttons, 0, 1, trim($first['text'] . $first['url']) === '' ? [] : [$first]);
+        }
+
         $payload = [
-            'title' => $this->sanitizer->sanitizePlainText((string)($data['title'] ?? $existing['title']), 120),
-            'subtitle' => $this->sanitizer->sanitizePlainText((string)($data['subtitle'] ?? $existing['subtitle']), 160),
+            'title' => $this->sanitizer->sanitizePlainText((string)($data['title'] ?? $existing['title']), 150),
+            'subtitle' => $this->sanitizer->sanitizePlainText((string)($data['subtitle'] ?? $existing['subtitle']), 200),
             'badge_text' => $this->sanitizer->sanitizePlainText((string)($data['badge_text'] ?? $existing['badge_text'] ?? ''), 60),
             'logo_position' => $this->sanitizer->sanitizeEnum((string)($data['logo_position'] ?? $existing['logo_position'] ?? 'top'), self::ALLOWED_LOGO_POSITIONS, 'top'),
             'header_layout' => $this->sanitizer->sanitizeEnum((string)($data['header_layout'] ?? $existing['header_layout'] ?? 'standard'), self::ALLOWED_HEADER_LAYOUTS, 'standard'),
             'description' => $this->sanitizer->normalizeHtml($data['description'] ?? $existing['description']),
-            'header_buttons' => $this->sanitizer->sanitizeHeaderButtons($data['header_buttons'] ?? $existing['header_buttons'] ?? []),
+            'header_buttons' => $this->sanitizer->sanitizeHeaderButtons($buttons),
             'bg_image' => isset($data['bg_image'])
                 ? $this->normalizeAssetPath((string)$data['bg_image'])
                 : (string)($existing['bg_image'] ?? ''),

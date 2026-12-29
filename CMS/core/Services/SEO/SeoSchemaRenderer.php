@@ -278,7 +278,8 @@ final class SeoSchemaRenderer
             'url' => SITE_URL,
             'logo' => $logo,
             'description' => $this->settings->getSetting('meta_description', '365CMS SEO Integration'),
-            'email' => defined('ADMIN_EMAIL') ? ADMIN_EMAIL : 'info@' . (parse_url(SITE_URL, PHP_URL_HOST) ?: 'example.com'),
+            // Nur die öffentliche Kontaktadresse: ADMIN_EMAIL ist zugleich Anmeldekennung.
+            'email' => trim((string) \CMS\Services\OptionStore::getInstance()->get('contact_email', '')),
             'sameAs' => $sameAs !== [] ? $sameAs : null,
         ];
 

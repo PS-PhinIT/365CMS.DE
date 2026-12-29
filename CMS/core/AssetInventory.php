@@ -36,7 +36,7 @@ final class AssetInventory
         'lbuchs/webauthn' => '2.2.0',
         'symfony/mailer' => '8.2.2',
         'symfony/mime' => '8.2.2',
-        'egulias/email-validator' => '4.0.5',
+        'egulias/email-validator' => '4.0.7',
         'doctrine/lexer' => '3.0.3',
         'teamtnt/tntsearch' => '5.4.0',
         'league/commonmark' => '2.11.5',
@@ -92,7 +92,7 @@ final class AssetInventory
         'dompdf/dompdf' => '3.1.6',
         'dompdf/php-font-lib' => '1.0.2',
         'dompdf/php-svg-lib' => '1.0.2',
-        'masterminds/html5' => '2.13.0',
+        'masterminds/html5' => '2.15.1',
         'sabberworm/php-css-parser' => '9.5.0',
     ];
 
@@ -267,7 +267,7 @@ final class AssetInventory
         ['lbuchs/webauthn', 'webauthn/', '2.2.0 (lokal angepasst)', 'https://github.com/lbuchs/WebAuthn', 'Auth', 'MIT', 'https://packagist.org/packages/lbuchs/webauthn', 'Anmeldung mit Passkeys'],
         ['symfony/mailer', 'mailer/', '8.2.2', 'https://github.com/symfony/mailer', 'Mail', 'MIT', 'https://symfony.com/components/Mailer', 'E-Mail-Versand'],
         ['symfony/mime', 'mime/', '8.2.2', 'https://github.com/symfony/mime', 'Mail', 'MIT', 'https://symfony.com/components/Mime', 'E-Mail-Aufbau und Anhänge'],
-        ['egulias/email-validator', 'egulias-email-validator/', '4.0.5', 'https://github.com/egulias/EmailValidator', 'Mail', 'MIT', 'https://packagist.org/packages/egulias/email-validator', 'Prüfung von E-Mail-Adressen'],
+        ['egulias/email-validator', 'egulias-email-validator/', '4.0.7', 'https://github.com/egulias/EmailValidator', 'Mail', 'MIT', 'https://packagist.org/packages/egulias/email-validator', 'Prüfung von E-Mail-Adressen'],
         ['doctrine/lexer', 'doctrine-lexer/', '3.0.3', 'https://github.com/doctrine/lexer', 'Mail', 'MIT', 'https://www.doctrine-project.org/projects/lexer.html', 'Abhängigkeit des E-Mail-Validators'],
         ['teamtnt/tntsearch', 'tntsearchsrc/', '5.4.0', 'https://github.com/teamtnt/tntsearch', 'Search', 'MIT', 'https://packagist.org/packages/teamtnt/tntsearch', 'Volltext-Suchindex'],
         ['league/commonmark', 'commonmark/commonmark.php', '2.11.5', 'https://github.com/thephpleague/commonmark', 'Markdown', 'BSD-3-Clause', 'https://commonmark.thephpleague.com/', 'Markdown-Renderer der Community'],
@@ -323,7 +323,7 @@ final class AssetInventory
         ['dompdf/dompdf', 'dompdf/', '3.1.6', 'https://github.com/dompdf/dompdf', 'PDF', 'LGPL-2.1', 'https://dompdf.github.io/', 'Erzeugt PDF-Dateien'],
         ['dompdf/php-font-lib', 'dompdf-php-font-lib/', '1.0.2', 'https://github.com/dompdf/php-font-lib', 'PDF', 'LGPL-2.1-or-later', 'https://packagist.org/packages/dompdf/php-font-lib', 'Schriften für Dompdf'],
         ['dompdf/php-svg-lib', 'dompdf-php-svg-lib/', '1.0.2', 'https://github.com/dompdf/php-svg-lib', 'PDF', 'LGPL-3.0-or-later', 'https://packagist.org/packages/dompdf/php-svg-lib', 'SVG für Dompdf'],
-        ['masterminds/html5', 'masterminds-html5/', '2.13.0', 'https://github.com/Masterminds/html5-php', 'PDF', 'MIT', 'https://masterminds.github.io/html5-php/', 'HTML5-Parser für Dompdf'],
+        ['masterminds/html5', 'masterminds-html5/', '2.15.1', 'https://github.com/Masterminds/html5-php', 'PDF', 'MIT', 'https://masterminds.github.io/html5-php/', 'HTML5-Parser für Dompdf'],
         ['sabberworm/php-css-parser', 'sabberworm-php-css-parser/', '9.5.0', 'https://github.com/MyIntervals/PHP-CSS-Parser', 'PDF', 'MIT', 'https://packagist.org/packages/sabberworm/php-css-parser', 'CSS-Parser für Dompdf'],
     ];
 

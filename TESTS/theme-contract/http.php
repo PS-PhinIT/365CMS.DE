@@ -686,7 +686,7 @@ T::run('THEME-25: Archive mit hreflang-Paar, Meta-Beschreibung, og:locale und re
         ['/en/blog', ['de' => '/blog', 'en' => '/en/blog', 'x-default' => '/blog'], '', 'en_US'],
         ['/', ['de' => '/', 'en' => '/en', 'x-default' => '/'], '', 'de_DE'],
         // Autorenseiten gibt es in jeder Sprache (Router antwortet mit 200).
-        ['/author/admin', ['de' => '/author/admin', 'en' => '/en/author/admin', 'x-default' => '/author/admin'], '', 'de_DE'],
+        ['/author/user-1', ['de' => '/author/user-1', 'en' => '/en/author/user-1', 'x-default' => '/author/user-1'], '', 'de_DE'],
     ];
     foreach ($cases as [$path, $hreflang, $description, $ogLocale]) {
         $page = tcRequest($base, $path);

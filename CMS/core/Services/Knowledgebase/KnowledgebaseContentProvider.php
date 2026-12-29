@@ -199,7 +199,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
         $body = trim(implode(' ', array_filter([
             (string) ($row['keyword'] ?? ''),
             str_replace(["\r", "\n", ',', ';', '|'], ' ', (string) ($row['synonyms'] ?? '')),
-            strip_tags((string) ($row['excerpt'] ?? '')),
+            \CMS\PlainText::stripTags((string) ($row['excerpt'] ?? '')),
             SectionContent::instance()->plainText($row),
         ])));
         $path = '/kb/' . rawurlencode($slug);
@@ -211,7 +211,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
             $title,
             $body,
             (str_starts_with(strtolower($locale), 'en') ? '/en' : '') . $path,
-            trim(strip_tags((string) ($row['excerpt'] ?? ''))),
+            trim(\CMS\PlainText::stripTags((string) ($row['excerpt'] ?? ''))),
             (string) ($row['updated_at'] ?? '')
         );
     }

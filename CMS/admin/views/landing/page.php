@@ -81,7 +81,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                     <div class="row mb-3">
                         <div class="col-md-6">
                             <label for="fld-cta_text" class="form-label">CTA Button Text</label>
-                            <input id="fld-cta_text" type="text" name="cta_text" class="form-control" value="<?php echo $fieldValue($header, 'cta_text'); ?>">
+                            <input id="fld-cta_text" type="text" name="cta_text" class="form-control" maxlength="40" value="<?php echo $fieldValue($header, 'cta_text'); ?>">
                         </div>
                         <div class="col-md-6">
                             <label for="fld-cta_url" class="form-label">CTA Button URL</label>

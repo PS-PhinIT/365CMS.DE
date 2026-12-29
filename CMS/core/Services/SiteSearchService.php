@@ -64,6 +64,10 @@ final class SiteSearchService
     /** LIKE-Rückfall ohne Index: höchstens so viele gleichzeitig (Filter `cms_search_scan_concurrency`). */
     public const SCAN_CONCURRENCY = 2;
 
+    /** Suchen je IP und Zeitfenster (Sekunden), über alle Suchfelder der Website zusammen. */
+    public const RATE_LIMIT = 30;
+    public const RATE_WINDOW = 60;
+
     /** Wartezeit auf einen freien Platz für den LIKE-Rückfall (Mikrosekunden). */
     private const SCAN_SLOT_WAIT_US = 2_000_000;
 
@@ -140,7 +144,7 @@ final class SiteSearchService
      */
     public static function parseQuery(string $query): array
     {
-        $query = trim((string) preg_replace('/\s+/u', ' ', strip_tags($query)));
+        $query = trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags($query)));
         $query = mb_substr($query, 0, self::MAX_QUERY_LENGTH);
 
         $chunks = [];
@@ -681,6 +685,62 @@ final class SiteSearchService
 
             return null;
         }
+    }
+
+    /**
+     * Beliebige SELECT-Suche mit LIKE über Inhaltsspalten: gleiche Grenzen wie der Rückfall ohne Suchindex.
+     *
+     * @param list<mixed> $params
+     * @return list<array<string, mixed>>|null null bei Fehler, Zeitlimit oder wenn kein Platz frei ist
+     */
+    public function limitedRows(string $sql, array $params, string $table): ?array
+    {
+        return $this->scanRows($sql, $params, ['table' => $table]);
+    }
+
+    /** Zählt eine Suche der anfragenden IP; false, wenn das Kontingent (alle Suchfelder der Website zusammen) ausgeschöpft ist. */
+    public static function claimSearch(): bool
+    {
+        $ip = \CMS\Security::getClientIp();
+        if (!\CMS\Security::checkDbRateLimit($ip, 'site_search', self::RATE_LIMIT, self::RATE_WINDOW)) {
+            return false;
+        }
+        \CMS\Security::recordDbRateLimitAttempt($ip, 'site_search');
+
+        return true;
+    }
+
+    /**
+     * Für Suchfelder außerhalb von `/search` (Archive, Wissensdatenbank, Downloads, Feeds): zählt die Suche und gibt bei
+     * ausgeschöpftem Kontingent selbst die Hinweisseite aus (429). true = Antwort ist fertig.
+     */
+    public static function rejectThrottled(string $query): bool
+    {
+        if (trim($query) === '' || self::claimSearch()) {
+            return false;
+        }
+        self::renderUnavailable($query, 429);
+
+        return true;
+    }
+
+    /** Suchseite mit Hinweis statt Treffern (429 Kontingent, 503 Zeitlimit). */
+    public static function renderUnavailable(string $query, int $status): void
+    {
+        http_response_code($status);
+        header('Retry-After: ' . self::RATE_WINDOW);
+        \CMS\ThemeManager::instance()->render('search', [
+            'results' => [],
+            'query' => $query,
+            'type' => '',
+            'sort' => self::normalizeSort(''),
+            'total' => 0,
+            'location' => '',
+            'filter' => '',
+            'search_notice' => $status === 429
+                ? 'Zu viele Suchanfragen in kurzer Zeit. Bitte in einer Minute erneut versuchen.'
+                : 'Die Suche dauert gerade zu lange. Bitte in einer Minute erneut versuchen oder den Suchbegriff eingrenzen.',
+        ]);
     }
 
     /** Zeitlimit je Anweisung: MySQL per Optimizer-Hinweis, MariaDB per SET STATEMENT (andere Treiber unverändert). */

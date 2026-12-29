@@ -66,6 +66,8 @@ final class CookieConsentService
 
         $config = [
             'position' => $this->sanitizePosition($this->getSetting('cookie_banner_position', 'bottom')),
+            'theme' => $this->getSetting('cookie_banner_theme', 'light') === 'dark' ? 'dark' : 'light',
+            'lifetimeDays' => max(1, min(365, (int) $this->getSetting('cookie_lifetime_days', '182') ?: 182)),
             'primaryColor' => $this->sanitizeHexColor($this->getSetting('cookie_primary_color', '#3b82f6')),
             'bannerText' => $this->getSetting('cookie_banner_text', 'Wir nutzen Cookies für eine optimale Website-Erfahrung.'),
             'acceptText' => $this->getSetting('cookie_accept_text', 'Akzeptieren'),
