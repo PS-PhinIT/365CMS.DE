@@ -44,7 +44,7 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Übersetzungen → Übersetzungsdienst*: DeepL oder Google Translate, mit verschlüsseltem API-Schlüssel und Zeichenlimit je Monat. Ab Werk aus. Übersetzt einzelne oder bis zu zehn fehlende Fassungen als Entwurf und füllt leere Felder von Kategorien, Schlagwörtern und Hub-Sites als Vorschlag. Weitere Dienste über den Filter `cms_translation_providers`.
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
 - **Gleichzeitiges Bearbeiten:** Beiträge und Seiten zeigen im Editor und in der Liste, wer sie gerade bearbeitet. Hat jemand inzwischen gespeichert, wird nichts überschrieben: Der Editor zeigt die Unterschiede, die eigene Fassung bleibt dort stehen. Wer sie trotzdem speichert, findet die ersetzte in den Revisionen.
-- **Live-Vorschau:** Beiträge und Seiten zeigen den ungespeicherten Text auf Wunsch neben dem Editor, mit den Vorlagen des aktiven Themes und in der Breite von Smartphone, Tablet oder Desktop. Die Vorschau speichert nichts; Skripte und Inhalte fremder Websites sind dort aus.
+- **Live-Vorschau:** Beiträge und Seiten zeigen den ungespeicherten Text auf Wunsch neben dem Editor, mit den Vorlagen des aktiven Themes und in der Breite von Smartphone oder Desktop. Die Vorschau speichert nichts; Skripte und Inhalte fremder Websites sind dort aus.
 - Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video`, `link-checker`, `edit-lock` und `live-preview`.
 
 ### Geändert

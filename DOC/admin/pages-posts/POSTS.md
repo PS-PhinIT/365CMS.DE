@@ -158,7 +158,7 @@ Einstellungen: [SEO.md](../seo/SEO.md#kennzeichnung-anzeige-und-werbelinks).
 
 Seit 4.4.0, für Beiträge und Seiten. Der Schalter **Live-Vorschau** in der Kopfleiste zeigt den ungespeicherten Text neben dem Editor, auf schmalen Fenstern darüber. Auch ein neuer, noch nie gespeicherter Inhalt lässt sich so ansehen.
 
-- Eine halbe Sekunde nach der letzten Eingabe wird die Vorschau neu aufgebaut; die Leseposition bleibt. **Breite** schaltet zwischen Spalte, Smartphone, Tablet und verkleinertem Desktop um. Ob die Vorschau offen ist und welche Breite gilt, merkt sich der Browser-Tab.
+- Eine halbe Sekunde nach der letzten Eingabe wird die Vorschau neu aufgebaut; die Leseposition bleibt. **Breite** schaltet zwischen Spalte, verkleinertem Desktop und Smartphone um. Ob die Vorschau offen ist und welche Breite gilt, merkt sich der Browser-Tab.
 - Es sind dieselben Theme-Vorlagen und derselbe Renderer wie auf der Website und beim [Vorschau-Link](REVIEW.md#vorschau-link).
 - Die Vorschau speichert nichts: keine Revision, kein Autosave, kein Hook, kein Seitenaufruf in der Statistik. Dateien werden nicht verschoben.
 - Skripte, Links, Formulare und Inhalte fremder Websites sind in der Vorschau aus (Links öffnet nur Strg+Klick in einem neuen Tab). Bilder von fremden Adressen fehlen dort also, Videos zeigen nur ihre Klickfläche. Elemente, die das Theme erst per Skript einblendet, erscheinen ohne diese Wirkung.
