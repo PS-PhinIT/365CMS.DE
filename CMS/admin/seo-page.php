@@ -68,7 +68,14 @@ function cms_admin_seo_allowed_page_configs(): array
             'view_file' => __DIR__ . '/views/seo/technical.php',
             'page_title' => 'Technisches SEO',
             'active_page' => 'seo-technical',
-            'actions' => ['save_technical_settings', 'run_broken_link_scan', 'ignore_broken_link_target', 'unignore_broken_link_target', 'regenerate_sitemap_bundle', 'save_robots'],
+            'actions' => ['save_technical_settings', 'regenerate_sitemap_bundle', 'save_robots'],
+        ],
+        'broken_links' => [
+            'route_path' => '/admin/seo-broken-links',
+            'view_file' => __DIR__ . '/views/seo/broken-links.php',
+            'page_title' => 'Broken Link Checker',
+            'active_page' => 'seo-broken-links',
+            'actions' => ['run_link_check', 'save_link_check_settings', 'recheck_link', 'ignore_link', 'unignore_link', 'replace_link', 'redirect_link'],
         ],
         'analytics' => [
             'route_path' => '/admin/analytics',
@@ -94,6 +101,7 @@ function cms_admin_seo_read_capabilities_by_section(): array
         'sitemap' => ['manage_settings'],
         'search_engines' => ['manage_settings'],
         'technical' => ['manage_settings'],
+        'broken_links' => ['manage_settings'],
         'analytics' => ['manage_settings', 'view_analytics'],
     ];
 }

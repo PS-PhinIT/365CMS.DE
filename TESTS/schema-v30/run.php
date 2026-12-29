@@ -29,9 +29,9 @@ $source = static fn (string $file): string => (string) file_get_contents(ABSPATH
 
 T::run('Definitionen', static function () use ($queries, $source): void {
     T::same(['v30', 'v30'], [SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION], 'Marke v30 in SchemaManager und MigrationManager');
-    T::same(['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions', 'content_translations', 'content_translation_revisions'], SchemaManager::FEATURE_TABLES_V30, 'sieben neue Tabellen');
-    T::same(128, count($queries), '128 Tabellendefinitionen (121 bis v29 + 7)');
-    T::same(SchemaManager::FEATURE_TABLES_V30, array_slice(array_keys($queries), -7), 'Definitionen stehen am Ende');
+    T::same(['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions', 'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages'], SchemaManager::FEATURE_TABLES_V30, 'neun neue Tabellen');
+    T::same(130, count($queries), '130 Tabellendefinitionen (121 bis v29 + 9)');
+    T::same(SchemaManager::FEATURE_TABLES_V30, array_slice(array_keys($queries), -9), 'Definitionen stehen am Ende');
     foreach (SchemaManager::CUSTOM_FIELD_VALUE_TABLES as $table) {
         T::check(str_contains($queries[$table], 'custom_fields_json LONGTEXT DEFAULT NULL'), "{$table}.custom_fields_json in der Neuinstallation");
         T::check(in_array('custom_fields_json', SchemaManager::REQUIRED_COLUMNS[$table] ?? [], true), "{$table}: Integritätsprüfung kennt die Spalte");
@@ -61,11 +61,11 @@ $site = LiveSite::start('schemav30');
 $pdo = $site->pdo();
 $structure = static function () use ($pdo, $site): array {
     $stmt = $pdo->prepare("SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS name, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLLATION_NAME FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = ? AND ((TABLE_NAME LIKE 'cms\\_custom\\_field%' OR TABLE_NAME LIKE 'cms\\_content\\_types' OR TABLE_NAME LIKE 'cms\\_content\\_entr%' OR TABLE_NAME LIKE 'cms\\_content\\_transl%') OR COLUMN_NAME = 'custom_fields_json') ORDER BY TABLE_NAME, COLUMN_NAME");
+        WHERE TABLE_SCHEMA = ? AND ((TABLE_NAME LIKE 'cms\\_custom\\_field%' OR TABLE_NAME LIKE 'cms\\_content\\_types' OR TABLE_NAME LIKE 'cms\\_content\\_entr%' OR TABLE_NAME LIKE 'cms\\_content\\_transl%' OR TABLE_NAME LIKE 'cms\\_link\\_%') OR COLUMN_NAME = 'custom_fields_json') ORDER BY TABLE_NAME, COLUMN_NAME");
     $stmt->execute([$site->dbName]);
     $columns = $stmt->fetchAll();
     $stmt = $pdo->prepare("SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols FROM information_schema.STATISTICS
-        WHERE TABLE_SCHEMA = ? AND (TABLE_NAME LIKE 'cms\\_custom\\_field%' OR TABLE_NAME LIKE 'cms\\_content\\_types' OR TABLE_NAME LIKE 'cms\\_content\\_entr%' OR TABLE_NAME LIKE 'cms\\_content\\_transl%') GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE ORDER BY 1, 2");
+        WHERE TABLE_SCHEMA = ? AND (TABLE_NAME LIKE 'cms\\_custom\\_field%' OR TABLE_NAME LIKE 'cms\\_content\\_types' OR TABLE_NAME LIKE 'cms\\_content\\_entr%' OR TABLE_NAME LIKE 'cms\\_content\\_transl%' OR TABLE_NAME LIKE 'cms\\_link\\_%') GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE ORDER BY 1, 2");
     $stmt->execute([$site->dbName]);
 
     return [$columns, $stmt->fetchAll()];

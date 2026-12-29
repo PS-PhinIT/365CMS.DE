@@ -32,7 +32,7 @@ final class KnowledgebaseReferenceExtractor implements MediaReferenceExtractor
     public function ids(int $afterId, int $limit): array
     {
         $db = Database::instance();
-        if (!$db->tableExists('kb_entries')) {
+        if (!$db->tableExists($db->getPrefix() . 'kb_entries')) {
             return [];
         }
 

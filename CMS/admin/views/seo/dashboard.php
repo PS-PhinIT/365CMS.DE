@@ -338,7 +338,8 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
                         <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-schema') ?>">Schema.org & Typ-Verteilung</a>
                         <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-sitemap') ?>">Sitemaps & robots.txt</a>
                         <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-search-engines') ?>">Suchmaschinen: IndexNow, Google & Verifizierung</a>
-                        <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-technical') ?>">Broken Links, hreflang & Bild-SEO</a>
+                        <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-technical') ?>">hreflang & Bild-SEO</a>
+                        <a class="list-group-item list-group-item-action" href="/admin/seo-broken-links">Broken Link Checker</a>
                     </div>
                 </div>
             </div>

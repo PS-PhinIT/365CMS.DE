@@ -45,6 +45,7 @@ final class Registry
         SponsoredContentHooks::class,
         ReusableBlockHooks::class,
         ContentExpiryHooks::class,
+        LinkCheckHooks::class,
         BackupOffsiteHooks::class,
         WebhookHooks::class,
         AlertHooks::class,

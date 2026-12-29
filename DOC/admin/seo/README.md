@@ -19,6 +19,7 @@ This folder documents the admin area **SEO**. The group is controlled by the cor
 | Sitemap & robots.txt | `/admin/seo-sitemap` | [SEO.md](SEO.md#sitemap-adminseo-sitemap) |
 | Suchmaschinen (IndexNow, Google, Webmaster-Verifizierung) | `/admin/seo-search-engines` | [SEO.md](SEO.md#suchmaschinen-adminseo-search-engines) |
 | Technisches SEO | `/admin/seo-technical` | [SEO.md](SEO.md#technisches-seo-adminseo-technical) |
+| Broken Link Checker | `/admin/seo-broken-links` | [BROKEN-LINKS.md](BROKEN-LINKS.md) |
 | Weiterleitungen | `/admin/redirect-manager` | [REDIRECTS.md](REDIRECTS.md) |
 | 404-Monitor | `/admin/not-found-monitor` | [REDIRECTS.md](REDIRECTS.md#404-monitor-adminnot-found-monitor) |
 

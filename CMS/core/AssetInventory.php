@@ -249,6 +249,7 @@ final class AssetInventory
         'Formular' => 'Editor.js-Editor und Formular-Baukasten',
         'Vorlagen' => 'Editor.js-Editor und wiederverwendbare Blöcke',
         'Zeitleiste' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Video' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Vorfallsanzeige' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
     ];
 

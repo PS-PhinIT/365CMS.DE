@@ -900,9 +900,6 @@ class Bootstrap
             Services\MailQueueService::getInstance()->handleCronHook(...$args);
         }, 10);
         Hooks::addAction('cms_cron_hourly', static function (): void {
-            Services\SeoBrokenLinkService::getInstance()->runScheduledScan();
-        }, 20);
-        Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\SeoTrendService::getInstance()->runScheduledSnapshot();
         }, 30);
         // 4.4.0 (V44-08): Kurzfassungen der Stylesheets aus den zuletzt gemerkten Seiten.

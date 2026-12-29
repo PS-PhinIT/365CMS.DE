@@ -413,7 +413,7 @@ final class TranslationEditorService
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    private static function snapshot(array $row): array
+    public static function snapshot(array $row): array
     {
         return [
             'title' => (string) $row['title'],

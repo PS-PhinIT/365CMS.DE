@@ -48,6 +48,8 @@ final class SiteTimeZone
         'form_submission_files' => ['created_at'],
         'form_submissions' => ['consent_at', 'created_at', 'done_at', 'read_at', 'trashed_at', 'updated_at'],
         'kb_entries' => ['expires_at', 'expiry_notified_at', 'review_due_at', 'review_notified_at', 'trashed_at'],
+        'link_targets' => ['checked_at', 'created_at', 'first_failed_at', 'ignored_at', 'next_check_at'],
+        'link_usages' => ['seen_at'],
         'mail_queue' => ['available_at', 'last_attempt_at', 'locked_at', 'sent_at'],
         'media_usage' => ['updated_at'],
         'newsletter_campaigns' => ['scheduled_at', 'sent_at', 'started_at'],

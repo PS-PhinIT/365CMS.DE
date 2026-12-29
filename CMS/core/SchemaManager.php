@@ -131,12 +131,13 @@ class SchemaManager
     /**
      * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
      * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
-     * Services\Content\Types) sowie die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * Services\Content\Types), die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation) sowie
+     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
     public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
-        'content_translations', 'content_translation_revisions'];
+        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
@@ -179,6 +180,8 @@ class SchemaManager
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
         'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
         'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at'],
+        'link_targets' => ['id', 'url_hash', 'kind', 'url', 'host', 'status', 'http_status', 'reason', 'final_url', 'fail_count', 'first_failed_at', 'checked_at', 'next_check_at', 'ignored_at', 'created_at'],
+        'link_usages' => ['id', 'target_id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'edit_url', 'link_text', 'occurrences', 'seen_at'],
     ];
 
     /**
@@ -2549,6 +2552,45 @@ class SchemaManager
                 created_at DATETIME NOT NULL,
                 KEY idx_entity_locale (entity_type, entity_id, locale, id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen: frühere Versionen'",
+
+            // ── v30 (Release 4.4.0, V44-15): Links der Inhalte. Ein Ziel wird einmal geprüft, auch wenn es oft verlinkt ist.
+            'link_targets' => "CREATE TABLE IF NOT EXISTS {$p}link_targets (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                url_hash CHAR(40) NOT NULL,
+                kind VARCHAR(10) NOT NULL,
+                url TEXT NOT NULL,
+                host VARCHAR(255) NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'new',
+                http_status SMALLINT UNSIGNED DEFAULT NULL,
+                reason VARCHAR(190) DEFAULT NULL,
+                final_url TEXT DEFAULT NULL,
+                fail_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                first_failed_at DATETIME DEFAULT NULL,
+                checked_at DATETIME DEFAULT NULL,
+                next_check_at DATETIME DEFAULT NULL,
+                ignored_at DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                UNIQUE KEY uniq_url_hash (url_hash),
+                KEY idx_kind_due (kind, next_check_at),
+                KEY idx_status (status, ignored_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Broken Link Checker: Linkziele und Prüfstand'",
+
+            'link_usages' => "CREATE TABLE IF NOT EXISTS {$p}link_usages (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                target_id INT UNSIGNED NOT NULL,
+                source_type VARCHAR(30) NOT NULL,
+                source_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                source_title VARCHAR(255) NOT NULL DEFAULT '',
+                source_status VARCHAR(20) NOT NULL DEFAULT '',
+                edit_url VARCHAR(255) NOT NULL DEFAULT '',
+                link_text VARCHAR(190) NOT NULL DEFAULT '',
+                occurrences SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                seen_at DATETIME NOT NULL,
+                UNIQUE KEY uniq_usage (target_id, source_type, source_id, locale),
+                KEY idx_source (source_type, source_id),
+                KEY idx_seen (seen_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Broken Link Checker: Fundstellen der Links'",
         ];
     }
 

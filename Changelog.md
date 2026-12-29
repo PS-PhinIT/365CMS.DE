@@ -38,9 +38,12 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - *Tabellen*: CSV-Datei in den Editor laden, wahlweise ersetzend oder anhängend.
 - Block *Video* im Block Editor: YouTube mit Shorts, Playlists und Live, Vimeo auch nicht gelistet, Dailymotion, Twitch, Wistia, Loom, TikTok und Facebook, mit Startzeit, Format und eigenem Vorschaubild. PeerTube und Microsoft Stream für Server, die unter *Performance → Einstellungen → Ladeverhalten* eingetragen sind. Vor dem Klick gibt es keine Verbindung zum Anbieter, auch nicht im Editor.
 - Block *Video*: eigene Dateien mit Vorschaubild und Untertiteln (WebVTT).
+- *SEO → Broken Link Checker* statt des Berichts unter *Technisches SEO*: prüft Links in Beiträgen, Seiten, Einträgen, Vorlagen, Tabellen, Hub-Sites, Menüs, Glossar, Downloads, Startseite und Weiterleitungen, in allen Sprachen. Findet auch Links auf Entwürfe, fehlende Sprachfassungen und gelöschte Dateien.
+- *Broken Link Checker*: Link in allen Beiträgen, Seiten, Einträgen und Vorlagen auf einmal ersetzen, mit Vorschau und Revision, oder eine Weiterleitung anlegen.
+- *Broken Link Checker*: fremde Adressen prüfen, ab Werk aus. Als defekt gelten sie erst nach drei Fehlschlägen in mindestens 24 Stunden. Filter `cms_link_is_reachable` für Plugins.
 - *Übersetzungen → Übersetzungsdienst*: DeepL oder Google Translate, mit verschlüsseltem API-Schlüssel und Zeichenlimit je Monat. Ab Werk aus. Übersetzt einzelne oder bis zu zehn fehlende Fassungen als Entwurf und füllt leere Felder von Kategorien, Schlagwörtern und Hub-Sites als Vorschlag. Weitere Dienste über den Filter `cms_translation_providers`.
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers` und `video`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone`, `ai-crawlers`, `video` und `link-checker`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.
@@ -68,13 +71,17 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Veröffentlichungszeiten verschoben sich beim Wechsel zwischen Sommer- und Winterzeit um eine Stunde.
 - hreflang und Sitemap urteilten verschieden darüber, ob es eine englische Fassung gibt.
 - *Menü-Editor*: Angaben zum gewählten Menü waren weiß auf hellem Grund, und „Hinzufügen“ war auf mittleren Breiten abgeschnitten.
+- **Mediathek:** Verwendete Dateien ließen sich umbenennen und verschieben, danach zeigten die Inhalte ins Leere. Die Sperre dafür griff nie.
+- *Medien-Werkzeuge*: Der Neuaufbau des Verwendungsindex ließ das Glossar aus. Dort verwendete Dateien galten als unbenutzt.
+- Der Broken-Link-Bericht meldete gültige Seiten wie `/kontakt` und `/feed`.
 - Testhilfe `LiveSite` läuft auch mit PHP unter der Mindestversion des Releases, wie die übrigen Suiten.
 
 **Upgrade-Hinweise**
 - Sollen Menülinks auf englischen Seiten weiter zu einer anderen Seite führen, im *Menü-Editor* unter *Weitere Sprachen* die gewünschte URL eintragen.
 - *Einstellungen → Zeitzone* prüfen: Steht dort eine andere Zone als in `config/app.php`, zeigen Editor und Website ab dem Update die Uhrzeiten dieser Zone. Geplante Beiträge erscheinen zum selben Moment wie zuvor.
 - `published_at` und `post_tag_rel.sort_at` werden von `TIMESTAMP` auf `DATETIME` umgestellt. Bei Tabellen über 5.000 Zeilen übernimmt das *Updates → Datenbank*; vorher eine Sicherung anlegen.
-- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations` und `content_translation_revisions`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- Schema v30: Tabellen `custom_field_groups`, `custom_fields`, `content_types`, `content_entries`, `content_entry_revisions`, `content_translations`, `content_translation_revisions`, `link_targets` und `link_usages`, Spalte `custom_fields_json` an Beiträgen, Seiten und ihren Revisionen.
+- *Medien-Werkzeuge → Verwendungsindex neu aufbauen* einmal ausführen, damit Dateien aus dem Glossar als verwendet zählen.
 - Untertitel: Sind die Einstellungen der Mediathek schon einmal gespeichert worden, dort den Dateityp `vtt` erlauben.
 - Haben englische Seiten eigene Suchtitel nötig, diese nach dem Update unter *Übersetzungen → SEO* eintragen; bisher erschienen dort die deutschen Angaben.
 

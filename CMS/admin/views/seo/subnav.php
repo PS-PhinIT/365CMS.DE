@@ -24,6 +24,7 @@ $seoSubnavItems = [
     ['slug' => 'seo-sitemap', 'label' => 'Sitemap', 'url' => '/admin/seo-sitemap'],
     ['slug' => 'seo-search-engines', 'label' => 'Suchmaschinen', 'url' => '/admin/seo-search-engines'],
     ['slug' => 'seo-technical', 'label' => 'Technisches SEO', 'url' => '/admin/seo-technical'],
+    ['slug' => 'seo-broken-links', 'label' => 'Broken Link Checker', 'url' => '/admin/seo-broken-links'],
     ['slug' => 'redirect-manager', 'label' => 'Weiterleitungen', 'url' => '/admin/redirect-manager'],
     ['slug' => 'not-found-monitor', 'label' => '404-Monitor', 'url' => '/admin/not-found-monitor'],
 ];

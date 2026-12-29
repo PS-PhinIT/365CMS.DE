@@ -3696,7 +3696,7 @@ class MediaModule
         }
         try {
             $db = \CMS\Database::instance();
-            if (!$db->tableExists('media_usage')) {
+            if (!$db->tableExists($db->getPrefix() . 'media_usage')) {
                 return null;
             }
             $count = (int) $db->get_var(

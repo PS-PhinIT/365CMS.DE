@@ -109,6 +109,7 @@ const MANUAL_ACCESS = [
     'seo.sitemap' => ['admin/seo-page.php', ['manage_settings']],
     'seo.search-engines' => ['admin/seo-page.php', ['manage_settings']],
     'seo.technical' => ['admin/seo-page.php', ['manage_settings']],
+    'seo.broken-links' => ['admin/seo-page.php', ['manage_settings']],
 
     // Protokolle: admin/logs/<x>.php → admin/logs-<x>.php → admin/logs-page.php (ein gemeinsames Gate).
     'logs.overview' => ['admin/logs-page.php', ['manage_settings']],
@@ -848,7 +849,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
         $byId[$item->id] = $item;
     }
     $allIds = am_sorted(array_keys($byId));
-    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical'];
+    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links'];
 
     $all = static fn (): bool => true;
     $builder = new MenuBuilder($all, $all, $all, true);

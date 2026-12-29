@@ -10,13 +10,15 @@ use CMS\AuditLogger;
 use CMS\Services\AnalyticsService;
 use CMS\Services\CsvExchange;
 use CMS\Services\IndexingService;
+use CMS\Services\Links\LinkCheckService;
+use CMS\Services\Links\LinkReplacer;
+use CMS\Services\Links\LinkTarget;
 use CMS\Services\PermalinkService;
 use CMS\Services\RedirectService;
 use CMS\Services\SEO\PostSeoMetaCsvService;
 use CMS\Services\SEO\SearchEngineVerification;
 use CMS\Services\SEOService;
 use CMS\Services\SeoAnalysisService;
-use CMS\Services\SeoBrokenLinkService;
 use CMS\Services\SeoTrendService;
 
 final class SeoSuiteModule
@@ -60,7 +62,6 @@ final class SeoSuiteModule
 		'seo_technical_noindex_archives' => '0',
 		'seo_technical_noindex_tags' => '0',
 		'seo_technical_pagination_rel' => '1',
-		'seo_technical_broken_link_scan' => '1',
 		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D435-06): externe Links zusätzlich nofollow.
 		'seo_sponsored_add_nofollow' => '1',
 		// Sichtbarer Werbehinweis „(Werbung)“ hinter Werbelinks nicht gekennzeichneter Beiträge (4.3.5, D435-18), Standard aus.
@@ -125,7 +126,6 @@ final class SeoSuiteModule
 	private AnalyticsService $analyticsService;
 	private IndexingService $indexingService;
 	private RedirectService $redirectService;
-	private SeoBrokenLinkService $brokenLinkService;
 	private SeoTrendService $trendService;
 	private ?array $knownSiteAuthorities = null;
 
@@ -138,7 +138,6 @@ final class SeoSuiteModule
 		$this->analyticsService = AnalyticsService::getInstance();
 		$this->indexingService = IndexingService::getInstance();
 		$this->redirectService = RedirectService::getInstance();
-		$this->brokenLinkService = SeoBrokenLinkService::getInstance();
 		$this->trendService = SeoTrendService::getInstance();
 	}
 
@@ -173,6 +172,10 @@ final class SeoSuiteModule
 				'section' => 'search_engines',
 				'search_engines' => $this->getSearchEnginesData(),
 			];
+		}
+
+		if ($section === 'broken_links') {
+			return ['section' => 'broken_links', 'broken_links' => $this->getBrokenLinksData($_GET)];
 		}
 
 		$context = $this->buildSectionContext();
@@ -238,9 +241,13 @@ final class SeoSuiteModule
 			'write_indexnow_key_file' => $this->writeIndexNowKeyFile(),
 			'flush_indexnow_queue' => $this->flushIndexNowQueue(),
 			'clear_indexnow_queue' => $this->clearIndexNowQueue(),
-			'run_broken_link_scan' => $this->brokenLinkService->runScan('manual'),
-			'ignore_broken_link_target' => $this->brokenLinkService->ignorePath((string)($post['target_path'] ?? '')),
-			'unignore_broken_link_target' => $this->brokenLinkService->removeIgnoredPath((string)($post['target_path'] ?? '')),
+			'run_link_check' => LinkCheckService::getInstance()->runManually(),
+			'save_link_check_settings' => $this->saveLinkCheckSettings($post),
+			'recheck_link' => LinkCheckService::getInstance()->recheck((int)($post['target_id'] ?? 0)),
+			'ignore_link' => LinkCheckService::getInstance()->setIgnored((int)($post['target_id'] ?? 0), true),
+			'unignore_link' => LinkCheckService::getInstance()->setIgnored((int)($post['target_id'] ?? 0), false),
+			'replace_link' => (new LinkReplacer(LinkCheckService::getInstance()))->apply((int)($post['target_id'] ?? 0), (string)($post['new_url'] ?? ''), (int)(\CMS\Auth::getCurrentUser()->id ?? 0)),
+			'redirect_link' => $this->redirectLink($post),
 			'save_analytics_settings' => $this->saveAnalyticsSettings($post),
 			'save_audit_item' => $this->saveAuditItem($post),
 			'save_robots' => $this->saveRobotsTxt(),
@@ -398,7 +405,6 @@ final class SeoSuiteModule
 			'seo_technical_noindex_archives' => !empty($post['noindex_archives']) ? '1' : '0',
 			'seo_technical_noindex_tags' => !empty($post['noindex_tags']) ? '1' : '0',
 			'seo_technical_pagination_rel' => !empty($post['pagination_rel']) ? '1' : '0',
-			'seo_technical_broken_link_scan' => !empty($post['broken_link_scan']) ? '1' : '0',
 			'seo_sponsored_add_nofollow' => !empty($post['sponsored_add_nofollow']) ? '1' : '0',
 			'seo_sponsored_link_marker' => !empty($post['sponsored_link_marker']) ? '1' : '0',
 		]);
@@ -1310,10 +1316,88 @@ final class SeoSuiteModule
 		];
 	}
 
+	/** @param array<mixed> $post */
+	private function saveLinkCheckSettings(array $post): array
+	{
+		$this->persistSettings([
+			LinkCheckService::OPTION_ENABLED => !empty($post['enabled']) ? '1' : '0',
+			LinkCheckService::OPTION_EXTERNAL => !empty($post['external']) ? '1' : '0',
+		]);
+		\CMS\Services\OptionStore::getInstance()->flush();
+
+		return ['success' => true, 'message' => 'Einstellungen der Link-Prüfung gespeichert.'];
+	}
+
+	/** Weiterleitung von einem defekten eigenen Pfad auf die neue Adresse. */
+	private function redirectLink(array $post): array
+	{
+		$links = LinkCheckService::getInstance();
+		$target = $links->find((int)($post['target_id'] ?? 0));
+		$newUrl = LinkReplacer::cleanUrl($post['new_url'] ?? '');
+		if ($target === null || $target['kind'] !== LinkTarget::INTERNAL) {
+			return ['success' => false, 'error' => 'Eine Weiterleitung geht nur von einer Seite dieser Website aus.'];
+		}
+		if ($newUrl === '') {
+			return ['success' => false, 'error' => 'Bitte eine vollständige Adresse mit https:// oder einen Pfad dieser Website angeben.'];
+		}
+		$result = $this->redirectService->saveRedirect([
+			'source_path' => (string)$target['url'],
+			'target_url' => $newUrl,
+			'redirect_type' => 301,
+			'is_active' => 1,
+			'notes' => 'Angelegt im Broken Link Checker',
+		]);
+		if (!empty($result['success'])) {
+			$links->recheck((int)$target['id']);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @param array<mixed> $query
+	 * @return array<string, mixed>
+	 */
+	private function getBrokenLinksData(array $query): array
+	{
+		$filters = [LinkCheckService::BROKEN, LinkCheckService::SUSPECT, LinkCheckService::REDIRECT, LinkCheckService::UNVERIFIABLE, LinkCheckService::OK, LinkCheckService::NEW, 'ignored'];
+		$filter = is_string($query['status'] ?? null) && in_array($query['status'], $filters, true) ? $query['status'] : LinkCheckService::BROKEN;
+		$data = ['available' => false, 'enabled' => LinkCheckService::isEnabled(), 'external' => LinkCheckService::isExternalEnabled(), 'filter' => $filter];
+		try {
+			$links = LinkCheckService::getInstance();
+			$counts = $links->counts();
+			$pagination = \CMS\Http\ListPagination::resolve($counts[$filter] ?? 0, \CMS\Http\ListPagination::page($query['page'] ?? 1), 50);
+			$data = [
+				'available' => true,
+				'counts' => $counts,
+				'state' => $links->state(),
+				'pagination' => $pagination,
+				'findings' => $links->findings($filter, $pagination['offset'], $pagination['per_page']),
+			] + $data;
+			$target = is_scalar($query['link'] ?? null) ? $links->find((int)$query['link']) : null;
+			if ($target !== null) {
+				$input = is_string($query['new_url'] ?? null) ? trim($query['new_url']) : '';
+				$newUrl = LinkReplacer::cleanUrl($input);
+				$newTarget = $newUrl !== '' ? LinkCheckService::target($newUrl) : null;
+				$data['detail'] = [
+					'target' => $target,
+					'usages' => $links->usages((int)$target['id']),
+					'input' => $input,
+					'new_url' => $newUrl,
+					'new_problem' => $newTarget !== null && $newTarget->kind !== LinkTarget::EXTERNAL ? (new \CMS\Services\Links\InternalLinkResolver())->problem($newTarget) : '',
+					'preview' => $newUrl !== '' ? (new LinkReplacer($links))->preview((int)$target['id'], $newUrl) : null,
+				];
+			}
+		} catch (\Throwable $e) {
+			\CMS\Logger::instance()->withChannel('seo')->warning('Broken Link Checker konnte nicht geladen werden.', ['exception' => $e->getMessage()]);
+		}
+
+		return $data;
+	}
+
 	private function getTechnicalData(array $auditRows): array
 	{
 		$settings = $this->loadSettings(self::TECHNICAL_DEFAULTS);
-		$brokenLinkReport = $this->brokenLinkService->getAdminData();
 		$redirectData = $this->redirectService->getAdminData();
 
 		$missingAltRows = array_values(array_filter($auditRows, static function (array $row): bool {
@@ -1339,8 +1423,6 @@ final class SeoSuiteModule
 
 		return [
 			'settings' => $settings,
-			'broken_links' => (array)($brokenLinkReport['findings'] ?? []),
-			'broken_links_report' => $brokenLinkReport,
 			'missing_alt_rows' => array_slice($missingAltRows, 0, 10),
 			'noindex_candidates' => array_slice($noindexCandidates, 0, 10),
 			'hreflang_groups' => $hreflangGroups,

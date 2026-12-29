@@ -116,7 +116,8 @@ final class RedirectService
         $this->ensureRedirectIndexes();
     }
 
-    public function findRedirect(string $path, string $requestHost = ''): ?array
+    /** @param bool $countHit false = nur nachsehen, ohne den Aufruf zu zählen */
+    public function findRedirect(string $path, string $requestHost = '', bool $countHit = true): ?array
     {
         $normalized = $this->normalizePath($path);
         if ($this->shouldIgnorePath($normalized)) {
@@ -154,7 +155,7 @@ final class RedirectService
             return null;
         }
 
-        if (!\CMS\Http\PrefetchRequest::isPrefetch()) {
+        if ($countHit && !\CMS\Http\PrefetchRequest::isPrefetch()) {
             $this->db->execute(
                 "UPDATE {$this->prefix}redirect_rules SET hits = hits + 1, last_hit_at = NOW(), updated_at = updated_at WHERE id = ?",
                 [(int)$bestMatch->id]

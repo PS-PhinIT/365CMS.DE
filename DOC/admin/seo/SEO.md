@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: SEO-Suite
 
 > **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
-> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
+> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical`, `/admin/seo-broken-links` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
 
@@ -26,7 +26,8 @@ Since 3.4.08 template variables in stored meta fields (`%title%`, `%%sitename%%`
 | `/admin/seo-schema` | Strukturierte Daten (JSON-LD) | `save_schema_defaults` |
 | `/admin/seo-sitemap` | Sitemap-Einstellungen, Einreichung in Webmaster-Tools, KI-Crawler, `llms.txt` | `save_sitemap_settings`, `save_ai_crawlers` |
 | `/admin/seo-search-engines` | Suchmaschinen: IndexNow, Google Search Console, Google Indexing API, Website-Verifizierung | `save_search_engine_settings`, `generate_indexnow_key`, `write_indexnow_key_file`, `flush_indexnow_queue`, `clear_indexnow_queue`, `submit_indexing_urls`, `submit_recent_content_indexnow`, `delete_google_url`, `save_google_access_token`, `clear_google_access_token` |
-| `/admin/seo-technical` | Technisches SEO, Broken-Link-Scan | `save_technical_settings`, `run_broken_link_scan`, `ignore_broken_link_target`, `unignore_broken_link_target` |
+| `/admin/seo-technical` | Technisches SEO | `save_technical_settings` |
+| `/admin/seo-broken-links` | [Broken Link Checker](BROKEN-LINKS.md) | `run_link_check`, `save_link_check_settings`, `recheck_link`, `ignore_link`, `unignore_link`, `replace_link`, `redirect_link` |
 
 Analysen (`/admin/analytics`), Weiterleitungen und 404-Monitor: siehe [ANALYTICS.md](ANALYTICS.md) und [REDIRECTS.md](REDIRECTS.md).
 
@@ -126,7 +127,6 @@ Seit 3.5.6 sind alle suchmaschinenbezogenen Einstellungen hier gebündelt (vorhe
 - **Pagination-SEO** (`pagination_rel`, Standard an): Folgeseiten (`?page=2`, ältere Links `?p=2`) erhalten einen eigenen Canonical mit `?page=N`, dem Parameter der Seitenlinks; aus = Canonical der ersten Seite. Der Core gibt `rel="prev/next"` nicht aus (von Google nicht mehr ausgewertet); das Theme `cms-default` ergänzt es seit 4.3.6 auf paginierten Archiven, solange der Schalter an ist ([COMPONENTS.md](../../theme/COMPONENTS.md#englische-seiten-en)).
 - **Hreflang** (`hreflang_enabled`): DE/EN-Gruppen.
 - **Automatische Weiterleitung bei Slug-Änderung** (`auto_redirect_slug`, Standard an): 301-Regel vom alten auf den neuen Pfad, für Beiträge nur, wenn der Beitrag öffentlich war, und nie beim Autosave.
-- **Broken-Link-Scan** (`SeoBrokenLinkService`) mit Ignorierliste. Der Scan prüft die je 1 000 zuletzt geänderten Seiten und Beiträge, die Weiterleitungsziele, die Sitemap-Dateien und die beobachteten 404-Treffer. Seit 4.3.6 liest er die Links auch aus Inhalten im Editor.js-Format (Texte der Blöcke, Listen, Zitate, Tabellen, Raw-HTML unabhängig von Groß- und Kleinschreibung, die Link-Felder von Link-Karten und die Adresse von Schaltflächen; Dateien und Bildadressen von Bild-, Galerie-, Karussell- und Anhang-Blöcken sowie Vorschaubilder von Link-Karten zählen nicht), bis 4.3.5 fand er dort keinen einzigen Link. Inhalte lädt er blockweise, nicht alle auf einmal. Ein interner Link gilt als defekt, wenn sein Ziel weder unter den geprüften Inhalten noch als vorhandener Beitrag oder vorhandene Seite (deutscher oder englischer Slug) noch als Weiterleitung existiert; ein Link auf einen älteren, nicht mehr zu den zuletzt geänderten zählenden Beitrag wird deshalb nicht gemeldet.
 - **`nofollow` für Werbelinks** (`sponsored_add_nofollow`, seit 4.3.5, Standard an) und **sichtbarer Hinweis „(Werbung)“** (`sponsored_link_marker`, seit 4.3.5, Standard aus), siehe [Kennzeichnung „Anzeige“ und Werbelinks](#kennzeichnung-anzeige-und-werbelinks).
 
 Alle Schalter wirken seit 4.1.0; bis dahin wurden „Archive/Tags noindex“, „Pagination-SEO“ und „Weiterleitung bei Slug-Änderung“ gespeichert, aber nicht ausgewertet. Die Schalter „Breadcrumbs aktiv“ (doppelt zu *Strukturierte Daten → BreadcrumbList*) und „Bild-Alt-Texte verpflichtend“ (keine Prüfung vorhanden) sind entfernt. IndexNow und Webmaster-Verifizierung: siehe *Suchmaschinen*.

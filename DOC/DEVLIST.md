@@ -390,7 +390,7 @@ AI-Services in 3.5.0 sind admin-only: Policy, Quotas, Retry/Fallback, Healthchec
 
 **English**
 
-Services: `SEOService`, `SeoAnalysisService`, `SeoBrokenLinkService`, `SeoTrendService`, `RedirectService`, `IndexingService`, `SitemapService`, plus `Services/SEO/*`.
+Services: `SEOService`, `SeoAnalysisService`, `SeoTrendService`, `RedirectService`, `IndexingService`, `SitemapService`, plus `Services/SEO/*` and `Services/Links/*` (broken link checker).
 
 Admin UI: `CMS/admin/seo*.php`, `CMS/admin/modules/seo/`, `CMS/assets/js/admin-seo-*.js`.
 
@@ -400,7 +400,7 @@ Redirect and 404 dialogs share JavaScript, fix the shared script, not only one v
 
 **Deutsch**
 
-Services: `SEOService`, `SeoAnalysisService`, `SeoBrokenLinkService`, `SeoTrendService`, `RedirectService`, `IndexingService`, `SitemapService`, plus `Services/SEO/*`.
+Services: `SEOService`, `SeoAnalysisService`, `SeoTrendService`, `RedirectService`, `IndexingService`, `SitemapService`, plus `Services/SEO/*` and `Services/Links/*` (broken link checker).
 
 Admin-UI: `CMS/admin/seo*.php`, `CMS/admin/modules/seo/`, `CMS/assets/js/admin-seo-*.js`.
 

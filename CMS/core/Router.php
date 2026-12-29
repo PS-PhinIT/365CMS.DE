@@ -57,9 +57,42 @@ class Router
         return self::$instance;
     }
 
-    private function __construct()
+    /**
+     * Eigener Router mit den öffentlichen Routen, nur zum Nachschlagen (4.4.0, Link-Prüfung): im Adminbereich und im Cron lädt
+     * die laufende Anfrage sie nicht. Er nimmt keine Anfrage an.
+     */
+    public static function forLookup(): self
     {
-        $this->requestUri = $this->resolveRequestUri();
+        $router = new self('/');
+        Hooks::doAction('register_routes', $router);
+
+        return $router;
+    }
+
+    /**
+     * Alle GET-Routen, die auf einen Pfad ohne Sprachkürzel passen, in der Reihenfolge ihrer Anmeldung; eine Route ohne Platzhalter zuerst.
+     *
+     * @return list<array{pattern: string, callback: callable, params: list<string>}>
+     */
+    public function matchingRoutes(string $path): array
+    {
+        $matches = [];
+        if (isset($this->routes['GET'][$path])) {
+            $matches[] = ['pattern' => $path, 'callback' => $this->routes['GET'][$path], 'params' => []];
+        }
+        foreach ($this->routes['GET'] ?? [] as $pattern => $callback) {
+            $params = (string) $pattern !== $path ? $this->matchRoute((string) $pattern, $path) : false;
+            if ($params !== false) {
+                $matches[] = ['pattern' => (string) $pattern, 'callback' => $callback, 'params' => array_values($params)];
+            }
+        }
+
+        return $matches;
+    }
+
+    private function __construct(?string $requestUri = null)
+    {
+        $this->requestUri = $requestUri ?? $this->resolveRequestUri();
         $this->requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         $this->registerDefaultRoutes();
     }
