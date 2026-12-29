@@ -37,6 +37,24 @@ im Core für Seiten nicht, nur den Vergleich).
 **Gate:** ein Testtyp läuft durch denselben Lebenszyklus wie ein Core-Typ, ohne
 Sonderfälle in `TrashService`, `ContentExchangeService` oder `SearchIndexService`.
 
+**Stand 29.12.2026: umgesetzt**, Gate über HTTP an einer Wegwerf-Installation geprüft (Suite `content-entries`).
+Festlegungen: Schlüssel eines Typs unveränderlich; zwei Rechte je Typ; Texte bis W3 in DE/EN-Spalten; ein geänderter
+Adressanfang legt keine Weiterleitungen an. Nicht enthalten: Taxonomien, Kommentare, Ablaufdaten, Redaktionskalender, SEO-Felder
+je Eintrag, Feeds, IndexNow ([CONTENT-TYPES.md](../../DOC/admin/pages-posts/CONTENT-TYPES.md#grenzen)).
+
+## Ergänzungswellen vom 29.12.2026
+
+Empfohlene Reihenfolge: E1, E2, E3, W3, E4, W4, W5, W6. Nach jeder Welle Abnahme.
+
+| Welle | Inhalt | Gate |
+|---|---|---|
+| E1 | Fehler im Bestand (V44-06) | jeder Fehler hat einen Test, der vorher fehlschlägt; Tabellen verlieren keine Zelle |
+| E2 | Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) | ein geplanter Lauf erzeugt, prüft und räumt auf; Gate aus V44-08 |
+| E3 | Feldtypen Stufe 1 und 2 (V44-09), Formulare (V44-10) | jeder Typ übersteht Speichern, Revision, Export, Import und Suche; jede Vorlage lässt sich absenden |
+| E4 | Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15) | HTML bestehender Tabellen unverändert; keine Verbindung zu Videoanbietern vor dem Klick; kein Fehlalarm auf Core-Seiten |
+
+E1 enthält von V44-06 Punkt 4 nur die gleiche Bedingung für hreflang und Sitemap; Metadaten je Sprache kommen mit W3.
+
 ## W3 – Übersetzungsmodell
 
 1. Locale-Registry und `TranslationRepository`.
@@ -44,6 +62,7 @@ Sonderfälle in `TrashService`, `ContentExchangeService` oder `SearchIndexServic
 3. Migration vorhandener Werte.
 4. Routing, Suche, Sitemap, API und SEO.
 5. AI- und Translation-Status-Adapter.
+6. SEO je Sprache, Menüs, Taxonomien, DeepL und Google Translate (V44-11).
 
 **Gate:** DE/EN-Ausgabe bleibt byte-/URL-kompatibel; mindestens FR und IT werden
 Ende-zu-Ende geprüft.
@@ -88,7 +107,8 @@ Fallback und öffentliche Inhalte werden ohne Browser-Session geprüft.
 - N-Sprachen für Posts/Pages und Sitemap/API;
 - Live Preview;
 - read-only Managed API + OpenAPI;
-- Integrationsschlüssel/Client Credentials.
+- Integrationsschlüssel/Client Credentials;
+- Ergänzungen V44-06 bis V44-15.
 
 **4.4.x/4.5 bei Bedarf:**
 

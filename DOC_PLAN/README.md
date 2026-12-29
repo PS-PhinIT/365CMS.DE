@@ -15,7 +15,8 @@ verwendet werden.
 5. [Release 4.2.x](v4.2/README.md) – Patches und P1-Abnahmereste
 6. [Release 4.3](v4.3/README.md) – CLI und Alerting
 7. [Release 4.3.5](v4.3.5/README.md) – Link-Eigenschaften im Editor und Kennzeichnung „Anzeige“ (ausgeliefert 27.12.2026)
-8. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview und Managed API
+8. [Release 4.4](v4.4/README.md) – Custom Fields/Typen, N Sprachen, Live Preview, Managed API und die Ergänzungen vom 29.12.2026
+9. [Release 4.5](v4.5/README.md) – visueller Seiten-Baukasten
 
 ## Operative Workflows
 
@@ -66,10 +67,11 @@ Details: [v4.3/README.md](v4.3/README.md), Umsetzung: [v4.3/IMPLEMENTATION-PLAN.
 
 ### 4.4.0
 
-- 🔴 Custom Fields und eigene Inhaltstypen
+- 🟡 Custom Fields und eigene Inhaltstypen (umgesetzt, nicht veröffentlicht)
 - 🔴 normalisiertes Modell für beliebig viele Sprachen
 - 🔴 Live-Splitscreen-Vorschau
 - 🔴 Managed Public API mit Client Credentials/API-Keys und OpenAPI
+- 🔴 Ergänzungen: Performance, Backups, Formulare, Feldtypen, Tabellen, Video, Broken Link Checker
 
 Details: [v4.4/README.md](v4.4/README.md)
 

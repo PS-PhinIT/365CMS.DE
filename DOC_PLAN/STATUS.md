@@ -21,7 +21,9 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
-| Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Welle 1 (eigene Felder für Beiträge und Seiten) umgesetzt, nicht veröffentlicht | Welle 2: eigene Inhaltstypen |
+| Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
+| Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
+| Visueller Seiten-Baukasten | 🔴 für 4.5.x vorgemerkt ([v4.5/README.md](v4.5/README.md)) | Entscheidungen D45-01 bis D45-06 |
 | Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
 | Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
 | Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
@@ -98,7 +100,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 ### Inhaltsplattform
 
 - [x] Teil B: Feldgruppen und wiederverwendbare Feldtypen für bestehende Inhaltstypen (Beiträge, Seiten; 29.12.2026, Suite `custom-fields`).
-- [ ] Teil B: Eigene Inhaltstypen mit Editor, Routing, Vorlagen, Papierkorb, Suche und Austausch.
+- [x] Teil B: Eigene Inhaltstypen mit Editor, Routing, Vorlagen, Papierkorb, Suche und Austausch (29.12.2026, Suite `content-entries`).
 - [ ] Teil B: Offene Entscheidungen zu Code-/UI-Definitionen und Kommentaren festlegen.
 - [ ] Teil C: Sprachmodell und Migration von festen `*_en`-Spalten auf beliebige Sprachen.
 - [ ] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
@@ -109,10 +111,19 @@ Diese Punkte sind für 4.4 in [v4.4/README.md](v4.4/README.md) zusammengeführt.
 ### Release 4.4.0
 
 - [x] W1: Custom Fields für Beiträge und Seiten, Schema v30 (29.12.2026); Gate geprüft mit den Suiten `custom-fields` und `schema-v30`.
-- [ ] W2: Eigene Inhaltstypen mit Custom Fields.
-- [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität.
+- [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
+- [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4.4/CATALOG.md](v4.4/CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
+- [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06).
+- [ ] E2: Backup-Zeitplan und Performance mit kritischem CSS (V44-07, V44-08).
+- [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
+- [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
+- [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
 - [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
+
+### Release 4.5.x
+
+- [ ] Visueller Seiten-Baukasten: Entscheidungen, dann Umsetzung in Stufen ([v4.5/README.md](v4.5/README.md)).
 
 ### Community nach P1
 

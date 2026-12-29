@@ -1,6 +1,6 @@
 # 365CMS 4.4: Inhalte, Vorschau und Headless-Verträge
 
-> **Stand:** 2026-12-29 | **Ausgangsbasis nach 4.3:** CLI + Alerting produktiv | **Ziel:** 4.4.0 | **Umsetzung:** Welle 1 fertig, Wellen 2 bis 6 offen ([ROADMAP.md](ROADMAP.md))
+> **Stand:** 2026-12-29 | **Ausgangsbasis nach 4.3:** CLI + Alerting produktiv | **Ziel:** 4.4.0 | **Umsetzung:** Wellen 1 und 2 fertig, übrige offen ([ROADMAP.md](ROADMAP.md))
 
 4.4 bündelt vier architektonisch zusammenhängende Initiativen. Sie nutzen die
 vorhandenen PHP-8.4-Dienste, Provider-Registries und Editor-/API-Verträge, ohne ein
@@ -11,6 +11,11 @@ neues Framework oder eine zweite Sicherheitsarchitektur einzuführen:
 3. Live-Splitscreen-Vorschau im Editor;
 4. maschinenlesbare, read-first Public-REST-API mit verwaltbaren Integrationsschlüsseln,
    OAuth2-Client-Credentials und OpenAPI.
+
+Am 29.12.2026 kamen Ergänzungen hinzu (V44-06 bis V44-15): Performance mit kritischem CSS, SEO und Übersetzungsdienste je
+Sprache, Formularvorlagen, zeitgesteuerte Backups, über 30 Feldtypen, acht Tabellenvorlagen, die Editor-Namen „Classic
+Editor“ und „Block Editor“, ein Broken Link Checker und die Video-Einbettung. Der visuelle Seiten-Baukasten folgt in
+[4.5](../v4.5/README.md).
 
 ## Leitplanken
 
@@ -28,7 +33,7 @@ neues Framework oder eine zweite Sicherheitsarchitektur einzuführen:
 
 | Dokument | Inhalt |
 |---|---|
-| [CATALOG.md](CATALOG.md) | fünf Kandidaten mit Umfang und Ausschlüssen |
+| [CATALOG.md](CATALOG.md) | Kandidaten mit Umfang und Ausschlüssen, Befunde der Bestandsprüfung |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Datenmodell, Dienste, Routen und Kompatibilität |
 | [ROADMAP.md](ROADMAP.md) | Lieferwellen, Migration und Abhängigkeiten |
 | [SECURITY.md](SECURITY.md) | Rechte-, CSP-, Secret-, API- und Datenschutzvertrag |
