@@ -23,6 +23,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentMediaPlacementService;
@@ -682,6 +683,7 @@ class PostsModule
 
         return [
             'posts'      => $postRows,
+            'editors'    => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_POST, array_column($postRows, 'id'), $this->currentUserId()),
             'categories' => $categories,
             'counts'     => $counts,
             'pagination' => $paging,
@@ -940,6 +942,50 @@ class PostsModule
      * @param string $revisionType Revisionstyp für den gespeicherten Stand (manual oder autosave).
      */
     public function save(array $post, int $userId, string $revisionType = PostRevisionService::TYPE_MANUAL): array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        if ($id > 0 && !$this->canAccessPost($id)) {
+            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
+        }
+
+        // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor.
+        $result = EditLockService::getInstance()->guardedSave(
+            EditLockService::TYPE_POST,
+            $post,
+            $userId,
+            fn (): array => $this->persist($post, $userId, $revisionType),
+            static function () use ($id): void {
+                PostRevisionService::getInstance()->captureBaseline($id, null, false);
+            }
+        );
+        if (($result['code'] ?? '') === 'edit_conflict') {
+            $result['edit_conflict']['revision_stored'] = $this->keepRejectedInput($post, $id, $userId);
+        }
+
+        return $result;
+    }
+
+    /** Abgelehnte Eingaben als Revision ablegen: Sie gehen auch dann nicht verloren, wenn das Fenster geschlossen wird. */
+    private function keepRejectedInput(array $post, int $id, int $userId): bool
+    {
+        try {
+            $revisions = PostRevisionService::getInstance();
+            $revisions->captureBaseline($id);
+            $snapshot = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']) === ''
+                ? $this->buildRevisionSnapshotFromInput($post, $id)
+                : null;
+
+            return $snapshot !== null
+                && in_array($revisions->record($id, PostRevisionService::TYPE_CONFLICT, $userId > 0 ? $userId : null, $snapshot)['reason'], ['stored', 'unchanged'], true);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('admin.posts')->warning('Abgelehnte Eingaben konnten nicht als Revision gesichert werden.', ['post_id' => $id, 'exception' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function persist(array $post, int $userId, string $revisionType): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
         if ($invalidInputField !== '') {

@@ -132,12 +132,13 @@ class SchemaManager
      * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
      * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
      * Services\Content\Types), die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation) sowie
-     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links) und die Bearbeitungssperren (V50-07;
+     * Services\Content\EditLockService). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
     public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
-        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages'];
+        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
@@ -182,6 +183,7 @@ class SchemaManager
         'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at'],
         'link_targets' => ['id', 'url_hash', 'kind', 'url', 'host', 'status', 'http_status', 'reason', 'final_url', 'fail_count', 'first_failed_at', 'checked_at', 'next_check_at', 'ignored_at', 'created_at'],
         'link_usages' => ['id', 'target_id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'edit_url', 'link_text', 'occurrences', 'seen_at'],
+        'content_edit_locks' => ['id', 'content_type', 'content_id', 'user_id', 'locked_at', 'heartbeat_at', 'saved_by', 'saved_at', 'saved_version', 'saved_session'],
     ];
 
     /**
@@ -2591,6 +2593,23 @@ class SchemaManager
                 KEY idx_source (source_type, source_id),
                 KEY idx_seen (seen_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Broken Link Checker: Fundstellen der Links'",
+
+            // ── v30 (Release 4.4.0, V50-07): Wer bearbeitet gerade, wer hat zuletzt gespeichert. Unix-Zeiten, weil nur Abstände zählen
+            // (kein Sprung bei der Zeitumstellung); user_id 0 = frei.
+            'content_edit_locks' => "CREATE TABLE IF NOT EXISTS {$p}content_edit_locks (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                content_type VARCHAR(30) NOT NULL,
+                content_id BIGINT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL DEFAULT 0,
+                locked_at INT UNSIGNED NOT NULL DEFAULT 0,
+                heartbeat_at INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_by INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_at INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_version VARCHAR(60) NOT NULL DEFAULT '',
+                saved_session CHAR(32) NOT NULL DEFAULT '',
+                UNIQUE KEY uniq_content (content_type, content_id),
+                KEY idx_heartbeat (heartbeat_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Bearbeitungssperren für Beiträge und Seiten'",
         ];
     }
 

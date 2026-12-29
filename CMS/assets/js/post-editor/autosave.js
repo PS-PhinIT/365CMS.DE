@@ -18,13 +18,14 @@ const REVISION_INTERVAL_MS = 600000;
  * @param {HTMLFormElement} form
  * @param {{
  *   client: {post: Function},
+ *   guard?: {canAutosave: () => boolean, setVersion: (version: string) => void, refresh: () => Promise<void>}|null,
  *   statusText?: HTMLElement|null,
  *   statusContainer?: HTMLElement|null,
  *   onRevisions?: (revisions: Array<object>) => void,
  *   announce?: (message: string) => void,
  * }} options
  */
-export function initAutosave(form, { client, statusText = null, statusContainer = null, onRevisions = null, announce = null }) {
+export function initAutosave(form, { client, guard = null, statusText = null, statusContainer = null, onRevisions = null, announce = null }) {
     const postId = Number.parseInt(form.dataset.postId || '0', 10) || 0;
     if (postId <= 0 || !client) {
         return null;
@@ -124,6 +125,14 @@ export function initAutosave(form, { client, statusText = null, statusContainer 
             return;
         }
 
+        if (result.code === 'edit_conflict') {
+            // Nicht überschrieben: Das Hinweisfeld erklärt, wer gespeichert hat; bis zur Entscheidung pausiert der Autosave.
+            keepPending();
+            setStatus('Nicht gespeichert – siehe Hinweis', 'error');
+            guard?.refresh();
+            return;
+        }
+
         if (!result.success) {
             keepPending();
             const message = 'Autosave fehlgeschlagen: ' + String(result.error || 'Unbekannter Fehler.');
@@ -137,6 +146,7 @@ export function initAutosave(form, { client, statusText = null, statusContainer 
 
         failureAnnounced = false;
         const label = String(result.saved_at_label || '');
+        guard?.setVersion(result.edit_version);
 
         if (result.mode === 'saved') {
             if (changeSeq === sequenceAtStart) {
@@ -168,7 +178,7 @@ export function initAutosave(form, { client, statusText = null, statusContainer 
     }
 
     function tick() {
-        if (running || submitting || pendingSince === 0) {
+        if (running || submitting || pendingSince === 0 || (guard && !guard.canAutosave())) {
             return;
         }
         if (Date.now() - lastRunAt < interval) {

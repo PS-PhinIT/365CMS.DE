@@ -47,7 +47,7 @@ CMS/admin/
 | `design-settings.php`, `theme-settings.php`, `privacy-requests.php`, `deletion-requests.php`, `support.php`, `system-info.php`, `cms-logs.php` (→ `/admin/logs`) | Weiterleitungen über `redirect-alias-shell.php`; `member-dashboard.php` leitet alte `?section=`-Aufrufe auf die Unterseiten um |
 | `ai-translate-editorjs.php`, `ai-generate-seo-metadata.php` | JSON-Endpunkte für den Editor |
 | `admin-ui.php` | JSON-Endpunkt der Admin-Shell (`/admin/admin-ui`): Sidebar-Präferenzen, Site-Wechsel, Systemhinweise |
-| `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen |
+| `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen, Bearbeitungssperre |
 | `plugin-assignment.php` | *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-assignment`), View `views/settings/plugin-assignment.php` |
 | `reusable-blocks.php` | *EditorJS Block Vorlagen* (`/admin/reusable-blocks`, Recht `blocks.reusable`), Modul `modules/reusable-blocks/ReusableBlocksModule.php`, Views `views/reusable-blocks/{index,list,edit}.php` |
 | `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` mit `custom-fields-control.php` je Feld |
@@ -81,9 +81,9 @@ Seit 4.0.0 zusätzlich:
 |---|---|
 | `CMS/assets/css/admin-tabler.css` | Design-Tokens (`--cms-*`, auf `--tblr-*` abgebildet), Site-Akzente, `@font-face` |
 | `CMS/assets/css/admin-shell.css` | Layout-Shell: Seitenleiste, Icon-Leiste, Drawer, Topbar, Site-Umschalter, Benutzerbereich |
-| `CMS/assets/css/admin-post-editor.css`, `admin-plugin-assignment.css` | Beitragseditor bzw. Plugin-Zuweisung |
+| `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css`, `admin-plugin-assignment.css` | Beitragseditor, gemeinsame Werkzeuge von Beitrags- und Seiteneditor bzw. Plugin-Zuweisung |
 | `CMS/assets/js/admin-shell/` | ES-Module der Shell (`shell.js` als Einstieg, geladen in `partials/footer.php`; Importmap in `partials/header.php`) |
-| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`) |
+| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`) und des Seiteneditors (`page-editor.js`); gemeinsam: `edit-guard.js`, `announcer.js` |
 | `CMS/assets/js/admin-plugin-assignment.js` | „Alle“/„Keine“ je Site-Spalte |
 | `CMS/assets/fonts/` | lokal ausgelieferte Schriften Inter, Source Serif 4, JetBrains Mono (je mit Lizenzdatei) |
 

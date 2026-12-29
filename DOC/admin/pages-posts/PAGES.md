@@ -26,7 +26,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 | Fachlogik | `CMS/admin/modules/pages/PagesModule.php` |
 | Listenansicht | `CMS/admin/views/pages/list.php` |
 | Editor | `CMS/admin/views/pages/edit.php` |
-| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php` |
+| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php`, `edit-guard.php` |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/page-editor.js`, `edit-guard.js`, `CMS/assets/css/admin-editor-tools.css` |
 | Request-Shell | `CMS/admin/partials/section-page-shell.php` |
 | Frontend-Ausgabe | `CMS/core/PageManager.php`, `CMS/core/Routing/PublicRouter.php` |
 
@@ -69,6 +70,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 **DE → EN kopieren** (`copy_de_to_en`): Übernimmt Titel und Inhalt der deutschen Fassung in die englischen Felder. Editor.js-Block-IDs werden dabei entfernt, damit es keine doppelten IDs gibt. Die Seite muss vorher gespeichert sein.
 
 **Revisionen:** Bei jedem Speichern entsteht ein Eintrag in `cms_page_revisions`. Der Editor zeigt die letzten Revisionen mit Autor, Zeitpunkt, geänderten Feldern und einer Gegenüberstellung „Aktuell / Revision“ (Text-Diff bzw. Block-Zusammenfassung für Editor.js-Inhalte).
+
+**Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite.
 
 **KI-Helfer (optional):**
 - Übersetzung (`/admin/ai-translate-editorjs`, Token `admin_ai_editorjs_translation`): nur, wenn das Core-Modul `ai_services` aktiv ist.

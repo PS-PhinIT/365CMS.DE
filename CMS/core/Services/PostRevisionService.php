@@ -39,6 +39,8 @@ final class PostRevisionService
     public const TYPE_RESTORE = 'restore';
     public const TYPE_BASELINE = 'baseline';
     public const TYPE_LEGACY = 'legacy';
+    /** 4.4.0 (V50-07): Eingaben, die wegen eines Bearbeitungskonflikts nicht gespeichert wurden. */
+    public const TYPE_CONFLICT = 'conflict';
 
     private const TYPE_LABELS = [
         self::TYPE_MANUAL => 'Gespeichert',
@@ -46,6 +48,7 @@ final class PostRevisionService
         self::TYPE_RESTORE => 'Wiederhergestellt',
         self::TYPE_BASELINE => 'Ausgangsstand',
         self::TYPE_LEGACY => 'Ältere Version',
+        self::TYPE_CONFLICT => 'Konflikt, nicht übernommen',
     ];
 
     /** Felder des Fingerabdrucks – Status und Datumswerte bewusst ausgenommen. */
@@ -920,7 +923,7 @@ final class PostRevisionService
         $latestStatus = trim((string) $latestStatus);
         $status = trim($status);
 
-        return $type !== self::TYPE_AUTOSAVE && $latestStatus !== '' && $status !== '' && $latestStatus !== $status;
+        return !in_array($type, [self::TYPE_AUTOSAVE, self::TYPE_CONFLICT], true) && $latestStatus !== '' && $status !== '' && $latestStatus !== $status;
     }
 
     private function getLatestStatus(int $postId): ?string

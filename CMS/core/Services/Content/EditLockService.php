@@ -1,0 +1,533 @@
+<?php
+/**
+ * Bearbeitungssperre und Konfliktprüfung für Beiträge und Seiten (4.4.0, V50-07).
+ *
+ * Zwei getrennte Schutzstufen:
+ * - Die **Sperre** ist ein Hinweis mit Ablauf: Der Editor meldet sich alle 45 Sekunden, nach LOCK_TTL Sekunden ohne Meldung
+ *   gilt der Inhalt als frei. Wer übernimmt, wird Inhaber; das andere Konto erfährt es bei der nächsten Meldung.
+ * - Die **Version** entscheidet beim Speichern. Das Formular trägt den Fingerabdruck des geladenen Stands; weicht der
+ *   gespeicherte ab, wird nichts überschrieben, sondern gefragt. Das gilt auch ohne Sperre, ohne JavaScript und für Änderungen aus
+ *   Sammelaktionen, Kalender oder einem zweiten Fenster desselben Kontos.
+ *
+ * Prüfen und Schreiben laufen unter einer Datenbanksperre je Inhalt, damit zwei gleichzeitige Anfragen nicht beide „unverändert“ sehen.
+ * Aufrufe ohne `edit_base_version` (Plugins, ältere Formulare) speichern wie bisher.
+ *
+ * @package CMSv2\Core\Services\Content
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Content;
+
+use CMS\Database;
+use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\PostRevisionService;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class EditLockService
+{
+    public const TYPE_POST = 'post';
+    public const TYPE_PAGE = 'page';
+
+    public const FIELD_VERSION = 'edit_base_version';
+    public const FIELD_SESSION = 'edit_session';
+    public const FIELD_CONFIRM = 'edit_conflict_confirm';
+
+    /** Drei verpasste Meldungen; Browser drosseln Zeitgeber in Hintergrundfenstern auf eine Minute. */
+    public const LOCK_TTL = 150;
+    public const PING_SECONDS = 45;
+    private const KEEP_SECONDS = 604800;
+    private const SAVE_WAIT_SECONDS = 10;
+
+    /** Spalten je Teil der Version: Sprachteile getrennt, damit DE und EN nebeneinander bearbeitet werden können. */
+    private const COLUMNS = [
+        self::TYPE_POST => [
+            'de' => ['title', 'slug', 'content', 'excerpt'],
+            'en' => ['title_en', 'slug_en', 'content_en', 'excerpt_en'],
+            'shared' => ['status', 'category_id', 'featured_image', 'tags', 'meta_title', 'meta_description', 'author_id', 'author_display_name',
+                'author_display_url', 'post_template', 'post_meta_json', 'custom_fields_json', 'published_at', 'content_updated_at', 'planned_at',
+                'expires_at', 'review_due_at'],
+        ],
+        self::TYPE_PAGE => [
+            'de' => ['title', 'slug', 'content'],
+            'en' => ['title_en', 'slug_en', 'content_en'],
+            'shared' => ['status', 'category_id', 'featured_image', 'meta_title', 'meta_description', 'author_id', 'hide_title', 'show_title_toc',
+                'page_template', 'page_meta_json', 'custom_fields_json', 'published_at', 'content_updated_at', 'planned_at', 'expires_at', 'review_due_at'],
+        ],
+    ];
+
+    private const SEO_COLUMNS = ['canonical_url', 'robots_index', 'robots_follow', 'og_title', 'og_description', 'og_image', 'twitter_card', 'twitter_title',
+        'twitter_description', 'twitter_image', 'focus_keyphrase', 'keywords', 'schema_type', 'sitemap_priority', 'sitemap_changefreq', 'hreflang_group'];
+
+    /** Felder der Gegenüberstellung (Spalte => Label); Sprachfelder nur für die bearbeitete Sprache. */
+    private const COMPARE_FIELDS = [
+        'title' => 'Titel', 'title_en' => 'Englischer Titel', 'slug' => 'Slug', 'slug_en' => 'Englischer Slug',
+        'excerpt' => 'Kurzfassung', 'excerpt_en' => 'Englische Kurzfassung', 'meta_title' => 'Meta-Titel', 'meta_description' => 'Meta-Beschreibung',
+        'featured_image' => 'Beitragsbild', 'tags' => 'Tags', 'author_display_name' => 'Autorenname im Artikel', 'author_display_url' => 'Website des Autors',
+    ];
+
+    private static ?self $instance = null;
+    private Database $db;
+    private string $prefix;
+
+    public static function getInstance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    private function __construct()
+    {
+        $this->db = Database::instance();
+        $this->prefix = $this->db->getPrefix();
+    }
+
+    public static function supports(string $type): bool
+    {
+        return isset(self::COLUMNS[$type]);
+    }
+
+    public static function newSession(): string
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    // ── Sperre ─────────────────────────────────────────────────────────────
+
+    /**
+     * Sperre belegen oder verlängern. Hält sie ein anderes Konto, bleibt sie dort.
+     *
+     * @return array{state:string,user_id:int,name:string,since:string} state: own | foreign | off (Tabelle fehlt noch)
+     */
+    public function acquire(string $type, int $id, int $userId): array
+    {
+        if (!self::supports($type) || $id <= 0 || $userId <= 0) {
+            return $this->state('off');
+        }
+
+        $now = time();
+        try {
+            // locked_at zuerst: MySQL wertet die Zuweisungen von links nach rechts mit den schon geänderten Werten aus.
+            $this->db->execute(
+                "UPDATE {$this->prefix}content_edit_locks
+                 SET locked_at = IF(user_id = ? AND heartbeat_at >= ?, locked_at, ?), user_id = ?, heartbeat_at = ?
+                 WHERE content_type = ? AND content_id = ? AND (user_id IN (0, ?) OR heartbeat_at < ?)",
+                [$userId, $now - self::LOCK_TTL, $now, $userId, $now, $type, $id, $userId, $now - self::LOCK_TTL]
+            );
+            $row = $this->row($type, $id);
+            if ($row === null) {
+                $this->db->execute(
+                    "INSERT IGNORE INTO {$this->prefix}content_edit_locks (content_type, content_id, user_id, locked_at, heartbeat_at) VALUES (?, ?, ?, ?, ?)",
+                    [$type, $id, $userId, $now, $now]
+                );
+                $this->db->execute("DELETE FROM {$this->prefix}content_edit_locks WHERE heartbeat_at < ? AND saved_at < ?", [$now - self::KEEP_SECONDS, $now - self::KEEP_SECONDS]);
+                $row = $this->row($type, $id);
+            }
+        } catch (\Throwable $e) {
+            return $this->unavailable($e);
+        }
+
+        return $this->describe($row, $userId);
+    }
+
+    /** Bearbeitung übernehmen: Das andere Konto behält seinen Text im Editor, kann ihn aber nicht mehr unbemerkt speichern. */
+    public function takeOver(string $type, int $id, int $userId): array
+    {
+        if (!self::supports($type) || $id <= 0 || $userId <= 0) {
+            return $this->state('off');
+        }
+        try {
+            $now = time();
+            $this->db->execute(
+                "INSERT INTO {$this->prefix}content_edit_locks (content_type, content_id, user_id, locked_at, heartbeat_at) VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), locked_at = VALUES(locked_at), heartbeat_at = VALUES(heartbeat_at)",
+                [$type, $id, $userId, $now, $now]
+            );
+        } catch (\Throwable $e) {
+            return $this->unavailable($e);
+        }
+
+        return $this->describe($this->row($type, $id), $userId);
+    }
+
+    /** Eigene Sperre freigeben; wer zuletzt gespeichert hat, bleibt für die Konfliktmeldung stehen. */
+    public function release(string $type, int $id, int $userId): void
+    {
+        if (!self::supports($type) || $id <= 0 || $userId <= 0) {
+            return;
+        }
+        try {
+            $this->db->execute("UPDATE {$this->prefix}content_edit_locks SET user_id = 0 WHERE content_type = ? AND content_id = ? AND user_id = ?", [$type, $id, $userId]);
+        } catch (\Throwable $e) {
+            $this->unavailable($e);
+        }
+    }
+
+    /**
+     * Fremde Sperren für die Listen.
+     *
+     * @param list<int> $ids
+     * @return array<int,string> Inhalts-ID => Name
+     */
+    public function activeEditors(string $type, array $ids, int $exceptUserId = 0): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if (!self::supports($type) || $ids === []) {
+            return [];
+        }
+        try {
+            $rows = $this->db->get_results(
+                "SELECT content_id, user_id FROM {$this->prefix}content_edit_locks
+                 WHERE content_type = ? AND user_id NOT IN (0, ?) AND heartbeat_at >= ? AND content_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
+                [$type, $exceptUserId, time() - self::LOCK_TTL, ...$ids]
+            ) ?: [];
+        } catch (\Throwable $e) {
+            $this->unavailable($e);
+
+            return [];
+        }
+        $editors = [];
+        foreach ($rows as $row) {
+            $editors[(int) $row->content_id] = $this->userName((int) $row->user_id);
+        }
+
+        return $editors;
+    }
+
+    /**
+     * Angaben für die Editoransicht (views/partials/edit-guard.php).
+     *
+     * @param array<string,mixed>|null $post Formulardaten beim erneuten Anzeigen: Version und Sitzung bleiben die des geladenen Stands
+     * @param array<string,mixed>|null $conflict `edit_conflict` aus guardedSave()
+     * @param string $version vor den Inhaltsdaten gelesene Version: Speichert dazwischen jemand, meldet der Editor das, statt einen
+     *                        alten Text mit neuer Version zu zeigen
+     * @return array<string,mixed>
+     */
+    public function editorState(string $type, int $id, int $userId, ?array $post = null, ?array $conflict = null, string $version = ''): array
+    {
+        $version = $post !== null ? self::text($post, self::FIELD_VERSION) : $version;
+        $session = $post !== null ? self::text($post, self::FIELD_SESSION) : '';
+
+        return [
+            'type' => $type,
+            'id' => $id,
+            'version' => $version !== '' ? $version : $this->version($type, $id),
+            'session' => preg_match('/^[a-f0-9]{32}$/', $session) === 1 ? $session : self::newSession(),
+            'lock' => $this->acquire($type, $id, $userId),
+            'conflict' => $conflict,
+        ];
+    }
+
+    // ── Version ────────────────────────────────────────────────────────────
+
+    /** Fingerabdruck des gespeicherten Stands („de.en.gemeinsam“); leer, wenn es den Inhalt nicht gibt. */
+    public function version(string $type, int $id): string
+    {
+        $row = $this->storedRow($type, $id);
+        if ($row === null) {
+            return '';
+        }
+        $parts = [];
+        foreach (self::COLUMNS[$type] as $part => $columns) {
+            $values = [];
+            foreach ($columns as $column) {
+                $values[$column] = (string) ($row[$column] ?? '');
+            }
+            if ($part === 'shared') {
+                $values['seo'] = $row['_seo'];
+                $values['categories'] = $row['_categories'];
+            }
+            $parts[] = substr(hash('sha256', (string) json_encode($values, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)), 0, 16);
+        }
+
+        return implode('.', $parts);
+    }
+
+    /** Hat sich etwas geändert, das ein Speichern in dieser Sprache überschreiben würde? */
+    public static function differs(string $base, string $current, string $locale): bool
+    {
+        $base = explode('.', $base);
+        $current = explode('.', $current);
+        if (count($base) !== 3 || count($current) !== 3) {
+            return $base !== $current;
+        }
+        $own = $locale === 'en' ? 1 : 0;
+
+        return $base[$own] !== $current[$own] || $base[2] !== $current[2];
+    }
+
+    /**
+     * Meldung für den geöffneten Editor: Sperre verlängern und sagen, ob inzwischen gespeichert wurde.
+     *
+     * @return array{lock:array<string,mixed>,changed:bool,changed_by:string,changed_at:string,version:string}
+     */
+    public function ping(string $type, int $id, int $userId, string $baseVersion, string $session, string $locale): array
+    {
+        $lock = $this->acquire($type, $id, $userId);
+        $current = $this->version($type, $id);
+        $changed = $baseVersion !== '' && self::differs($baseVersion, $current, $locale) && !$this->savedBySession($type, $id, $session, $current);
+        $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
+
+        return ['lock' => $lock, 'changed' => $changed, 'changed_by' => $who['name'], 'changed_at' => $who['at'], 'version' => $current];
+    }
+
+    // ── Speichern ──────────────────────────────────────────────────────────
+
+    /**
+     * Führt $save nur aus, wenn dabei kein fremder Stand überschrieben wird.
+     *
+     * @param array<string,mixed> $post Formulardaten mit FIELD_VERSION, FIELD_SESSION und nach einer Rückfrage FIELD_CONFIRM
+     * @param \Closure():array<string,mixed> $save
+     * @param \Closure():void|null $beforeOverwrite sichert den fremden Stand vor einem bestätigten Überschreiben
+     * @return array<string,mixed> Ergebnis von $save (mit `edit_version`) oder der Konflikt (`code` = edit_conflict)
+     */
+    public function guardedSave(string $type, array $post, int $userId, \Closure $save, ?\Closure $beforeOverwrite = null): array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $base = self::text($post, self::FIELD_VERSION);
+        if ($id <= 0 || $base === '' || !self::supports($type)) {
+            return $save();
+        }
+
+        $lockName = substr('365cms_edit_' . hash('sha256', DB_NAME . $this->prefix . $type . $id), 0, 60);
+        if ((int) $this->db->get_var('SELECT GET_LOCK(?, ?)', [$lockName, self::SAVE_WAIT_SECONDS]) !== 1) {
+            return ['success' => false, 'error' => 'Der Inhalt wird gerade von einer anderen Anfrage gespeichert. Bitte gleich noch einmal versuchen – deine Eingaben sind noch da.'];
+        }
+
+        try {
+            $session = self::text($post, self::FIELD_SESSION);
+            $locale = self::text($post, 'editor_locale') === 'en' ? 'en' : 'de';
+            $current = $this->version($type, $id);
+            if ($current === '') {
+                return $save();
+            }
+            $changed = self::differs($base, $current, $locale) && !$this->savedBySession($type, $id, $session, $current);
+            $row = $this->safeRow($type, $id);
+            $lock = $this->describe($row, $userId);
+            $confirmed = self::text($post, self::FIELD_CONFIRM) === $current;
+
+            if (($changed || $lock['state'] === 'foreign') && !$confirmed) {
+                return $this->conflict($type, $id, $post, $locale, $current, $changed, $lock);
+            }
+            if ($confirmed) {
+                if ($changed && $beforeOverwrite !== null) {
+                    $beforeOverwrite();
+                }
+                $this->takeOver($type, $id, $userId);
+            }
+
+            $result = $save();
+            if (!empty($result['success'])) {
+                $result['edit_version'] = $this->version($type, $id);
+                $this->rememberSave($type, $id, $userId, $session, $result['edit_version']);
+            }
+
+            return $result;
+        } finally {
+            $this->db->get_var('SELECT RELEASE_LOCK(?)', [$lockName]);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $post
+     * @param array<string,mixed> $lock
+     * @return array<string,mixed>
+     */
+    private function conflict(string $type, int $id, array $post, string $locale, string $current, bool $changed, array $lock): array
+    {
+        $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
+        $noun = $type === self::TYPE_PAGE ? 'Seite' : 'Beitrag';
+        $error = $changed
+            ? sprintf('Nicht gespeichert: %s wurde inzwischen %s geändert. Deine Eingaben stehen unverändert im Editor.', $type === self::TYPE_PAGE ? 'Diese Seite' : 'Dieser Beitrag', $who['name'] !== '' ? 'von ' . $who['name'] : 'an anderer Stelle')
+            : sprintf('Nicht gespeichert: %s bearbeitet %s gerade. Deine Eingaben stehen unverändert im Editor.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag');
+
+        return [
+            'success' => false,
+            'code' => 'edit_conflict',
+            'error' => $error,
+            'edit_conflict' => [
+                'reason' => $changed ? 'changed' : 'locked',
+                'noun' => $noun,
+                'changed_by' => $who['name'],
+                'changed_at' => $who['at'],
+                'lock' => $lock,
+                'current_version' => $current,
+                'comparison' => $changed ? $this->compare($type, $id, $post, $locale) : ['fields' => [], 'content' => null],
+            ],
+        ];
+    }
+
+    /**
+     * Gegenüberstellung: gespeicherter Stand → eigene Eingaben.
+     *
+     * @param array<string,mixed> $post
+     * @return array{fields:list<array{label:string,segments:list<array{op:string,text:string}>}>,content:array<string,mixed>|null}
+     */
+    private function compare(string $type, int $id, array $post, string $locale): array
+    {
+        $row = $this->storedRow($type, $id) ?? [];
+        $diff = PostRevisionService::getInstance();
+        $normalize = static fn (string $value): string => trim(str_replace("\r\n", "\n", $value));
+        $fields = [];
+        foreach (self::COMPARE_FIELDS as $column => $label) {
+            $isEnglish = str_ends_with($column, '_en');
+            $isLocalized = $isEnglish || in_array($column, self::COLUMNS[$type]['de'], true);
+            if (!array_key_exists($column, $row) || !is_scalar($post[$column] ?? null) || ($isLocalized && $isEnglish !== ($locale === 'en'))) {
+                continue;
+            }
+            $stored = $normalize((string) $row[$column]);
+            $mine = $normalize((string) $post[$column]);
+            if ($column === 'tags') {
+                $order = static function (string $tags): string {
+                    $list = array_filter(array_map('trim', explode(',', $tags)));
+                    natcasesort($list);
+
+                    return implode(', ', $list);
+                };
+                [$stored, $mine] = [$order($stored), $order($mine)];
+            }
+            if ($stored !== $mine) {
+                $fields[] = ['label' => $column === 'featured_image' && $type === self::TYPE_PAGE ? 'Bild' : $label, 'segments' => $diff->diffText($stored, $mine)];
+            }
+        }
+
+        $status = is_scalar($post['status'] ?? null) ? (string) $post['status'] : '';
+        if ($status !== '' && $status !== (string) ($row['status'] ?? '')) {
+            $fields[] = ['label' => 'Status', 'segments' => $diff->diffText(ContentStatus::label((string) ($row['status'] ?? '')), ContentStatus::label($status))];
+        }
+
+        $customFields = CustomFieldService::getInstance();
+        $storedFields = $customFields->describe((string) ($row['custom_fields_json'] ?? ''));
+        $myFields = $customFields->describe((string) $customFields->applyInput($type, $post, (string) ($row['custom_fields_json'] ?? ''), false, true)['json']);
+        foreach ($myFields + $storedFields as $key => $field) {
+            $stored = (string) ($storedFields[$key]['text'] ?? '');
+            $mine = (string) ($myFields[$key]['text'] ?? '');
+            if ($stored !== $mine) {
+                $fields[] = ['label' => 'Feld: ' . $field['label'], 'segments' => $diff->diffText($stored, $mine)];
+            }
+        }
+
+        $column = $locale === 'en' ? 'content_en' : 'content';
+        $content = $diff->diffEditorContent((string) ($row[$column] ?? ''), is_scalar($post[$column] ?? null) ? (string) $post[$column] : '');
+        $hasContentChanges = $content['stats']['added'] + $content['stats']['removed'] + $content['stats']['changed'] > 0;
+
+        return ['fields' => $fields, 'content' => $hasContentChanges ? $content : null];
+    }
+
+    // ── Hilfen ─────────────────────────────────────────────────────────────
+
+    /** @return array<string,mixed>|null */
+    private function storedRow(string $type, int $id): ?array
+    {
+        if (!self::supports($type) || $id <= 0) {
+            return null;
+        }
+        $table = $type === self::TYPE_PAGE ? 'pages' : 'posts';
+        $row = $this->db->get_row("SELECT * FROM {$this->prefix}{$table} WHERE id = ? LIMIT 1", [$id]);
+        if (!$row) {
+            return null;
+        }
+        $row = (array) $row;
+        $seo = (array) ($this->db->get_row("SELECT * FROM {$this->prefix}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1", [$type, $id]) ?: []);
+        $row['_seo'] = array_map(static fn (string $column): string => (string) ($seo[$column] ?? ''), self::SEO_COLUMNS);
+        $row['_categories'] = $type === self::TYPE_POST
+            ? array_map('intval', $this->db->get_col("SELECT category_id FROM {$this->prefix}post_category_rel WHERE post_id = ? ORDER BY category_id", [$id]) ?: [])
+            : [];
+
+        return $row;
+    }
+
+    private function row(string $type, int $id): ?object
+    {
+        $row = $this->db->get_row("SELECT * FROM {$this->prefix}content_edit_locks WHERE content_type = ? AND content_id = ? LIMIT 1", [$type, $id]);
+
+        return is_object($row) ? $row : null;
+    }
+
+    private function safeRow(string $type, int $id): ?object
+    {
+        try {
+            return $this->row($type, $id);
+        } catch (\Throwable $e) {
+            $this->unavailable($e);
+
+            return null;
+        }
+    }
+
+    /** Stammt der gespeicherte Stand aus demselben Editorfenster (z. B. einem Autosave, dessen Antwort abgebrochen wurde)? */
+    private function savedBySession(string $type, int $id, string $session, string $current): bool
+    {
+        $row = $session !== '' ? $this->safeRow($type, $id) : null;
+
+        return $row !== null && hash_equals((string) ($row->saved_session ?? ''), $session) && (string) ($row->saved_version ?? '') === $current;
+    }
+
+    private function rememberSave(string $type, int $id, int $userId, string $session, string $version): void
+    {
+        try {
+            $now = time();
+            $session = preg_match('/^[a-f0-9]{32}$/', $session) === 1 ? $session : '';
+            $this->db->execute(
+                "INSERT INTO {$this->prefix}content_edit_locks (content_type, content_id, user_id, locked_at, heartbeat_at, saved_by, saved_at, saved_version, saved_session)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE saved_by = VALUES(saved_by), saved_at = VALUES(saved_at), saved_version = VALUES(saved_version), saved_session = VALUES(saved_session)",
+                [$type, $id, $userId, $now, $now, $userId, $now, $version, $session]
+            );
+        } catch (\Throwable $e) {
+            $this->unavailable($e);
+        }
+    }
+
+    /** @return array{name:string,at:string} leer, wenn der Stand nicht aus dem Editor stammt (Sammelaktion, Kalender, Import) */
+    private function lastSave(string $type, int $id, string $current): array
+    {
+        $row = $this->safeRow($type, $id);
+        if ($row === null || (string) ($row->saved_version ?? '') !== $current) {
+            return ['name' => '', 'at' => ''];
+        }
+
+        return ['name' => $this->userName((int) $row->saved_by), 'at' => date('H:i', (int) $row->saved_at)];
+    }
+
+    /** @return array{state:string,user_id:int,name:string,since:string} */
+    private function describe(?object $row, int $userId): array
+    {
+        if ($row === null || (int) $row->user_id === 0 || (int) $row->user_id === $userId || (int) $row->heartbeat_at < time() - self::LOCK_TTL) {
+            return $this->state('own', $userId);
+        }
+
+        return $this->state('foreign', (int) $row->user_id, $this->userName((int) $row->user_id), date('H:i', (int) $row->locked_at));
+    }
+
+    /** @return array{state:string,user_id:int,name:string,since:string} */
+    private function state(string $state, int $userId = 0, string $name = '', string $since = ''): array
+    {
+        return ['state' => $state, 'user_id' => $userId, 'name' => $name, 'since' => $since];
+    }
+
+    private function userName(int $userId): string
+    {
+        $row = $userId > 0 ? $this->db->get_row("SELECT display_name, username FROM {$this->prefix}users WHERE id = ? LIMIT 1", [$userId]) : null;
+        $name = trim((string) ($row->display_name ?? '')) ?: trim((string) ($row->username ?? ''));
+
+        return $name !== '' ? $name : 'Ein anderes Konto';
+    }
+
+    /** Ohne Tabelle (Datenbank-Update steht noch aus) arbeitet der Editor weiter; die Versionsprüfung braucht sie nicht. */
+    private function unavailable(\Throwable $e): array
+    {
+        Logger::instance()->withChannel('admin.edit_lock')->warning('Bearbeitungssperre ist nicht verfügbar.', ['exception' => $e->getMessage()]);
+
+        return $this->state('off');
+    }
+
+    /** @param array<string,mixed> $post */
+    private static function text(array $post, string $field): string
+    {
+        return is_scalar($post[$field] ?? null) ? trim((string) $post[$field]) : '';
+    }
+}

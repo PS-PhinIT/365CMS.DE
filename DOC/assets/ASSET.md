@@ -74,7 +74,7 @@ Wichtige Regeln im aktuellen Stand:
 
 - **Basis:** `Tabler` plus 365CMS-spezifische Overrides in `CMS/assets/css/`
 - **Produktive Styles:** `admin.css`, `admin-tabler.css`, `admin-hub-*`, `hub-sites.css`, `member-dashboard.css`, `cms-cookie-consent.css`
-- **Admin-Shell:** Design-Tokens `--cms-*` (auf `--tblr-*` abgebildet), Site-Akzente und `@font-face` in `admin-tabler.css`; Layout in `admin-shell.css`; bereichsbezogen `admin-post-editor.css`, `admin-plugin-assignment.css`
+- **Admin-Shell:** Design-Tokens `--cms-*` (auf `--tblr-*` abgebildet), Site-Akzente und `@font-face` in `admin-tabler.css`; Layout in `admin-shell.css`; bereichsbezogen `admin-post-editor.css`, `admin-editor-tools.css`, `admin-plugin-assignment.css`
 - **Editor-Sonderfälle:** `SunEditor` bringt eigenes CSS mit; `Editor.js` nutzt eigene Tool-/Block-Assets. Die Core-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ haben je ein Frontend-Stylesheet (`timeline.css`, `incidents.css`), das nur auf Seiten mit dem Block geladen wird, und ein Editor-Stylesheet (`timeline-editor.css`, `incidents-editor.css`), das ihr Tool-Skript nachlädt; Übersicht in [`css/README.md`](css/README.md)
 - **Theme-Trennung:** Themes liefern zusätzliches Frontend-CSS in `CMS/themes/<theme>/`; globale Runtime-Assets bleiben davon getrennt
 

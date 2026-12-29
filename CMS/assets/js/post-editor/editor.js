@@ -2,42 +2,19 @@
  * 365CMS Beitragseditor – Einstiegsmodul (4.0.0).
  *
  * Verdrahtet die kleinen Editor-Module mit dem bestehenden Formular:
- * Fokusmodus, Veröffentlichungs-Checkliste, Kennzeichnung „Anzeige“, Revisionen und Autosave.
+ * Fokusmodus, Veröffentlichungs-Checkliste, Kennzeichnung „Anzeige“, Revisionen, Bearbeitungssperre und Autosave.
  * Die EditorJS-Integration (admin-content-editor.js) bleibt unverändert zuständig für
  * Inhalte, Validierung und das eigentliche Absenden.
  */
 
 import { createJsonClient } from 'cms-admin/api.js';
+import { createAnnouncer } from 'cms-editor/announcer.js';
 import { initAutosave } from 'cms-editor/autosave.js';
 import { initChecklist } from 'cms-editor/checklist.js';
+import { initEditGuard } from 'cms-editor/edit-guard.js';
 import { initFocusMode } from 'cms-editor/focus-mode.js';
 import { initRevisions } from 'cms-editor/revisions.js';
 import { initSponsored } from 'cms-editor/sponsored.js';
-
-function createAnnouncer() {
-    const region = document.createElement('div');
-    region.className = 'visually-hidden';
-    region.setAttribute('role', 'status');
-    region.setAttribute('aria-live', 'polite');
-    region.setAttribute('aria-atomic', 'true');
-    document.body.appendChild(region);
-
-    let timer = 0;
-
-    return (message) => {
-        const text = String(message ?? '').trim();
-        if (text === '') {
-            return;
-        }
-
-        // Erst leeren, dann setzen – so werden auch identische Meldungen erneut vorgelesen.
-        region.textContent = '';
-        window.clearTimeout(timer);
-        timer = window.setTimeout(() => {
-            region.textContent = text;
-        }, 80);
-    };
-}
 
 function applyWritingWidth(form) {
     const width = Number.parseInt(form.dataset.writingWidth || '', 10);
@@ -170,8 +147,10 @@ function init() {
         : null;
 
     if (client) {
+        const guard = initEditGuard(form, { client, endpoint, announce });
         initAutosave(form, {
             client,
+            guard,
             statusText: document.getElementById('postEditorSaveStatus'),
             statusContainer: document.getElementById('postEditorSaveState'),
             onRevisions: (list) => revisions?.render(list),

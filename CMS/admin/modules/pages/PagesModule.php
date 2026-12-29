@@ -21,6 +21,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
@@ -390,6 +391,7 @@ class PagesModule
                 return $page;
             }, $pages),
             'categories' => $this->buildOrderedCategoryOptions(array_map(fn($category) => (array) $category, $categories)),
+            'editors'   => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_PAGE, array_column($pages, 'id'), ContentEditPermission::currentUserId()),
             'counts'    => $counts,
             'pagination' => $paging,
             'filter'    => $statusFilter,
@@ -434,6 +436,13 @@ class PagesModule
      * Seite speichern (Create oder Update)
      */
     public function save(array $post, int $userId): array
+    {
+        // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor. Den überschriebenen Stand sichert PageManager::updatePage().
+        return EditLockService::getInstance()->guardedSave(EditLockService::TYPE_PAGE, $post, $userId, fn (): array => $this->persist($post, $userId));
+    }
+
+    /** @return array<string,mixed> */
+    private function persist(array $post, int $userId): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true]));
         if ($invalidInputField !== '') {

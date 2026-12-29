@@ -495,6 +495,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             <input type="hidden" name="content_original" value="<?php echo htmlspecialchars($postContentValue); ?>">
             <input type="hidden" name="content_en_original" value="<?php echo htmlspecialchars($postContentEnValue); ?>">
 
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+
             <div class="cms-editor-layout">
                 <div class="cms-editor-main">
                     <div class="cms-editor-writing" id="postEditorWriting">

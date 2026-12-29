@@ -1,0 +1,161 @@
+/**
+ * 365CMS Editor – Bearbeitungssperre und Konfliktwarnung (4.4.0, V50-07) für Beiträge und Seiten.
+ *
+ * Meldet das Fenster regelmäßig als „in Bearbeitung“ und zeigt, wenn ein anderes Konto den Inhalt hält oder inzwischen
+ * gespeichert hat. Verhindert nichts allein: Ob ein Speichern etwas überschreiben würde, prüft immer der Server
+ * (EditLockService::guardedSave()).
+ */
+
+function field(form, name) {
+    const element = form.querySelector('input[name="' + name + '"]');
+
+    return element instanceof HTMLInputElement ? element : null;
+}
+
+/**
+ * @param {HTMLFormElement} form
+ * @param {{client: {post: Function, token: string}, endpoint: string, announce?: (message: string) => void}} options
+ */
+export function initEditGuard(form, { client, endpoint, announce = null }) {
+    const root = document.getElementById('editGuard');
+    if (!(root instanceof HTMLElement) || !client) {
+        return null;
+    }
+
+    const type = String(root.dataset.contentType || '');
+    const noun = type === 'page' ? 'diese Seite' : 'diesen Beitrag';
+    const notice = root.querySelector('[data-edit-guard-notice]');
+    const text = root.querySelector('[data-edit-guard-text]');
+    const takeover = root.querySelector('[data-edit-guard-takeover]');
+    const reload = root.querySelector('[data-edit-guard-reload]');
+    const back = root.querySelector('[data-edit-guard-back]');
+    const versionField = field(form, 'edit_base_version');
+    const interval = Math.max(20, Number.parseInt(root.dataset.pingSeconds || '45', 10) || 45) * 1000;
+    let foreign = root.dataset.lockState === 'foreign';
+    let changed = root.querySelector('[data-edit-conflict]') !== null;
+    let submitting = false;
+    let submitTimer = 0;
+    let pinging = false;
+    let lastMessage = text ? String(text.textContent || '') : '';
+
+    function payload() {
+        return {
+            content_type: type,
+            content_id: root.dataset.contentId || '0',
+            edit_base_version: versionField?.value || '',
+            edit_session: field(form, 'edit_session')?.value || '',
+            editor_locale: field(form, 'editor_locale')?.value || 'de',
+        };
+    }
+
+    function show(message, { canTakeOver = false, canReload = false } = {}) {
+        if (!notice || !text) {
+            return;
+        }
+        notice.hidden = message === '';
+        text.textContent = message;
+        takeover?.toggleAttribute('hidden', !canTakeOver);
+        reload?.toggleAttribute('hidden', !canReload);
+        back?.toggleAttribute('hidden', !canTakeOver);
+        if (message !== '' && message !== lastMessage) {
+            announce?.(message);
+        }
+        lastMessage = message;
+    }
+
+    function apply(result) {
+        const lock = result.lock || {};
+        const wasForeign = foreign;
+        foreign = lock.state === 'foreign';
+        changed = result.changed === true;
+
+        if (changed) {
+            const who = String(result.changed_by || '');
+            const when = String(result.changed_at || '');
+            show(
+                (who !== '' ? who + ' hat ' + noun + (when !== '' ? ' um ' + when + ' Uhr' : '') + ' gespeichert.' : 'Der gespeicherte Stand hat sich geändert.')
+                + ' Dein Text bleibt im Editor; beim Speichern siehst du die Unterschiede und entscheidest. Automatisches Speichern ist pausiert.',
+                { canTakeOver: foreign, canReload: true }
+            );
+            return;
+        }
+        if (foreign) {
+            show(
+                String(lock.name || 'Ein anderes Konto') + (wasForeign
+                    ? ' bearbeitet ' + noun + ' seit ' + String(lock.since || '') + ' Uhr.'
+                    : ' hat die Bearbeitung um ' + String(lock.since || '') + ' Uhr übernommen. Dein Text bleibt im Editor.')
+                + ' Automatisches Speichern ist bei dir pausiert.',
+                { canTakeOver: true }
+            );
+            return;
+        }
+        show('');
+    }
+
+    async function ping(action = 'lock_ping') {
+        if (pinging || submitting) {
+            return;
+        }
+        pinging = true;
+        const result = await client.post(action, payload());
+        pinging = false;
+        // Netzfehler: nichts melden, die nächste Meldung klärt es; das Speichern prüft ohnehin der Server.
+        if (result.success && !submitting) {
+            apply(result);
+        }
+    }
+
+    takeover?.addEventListener('click', async () => {
+        takeover.setAttribute('aria-busy', 'true');
+        await ping('lock_takeover');
+        takeover.removeAttribute('aria-busy');
+        if (!foreign && !changed) {
+            announce?.('Du bearbeitest ' + noun + ' jetzt.');
+            const title = form.querySelector('.cms-editor-title-input, input[name="title"]:not([type="hidden"]), input[name="title_en"]:not([type="hidden"])');
+            title?.focus();
+        }
+    });
+
+    form.addEventListener('submit', () => {
+        submitting = true;
+        window.clearTimeout(submitTimer);
+        submitTimer = window.setTimeout(() => {
+            submitting = false;
+        }, 30000);
+    });
+
+    window.addEventListener('pagehide', () => {
+        if (submitting || foreign || typeof navigator.sendBeacon !== 'function') {
+            return;
+        }
+        const body = new FormData();
+        Object.entries(payload()).forEach(([key, value]) => body.set(key, value));
+        body.set('action', 'lock_release');
+        body.set('csrf_token', client.token);
+        navigator.sendBeacon(endpoint, body);
+    });
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            submitting = false;
+            ping();
+        }
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            ping();
+        }
+    });
+    window.setInterval(ping, interval);
+    root.querySelector('[data-edit-conflict]')?.scrollIntoView({ block: 'nearest' });
+
+    return {
+        /** Autosave nur, solange niemand sonst den Inhalt hält oder geändert hat. */
+        canAutosave: () => !foreign && !changed,
+        setVersion: (version) => {
+            if (versionField && typeof version === 'string' && version !== '') {
+                versionField.value = version;
+            }
+        },
+        refresh: () => ping(),
+    };
+}

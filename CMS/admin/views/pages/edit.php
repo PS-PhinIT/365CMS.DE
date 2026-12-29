@@ -206,7 +206,7 @@ $isEnglishEditorView = $editorLocale === 'en';
         include __DIR__ . '/../partials/flash-alert.php';
         ?>
 
-        <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm">
+        <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm" data-api-url="<?= htmlspecialchars((string) ($postEditorApiUrl ?? ''), ENT_QUOTES) ?>" data-api-token="<?= htmlspecialchars((string) ($postEditorApiToken ?? ''), ENT_QUOTES) ?>">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
             <input type="hidden" name="_action" value="save">
             <input type="hidden" name="editor_locale" value="<?= htmlspecialchars($editorLocale) ?>">
@@ -327,6 +327,7 @@ $isEnglishEditorView = $editorLocale === 'en';
             <?php endif; ?>
             <input type="hidden" name="content_original" value="<?= htmlspecialchars($pageContentValue) ?>">
             <input type="hidden" name="content_en_original" value="<?= htmlspecialchars($pageContentEnValue) ?>">
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; require __DIR__ . '/../partials/edit-guard.php'; ?>
 
             <div class="row g-3 cms-content-editor-layout cms-content-editor-layout--page <?php echo $isNew ? 'cms-content-editor-layout--page-new' : 'cms-content-editor-layout--page-existing'; ?>">
                 <div class="col-lg-4 d-flex cms-editor-sidebar-slot">

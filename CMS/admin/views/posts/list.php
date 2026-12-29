@@ -332,6 +332,9 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     <?php if ($postHasEnglishVariant): ?>
                                         <span class="badge bg-secondary-lt ms-2">EN</span>
                                     <?php endif; ?>
+                                    <?php if (isset($data['editors'][$postId])): ?>
+                                        <span class="badge bg-yellow-lt ms-2"><?php echo htmlspecialchars((string) $data['editors'][$postId], ENT_QUOTES, 'UTF-8'); ?> bearbeitet gerade</span>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="text-secondary content-listing-table__slug-cell">
                                     /blog/<?php echo htmlspecialchars($postSlug, ENT_QUOTES, 'UTF-8'); ?>

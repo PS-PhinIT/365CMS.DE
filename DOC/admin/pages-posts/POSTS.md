@@ -18,7 +18,8 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 - Publish checklist: featured image set, meta description with 120–160 characters, category set. While an item is missing, "Veröffentlichen" and "Planen" stay focusable with `aria-disabled="true"` and open a dialog listing the gaps. The server (`PostPublishChecklistService`) enforces the same rules on publish/schedule, on the bulk action `publish` and when restoring a revision of a scheduled post. Drafts, private posts and updates of already live posts are exempt.
 - Focus mode: Ctrl+Shift+F (macOS ⌘+Shift+F) or the header button hides sidebar, topbar and settings column; Escape exits. The state is kept in `sessionStorage` per post.
 - Revisions (`cms_post_revisions`, schema v24, `PostRevisionService`): created on manual save, by autosave at most every 10 minutes, on restore and as a baseline; the last 30 per post are kept. "Vergleichen" diffs a revision against its predecessor (title/meta word by word, EditorJS block by block); "Diese Version wiederherstellen" creates a new revision and never deletes history.
-- JSON endpoint `/admin/post-editor-api` (autosave, revision list, compare, restore; CSRF action `admin_post_editor`).
+- Edit lock and conflict check (since 4.4.0, `EditLockService`, also for pages): the editor shows who else has the item open and warns before a newer version is overwritten; see [Gleichzeitiges Bearbeiten](#gleichzeitiges-bearbeiten).
+- JSON endpoint `/admin/post-editor-api` (autosave, edit lock, revision list, compare, restore; CSRF action `admin_post_editor`).
 - "Anzeige" disclosure (since 4.3.5): panel *Veröffentlichung*, group "Gesponserter Beitrag (Anzeige)" with label (Anzeige/Werbung/Gesponsert), sponsor name and URL, own disclosure text. Stored in `post_meta_json` under `_cms.sponsored`. Removing it from a published post requires `posts.publish`; every change is written to the audit log (`post.sponsored_changed`). The list has the filter `?sponsored=1`. Output: badge in all post lists and above the title, notice at the start of the content, `rel="sponsored"` (+ `nofollow`) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, excluded from `news.xml` by default.
 
 ## Deutsch
@@ -33,7 +34,8 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 | Fachlogik | `CMS/admin/modules/posts/PostsModule.php`, `PostsCategoryViewModelBuilder.php` |
 | Checkliste & Revisionen | `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php` |
 | Editor-API (JSON) | `CMS/admin/post-editor-api.php` |
-| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`), `CMS/assets/css/admin-post-editor.css` |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`, `edit-guard.js`, `announcer.js`), `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css` |
+| Bearbeitungssperre | `CMS/core/Services/Content/EditLockService.php`, `CMS/admin/views/partials/edit-guard.php` |
 | Frontend | `CMS/core/Routing/PublicRouter.php`, `ThemeArchiveRepository.php`, `PermalinkService.php` |
 
 ### Berechtigungen
@@ -186,12 +188,24 @@ Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter s
 | `restore` | „Wiederhergestellt“ | bei „Diese Version wiederherstellen“ |
 | `baseline` | „Ausgangsstand“ | vor der ersten erfassten Änderung bzw. vor einer Wiederherstellung, falls der aktuelle Stand noch nicht gesichert ist |
 | `legacy` | „Ältere Version“ | Revisionen aus Versionen vor 4.0.0 |
+| `conflict` | „Konflikt, nicht übernommen“ | wenn ein Speichern an einem Konflikt endet; enthält die eigene, nicht übernommene Fassung |
 
 - Eine Revision enthält Titel, Slugs, Inhalte (Editor.js-JSON) und Auszüge DE/EN, Beitragsbild, Meta-Titel und -Beschreibung, Kategorie, Tags, Autor-Anzeige, Status und Datumswerte des Beitrags sowie Bearbeiter (`created_by`) und Zeitpunkt (`created_at`). Identische Stände werden über einen SHA-1-Fingerabdruck erkannt und nicht doppelt gespeichert.
 - Pro Beitrag bleiben die **letzten 30** Revisionen erhalten; ältere werden beim Speichern entfernt. Das gilt auch für Revisionen aus Versionen vor 4.0.0 (bis dahin unbegrenzt): Die erste neue Revision nach dem Update (Speichern, Autosave oder Wiederherstellung) kürzt den Verlauf des Beitrags auf 30 Einträge.
 - **Autosave** läuft nur für gespeicherte Beiträge und nur nach Änderungen: Entwürfe werden höchstens jede Minute selbst gespeichert, veröffentlichte, geplante und private Beiträge bleiben unverändert, ihr Zwischenstand landet nur als Revision. Die Kopfleiste zeigt danach „Gespeichert um HH:MM“.
 - Das Panel **Revisionen** listet Zeitpunkt, Autor und Typ. **Vergleichen** stellt die Revision ihrer Vorgängerversion gegenüber: Titel und Meta-Felder als Wort-Diff, der Editor.js-Inhalt Block für Block mit markierten Ergänzungen und Löschungen.
 - **Diese Version wiederherstellen** übernimmt Titel, Inhalte, Auszüge, Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige der Revision. Status, Slugs und Datumswerte bleiben unverändert. Vorher wird der aktuelle Stand gesichert; die Wiederherstellung wird als neue Revision abgelegt, es wird nie Historie gelöscht. Existiert die damalige Kategorie nicht mehr, bleibt die aktuelle erhalten.
+
+### Gleichzeitiges Bearbeiten
+
+Seit 4.4.0 schützt der Editor für Beiträge und Seiten davor, dass zwei Personen sich gegenseitig Text überschreiben.
+
+- **Sperre:** Wer den Editor öffnet, hält den Inhalt. Der Browser meldet sich alle 45 Sekunden; nach 150 Sekunden ohne Meldung ist der Inhalt wieder frei. Beim Verlassen des Editors wird er sofort frei. Die Listen zeigen „… bearbeitet gerade“.
+- **Zweite Person:** Sie sieht oben im Editor, wer den Inhalt offen hat, und kann übernehmen, neu laden oder zurückgehen. Solange sie nicht übernimmt, läuft bei ihr kein Autosave. Die erste Person bekommt nach einer Übernahme einen Hinweis.
+- **Konflikt:** Jedes Speichern nennt die Fassung, mit der der Editor geöffnet wurde. Ist der gespeicherte Stand neuer, wird nichts überschrieben. Der Editor bleibt mit den eigenen Eingaben offen, nennt Person und Zeitpunkt und zeigt die Unterschiede. „Meine Fassung speichern“ überschreibt dann bewusst.
+- **Kein Verlust:** Beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen, bei Beiträgen auch die abgewiesene. Eine Bestätigung gilt nur für die gezeigte Fassung; kommt dazwischen eine weitere, fragt der Editor erneut.
+- **Sprachen:** Deutsche und englische Texte werden getrennt verglichen. Wer nur die englische Fassung bearbeitet, bekommt keinen Konflikt wegen einer deutschen Änderung. Gemeinsame Angaben wie Status, Kategorie oder Beitragsbild zählen für beide.
+- **Ohne JavaScript** wirkt die Konfliktprüfung beim Speichern weiter; nur Meldungen und Übernahme per Klick im laufenden Editor entfallen. Formulare ohne die Fassungsangabe (ältere Plugins, Import) speichern wie bisher.
 
 ### Editor-API (`/admin/post-editor-api`)
 
@@ -202,8 +216,9 @@ Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter s
 | GET | `token` | frisches CSRF-Token (nur bei gleicher Herkunft) |
 | POST | `autosave` | Autosave mit den Formulardaten des Editors |
 | POST | `restore` (`post_id`, `revision_id`) | Version wiederherstellen |
+| POST | `lock_ping`, `lock_takeover`, `lock_release` (`content_type`, `content_id`) | Bearbeitungssperre verlängern, übernehmen, freigeben |
 
-Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_posts`, `edit_all_posts` oder `posts.edit`, schreiben nur mit einer der Bearbeiten-Capabilities. POST-Aktionen verlangen das CSRF-Token der Aktion `admin_post_editor`. Mit `edit_own_posts` gelten wie im Editor nur eigene Beiträge. Antworten sind JSON (`success`, `error`, ggf. `code: "csrf"`).
+Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_posts`, `edit_all_posts` oder `posts.edit`, schreiben nur mit einer der Bearbeiten-Capabilities. POST-Aktionen verlangen das CSRF-Token der Aktion `admin_post_editor`. Mit `edit_own_posts` gelten wie im Editor nur eigene Beiträge. Antworten sind JSON (`success`, `error`, ggf. `code: "csrf"`). Ein Autosave auf einer überholten Fassung antwortet mit HTTP 409 und `code: "edit_conflict"`.
 
 ### Kategorien (`/admin/post-categories`)
 

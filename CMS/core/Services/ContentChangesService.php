@@ -163,7 +163,7 @@ final class ContentChangesService
                 FROM (
                     SELECT pr.*, LAG(pr.status) OVER (PARTITION BY pr.post_id ORDER BY pr.id) AS prev_status
                     FROM {$p}post_revisions pr
-                    WHERE pr.revision_type <> 'baseline'
+                    WHERE pr.revision_type NOT IN ('baseline', 'conflict')
                 ) r
                 LEFT JOIN {$p}posts po ON po.id = r.post_id";
             $parts[] = "SELECT 'post' AS content_type, po.id AS content_id, 0 AS revision_id, 0 AS sort_id, po.title AS title,
