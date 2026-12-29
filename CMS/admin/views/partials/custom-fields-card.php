@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
+use CMS\Services\Content\CustomFields\CustomFieldValidator;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
 
 if (!defined('ABSPATH')) {
@@ -21,13 +22,13 @@ $cfService = CustomFieldService::getInstance();
 $cfGroups = $cfService->editorGroups((string) $customFieldsCard['type']);
 $cfRow = (array) $customFieldsCard['row'];
 $cfJson = is_string($cfRow[CustomFieldService::COLUMN] ?? null) ? $cfRow[CustomFieldService::COLUMN] : null;
-$cfUnknown = $cfService->unknownKeys($cfJson);
+$cfUnknown = $cfService->unknownKeys($cfJson, (string) $customFieldsCard['type']);
 if ($cfGroups === [] && $cfUnknown === []) {
     return;
 }
 $cfReadable = CustomFieldValueBag::fromJson($cfJson)->readable();
 $cfValues = $cfService->formValues($cfJson, is_array($cfRow['custom_fields_form'] ?? null) ? $cfRow['custom_fields_form'] : null);
-$cfE = static fn (mixed $value): string => htmlspecialchars(is_scalar($value) ? (string) $value : '', ENT_QUOTES, 'UTF-8');
+$cfE = static fn (mixed $value): string => htmlspecialchars(is_float($value) ? CustomFieldValidator::decimal($value) : (is_scalar($value) ? (string) $value : ''), ENT_QUOTES, 'UTF-8');
 ?>
 <details class="card cms-edit-card cms-collapsible-card cms-custom-fields-card" id="customFieldsCard">
     <summary class="card-header cms-collapsible-card__summary">
@@ -112,7 +113,7 @@ $cfE = static fn (mixed $value): string => htmlspecialchars(is_scalar($value) ? 
                 </fieldset>
             <?php endforeach; ?>
             <?php if ($cfUnknown !== []): ?>
-                <p class="text-secondary small mb-0">Gespeicherte Werte ohne Felddefinition (bleiben erhalten, werden nicht ausgegeben): <?= $cfE(implode(', ', $cfUnknown)) ?></p>
+                <p class="text-secondary small mb-0">Gespeicherte Werte ohne Felddefinition für diesen Inhaltstyp (bleiben erhalten, werden nicht ausgegeben): <?= $cfE(implode(', ', $cfUnknown)) ?></p>
             <?php endif; ?>
         <?php endif; ?>
     </div>

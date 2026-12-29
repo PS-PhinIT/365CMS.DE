@@ -363,6 +363,53 @@ T::run('Theme-Helfer', static function () use ($one, &$state): void {
     T::same(['', []], [cms_custom_fields_html(['id' => 1]), cms_custom_fields(['custom_fields_json' => '{"v":9}'])], 'ohne Spalte oder mit fremdem Format: nichts');
 });
 
+T::run('Geänderte Definition: gespeicherte Werte bleiben lesbar', static function () use ($site, $pdo, $one): void {
+    $repository = CustomFieldDefinitionRepository::getInstance();
+    $repository->forget();
+    $service = CustomFieldService::getInstance();
+    $group = $repository->saveGroup(0, ['name' => 'Umbau', 'targets' => ['post', 'page'], 'is_active' => 1]);
+    $define = static fn (array $extra): array => $extra + ['is_public' => 1, 'is_searchable' => 1, 'is_exportable' => 1, 'is_active' => 1];
+    $ids = [];
+    foreach ([
+        ['name' => 'Klein', 'key' => 'um_klein', 'type' => 'number'],
+        ['name' => 'Mehrere', 'key' => 'um_mehrere', 'type' => 'multiselect', 'options' => "a\nb"],
+        ['name' => 'Text', 'key' => 'um_text', 'type' => 'text'],
+    ] as $input) {
+        $ids[$input['key']] = (int) ($repository->saveField(0, (int) $group['id'], $define($input))['id'] ?? 0);
+    }
+    $post = ['custom_fields_present' => '1', 'custom_fields' => ['um_klein' => '0,00005', 'um_mehrere' => ['a', 'b'], 'um_text' => 'zwanzig Zeichen lang']];
+    $json = $service->applyInput('post', $post, null)['json'];
+    T::same(0.00005, $service->publicValue($json, 'um_klein'), 'kleine Dezimalzahl bleibt beim Lesen erhalten');
+    T::check(str_contains($service->searchText($json), '0,00005'), 'und erscheint nicht in Exponentialschreibweise', $service->searchText($json));
+
+    $repository->saveField($ids['um_mehrere'], (int) $group['id'], $define(['name' => 'Mehrere', 'options' => 'b']));
+    T::same(['b'], $service->publicValue($json, 'um_mehrere'), 'entfernte Auswahlmöglichkeit blendet nur diesen Wert aus');
+    $repository->saveField($ids['um_text'], (int) $group['id'], $define(['name' => 'Text', 'max_length' => 5]));
+    $repository->saveField($ids['um_klein'], (int) $group['id'], $define(['name' => 'Klein', 'min' => '1']));
+    T::same(['zwanzig Zeichen lang', 0.00005], [$service->publicValue($json, 'um_text'), $service->publicValue($json, 'um_klein')], 'strengere Grenzen gelten für neue Eingaben, nicht für vorhandene Werte');
+    T::check($service->applyInput('post', $post, $json)['error'] !== null, 'beim nächsten Speichern greifen sie');
+
+    $repository->saveGroup((int) $group['id'], ['name' => 'Umbau', 'targets' => ['page'], 'display' => 'after_content', 'is_active' => 1]);
+    $row = ['post_template' => '', 'custom_fields_json' => $json];
+    T::same([null, [], ''], [cms_custom_field($row, 'um_text'), cms_custom_fields($row), cms_custom_fields_html($row)], 'Gruppe gilt nicht mehr für Beiträge: keine Ausgabe am Beitrag');
+    T::check(cms_custom_field(['page_template' => '', 'custom_fields_json' => $json], 'um_text') === 'zwanzig Zeichen lang', 'an Seiten weiter');
+    T::same(['', true], [$service->searchText($json, 'de', 'post'), $service->searchText($json, 'de', 'page') !== ''], 'Suche ebenso');
+    T::same(['um_klein', 'um_mehrere', 'um_text'], $service->unknownKeys($json, 'post'), 'Editor nennt die nicht mehr zugeordneten Werte');
+
+    $big = ['custom_fields_present' => '1', 'custom_fields' => ['um_a' => '', 'um_b' => '', 'um_c' => '']];
+    foreach (array_keys($big['custom_fields']) as $key) {
+        $repository->saveField(0, (int) $group['id'], $define(['name' => $key, 'key' => $key, 'type' => 'richtext']));
+        $big['custom_fields'][$key] = '<p>' . str_repeat('&amp;', 49000) . str_repeat('<b>x</b>', 900) . '</p>';
+    }
+    for ($i = 0; $i < 3; $i++) {
+        $repository->saveField(0, (int) $group['id'], $define(['name' => 'g' . $i, 'key' => 'um_g' . $i, 'type' => 'richtext']));
+        $big['custom_fields']['um_g' . $i] = $big['custom_fields']['um_a'];
+    }
+    $result = $service->applyInput('page', $big, null);
+    T::check($result['json'] === null && $result['error'] !== null, 'Werte über der Gesamtgröße abgelehnt statt unlesbar gespeichert', strlen((string) $result['json']) . ' ' . (string) $result['error']);
+    $repository->deleteGroup((int) $group['id']);
+});
+
 T::run('Löschen der Definition lässt Werte stehen', static function () use ($site, $jar, $admin, $valuesOf, $save, $one, &$state): void {
     $before = $valuesOf('posts', (int) $state['post']);
     $admin(['action' => 'delete_group', 'id' => (string) $state['group']]);

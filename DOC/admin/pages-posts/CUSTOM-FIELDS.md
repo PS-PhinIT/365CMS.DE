@@ -39,6 +39,8 @@ Beiträge und Seiten zeigen die Karte *Eigene Felder*, sobald es aktive Felder f
 ### Was mit Werten passiert
 
 - **Revisionen** enthalten die Werte; der Vergleich zeigt Unterschiede je Feld. Das Wiederherstellen einer Beitragsrevision setzt sie zurück. Revisionen aus Versionen vor 4.4.0 kennen keine Werte und lassen den aktuellen Stand stehen.
+- **Definition geändert:** Strengere Grenzen (Höchstlänge, Mindest- und Höchstwert) gelten beim nächsten Speichern, vorhandene Werte bleiben sichtbar. Eine entfernte Auswahlmöglichkeit blendet nur diesen Wert aus. Gilt eine Gruppe nicht mehr für einen Inhaltstyp, erscheinen ihre Werte dort nicht mehr.
+- **Größe:** Alle Werte eines Inhalts zusammen dürfen höchstens 1 MB groß sein.
 - **Definition gelöscht:** Die Werte bleiben gespeichert und werden nicht ausgegeben. Der Editor nennt die Schlüssel. Ein neues Feld mit demselben Schlüssel zeigt sie wieder, soweit sie zum Typ passen.
 - **Export/Import:** Der Typ *Eigene Felder (Definitionen)* überträgt Gruppen und Felder und läuft vor Seiten und Beiträgen. Vorhandene Gruppen werden bei *Überschreiben* ergänzt, nie gekürzt; *Umbenennen* wirkt wie *Überspringen*. Importierte Werte prüft das CMS gegen die Definition dieser Installation.
 - **Medien:** Bilder in eigenen Feldern zählen im Verwendungsindex, Umbenennen und Verschieben passt sie an.

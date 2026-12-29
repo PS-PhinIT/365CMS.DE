@@ -93,6 +93,10 @@ final class CustomFieldService
             }
         }
 
+        if (!$bag->fits()) {
+            return ['json' => $storedJson, 'error' => $lenient ? null : 'Die eigenen Felder sind zusammen zu groß (höchstens 1 MB). Bitte lange Texte kürzen.'];
+        }
+
         return ['json' => $bag->toJson(), 'error' => null];
     }
 
@@ -107,21 +111,23 @@ final class CustomFieldService
         return array_replace(CustomFieldValueBag::fromJson($json)->all(), $submitted ?? []);
     }
 
-    /** @return list<string> Schlüssel mit Wert, aber ohne Definition (Hinweis im Editor) */
-    public function unknownKeys(?string $json): array
+    /** @return list<string> Schlüssel mit Wert, für die es keine Definition an diesem Inhaltstyp gibt (Hinweis im Editor) */
+    public function unknownKeys(?string $json, ?string $contentType = null): array
     {
-        return array_values(array_map('strval', array_keys(array_diff_key(CustomFieldValueBag::fromJson($json)->all(), $this->repository->fields()))));
+        $known = array_filter($this->repository->fields(), static fn (CustomFieldDefinition $field): bool => $contentType === null || $field->appliesTo($contentType));
+
+        return array_values(array_map('strval', array_keys(array_diff_key(CustomFieldValueBag::fromJson($json)->all(), $known))));
     }
 
     // ── Ausgabe ─────────────────────────────────────────────────────────────
 
-    /** Geprüfter Wert eines öffentlichen, aktiven Feldes oder null. */
-    public function publicValue(?string $json, string $key): string|int|float|bool|array|null
+    /** Geprüfter Wert eines öffentlichen, aktiven Feldes oder null. Mit `$contentType` nur, wenn die Gruppe für ihn gilt. */
+    public function publicValue(?string $json, string $key, ?string $contentType = null): string|int|float|bool|array|null
     {
         $field = $this->repository->fields()[$key] ?? null;
 
-        return $field !== null && $field->active && $field->public
-            ? CustomFieldValidator::normalize($field, CustomFieldValueBag::fromJson($json)->get($key))['value']
+        return $field !== null && self::isPublic($field, $contentType)
+            ? CustomFieldValidator::stored($field, CustomFieldValueBag::fromJson($json)->get($key))
             : null;
     }
 
@@ -130,21 +136,26 @@ final class CustomFieldService
      *
      * @return array<string, array{field: CustomFieldDefinition, value: string|int|float|bool|list<string>}>
      */
-    public function publicValues(?string $json): array
+    public function publicValues(?string $json, ?string $contentType = null): array
     {
         $raw = CustomFieldValueBag::fromJson($json)->all();
         $values = [];
         foreach ($raw === [] ? [] : $this->repository->fields() as $key => $field) {
-            if (!$field->active || !$field->public || !isset($raw[$key])) {
+            if (!self::isPublic($field, $contentType) || !isset($raw[$key])) {
                 continue;
             }
-            $value = CustomFieldValidator::normalize($field, $raw[$key])['value'];
+            $value = CustomFieldValidator::stored($field, $raw[$key]);
             if ($value !== null) {
                 $values[$key] = ['field' => $field, 'value' => $value];
             }
         }
 
         return $values;
+    }
+
+    private static function isPublic(CustomFieldDefinition $field, ?string $contentType): bool
+    {
+        return $field->active && $field->public && ($contentType === null || $field->appliesTo($contentType));
     }
 
     /**
@@ -180,7 +191,7 @@ final class CustomFieldService
             CustomFieldTypes::RICHTEXT => trim(html_entity_decode(strip_tags((string) preg_replace('/<(?:br|\/p|\/li|\/h\d|\/div|\/td)\b[^>]*>/i', '$0 ', (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
             CustomFieldTypes::BOOLEAN => $value ? ($english ? 'Yes' : 'Ja') : ($english ? 'No' : 'Nein'),
             CustomFieldTypes::DATE => $english ? (string) $value : date('d.m.Y', (int) strtotime((string) $value)),
-            CustomFieldTypes::NUMBER => $english ? (string) json_encode($value) : str_replace('.', ',', (string) json_encode($value)),
+            CustomFieldTypes::NUMBER => $english ? CustomFieldValidator::decimal($value) : str_replace('.', ',', CustomFieldValidator::decimal($value)),
             CustomFieldTypes::SELECT => $field->options[(string) $value] ?? (string) $value,
             CustomFieldTypes::MULTISELECT => implode(', ', array_map(static fn (string $entry): string => $field->options[$entry] ?? $entry, (array) $value)),
             default => (string) $value,
@@ -201,10 +212,10 @@ final class CustomFieldService
     }
 
     /** Text der öffentlichen Felder mit „in der Suche“. */
-    public function searchText(?string $json, string $locale = 'de'): string
+    public function searchText(?string $json, string $locale = 'de', ?string $contentType = null): string
     {
         $parts = [];
-        foreach ($this->publicValues($json) as ['field' => $field, 'value' => $value]) {
+        foreach ($this->publicValues($json, $contentType) as ['field' => $field, 'value' => $value]) {
             if ($field->searchable && $field->type !== CustomFieldTypes::BOOLEAN && $field->type !== CustomFieldTypes::IMAGE) {
                 $parts[] = $this->valueText($field, $value, $locale);
             }
@@ -228,7 +239,7 @@ final class CustomFieldService
         $described = [];
         foreach ($bag->all() as $key => $raw) {
             $field = $fields[$key] ?? null;
-            $value = $field !== null ? CustomFieldValidator::normalize($field, $raw)['value'] : null;
+            $value = $field !== null ? CustomFieldValidator::stored($field, $raw) : null;
             $described[$key] = [
                 'label' => $field !== null ? $field->name : $key,
                 'text' => $field !== null && $value !== null ? $this->valueText($field, $value) : (is_array($raw) ? implode(', ', $raw) : (string) json_encode($raw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
@@ -273,6 +284,6 @@ final class CustomFieldService
             }
         }
 
-        return $stored->toJson();
+        return $stored->fits() ? $stored->toJson() : $storedJson;
     }
 }

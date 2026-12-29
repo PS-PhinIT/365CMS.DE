@@ -409,13 +409,13 @@ final class ThemeRouter
      *
      * @return array{}|array{extra: list<string>, extra_text: \Closure(string): string}
      */
-    private function customFieldSearchSource(string $locale): array
+    private function customFieldSearchSource(string $type, string $locale): array
     {
         $customFields = Services\Content\CustomFields\CustomFieldService::getInstance();
 
         return $customFields->hasSearchableFields() ? [
             'extra' => [Services\Content\CustomFields\CustomFieldService::COLUMN],
-            'extra_text' => static fn (string $json): string => $customFields->searchText($json, $locale),
+            'extra_text' => static fn (string $json): string => $customFields->searchText($json, $locale, $type),
         ] : [];
     }
 
@@ -436,7 +436,7 @@ final class ThemeRouter
             'content' => $english ? ['content_en', 'content'] : ['content'],
             'date' => ['published_at', 'created_at'],
             'index' => ['type' => 'page', 'locale' => $locale],
-        ] + $this->customFieldSearchSource($locale));
+        ] + $this->customFieldSearchSource('page', $locale));
 
         foreach ($rows as &$row) {
             $row['_type'] = 'page';
@@ -464,7 +464,7 @@ final class ThemeRouter
             'content' => $english ? ['content_en', 'content'] : ['content'],
             'date' => ['published_at', 'created_at'],
             'index' => ['type' => 'post', 'locale' => $locale],
-        ] + $this->customFieldSearchSource($locale));
+        ] + $this->customFieldSearchSource('post', $locale));
 
         foreach ($rows as &$row) {
             $row['_type'] = 'post';

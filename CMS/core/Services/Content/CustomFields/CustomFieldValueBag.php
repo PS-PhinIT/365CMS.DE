@@ -75,6 +75,12 @@ final class CustomFieldValueBag
         }
     }
 
+    /** Passt der Stand in die Größe, die fromJson() wieder liest? */
+    public function fits(): bool
+    {
+        return strlen((string) $this->toJson()) <= self::MAX_BYTES;
+    }
+
     /** Kanonisches JSON (Schlüssel sortiert, damit gleiche Werte denselben Text ergeben) oder null ohne Werte. */
     public function toJson(): ?string
     {

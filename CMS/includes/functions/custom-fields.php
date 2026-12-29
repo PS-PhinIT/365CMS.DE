@@ -29,7 +29,7 @@ function cms_custom_fields(array|object $content, ?string $locale = null): array
         $service = CustomFieldService::getInstance();
         $locale = $locale ?? cms_sponsored_request_locale();
         $fields = [];
-        foreach ($service->publicValues(cms_custom_fields_json($content)) as $key => ['field' => $field, 'value' => $value]) {
+        foreach ($service->publicValues(cms_custom_fields_json($content), cms_custom_fields_type($content)) as $key => ['field' => $field, 'value' => $value]) {
             $fields[$key] = ['label' => $field->name, 'type' => $field->type, 'value' => $value, 'html' => $service->valueHtml($field, $value, $locale)];
         }
 
@@ -48,7 +48,7 @@ if (!function_exists('cms_custom_field')) {
  */
 function cms_custom_field(array|object $content, string $key, mixed $default = null): mixed {
     try {
-        return CustomFieldService::getInstance()->publicValue(cms_custom_fields_json($content), $key) ?? $default;
+        return CustomFieldService::getInstance()->publicValue(cms_custom_fields_json($content), $key, cms_custom_fields_type($content)) ?? $default;
     } catch (\Throwable) {
         return $default;
     }
@@ -77,7 +77,7 @@ function cms_custom_fields_html(array|object $content, ?string $locale = null): 
         $service = CustomFieldService::getInstance();
         $locale = $locale ?? cms_sponsored_request_locale();
         $values = array_filter(
-            $service->publicValues(cms_custom_fields_json($content)),
+            $service->publicValues(cms_custom_fields_json($content), cms_custom_fields_type($content)),
             static fn (array $entry): bool => $entry['field']->autoDisplay
         );
         if ($values === []) {
@@ -105,5 +105,25 @@ function cms_custom_fields_json(array|object $content): ?string {
     $json = is_array($content) ? ($content[CustomFieldService::COLUMN] ?? null) : ($content->{CustomFieldService::COLUMN} ?? null);
 
     return is_string($json) && $json !== '' ? $json : null;
+}
+}
+
+if (!function_exists('cms_custom_fields_type')) {
+/**
+ * Inhaltstyp einer Zeile, damit Felder einer nicht mehr zugeordneten Gruppe nicht erscheinen; null = nicht erkennbar.
+ *
+ * @param array<string,mixed>|object $content
+ */
+function cms_custom_fields_type(array|object $content): ?string {
+    $row = is_array($content) ? $content : get_object_vars($content);
+    foreach (['post' => ['post_template', 'post_meta_json'], 'page' => ['page_template', 'page_meta_json']] as $type => $columns) {
+        foreach ($columns as $column) {
+            if (array_key_exists($column, $row)) {
+                return $type;
+            }
+        }
+    }
+
+    return null;
 }
 }

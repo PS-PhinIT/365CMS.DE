@@ -21,12 +21,23 @@ if (!defined('ABSPATH')) {
 final class CustomFieldValidator
 {
     /**
+     * Gespeicherten Wert für die Ausgabe prüfen: Typ, Adressen, Auswahl und Bereinigung gelten wie beim Speichern. Nachträglich
+     * verschärfte Grenzen (Höchstlänge, Mindest-/Höchstwert) und entfernte Auswahlmöglichkeiten lassen den übrigen Wert stehen.
+     *
+     * @return string|int|float|bool|list<string>|null
+     */
+    public static function stored(CustomFieldDefinition $field, mixed $raw): string|int|float|bool|array|null
+    {
+        return self::normalize($field, $raw, true)['value'];
+    }
+
+    /**
      * @return array{value: string|int|float|bool|list<string>|null, error: ?string} `value` null = leer
      */
-    public static function normalize(CustomFieldDefinition $field, mixed $raw): array
+    public static function normalize(CustomFieldDefinition $field, mixed $raw, bool $stored = false): array
     {
         if ($field->type === CustomFieldTypes::MULTISELECT) {
-            return self::multiselect($field, $raw);
+            return self::multiselect($field, $raw, $stored);
         }
         if ($raw === null) {
             return self::ok(null);
@@ -38,7 +49,7 @@ final class CustomFieldValidator
             return self::ok(in_array($raw, [true, 1, '1', 'true', 'on'], true) ? true : null);
         }
 
-        $value = is_float($raw) ? (string) json_encode($raw) : (string) $raw;
+        $value = is_float($raw) ? self::decimal($raw) : (string) $raw;
         if (!mb_check_encoding($value, 'UTF-8')) {
             return self::fail($field, 'ungültige Zeichen.');
         }
@@ -50,7 +61,7 @@ final class CustomFieldValidator
         }
 
         $limit = CustomFieldTypes::hardLimit($field->type);
-        if ($field->maxLength > 0 && CustomFieldTypes::hasLength($field->type)) {
+        if (!$stored && $field->maxLength > 0 && CustomFieldTypes::hasLength($field->type)) {
             $limit = min($limit, $field->maxLength);
         }
         // Formatierter Text zählt ohne Tags und Entities: Sonst fiele ein zulässig gespeicherter Wert nach dem Bereinigen beim Lesen weg.
@@ -64,7 +75,7 @@ final class CustomFieldValidator
         return match ($field->type) {
             CustomFieldTypes::TEXT, CustomFieldTypes::TEXTAREA => self::ok($value),
             CustomFieldTypes::RICHTEXT => self::richtext($value),
-            CustomFieldTypes::NUMBER => self::number($field, $value),
+            CustomFieldTypes::NUMBER => self::number($field, $value, $stored),
             CustomFieldTypes::DATE => self::date($field, $value),
             CustomFieldTypes::URL => self::isWebUrl($value) ? self::ok($value) : self::fail($field, 'bitte eine vollständige Adresse mit http:// oder https:// angeben.'),
             CustomFieldTypes::EMAIL => filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? self::ok($value) : self::fail($field, 'bitte eine gültige E-Mail-Adresse angeben.'),
@@ -72,6 +83,14 @@ final class CustomFieldValidator
             CustomFieldTypes::IMAGE => self::image($field, $value),
             default => self::fail($field, 'unbekannter Feldtyp.'),
         };
+    }
+
+    /** Zahl als Text mit Punkt; json_encode() schreibt kleine Werte sonst als `5.0e-5`, was keine gültige Eingabe ist. */
+    public static function decimal(int|float $value): string
+    {
+        $text = (string) json_encode($value);
+
+        return stripos($text, 'e') === false ? $text : rtrim(rtrim(number_format((float) $value, 6, '.', ''), '0'), '.');
     }
 
     public static function isWebUrl(string $value): bool
@@ -83,7 +102,7 @@ final class CustomFieldValidator
     }
 
     /** @return array{value: list<string>|null, error: ?string} */
-    private static function multiselect(CustomFieldDefinition $field, mixed $raw): array
+    private static function multiselect(CustomFieldDefinition $field, mixed $raw, bool $stored): array
     {
         $selected = [];
         foreach (is_array($raw) ? $raw : [$raw] as $entry) {
@@ -91,6 +110,9 @@ final class CustomFieldValidator
                 continue;
             }
             if (!is_scalar($entry) || !isset($field->options[(string) $entry])) {
+                if ($stored) {
+                    continue;
+                }
                 return self::fail($field, 'ein gewählter Wert steht nicht zur Auswahl.');
             }
             $selected[(string) $entry] = true;
@@ -110,7 +132,7 @@ final class CustomFieldValidator
     }
 
     /** @return array{value: int|float|null, error: ?string} */
-    private static function number(CustomFieldDefinition $field, string $value): array
+    private static function number(CustomFieldDefinition $field, string $value, bool $stored): array
     {
         $value = str_replace(',', '.', $value);
         if (preg_match('/^-?\d{1,15}(?:\.\d{1,6})?$/', $value) !== 1) {
@@ -120,11 +142,11 @@ final class CustomFieldValidator
         if (is_float($number) && floor($number) === $number) {
             $number = (int) $number;
         }
-        if ($field->min !== null && $number < $field->min) {
-            return self::fail($field, sprintf('mindestens %s.', json_encode($field->min)));
+        if (!$stored && $field->min !== null && $number < $field->min) {
+            return self::fail($field, sprintf('mindestens %s.', str_replace('.', ',', self::decimal($field->min))));
         }
-        if ($field->max !== null && $number > $field->max) {
-            return self::fail($field, sprintf('höchstens %s.', json_encode($field->max)));
+        if (!$stored && $field->max !== null && $number > $field->max) {
+            return self::fail($field, sprintf('höchstens %s.', str_replace('.', ',', self::decimal($field->max))));
         }
 
         return self::ok($number);

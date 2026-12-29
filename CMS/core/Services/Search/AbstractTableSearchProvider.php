@@ -287,7 +287,7 @@ abstract class AbstractTableSearchProvider implements SearchDocumentProvider, Re
         // 4.4.0 (V44-01): öffentliche Felder mit „in der Suche“, nach dem Auszug, damit er nur aus dem Inhalt entsteht.
         $customFields = $row[CustomFieldService::COLUMN] ?? null;
         if (is_string($customFields) && $customFields !== '') {
-            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale));
+            $content = trim($content . "\n" . CustomFieldService::getInstance()->searchText($customFields, $locale, $this->type()));
         }
 
         $updatedAt = '';

@@ -20,6 +20,7 @@ use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldValidator;
 
 final class CustomFieldsModule
 {
@@ -212,7 +213,7 @@ final class CustomFieldsModule
         foreach ($field->options as $value => $label) {
             $options[] = (string) $value === $label ? $label : $value . '|' . $label;
         }
-        $number = static fn (?float $value): string => $value !== null ? str_replace('.', ',', (string) json_encode($value)) : '';
+        $number = static fn (?float $value): string => $value !== null ? str_replace('.', ',', CustomFieldValidator::decimal($value)) : '';
 
         return [
             'id' => $field->id, 'name' => $field->name, 'key' => $field->key, 'type' => $field->type, 'help_text' => $field->helpText,
