@@ -50,8 +50,8 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.7 |
-| cms-365netexpertsandcompanie | 2.2.6 |
+| cms-365neteventsandspeaker | 4.2.8 |
+| cms-365netexpertsandcompanie | 2.2.7 |
 | cms-beratung | 3.2.6 |
 | cms-booking | 4.2.7 |
 | cms-projects | 4.1.6 |
