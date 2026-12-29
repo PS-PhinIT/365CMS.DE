@@ -432,7 +432,7 @@ class SettingsModule
                 ? array_intersect_key($values, array_fill_keys(self::CONTENT_SETTINGS_KEYS, true))
                 : $values;
             $existingSettingNames = $this->loadExistingSettingNames(array_keys($settingsToSave));
-            $robotsFileIsGenerated = !$isContentSettingsSave && $this->isUnmodifiedGeneratedRobotsFile();
+            $robotsFileIsGenerated = !$isContentSettingsSave && \CMS\Services\SEO\AiCrawlerService::isGeneratedRobotsFile();
 
             foreach ($settingsToSave as $key => $value) {
                 if (isset($existingSettingNames[$key])) {
@@ -1592,38 +1592,6 @@ PHP;
         }
 
         return ' Hinweis: Im Webroot liegt eine manuell angepasste oder nicht beschreibbare robots.txt, die Vorrang vor dieser Einstellung hat – unter SEO → Sitemap & robots.txt neu schreiben oder die Datei löschen.';
-    }
-
-    /**
-     * Vor dem Speichern prüfen, ob eine statische robots.txt exakt der bisherigen CMS-Ausgabe entspricht
-     * (Zeitstempel- und Kopfkommentar ausgenommen) und damit gefahrlos neu geschrieben werden darf.
-     */
-    private function isUnmodifiedGeneratedRobotsFile(): bool
-    {
-        $file = ABSPATH . 'robots.txt';
-        if (!is_file($file)) {
-            return false;
-        }
-
-        $current = @file_get_contents($file, false, null, 0, 65536);
-        if (!is_string($current)) {
-            return false;
-        }
-
-        try {
-            $expected = \CMS\Services\SEOService::getInstance()->generateRobotsTxt();
-        } catch (\Throwable) {
-            return false;
-        }
-
-        $normalize = static function (string $content): string {
-            $content = str_replace(["\r\n", "\r"], "\n", $content);
-            $content = (string) preg_replace('/^# (?:robots\.txt for |Generated: ).*$/m', '', $content);
-
-            return trim((string) preg_replace("/\n{2,}/", "\n", $content));
-        };
-
-        return $normalize($current) === $normalize($expected);
     }
 
     /**

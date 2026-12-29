@@ -33,9 +33,10 @@ Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Formulare, 
 - Export und Import nehmen die Sprachfassungen von Beiträgen, Seiten und Einträgen mit. Hook `cms_after_translation_save`.
 - *Übersetzungen*: Kategorien, Schlagwörter und Hub-Sites in weiteren Sprachen, bei Begriffen mit eigenem Slug und auch auf Englisch. Export und Import der Begriffe nehmen die Übersetzungen mit.
 - *Übersetzungen*: Die Übersicht zeigt auch Einträge eigener Inhaltstypen.
+- *SEO → Sitemap & robots.txt*: Schalter je KI-Crawler (Training, KI-Suche, Abruf auf Wunsch eines Nutzers) und eine `llms.txt` mit Links zu öffentlichen Inhalten. Ab Werk ist nichts gesperrt und die `llms.txt` aus.
 - *Übersetzungen → Übersetzungsdienst*: DeepL oder Google Translate, mit verschlüsseltem API-Schlüssel und Zeichenlimit je Monat. Ab Werk aus. Übersetzt einzelne oder bis zu zehn fehlende Fassungen als Entwurf und füllt leere Felder von Kategorien, Schlagwörtern und Hub-Sites als Vorschlag. Weitere Dienste über den Filter `cms_translation_providers`.
 - *Menü-Editor*: Text und URL je Sprache. Filter `cms_menu_localized_target` für Plugins, `ThemeManager::getLocalizedMenu()` für Themes.
-- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service` und `site-timezone`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries`, `page-loading`, `schema-v30`, `translations`, `translation-texts`, `translation-service`, `site-timezone` und `ai-crawlers`.
 
 ### Geändert
 - Die Backup-Historie behält die neuesten 200 Einträge.

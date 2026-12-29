@@ -1114,7 +1114,7 @@ final class RedirectService
             return true;
         }
 
-        return in_array($path, ['/favicon.ico', '/robots.txt', '/sitemap.xml'], true);
+        return in_array($path, ['/favicon.ico', '/robots.txt', '/llms.txt', '/sitemap.xml'], true);
     }
 
     private function resolveTargetFromPost(array $post): string

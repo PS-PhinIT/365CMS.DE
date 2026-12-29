@@ -190,6 +190,8 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             </div>
         </div>
 
+        <?php require __DIR__ . '/ai-crawlers.php'; ?>
+
         <div class="row g-4">
             <div class="col-lg-7">
                 <div class="card h-100">

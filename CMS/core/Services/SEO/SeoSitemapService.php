@@ -411,6 +411,7 @@ final class SeoSitemapService
             $customContent = trim((string) (\CMS\Services\OptionStore::getInstance()->get('robots_txt') ?? ''));
         }
         if ($customContent !== '') {
+            $customContent = trim(AiCrawlerService::appendRules($customContent));
             // Eigene Regeln ohne Sitemap-Zeile machen das Sitemap-Bundle für Crawler unauffindbar.
             if (preg_match('/^\s*sitemap\s*:/im', $customContent) !== 1) {
                 $customContent .= "\n\n" . $sitemapLine;
@@ -428,7 +429,8 @@ final class SeoSitemapService
         $txt .= "Disallow: /cache/\n";
         $txt .= "Disallow: /logs/\n";
         $txt .= "Disallow: /backups/\n";
-        $txt .= "Disallow: /member/\n\n";
+        $txt .= "Disallow: /member/\n";
+        $txt = AiCrawlerService::appendRules($txt) . "\n";
         $txt .= $sitemapLine . "\n";
 
         return $txt;

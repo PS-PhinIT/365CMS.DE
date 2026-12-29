@@ -124,6 +124,7 @@ final class ThemeRouter
             $this->router->addRoute('GET', '/' . $sitemapPart . '-:part.xml', fn(string $part) => $this->serveSitemapFile($sitemapPart . '-' . $part . '.xml'));
         }
         $this->router->addRoute('GET', '/robots.txt', [$this, 'serveRobotsTxt']);
+        $this->router->addRoute('GET', '/llms.txt', [$this, 'serveLlmsTxt']);
         $this->router->addRoute('GET', '/security.txt', [$this, 'serveSecurityTxt']);
         $this->router->addRoute('GET', '/.well-known/security.txt', [$this, 'serveSecurityTxt']);
         // Nur protokollgültige Keys (a-z, A-Z, 0-9, -) registrieren – sonst könnten Zeichen wie ':' als Routen-Parameter wirken.
@@ -1954,6 +1955,18 @@ final class ThemeRouter
     {
         header('Content-Type: text/plain; charset=utf-8');
         echo Services\SEOService::getInstance()->generateRobotsTxt();
+        exit;
+    }
+
+    /** `/llms.txt` (4.4.0, V50-41); ausgeschaltet wie eine unbekannte Adresse. */
+    public function serveLlmsTxt(): void
+    {
+        $text = Services\SEO\AiCrawlerService::llmsTxt();
+        if ($text === null) {
+            http_response_code(404);
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $text ?? "Not found\n";
         exit;
     }
 

@@ -54,7 +54,7 @@ function cms_admin_seo_allowed_page_configs(): array
             'view_file' => __DIR__ . '/views/seo/sitemap.php',
             'page_title' => 'SEO Sitemap',
             'active_page' => 'seo-sitemap',
-            'actions' => ['save_sitemap_settings', 'regenerate_sitemap_bundle', 'save_robots'],
+            'actions' => ['save_sitemap_settings', 'save_ai_crawlers', 'regenerate_sitemap_bundle', 'save_robots'],
         ],
         'search_engines' => [
             'route_path' => '/admin/seo-search-engines',

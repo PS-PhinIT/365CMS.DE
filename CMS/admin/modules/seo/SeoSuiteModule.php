@@ -244,6 +244,7 @@ final class SeoSuiteModule
 			'save_analytics_settings' => $this->saveAnalyticsSettings($post),
 			'save_audit_item' => $this->saveAuditItem($post),
 			'save_robots' => $this->saveRobotsTxt(),
+			'save_ai_crawlers' => $this->saveAiCrawlers($post),
 			default => ['success' => false, 'error' => 'Unbekannte SEO-Aktion für Bereich „' . $section . '“.'],
 		};
 	}
@@ -638,6 +639,18 @@ final class SeoSuiteModule
 		$this->seoService->invalidateSavedSitemaps();
 
 		return ['success' => true, 'message' => 'Sitemap-Einstellungen gespeichert.'];
+	}
+
+	private function saveAiCrawlers(array $post): array
+	{
+		$rewrite = \CMS\Services\SEO\AiCrawlerService::isGeneratedRobotsFile();
+		$this->persistSettings(\CMS\Services\SEO\AiCrawlerService::settingsFromPost($post));
+		$message = 'Einstellungen für KI-Crawler gespeichert.';
+		if ($rewrite && !$this->seoService->saveRobotsTxt()) {
+			$message .= ' Die robots.txt im Webroot ließ sich nicht schreiben; sie hat Vorrang und gilt unverändert.';
+		}
+
+		return ['success' => true, 'message' => $message];
 	}
 
 	public function submitIndexingUrls(array $post): array
@@ -1286,6 +1299,7 @@ final class SeoSuiteModule
 
 		return [
 			'settings' => $settings,
+			'ai' => \CMS\Services\SEO\AiCrawlerService::adminData(),
 			'files' => $this->getSitemapFilesStatus(),
 			'counts' => [
 				'pages' => count(array_filter($eligibleRows, static fn(array $row): bool => ($row['type'] ?? '') === 'page')),

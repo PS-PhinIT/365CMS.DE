@@ -125,6 +125,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `content_entry_deleted` | Action | `int $id` | Eintrag endgültig gelöscht |
 | `cms_content_type_saved`, `cms_content_type_deleted` | Action | `string $key, int $id` | Definition gespeichert bzw. gelöscht |
 | `cms_after_translation_save` | Action | `string $type, int $id, string $locale` | Sprachfassung gespeichert, importiert oder gelöscht (`$type`: `post`, `page`, `content_entry`); Deutsch und Englisch melden weiter die Speicher-Hooks ihres Inhalts, Englisch hier nur bei SEO-Angaben |
+| `cms_ai_crawlers` | Filter | `array<string, array{operator: string, kind: string, note: string}> $crawlers` | KI-Crawler für *SEO → Sitemap & robots.txt*; Schlüssel ist der Name in der `robots.txt`, `kind` ist `training`, `search` oder `user` |
 | `cms_translation_providers` | Filter | `list<TranslationProviderInterface> $providers` | Übersetzungsdienste; eigene Anbieter anhängen. Schlüssel, Zustimmung und Monatslimit verwaltet das CMS |
 | `cms_translation_block_fields` | Filter | `array<string, list<string>> $fields` | übersetzbare Felder je Editor-Block, z. B. `'meinBlock' => ['title=', 'items.*.text']`; `=` am Ende steht für reinen Text |
 | `cms_menu_localized_target` | Filter | `string $target, string $path, string $locale` | Ziel eines internen Menülinks in einer anderen Sprache als Deutsch; `''` = keine Fassung, das deutsche Ziel bleibt. Plugins geben hier den Pfad ihrer eigenen Seite in der Sprache zurück |

@@ -30,6 +30,7 @@ Die Alt-Route `/admin/seo` leitet auf `/admin/seo-dashboard` um. Alle SEO-Seiten
 |---|---|
 | `/sitemap.xml` | XML-Sitemap (+ optional Bild-/News-Sitemap) |
 | `/robots.txt` | aus der SEO-Suite gepflegt |
+| `/llms.txt` | Übersicht für KI-Assistenten, ab Werk aus |
 | `/sitemap` | HTML-Sitemap des Themes (Vorlage `sitemap.php`; `cms-default` listet Seiten, Kategorien, Schlagwörter und die neuesten 100 Beiträge in der Seitensprache) |
 | `/feed` | RSS-Feed der Beiträge |
 | `/<indexnow-key>.txt` | IndexNow-Schlüsseldatei (physisch im Web-Root oder dynamisch ausgeliefert) |
