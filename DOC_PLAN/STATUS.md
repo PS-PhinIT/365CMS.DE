@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-29 | **Aktueller Release:** 4.3.9 | **Aktuelles Schema:** v29 (Entwicklungsstand 4.4: v30)
+> **Stand:** 2026-12-29 | **Aktueller Release:** 4.3.10 | **Aktuelles Schema:** v29 (Entwicklungsstand 4.4: v30)
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -117,7 +117,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] W1: Custom Fields für Beiträge und Seiten, Schema v30 (29.12.2026); Gate geprüft mit den Suiten `custom-fields` und `schema-v30`.
 - [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
 - [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
-- [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); offen sind 14 bis 17.
+- [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; offen sind 15 und 17.
 - [ ] E2: Backup-Zeitplan und Performance mit kritischem CSS (V44-07, V44-08).
 - [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
 - [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
