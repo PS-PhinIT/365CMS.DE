@@ -188,6 +188,10 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <h2 class="page-title"><?= $isNew ? 'Neue Seite' : 'Seite bearbeiten' ?></h2>
             </div>
             <div class="col-auto ms-auto">
+                <button type="button" class="btn btn-outline-secondary" id="livePreviewToggle" aria-expanded="false" aria-controls="livePreview" title="Vorschau neben dem Editor, aktualisiert sich beim Schreiben" hidden>
+                    <i class="ti ti-layout-columns me-1" aria-hidden="true"></i>
+                    Live-Vorschau
+                </button>
                 <a href="<?= $pageAdminBaseUrl ?>" class="btn btn-outline-secondary" id="pageBackToList">
                     ← Zurück zur Liste
                 </a>
@@ -206,6 +210,8 @@ $isEnglishEditorView = $editorLocale === 'en';
         include __DIR__ . '/../partials/flash-alert.php';
         ?>
 
+        <div class="cms-live-preview-layout" data-live-preview-layout>
+        <?php $livePreviewType = 'page'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
         <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm" data-api-url="<?= htmlspecialchars((string) ($postEditorApiUrl ?? ''), ENT_QUOTES) ?>" data-api-token="<?= htmlspecialchars((string) ($postEditorApiToken ?? ''), ENT_QUOTES) ?>">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
             <input type="hidden" name="_action" value="save">
@@ -832,6 +838,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 </div>
             </div>
         </form>
+        </div>
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
 
         <?php

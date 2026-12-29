@@ -2,7 +2,7 @@
  * 365CMS Beitragseditor – Einstiegsmodul (4.0.0).
  *
  * Verdrahtet die kleinen Editor-Module mit dem bestehenden Formular:
- * Fokusmodus, Veröffentlichungs-Checkliste, Kennzeichnung „Anzeige“, Revisionen, Bearbeitungssperre und Autosave.
+ * Fokusmodus, Veröffentlichungs-Checkliste, Kennzeichnung „Anzeige“, Revisionen, Bearbeitungssperre, Live-Vorschau und Autosave.
  * Die EditorJS-Integration (admin-content-editor.js) bleibt unverändert zuständig für
  * Inhalte, Validierung und das eigentliche Absenden.
  */
@@ -13,6 +13,7 @@ import { initAutosave } from 'cms-editor/autosave.js';
 import { initChecklist } from 'cms-editor/checklist.js';
 import { initEditGuard } from 'cms-editor/edit-guard.js';
 import { initFocusMode } from 'cms-editor/focus-mode.js';
+import { initLivePreview } from 'cms-editor/live-preview.js';
 import { initRevisions } from 'cms-editor/revisions.js';
 import { initSponsored } from 'cms-editor/sponsored.js';
 
@@ -147,6 +148,7 @@ function init() {
         : null;
 
     if (client) {
+        initLivePreview(form, { client, toggle: document.getElementById('livePreviewToggle'), announce });
         const guard = initEditGuard(form, { client, endpoint, announce });
         initAutosave(form, {
             client,

@@ -103,6 +103,7 @@ final class ThemeRouter
         $this->router->addRoute('GET', '/blog', [$this, 'renderBlogIndex']);
         // Vorschau-Link für Entwürfe und eingereichte Inhalte (4.1.0, 3a): signierter Token statt Login.
         $this->router->addRoute('GET', '/preview/:token', [$this, 'renderPreview']);
+        $this->router->addRoute('POST', Services\Content\LivePreviewService::ROUTE, [$this, 'renderLivePreview']);
         // Beitragsmuster erst nach den Routen der Funktionsbereiche und Plugins (`register_routes`) eintragen:
         // Muster wie /:year/:slug fingen sonst /download/<slug>, /kb/<slug> oder /feed/<bereich> ab (erster Treffer gewinnt).
         $registerPostRoutes = function () use ($currentPostRoutePattern): void {
@@ -1845,15 +1846,7 @@ final class ThemeRouter
                 $this->router->render404();
                 return;
             }
-            $post = (object) $this->attachLegacyCompatibleTagsToPost(
-                Services\ContentLocalizationService::getInstance()->localizePost((array) $postRow, $locale)
-            );
-            if (!empty($post->content)) {
-                $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
-                    'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
-                ]);
-            }
-            ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
+            $this->renderPostPreview((array) $postRow, $locale);
             return;
         }
 
@@ -1870,11 +1863,78 @@ final class ThemeRouter
             $this->router->render404();
             return;
         }
-        $page = Services\ContentLocalizationService::getInstance()->localizePage($page, $locale);
+        $this->renderPagePreview($page, $locale);
+    }
+
+    /**
+     * Live-Vorschau im Editor (4.4.0, V44-03): der ungespeicherte Stand des Formulars über dieselbe Ausgabe wie der Vorschau-Link.
+     */
+    public function renderLivePreview(): void
+    {
+        $locale = $this->router->getRequestLocale();
+        (new Services\Content\LivePreviewService())->respond($_POST, function (string $type, array $row) use ($locale): void {
+            if ($type === Services\Content\ContentWorkflow::TYPE_PAGE) {
+                $this->renderPagePreview($row, $locale);
+                return;
+            }
+            $this->renderPostPreview($this->withPreviewRelations($row, $locale), $locale, is_array($row['tag_items'] ?? null) ? $row['tag_items'] : []);
+        });
+    }
+
+    /**
+     * Zeile eines Beitrags in der Vorschau ausgeben. `$tags` ersetzt die gespeicherten Schlagwörter (Live-Vorschau).
+     *
+     * @param array<string, mixed> $row
+     * @param list<array{name: string, slug: string}>|null $tags
+     */
+    private function renderPostPreview(array $row, string $locale, ?array $tags = null): void
+    {
+        $post = Services\ContentLocalizationService::getInstance()->localizePost($row, $locale);
+        if ($tags === null) {
+            $post = $this->attachLegacyCompatibleTagsToPost($post);
+        } else {
+            $tags = $this->archiveRepository->localizeTagNames($tags, $locale);
+            $post['tag_items'] = $tags;
+            $post['tags'] = implode(', ', array_column($tags, 'name'));
+        }
+        $post = (object) $post;
+        if (!empty($post->content)) {
+            $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
+                'link_context' => Services\Content\LinkContext::fromRow('post', $row),
+            ]);
+        }
+        ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function renderPagePreview(array $row, string $locale): void
+    {
+        $page = Services\ContentLocalizationService::getInstance()->localizePage($row, $locale);
         if (!empty($page['content'])) {
             $page['content'] = $this->router->prepareRenderableContent((string) $page['content'], 'page', (int) ($page['id'] ?? 0));
         }
         ThemeManager::instance()->render('page', ['page' => $page, 'contentLocale' => $locale, 'isPreview' => true]);
+    }
+
+    /**
+     * Autor und Kategorie zur ungespeicherten Zeile, wie sie die Abfrage des Vorschau-Links mitliefert.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function withPreviewRelations(array $row, string $locale): array
+    {
+        $db = Database::instance();
+        $prefix = $db->getPrefix();
+        $relations = $db->get_row(
+            'SELECT ' . \cms_post_author_name_sql($locale) . ' AS author_name, c.name AS category_name, ' . $this->categorySlugSelectExpression($locale) . "
+             FROM (SELECT ? AS author_id, ? AS category_id, ? AS author_display_name) p
+             LEFT JOIN {$prefix}users u ON u.id = p.author_id
+             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id",
+            [(int) ($row['author_id'] ?? 0), (int) ($row['category_id'] ?? 0), (string) ($row['author_display_name'] ?? '')]
+        );
+
+        return array_merge($row, (array) ($relations ?: []));
     }
 
     public function renderLegacyBlogSingle(string $slug): void

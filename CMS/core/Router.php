@@ -358,8 +358,9 @@ class Router
         // geöffnet (Sitzungs-Cookie ist SameSite=Strict); geschützt ist der POST über den geheimen Bestätigungs-Token.
         // `/payments/webhook/`: Aufrufe der Zahlungsanbieter ohne Sitzung; geprüft wird die Signatur bzw. der Abruf beim Anbieter.
         // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
+        // `/preview/live`: Live-Vorschau im Editor (V44-03); prüft Anmeldung, Recht und das Token des Editors selbst.
         $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/cms-community-unsubscribe/', '/payments/webhook/'];
-        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
+        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable', Services\Content\LivePreviewService::ROUTE];
         $isProtectedMethod = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($isProtectedMethod

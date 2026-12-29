@@ -405,6 +405,10 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <button type="button" class="btn btn-ghost-secondary btn-icon cms-editor-header__icon" id="postFocusModeToggle" aria-pressed="false" aria-label="Fokusmodus" title="Fokusmodus (Strg+Umschalt+F)" aria-keyshortcuts="Control+Shift+F">
                     <i class="ti ti-focus-2" aria-hidden="true"></i>
                 </button>
+                <button type="button" class="btn btn-ghost-secondary cms-editor-header__btn" id="livePreviewToggle" aria-expanded="false" aria-controls="livePreview" title="Vorschau neben dem Editor, aktualisiert sich beim Schreiben" hidden>
+                    <i class="ti ti-layout-columns" aria-hidden="true"></i>
+                    <span class="cms-editor-header__label">Live-Vorschau</span>
+                </button>
                 <?php if (!$isNew): ?>
                     <a class="btn btn-ghost-secondary cms-editor-header__btn" id="postPreviewButton" href="<?php echo htmlspecialchars($activePostPreviewUrl, ENT_QUOTES); ?>" target="_blank" rel="noopener noreferrer">
                         <i class="ti ti-eye" aria-hidden="true"></i>
@@ -455,6 +459,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             </div>
         <?php endif; ?>
 
+        <div class="cms-live-preview-layout" data-live-preview-layout>
+        <?php $livePreviewType = 'post'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
         <form
             method="post"
             action="/admin/posts"
@@ -1133,6 +1139,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 </aside>
             </div>
         </form>
+        </div>
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
 
         <dialog class="cms-editor-dialog" id="postChecklistDialog" aria-labelledby="postChecklistDialogTitle" aria-describedby="postChecklistDialogText">

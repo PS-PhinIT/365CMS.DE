@@ -442,6 +442,58 @@ class PagesModule
     }
 
     /** @return array<string,mixed> */
+    /**
+     * Live-Vorschau (4.4.0, V44-03): die Seite, wie sie nach dem Speichern aussähe. Gleiche Aufbereitung der Felder wie in persist(),
+     * aber ohne Schreiben, Hooks und Medienverschiebung.
+     *
+     * @param array<string, mixed> $post
+     * @return array{row: array<string, mixed>}|array{error: string}
+     */
+    public function previewRow(array $post, int $userId): array
+    {
+        if ($this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true])) !== '') {
+            return ['error' => 'Die Vorschau konnte das Formular nicht lesen. Bitte die Seite neu laden.'];
+        }
+        $template = $this->resolvePageTemplateSelection($post);
+        if (isset($template['error'])) {
+            return ['error' => (string) $template['error']];
+        }
+        $id = (int) ($post['id'] ?? 0);
+        $stored = $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}pages WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+        if ($id > 0 && $stored === []) {
+            return ['error' => 'Diese Seite ist nicht verfügbar.'];
+        }
+        if (($stored['status'] ?? '') === 'trash') {
+            return ['error' => TrashSupport::t('trash.edit.blocked')];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $stored + ['id' => 0, 'author_id' => $userId, 'status' => 'draft', 'created_at' => $now, 'updated_at' => $now, 'title' => '', 'title_en' => '', 'slug' => '', 'slug_en' => null, 'content' => '', 'content_en' => '', 'page_template' => PageTemplateService::DEFAULT_TEMPLATE, 'page_meta_json' => null];
+
+        $suffix = strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
+        foreach ($stored === [] ? ['', '_en'] : [$suffix] as $field) {
+            $row['title' . $field] = $this->sanitizePlainText((string) ($post['title' . $field] ?? ''), 255);
+            $row['content' . $field] = $this->preserveOriginalEditorContentIfUnchanged($post['content' . $field] ?? '', $post['content' . $field . '_original'] ?? '');
+            $row['slug' . $field] = $this->normalizeSlug(trim((string) ($post['slug' . $field] ?? '')));
+        }
+        $row['slug'] = $row['slug'] !== '' ? $row['slug'] : 'vorschau';
+        $row['hide_title'] = (int) ($post['hide_title'] ?? 0);
+        $row['show_title_toc'] = !empty($post['show_title_toc']) ? 1 : 0;
+        $row['category_id'] = (int) ($post['category_id'] ?? 0) ?: null;
+        $featuredImage = $this->sanitizeMediaReference((string) ($post['featured_image'] ?? ''));
+        $row['featured_image'] = $featuredImage !== '' ? $featuredImage : $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
+        $row['meta_title'] = $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255);
+        $row['meta_description'] = $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000);
+        $updatedAt = $this->normalizeContentUpdatedAtInput(trim((string) ($post['content_updated_date'] ?? '')), trim((string) ($post['content_updated_time'] ?? '')));
+        $row['content_updated_at'] = $updatedAt['error'] === null ? $updatedAt['value'] : ($stored['content_updated_at'] ?? null);
+        if ($template['provided']) {
+            $row['page_template'] = $template['template'];
+            $row['page_meta_json'] = $template['meta_json'];
+        }
+        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('page', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
+
+        return ['row' => $row];
+    }
+
     private function persist(array $post, int $userId): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true]));

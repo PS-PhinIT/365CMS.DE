@@ -50,7 +50,8 @@ Die Mail enthält Titel, Kommentar und den Link in den Editor.
 
 - „Vorschau-Link erstellen“ im Bereich *Freigabe* (nicht für bereits öffentliche Inhalte und den Papierkorb). Der Link `https://<site>/preview/<token>` wird **nur einmal** in der Erfolgsmeldung angezeigt, gespeichert wird lediglich der SHA-256-Hash.
 - Gültig 7 Tage; „Alle widerrufen“ entfernt sofort alle Links des Inhalts. Abgelaufene Einträge räumt `cms_cron_daily` auf. Landet der Inhalt im Papierkorb, liefert der Link 404.
-- Ausgabe über dieselben Theme-Vorlagen (`blog-single`, `page`) mit `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store` und `Referrer-Policy: no-referrer`. Unbekannte, abgelaufene und widerrufene Tokens liefern dieselbe 404-Seite.
+- Ausgabe über dieselben Theme-Vorlagen (`blog-single`, `page`) mit `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store` und `Referrer-Policy: no-referrer`. Unbekannte, abgelaufene und widerrufene Tokens liefern dieselbe 404-Seite. Aufrufe zählen seit 4.4.0 nicht mehr in der Statistik.
+- Für den eigenen Blick beim Schreiben reicht die [Live-Vorschau](POSTS.md#live-vorschau), ohne Speichern und ohne Link.
 
 ### Rechte und Update
 

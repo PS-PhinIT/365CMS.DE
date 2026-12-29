@@ -26,8 +26,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 | Fachlogik | `CMS/admin/modules/pages/PagesModule.php` |
 | Listenansicht | `CMS/admin/views/pages/list.php` |
 | Editor | `CMS/admin/views/pages/edit.php` |
-| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php`, `edit-guard.php` |
-| Editor-Oberfläche | `CMS/assets/js/post-editor/page-editor.js`, `edit-guard.js`, `CMS/assets/css/admin-editor-tools.css` |
+| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php`, `edit-guard.php`, `live-preview.php` ([Live-Vorschau](POSTS.md#live-vorschau)) |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/page-editor.js`, `edit-guard.js`, `live-preview.js`, `CMS/assets/css/admin-editor-tools.css` |
 | Request-Shell | `CMS/admin/partials/section-page-shell.php` |
 | Frontend-Ausgabe | `CMS/core/PageManager.php`, `CMS/core/Routing/PublicRouter.php` |
 

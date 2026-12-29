@@ -122,7 +122,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] E3: Feldtypen Stufe 1 und 2 (V44-09), Formularvorlagen, -mails, Widerruf und Kündigung (V44-10) (29.12.2026); Gates geprüft mit den Suiten `custom-fields` und `forms` und im Browser. Offen für den Betreiber: anwaltliche Prüfung der Rechtstexte.
 - [x] E4: Tabellenvorlagen mit CSV-Import (V44-12, V44-06 Nr. 8) und Editor-Namen (V44-13) erledigt (29.12.2026, Suite `site-tables`); Video (V44-14) erledigt (Suite `video`); Broken Link Checker (V44-15, V44-06 Nr. 9) erledigt (Suite `link-checker`).
 - [x] W3: Sprachmodell mit weiteren Sprachen, SEO je Sprache und Ausgabe erledigt (V44-02, V44-11.1, V44-06 Nr. 4, 29.12.2026; Suite `translations` mit Französisch und Italienisch); Menüs, Begriffe, Hub-Sites und Einträge erledigt (V44-11.2/.3, Suite `translation-texts`); DeepL und Google Translate erledigt (V44-11.4/.5, Suite `translation-service`; echte Anfragen mit gültigem Schlüssel stehen aus); Zeitzone (V44-05, V44-06 Nr. 14) und Datumsformat im Theme erledigt (Suite `site-timezone`); KI-Crawler und `llms.txt` erledigt (V50-41, Suite `ai-crawlers`).
-- [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
+- [x] Live-Splitscreen-Vorschau im Redaktionseditor (Welle W4, 29.12.2026).
 - [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
 - [ ] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; Widerrufs- und Kündigungsfunktion mit E3 erledigt; V50-41 erledigt; V50-07 erledigt (29.12.2026, Suite `edit-lock`) ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
 - [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.

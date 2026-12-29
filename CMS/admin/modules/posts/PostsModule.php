@@ -985,6 +985,68 @@ class PostsModule
     }
 
     /** @return array<string,mixed> */
+    /**
+     * Live-Vorschau (4.4.0, V44-03): der Beitrag, wie er nach dem Speichern aussähe. Gleiche Aufbereitung der Felder wie in persist(),
+     * aber ohne Schreiben, Hooks und Medienverschiebung; halb getippte Datumsangaben und Feldwerte zählen noch nicht.
+     *
+     * @param array<string, mixed> $post
+     * @return array{row: array<string, mixed>}|array{error: string}
+     */
+    public function previewRow(array $post, int $userId): array
+    {
+        if ($this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']) !== '') {
+            return ['error' => 'Die Vorschau konnte das Formular nicht lesen. Bitte die Seite neu laden.'];
+        }
+        $id = (int) ($post['id'] ?? 0);
+        $stored = $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+        if ($id > 0 && ($stored === [] || !$this->canAccessPost($id))) {
+            return ['error' => 'Dieser Beitrag ist nicht verfügbar.'];
+        }
+        if (($stored['status'] ?? '') === 'trash') {
+            return ['error' => TrashSupport::t('trash.edit.blocked')];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $stored + ['id' => 0, 'author_id' => $userId, 'created_at' => $now, 'updated_at' => $now, 'views' => 0, 'allow_comments' => 1, 'title_en' => '', 'slug_en' => null, 'content_en' => '', 'excerpt_en' => '', 'title' => '', 'slug' => '', 'content' => '', 'excerpt' => ''];
+
+        $suffix = strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
+        foreach ($stored === [] ? ['', '_en'] : [$suffix] as $field) {
+            $row['title' . $field] = $this->sanitizePlainText($this->collapseLineBreaks((string) ($post['title' . $field] ?? '')), 255);
+            $row['content' . $field] = $this->preserveOriginalEditorContentIfUnchanged($post['content' . $field] ?? '', $post['content' . $field . '_original'] ?? '');
+            $row['excerpt' . $field] = $this->sanitizePlainText((string) ($post['excerpt' . $field] ?? ''), 2000);
+            $row['slug' . $field] = $this->normalizeSlug(trim((string) ($post['slug' . $field] ?? '')), 255);
+        }
+        $row['slug'] = $row['slug'] !== '' ? $row['slug'] : $this->normalizeSlug($this->generateSlug($row['title'] !== '' ? $row['title'] : ($row['title_en'] !== '' ? $row['title_en'] : 'vorschau')), 255);
+
+        $categoryId = (int) ($post['category_id'] ?? 0);
+        $categoryIds = $this->normalizeSelectedCategoryIds($categoryId, $post['additional_category_ids'] ?? []);
+        $row['category_id'] = in_array($categoryId, $categoryIds, true) ? $categoryId : ($categoryIds[0] ?? null);
+        $featuredImage = $this->sanitizeMediaReference((string) ($post['featured_image'] ?? ''));
+        $row['featured_image'] = $featuredImage !== '' ? $featuredImage : $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
+        $row['tag_items'] = $this->normalizeTagInput($post['tags'] ?? '');
+        $row['meta_title'] = $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255);
+        $row['meta_description'] = $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000);
+        $row['author_display_name'] = $this->sanitizeAuthorDisplayName((string) ($post['author_display_name'] ?? ''));
+        $row['author_display_url'] = $this->sanitizeAuthorDisplayUrl((string) ($post['author_display_url'] ?? ''));
+
+        $publishedAt = $this->normalizePublishedAtInput(trim((string) ($post['publish_date'] ?? '')), trim((string) ($post['publish_time'] ?? '')));
+        $row['published_at'] = $publishedAt['value'] ?? ($stored['published_at'] ?? null);
+        $updatedAt = $this->normalizeContentUpdatedAtInput(trim((string) ($post['content_updated_date'] ?? '')), trim((string) ($post['content_updated_time'] ?? '')));
+        $row['content_updated_at'] = $updatedAt['error'] === null ? $updatedAt['value'] : ($stored['content_updated_at'] ?? null);
+
+        $templates = $this->getPostTemplateDefinitions();
+        $row['post_template'] = $this->sanitizePostTemplate((string) ($post['post_template'] ?? ''), $templates);
+        $sponsored = SponsoredContentService::getInstance();
+        $storedMeta = isset($stored['post_meta_json']) ? (string) $stored['post_meta_json'] : null;
+        $sponsoredInput = $sponsored->normalizeInput($post);
+        $row['post_meta_json'] = $sponsored->mergeIntoMetaJson(
+            $sponsored->carryReservedNamespace($this->sanitizePostTemplateMeta($post['post_meta'] ?? [], $row['post_template'], $templates), $storedMeta),
+            $sponsoredInput['present'] ? $sponsoredInput['value'] : $sponsored->fromMetaJson($storedMeta)
+        );
+        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('post', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
+
+        return ['row' => $row];
+    }
+
     private function persist(array $post, int $userId, string $revisionType): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);

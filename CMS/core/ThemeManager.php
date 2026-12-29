@@ -464,7 +464,9 @@ class ThemeManager
                 $this->getFooter($data);
                 
                 // Track page view (for analytics)
-                $this->trackPageView($template, $data);
+                if (empty($data['isPreview'])) {
+                    $this->trackPageView($template, $data);
+                }
                 
                 // Post-render hook
                 Hooks::doAction('after_render', $template);

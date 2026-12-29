@@ -657,6 +657,37 @@ final class ThemeArchiveRepository
         }, $rows)));
     }
 
+    /**
+     * Schlagwörter nach Namen in der Sprache und Reihenfolge, die nach dem Speichern gelten (Live-Vorschau, V44-03).
+     *
+     * @param list<array{name: string, slug: string}> $tags
+     * @return list<array{name: string, slug: string}>
+     */
+    public function localizeTagNames(array $tags, string $locale): array
+    {
+        if ($tags === []) {
+            return [];
+        }
+        $db = Database::instance();
+        $rows = $db->get_results(
+            'SELECT id, name, slug, slug_en FROM ' . $db->getPrefix() . 'post_tags WHERE slug IN (' . implode(',', array_fill(0, count($tags), '?')) . ')',
+            array_column($tags, 'slug')
+        ) ?: [];
+        $known = [];
+        foreach ($rows as $row) {
+            $known[(string) $row->slug] = (array) $row;
+        }
+        $result = [];
+        foreach ($tags as $tag) {
+            $stored = $known[$tag['slug']] ?? $tag;
+            $localized = isset($stored['id']) ? TermTranslationService::getInstance()->localize('tag', $stored, $locale) : $tag;
+            $result[(string) $stored['name'] . "\0" . $tag['slug']] = ['name' => (string) ($localized['name'] ?? $tag['name']), 'slug' => (string) ($localized['slug'] ?? $tag['slug'])];
+        }
+        uksort($result, 'strcasecmp');
+
+        return array_values($result);
+    }
+
     public function normalizeArchiveSlug(string $value): string
     {
         $value = trim(mb_strtolower($value, 'UTF-8'));

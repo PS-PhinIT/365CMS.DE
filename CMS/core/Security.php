@@ -30,6 +30,8 @@ class Security
     /** @var array<string, array<string, bool>> Direktive => zusätzliche Quellen */
     private array $extraCspSources = [];
 
+    private bool $livePreviewPolicy = false;
+
     /**
      * Singleton instance
      */
@@ -137,6 +139,20 @@ class Security
     private function buildCspPolicy(array $directives): string
     {
         return implode('; ', $directives);
+    }
+
+    /**
+     * Richtlinie der Live-Vorschau im Editor (4.4.0, V44-03): einbettbar nur in die eigene Website, ohne Skripte, Formulare und
+     * Rahmen. Bilder, Medien und Verbindungen nur von der eigenen Website, damit ein Entwurf nichts bei Dritten abruft; Schriften wie
+     * auf der Website. Gilt auch im Debug-Modus und bleibt bestehen, wenn später jemand Quellen freigibt.
+     */
+    public function useLivePreviewPolicy(): void
+    {
+        $this->livePreviewPolicy = true;
+        if (!headers_sent()) {
+            header('X-Frame-Options: SAMEORIGIN', true);
+            $this->sendCspHeader();
+        }
     }
 
     /**
@@ -311,6 +327,23 @@ class Security
         }
 
         $nonce = $this->cspNonce;
+        if ($this->livePreviewPolicy) {
+            header_remove('Content-Security-Policy-Report-Only');
+            header('Content-Security-Policy: ' . $this->buildCspPolicy([
+                "default-src 'none'",
+                "script-src 'none'",
+                "style-src 'self' 'nonce-{$nonce}' https://fonts.googleapis.com",
+                "font-src 'self' data: https://fonts.gstatic.com",
+                "img-src 'self' data:" . $this->getSiteOriginCspSource(),
+                "media-src 'self' data:" . $this->getSiteOriginCspSource(),
+                "frame-src 'none'",
+                "form-action 'none'",
+                "base-uri 'none'",
+                "frame-ancestors 'self'",
+            ]), true);
+
+            return;
+        }
         $enforcedCsp = $this->buildCspPolicy(array_merge(
             $this->getBaseCspDirectives($nonce, true),
             [

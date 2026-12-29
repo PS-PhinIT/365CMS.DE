@@ -19,6 +19,7 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 - Focus mode: Ctrl+Shift+F (macOS ⌘+Shift+F) or the header button hides sidebar, topbar and settings column; Escape exits. The state is kept in `sessionStorage` per post.
 - Revisions (`cms_post_revisions`, schema v24, `PostRevisionService`): created on manual save, by autosave at most every 10 minutes, on restore and as a baseline; the last 30 per post are kept. "Vergleichen" diffs a revision against its predecessor (title/meta word by word, EditorJS block by block); "Diese Version wiederherstellen" creates a new revision and never deletes history.
 - Edit lock and conflict check (since 4.4.0, `EditLockService`, also for pages): the editor shows who else has the item open and warns before a newer version is overwritten; see [Gleichzeitiges Bearbeiten](#gleichzeitiges-bearbeiten).
+- Live preview (since 4.4.0, `LivePreviewService`, also for pages): the unsaved text next to the editor, rendered by the active theme; see [Live-Vorschau](#live-vorschau).
 - JSON endpoint `/admin/post-editor-api` (autosave, edit lock, revision list, compare, restore; CSRF action `admin_post_editor`).
 - "Anzeige" disclosure (since 4.3.5): panel *Veröffentlichung*, group "Gesponserter Beitrag (Anzeige)" with label (Anzeige/Werbung/Gesponsert), sponsor name and URL, own disclosure text. Stored in `post_meta_json` under `_cms.sponsored`. Removing it from a published post requires `posts.publish`; every change is written to the audit log (`post.sponsored_changed`). The list has the filter `?sponsored=1`. Output: badge in all post lists and above the title, notice at the start of the content, `rel="sponsored"` (+ `nofollow`) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, excluded from `news.xml` by default.
 
@@ -34,8 +35,9 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 | Fachlogik | `CMS/admin/modules/posts/PostsModule.php`, `PostsCategoryViewModelBuilder.php` |
 | Checkliste & Revisionen | `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php` |
 | Editor-API (JSON) | `CMS/admin/post-editor-api.php` |
-| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`, `edit-guard.js`, `announcer.js`), `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css` |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`, `edit-guard.js`, `live-preview.js`, `announcer.js`), `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css` |
 | Bearbeitungssperre | `CMS/core/Services/Content/EditLockService.php`, `CMS/admin/views/partials/edit-guard.php` |
+| Live-Vorschau | `CMS/core/Services/Content/LivePreviewService.php`, `CMS/admin/views/partials/live-preview.php` |
 | Frontend | `CMS/core/Routing/PublicRouter.php`, `ThemeArchiveRepository.php`, `PermalinkService.php` |
 
 ### Berechtigungen
@@ -151,6 +153,19 @@ Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum s
 - **Werbehinweis an Links** (Einstellung *SEO → Technisch*, Standard aus): hinter Links mit `rel="sponsored"` in **nicht** gekennzeichneten Inhalten erscheint „(Werbung)“.
 
 Einstellungen: [SEO.md](../seo/SEO.md#kennzeichnung-anzeige-und-werbelinks).
+
+### Live-Vorschau
+
+Seit 4.4.0, für Beiträge und Seiten. Der Schalter **Live-Vorschau** in der Kopfleiste zeigt den ungespeicherten Text neben dem Editor, auf schmalen Fenstern darüber. Auch ein neuer, noch nie gespeicherter Inhalt lässt sich so ansehen.
+
+- Eine halbe Sekunde nach der letzten Eingabe wird die Vorschau neu aufgebaut; die Leseposition bleibt. **Breite** schaltet zwischen Spalte, Smartphone, Tablet und verkleinertem Desktop um. Ob die Vorschau offen ist und welche Breite gilt, merkt sich der Browser-Tab.
+- Es sind dieselben Theme-Vorlagen und derselbe Renderer wie auf der Website und beim [Vorschau-Link](REVIEW.md#vorschau-link).
+- Die Vorschau speichert nichts: keine Revision, kein Autosave, kein Hook, kein Seitenaufruf in der Statistik. Dateien werden nicht verschoben.
+- Skripte, Links, Formulare und Inhalte fremder Websites sind in der Vorschau aus (Links öffnet nur Strg+Klick in einem neuen Tab). Bilder von fremden Adressen fehlen dort also, Videos zeigen nur ihre Klickfläche. Elemente, die das Theme erst per Skript einblendet, erscheinen ohne diese Wirkung.
+- Schlägt der Aufbau fehl, steht der Grund im Vorschaubereich; die letzte Vorschau und der Text im Editor bleiben.
+- Grenzen: 2 MB Text, 1.000 Blöcke, 20 Sekunden.
+
+**Technik:** `POST /preview/live` mit dem Editor-Token und dem Bearbeitungsrecht für den Inhaltstyp. Die Antwort geht in ein `<iframe sandbox="allow-same-origin">` mit eigener Richtlinie ([SECURITY.md](../../core/SECURITY.md)). Themes und Plugins erkennen den Aufruf mit `LivePreviewService::isActive()`.
 
 ### Fokusmodus
 
