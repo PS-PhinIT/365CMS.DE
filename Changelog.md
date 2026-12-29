@@ -6,15 +6,21 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 
 ## [Unreleased]
 
-Entwicklungsstand der Linie 4.4 (Wellen 1 und 2: eigene Felder und eigene Inhaltstypen). 4.4.0 erscheint erst mit allen Wellen.
+Entwicklungsstand der Linie 4.4 (eigene Felder, eigene Inhaltstypen, Zeitplan für Sicherungen). 4.4.0 erscheint erst mit allen Wellen.
 
 ### Hinzugefügt
 - *Bausteine → Eigene Felder*: Feldgruppen mit elf Feldtypen für Beiträge und Seiten, Pflichtfelder, Hilfetexte, Sichtbarkeit, Suche und Export je Feld. Werte bleiben bei Speichern, Autosave, Revision, Papierkorb, Wiederherstellen, Export und Import erhalten.
 - *Bausteine → Inhaltstypen*: eigene Sammlungen neben Beiträgen und Seiten mit Menüpunkt, zwei Rechten je Typ, Übersicht und Einzelansicht (DE/EN), Freigabe mit Vorschau-Link, Fassungen, Papierkorb, Suche, Sitemap, eigenen Feldern sowie Export und Import. Themes überschreiben die Ausgabe mit `content-types/<schlüssel>/archive.php` und `single.php`.
+- *Backup-Einstellungen → Zeitplan*: Sicherungen der Datenbank und Vollsicherungen laufen täglich, wöchentlich oder monatlich von selbst. Jede wird geprüft, einmal pro Woche folgt eine Probe-Wiederherstellung. Alte geplante Sicherungen werden nach Anzahl und Alter entfernt, von Hand erstellte nie. Ab Werk aus.
+- Konsole `backup:run-due` für fällige Sicherungen ohne Zeitlimit des Webservers.
+- Alarme `backup.stale:<typ>` (geplante Sicherung fehlt, auch wenn noch nie eine lief) und `backup.verify_failed`; Hook `cms_backup_verified`.
 - Hooks `cms_after_content_entry_save`, `content_entry_deleted`, `cms_prepare_content_entry_save_payload`, `cms_content_type_saved`, `cms_content_type_deleted` und `cms_register_workflow_types`.
 - Theme-Helfer `cms_custom_field()`, `cms_custom_field_html()`, `cms_custom_fields()` und `cms_custom_fields_html()`, Filter `cms_custom_fields_html`; `cms-default` gibt Gruppen mit automatischer Ausgabe unter dem Inhalt aus.
 - Export/Import: neuer Typ „Eigene Felder (Definitionen)“.
-- Neue Testsuiten `custom-fields`, `content-entries` und `schema-v30`.
+- Neue Testsuiten `backup-schedule`, `custom-fields`, `content-entries` und `schema-v30`.
+
+### Geändert
+- Die Backup-Historie behält die neuesten 200 Einträge.
 
 ### Behoben
 - Der Domainwechsel in den Einstellungen ersetzt Adressen auch in eigenen Feldern und in Einträgen eigener Inhaltstypen.

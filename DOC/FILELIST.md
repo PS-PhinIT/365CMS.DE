@@ -198,7 +198,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` und `Content/Types/` (4.4.0), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Web server | `WebServer/WebServerConfigService`, `WebServer/WebServerDetector`, `WebServer/HtaccessInspector`, `WebServer/RewriteRuleSet`, `WebServer/HosterCatalog` (4.3.8) |
-| Operations | `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
+| Operations | `Backup/BackupScheduleService`, `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin area only) |
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `PrivacyExportFiles` (Datenschutz-Exportdateien: Löschen je Person, Tageslauf; 4.3.6), `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos, seit 4.3.6 samt Upload-Ordnern), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |

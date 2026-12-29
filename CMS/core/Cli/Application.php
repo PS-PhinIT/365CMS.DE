@@ -158,6 +158,7 @@ final class Application
             'alerts:check' => new Commands\AlertsCheckCommand(),
             'community:recount' => new Commands\CommunityRecountCommand(),
             'media:repair-paths' => new Commands\MediaRepairPathsCommand(), // Audit 4.3.6 FILES-01
+            'backup:run-due' => new Commands\BackupRunDueCommand(), // 4.4.0 V44-07
         ];
     }
 

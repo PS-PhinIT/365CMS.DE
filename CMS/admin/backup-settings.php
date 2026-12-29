@@ -9,12 +9,14 @@ if (!defined('ABSPATH')) {
  * Backup-Einstellungen – Entry Point (4.1.0, Bereich 4a)
  * Route: /admin/backup-settings
  *
- * Verschlüsselung der Backups und Offsite-Ziel (S3-kompatibel: AWS S3, Cloudflare R2, Hetzner, MinIO).
- * POST-Aktionen (Feld `action`): set_encryption, save_offsite, test_offsite, upload_now.
+ * Verschlüsselung der Backups, Zeitplan (4.4.0) und Offsite-Ziel (S3-kompatibel: AWS S3, Cloudflare R2, Hetzner, MinIO).
+ * POST-Aktionen (Feld `action`): set_encryption, save_schedule, save_offsite, test_offsite, upload_now.
  * Lesen: manage_settings oder manage_system; Offsite ändern/prüfen/hochladen zusätzlich backups.offsite.
  */
 
+use CMS\AuditLogger;
 use CMS\Auth;
+use CMS\Services\Backup\BackupScheduleService;
 use CMS\Services\Backup\OffsiteBackupService;
 use CMS\Services\BackupService;
 
@@ -42,6 +44,7 @@ function cms_admin_backup_settings_data(): array
 
     return [
         'encryption' => $backups->isEncryptionEnabled(),
+        'schedule' => BackupScheduleService::getInstance()->overview(),
         'settings' => $settings,
         'has_secret' => trim((string) (\CMS\Services\SettingsService::getInstance()->get(OffsiteBackupService::SETTINGS_GROUP, 'secret_key', '') ?? '')) !== '',
         'configured' => $offsite->isConfigured(),
@@ -75,6 +78,15 @@ $sectionPageConfig = [
             }
 
             return (new BackupsModule())->setEncryption((string) ($post['backup_encryption'] ?? '0') === '1');
+        }
+        if ($action === 'save_schedule') {
+            $saved = BackupScheduleService::getInstance()->saveSettings($post);
+            if ($saved['success']) {
+                AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, 'backup.schedule.updated', 'Zeitplan der Sicherungen geändert.', 'backup', null,
+                    array_map(static fn (array $plan): string => (string) $plan['frequency'], BackupScheduleService::getInstance()->settings()['plans']), 'info');
+            }
+
+            return $saved;
         }
         if (!in_array($action, ['save_offsite', 'test_offsite', 'upload_now'], true)) {
             return ['success' => false, 'error' => 'Unbekannte Aktion.'];

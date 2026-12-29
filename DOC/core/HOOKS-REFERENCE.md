@@ -281,7 +281,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_cron_ran_as_user` | Action | `string $user`; seit 4.3.6: erster Lauf als anderer Benutzer nach einem Lauf als root (entwarnt `cron.as_root`) |
 | `cms_backup_created` | Action | `string $backupName, string $type` (`full` oder `database`; das zweite Argument seit 4.3.0); nach jedem erfolgreichen vollen oder Datenbank-Backup; nicht für den Rollback-Snapshot vor einer Wiederherstellung (seit 4.3.2) |
 | `cms_backup_database_restored` | Action | `string $backupName, bool $withFiles` (seit 4.3.1); nach dem gelungenen Datenbank-Import einer Wiederherstellung, vor dem Datei-Archiv. Der Wartungsmodus von vorher gilt zu diesem Zeitpunkt wieder |
-| `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
+| `cms_backup_verified` | Action | `string $backupName`, `bool $passed`; seit 4.4.0: wöchentliche Prüfung einer geplanten Sicherung mit Probe-Wiederherstellung |
+| `cms_backup_failed` | Action | `string $type` (`full` oder `database`), `string $errorCode` (z. B. `lock_unavailable`, seit 4.4.0 beim Zeitplan auch `disk_low` und `verify_failed`, sonst `failed`); seit 4.3.0: Backup gescheitert; eine belegte Sperre zählt nicht |
 | `cms_schema_update_failed` | Action | `string $exceptionClass`; seit 4.3.0: Datenbank-Update gescheitert (Admin, `update.php`, Konsole) |
 | `cms_schema_updated` | Action | `string $fromSchema, string $toSchema`; seit 4.3.0: Datenbank-Update gelungen (alle Wege) |
 | `cms_update_core_checked` | Action | `array{current_version: string, latest_version: string, update_available: bool, critical: bool}`; seit 4.3.0: nach jeder frischen Prüfung auf Core-Updates (Marketplace oder GitHub), nicht für Ergebnisse aus dem Cache und nicht, wenn beide Quellen ausfallen |

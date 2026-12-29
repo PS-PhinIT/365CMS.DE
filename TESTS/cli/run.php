@@ -1174,6 +1174,45 @@ T::run('Audit 4.3 OPS-03: Steuerzeichen in der Textausgabe, Version aus der Upda
     T::check(str_contains($updateService, "ltrim(\$release['tag_name'] ?? \$currentVersion, 'vV')"), 'GitHub-Weg: Tags mit großem V (V4.2.0) werden wie v behandelt');
 });
 
+T::run('4.4.0 V44-07: backup:run-due (schreibend, Ergebnis in Exitcodes übersetzt)', static function (): void {
+    $command = Application::coreCommands()['backup:run-due'];
+    T::same([true, false, null], [$command->writes(), $command->destructive(), $command->preflightProfile()], 'schreibend, nicht zerstörend, keine Vorprüfung ohne fälligen Termin');
+    $instance = new ReflectionProperty(CMS\Services\Backup\BackupScheduleService::class, 'instance');
+    $plan = ['frequency' => 'daily', 'time' => '00:00', 'since' => 1];
+    $next = [];
+    $backups = new class ($next) {
+        public function __construct(public array $next)
+        {
+        }
+
+        public function createBackupWithOrigin(string $type, string $origin): array
+        {
+            return $this->next;
+        }
+    };
+    $run = static function (array $plans) use ($command, $instance, $backups): RunResult {
+        $store = ['plans' => $plans + ['verify_weekly' => false]];
+        $instance->setValue(null, new CMS\Services\Backup\BackupScheduleService($backups, static function (string $key) use (&$store): mixed {
+            return $store[$key] ?? null;
+        }, static function (string $key, mixed $value) use (&$store): bool {
+            $store[$key] = $value;
+
+            return true;
+        }, null, static fn (): bool => true));
+        try {
+            return $command->execute(Input::parse(['backup:run-due'], static fn (string $name): ?array => $command->options()), new Output(Output::QUIET, fopen('php://memory', 'w'), fopen('php://memory', 'w')));
+        } finally {
+            $instance->setValue(null, null);
+        }
+    };
+    $none = $run([]);
+    T::same([0, 'Keine Sicherung fällig.'], [$none->exitCode(), $none->message], 'ohne Plan: Exit 0');
+    $backups->next = ['success' => false, 'error' => 'belegt', 'error_code' => 'lock_active'];
+    T::same([75, 'lock_active'], [$run(['database' => $plan])->exitCode(), $run(['database' => $plan])->code], 'andere Sicherung läuft: Exit 75');
+    $backups->next = ['success' => false, 'error' => 'kaputt'];
+    T::same([1, 'backup_failed'], [$run(['database' => $plan])->exitCode(), $run(['database' => $plan])->code], 'gescheitert: Exit 1');
+});
+
 T::run('Audit 4.3 CLI-12: backup:create --offsite bei belegter Sperre backup (Exit 75 statt 1)', static function (): void {
     // Sicherung gelingt (Unterklasse ohne Datenbank), Offsite-Ziel vollständig, automatisches Kopieren aus.
     $fake = new class () extends CMS\Services\BackupService {

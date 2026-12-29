@@ -67,7 +67,7 @@ final class JobLock
      * Audit 4.3 OPS-13 (4.3.3): Sperrnamen von 365CMS; leere freie Dateien nur mit diesen Namen löscht pruneFree().
      * Neue Core-Sperren hier eintragen (die Suite ops prüft das).
      */
-    private const KNOWN_NAMES = ['cron', 'mail-queue', 'update-install', 'backup', 'retention', 'schema', 'community-recount', 'webserver-config'];
+    private const KNOWN_NAMES = ['cron', 'mail-queue', 'update-install', 'backup', 'backup-schedule', 'retention', 'schema', 'community-recount', 'webserver-config'];
     /** Dynamische Namen des mitgelieferten Importers (auch bei deaktiviertem Plugin) und seit 4.3.4 der Plätze für Zahlungs-Webhooks. */
     private const KNOWN_PREFIXES = ['cms-importer-', 'payment-webhook-'];
     /** Schlüssel, die writeInfo() schreibt (sortiert): Inhalt einer abgebrochenen 365CMS-Sperre. */

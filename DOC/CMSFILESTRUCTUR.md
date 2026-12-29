@@ -49,7 +49,7 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 440 |
+| `CMS/admin/` | 441 |
 | `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 622 |
 | `CMS/themes/` | 39 |
@@ -176,7 +176,7 @@ Subdirectories:
 | Path | Contents / Inhalt |
 |---|---|
 | `core/Auth/` | `AuthManager.php`, `LDAP/LdapAuthProvider.php`, `MFA/BackupCodesManager.php`, `MFA/TotpAdapter.php`, `Passkey/WebAuthnAdapter.php`; `SSO/` (Entra ID): `DatabaseIdentityStore.php`, `EntraIdProvider.php`, `EntraSettings.php`, `EntraSsoService.php`, `IdentityLinker.php`, `IdentityStoreInterface.php`, `OidcFlowState.php`, `OidcProviderInterface.php` |
-| `core/Cli/` | `AbstractCommand.php`, `Application.php`, `Command.php`, `Input.php`, `Output.php`, `OutputCapture.php` (4.3.3: stray output / Ausgaben neben Output abfangen), `PluginCommands.php` (plugin commands / Plugin-Befehle, `cms_cli_commands`), `SecretInput.php` (password from STDIN / Passwort von STDIN), `UsageException.php` (4.3.0: console framework for `cli.php` / Rahmen der Konsole); `Commands/`: `AlertsAckCommand.php`, `AlertsCheckCommand.php`, `AlertsListCommand.php`, `AlertsResolveCommand.php` (4.3.3), `AlertsTestCommand.php`, `BackupCreateCommand.php`, `BackupListCommand.php`, `BackupOffsiteRetryCommand.php`, `BackupRestoreCommand.php`, `BackupVerifyCommand.php`, `CacheClearCommand.php`, `CheckCommand.php`, `CronRunCommand.php`, `CronStatusCommand.php`, `DiagnoseCommand.php`, `MaintenanceCommand.php`, `OpcacheResetCommand.php`, `QueueReleaseStaleCommand.php`, `QueueRunCommand.php`, `QueueStatusCommand.php`, `RetentionRunCommand.php`, `SchemaStatusCommand.php`, `SchemaUpdateCommand.php`, `SearchReindexCommand.php`, `SitemapRegenerateCommand.php`, `StatusCommand.php`, `UpdateCheckCommand.php`, `UpdatePreflightCommand.php`, `UserCreateCommand.php`, `UserLookup.php`, `UserMfaResetCommand.php`, `UserResetPasswordCommand.php`, `UserUnlockCommand.php`, `WebhooksDeliverCommand.php`; 4.3.0: `CommunityRecountCommand.php`; 4.3.6: `MediaRepairPathsCommand.php` (`media:repair-paths`) |
+| `core/Cli/` | `AbstractCommand.php`, `Application.php`, `Command.php`, `Input.php`, `Output.php`, `OutputCapture.php` (4.3.3: stray output / Ausgaben neben Output abfangen), `PluginCommands.php` (plugin commands / Plugin-Befehle, `cms_cli_commands`), `SecretInput.php` (password from STDIN / Passwort von STDIN), `UsageException.php` (4.3.0: console framework for `cli.php` / Rahmen der Konsole); `Commands/`: `AlertsAckCommand.php`, `AlertsCheckCommand.php`, `AlertsListCommand.php`, `AlertsResolveCommand.php` (4.3.3), `AlertsTestCommand.php`, `BackupCreateCommand.php`, `BackupListCommand.php`, `BackupOffsiteRetryCommand.php`, `BackupRunDueCommand.php`, `BackupRestoreCommand.php`, `BackupVerifyCommand.php`, `CacheClearCommand.php`, `CheckCommand.php`, `CronRunCommand.php`, `CronStatusCommand.php`, `DiagnoseCommand.php`, `MaintenanceCommand.php`, `OpcacheResetCommand.php`, `QueueReleaseStaleCommand.php`, `QueueRunCommand.php`, `QueueStatusCommand.php`, `RetentionRunCommand.php`, `SchemaStatusCommand.php`, `SchemaUpdateCommand.php`, `SearchReindexCommand.php`, `SitemapRegenerateCommand.php`, `StatusCommand.php`, `UpdateCheckCommand.php`, `UpdatePreflightCommand.php`, `UserCreateCommand.php`, `UserLookup.php`, `UserMfaResetCommand.php`, `UserResetPasswordCommand.php`, `UserUnlockCommand.php`, `WebhooksDeliverCommand.php`; 4.3.0: `CommunityRecountCommand.php`; 4.3.6: `MediaRepairPathsCommand.php` (`media:repair-paths`) |
 | `core/Contracts/` | interfaces (cache, DB, logger, …) |
 | `core/Db/` | `SchemaTrackingPdo.php` (4.3.6: PDO connection of `CMS\Database` that reports DDL to the existence cache / PDO-Verbindung, die DDL an den Existenz-Cache meldet) |
 | `core/Http/` | `Client.php` (HTTP client with SSRF protection / HTTP-Client mit SSRF-Schutz), `InlineStyleRewriter.php`, `ListPagination.php` (4.3.6: page number and page size of admin lists / Seitenzahl und Seitengröße der Admin-Listen), `Request.php`, `SessionLock.php` |
@@ -198,7 +198,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/ReusableBlocks/`, `ReusableBlock.php`, `ReusableBlockService.php`, `ReusableBlockMediaExtractor.php` (EditorJS block templates / EditorJS Block Vorlagen)
 - `Services/Schema/`, `SchemaV29.php` (indexes and one-time data steps of schema v29, deferred to the database update on large tables / Indizes und Datenübernahmen von Schema v29, 4.3.6); `Services/VisitorKey.php` (keyed hash instead of the PHP session ID in statistics tables / Besucherschlüssel statt Sitzungskennung, 4.3.6)
 - `Services/Alerts/`, `AlertSchema.php (schema v28 step `capabilities_v28` / einmaliger Schritt von Schema v28, 4.3.0), `AlertService.php` (raise, resolve, acknowledge, flushSuppressed, openAlerts / Alarmdienst mit Entprellung und Mail-Budget), `Alert.php`, `AlertOutcome.php`, `AlertDelivery.php`, `AlertChannel.php` (Kanal-Schnittstelle), `AlertSettings.php` (Cooldowns, Mindestschwere, Budget), `AlertAdmin.php` (logic of the alerts admin page / Logik der Seite *Monitoring → Alarme*), `AlertTypes.php` (plugin alert types from `cms_alert_types` / Plugin-Alarmtypen); `Channels/AdminNoticeChannel.php`, `Channels/WebhookChannel.php` (`alert.raised`), `Channels/MailChannel.php` (Zustellwege / Kanäle); `Sources/EventSources.php` (alert sources from cron, backup, offsite, update, schema and webhook hooks / Quellen mit Ereignis); `Sources/AlertCheck.php` (checker interface / Schnittstelle der Prüfer), `Sources/AlertChecks.php` (runs all checkers hourly and for `alerts:check` / Läufer der Prüfer), `Sources/CronStaleCheck.php`, `Sources/BackupStaleCheck.php`, `Sources/MailQueueCheck.php`, `Sources/DiskSpaceCheck.php`, `Sources/SchemaPendingCheck.php`, `Sources/LockOverdueCheck.php` (since 4.3.3, `ops.lock_overdue:<name>` / seit 4.3.3) (state checkers / Prüfer)
-- `Services/Backup/`, `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
+- `Services/Backup/`, `BackupScheduleService.php` (4.4.0: scheduled backups / Zeitplan der Sicherungen), `OffsiteBackupService.php`, `S3Client.php`, `S3Config.php`, `SigV4Signer.php` (S3-compatible offsite backups / S3-kompatible Offsite-Backups)
 - `Services/WebServer/` (4.3.8): `WebServerConfigService.php` (check, repair, backup, live check / Prüfen, Beheben, Sicherung, Live-Prüfung), `HtaccessInspector.php`, `RewriteRuleSet.php`, `WebServerDetector.php`, `HosterCatalog.php`, `directives.php` (Apache directives by context / Apache-Direktiven nach Kontext), `templates/` (`.htaccess`, nginx, Caddy)
 - `Services/Webhooks/WebhookService.php`, outbound webhooks / ausgehende Webhooks
 - `Services/Payments/`, `BillingCycle.php`, `PaymentService.php`, `PaymentSettings.php`, `PaymentGatewayInterface.php`, `AbstractGateway.php`, `StripeGateway.php`, `MollieGateway.php`
@@ -480,7 +480,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 440 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 441 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
@@ -488,7 +488,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 440 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 441 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `trash`, `users`.
 
