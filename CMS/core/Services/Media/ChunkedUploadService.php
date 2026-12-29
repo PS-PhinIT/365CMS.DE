@@ -30,6 +30,7 @@ final class ChunkedUploadService
 {
     public const STORAGE_AREA = 'upload-parts';
     public const EXPIRES_AFTER = 86400;
+    private const int IDLE_AFTER = 900;
     /** Offene Vorgänge je Konto. */
     public const MAX_OPEN_ADMIN = 20;
     public const MAX_OPEN_MEMBER = 5;
@@ -113,8 +114,20 @@ final class ChunkedUploadService
                     return ['id' => $id, 'offset' => $this->received($id), 'size' => $size, 'chunk_size' => self::chunkSize()];
                 }
             }
+            $full = static fn (array $open): bool => count($open) >= max(1, $openLimit)
+                || ($quotaLeft >= 0 && array_sum(array_column($open, 'size')) + $size > $quotaLeft);
+            // Unterbrochene Uploads weichen neuen, der älteste zuerst; sonst blockierten sie das Konto bis zu 24 Stunden.
+            if ($full($open)) {
+                foreach ($this->idleUploads(array_keys($open)) as $id) {
+                    $this->remove($id);
+                    unset($open[$id]);
+                    if (!$full($open)) {
+                        break;
+                    }
+                }
+            }
             if (count($open) >= max(1, $openLimit)) {
-                return new WP_Error('chunk_too_many', 'Es laufen schon zu viele Uploads. Brich einen ab oder warte, bis er fertig ist.');
+                return new WP_Error('chunk_too_many', 'Es laufen schon zu viele Uploads. Warte, bis einer fertig ist. Unterbrochene Uploads geben nach 15 Minuten ihren Platz frei.');
             }
             if ($quotaLeft >= 0 && array_sum(array_column($open, 'size')) + $size > $quotaLeft) {
                 return new WP_Error('chunk_quota', 'Dein Speicherplatz für Uploads reicht für diese Datei nicht aus.');
@@ -163,7 +176,8 @@ final class ChunkedUploadService
             return new WP_Error('chunk_hash', 'Das Teilstück ist beschädigt angekommen.');
         }
 
-        $target = @fopen($this->partFile($id), 'c+b');
+        // Nie neu anlegen: Ein gleichzeitiger Abschluss oder Abbruch hat die Datei schon entfernt.
+        $target = @fopen($this->partFile($id), 'r+b');
         if ($target === false) {
             return self::unknown();
         }
@@ -312,6 +326,27 @@ final class ChunkedUploadService
         }
 
         return $open;
+    }
+
+    /**
+     * Vorgänge ohne neue Daten seit 15 Minuten, der älteste zuerst.
+     *
+     * @param list<string> $ids
+     * @return list<string>
+     */
+    private function idleUploads(array $ids): array
+    {
+        $times = [];
+        foreach ($ids as $id) {
+            clearstatcache(true, $this->partFile($id));
+            $time = (int) @filemtime($this->partFile($id));
+            if ($time < time() - self::IDLE_AFTER) {
+                $times[$id] = $time;
+            }
+        }
+        asort($times);
+
+        return array_map('strval', array_keys($times));
     }
 
     private function received(string $id): int

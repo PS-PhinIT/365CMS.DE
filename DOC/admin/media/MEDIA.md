@@ -64,14 +64,14 @@ Für Hintergrundbilder liefert `CMS\Services\Media\MediaPresentation::focusForUr
 
 **Zuschneiden.** Ausschnitt frei oder in festem Seitenverhältnis. Das Ergebnis liegt als neue Datei neben dem Original (`name-zuschnitt.jpg`, mit Kategorie, Tags, Lizenz und Alternativtext) oder ersetzt es überall. Möglich für JPEG, PNG, WebP und unbewegte GIFs, mindestens 10 × 10 Pixel. Ein vorhandener Fokuspunkt wird umgerechnet.
 
-**Vorschlag erzeugen.** Erscheint nur, wenn *KI-Dienste → Einstellungen → Alternativtexte für Bilder vorschlagen* an ist und der aktive Anbieter Bilder verarbeiten darf ([../ai/AI-SERVICES.md](../ai/AI-SERVICES.md)). Übertragen wird eine Fassung mit höchstens 1024 Pixeln Kantenlänge ohne Metadaten, Dateiname und Pfad. Der Text landet nur im Feld; gespeichert wird er mit *Speichern*. Dateien unter `member/` und in Systemordnern sind ausgeschlossen.
+**Vorschlag erzeugen.** Erscheint nur, wenn *KI-Dienste → Einstellungen → Alternativtexte für Bilder vorschlagen* an ist und der aktive Anbieter Bilder verarbeiten darf ([../ai/AI-SERVICES.md](../ai/AI-SERVICES.md)). Übertragen wird eine Fassung mit höchstens 1024 Pixeln Kantenlänge ohne Metadaten, Dateiname und Pfad. Der Text landet nur im Feld; gespeichert wird er mit *Speichern*. Dateien unter `member/` und `editorjs/user-<id>/` und in Systemordnern sind ausgeschlossen.
 
 ### Datei ersetzen
 
 *Aktionen → Datei ersetzen* (seit 4.4.1 für alle Dateien, vorher nur für Beitragsbilder) tauscht den Inhalt aus. Name, Adresse, Alternativtext, Kategorie, Tags und Lizenz bleiben, alle Verweise gelten weiter.
 
 - **Bilder** dürfen das Format wechseln: Ein PNG für `foto.jpg` wird als JPEG gespeichert. Andere Dateien brauchen dieselbe Endung.
-- **Bildgrößen, WebP und AVIF** entstehen aus dem neuen Bild neu, und zwar dieselben Fassungen wie zuvor, auch wenn die Automatik inzwischen aus ist. Selbst hochgeladene Dateien mit ähnlichem Namen bleiben unberührt.
+- **Bildgrößen, WebP und AVIF** entstehen aus dem neuen Bild neu, und zwar dieselben Fassungen wie zuvor, auch wenn die Automatik inzwischen aus ist. Selbst hochgeladene Dateien mit ähnlichem Namen bleiben unberührt. Eine per FTP kopierte `foto.webp` neben `foto.jpg` gilt dagegen als Fassung des Bildes, auch in der Ausgabe, und wird ersetzt.
 - **Browser-Cache:** Die Website hängt 60 Tage lang `?v=<Zeit>` an die Adresse. Das gilt für Bilder, Videos und Links in Seiten; fest verdrahtete Hintergrundbilder in Stylesheets zeigen das neue Bild erst nach Ablauf der Cache-Dauer.
 - **Maße:** Inhaltsblöcke merken sich Breite und Höhe. Ändert sich das Seitenverhältnis, gelten die Maße der neuen Datei; ein Fokuspunkt wird dann entfernt.
 - Die alte Datei lässt sich nicht wiederherstellen.

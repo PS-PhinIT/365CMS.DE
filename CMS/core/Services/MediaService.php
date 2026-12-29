@@ -745,6 +745,10 @@ class MediaService {
         if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
             return '';
         }
+        // „./member/…“ zeigte auf dieselbe Datei, umginge aber Prüfungen auf den ersten Ordner.
+        if (in_array('.', explode('/', $path), true)) {
+            return '';
+        }
 
         return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
     }
@@ -1222,7 +1226,8 @@ class MediaService {
         if ($absolute instanceof WP_Error || !is_file($absolute) || $this->isProtectedPath($path)) {
             return new WP_Error('invalid_target_path', 'Die Datei wurde nicht gefunden.');
         }
-        if ($path === 'member' || str_starts_with($path, 'member/') || $this->isInSystemFolder($path)) {
+        // Bilder aus dem Editor der Mitglieder liegen unter `editorjs/user-<id>/`.
+        if (preg_match('#^(?:member|editorjs/user-\d+)(?:/|$)#i', $path) === 1 || $this->isInSystemFolder($path)) {
             return new WP_Error('private_file', 'Für Dateien von Mitgliedern und Systemordner gibt es keine Vorschläge.');
         }
 

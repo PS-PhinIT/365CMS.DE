@@ -102,6 +102,8 @@ T::run('Ausgabe: Fokuspunkt und Fassungsnummer', static function (): void {
     T::same('<img src=\'/uploads/%C3%BC%20b.png\' class="x" style="--cms-focus:1% 2%;color:red">', $run('<img src=\'/uploads/%C3%BC%20b.png\' class="x" style="color:red">'), 'vorhandenes style ergänzt, kodierter Name');
     T::same('<a href="//cms.example.test/uploads/doc.pdf?v=5">x</a>', $run('<a href="//cms.example.test/uploads/doc.pdf">x</a>'), 'Links auf Dateien');
     T::same('<img style="--cms-focus:30% 20%" src="https://cms.example.test/media-file?path=bild.jpg&amp;disposition=inline&amp;v=17">', $run('<img src="https://cms.example.test/media-file?path=bild.jpg&amp;disposition=inline">'), 'geschützte Auslieferung');
+    T::same('<img alt="a style=\'b" src="/uploads/bild.jpg?v=17" title="c\'d">', str_replace(' style="--cms-focus:30% 20%"', '', $run('<img alt="a style=\'b" src="/uploads/bild.jpg" title="c\'d">')), 'Text in anderen Attributen bleibt');
+    T::same('<img style="--cms-focus:30% 20%" alt="x src=\'/uploads/bild.jpg\'"src="/uploads/bild.jpg?v=17">', $run('<img alt="x src=\'/uploads/bild.jpg\'"src="/uploads/bild.jpg">'), 'Adresse im Alternativtext bleibt');
     foreach ([
         '<img src="https://fremd.example/uploads/bild.jpg">',
         '<img src="/uploads/bild.jpg?w=3">',
@@ -166,6 +168,15 @@ T::run('Teilstücke: Ablauf, Fortsetzen und Grenzen', static function () use ($t
     T::same('chunk_quota', $code($service->start(3, ['size' => 600, 'name' => 'b.jpg', 'target' => ''], 5, 1000)), 'offene Uploads zählen zum Kontingent');
     $service->start(3, ['size' => 1, 'name' => 'c.jpg', 'target' => ''], 2);
     T::same('chunk_too_many', $code($service->start(3, ['size' => 1, 'name' => 'd.jpg', 'target' => ''], 2)), 'Grenze offener Uploads');
+    foreach (glob($service->directory() . '*.part') as $part) {
+        touch($part, time() - 1000);
+    }
+    $service->start(3, ['size' => 2, 'name' => 'e.jpg', 'target' => ''], 2);
+    T::same('ok', $code($service->start(3, ['size' => 1, 'name' => 'd.jpg', 'target' => ''], 2)), 'unterbrochene Uploads weichen neuen');
+    T::same('chunk_too_many', $code($service->start(3, ['size' => 1, 'name' => 'f.jpg', 'target' => ''], 2)), 'laufende bleiben');
+    $gone = $service->start(5, ['size' => 9, 'name' => 'g.jpg', 'target' => '']);
+    $service->abort(5, $gone['id']);
+    T::check($code($service->append(5, $gone['id'], 0, $chunk('x'))) === 'chunk_unknown' && !is_file($service->directory() . $gone['id'] . '.part'), 'Teilstück nach Abbruch legt nichts an');
     foreach ([['size' => 0], ['size' => -5], ['name' => ''], ['name' => str_repeat('x', 300)]] as $bad) {
         T::same('chunk_invalid', $code($service->start(4, $bad + ['size' => 5, 'name' => 'x.jpg', 'target' => ''])), 'ungültige Angaben ' . json_encode(array_keys($bad)));
     }
@@ -397,6 +408,11 @@ T::run('HTTP: Alternativtext-Vorschlag', static function () use ($edit, $image, 
     T::same([200, '[MOCK AI] Beispieltext für dieses Bild'], [$result['status'], $result['text'] ?? ''], json_encode($result) ?: '');
     $private = (string) (glob($site->dir . '/uploads/member/user-*/*')[0] ?? '');
     T::same(422, $edit(['action' => 'suggest_alt', 'path' => substr($private, strlen($site->dir . '/uploads/'))])['status'], 'Dateien von Mitgliedern nie');
+    @mkdir($site->dir . '/uploads/editorjs/user-5', 0755, true);
+    copy($private, $site->dir . '/uploads/editorjs/user-5/bild.jpg');
+    foreach (['./' . substr($private, strlen($site->dir . '/uploads/')), 'editorjs/user-5/bild.jpg'] as $path) {
+        T::same(422, $edit(['action' => 'suggest_alt', 'path' => $path])['status'], 'auch nicht über ' . $path);
+    }
     $row = $site->pdo()->prepare('SELECT alt_text FROM cms_media WHERE filepath = ?');
     $row->execute([$image]);
     T::same('Motiv', $row->fetchColumn(), 'nichts gespeichert');

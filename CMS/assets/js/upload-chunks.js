@@ -130,7 +130,13 @@
         return fingerprint(file).then(function (print) {
             return start(print, 0);
         }).then(function (upload) {
-            return append(upload, upload.offset, 0).then(function () {
+            return append(upload, upload.offset, 0).catch(function (error) {
+                if (temporary(error)) {
+                    throw error;
+                }
+                // Endgültig abgelehnt: Platz auf dem Server gleich freigeben.
+                return send({ chunk_action: 'abort', upload_id: upload.id }).catch(function () {}).then(function () { throw error; });
+            }).then(function () {
                 return options.purpose === 'replace' ? { upload_id: upload.id } : send({ chunk_action: 'finish', upload_id: upload.id });
             });
         });

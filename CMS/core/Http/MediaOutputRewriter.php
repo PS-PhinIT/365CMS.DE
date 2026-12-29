@@ -26,7 +26,9 @@ if (!defined('ABSPATH')) {
 final class MediaOutputRewriter
 {
     private const string TAGS = '~<(script|style|textarea|title|template)\b[^>]*+>|<(?:img|source|video|audio|link|a)\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i';
-    private const string ATTRIBUTES = '~(\s(?:src|srcset|imagesrcset|data-src|data-srcset|poster|href)\s*=\s*)("[^"]*+"|\'[^\']*+\')~i';
+    /** Jedes Attribut mit Wert in Anführungszeichen; so zählt nie Text, der innerhalb eines anderen Werts steht. */
+    private const string ATTRIBUTES = '~((?:\s|/|(?<=["\']))([^\s"\'>/=]++)\s*=\s*)("[^"]*+"|\'[^\']*+\')~';
+    private const array URL_ATTRIBUTES = ['src', 'srcset', 'imagesrcset', 'data-src', 'data-srcset', 'poster', 'href'];
 
     public static function process(string $html): string
     {
@@ -94,6 +96,10 @@ final class MediaOutputRewriter
         $focus = '';
         $isImage = strncasecmp($tag, '<img', 4) === 0;
         $changed = preg_replace_callback(self::ATTRIBUTES, static function (array $attribute) use ($urls, $lookup, $isImage, &$focus): string {
+            if (!in_array(strtolower($attribute[2]), self::URL_ATTRIBUTES, true)) {
+                return $attribute[0];
+            }
+
             return $attribute[1] . preg_replace_callback($urls, static function (array $url) use ($lookup, $isImage, &$focus): string {
                 $delivered = ($url[2] ?? '') !== '';
                 $raw = html_entity_decode($delivered ? $url[2] : $url[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
@@ -103,7 +109,7 @@ final class MediaOutputRewriter
                 }
 
                 return $url[0] . (isset($entry['v']) ? ($delivered ? '&amp;v=' : '?v=') . (int) $entry['v'] : '');
-            }, $attribute[2]);
+            }, $attribute[3]);
         }, $tag);
         if (!is_string($changed)) {
             return $tag;
@@ -113,10 +119,16 @@ final class MediaOutputRewriter
         }
         $declaration = '--cms-focus:' . $focus;
         // Vorhandenes style-Attribut ergänzen, sonst eines anlegen; `InlineStyleRewriter` macht daraus eine Klasse (CSP).
-        $count = 0;
-        $styled = preg_replace_callback('~(\sstyle\s*=\s*)(["\'])(.*?)\2~is', static fn (array $style): string => $style[1] . $style[2]
-            . $declaration . ';' . $style[3] . $style[2], $changed, 1, $count);
+        $found = false;
+        $styled = preg_replace_callback(self::ATTRIBUTES, static function (array $attribute) use ($declaration, &$found): string {
+            if ($found || strtolower($attribute[2]) !== 'style') {
+                return $attribute[0];
+            }
+            $found = true;
 
-        return $count > 0 && is_string($styled) ? $styled : substr_replace($changed, ' style="' . $declaration . '"', 4, 0);
+            return $attribute[1] . $attribute[3][0] . $declaration . ';' . substr($attribute[3], 1);
+        }, $changed);
+
+        return $found && is_string($styled) ? $styled : substr_replace($changed, ' style="' . $declaration . '"', 4, 0);
     }
 }
