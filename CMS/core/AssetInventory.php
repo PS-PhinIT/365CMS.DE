@@ -354,6 +354,18 @@ final class AssetInventory
     ];
 
     /**
+     * Mitgelieferte Fremdpakete ohne Ladeprüfung und Dateigrößen (4.4.3: Stückliste).
+     *
+     * @return list<array{name: string, version: string, license: string, url: string, purpose: string, change: string}>
+     */
+    public static function libraries(): array
+    {
+        return array_map(static fn (array $library): array => [
+            'name' => $library[0], 'version' => $library[2], 'license' => $library[5], 'url' => $library[3], 'purpose' => $library[7], 'change' => self::CHANGES[$library[0]] ?? '',
+        ], self::LIBRARIES);
+    }
+
+    /**
      * @return list<array{name: string, path: string, version: string, url: string, category: string, license: string,
      *     website: string, purpose: string, own: bool, modified: bool, change: string, upstream: string, outdated: bool,
      *     loadable: ?bool, used_by: string, size: int, minified: int, available: bool}>

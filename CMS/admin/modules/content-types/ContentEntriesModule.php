@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Security;
+use CMS\Services\AI\AiRoleAccess;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -113,11 +114,13 @@ final class ContentEntriesModule
     /** @param array<string, mixed> $data @return array<string, mixed> */
     private function editContext(array $data): array
     {
+        $aiTasks = $data['ai_tasks'] = AiRoleAccess::tasks();
+
         return [
             'section' => 'edit',
             'page_title' => $this->type->singular . ((int) $data['entry']['id'] > 0 ? ' bearbeiten' : ' anlegen'),
             'data' => $data,
-            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js')]],
+            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
         ];
     }

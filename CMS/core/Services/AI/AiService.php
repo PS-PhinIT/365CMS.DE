@@ -421,7 +421,7 @@ final class AiService
 
         $execution = $this->executionService->execute(
             $configuration,
-            $task === 'summary' ? 'content_summary' : 'content_rewrite',
+            in_array($task, ['summary', 'teaser'], true) ? 'content_summary' : 'content_rewrite',
             max(0, (int) ($request['user_id'] ?? 0)),
             $inputCharacterCount,
             function (AiProviderInterface $provider) use ($task, $brief, $context, $tone, $locale, $promptsConfig): array {
@@ -633,7 +633,7 @@ final class AiService
     {
         $value = strtolower(trim($value));
 
-        if (!in_array($value, ['summary', 'outline', 'cta'], true)) {
+        if (!in_array($value, ['summary', 'teaser', 'rewrite', 'outline', 'cta'], true)) {
             throw new \InvalidArgumentException('Die gewählte Content-Aktion ist nicht erlaubt.');
         }
 

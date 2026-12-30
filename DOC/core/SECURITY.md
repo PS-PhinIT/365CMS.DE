@@ -220,6 +220,13 @@ php RELEASE/tools/sign-update.php verify --package=RELEASE/365CMS-<v>-update.zip
 
 Sicherheits-Audit unter `/admin/security-audit` ([../admin/security/SECURITY-AUDIT.md](../admin/security/SECURITY-AUDIT.md)), Checkliste [../admin/PRUEF-CHECKLISTE.md](../admin/PRUEF-CHECKLISTE.md).
 
+### 11. Lücken melden und Stückliste (seit 4.4.3)
+
+- **Lücke in 365CMS:** vertraulich an `security@365cms.de`, nicht als öffentliches Issue. Ablauf und Umfang stehen in der [Sicherheitsrichtlinie](../../.github/SECURITY.md) des Repositorys; die Adresse steht auch unter *Diagnose → Assets* und in der Stückliste.
+- **Lücke auf einer Website mit 365CMS:** `/.well-known/security.txt` nennt die Kontaktadresse des Betreibers, nicht die des Projekts.
+- **Stückliste:** Welche Bibliotheken in welcher Version enthalten sind, steht als CycloneDX-Datei bereit ([DIAGNOSE.md](../admin/diagnose/DIAGNOSE.md#stückliste-sbom-seit-443)).
+
+Stückliste und Meldeweg sind technische Grundlagen, wie sie der Cyber Resilience Act (EU) von Herstellern verlangt. Ob und in welcher Rolle er für 365CMS oder für Dich als Betreiber gilt, ist damit nicht geklärt; das ist eine rechtliche Frage.
 
 ### Verwandte Dokumente
 

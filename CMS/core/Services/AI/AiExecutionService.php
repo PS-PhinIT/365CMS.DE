@@ -31,7 +31,8 @@ final class AiExecutionService
     {
         $providers = is_array($configuration['providers'] ?? null) ? $configuration['providers'] : [];
         $features = is_array($configuration['features'] ?? null) ? $configuration['features'] : [];
-        $quotas = is_array($configuration['quotas'] ?? null) ? $configuration['quotas'] : [];
+        // 4.4.3 (F8-8): Kontingent der Rolle statt des allgemeinen, falls gesetzt.
+        $quotas = AiRoleAccess::applyTo(is_array($configuration['quotas'] ?? null) ? $configuration['quotas'] : [], $userId);
         $primaryConfig = $this->resolveProviderConfig($providers, (string) ($providers['active_provider_id'] ?? ''));
         // Audit 4.3.6 (AIHUB-08): ein Aufrufbudget für die ganze Anfrage, geteilt von Wiederholungen und Fallback.
         $callBudget = new AiCallBudget();

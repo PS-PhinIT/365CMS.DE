@@ -270,9 +270,9 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 
 | Library | Verifizierter Stand | Einbindung im Code |
 |---|---|---|
-| `dompurify` | 3.5.0 (`purify.min.js`) | `cms_csp_runtime_tags()` in `includes/functions/options-runtime.php` zusammen mit `js/cms-csp-runtime.js` |
+| `dompurify` | 3.5.2 (`purify.min.js`) | `cms_csp_runtime_tags()` in `includes/functions/options-runtime.php` zusammen mit `js/cms-csp-runtime.js` |
 | `editorjs` | 2.31.7 + 27 Plugin-UMDs | `EditorJsService` / `EditorJsAssetService` |
-| `tabler` | 1.6.1 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
+| `tabler` | 1.8.6 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
 | `photoswipe` | 5.4.4 (ESM-Build) | `Bootstrap.php` (Customizer `performance.enable_photoswipe`), `js/photoswipe-init.js` |
 | `tabler-icons` | 3.48.0 | Admin-Header (lokal) |
 | `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache nur `cache/htmlpurifier`, seit 4.3.6 kein Rückfall auf das Temp-Verzeichnis) |

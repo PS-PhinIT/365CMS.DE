@@ -12,6 +12,7 @@ use CMS\Logger;
 use CMS\Services\AI\AiService;
 use CMS\Services\AI\AiSettingsService;
 use CMS\Services\AI\AiQuotaService;
+use CMS\Services\AI\AiRoleAccess;
 
 final class AiServicesModule
 {
@@ -86,6 +87,9 @@ final class AiServicesModule
             if ($section === 'overview') {
                 $configuration = $this->attachOverviewInsights($configuration);
             }
+            if ($section === 'settings') {
+                $configuration['quota_roles'] = $this->quotaRoles();
+            }
 
             return $configuration;
         } catch (\Throwable $e) {
@@ -103,6 +107,34 @@ final class AiServicesModule
 
             return $fallback;
         }
+    }
+
+    /**
+     * Rollen für die Kontingente (4.4.3, F8-8), ohne „admin“, mit den Aufgaben, die ihre Rechte erlauben.
+     *
+     * @return array<string, array{label: string, tasks: list<string>}>
+     */
+    private function quotaRoles(): array
+    {
+        $definitions = cms_get_default_role_definitions();
+        $roles = array_keys($definitions);
+        foreach ($this->db?->get_results("SELECT DISTINCT role FROM {$this->dbPrefix}role_permissions UNION SELECT DISTINCT role FROM {$this->dbPrefix}users") ?? [] as $row) {
+            $roles[] = (string) $row->role;
+        }
+        $labels = ['summary' => 'Kurztext vorschlagen', 'rewrite' => 'Kurztext überarbeiten', 'translate' => 'Übersetzen'];
+        $result = [];
+        foreach (array_unique($roles) as $role) {
+            if ($role === '' || $role === 'admin') {
+                continue;
+            }
+            $capabilities = cms_load_role_capabilities($role);
+            $result[$role] = [
+                'label' => (string) ($definitions[$role]['display_name'] ?? cms_humanize_role_slug($role)),
+                'tasks' => array_values(array_filter($labels, static fn (string $task): bool => !empty($capabilities[AiRoleAccess::TASKS[$task][0]]), ARRAY_FILTER_USE_KEY)),
+            ];
+        }
+
+        return $result;
     }
 
     /** @return array<string, mixed> */
@@ -920,6 +952,8 @@ final class AiServicesModule
                 'daily_chars_per_user' => $this->sanitizeInt((int) ($post['daily_chars_per_user'] ?? 120000), 500, 2000000),
                 'daily_provider_calls_per_user' => $this->sanitizeInt((int) ($post['daily_provider_calls_per_user'] ?? 1000), 10, 1000000),
                 'monthly_requests_per_provider' => $this->sanitizeInt((int) ($post['monthly_requests_per_provider'] ?? 5000), 10, 1000000),
+                // 4.4.3 (F8-8): KI für weitere Rollen
+                'roles' => AiRoleAccess::normalizeRoles($post['role_quotas'] ?? []),
             ];
 
             if (!$this->settings->saveQuotas($values)) {

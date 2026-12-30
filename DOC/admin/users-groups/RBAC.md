@@ -9,7 +9,7 @@ Roles and capabilities are managed at `/admin/roles` (`CMS/admin/roles.php` → 
 
 **Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks, API integrations), which the role `moderator` cannot open. Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
 
-The AI capabilities `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` and `use_ai_seo_meta` are granted to the default role editor but currently take effect for admins only: every AI endpoint requires role `admin` first. Since 4.3.6 the role matrix marks them as “derzeit nur Admin”.
+The AI capabilities `use_ai_translation`, `use_ai_rewrite` and `use_ai_summary` take effect for non-admin roles once an administrator sets a daily quota for the role under *AI settings* (since 4.4.3); `use_ai_seo_meta` still takes effect for admins only.
 
 ## Deutsch
 
@@ -18,7 +18,7 @@ The AI capabilities `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` and
 | Rolle | Anzeigename | Kernrechte (Standard) |
 |---|---|---|
 | `admin` | Administrator | **alle** Capabilities (fest in `Auth::hasCapability()`) |
-| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*` (derzeit nur Admin, siehe unten), `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten) und `blocks.reusable` |
+| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*` (nur mit Kontingent, siehe unten), `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten) und `blocks.reusable` |
 | `author` | Autor | `edit_own_posts`, `pages.view/create/edit`, `posts.view/create/edit`, `media.view/upload`, `comments.view`, `posts.publish` |
 | `member` | Mitglied | `read`, `edit_profile`, `view_content`, `*.view`, `community.view`, `community.participate` |
 | `moderator` | Moderator (seit 4.2.0, Systemrolle) | wie `member`, zusätzlich `community.moderate`; kein Zugang zu `/admin` |
@@ -37,7 +37,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Themes | `themes.view`, `themes.activate`, `themes.customize`, `themes.install` |
 | Plugins | `plugins.view`, `plugins.activate`, `plugins.install`, `plugins.settings` |
 | Einstellungen | `settings.view`, `settings.edit`, `settings.system`, `manage_settings`, `manage_system`, `manage_alerts` (seit 4.3.0) |
-| KI | `manage_ai_services`, `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary`, `use_ai_seo_meta` (die vier `use_ai_*`: derzeit nur Admin, siehe unten) |
+| KI | `manage_ai_services`, `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary`, `use_ai_seo_meta` (die `use_ai_*` wirken erst mit Kontingent, `use_ai_seo_meta` derzeit nur für Admins, siehe unten) |
 | Analyse | `view_analytics` |
 | Kommentare | `comments.view`, `comments.moderate`, `comments.delete` |
 | Inhalte & Redaktion | `manage_trash`, `view_editorial_calendar`, `manage_translations`, `import_export` |
@@ -91,9 +91,16 @@ Der Schritt überschreibt nie eine vorhandene Zeile: Ein ausdrücklich entzogene
 
 `manage_alerts` erlaubt auf der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`), die Alarm-Einstellungen zu ändern, Alarme zu bestätigen, (seit 4.3.3) offene Alarme von Hand zu entwarnen, einen Testalarm auszulösen, Plugin-Alarmtypen einzustellen und (seit 4.3.2) Empfänger, Mail-Schalter und Schwellen zu speichern; zusätzlich zum Zugang der Monitoring-Seiten (Admin mit `manage_settings`), der auch zum Ansehen genügt. Die Test-E-Mail braucht das Recht nicht. Ohne das Recht sind diese Formulare gesperrt. Da die Monitoring-Seiten nur die Rolle `admin` erreicht und `admin` jedes Recht besitzt (auch bei `granted = 0` in der Matrix), wirkt die Sperre im Backend derzeit nicht; das Recht ist für eine spätere Öffnung der Seite vorgesehen. Den einmaligen Schritt `capabilities_v28` führt das Datenbank-Update auf Schema v28 aus. Er trägt das Recht nur für `admin` ein und überschreibt keine vorhandene Zeile. Andere Rollen erhalten es nur ausdrücklich in der Matrix. Über die Registrierung ist es nie vergebbar (`UserService::REGISTRATION_BLOCKED_CAPABILITIES`).
 
-### KI-Rechte `use_ai_*`: derzeit nur Admin (seit 4.3.6 gekennzeichnet)
+### KI-Rechte `use_ai_*` (für weitere Rollen seit 4.4.3)
 
-Die Standardrolle Redakteur erhält `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` (`CMS/includes/functions/roles.php`, Standardmatrix in `RolesModule`). Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Übersetzung in `translations.php`) und alle KI-Seiten verlangen aber zuerst die Rolle `admin`; `use_ai_rewrite` und `use_ai_summary` prüft derzeit keine Stelle. Die Rechte wirken damit derzeit nur für Admins. Die Rollenmatrix zeigt sie mit dem Hinweis „derzeit nur Admin“ (`RolesModule::ADMIN_ONLY_CAPABILITIES`). Die Vergabe an Redakteure bleibt bestehen, damit eine spätere Freigabe der KI-Funktionen für weitere Rollen (geplant für 4.4.3, mit Kontingent je Rolle) ohne Neuvergabe wirkt.
+| Recht | Funktion | andere Rollen als `admin` |
+|---|---|---|
+| `use_ai_summary` | Kurztext aus dem Inhalt vorschlagen | mit Kontingent |
+| `use_ai_rewrite` | Kurztext überarbeiten | mit Kontingent |
+| `use_ai_translation` | Eintrag aus dem Deutschen ins Englische übersetzen | mit Kontingent |
+| `use_ai_seo_meta` | SEO-Metadaten im Beitrags- und Seiteneditor | Kontingent hilft nicht, derzeit nur Admin: Diese Editoren öffnen nur Admins |
+
+Das Recht allein genügt nicht. Unter *KI-Einstellungen → Quotas & technische Limits → KI für weitere Rollen* braucht die Rolle ein Tageskontingent (`Services\AI\AiRoleAccess`). Ohne Eintrag bleibt die KI für sie zu, auch für die Standardrolle Redakteur, die diese Rechte schon lange besitzt: Ein Update schaltet also nichts von selbst frei. Die Funktionen erscheinen im Editor [eigener Inhaltstypen](../pages-posts/CONTENT-TYPES.md), dem einzigen Editor, den andere Rollen öffnen. Einzelheiten: [AI-SERVICES.md](../ai/AI-SERVICES.md#ki-für-weitere-rollen-seit-443).
 
 ### Auflösung zur Laufzeit
 
@@ -104,7 +111,7 @@ Die Standardrolle Redakteur erhält `use_ai_translation`, `use_ai_rewrite`, `use
 
 ### Wichtig: Adminbereich nur für `admin`
 
-`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, direkt auf die Startseite des Mitgliederbereichs umgeleitet (`/member/dashboard` bzw. `/member/profile`, `MemberRouter::memberHomePath()`). Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`, seit 4.4.0 *API-Integrationen* `api.manage`) öffnen auch Rollen mit der jeweiligen Capability. Auf *Rechnungen* verlangen die Schreibaktionen seit 4.3.6 zusätzlich `invoices.manage` bzw. `manage_settings`. Feingranulare Rechte wirken daher auf:
+`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, direkt auf die Startseite des Mitgliederbereichs umgeleitet (`/member/dashboard` bzw. `/member/profile`, `MemberRouter::memberHomePath()`). Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`, seit 4.4.0 *API-Integrationen* `api.manage`) und die Einträge eigener Inhaltstypen (`edit_content_<typ>`, `manage_content_<typ>`) öffnen auch Rollen mit der jeweiligen Capability. Auf *Rechnungen* verlangen die Schreibaktionen seit 4.3.6 zusätzlich `invoices.manage` bzw. `manage_settings`. Feingranulare Rechte wirken daher auf:
 
 - Member-Bereich und Plugin-Bereiche im Member-Dashboard,
 - JSON-API (`/api/v1/…`, z. B. `/api/v1/admin/posts`) und Upload-Endpunkte (`/api/upload`, `/api/media`),

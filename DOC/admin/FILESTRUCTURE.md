@@ -55,6 +55,7 @@ CMS/admin/
 | `content-entries.php` | Einträge eines Inhaltstyps (`/admin/content-entries?type=<schlüssel>`, Rechte `edit_content_<schlüssel>`/`manage_content_<schlüssel>`), Modul `modules/content-types/ContentEntriesModule.php`, Views `views/content-entries/{index,list,edit}.php` |
 | `translation-service.php` | JSON-Endpunkt: deutsche Editor-Inhalte mit dem Übersetzungsdienst nach Englisch |
 | `link-suggestions.php` | JSON-Endpunkt: Vorschläge für interne Links zum Text im Editor (4.4.2) |
+| `ai-assist.php` | JSON-Endpunkt: Kurztext vorschlagen, überarbeiten und übersetzen im Editor eigener Inhaltstypen (4.4.3) |
 | `translations.php` | *Übersetzungen* (`/admin/translations`, Recht `manage_translations`), Modul `modules/translations/TranslationsModule.php`, Views `views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service,translation-exchange,translation-glossary}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |
 | `webhooks.php` | *Webhooks* (`/admin/webhooks`, Recht `webhooks.manage`), View `views/system/webhooks.php` |

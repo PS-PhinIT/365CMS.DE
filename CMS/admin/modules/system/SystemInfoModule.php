@@ -245,6 +245,7 @@ class SystemInfoModule
             'snooze_warning_center_warning' => $this->snoozeWarningCenterWarning($post),
             'restore_warning_center_warning' => $this->restoreWarningCenterWarning($post),
             'export_diagnostic_report' => $this->exportDiagnosticReport(),
+            'export_sbom' => $this->exportSbom(),
             'clear_logs' => $this->clearLogs(),
             'clear_cms_log' => $this->clearCmsLog($post),
             'clear_all_cms_logs' => $this->clearAllCmsLogs(),
@@ -505,6 +506,19 @@ class SystemInfoModule
                 'error_report'
             );
         }
+    }
+
+    /** Stückliste der mitgelieferten Bibliotheken herunterladen (4.4.3, V50-61). */
+    private function exportSbom(): never
+    {
+        $json = \CMS\Services\Security\SbomService::json();
+        header('Content-Type: application/vnd.cyclonedx+json; version=1.6');
+        header('Content-Disposition: attachment; filename="' . \CMS\Services\Security\SbomService::fileName() . '"');
+        header('Content-Length: ' . strlen($json));
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo $json; // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- feste Daten, kein HTML
+        exit;
     }
 
     private function exportDiagnosticReport(): array

@@ -63,6 +63,14 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
                 </div>
                 <div class="text-secondary small mt-2" id="assetCounter" aria-live="polite"><?php echo count($assets); ?> von <?php echo count($assets); ?> Einträgen</div>
                 <div class="text-secondary small">Upstream-Stände bei npm und Packagist abgefragt am <?php echo $escape($checked); ?>, keine Live-Abfrage.</div>
+                <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?php echo $escape($csrfToken ?? ''); ?>">
+                        <input type="hidden" name="action" value="export_sbom">
+                        <button type="submit" class="btn btn-outline-primary"><i class="ti ti-download me-1" aria-hidden="true"></i>Stückliste (SBOM) herunterladen</button>
+                    </form>
+                    <div class="text-secondary small">CycloneDX 1.6 (JSON), nur der Core, ohne Plugins und Themes. Sicherheitslücke in 365CMS gefunden? Bitte vertraulich an <a href="mailto:<?php echo $escape(\CMS\Services\Security\SbomService::SECURITY_CONTACT); ?>"><?php echo $escape(\CMS\Services\Security\SbomService::SECURITY_CONTACT); ?></a> melden.</div>
+                </div>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">

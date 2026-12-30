@@ -36,6 +36,7 @@ Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 40
 | `POST /admin/ai-translate-editorjs` | `admin_ai_editorjs_translation` | KI-Übersetzung von Editor.js-Inhalten (blockweise) |
 | `POST /admin/translation-service` | `admin_translation_service` | Übersetzungsdienst (DeepL, Google Translate) für die englische Ansicht; Antwort wie bei der KI-Übersetzung, gespeichert wird nichts |
 | `POST /admin/link-suggestions` | `admin_link_suggestions` | Vorschläge für interne Links zum Text im Editor (4.4.2); nur mit Bearbeitungsrecht am Inhalt, gespeichert wird nichts |
+| `POST /admin/ai-assist` | `admin_ai_assist` | KI-Hilfe im Editor eigener Inhaltstypen (4.4.3); auch für Rollen mit Recht und Kontingent, gespeichert wird nichts |
 | `POST /admin/ai-generate-seo-metadata` | `admin_ai_seo_metadata` | KI-SEO-Metadaten |
 | `POST /admin/media-edit-api` | `admin_media_edit` | Mediathek: `save` (Alternativtext, Fokuspunkt), `crop`, `replace`, `suggest_alt`; Capability `manage_media` |
 | `POST /admin/error-report` | `admin_error_report` | Fehlerbericht speichern |

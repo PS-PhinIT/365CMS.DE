@@ -314,6 +314,8 @@ final class EditorJsAssetService
                     alert('Editor.js konnte nicht initialisiert werden. Bitte Seite neu laden oder Logs prüfen.');
                     return;
                 }
+                // Für Skripte neben dem Editor (4.4.3: KI-Hilfe), die Inhalt lesen oder einsetzen.
+                holderEl.cmsEditorInstance = editor;
 
                 var toolbar = document.getElementById('<?php echo $holderId; ?>_toolbar');
                 if (toolbar) {

@@ -173,6 +173,7 @@ const NOT_IN_MENU = [
     'admin/ai-generate-seo-metadata.php' => ['endpoint', 'KI: SEO-Metadaten erzeugen (JSON)'],
     'admin/ai-translate-editorjs.php' => ['endpoint', 'KI: Editor.js-Inhalte übersetzen (JSON)'],
     'admin/link-suggestions.php' => ['endpoint', 'Passende interne Links für den Text im Editor (JSON)'],
+    'admin/ai-assist.php' => ['endpoint', 'KI-Hilfe im Editor eigener Inhaltstypen (JSON)'],
     'admin/translation-service.php' => ['endpoint', 'Übersetzungsdienst: Editor-Inhalte nach Englisch (JSON)'],
     'admin/editorial-calendar-api.php' => ['endpoint', 'Redaktionskalender: Termine und Verschieben (JSON)'],
     'admin/content-exchange-api.php' => ['endpoint', 'Import/Export: Fortschritt von Export und Import (JSON)'],

@@ -32,6 +32,12 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 
 Eine Tabelle aller mitgelieferten Bibliotheken unter `CMS/assets/` und der eigenen Editor.js-Module: Name mit Zweck, Kategorie, Version in 365CMS, Lizenz, Pfad, Größe sowie GitHub- und Website-Link. Schriften sowie CSS und JS des CMS stehen nicht darin. Eigene Module stehen oben, tragen das Badge „Eigenes Modul“ (angepasste Pakete „Angepasst“) und verweisen auf das 365CMS-Repository. Dazu je Paket, welche Funktion es verwendet, der neueste Upstream-Stand (gepflegter Wert mit Prüfdatum, keine Live-Abfrage), bei angepassten Paketen die Art der Anpassung und bei PHP-Bibliotheken, ob sie sich auf diesem Server laden lassen. Suche und Kategoriefilter grenzen die Liste ein; fehlt die Datei, steht „Datei fehlt“ statt der Größe. Quelle ist `CMS\AssetInventory`; Details zu den Bibliotheken: [../../assets/README.md](../../assets/README.md). Seit 4.3.6 nennt die Spalte „Größe“ bei eigenen Modulen zusätzlich die Größe der ausgelieferten minifizierten Fassung (`.min`), sofern sie zur Quelle passt.
 
+#### Stückliste (SBOM, seit 4.4.3)
+
+„Stückliste (SBOM) herunterladen“ (`export_sbom`) liefert die mitgelieferten Fremdpakete als [CycloneDX 1.6](https://cyclonedx.org/) in JSON: Name, Version, Lizenz, Paketkennung (purl für npm oder Packagist), lokale Anpassungen und die Meldeadresse für Sicherheitslücken. Prüfwerkzeuge für bekannte Schwachstellen und die Dokumentation im Einkauf lesen dieses Format. Dieselbe Datei gibt `php CMS/cli.php sbom:export` aus, und zu jedem Release liegt sie unter `https://365cms.de/marketplace/core/365cms/sbom/365CMS-<version>-sbom.cdx.json`.
+
+Enthalten ist nur, was mit dem Core kommt, dazu die Pakete innerhalb von Paketen (Bootstrap und Popper in Tabler, DejaVu in dompdf). Plugins, Themes, PHP, Datenbank und Webserver fehlen. Bei angepassten Paketen sagt eine Fundstelle zur Version nichts darüber, ob der betroffene Teil in 365CMS noch enthalten ist.
+
 ### Fehlerreports
 
 Viele Admin-Fehlermeldungen bieten „Fehler melden“ an. Der Bericht wird über `POST /admin/error-report` (CSRF `admin_error_report`) mit Titel, Nachricht, Fehlercode, Quell-URL, Fehlerdaten und Kontext in `cms_error_reports` gespeichert und erscheint unter `/admin/diagnose`.

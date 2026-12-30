@@ -971,6 +971,25 @@ if (empty($summary['translation_ready'])) {
                                 <input id="fld-monthly_requests_per_provider" type="number" class="form-control" name="monthly_requests_per_provider" min="10" max="1000000" value="<?php echo (int) ($quotas['monthly_requests_per_provider'] ?? 5000); ?>">
                             </div>
                         </div>
+                        <?php $quotaRoles = (array) ($data['quota_roles'] ?? []); if ($quotaRoles !== []): ?>
+                        <h4 class="mt-4 mb-1" id="ai-role-quotas">KI für weitere Rollen</h4>
+                        <p class="text-secondary">Administratoren nutzen die Werte oben. Andere Rollen sehen die KI-Hilfe im Editor eigener Inhaltstypen erst, wenn hier Anfragen eingetragen sind und die Rolle das passende Recht hat. Das Kontingent gilt je Konto und Tag.</p>
+                        <div class="table-responsive">
+                            <table class="table table-vcenter" aria-labelledby="ai-role-quotas">
+                                <thead><tr><th scope="col">Rolle</th><th scope="col">Anfragen je Tag</th><th scope="col">Zeichen je Tag</th></tr></thead>
+                                <tbody>
+                                <?php foreach ($quotaRoles as $quotaRole => $quotaRoleInfo): ?>
+                                    <?php $quotaRoleValue = (array) ($quotas['roles'][$quotaRole] ?? []); $quotaRoleKey = htmlspecialchars((string) $quotaRole, ENT_QUOTES); $quotaRoleLabel = htmlspecialchars($quotaRoleInfo['label'], ENT_QUOTES); ?>
+                                    <tr>
+                                        <th scope="row" class="fw-normal"><?php echo $quotaRoleLabel; ?><div class="small text-secondary"><?php echo $quotaRoleInfo['tasks'] === [] ? 'kein KI-Recht in der Rollenverwaltung' : htmlspecialchars(implode(', ', $quotaRoleInfo['tasks'])); ?></div></th>
+                                        <td><input type="number" class="form-control" name="role_quotas[<?php echo $quotaRoleKey; ?>][requests]" min="0" max="<?php echo \CMS\Services\AI\AiRoleAccess::REQUESTS_MAX; ?>" value="<?php echo isset($quotaRoleValue['requests']) ? (int) $quotaRoleValue['requests'] : ''; ?>" placeholder="keine KI" aria-label="Anfragen je Tag für <?php echo $quotaRoleLabel; ?>"></td>
+                                        <td><input type="number" class="form-control" name="role_quotas[<?php echo $quotaRoleKey; ?>][chars]" min="<?php echo \CMS\Services\AI\AiRoleAccess::CHARS_MIN; ?>" max="<?php echo \CMS\Services\AI\AiRoleAccess::CHARS_MAX; ?>" value="<?php echo isset($quotaRoleValue['chars']) ? (int) $quotaRoleValue['chars'] : ''; ?>" placeholder="20000" aria-label="Zeichen je Tag für <?php echo $quotaRoleLabel; ?>"></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </form>
             </div>

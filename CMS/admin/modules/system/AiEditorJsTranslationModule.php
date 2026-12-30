@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\AI\AiQuotaExceededException;
 use CMS\Services\AI\AiService;
 
 final class AiEditorJsTranslationModule
@@ -106,6 +107,8 @@ final class AiEditorJsTranslationModule
                 'error' => self::CHUNK_SESSION_INVALID_MESSAGE,
                 'error_code' => 'chunk_session_invalid',
             ];
+        } catch (AiQuotaExceededException $e) {
+            return ['success' => false, 'error' => $e->getMessage(), 'error_code' => 'not_retryable'];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('admin.ai-translate')->error('Editor.js-AI-Übersetzung konnte nicht verarbeitet werden.', [
                 'exception' => $e::class,

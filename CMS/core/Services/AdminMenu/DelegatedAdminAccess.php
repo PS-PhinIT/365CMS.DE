@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace CMS\Services\AdminMenu;
 
 use CMS\Auth;
+use CMS\Services\AI\AiRoleAccess;
 use CMS\Services\Content\Types\ContentTypeRepository;
 
 if (!defined('ABSPATH')) {
@@ -31,6 +32,7 @@ final class DelegatedAdminAccess
 
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
     public const CONTENT_ENTRIES_PAGE = 'content-entries';
+    public const AI_ASSIST_PAGE = 'ai-assist';
 
     public static function capabilityFor(string $page): ?string
     {
@@ -60,6 +62,11 @@ final class DelegatedAdminAccess
             }
 
             return false;
+        }
+
+        // 4.4.3 (F8-8): KI-Hilfe im Editor eigener Inhaltstypen; Typ und Aufgabe prüft der Endpunkt.
+        if ($page === self::AI_ASSIST_PAGE) {
+            return array_any(array_keys(AiRoleAccess::TASKS), AiRoleAccess::allows(...)) && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
         return isset(self::PAGES[$page]) && self::canAccess($page);

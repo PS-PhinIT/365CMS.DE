@@ -269,6 +269,12 @@ final class AiSettingsService
     }
 
     /** @return array<string, mixed> */
+    public function getQuotas(): array
+    {
+        return $this->normalizeQuotas($this->settings->getGroup(self::GROUP_QUOTAS));
+    }
+
+    /** @return array<string, mixed> */
     public function getConfiguration(): array
     {
         $providers = $this->normalizeProviders($this->settings->getGroup(self::GROUP_PROVIDERS));
@@ -714,6 +720,8 @@ final class AiSettingsService
             'daily_chars_per_user' => max(500, (int) ($stored['daily_chars_per_user'] ?? $defaults['daily_chars_per_user'])),
             'daily_provider_calls_per_user' => max(10, (int) ($stored['daily_provider_calls_per_user'] ?? $defaults['daily_provider_calls_per_user'])),
             'monthly_requests_per_provider' => max(10, (int) ($stored['monthly_requests_per_provider'] ?? $defaults['monthly_requests_per_provider'])),
+            // 4.4.3 (F8-8): Tageskontingent je Rolle; ohne Eintrag bleiben KI-Funktionen für die Rolle zu.
+            'roles' => AiRoleAccess::normalizeRoles($stored['roles'] ?? []),
         ];
     }
 
