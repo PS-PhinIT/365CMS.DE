@@ -25,6 +25,8 @@ final class LinkSuggestionMatcher
     private const int KEYPHRASE = 100;
     private const int TITLE = 90;
     private const int MAX_PARTIAL = 80;
+    private const int MAX_POSITIONS = 50;
+    private const float MAX_SECONDS = 5.0;
     private const int MAX_ANCHOR_WORDS = 8;
 
     /** Sprache => Klasse des Stemmers und Datei der Stoppwörter in TNTSearch. */
@@ -108,11 +110,18 @@ final class LinkSuggestionMatcher
         foreach ($segments as $number => $segment) {
             $texts[$number] = $this->tokens($segment);
             foreach ($texts[$number] as $position => [$stem]) {
-                $index[$stem][$number][] = $position;
+                // Wiederholungen darüber hinaus bringen keine bessere Stelle, kosten aber je Kandidat Zeit.
+                if (count($index[$stem][$number] ?? []) < self::MAX_POSITIONS) {
+                    $index[$stem][$number][] = $position;
+                }
             }
         }
         $found = [];
+        $deadline = microtime(true) + self::MAX_SECONDS;
         foreach ($only !== null ? array_intersect_key($this->candidates, array_flip($only)) : $this->candidates as $id => $candidate) {
+            if (microtime(true) > $deadline) {
+                break;
+            }
             $hit = null;
             foreach ([[$candidate['phrase'], self::KEYPHRASE], [$candidate['title'], self::TITLE]] as [$phrase, $score]) {
                 $hit ??= $this->sequence($phrase, $score, $texts, $index);

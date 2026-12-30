@@ -87,9 +87,7 @@ final class ContentTexts
      */
     public function pair(self $translation): array
     {
-        $types = static fn (self $texts): array => array_map(static fn (mixed $block): string => is_array($block) ? (string) ($block['type'] ?? '') : '', array_values(is_array($texts->document['blocks'] ?? null) ? $texts->document['blocks'] : []));
-        $blocks = static fn (self $texts): array => array_filter($texts->texts, 'is_int', ARRAY_FILTER_USE_KEY);
-        $same = $types($this) === $types($translation) && array_column($blocks($this), 1) === array_column($blocks($translation), 1);
+        $same = $this->sameStructure($translation);
         $pairs = [];
         foreach (array_keys($this->texts) as $key) {
             $text = is_string($key) || $same ? (string) ($translation->texts[$key][0] ?? '') : '';
@@ -99,6 +97,15 @@ final class ContentTexts
         }
 
         return $pairs;
+    }
+
+    /** Gleiche Folge der Blöcke mit gleich vielen Texten? */
+    public function sameStructure(self $other): bool
+    {
+        $types = static fn (self $texts): array => array_map(static fn (mixed $block): string => is_array($block) ? (string) ($block['type'] ?? '') : '', array_values(is_array($texts->document['blocks'] ?? null) ? $texts->document['blocks'] : []));
+        $blocks = static fn (self $texts): array => array_column(array_filter($texts->texts, 'is_int', ARRAY_FILTER_USE_KEY), 1);
+
+        return $types($this) === $types($other) && $blocks($this) === $blocks($other);
     }
 
     /** Enthält der Text Wörter? Zahlen und Zeichen brauchen keine Übersetzung. */

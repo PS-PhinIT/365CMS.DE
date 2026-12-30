@@ -53,7 +53,7 @@ Geladen werden GA4 und Tag Manager weiterhin erst nach der Einwilligung; vorher 
 | Marketing | `ad_storage`, `ad_user_data`, `ad_personalization` |
 | Funktional, Präferenzen | `functionality_storage`, `personalization_storage` |
 
-`security_storage` ist immer erlaubt. Ohne Marketing ist `ads_data_redaction` gesetzt. Wer nur *Marketing* erlaubt, lädt den Tag Manager, `analytics_storage` bleibt dort aber verweigert: Statistik-Tags im Container schreiben dann keine Cookies.
+`security_storage` ist immer erlaubt. Ohne Marketing ist `ads_data_redaction` gesetzt. Wer nur *Marketing* erlaubt, lädt den Tag Manager, `analytics_storage` bleibt dort aber verweigert: GA4-Tags im Container schreiben dann keine Cookies, melden Aufrufe aber weiter ohne Kennung an Google. Wer das nicht will, verlangt im Tag Manager bei diesen Tags unter *Einwilligungseinstellungen* zusätzlich `analytics_storage`.
 
 ### Datenschutz
 

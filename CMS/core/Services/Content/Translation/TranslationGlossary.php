@@ -128,7 +128,8 @@ final class TranslationGlossary
                     'case' => isset($row['case']) ? self::yes($row['case']) : $before['case'],
                     'keep' => isset($row['keep']) ? self::yes($row['keep']) : $before['keep'],
                     'note' => $row['note'] ?? $before['note'],
-                    'targets' => array_intersect_key($row, array_flip(self::locales())),
+                    // Eine leere Zelle löscht keine Übersetzung.
+                    'targets' => array_filter(array_intersect_key($row, array_flip(self::locales())), static fn (string $value): bool => trim($value) !== ''),
                 ], $before['targets']);
                 if (is_string($term)) {
                     return sprintf('Zeile %d: %s', $line, $term);

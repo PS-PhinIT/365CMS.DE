@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
  */
 final class XliffDocument
 {
+    private const int MAX_TAGS = 1_500_000;
     public const string NAMESPACE = 'urn:oasis:names:tc:xliff:document:1.2';
     /** Diese Elemente bleiben ganz: Programmcode, Grafiken und Kommentare sind kein Text. */
     private const string TOKENS = '#(<!--.*?-->|<(script|style|code|kbd|pre|svg|iframe)\b[^>]*>.*?</\2\s*>|</?[a-z][^>]*>)#isu';
@@ -92,6 +93,10 @@ final class XliffDocument
         }
         if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
             throw new \InvalidArgumentException('XLIFF-Dateien mit DOCTYPE oder eigenen Entitäten werden nicht angenommen.');
+        }
+        // Vor dem Lesen: Millionen kleiner Elemente belegten Speicher, den `memory_limit` nicht begrenzt.
+        if (substr_count($xml, '<') > self::MAX_TAGS) {
+            throw new \InvalidArgumentException('Die Datei enthält zu viele Elemente.');
         }
         $dom = new \DOMDocument();
         $before = libxml_use_internal_errors(true);

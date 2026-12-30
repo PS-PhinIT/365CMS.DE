@@ -185,9 +185,13 @@ final class XliffExchangeService
         }
 
         $texts = $this->texts($type, $entity, $locale);
-        $kept = $existing !== null ? $texts->pair(ContentTexts::fromSource($existing)) : [];
+        $previous = $existing !== null ? ContentTexts::fromSource($existing) : null;
+        $kept = $previous !== null ? $texts->pair($previous) : [];
+        $wasCurrent = $previous !== null && TranslationStatusService::getInstance()->statusOf($type, $id, $locale) === 'current';
         $translated = [];
         $missing = 0;
+        $unchecked = 0;
+        $gaps = 0;
         $broken = 0;
         foreach ($texts->texts as $key => [$text, $html]) {
             if (!ContentTexts::hasWords($text)) {
@@ -195,17 +199,36 @@ final class XliffExchangeService
             }
             $target = $targets[XliffDocument::unitId($text, $html)] ?? null;
             $value = $target !== null ? XliffDocument::render($text, $html, $target) : null;
+            // Die bisherige Übersetzung kam ungeprüft zurück: Sie kann zu einem älteren deutschen Text gehören.
+            if ($value !== null && $target->getAttribute('state') === 'needs-review-translation' && self::plain($value) === self::plain($kept[$key] ?? '')) {
+                $unchecked++;
+                continue;
+            }
             if ($value !== null) {
                 $translated[$key] = $value;
-            } else {
-                $target !== null ? $broken++ : $missing++;
+                continue;
             }
+            $target !== null ? $broken++ : $missing++;
+            if (!isset($kept[$key]) && $key !== 'excerpt' && !str_starts_with((string) $key, 'meta.')) {
+                $gaps++;
+            }
+        }
+        if ($translated === [] && $unchecked > 0) {
+            return $failed('Nicht übernommen, die Datei enthält nur die bisherigen, noch als „zu prüfen“ gekennzeichneten Übersetzungen.');
         }
         if ($translated === []) {
             return $failed($broken > 0 ? 'Nicht übernommen, in allen Texten fehlen Formatmarken.' : 'Nicht übernommen, die Datei enthält keine Übersetzung zum heutigen deutschen Text.');
         }
+        // Lücken füllte der deutsche Text. Das geht nur in einem neuen Entwurf.
+        if ($gaps > 0 && ($previous !== null || $public)) {
+            return $failed(sprintf($gaps === 1 ? 'Nicht übernommen, %d Text wäre deutsch geblieben. Bitte die Datei neu ausgeben und vollständig übersetzen lassen.'
+                : 'Nicht übernommen, %d Texte wären deutsch geblieben. Bitte die Datei neu ausgeben und vollständig übersetzen lassen.', $gaps));
+        }
         $complete = $translated + $kept;
-        $values = $texts->build($complete);
+        $values = $texts->build($complete + ($previous !== null || $public ? ['excerpt' => ''] : []));
+        if ($values['content'] === '' && $previous !== null) {
+            $values['content'] = (string) $existing['content'];
+        }
         // Zusätzliche Angaben ohne Übersetzung bleiben leer statt deutsch; nicht ausgetauschte Angaben (Canonical, Bilder) bleiben.
         $meta = array_filter($values['meta'] ?? [], static fn (string $field): bool => isset($complete['meta.' . $field]), ARRAY_FILTER_USE_KEY)
             + (is_array($existing['source_meta'] ?? null) ? $existing['source_meta'] : []);
@@ -225,10 +248,17 @@ final class XliffExchangeService
         if (empty($result['success'])) {
             return $failed((string) ($result['error'] ?? 'Speichern fehlgeschlagen.'));
         }
+        $outdated = !$wasCurrent && $missing + $broken + $unchecked > 0;
+        if ($outdated) {
+            TranslationStatusService::getInstance()->markOutdated($type, $id, $locale);
+        }
 
         return ['saved' => true, 'message' => implode(' ', array_filter([
             $missing > 0 ? sprintf($missing === 1 ? '%d Text ohne Übersetzung.' : '%d Texte ohne Übersetzung.', $missing) : '',
             $broken > 0 ? sprintf($broken === 1 ? '%d Text nicht übernommen, weil Formatmarken fehlen.' : '%d Texte nicht übernommen, weil Formatmarken fehlen.', $broken) : '',
+            $unchecked > 0 ? sprintf($unchecked === 1 ? '%d Text noch als „zu prüfen“ gekennzeichnet.' : '%d Texte noch als „zu prüfen“ gekennzeichnet.', $unchecked) : '',
+            $outdated ? 'Die Fassung bleibt „Veraltet“.' : '',
+            $previous !== null && !$texts->sameStructure($previous) ? 'Die bisherige Fassung war anders aufgebaut und ist ersetzt.' : '',
         ]))];
     }
 
@@ -254,6 +284,11 @@ final class XliffExchangeService
             'content_en' => $values['content'],
             'excerpt_en' => $values['excerpt'],
         ], $userId);
+    }
+
+    private static function plain(string $text): string
+    {
+        return trim((string) preg_replace('/\s+/u', ' ', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────

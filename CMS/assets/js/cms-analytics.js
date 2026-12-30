@@ -76,7 +76,7 @@
     }
 
     // Google Consent Mode v2 (4.4.2, V50-29). Geladen wird weiter erst nach der Einwilligung; danach erfahren gtag und Tag Manager,
-    // welchen Zwecken der Besucher zugestimmt hat. Wer nur „Marketing“ erlaubt, bekommt so auch über den Container keine Statistik.
+    // welchen Zwecken der Besucher zugestimmt hat. Wer nur „Marketing“ erlaubt, bekommt so auch über den Container keine Statistik-Cookies; GA4-Tags dort melden Aufrufe dann ohne Kennung.
     var consentPurposes = {
         analytics: ['analytics_storage'],
         marketing: ['ad_storage', 'ad_user_data', 'ad_personalization'],

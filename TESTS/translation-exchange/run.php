@@ -239,9 +239,9 @@ T::run('Glossar pflegen', static function () use ($action, $terms, $site, $chef,
     $action(['action' => 'save_glossary', 'term' => '', 'source' => '365CMS', 'keep' => '1', 'case' => '1']);
     $csv = $site->request('/admin/translations?action=glossary&export=csv', $chef)['body'];
     T::check(str_contains($csv, 'begriff;nicht_uebersetzen;schreibweise_beachten;hinweis;en;fr;pt-br') && str_contains($csv, '365CMS;ja;ja;') && str_contains($csv, 'Mandant;;;'), 'CSV-Ausgabe', $csv);
-    $page = $action(['action' => 'import_glossary', 'glossary_csv' => $upload("begriff;en;pt-br\nMandant;tenant;locatário\nRolle;role;\n", 'g.csv')]);
+    $page = $action(['action' => 'import_glossary', 'glossary_csv' => $upload("begriff;en;pt-br;fr\nMandant;tenant;locatário;\nRolle;role;;\n", 'g.csv')]);
     T::check(str_contains($page, '1 neu, 1 geändert'), 'CSV eingelesen');
-    T::same(['en' => 'tenant', 'fr' => 'locataire', 'pt-br' => 'locatário'], $terms()[$id]['targets'] ?? null, 'nicht enthaltene Spalte bleibt');
+    T::same(['en' => 'tenant', 'fr' => 'locataire', 'pt-br' => 'locatário'], $terms()[$id]['targets'] ?? null, 'leere Zelle löscht nichts');
     T::same('Microsoft 365', $terms()[$id]['note'] ?? null, 'Hinweis bleibt');
     $before = $terms();
     T::check(str_contains($action(['action' => 'import_glossary', 'glossary_csv' => $upload("begriff;en\nNeu;new\nx;y\n", 'g.csv')]), 'Zeile 3'), 'Fehler mit Zeile');
@@ -335,6 +335,41 @@ T::run('XLIFF: Englisch in den Spalten', static function () use ($pdo, $export, 
     }
     T::same(200, $site->request('/en/ueber-uns')['status'], 'englische Seite erreichbar');
     T::check(str_contains($site->request('/en/ueber-uns')['body'], 'EÜber uns'), 'und übersetzt');
+});
+
+T::run('XLIFF: unvollständige und ungeprüfte Übersetzungen', static function () use ($pdo, $export, $import, $page, $entry, $row, $json, $insert, $texts, $site, $chef): void {
+    $status = static fn (string $type, int $id, string $locale): bool => $type === 'page' || $type === 'content_entry'
+        ? $pdo->query("SELECT source_hash FROM cms_translation_sync WHERE content_type = '{$type}' AND content_id = {$id} AND locale = 'en'")->fetchColumn() === str_repeat('0', 40)
+        : $row($type, $id, $locale)['source_version'] === str_repeat('0', 40);
+    foreach (['page' => ['pages', $page], 'content_entry' => ['content_entries', $entry]] as $type => [$table, $id]) {
+        $read = static fn (): array => $pdo->query("SELECT title_en, content_en, content FROM cms_{$table} WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
+        $set = static fn (string $content) => $pdo->prepare("UPDATE cms_{$table} SET content = ? WHERE id = ?")->execute([$content, $id]);
+        $old = $export(['type' => $type, 'id' => $id, 'locale' => 'en'])['body'];
+        $german = $read()['content'];
+        // Nach der Ausgabe kommt ein Absatz dazu: Nichts darf deutsch in die englische Fassung geraten.
+        $set($json($texts($german)[0], 'Neuer deutscher Absatz'));
+        $before = $read();
+        T::check(str_contains($import(txTranslate($old, static fn (string $t): string => 'N' . $t), ['live' => '1']), 'wäre deutsch geblieben'), $type . ': Lücke abgelehnt');
+        T::same($before, $read(), $type . ': unverändert');
+        // Geänderter Satz, unbearbeitet zurück: bleibt veraltet.
+        $set($json('Preis <b>zwanzig</b> Euro'));
+        $file = $export(['type' => $type, 'id' => $id, 'locale' => 'en'])['body'];
+        T::check(str_contains($file, 'needs-review-translation'), $type . ': alte Übersetzung gekennzeichnet');
+        T::check(str_contains($import($file, ['live' => '1']), 'nur die bisherigen'), $type . ': unbearbeitete Datei abgelehnt');
+        $one = str_replace('<target state="needs-review-translation">E', '<target state="translated">T', $file, $count);
+        $one = (string) preg_replace('/<target state="translated">T(?!.*<target state="translated">T)/s', '<target state="needs-review-translation">E', $one);
+        $answer = $import($one, ['live' => '1']);
+        T::check($count >= 2 && str_contains($answer, 'zu prüfen') && str_contains($answer, 'bleibt „Veraltet“') && $status($type, $id, 'en'), $type . ': teilweise geprüft bleibt veraltet');
+        $import(txTranslate($export(['type' => $type, 'id' => $id, 'locale' => 'en'])['body'], static fn (string $t): string => 'F' . $t), ['live' => '1']);
+        T::check(!$status($type, $id, 'en') && $texts((string) $read()['content_en']) === ['FPreis <b>Fzwanzig</b>F Euro'], $type . ': vollständig ist aktuell');
+    }
+    // Neuer Entwurf mit Lücke: erlaubt, aber nicht aktuell.
+    $new = $insert('posts', ['title' => 'Lücke', 'slug' => 'luecke', 'content' => $json('Erster Absatz', 'Zweiter Absatz'), 'status' => 'published', 'author_id' => 1, 'published_at' => '2026-01-01 10:00:00']);
+    $file = $export(['type' => 'post', 'id' => $new, 'locale' => 'fr'])['body'];
+    $answer = $import(txTranslate($file, static fn (string $t): string => 'F' . $t, static fn (string $t): bool => $t === 'Zweiter Absatz'));
+    T::same([['FErster Absatz', 'Zweiter Absatz'], 'draft', true], [$texts((string) $row('post', $new, 'fr')['content_json']), $row('post', $new, 'fr')['status'], $status('post', $new, 'fr')], 'neuer Entwurf mit Lücke bleibt veraltet');
+    T::check(str_contains($answer, '1 Text ohne Übersetzung.'), 'Lücke gemeldet');
+    $pdo->exec("DELETE FROM cms_posts WHERE id = {$new}");
 });
 
 T::run('XLIFF: Downloads und Wissensdatenbank', static function () use ($insert, $export, $import, $row, $pdo): void {

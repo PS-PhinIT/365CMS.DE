@@ -200,6 +200,16 @@ final class TranslationStatusService
         return $ok;
     }
 
+    /** Übersetzung bleibt veraltet, obwohl sie gerade gespeichert wurde: Teile gehören zu einem früheren deutschen Text (4.4.2). */
+    public function markOutdated(string $type, int $id, string $locale): void
+    {
+        $unknown = str_repeat('0', 40);
+        if (!TranslationRepository::storesLocale($type, $locale)) {
+            $this->db->execute("UPDATE {$this->prefix}translation_sync SET source_hash = ? WHERE content_type = ? AND content_id = ? AND locale = ?", [$unknown, $type, $id, $locale]);
+        }
+        TranslationRepository::getInstance()->markSource($type, $id, $locale, $unknown);
+    }
+
     /**
      * Nach dem Speichern: Hat sich die Übersetzung gegenüber dem letzten Abgleich geändert, wurde sie bearbeitet und
      * gilt als aktuell. Ändert sich nur die Quelle, bleibt der Eintrag – die Übersetzung wird damit „veraltet“.

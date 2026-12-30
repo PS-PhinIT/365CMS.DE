@@ -134,7 +134,8 @@ halten sich daran, in XLIFF-Dateien und im Übersetzungseditor stehen passende B
 - Beim Übersetzungsdienst setzt das CMS die Begriffe selbst ein. Bei der KI-Übersetzung stehen sie als Vorgabe in der Anfrage; das
   Ergebnis bitte prüfen.
 - Höchstens 1000 Begriffe. CSV-Spalten: `begriff`, `nicht_uebersetzen` (`ja`), `schreibweise_beachten` (`ja`), `hinweis` und eine
-  je Sprachkürzel. Der Import ändert vorhandene Begriffe und löscht keine.
+  je Sprachkürzel. Der Import ändert vorhandene Begriffe und löscht
+  keine; eine leere Sprachzelle lässt die gespeicherte Übersetzung stehen.
 
 ### Übersetzungsbüros (XLIFF)
 
@@ -146,7 +147,11 @@ gängigen Übersetzungsprogramme.
   Programmcode, Adressen und Slugs.
 - **Einlesen:** Neue Fassungen werden Entwürfe. Öffentliche Fassungen und englische Texte veröffentlichter Inhalte ersetzt der Import
   nur mit *Auch öffentliche Fassungen ersetzen* und dem Recht, den Inhalt zu veröffentlichen.
-- Wurde der deutsche Text nach der Ausgabe geändert, bleiben diese Stellen ohne Übersetzung und werden gemeldet.
+- Wurde der deutsche Text nach der Ausgabe geändert, werden diese Stellen gemeldet und die bisherige Übersetzung bleibt dort stehen.
+  Die Fassung gilt dann weiter als veraltet. Blieben Texte dadurch deutsch, übernimmt der Import den Inhalt nur als neuen Entwurf,
+  nie in eine vorhandene oder öffentliche Fassung.
+- Bei veralteten Fassungen steht die alte Übersetzung mit dem Status `needs-review-translation` in der Datei. Kommt sie unverändert
+  mit diesem Status zurück, gilt sie nicht als neu.
 - Formatierung kommt immer aus dem Original. Eine Datei kann weder HTML noch Skripte einschleusen.
 - Dateien bis 20 MB, XLIFF 1.2 in UTF-8. XLIFF 2.x wird abgelehnt.
 - Entwürfe stehen ebenfalls in der Datei. Vor der Weitergabe prüfen, ob sie vertrauliche Texte enthält.
