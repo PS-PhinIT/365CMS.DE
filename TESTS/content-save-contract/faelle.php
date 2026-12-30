@@ -190,6 +190,8 @@ final class Vertrag
             return abs($abstand) < 900 ? '<jetzt>' : ($abstand > 0 && $abstand < 370 * 86400 ? '<später>' : $text);
         };
         $wert = (string) preg_replace('/\benc:v\d:[\w:-]+/', '<verschlüsselt>', $wert);
+        // MySQL 8 nennt vor dem Schlüssel die Tabelle, MariaDB nicht.
+        $wert = (string) preg_replace("/(Duplicate entry '[^']*' for key ')\w+\./", '$1', $wert);
         $wert = str_replace([SITE_URL, str_replace('/', '\\/', SITE_URL)], '<adresse>', $wert);
         $wert = (string) preg_replace_callback('/\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)?|\d{2}\.\d{2}\.\d{4},? \d{2}:\d{2}/', static fn (array $treffer): string
             => $ersetzen((int) strtotime(str_replace(',', '', $treffer[0])), $treffer[0]), $wert);
