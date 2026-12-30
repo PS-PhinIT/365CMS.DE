@@ -1,6 +1,6 @@
 # 365CMS: Admin: Medien-Werkzeuge und Urheberangaben
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/media-tools` | **Capability:** `manage_media`
 
 ## English (summary)

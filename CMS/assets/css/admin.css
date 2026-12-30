@@ -7634,3 +7634,9 @@ body.admin-body .admin-section-toolbar__actions {
         display: none;
     }
 }
+
+/* Mitglieder-Dialog der Benutzergruppen (4.4.5) */
+.cms-group-members {
+    max-height: 18rem;
+    overflow: auto;
+}

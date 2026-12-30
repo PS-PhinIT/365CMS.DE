@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Entwicklungsablauf
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 

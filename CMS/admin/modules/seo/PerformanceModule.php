@@ -2180,19 +2180,6 @@ final class PerformanceModule
         return str_contains($content, '<IfModule ' . $moduleName . '.c>');
     }
 
-    private function deleteFileIfExists(string $path): bool
-    {
-        if (is_link($path)) {
-            return false;
-        }
-
-        if (!is_file($path)) {
-            return true;
-        }
-
-        return unlink($path);
-    }
-
     private function toRelativeRuntimePath(string $path): string
     {
         $normalizedBase = str_replace('\\', '/', rtrim(ABSPATH, '\\/')) . '/';

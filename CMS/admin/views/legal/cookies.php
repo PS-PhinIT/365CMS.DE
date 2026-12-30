@@ -305,7 +305,7 @@ $cookieManagerConfig = [
                                 <tr>
                                     <th>Service</th>
                                     <th>Kategorie</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -355,7 +355,7 @@ $cookieManagerConfig = [
                                     <th>Slug</th>
                                     <th>Pflicht</th>
                                     <th>Status</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -405,7 +405,7 @@ $cookieManagerConfig = [
                                     <th>Kategorie</th>
                                     <th>Status</th>
                                     <th>Cookie-Namen</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

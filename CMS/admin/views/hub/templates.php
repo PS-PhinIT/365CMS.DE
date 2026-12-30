@@ -55,7 +55,7 @@ $buildHubTemplateEditUrl = static fn (string $key): string => $hubBaseUrl . '?ac
                             <th>Template</th>
                             <th>Basis-Layout</th>
                             <th>Nutzung</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

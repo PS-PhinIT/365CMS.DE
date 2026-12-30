@@ -46,7 +46,19 @@ $twitterCardOptions = ['summary_large_image', 'summary'];
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Inhalte & Bulk-Metadaten</h3></div>
+            <div class="card-header flex-wrap gap-2">
+                <h3 class="card-title">Inhalte & Metadaten</h3>
+                <form method="get" action="/admin/seo-audit" class="ms-auto d-flex gap-2" role="search">
+                    <select name="rating" class="form-select form-select-sm w-auto" aria-label="Bewertung">
+                        <option value="">Alle Bewertungen</option>
+                        <?php foreach (['bad', 'warning', 'good'] as $ratingOption): ?>
+                            <option value="<?= $ratingOption ?>"<?= ($audit['rating'] ?? '') === $ratingOption ? ' selected' : '' ?>><?= htmlspecialchars($scoreLabels[$ratingOption]) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <input type="search" class="form-control form-control-sm" name="q" value="<?= htmlspecialchars((string)($audit['search'] ?? ''), ENT_QUOTES) ?>" maxlength="100" placeholder="Titel oder Slug" aria-label="Inhalte suchen">
+                    <button type="submit" class="btn btn-sm">Filtern</button>
+                </form>
+            </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
@@ -56,10 +68,13 @@ $twitterCardOptions = ['summary_large_image', 'summary'];
                             <th>Social & Technik</th>
                             <th>Score</th>
                             <th>Probleme</th>
-                            <th></th>
+                            <th><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
+                        <?php if ($content === []): ?>
+                            <tr><td colspan="6" class="text-secondary text-center py-4">Keine passenden Inhalte.</td></tr>
+                        <?php endif; ?>
                         <?php foreach ($content as $item): ?>
                             <?php
                             // FIX: View defensiv gegen unvollständige Audit-Datensätze absichern.
@@ -138,6 +153,14 @@ $twitterCardOptions = ['summary_large_image', 'summary'];
                     </tbody>
                 </table>
             </div>
+            <?php
+            $listPagination = $audit['pagination'] ?? [];
+            $listPaginationUrl = '/admin/seo-audit';
+            $listPaginationQuery = ['rating' => $audit['rating'] ?? '', 'q' => $audit['search'] ?? ''];
+            $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+            $listPaginationLabel = 'Inhalte';
+            require dirname(__DIR__) . '/partials/list-pagination.php';
+            ?>
         </div>
     </div>
 </div>

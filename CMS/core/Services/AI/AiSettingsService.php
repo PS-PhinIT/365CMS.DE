@@ -113,12 +113,6 @@ final class AiSettingsService
         'mediaText' => 'mediaText',
     ];
 
-    private const PROVIDER_SECRET_KEYS = [
-        'openai_api_key',
-        'mistral_api_key',
-        'azure_openai_api_key',
-        'openrouter_api_key',
-    ];
 
     private static ?self $instance = null;
 

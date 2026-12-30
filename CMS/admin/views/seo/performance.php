@@ -84,7 +84,7 @@ $sessionScore = $normalizeScore($sessions['health_score'] ?? 0);
                 <div class="card-header"><h3 class="card-title">Bereiche mit Handlungsbedarf</h3></div>
                 <div class="table-responsive">
                     <table class="table table-vcenter card-table">
-                        <thead><tr><th>Bereich</th><th>Status</th><th>Hinweis</th><th></th></tr></thead>
+                        <thead><tr><th>Bereich</th><th>Status</th><th>Hinweis</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
                         <tbody>
                             <tr><td>Cache</td><td><span class="badge bg-<?php echo (int)($cache['health_score'] ?? 0) >= 80 ? 'success' : 'warning'; ?>-lt"><?php echo (int)($cache['health_score'] ?? 0); ?>/100</span></td><td><?php echo (int)($cache['db_cache']['expired_entries'] ?? 0); ?> abgelaufene DB-Cache-Einträge</td><td><a class="btn btn-sm btn-outline-primary" href="<?php echo htmlspecialchars('/admin/performance-cache'); ?>">Öffnen</a></td></tr>
                             <tr><td>Medien</td><td><span class="badge bg-<?php echo (int)($media['health_score'] ?? 0) >= 80 ? 'success' : 'warning'; ?>-lt"><?php echo (int)($media['health_score'] ?? 0); ?>/100</span></td><td><?php echo (int)($media['oversized_images'] ?? 0); ?> große Bilder in der Top-Liste</td><td><a class="btn btn-sm btn-outline-primary" href="<?php echo htmlspecialchars('/admin/performance-media'); ?>">Öffnen</a></td></tr>

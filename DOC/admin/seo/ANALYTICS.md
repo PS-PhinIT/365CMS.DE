@@ -1,11 +1,11 @@
 # 365CMS Projektdokumentation | Admin: Analysen & Tracking
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/analytics` | **Capability:** `manage_settings` oder `view_analytics` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
 
-`/admin/analytics` is the analytics section of the SEO suite (`CMS/admin/seo-page.php` → `SeoSuiteModule` / `AnalyticsModule` → `CMS/admin/views/seo/analytics.php`). It shows first-party page views (`cms_page_views`, IP anonymised by `TrackingService`), top pages, visitors, Core Web Vitals (`cms_core_web_vitals`, collected via `POST /api/v1/analytics/web-vitals`) and feature usage. Action `save_analytics_settings` configures external tools (GA4, Matomo, Google Tag Manager, Meta Pixel) which `SeoAnalyticsRenderer` only loads after cookie consent. Since 3.5.6 the Google Search Console property and webmaster verification codes live in *SEO → Suchmaschinen* (`/admin/seo-search-engines`).
+`/admin/analytics` is the analytics section of the SEO suite (`CMS/admin/seo-page.php` → `SeoSuiteModule` → `CMS/admin/views/seo/analytics.php`). It shows first-party page views (`cms_page_views`, IP anonymised by `TrackingService`), top pages, visitors, Core Web Vitals (`cms_core_web_vitals`, collected via `POST /api/v1/analytics/web-vitals`) and feature usage. Action `save_analytics_settings` configures external tools (GA4, Matomo, Google Tag Manager, Meta Pixel) which `SeoAnalyticsRenderer` only loads after cookie consent. Since 3.5.6 the Google Search Console property and webmaster verification codes live in *SEO → Suchmaschinen* (`/admin/seo-search-engines`).
 
 ## Deutsch
 

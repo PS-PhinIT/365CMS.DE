@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Redaktionskalender
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/editorial-calendar` | **Capability:** `view_editorial_calendar` | **CSRF-Aktion:** `admin_editorial_calendar` | **JSON-Endpunkt:** `/admin/editorial-calendar-api`
 
 ## English (summary)

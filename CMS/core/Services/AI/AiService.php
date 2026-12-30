@@ -237,9 +237,7 @@ final class AiService
     {
         $startedAt = microtime(true);
         $configuration = $this->settings->getConfiguration();
-        $features = is_array($configuration['features'] ?? null) ? $configuration['features'] : [];
         $quotaConfig = is_array($configuration['quotas'] ?? null) ? $configuration['quotas'] : [];
-        $providersConfig = is_array($configuration['providers'] ?? null) ? $configuration['providers'] : [];
         $promptsConfig = is_array($configuration['prompts'] ?? null) ? $configuration['prompts'] : [];
         $loggingConfig = is_array($configuration['logging'] ?? null) ? $configuration['logging'] : [];
 
@@ -394,9 +392,7 @@ final class AiService
     {
         $startedAt = microtime(true);
         $configuration = $this->settings->getConfiguration();
-        $features = is_array($configuration['features'] ?? null) ? $configuration['features'] : [];
         $quotaConfig = is_array($configuration['quotas'] ?? null) ? $configuration['quotas'] : [];
-        $providersConfig = is_array($configuration['providers'] ?? null) ? $configuration['providers'] : [];
         $promptsConfig = is_array($configuration['prompts'] ?? null) ? $configuration['prompts'] : [];
         $loggingConfig = is_array($configuration['logging'] ?? null) ? $configuration['logging'] : [];
 
@@ -695,15 +691,6 @@ final class AiService
         $value = strtolower(trim($value));
 
         return in_array($value, ['post', 'page'], true) ? $value : 'editorjs';
-    }
-
-    private function sanitizeProviderId(string $providerId): string
-    {
-        $providerId = strtolower(trim($providerId));
-        $providerId = preg_replace('/[^a-z0-9._-]+/', '-', $providerId) ?? '';
-        $providerId = preg_replace('/-+/', '-', $providerId) ?? '';
-
-        return trim($providerId, '-');
     }
 
     /**

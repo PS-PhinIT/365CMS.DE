@@ -24,8 +24,6 @@ use CMS\Services\PermalinkService;
 class CommentsModule
 {
     private const LIST_STATUSES = ['all', 'pending', 'approved', 'spam', 'trash'];
-    private const AUTHOR_SCOPES = ['all', 'registered', 'guest', 'anonymous'];
-    private const LINK_SCOPES = ['all', 'linked', 'orphaned'];
     private const CONTENT_VIEWS = ['excerpt', 'full'];
     private const MODERATION_STATUSES = ['pending', 'approved', 'spam', 'trash'];
     private const SUPPORTED_ACTIONS = ['status', 'edit', 'delete', 'bulk', 'empty_trash'];

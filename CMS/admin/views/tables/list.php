@@ -88,7 +88,7 @@ $buildSiteTablesEditUrl = static fn (int $id): string => $siteTablesBaseUrl . '?
                             <th>Spalten</th>
                             <th>Zeilen</th>
                             <th>Aktualisiert</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

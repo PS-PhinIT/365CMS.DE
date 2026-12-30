@@ -26,7 +26,6 @@ use CMS\Services\Community\Service\ReportService;
 use CMS\Services\Community\Service\SubscriptionService;
 use CMS\Services\Community\Support\Codes;
 use CMS\Services\Community\Support\I18n;
-use CMS\Services\Community\Support\Settings;
 
 if (!defined('ABSPATH')) {
     exit;

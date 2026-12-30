@@ -91,7 +91,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                             <th>Version</th>
                             <th>Autor</th>
                             <th>Status</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

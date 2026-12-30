@@ -793,37 +793,41 @@ class PostsModule
     }
 
     /**
-     * Daten für die Admin-Ansicht der Beitrags-Tags.
+     * Daten für die Admin-Ansicht der Beitrags-Tags, seitenweise und mit Suche (4.4.5).
+     *
+     * @return array{tags:list<array<string,mixed>>,tagOptions:list<array<string,mixed>>,editTag:?array<string,mixed>,search:string,pagination:array{page:int,pages:int,per_page:int,offset:int,total:int},counts:array{total:int,assigned_posts:int}}
      */
-    public function getTagAdminData(int $editTagId = 0): array
+    public function getTagAdminData(int $editTagId = 0, string $search = '', int $page = 1, int $perPage = 50): array
     {
-        $tags = $this->db->get_results(
-            "SELECT t.id, t.name, t.slug, t.slug_en, t.description, COUNT(ptr.post_id) AS post_count
-             FROM {$this->prefix}post_tags t
-             LEFT JOIN {$this->prefix}post_tag_rel ptr ON ptr.tag_id = t.id
-             GROUP BY t.id, t.name, t.slug, t.slug_en, t.description
-             ORDER BY t.name ASC"
-        ) ?: [];
-
-        $tagRows = array_map(fn($tag) => (array) $tag, $tags);
-        $editTag = null;
-
-        if ($editTagId > 0) {
-            foreach ($tagRows as $tagRow) {
-                if ((int) ($tagRow['id'] ?? 0) === $editTagId) {
-                    $editTag = $tagRow;
-                    break;
-                }
-            }
+        $search = mb_substr(trim($search), 0, 100);
+        $where = '';
+        $params = [];
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $where = 'WHERE t.name LIKE ? OR t.slug LIKE ? OR t.slug_en LIKE ?';
+            $params = [$like, $like, $like];
         }
+        $total = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tags");
+        $paging = \CMS\Http\ListPagination::resolve(
+            $search === '' ? $total : (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tags t {$where}", $params),
+            $page,
+            $perPage
+        );
+        $select = "SELECT t.id, t.name, t.slug, t.slug_en, t.description,
+                    (SELECT COUNT(*) FROM {$this->prefix}post_tag_rel ptr WHERE ptr.tag_id = t.id) AS post_count
+             FROM {$this->prefix}post_tags t";
+        $tags = $this->db->get_results("{$select} {$where} ORDER BY t.name ASC, t.id ASC LIMIT {$paging['per_page']} OFFSET {$paging['offset']}", $params) ?: [];
+        $editTag = $editTagId > 0 ? $this->db->get_row("{$select} WHERE t.id = ?", [$editTagId]) : null;
 
         return [
-            'tags' => $tagRows,
-            'tagOptions' => $tagRows,
-            'editTag' => $editTag,
+            'tags' => array_map(static fn (object $tag): array => (array) $tag, $tags),
+            'tagOptions' => array_map(static fn (object $tag): array => (array) $tag, $this->db->get_results("SELECT id, name FROM {$this->prefix}post_tags ORDER BY name ASC, id ASC") ?: []),
+            'editTag' => $editTag ? (array) $editTag : null,
+            'search' => $search,
+            'pagination' => $paging,
             'counts' => [
-                'total' => count($tags),
-                'assigned_posts' => array_sum(array_map(static fn($tag): int => (int) ($tag->post_count ?? 0), $tags)),
+                'total' => $total,
+                'assigned_posts' => (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tag_rel ptr INNER JOIN {$this->prefix}post_tags t ON t.id = ptr.tag_id"),
             ],
         ];
     }

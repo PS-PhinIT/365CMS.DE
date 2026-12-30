@@ -643,6 +643,7 @@ class MemberService
             'meta'              => $this->filterExportableUserMeta($this->getUserMeta($userId)),
             'privacy_settings'  => $this->getPrivacySettings($userId),
             'notifications'     => $this->getNotificationPreferences($userId),
+            'uploads'           => MediaService::getInstance()->memberUploads($userId),
             'exported_at'       => date('c'),
         ];
 

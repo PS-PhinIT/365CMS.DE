@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -63,6 +63,8 @@ Siehe [DELETION-REQUESTS.md](DELETION-REQUESTS.md).
 - **`erase_mode = anonymize` (Standard):** Kontobezüge werden auf `NULL` gesetzt, Inhalte bleiben unter „Gelöschtes Mitglied“. IP-Kennung, Abos, Lesestatus, Entwürfe, Reaktionen, Stimmen, Ignorierbeziehungen, Abzeichen, Warnungen/Sperren des Kontos, Statistik und Profileinstellungen werden entfernt bzw. anonymisiert.
 - **`erase_mode = delete`:** zusätzlich werden Text/HTML-Cache eigener Beiträge geleert, `deleted_at` gesetzt, frühere Fassungen gelöscht, Anhänge vom Beitrag gelöst, deren Dateien von der 24-Stunden-Waisenregel entfernt und die Beiträge aus der Community-Suche genommen. Themen-Titel sowie Zitate in fremden Beiträgen bleiben unverändert.
 - Die generierte Datenschutzerklärung der Website nennt diese Verarbeitung in **„8a. Forum (Community)“** und übernimmt die wirksamen Fristen, Gast-Sichtbarkeit, Captcha, Benachrichtigungen und den Löschmodus aus den Community-Einstellungen. Der Text ist eine prüfpflichtige Vorlage, keine Rechtsberatung.
+
+Seit 4.4.5 nennt die Auskunft unter `uploads` auch die eigenen hochgeladenen Dateien mit Pfad, Größe und Datum (`MediaService::memberUploads()`).
 
 ### Tabelle `cms_privacy_requests`
 

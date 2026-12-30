@@ -149,7 +149,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
         <table class="table table-vcenter card-table security-table-modern">
             <thead>
                 <tr>
-                    <th style="width:40px"></th>
+                    <th style="width:40px"><span class="visually-hidden">Auswahl</span></th>
                     <th>Prüfung</th>
                     <th>Status</th>
                     <th>Details</th>

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Weiterleitungen & 404-Monitor
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Routen:** `/admin/redirect-manager`, `/admin/not-found-monitor` | **Capability:** `manage_settings` | **Core-Modul:** `seo`
 
 ## English (summary)

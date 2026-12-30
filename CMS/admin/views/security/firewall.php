@@ -31,7 +31,7 @@ $modeLabels = [
     'enforce' => 'Scharf',
 ];
 $modeBadges = [
-    'simulate' => 'bg-warning text-dark',
+    'simulate' => 'bg-warning',
     'enforce' => 'bg-danger',
 ];
 $simulationWindowHours = (int)($simulation['window_hours'] ?? 24);
@@ -136,7 +136,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                 $badgeClass = match ($status) {
                                     'ok' => 'bg-success',
                                     'critical' => 'bg-danger',
-                                    default => 'bg-warning text-dark',
+                                    default => 'bg-warning',
                                 };
                                 ?>
                                 <div class="col-md-6 col-xl-4">
@@ -165,7 +165,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                         <h2 class="accordion-header" id="<?php echo htmlspecialchars($profileId, ENT_QUOTES, 'UTF-8'); ?>-header">
                                             <button class="accordion-button <?php echo $profileKey === 'production' ? '' : 'collapsed'; ?>" type="button" data-bs-toggle="collapse" data-bs-target="#<?php echo htmlspecialchars($profileId, ENT_QUOTES, 'UTF-8'); ?>" aria-expanded="<?php echo $profileKey === 'production' ? 'true' : 'false'; ?>" aria-controls="<?php echo htmlspecialchars($profileId, ENT_QUOTES, 'UTF-8'); ?>">
                                                 <span class="fw-semibold me-2"><?php echo htmlspecialchars((string)($profile['label'] ?? $profileKey), ENT_QUOTES, 'UTF-8'); ?></span>
-                                                <span class="badge <?php echo $diffCount === 0 ? 'bg-success' : 'bg-warning text-dark'; ?>"><?php echo $diffCount === 0 ? 'konform' : $diffCount . ' Abweichungen'; ?></span>
+                                                <span class="badge <?php echo $diffCount === 0 ? 'bg-success' : 'bg-warning'; ?>"><?php echo $diffCount === 0 ? 'konform' : $diffCount . ' Abweichungen'; ?></span>
                                             </button>
                                         </h2>
                                         <div id="<?php echo htmlspecialchars($profileId, ENT_QUOTES, 'UTF-8'); ?>" class="accordion-collapse collapse <?php echo $profileKey === 'production' ? 'show' : ''; ?>" aria-labelledby="<?php echo htmlspecialchars($profileId, ENT_QUOTES, 'UTF-8'); ?>-header" data-bs-parent="#firewallBaselineProfiles">
@@ -192,7 +192,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                                                         <?php if (!empty($row['matches'])): ?>
                                                                             <span class="badge bg-success">OK</span>
                                                                         <?php else: ?>
-                                                                            <span class="badge bg-warning text-dark">Abweichend</span>
+                                                                            <span class="badge bg-warning">Abweichend</span>
                                                                         <?php endif; ?>
                                                                     </td>
                                                                 </tr>
@@ -579,7 +579,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                         <?php foreach ($recentBlocks as $entry): ?>
                                             <tr>
                                                 <td><?php echo htmlspecialchars((string)($entry['created_at'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
-                                                <td><span class="badge <?php echo (($entry['action'] ?? '') === 'rate_limited') ? 'bg-warning text-dark' : 'bg-danger'; ?>"><?php echo htmlspecialchars((string)($entry['action'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                                <td><span class="badge <?php echo (($entry['action'] ?? '') === 'rate_limited') ? 'bg-warning' : 'bg-danger'; ?>"><?php echo htmlspecialchars((string)($entry['action'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></span></td>
                                                 <td><code><?php echo htmlspecialchars((string)($entry['ip_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code></td>
                                                 <td><code><?php echo htmlspecialchars((string)($entry['rule_matched'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></code></td>
                                             </tr>
@@ -614,7 +614,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                     <th>Grund</th>
                                     <th>Ablauf</th>
                                     <th>Status</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

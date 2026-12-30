@@ -22,7 +22,6 @@ use CMS\Services\Community\Repository\TopicRepository;
 use CMS\Services\Community\Repository\UserStatsRepository;
 use CMS\Services\Community\Service\CommunityAccess;
 use CMS\Services\Community\Service\ModerationService;
-use CMS\Services\Community\Service\NotificationDispatcher;
 use CMS\Services\Community\Service\ProfileService;
 use CMS\Services\Community\Service\ReportService;
 use CMS\Services\Community\Service\SubscriptionService;

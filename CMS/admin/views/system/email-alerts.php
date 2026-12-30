@@ -70,7 +70,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 												<th>Zuletzt</th>
 												<th class="text-end">Anzahl</th>
 												<th>Stand</th>
-												<th></th>
+												<th><span class="visually-hidden">Aktionen</span></th>
 											</tr>
 										</thead>
 										<tbody>

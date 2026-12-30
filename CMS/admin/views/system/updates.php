@@ -275,7 +275,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
                             <th>Neue Version</th>
                             <th>Status</th>
                             <th>Pre-Flight</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

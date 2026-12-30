@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\Media;
 
-use CMS\Auth;
 use CMS\Contracts\LoggerInterface;
 use CMS\Json;
 use CMS\Logger;
@@ -40,7 +39,6 @@ final class MediaRepository
 
     public function __construct(
         private readonly string $uploadPath,
-        private readonly string $uploadUrl,
         private readonly string $metaFile,
         private readonly array $systemFolders,
         ?LoggerInterface $logger = null

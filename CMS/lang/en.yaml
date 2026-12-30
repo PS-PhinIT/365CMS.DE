@@ -2161,6 +2161,8 @@ default:
   "retention.rule.ai_activity_desc": "Audit entries for AI requests and counters per person and provider."
   "retention.rule.privacy_requests": "Completed GDPR requests"
   "retention.rule.privacy_requests_desc": "Name, e-mail, reason and account link are removed; type and timestamps stay as evidence."
+  "retention.rule.error_reports": "Error reports"
+  "retention.rule.error_reports_desc": "Errors reported in the admin area with URL, context and reporting account."
   "feature_usage.retention_label": "Feature usage (telemetry)"
   "feature_usage.retention_description": "Daily values of admin and member features used per session. Adjustable with the filter cms_feature_usage_retention_days."
   "sso_settings.saved_incomplete": "Saved. Sign-in stays inactive until tenant ID, client ID and client secret are set."

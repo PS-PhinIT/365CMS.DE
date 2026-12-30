@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\SiteTable;
 
-use CMS\Database;
 use CMS\Hooks;
 use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\ContentLocalizationService;

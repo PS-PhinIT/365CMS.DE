@@ -308,7 +308,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                             <th class="w-1 text-end">AKTIONEN</th>
                         </tr>
                         <tr class="backup-actions-subheader">
-                            <th colspan="3"></th>
+                            <td colspan="3"></td>
                             <th class="w-1 text-end">DB | Dateien | Prüfen | Dry-Run | Restore | Löschen</th>
                         </tr>
                     </thead>

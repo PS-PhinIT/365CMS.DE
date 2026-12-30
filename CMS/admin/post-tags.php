@@ -51,13 +51,27 @@ function cms_admin_post_tags_store_form_state(array $post, string $message, arra
     ];
 }
 
+/**
+ * Suche und Seite der Liste; bleiben nach Aktionen erhalten.
+ *
+ * @return array<string,string|int>
+ */
+function cms_admin_post_tags_list_query(): array
+{
+    $page = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
+    $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null);
+    $search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 100) : '';
+
+    return ($search !== '' ? ['q' => $search] : [])
+        + ($perPage !== \CMS\Http\ListPagination::PAGE_SIZES[0] ? ['per_page' => $perPage] : [])
+        + ($page > 1 ? ['page' => $page] : []);
+}
+
 function cms_admin_post_tags_target_url(?int $editId = null): string
 {
-    if ($editId !== null && $editId > 0) {
-        return '/admin/post-tags?edit=' . $editId;
-    }
+    $query = cms_admin_post_tags_list_query() + ($editId !== null && $editId > 0 ? ['edit' => $editId] : []);
 
-    return '/admin/post-tags';
+    return '/admin/post-tags' . ($query !== [] ? '?' . http_build_query($query) : '');
 }
 
 function cms_admin_post_tags_redirect(?int $editId = null): never
@@ -143,7 +157,13 @@ if (!empty($_SESSION[CMS_ADMIN_POST_TAGS_FORM_SESSION_KEY]) && is_array($_SESSIO
 
 $csrfToken = Security::instance()->generateToken('admin_post_tags');
 $editTagId = max(0, (int) ($_GET['edit'] ?? 0));
-$data = $module->getTagAdminData($editTagId);
+$data = $module->getTagAdminData(
+    $editTagId,
+    is_string($_GET['q'] ?? null) ? $_GET['q'] : '',
+    \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
+    \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+);
+$listUrl = cms_admin_post_tags_target_url();
 $editTag = $data['editTag'] ?? null;
 
 if ($editTagId > 0 && !is_array($editTag)) {

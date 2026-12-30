@@ -223,9 +223,23 @@ function initPostTagDeleteFlow() {
         ? bootstrap.Modal.getOrCreateInstance(modalElement)
         : null;
 
+    // Die Ersatztags stehen einmal in der Seite (Sammelaktion); der Dialog übernimmt sie beim ersten Öffnen.
+    function fillReplacementOptions() {
+        var source = document.getElementById('bulkTagReplacementSelect');
+        if (!source || replacementSelect.options.length > 1) {
+            return;
+        }
+        Array.prototype.forEach.call(source.options, function(option) {
+            if (option.value !== '0') {
+                replacementSelect.appendChild(option.cloneNode(true));
+            }
+        });
+    }
+
     function configureReplacementOptions(tagId) {
         var availableOptions = 0;
         var firstAvailableValue = '0';
+        fillReplacementOptions();
         Array.prototype.forEach.call(replacementSelect.options, function(option) {
             var isPlaceholder = option.value === '0';
             option.disabled = !isPlaceholder && option.value === tagId;

@@ -31,7 +31,6 @@ class CookieManagerModule
     private const int MAX_SERVICE_DESCRIPTION_LENGTH = 2000;
     private const int MAX_COOKIE_NAMES_LENGTH = 1000;
     private const int MAX_CODE_SNIPPET_LENGTH = 30000;
-    private const int MAX_SETTING_TEXT_LENGTH = 1000;
     private const int MAX_SETTING_HTML_LENGTH = 5000;
     private const int MAX_SCAN_FILES = 400;
     private const int MAX_SCAN_FILE_BYTES = 262144;
@@ -261,7 +260,6 @@ class CookieManagerModule
             'cookie_scan_results',
             'cookie_scan_last_run',
         ];
-        $placeholders = implode(',', array_fill(0, count($settingKeys), '?'));
         $settings = $this->getSettingsMap($settingKeys, array_fill_keys($settingKeys, ''));
 
         $scanResults = \CMS\Json::decodeArray($settings['cookie_scan_results'] ?? null, []);

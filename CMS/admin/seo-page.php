@@ -271,6 +271,11 @@ $sectionPageConfig = [
     'redirect_path_resolver' => static function (SeoSuiteModule $module, string $section, ?array $result = null) use ($seoRoutePath): string {
         $fallback = $seoRoutePath;
         $requestedTarget = $_POST['return_to'] ?? ($result['redirect_path'] ?? '');
+        if ($section === 'audit') {
+            // Filter und Seite der Liste bleiben nach dem Speichern erhalten.
+            $query = array_filter(array_intersect_key($_GET, array_flip(['rating', 'q', 'per_page', 'page'])), static fn (mixed $value): bool => is_string($value) && $value !== '');
+            $fallback .= $query !== [] ? '?' . http_build_query($query) : '';
+        }
 
         return cms_admin_seo_normalize_redirect_target($requestedTarget, $fallback);
     },

@@ -114,7 +114,7 @@ class MediaService {
         $this->metaFile = ABSPATH . 'config/media-meta.json';
         $this->logger = Logger::instance()->withChannel('media.service');
 
-        $this->repository = new MediaRepository($this->uploadPath, $this->uploadUrl, $this->metaFile, $this->systemFolders, $this->logger);
+        $this->repository = new MediaRepository($this->uploadPath, $this->metaFile, $this->systemFolders, $this->logger);
         $this->imageProcessor = new ImageProcessor();
         $this->uploadHandler = new UploadHandler(
             $this->uploadPath,
@@ -906,6 +906,34 @@ class MediaService {
 
         return $this->managedDirectoryBytes('member/user-' . $userId)
             + $this->managedDirectoryBytes(EditorJs\EditorJsMediaPolicy::memberTargetPath($userId));
+    }
+
+    /**
+     * Eigene Uploads eines Mitglieds für die Selbstauskunft (4.4.5): Dateien aus denselben Ordnern, die für das Kontingent zählen.
+     *
+     * @return list<array{path:string,size:int,modified:string}>
+     */
+    public function memberUploads(int $userId): array
+    {
+        $files = [];
+        foreach ($userId > 0 ? ['member/user-' . $userId, EditorJs\EditorJsMediaPolicy::memberTargetPath($userId)] : [] as $folder) {
+            $absolutePath = $this->resolveManagedAbsolutePath($folder);
+            if (!is_string($absolutePath) || !is_dir($absolutePath)) {
+                continue;
+            }
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($absolutePath, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                if ($file->isFile() && !$file->isLink() && !str_starts_with($file->getFilename(), '.')) {
+                    $files[] = [
+                        'path' => $folder . '/' . str_replace('\\', '/', ltrim(substr($file->getPathname(), strlen($absolutePath)), '/\\')),
+                        'size' => (int) $file->getSize(),
+                        'modified' => date('c', (int) $file->getMTime()),
+                    ];
+                }
+            }
+        }
+        usort($files, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+
+        return $files;
     }
 
     /** Belegter Speicher eines verwalteten Ordners in Byte (Kontingent der Mitglieder-Uploads); 0 bei ungültigem Pfad. */

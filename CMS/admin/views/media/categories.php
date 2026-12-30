@@ -113,7 +113,7 @@ $mediaCategoriesConfig = [
                                         <th>Slug</th>
                                         <th>Dateien</th>
                                         <th>Typ</th>
-                                        <th class="w-1"></th>
+                                        <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                     </tr>
                                 </thead>
                                 <tbody>

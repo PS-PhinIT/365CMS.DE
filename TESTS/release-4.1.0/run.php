@@ -139,7 +139,7 @@ T::run('PR #4: verwaiste Einstellungen und Verweise (FUN-410-48/50/54–60)', st
     $feed = $src('core/Services/FeatureHooks/FeedHooks.php');
     T::check(str_contains($feed, "addAction('dsgvo_delete_data'") && str_contains($feed, 'deleteDigestsByEmail($email)'), 'DSGVO-Löschung entfernt Feed-Digests');
     T::check(!str_contains($src('admin/modules/settings/SettingsModule.php'), 'google_analytics') && !str_contains($src('admin/views/settings/general.php'), 'name="google_analytics"'), 'Feld „google_analytics“ ohne Ausgabe entfernt');
-    T::check(str_contains($src('admin/modules/seo/AnalyticsModule.php'), "option_name = 'seo_analytics_ga4_id'"), 'Analytics-Übersicht liest die GA4-ID aus SEO › Analytics');
+    T::check(str_contains($src('admin/modules/seo/SeoSuiteModule.php'), "'seo_analytics_ga4_id'"), 'Analytics-Übersicht liest die GA4-ID aus SEO › Analytics');
     T::check(!str_contains($src('admin/views/themes/list.php'), 'href="/admin/theme-settings"'), 'Design-Einstellungen führen zum Theme-Editor');
     foreach (['admin/plugin-marketplace.php', 'admin/theme-marketplace.php', 'admin/views/plugins/list.php', 'admin/views/themes/list.php'] as $file) {
         T::check(str_contains($src($file), 'isMarketplaceEnabled()'), "{$file}: Schalter „Marketplace anzeigen“");

@@ -4,6 +4,34 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.4.5] - 2026-12-30
+
+### Hinzugefügt
+- Beitrags-Tags und SEO-Audit: Suche und Seiten, im SEO-Audit zusätzlich ein Filter nach Bewertung.
+- Fehlerberichte aus dem Adminbereich werden nach 90 Tagen gelöscht (*Datenaufbewahrung → Fehlerberichte*).
+- Selbstauskunft: Liste der eigenen hochgeladenen Dateien.
+
+### Geändert
+- Benutzergruppen: Der Dialog lädt die Mitglieder seitenweise und findet weitere Benutzer über eine Suche. Gespeichert werden nur die Änderungen.
+- Wissensdatenbank, Analyse, Meta-Daten, Schema und Inhaltsänderungen laden bei vielen Inhalten deutlich schneller.
+- Theme `cms-default` 1.3.2: weiße Schrift auf Schaltflächen steht auf einem dunkleren Akzent.
+
+### Entfernt
+- Ungenutzter Code: ein altes Analyse-Modul, zwei alte Ansichten für DSGVO-Anträge sowie Methoden, Variablen und Konstanten ohne Verwendung.
+
+### Behoben
+- Benutzergruppen mit sehr vielen Mitgliedern: Beim Speichern gingen Mitglieder verloren, wenn das Formular mehr Felder enthielt als PHP annimmt (`max_input_vars`, meist 1.000).
+- *Analyse*: Die Absprungrate lag unabhängig von den Besuchen nahe null.
+- Slug-Felder bei Gruppen, Feed-Kategorien und Newsletter prüften Eingaben im Browser nicht, weil aktuelle Browser das Muster als ungültig verwarfen.
+- Barrierefreiheit im Adminbereich: Tabellenspalten für Auswahl und Aktionen haben eine Bezeichnung für Screenreader. Warnhinweise und Uhrzeiten im Redaktionskalender sind besser lesbar.
+
+### Sicherheit
+- Die PHP-Version steht nicht mehr in den Antworten (`X-Powered-By`), auch unter nginx.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v30). Beim Update von 4.3.x gelten die Hinweise zu 4.4.0.
+- Wer eigene Skripte an `/admin/groups` sendet: `member_ids[]` entfällt. An seine Stelle treten `member_add` und `member_remove` mit durch Komma getrennten Kennungen.
+
 ## [4.4.4] - 2026-12-30
 
 ### Hinzugefügt

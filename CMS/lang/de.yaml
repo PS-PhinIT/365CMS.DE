@@ -2161,6 +2161,8 @@ default:
   "retention.rule.ai_activity_desc": "Audit-Einträge zu KI-Anfragen und Zähler je Person und Anbieter."
   "retention.rule.privacy_requests": "Erledigte DSGVO-Anträge"
   "retention.rule.privacy_requests_desc": "Name, E-Mail, Begründung und Kontobezug werden entfernt, Art und Zeitpunkte bleiben als Nachweis."
+  "retention.rule.error_reports": "Fehlerberichte"
+  "retention.rule.error_reports_desc": "Im Adminbereich gemeldete Fehler samt Adresse, Kontext und meldendem Konto."
   "feature_usage.retention_label": "Funktionsnutzung (Telemetrie)"
   "feature_usage.retention_description": "Tageswerte genutzter Admin- und Mitglieder-Funktionen je Sitzung. Frist per Filter cms_feature_usage_retention_days anpassbar."
   "sso_settings.saved_incomplete": "Gespeichert. Die Anmeldung bleibt inaktiv, bis Tenant-ID, Client-ID und Client-Secret hinterlegt sind."

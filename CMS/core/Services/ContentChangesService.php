@@ -161,7 +161,8 @@ final class ContentChangesService
                     END AS change_type,
                     r.prev_status AS previous_status, po.trashed_at AS trashed_at, (po.id IS NULL) AS deleted
                 FROM (
-                    SELECT pr.*, LAG(pr.status) OVER (PARTITION BY pr.post_id ORDER BY pr.id) AS prev_status
+                    SELECT pr.id, pr.post_id, pr.title, pr.status, pr.created_by, pr.created_at, pr.revision_type,
+                           LAG(pr.status) OVER (PARTITION BY pr.post_id ORDER BY pr.id) AS prev_status
                     FROM {$p}post_revisions pr
                     WHERE pr.revision_type NOT IN ('baseline', 'conflict')
                 ) r
@@ -172,7 +173,9 @@ final class ContentChangesService
                 FROM {$p}posts po";
         }
         if (in_array('page', $types, true)) {
-            $createdBy = $this->db->columnExists($p . 'page_revisions', 'created_by') ? 'r.created_by' : 'NULL';
+            $hasCreatedBy = $this->db->columnExists($p . 'page_revisions', 'created_by');
+            $createdBy = $hasCreatedBy ? 'r.created_by' : 'NULL';
+            $createdByColumn = $hasCreatedBy ? ', pr.created_by' : '';
             // Revisionen: Zustand vor dem Speichern, der neue Status steht in der nächsten Revision bzw. der Seite.
             $parts[] = "SELECT 'page' AS content_type, r.page_id AS content_id, r.id AS revision_id, r.id AS sort_id,
                     COALESCE(pa.title, r.title) AS title, COALESCE(r.next_status, pa.status) AS status, {$createdBy} AS user_id,
@@ -181,7 +184,8 @@ final class ContentChangesService
                          THEN 'status' ELSE 'updated' END AS change_type,
                     r.status AS previous_status, pa.trashed_at AS trashed_at, (pa.id IS NULL) AS deleted
                 FROM (
-                    SELECT pr.*, LEAD(pr.status) OVER (PARTITION BY pr.page_id ORDER BY pr.id) AS next_status
+                    SELECT pr.id, pr.page_id, pr.title, pr.status, pr.created_at{$createdByColumn},
+                           LEAD(pr.status) OVER (PARTITION BY pr.page_id ORDER BY pr.id) AS next_status
                     FROM {$p}page_revisions pr
                 ) r
                 LEFT JOIN {$p}pages pa ON pa.id = r.page_id";

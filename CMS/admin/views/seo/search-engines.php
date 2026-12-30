@@ -280,7 +280,7 @@ if ($indexNowReady) {
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
                         <h3 class="card-title mb-0">IndexNow-Key erzeugen</h3>
-                        <span class="badge <?= !empty($indexNow['key_file_directory_writable']) ? 'bg-success' : 'bg-warning text-dark' ?>">
+                        <span class="badge <?= !empty($indexNow['key_file_directory_writable']) ? 'bg-success' : 'bg-warning' ?>">
                             Root <?= !empty($indexNow['key_file_directory_writable']) ? 'beschreibbar' : 'schreibgeschützt' ?>
                         </span>
                     </div>
@@ -331,13 +331,13 @@ if ($indexNowReady) {
                     <div class="card-header d-flex align-items-center justify-content-between">
                         <h3 class="card-title mb-0">IndexNow-Prüfung</h3>
                         <div class="d-flex flex-wrap gap-2 justify-content-end">
-                            <span class="badge <?= !empty($indexNow['key_available']) ? 'bg-success' : 'bg-warning text-dark' ?>">
+                            <span class="badge <?= !empty($indexNow['key_available']) ? 'bg-success' : 'bg-warning' ?>">
                                 API-Key <?= !empty($indexNow['key_available']) ? 'vorhanden' : 'fehlt' ?>
                             </span>
                             <span class="badge <?= !empty($indexNow['selected_root_file']) ? 'bg-primary' : 'bg-secondary' ?>">
                                 Root-TXT <?= !empty($indexNow['selected_root_file']) ? 'gewählt' : 'dynamisch' ?>
                             </span>
-                            <span class="badge <?= $indexNowReady ? 'bg-success' : 'bg-warning text-dark' ?>">
+                            <span class="badge <?= $indexNowReady ? 'bg-success' : 'bg-warning' ?>">
                                 Übermittlung <?= $indexNowReady ? 'bereit' : 'prüfen' ?>
                             </span>
                         </div>
@@ -491,7 +491,7 @@ if ($indexNowReady) {
                     <div class="card-header d-flex align-items-center justify-content-between">
                         <h3 class="card-title mb-0">URLs manuell melden</h3>
                         <div class="d-flex flex-wrap gap-2 justify-content-end">
-                            <span class="badge <?= $indexNowKeyValid ? 'bg-success' : 'bg-warning text-dark' ?>">
+                            <span class="badge <?= $indexNowKeyValid ? 'bg-success' : 'bg-warning' ?>">
                                 IndexNow <?= $indexNowKeyValid ? 'bereit' : 'ohne Key' ?>
                             </span>
                             <span class="badge <?= $googleTokenAvailable ? 'bg-success' : 'bg-secondary' ?>">
@@ -785,7 +785,7 @@ if ($indexNowReady) {
                                 <tbody>
                                     <?php foreach ($responseCodes as $responseCode => $responseInfo): ?>
                                         <tr>
-                                            <td><span class="badge <?= !empty($responseInfo['success']) ? 'bg-success' : 'bg-warning text-dark' ?>"><?= (int) $responseCode ?></span></td>
+                                            <td><span class="badge <?= !empty($responseInfo['success']) ? 'bg-success' : 'bg-warning' ?>"><?= (int) $responseCode ?></span></td>
                                             <td><?= htmlspecialchars((string)($responseInfo['label'] ?? '')) ?></td>
                                             <td><?= htmlspecialchars((string)($responseInfo['description'] ?? '')) ?></td>
                                         </tr>

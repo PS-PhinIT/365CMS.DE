@@ -146,7 +146,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                 <tr>
                                     <th>Rolle</th>
                                     <th>Benutzer</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -191,7 +191,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                 <tr>
                                     <th>Bereich</th>
                                     <th>Recht</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

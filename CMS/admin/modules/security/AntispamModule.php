@@ -57,7 +57,9 @@ class AntispamModule
             $spamCount = (int)$this->db->get_var(
                 "SELECT COUNT(*) FROM {$this->prefix}comments WHERE status = 'spam'"
             );
-        } catch (\Exception $e) {}
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('security')->warning('Spam-Kommentare konnten nicht gezählt werden.', ['exception' => $e::class]);
+        }
 
         $wordCount = 0;
         $emailCount = 0;

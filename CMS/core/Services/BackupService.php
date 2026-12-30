@@ -2078,11 +2078,6 @@ class BackupService
     }
 
 
-    private function executeSqlBatchOnConnection(\PDO $pdo, string $sql): void
-    {
-        $this->executeSqlStreamOnConnection($pdo, [$sql]);
-    }
-
     /**
      * Spielt einen Dump ein. Dumps dieses Dienstes (Kopfzeile DUMP_HEADER) müssen mit DUMP_FOOTER enden; sonst ist die
      * Datei gekürzt (z. B. Altformat ohne Prüfsumme, abgebrochene Übertragung) und der Aufrufer muss den Stand zurücksetzen.

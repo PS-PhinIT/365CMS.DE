@@ -458,7 +458,7 @@ $assignCycleOptions = array_map(
                             <th>Status</th>
                             <th>Zahlung</th>
                             <th>Datum</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

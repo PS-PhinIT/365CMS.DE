@@ -229,7 +229,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                     <?= $isTrashView ? $tt('trash.list.column_trashed') : 'Aktualisiert' ?> <i class="ti ti-arrows-sort" aria-hidden="true"></i>
                                 </button>
                             </th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

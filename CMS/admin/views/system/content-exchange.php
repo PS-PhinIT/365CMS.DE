@@ -132,7 +132,7 @@ $exConfig = [
                             <?php else: ?>
                                 <div class="table-responsive mb-3">
                                     <table class="table table-sm table-vcenter">
-                                        <thead><tr><th></th><th><?php echo $exT('exchange.import.col_type'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_new'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_conflict'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_invalid'); ?></th></tr></thead>
+                                        <thead><tr><th><span class="visually-hidden">Auswahl</span></th><th><?php echo $exT('exchange.import.col_type'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_new'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_conflict'); ?></th><th class="text-end"><?php echo $exT('exchange.import.col_invalid'); ?></th></tr></thead>
                                         <tbody>
                                             <?php foreach ($exPreview as $exType => $exRow): ?>
                                                 <tr>

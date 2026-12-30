@@ -119,10 +119,10 @@ $encodeTableJson = static function (mixed $value): string {
                                 <table class="table table-vcenter card-table mb-0" id="columnsTable">
                                     <thead>
                                         <tr>
-                                            <th class="w-1"></th>
+                                            <th class="w-1"><span class="visually-hidden">Auswahl</span></th>
                                             <th>Label</th>
                                             <th class="d-none" data-column-type-head>Typ</th>
-                                            <th class="w-1"></th>
+                                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                         </tr>
                                     </thead>
                                     <tbody id="columnsBody">

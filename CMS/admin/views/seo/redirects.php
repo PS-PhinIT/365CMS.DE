@@ -196,7 +196,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
                             <th>Typ</th>
                             <th>Hits</th>
                             <th>Status</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

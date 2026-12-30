@@ -1,7 +1,7 @@
 /*
 Theme Name: Meridian CMS Default
 Description: Das offizielle CMS-Default Theme – editorial, klar, charakterstark. Warm Off-White + Near-Black + Deep Amber. Ideal für Blogs, Magazine und Wissensportale.
-Version: 1.3.1
+Version: 1.3.2
 Author: PHINIT.DE
 Author URI: https://phinit.de
 Tags: editorial, magazine, blog, responsive, cms, default
@@ -463,7 +463,7 @@ img { display: block; max-width: 100%; }
   align-items: center;
   gap: .5rem;
   padding: .65rem 1.6rem;
-  background: var(--accent);
+  background: var(--accent-text);
   color: #fff;
   border-radius: var(--r, 3px);
   font-size: .9rem;
@@ -484,7 +484,7 @@ img { display: block; max-width: 100%; }
   border: 2px solid var(--accent);
 }
 .btn-hero--outline:hover {
-  background: var(--accent);
+  background: var(--accent-text);
   color: #fff;
 }
 
@@ -845,7 +845,7 @@ img { display: block; max-width: 100%; }
 
 .newsletter-widget button {
   width: 100%;
-  background: var(--accent);
+  background: var(--accent-text);
   border: none; border-radius: var(--r);
   padding: .45rem;
   color: #fff;
@@ -1328,7 +1328,7 @@ img { display: block; max-width: 100%; }
 .comment-author-tag {
   font-size: .62rem; font-weight: 700;
   letter-spacing: .08em; text-transform: uppercase;
-  color: #fff; background: var(--accent);
+  color: #fff; background: var(--accent-text);
   padding: .05rem .35rem; border-radius: 2px;
 }
 .comment-text { font-size: .82rem; color: var(--ink-soft); line-height: 1.65; }
@@ -1949,14 +1949,14 @@ img { display: block; max-width: 100%; }
 .newsletter-widget input::placeholder { color: rgba(255,255,255,.3); }
 .newsletter-widget input:focus { border-color: var(--accent); }
 .newsletter-widget button {
-  width: 100%; background: var(--accent); border: none; border-radius: var(--r);
+  width: 100%; background: var(--accent-text); border: none; border-radius: var(--r);
   padding: .45rem; color: #fff; font-family: var(--font-sans);
   font-size: .8rem; font-weight: 600; cursor: pointer; transition: opacity .15s;
 }
 .newsletter-widget button:hover { opacity: .88; }
 /* 1.2.0 (THEME-20): Widget verlinkt die Anmeldeseite des Newsletter-Moduls statt eines Formulars. */
 .newsletter-widget__button {
-  display: block; width: 100%; background: var(--accent); border-radius: var(--r);
+  display: block; width: 100%; background: var(--accent-text); border-radius: var(--r);
   padding: .5rem; color: #fff; font-family: var(--font-sans); text-align: center; text-decoration: none;
   font-size: .8rem; font-weight: 600; transition: opacity .15s;
 }

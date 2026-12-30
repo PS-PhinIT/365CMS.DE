@@ -15,7 +15,6 @@ use CMS\Services\Links\InternalLinkAdvisor;
 use CMS\Services\Links\LinkCheckService;
 use CMS\Services\Links\LinkReplacer;
 use CMS\Services\Links\LinkTarget;
-use CMS\Services\PermalinkService;
 use CMS\Services\RedirectService;
 use CMS\Services\SEO\PostSeoMetaCsvService;
 use CMS\Services\SEO\SearchEngineVerification;
@@ -122,6 +121,9 @@ final class SeoSuiteModule
 		'never',
 	];
 
+	/** Beispielzeilen in den Bereichen Meta und Schema. */
+	private const EXAMPLE_ROWS = 8;
+
 	private Database $db;
 	private string $prefix;
 	private SEOService $seoService;
@@ -154,7 +156,7 @@ final class SeoSuiteModule
 			'section' => $section,
 			'overview' => $overview,
 			'dashboard' => $this->getDashboardData($decoratedAuditRows, $overview),
-			'analytics' => $this->getAnalyticsData($decoratedAuditRows),
+			'analytics' => $this->getAnalyticsData(),
 			'audit' => $this->getAuditData($decoratedAuditRows),
 			'meta' => $this->getMetaData($decoratedAuditRows),
 			'social' => $this->getSocialData($decoratedAuditRows),
@@ -185,7 +187,13 @@ final class SeoSuiteModule
 			return ['section' => 'internal_links', 'internal_links' => $this->getInternalLinksData($_GET)];
 		}
 
-		$context = $this->buildSectionContext();
+		// Analysen zeigen Aufrufzahlen, keine Inhalte.
+		if ($section === 'analytics') {
+			return ['section' => 'analytics', 'analytics' => $this->getAnalyticsData()];
+		}
+
+		// Meta und Schema zeigen nur wenige Beispiele; dafür müssen nicht alle Inhalte geladen und bewertet werden.
+		$context = $this->buildSectionContext(in_array($section, ['meta', 'schema'], true) ? self::EXAMPLE_ROWS : null);
 		$overview = $context['overview'];
 		$decoratedAuditRows = $context['audit_rows'];
 
@@ -195,14 +203,10 @@ final class SeoSuiteModule
 				'overview' => $overview,
 				'dashboard' => $this->getDashboardData($decoratedAuditRows, $overview),
 			],
-			'analytics' => [
-				'section' => 'analytics',
-				'analytics' => $this->getAnalyticsData($decoratedAuditRows),
-			],
 			'audit' => [
 				'section' => 'audit',
 				'overview' => $overview,
-				'audit' => $this->getAuditData($decoratedAuditRows),
+				'audit' => $this->getAuditData($decoratedAuditRows, $_GET),
 			],
 			'meta' => [
 				'section' => 'meta',
@@ -996,7 +1000,7 @@ final class SeoSuiteModule
 		];
 	}
 
-	private function getAnalyticsData(array $auditRows): array
+	private function getAnalyticsData(): array
 	{
 		$hasPageViews = $this->db->tableExists($this->prefix . 'page_views');
 		$dailyTraffic = [];
@@ -1075,10 +1079,27 @@ final class SeoSuiteModule
 		];
 	}
 
-	private function getAuditData(array $auditRows): array
+	/** Alle Inhalte sind bewertet, gezeigt wird eine Seite (4.4.5): mit Formular je Zeile waren es bei 7.000 Inhalten 14 MB. */
+	private function getAuditData(array $auditRows, array $query = []): array
 	{
+		$rating = is_string($query['rating'] ?? null) && in_array($query['rating'], ['good', 'warning', 'bad'], true) ? $query['rating'] : '';
+		$search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 100) : '';
+		$rows = $rating === '' && $search === '' ? $auditRows : array_values(array_filter(
+			$auditRows,
+			static fn(array $row): bool => ($rating === '' || ($row['seo_score'] ?? 'warning') === $rating)
+				&& ($search === '' || mb_stripos(($row['title'] ?? '') . ' ' . ($row['slug'] ?? ''), $search) !== false)
+		));
+		$pagination = \CMS\Http\ListPagination::resolve(
+			count($rows),
+			\CMS\Http\ListPagination::page($query['page'] ?? 1),
+			\CMS\Http\ListPagination::perPage($query['per_page'] ?? null)
+		);
+
 		return [
-			'rows' => $auditRows,
+			'rows' => array_slice($rows, $pagination['offset'], $pagination['per_page']),
+			'rating' => $rating,
+			'search' => $search,
+			'pagination' => $pagination,
 			'warning_count' => count(array_filter($auditRows, static fn(array $row): bool => (int)($row['analysis']['score'] ?? 0) >= 55 && (int)($row['analysis']['score'] ?? 0) < 80)),
 			'critical_count' => count(array_filter($auditRows, static fn(array $row): bool => (int)($row['analysis']['score'] ?? 0) < 55)),
 		];
@@ -1294,7 +1315,7 @@ final class SeoSuiteModule
 				'breadcrumbs_enabled' => !empty($settings['seo_schema_breadcrumb_enabled']),
 			],
 			'supported_types' => array_merge(\CMS\Services\SEO\SeoSchemaRenderer::SUPPORTED_TYPES, ['Person']),
-			'examples' => array_slice($auditRows, 0, 8),
+			'examples' => array_slice($auditRows, 0, self::EXAMPLE_ROWS),
 		];
 	}
 
@@ -1528,10 +1549,12 @@ final class SeoSuiteModule
 	/**
 	 * @return array{overview: array<string, mixed>, audit_rows: array<int, array<string, mixed>>}
 	 */
-	private function buildSectionContext(): array
+	private function buildSectionContext(?int $rowsPerType = null): array
 	{
 		// FIX: Audit-Zeilen immer zentral normalisieren, damit Views niemals auf rohe Datenstrukturen angewiesen sind.
-		$auditRows = $this->normalizeAuditRows($this->analysisService->enrichAuditRows($this->seoService->getAuditRows()));
+		$auditRows = $this->normalizeAuditRows($this->analysisService->enrichAuditRows(
+			$rowsPerType === null ? $this->seoService->getAuditRows() : $this->seoService->getAuditRows($rowsPerType)
+		));
 		$overview = $this->buildOverview($auditRows);
 
 		return [

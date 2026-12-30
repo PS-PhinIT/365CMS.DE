@@ -84,7 +84,6 @@ final class PdfService
         $dompdf->setPaper($this->paperSize, $this->orientation);
         $dompdf->render();
 
-        $disposition = $inline ? 'inline' : 'attachment';
         $dompdf->stream($filename, ['Attachment' => !$inline]);
     }
 

@@ -297,6 +297,8 @@ class Security
             }
 
             header('X-Content-Type-Options: nosniff');
+            // PHP-Version nicht verraten; Apache entfernt den Kopf per .htaccess, nginx nicht (4.4.5).
+            header_remove('X-Powered-By');
             header('X-Frame-Options: ' . $xFrameOptions);
             header('X-XSS-Protection: 0');
             header('Referrer-Policy: strict-origin-when-cross-origin');

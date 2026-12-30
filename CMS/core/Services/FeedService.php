@@ -1615,60 +1615,6 @@ final class FeedService
 
 
 
-    /**
-     * @param array<int, string> $headerLines
-     * @return array{status:int,location:?string}
-     */
-    private function extractRedirectMetaFromHeaderLines(array $headerLines): array
-    {
-        $blocks = [];
-        $currentBlock = [];
-
-        foreach ($headerLines as $line) {
-            $line = trim((string) $line);
-            if ($line === '') {
-                continue;
-            }
-
-            if (preg_match('/^HTTP\//i', $line) === 1 && $currentBlock !== []) {
-                $blocks[] = $currentBlock;
-                $currentBlock = [];
-            }
-
-            $currentBlock[] = $line;
-        }
-
-        if ($currentBlock !== []) {
-            $blocks[] = $currentBlock;
-        }
-
-        $lastBlock = $blocks !== [] ? $blocks[array_key_last($blocks)] : [];
-        if ($lastBlock === []) {
-            return ['status' => 0, 'location' => null];
-        }
-
-        $status = 0;
-        $location = null;
-
-        if (preg_match('/^HTTP\/\S+\s+(\d{3})\b/i', $lastBlock[0], $matches) === 1) {
-            $status = (int) $matches[1];
-        }
-
-        foreach ($lastBlock as $line) {
-            if (stripos($line, 'Location:') === 0) {
-                $candidate = trim(substr($line, 9));
-                if ($candidate !== '') {
-                    $location = $candidate;
-                }
-            }
-        }
-
-        return [
-            'status' => $status,
-            'location' => $location,
-        ];
-    }
-
     private function resolveRedirectUrl(string $currentUrl, string $location): string
     {
         $location = HttpClient::asciiUrl(trim($location));

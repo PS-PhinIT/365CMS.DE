@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CMS\Services;
 
-use CMS\Database;
 
 if (!defined('ABSPATH')) {
     exit;

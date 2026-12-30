@@ -58,7 +58,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_segments') ?></h3></div>
                 <div class="card-body row g-3">
                     <div class="col-md-8"><?= $nlArea('segments', 'newsletter.admin.set_segments', 5) ?><div class="form-hint"><?= $nlT('newsletter.admin.set_segments_hint') ?></div></div>
-                    <div class="col-md-4"><?= $nlInput('default_segment', 'newsletter.admin.set_default_segment', 'text', ' maxlength="80" pattern="[a-z0-9-]+"') ?></div>
+                    <div class="col-md-4"><?= $nlInput('default_segment', 'newsletter.admin.set_default_segment', 'text', ' maxlength="80" pattern="[a-z0-9\-]+"') ?></div>
                 </div>
             </div></div>
         </div>

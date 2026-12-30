@@ -23,6 +23,12 @@ class GroupsModule
     /** @var string[] */
     private const ALLOWED_BULK_ACTIONS = ['activate', 'deactivate', 'delete', 'set_plan', 'clear_plan'];
 
+    /** Namen auf der Kachel einer Gruppe. */
+    private const MEMBER_PREVIEW = 4;
+
+    /** Einträge je Seite im Mitglieder-Dialog. */
+    private const MEMBER_PAGE = 50;
+
     public function __construct()
     {
         $this->db     = Database::instance();
@@ -57,37 +63,14 @@ class GroupsModule
         ), static fn(int $planId): bool => $planId > 0)));
         $planModulesById = $this->loadPlanModulesById($planIds);
 
-        $memberRows = $this->db->get_results(
-            "SELECT ugm.group_id, u.id, u.username, u.display_name, u.email, u.status
-             FROM {$this->prefix}user_group_members ugm
-             INNER JOIN {$this->prefix}users u ON u.id = ugm.user_id
-             ORDER BY u.username ASC"
-        ) ?: [];
-
-        $membersByGroup = [];
-        foreach ($memberRows as $row) {
-            $groupId = (int)($row->group_id ?? 0);
-            if ($groupId <= 0) {
-                continue;
-            }
-
-            $membersByGroup[$groupId][] = [
-                'id' => (int)($row->id ?? 0),
-                'username' => (string)($row->username ?? ''),
-                'display_name' => (string)($row->display_name ?? ''),
-                'email' => (string)($row->email ?? ''),
-                'status' => (string)($row->status ?? ''),
-            ];
-        }
+        $previews = $this->loadMemberPreviews($groups);
 
         $normalizedGroups = [];
         foreach ($groups as $group) {
             $groupId = (int)($group->id ?? 0);
-            $members = $membersByGroup[$groupId] ?? [];
             $group->slug = (string)($group->slug ?? '');
             $group->is_active = (int)($group->is_active ?? 1);
-            $group->members = $members;
-            $group->member_ids = array_values(array_map(static fn (array $member): int => (int)$member['id'], $members));
+            $group->members = $previews[$groupId] ?? [];
             $planId = (int)($group->plan_id ?? 0);
             $group->support_context = $this->buildGroupSupportContext($group, $expiringContractsByGroup[$groupId] ?? [], $planModulesById[$planId] ?? []);
             $normalizedGroups[] = $group;
@@ -95,7 +78,6 @@ class GroupsModule
 
         return [
             'groups' => $normalizedGroups,
-            'userOptions' => $this->getUserOptions(),
             'planOptions' => $this->getPlanOptions(),
         ];
     }
@@ -410,23 +392,82 @@ class GroupsModule
         return array_values(array_unique(array_filter($existingIds, static fn (int $id): bool => $id > 0)));
     }
 
-    private function getUserOptions(): array
+    /**
+     * Die ersten Namen je Gruppe für die Kachel. Die vollständige Liste lädt der Dialog seitenweise (4.4.5). Vorher stand für
+     * jeden Benutzer eine Checkbox in der Seite: 6,6 MB bei 10.000 Konten, und ab `max_input_vars` gingen Mitglieder verloren.
+     *
+     * @param array<int,object> $groups
+     * @return array<int,list<array{username:string,display_name:string}>>
+     */
+    private function loadMemberPreviews(array $groups): array
     {
+        $groupIds = [];
+        foreach ($groups as $group) {
+            if ((int)($group->id ?? 0) > 0 && (int)($group->member_count ?? 0) > 0) {
+                $groupIds[] = (int)$group->id;
+            }
+        }
+
+        $part = "(SELECT ugm.group_id, u.username, u.display_name
+                    FROM {$this->prefix}user_group_members ugm
+                    INNER JOIN {$this->prefix}users u ON u.id = ugm.user_id
+                   WHERE ugm.group_id = ?
+                   ORDER BY u.username ASC LIMIT " . self::MEMBER_PREVIEW . ')';
+        $previews = [];
+        foreach (array_chunk($groupIds, 50) as $chunk) {
+            foreach ($this->db->get_results(implode(' UNION ALL ', array_fill(0, count($chunk), $part)), $chunk) ?: [] as $row) {
+                $previews[(int)$row->group_id][] = [
+                    'username' => (string)($row->username ?? ''),
+                    'display_name' => (string)($row->display_name ?? ''),
+                ];
+            }
+        }
+
+        return $previews;
+    }
+
+    /**
+     * Konten für den Mitglieder-Dialog: ohne Suche die Mitglieder der Gruppe, mit Suche alle passenden Benutzer.
+     *
+     * @return array{items:list<array{id:int,label:string,detail:string,member:bool}>,page:int,pages:int,total:int}
+     */
+    public function searchMembers(int $groupId, string $search, int $page): array
+    {
+        $search = $this->normalizeScalarText($search, 100);
+        $where = 'ugm.user_id IS NOT NULL';
+        $params = [$groupId];
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $where = '(u.username LIKE ? OR u.display_name LIKE ? OR u.email LIKE ?)';
+            array_push($params, $like, $like, $like);
+        }
+        $from = "FROM {$this->prefix}users u
+                 LEFT JOIN {$this->prefix}user_group_members ugm ON ugm.user_id = u.id AND ugm.group_id = ?
+                 WHERE {$where}";
+        $paging = \CMS\Http\ListPagination::resolve((int)$this->db->get_var("SELECT COUNT(*) {$from}", $params), $page, self::MEMBER_PAGE);
         $rows = $this->db->get_results(
-            "SELECT id, username, display_name, email, status
-             FROM {$this->prefix}users
-             ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, username ASC"
+            "SELECT u.id, u.username, u.display_name, u.email, u.status, ugm.user_id AS member_id {$from}
+             ORDER BY u.username ASC, u.id ASC LIMIT {$paging['per_page']} OFFSET {$paging['offset']}",
+            $params
         ) ?: [];
 
-        return array_map(static function (object $row): array {
-            return [
-                'id' => (int)($row->id ?? 0),
-                'username' => (string)($row->username ?? ''),
-                'display_name' => (string)($row->display_name ?? ''),
-                'email' => (string)($row->email ?? ''),
-                'status' => (string)($row->status ?? 'inactive'),
+        $items = [];
+        foreach ($rows as $row) {
+            $username = trim((string)($row->username ?? ''));
+            $label = trim((string)($row->display_name ?? '')) ?: $username;
+            $items[] = [
+                'id' => (int)$row->id,
+                'label' => $label !== '' ? $label : 'Benutzer',
+                'detail' => (trim((string)($row->email ?? '')) ?: $username) . (match ((string)($row->status ?? '')) {
+                    'active' => '',
+                    'banned' => ' · gesperrt',
+                    default => ' · inaktiv',
+                }),
+                'member' => $row->member_id !== null,
             ];
-        }, $rows);
+        }
+
+        return ['items' => $items, 'page' => $paging['page'], 'pages' => $paging['pages'], 'total' => $paging['total']];
     }
 
     private function getPlanOptions(): array
@@ -515,39 +556,46 @@ class GroupsModule
         return (int)$count > 0;
     }
 
-    private function normalizeMemberIds(mixed $value): array
+    /**
+     * Vorhandene Konten aus einer Liste „1,2,3“. Ein einzelnes Feld, damit `max_input_vars` nichts abschneidet.
+     *
+     * @return list<int>
+     */
+    private function existingUserIds(mixed $value): array
     {
-        $ids = is_array($value) ? $value : [];
-        $normalizedIds = [];
-
-        foreach ($ids as $id) {
-            $id = (int)$id;
-            if ($id > 0) {
-                $normalizedIds[$id] = $id;
+        $ids = is_string($value) ? array_values(array_unique(array_filter(array_map('intval', explode(',', $value)), static fn (int $id): bool => $id > 0))) : [];
+        $existing = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            foreach ($this->db->get_col("SELECT id FROM {$this->prefix}users WHERE id IN ({$placeholders})", $chunk) as $id) {
+                $existing[] = (int)$id;
             }
         }
 
-        if ($normalizedIds === []) {
-            return [];
-        }
-
-        $placeholders = implode(',', array_fill(0, count($normalizedIds), '?'));
-        $rows = $this->db->get_results(
-            "SELECT id FROM {$this->prefix}users WHERE id IN ({$placeholders})",
-            array_values($normalizedIds)
-        ) ?: [];
-
-        return array_values(array_map(static fn (object $row): int => (int)$row->id, $rows));
+        return $existing;
     }
 
-    private function syncGroupMembers(int $groupId, array $memberIds): void
+    /**
+     * Nur die Änderungen übernehmen: Wer im Dialog nicht angefasst wurde, bleibt Mitglied, auch wenn ihn inzwischen jemand
+     * anderes hinzugefügt hat.
+     *
+     * @param list<int> $add
+     * @param list<int> $remove
+     */
+    private function changeGroupMembers(int $groupId, array $add, array $remove): void
     {
-        $this->db->execute("DELETE FROM {$this->prefix}user_group_members WHERE group_id = ?", [$groupId]);
-
-        foreach ($memberIds as $memberId) {
+        foreach (array_chunk($remove, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $this->db->execute("DELETE FROM {$this->prefix}user_group_members WHERE group_id = ? AND user_id IN ({$placeholders})", [$groupId, ...$chunk]);
+        }
+        foreach (array_chunk($add, 500) as $chunk) {
+            $params = [];
+            foreach ($chunk as $userId) {
+                array_push($params, $userId, $groupId);
+            }
             $this->db->execute(
-                "INSERT INTO {$this->prefix}user_group_members (user_id, group_id, joined_at) VALUES (?, ?, NOW())",
-                [$memberId, $groupId]
+                "INSERT IGNORE INTO {$this->prefix}user_group_members (user_id, group_id, joined_at) VALUES " . implode(', ', array_fill(0, count($chunk), '(?, ?, NOW())')),
+                $params
             );
         }
     }
@@ -561,7 +609,8 @@ class GroupsModule
         $name        = $this->normalizeScalarText($post['name'] ?? '', 100);
         $slug        = $this->normalizeSlug($post['slug'] ?? '', $name);
         $description = $this->normalizeScalarText($post['description'] ?? '', 500);
-        $memberIds   = $this->normalizeMemberIds($post['member_ids'] ?? []);
+        $remove      = $this->existingUserIds($post['member_remove'] ?? '');
+        $add         = array_values(array_diff($this->existingUserIds($post['member_add'] ?? ''), $remove));
         $isActive    = !empty($post['is_active']) ? 1 : 0;
         $planId      = $this->sanitizeExistingPlanId($post['plan_id'] ?? 0);
 
@@ -595,7 +644,8 @@ class GroupsModule
                 $id = (int)$pdo->lastInsertId();
             }
 
-            $this->syncGroupMembers($id, $memberIds);
+            $this->changeGroupMembers($id, $add, $remove);
+            $memberCount = (int)$this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}user_group_members WHERE group_id = ?", [$id]);
 
             if ($startedTransaction && $pdo->inTransaction()) {
                 $pdo->commit();
@@ -609,14 +659,16 @@ class GroupsModule
                 $id,
                 [
                     'slug' => $slug,
-                    'member_count' => count($memberIds),
+                    'member_count' => $memberCount,
+                    'members_added' => count($add),
+                    'members_removed' => count($remove),
                     'plan_id' => $planId,
                     'is_active' => $isActive,
                 ],
                 'info'
             );
 
-            $memberLabel = count($memberIds) === 1 ? '1 Mitglied' : count($memberIds) . ' Mitglieder';
+            $memberLabel = $memberCount === 1 ? '1 Mitglied' : $memberCount . ' Mitglieder';
             $planLabel = $planId !== null ? ' Paket verknüpft.' : ' Kein Paket verknüpft.';
 
             return [

@@ -84,6 +84,25 @@ function cms_admin_groups_handle_action(GroupsModule $module, array $payload): a
     };
 }
 
+// Mitglieder-Dialog: Seite der Benutzerliste als JSON (4.4.5).
+if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'GET' && isset($_GET['members'])) {
+    \CMS\CacheManager::instance()->sendResponseHeaders('private');
+    header('Content-Type: application/json; charset=UTF-8');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    if (!Auth::instance()->isAdmin() || !Auth::instance()->hasCapability(CMS_ADMIN_GROUPS_WRITE_CAPABILITY)) {
+        http_response_code(403);
+        echo '{"success":false}';
+        exit;
+    }
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
+    echo json_encode(['success' => true] + (new GroupsModule())->searchMembers(
+        is_string($_GET['members']) ? (int) $_GET['members'] : 0,
+        is_string($_GET['q'] ?? null) ? $_GET['q'] : '',
+        \CMS\Http\ListPagination::page($_GET['page'] ?? 1)
+    ), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
 $sectionPageConfig = [
     'route_path' => '/admin/groups',
     'view_file' => __DIR__ . '/views/users/groups.php',

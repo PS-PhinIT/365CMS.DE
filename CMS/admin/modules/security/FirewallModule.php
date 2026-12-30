@@ -174,7 +174,9 @@ class FirewallModule
             $recentBlocks = $this->db->get_results(
                 "SELECT * FROM {$this->prefix}security_log WHERE action IN ('blocked', 'rate_limited') ORDER BY created_at DESC LIMIT 10"
             ) ?: [];
-        } catch (\Exception $e) {}
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('security')->warning('Blockierte Zugriffe konnten nicht gelesen werden.', ['exception' => $e::class]);
+        }
 
         return [
             'rules'         => $normalizedRules,

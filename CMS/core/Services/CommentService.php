@@ -53,13 +53,6 @@ class CommentService
      * MySQL/MariaDB (`REGEXP`), damit der Probelauf sie nicht erneut zählt.
      */
     public const ANONYMIZED_IP_PATTERN = '^([0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}[.]0|([0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){0,2})?::)$';
-    private const ANTISPAM_SETTING_KEYS = [
-        'antispam_enabled',
-        'antispam_honeypot',
-        'antispam_min_time',
-        'antispam_max_links',
-        'antispam_block_empty_ua',
-    ];
 
     private static ?self $instance = null;
 
@@ -898,22 +891,6 @@ class CommentService
 
 
 
-
-    private function lowerUtf8(string $value): string
-    {
-        return function_exists('mb_strtolower') ? mb_strtolower($value, 'UTF-8') : strtolower($value);
-    }
-
-    private function containsUtf8(string $haystack, string $needle): bool
-    {
-        if ($needle === '') {
-            return false;
-        }
-
-        return function_exists('mb_stripos')
-            ? mb_stripos($haystack, $needle, 0, 'UTF-8') !== false
-            : stripos($haystack, $needle) !== false;
-    }
 
     private function notifyAdminForPendingComment(int $postId, string $author, string $email): void
     {

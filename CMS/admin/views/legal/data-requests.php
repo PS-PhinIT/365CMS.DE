@@ -154,7 +154,7 @@ $dataRequestsConfig = [
                                     <th>Status</th>
                                     <th>Frist</th>
                                     <th>Erstellt</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -269,7 +269,7 @@ $dataRequestsConfig = [
                                     <th>Status</th>
                                     <th>Frist</th>
                                     <th>Erstellt</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

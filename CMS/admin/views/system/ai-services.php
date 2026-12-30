@@ -248,7 +248,7 @@ if (empty($summary['translation_ready'])) {
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 <strong>Blocker</strong>
                 <?php foreach ($aiBlockingBadges as $badgeLabel): ?>
-                    <span class="badge bg-warning text-dark"><?php echo htmlspecialchars((string) $badgeLabel); ?></span>
+                    <span class="badge bg-warning"><?php echo htmlspecialchars((string) $badgeLabel); ?></span>
                 <?php endforeach; ?>
             </div>
         </div>

@@ -63,11 +63,17 @@ class AnalyticsService
     public function getVisitorStats(int $days = 30): array
     {
         try {
-            // Total page views
+            // Aufrufe, Besucher und Absprünge (Sitzungen mit genau einem Aufruf) in einem Durchgang
             $stmt = $this->db->prepare("
-                SELECT COUNT(*) as total
-                FROM {$this->db->getPrefix()}page_views
-                WHERE visited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                SELECT COALESCE(SUM(s.views), 0) AS total,
+                       COUNT(s.session_id) AS sessions,
+                       COALESCE(SUM(s.session_id IS NOT NULL AND s.views = 1), 0) AS single_page
+                FROM (
+                    SELECT session_id, COUNT(*) AS views
+                    FROM {$this->db->getPrefix()}page_views
+                    WHERE visited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+                    GROUP BY session_id
+                ) s
             ");
             
             if (!$stmt) {
@@ -75,10 +81,10 @@ class AnalyticsService
             }
             
             $stmt->execute([$days]);
-            $total = (int)$stmt->fetch(\PDO::FETCH_OBJ)->total;
-            
-            // Unique visitors
-            $unique = $this->tracking->getUniqueVisitors($days);
+            $views = $stmt->fetch(\PDO::FETCH_OBJ);
+            $total = (int)$views->total;
+            $unique = (int)$views->sessions;
+            $bounceRate = $unique > 0 ? round(((int)$views->single_page / $unique) * 100, 1) : 0;
             
             // Active sessions (last 30 minutes)
             $stmt = $this->db->prepare("
@@ -89,26 +95,6 @@ class AnalyticsService
             
             $stmt->execute();
             $activeSessions = (int)$stmt->fetch(\PDO::FETCH_OBJ)->count;
-            
-            // Bounce rate calculation (single page visits)
-            $stmt = $this->db->prepare("
-                SELECT 
-                    COUNT(DISTINCT session_id) as single_page,
-                    (SELECT COUNT(DISTINCT session_id) FROM {$this->db->getPrefix()}page_views 
-                     WHERE visited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)) as total_sessions
-                FROM {$this->db->getPrefix()}page_views
-                WHERE visited_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
-                GROUP BY session_id
-                HAVING COUNT(*) = 1
-            ");
-            
-            $stmt->execute([$days, $days]);
-            $bounceData = $stmt->fetch(\PDO::FETCH_OBJ);
-            
-            $bounceRate = 0;
-            if ($bounceData && $bounceData->total_sessions > 0) {
-                $bounceRate = round(($bounceData->single_page / $bounceData->total_sessions) * 100, 1);
-            }
             
             // Average session duration (from sessions table)
             $avgDuration = $this->getAverageSessionDurationSeconds($days);

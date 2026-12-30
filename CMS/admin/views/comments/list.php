@@ -224,7 +224,7 @@ $actionClass = static function (string $variant): string {
                             <th>Status</th>
                             <th>Datum</th>
                             <?php if ($showActionColumn): ?>
-                                <th class="w-1"></th>
+                                <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                             <?php endif; ?>
                         </tr>
                     </thead>

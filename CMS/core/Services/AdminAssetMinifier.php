@@ -177,7 +177,6 @@ final class AdminAssetMinifier
         $last = '';            // letztes ausgegebenes Zeichen mit Bedeutung für die Leerraum-Regeln
         $prelude = '';         // Text seit dem letzten { } ; auf der aktuellen Ebene
         $blocks = [];          // true = Block mit Deklarationen
-        $afterPropertyColon = false;
         $sawColonInDeclaration = false;
 
         $emit = static function (string $text, string $lastChar) use (&$out, &$pendingSpace, &$last, &$prelude): void {

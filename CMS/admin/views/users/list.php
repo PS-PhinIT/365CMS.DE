@@ -184,7 +184,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                             <th>Support-Kontext</th>
                             <th>Status</th>
                             <th>Registriert</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

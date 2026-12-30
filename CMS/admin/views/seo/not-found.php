@@ -106,7 +106,7 @@ usort($sortedLogs, static function (array $left, array $right): int {
                             <th>Zuletzt gesehen</th>
                             <th>Referrer</th>
                             <th>Weiterleitung</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

@@ -1504,7 +1504,6 @@ PHP;
     private function findExistingContentMatch(string $targetType, string $desiredSlug, string $title, string $sourceDate): ?array
     {
         $table = $targetType === 'post' ? 'posts' : 'pages';
-        $dateField = $targetType === 'post' ? 'COALESCE(published_at, created_at)' : 'created_at';
 
         if ($desiredSlug !== '') {
             $row = $this->db->get_row(
