@@ -138,6 +138,8 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 
 Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 
+- [x] Spezifikation für 4.5.0 bis 4.5.2: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests ([v4/4.5-README.md](v4/4.5-README.md), 30.12.2026).
+- [ ] Neun Fragen an den Betreiber beantworten ([v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md#offen-für-den-betreiber)); Empfehlungen stehen dabei.
 - [ ] 4.5: Redaktion und Zusammenarbeit.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
