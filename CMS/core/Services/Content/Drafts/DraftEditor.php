@@ -33,6 +33,8 @@ final class DraftEditor
     public const FIELD_CONFIRM = 'draft_confirm';
     /** Je Feld `mine` oder `theirs`: eigene Eingabe gegen die Arbeitsfassung einer anderen Person */
     public const FIELD_INPUT_CHOICE = 'draft_input_choice';
+    /** Dazu je Feld die Prüfsumme der gezeigten eigenen Eingabe; „theirs“ verwirft nur sie */
+    public const FIELD_INPUT_SHOWN = 'draft_input_shown';
     /** Je Feld `draft` oder `published`: Arbeitsfassung gegen die veröffentlichte Fassung */
     public const FIELD_CHOICE = 'draft_choice';
     /** Dazu je Feld die Prüfsumme der beiden gezeigten Werte */
@@ -48,7 +50,7 @@ final class DraftEditor
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
 
-    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS];
+    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_INPUT_SHOWN, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS];
 
     public const TARGET_DRAFT = 'draft';
     public const TARGET_PUBLISH = 'publish';
@@ -77,9 +79,10 @@ final class DraftEditor
      *
      * @param array<string, mixed>|null $post Formular beim erneuten Anzeigen
      * @param array<string, mixed>|null $result abgelehntes Ergebnis von `save()`; mit `draft_stored` zeigt der Editor die Fassung statt der Eingaben
-     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, answer_target: string, pending: string}|null
+     * @param bool $localeSwitch Das Formular zeigt jetzt die andere Sprache, frisch aus dem gespeicherten Stand
+     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string}|null
      */
-    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null): ?array
+    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false): ?array
     {
         $provider = $this->drafts->available() ? $this->drafts->provider($key->type) : null;
         $row = $provider?->row($key);
@@ -104,8 +107,8 @@ final class DraftEditor
         return [
             'exists' => $draft !== null || $unreadable,
             'readable' => !$unreadable,
-            'version' => ($input !== null ? self::text($input, self::FIELD_VERSION) : '') ?: DraftFields::version($provider, $fields),
-            'read' => self::encodeRead($this->shownChecksums($provider, $fields, $published, $input, $result === null)),
+            'version' => ($input !== null ? self::text($input, self::FIELD_VERSION) : '') ?: DraftFields::version($provider, $key, $fields),
+            'read' => self::encodeRead($this->shownChecksums($provider, $key, $fields, $published, $input, $localeSwitch)),
             'controls' => $post !== null && self::text($post, self::FIELD_CONTROLS) !== '' ? self::text($post, self::FIELD_CONTROLS) : (string) json_encode($provider->controls($row)),
             'fields' => $compared['fields'] ?? [],
             'can_publish' => $provider->canPublish($row, $userId),
@@ -116,12 +119,15 @@ final class DraftEditor
             'updated_at' => $draft->updatedAt ?? '',
             'comparison' => $this->comparison($provider, $compared['units'] ?? []),
             'compare_open' => ($result['code'] ?? '') === self::CODE_UNSEEN || !empty($result['draft_compare']),
-            'compared' => !empty($result['draft_compare']) ? self::encodeRead($this->unitChecksums($provider, $compared['units'] ?? [], $fields)) : '',
+            'compared' => !empty($result['draft_compare']) ? self::encodeRead($this->unitChecksums($provider, $key, $compared['units'] ?? [], $fields)) : '',
             'conflicts' => $this->describeUnits($provider, $open),
             'shown' => self::encodeRead(array_column(array_map(static fn (string $name, array $unit): array => ['name' => $name] + $unit, array_keys($open), $open), 'shown', 'name')),
             'notes' => $draft !== null ? $provider->notes($compared['fields']) : [],
             'input_conflicts' => $questions,
             'confirm' => (string) ($result['draft_confirm'] ?? ''),
+            'input_shown' => (string) ($result['draft_input_shown'] ?? ''),
+            // Die Antwort zu Status und Terminen gilt weiter, während noch andere Fragen offen sind.
+            'settings_confirm' => $post !== null && empty($result['edit_conflict']) ? EditLockService::confirmedControls($post) : '',
             'answer_target' => $supported ? self::TARGET_DRAFT : self::TARGET_PUBLISH,
             'pending' => $result !== null && $post !== null && empty($result['draft_compare']) ? self::target($post) : '',
         ];
@@ -136,9 +142,9 @@ final class DraftEditor
      * @param array<string, mixed>|null $input
      * @return array<string, string>
      */
-    private function shownChecksums(DraftProvider $provider, array $fields, array $published, ?array $input, bool $localeSwitch): array
+    private function shownChecksums(DraftProvider $provider, DraftKey $key, array $fields, array $published, ?array $input, bool $localeSwitch): array
     {
-        $current = DraftFields::checksums($provider, $fields, $published);
+        $current = DraftFields::checksums($provider, $key, $fields, $published);
         if ($input === null) {
             return $current;
         }
@@ -192,7 +198,7 @@ final class DraftEditor
         }
         $result = $this->store($key, $post, $userId, true);
         if (!$result['success']) {
-            return array_diff_key($result, ['draft_conflicts' => true, 'draft_confirm' => true]);
+            return array_diff_key($result, ['draft_conflicts' => true, 'draft_confirm' => true, 'draft_input_shown' => true]);
         }
 
         return [
@@ -249,7 +255,9 @@ final class DraftEditor
         $controls = $this->changedControls($key, $post);
         $refused = $this->conflict($key, $post, $userId, $toDraft ? [] : $controls['conflicts']);
         if ($refused !== null) {
-            return $refused;
+            $provider = $this->drafts->provider($key->type);
+
+            return $provider === null ? $refused : $this->withQuestions($provider, $key, $refused, $post, $provider->formFields($form), $this->currentFields($provider, $key, $userId));
         }
         $result = $this->store($key, $post, $userId, false);
         if (!$result['success']) {
@@ -355,63 +363,66 @@ final class DraftEditor
         $locale = self::text($post, 'editor_locale') === 'en' ? 'en' : 'de';
         $provider = $this->drafts->provider($key->type);
         $published = $provider?->currentFields($key);
-        $base = self::text($post, EditLockService::FIELD_VERSION);
-        // Hat sich der Beitrag selbst geändert, zeigt das direkte Speichern den genaueren Vergleich.
-        if ($provider === null || $published === null || ($base !== '' && EditLockService::supports($key->type) && EditLockService::differs($base, EditLockService::getInstance()->version($key->type, $key->id), $locale))) {
+        if ($provider === null || $published === null) {
             return $direct($form);
         }
         $input = $provider->completeInput($provider->formFields($form), $published);
-        [$fields, $read] = $this->answered($provider, $this->answers($provider, $post, $published), $input, $this->lastRead($key, $post)[1]);
+        [$fields, $read] = $this->answered($provider, $key, $post, $published, $input, $this->lastRead($key, $post)[1]);
         $units = DraftFields::units($provider, $locale);
-        $merged = DraftFields::mergeRead($provider, $units, $published, $fields, $read, $published);
-        if ($merged['conflicts'] !== []) {
-            return $this->conflict($key, $post, $userId)
-                ?? $this->withQuestions($provider, $this->drafts->inputConflict($merged['conflicts'], $read, DraftFields::version($provider, $published), null), $post, $input, $published);
+        $merged = DraftFields::mergeRead($provider, $key, $units, $published, $fields, $read, $published);
+        $others = array_filter($units, static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $merged['fields'], DraftFields::pick($unit['fields'], $input, $published)));
+        // Hat sich der Beitrag selbst geändert, zeigt das direkte Speichern den genaueren Vergleich.
+        if (($merged['conflicts'] === [] && $others === []) || EditLockService::getInstance()->changedSince($key->type, $key->id, self::text($post, EditLockService::FIELD_VERSION), $locale)) {
+            return $direct($form);
         }
-        foreach ($units as $unit) {
-            if (!DraftFields::same($provider, $unit['fields'], $merged['fields'], DraftFields::pick($unit['fields'], $input, $published))) {
-                $form = array_replace($form, DraftFields::pick($unit['fields'], $merged['fields'], []));
-            }
+        if ($merged['conflicts'] !== []) {
+            $refused = $this->conflict($key, $post, $userId) ?? $this->drafts->inputConflict($merged['conflicts'], $read, DraftFields::version($provider, $key, $published), null);
+
+            return $this->withQuestions($provider, $key, $refused, $post, $input, $published);
+        }
+        foreach ($others as $unit) {
+            $form = array_replace($form, DraftFields::pick($unit['fields'], $merged['fields'], []));
         }
 
         return $direct($form);
     }
 
     /**
-     * Antworten auf die Rückfrage zu den Eingaben. Sie gelten nur, wenn noch der fremde Wert dasteht, den die Frage gezeigt hat.
+     * Antworten auf die Rückfrage zu den Eingaben. Sie gelten nur für die gezeigten Werte: Der fremde muss noch dastehen, und „theirs“
+     * verwirft keinen Text, der erst danach ins Feld kam.
      *
      * @param array<string, mixed> $post
      * @param array<string, mixed> $current
-     * @return array<string, array{choice: string, shown: string}>
+     * @param array<string, mixed> $fields Eingaben
+     * @return array<string, string> Einheit => `mine` oder `theirs`
      */
-    private function answers(DraftProvider $provider, array $post, array $current): array
+    private function answers(DraftProvider $provider, DraftKey $key, array $post, array $current, array $fields): array
     {
-        $units = DraftFields::units($provider);
-        $shown = self::read($post, self::FIELD_CONFIRM);
-        $answers = [];
-        foreach (array_intersect_key(self::choices($post, self::FIELD_INPUT_CHOICE, ['mine', 'theirs']), $units) as $name => $choice) {
-            if (($shown[$name] ?? '') === DraftFields::checksum($provider, $units[$name], $current)) {
-                $answers[$name] = ['choice' => $choice, 'shown' => $shown[$name]];
-            }
-        }
+        $choices = array_intersect_key(self::choices($post, self::FIELD_INPUT_CHOICE, ['mine', 'theirs']), DraftFields::units($provider));
+        $theirs = $this->unitChecksums($provider, $key, $choices, $current);
+        $mine = $this->unitChecksums($provider, $key, $choices, $provider->completeInput($fields, $current) + $current);
+        [$shown, $own] = [self::read($post, self::FIELD_CONFIRM), self::read($post, self::FIELD_INPUT_SHOWN)];
 
-        return $answers;
+        return array_filter($choices, static fn (string $choice, string $name): bool => ($shown[$name] ?? '') === $theirs[$name] && ($choice === 'mine' || ($own[$name] ?? '') === $mine[$name]), ARRAY_FILTER_USE_BOTH);
     }
 
     /**
-     * Der fremde Wert einer beantworteten Frage zählt als gelesen: Die eigene Eingabe ersetzt ihn, oder er bleibt.
+     * Mit einer gültigen Antwort zählt der fremde Wert als gelesen: Die eigene Eingabe ersetzt ihn, oder er bleibt. Ohne eine bleibt die
+     * Frage offen, auch wenn die Eingabe dem gleicht, was das Fenster früher einmal gelesen hat.
      *
-     * @param array<string, array{choice: string, shown: string}> $answers
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $current
      * @param array<string, mixed> $fields Eingaben
      * @param array<string, string> $read
      * @return array{array<string, mixed>, array<string, string>} Eingaben und gelesene Prüfsummen
      */
-    private function answered(DraftProvider $provider, array $answers, array $fields, array $read): array
+    private function answered(DraftProvider $provider, DraftKey $key, array $post, array $current, array $fields, array $read, bool $autosave = false): array
     {
         $units = DraftFields::units($provider);
-        foreach ($answers as $name => $answer) {
-            $read[$name] = $answer['shown'];
-            if ($answer['choice'] === 'theirs') {
+        $answers = $autosave ? [] : $this->answers($provider, $key, $post, $current, $fields);
+        foreach (array_intersect_key(self::read($post, self::FIELD_CONFIRM), $units) as $name => $shown) {
+            $read[$name] = isset($answers[$name]) ? $shown : (str_ends_with($read[$name] ?? '', DraftFields::MARK) ? DraftFields::MARK : '');
+            if (($answers[$name] ?? '') === 'theirs') {
                 $fields = array_diff_key($fields, array_flip($units[$name]['fields']));
             }
         }
@@ -423,7 +434,7 @@ final class DraftEditor
      * Eingaben samt Antworten auf Rückfragen in die Fassung schreiben.
      *
      * @param array<string, mixed> $post
-     * @return array<string, mixed> wie `ContentDraftService::save()`; bei einer Rückfrage dazu `draft_conflicts` und `draft_confirm`
+     * @return array<string, mixed> wie `ContentDraftService::save()`; bei einer Rückfrage dazu `draft_conflicts`, `draft_confirm` und `draft_input_shown`
      */
     private function store(DraftKey $key, array $post, int $userId, bool $autosave): array
     {
@@ -434,10 +445,9 @@ final class DraftEditor
         $input = $fields = $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS)));
         $current = $this->currentFields($provider, $key, $userId);
         [$known, $read] = $this->lastRead($key, $post);
-        $answers = $choices = [];
+        [$fields, $read] = $this->answered($provider, $key, $post, $current, $fields, $read, $autosave);
+        $choices = [];
         if (!$autosave) {
-            $answers = $this->answers($provider, $post, $current);
-            [$fields, $read] = $this->answered($provider, $answers, $fields, $read);
             $shown = self::read($post, self::FIELD_CHOICE_SHOWN);
             foreach (self::choices($post, self::FIELD_CHOICE, ['draft', 'published']) as $name => $choice) {
                 $choices[$name] = [$choice, $shown[$name] ?? ''];
@@ -446,9 +456,7 @@ final class DraftEditor
         $locale = self::text($post, 'editor_locale') === 'en' ? 'en' : 'de';
         $result = $this->drafts->save($key, $fields, $userId, $locale, $known, $autosave, '', null, $read, $choices);
         if (!$result['success']) {
-            return $answers !== [] || in_array($result['code'], [ContentDraftService::CODE_CONFLICT, ContentDraftService::CODE_MISSING], true)
-                ? $this->withQuestions($provider, $result, $post, $input, $this->currentFields($provider, $key, $userId))
-                : $result;
+            return $this->withQuestions($provider, $key, $result, $post, $input, $this->currentFields($provider, $key, $userId));
         }
         if ($autosave) {
             $this->rememberRead($key, $post, $result);
@@ -461,7 +469,8 @@ final class DraftEditor
     }
 
     /**
-     * Fragen für die Ansicht. Schon beantwortete stehen samt Antwort wieder da; sonst fragte das nächste Speichern erneut nach ihnen.
+     * Fragen für die Ansicht. Schon gezeigte stehen samt gültiger Antwort wieder da, solange die Eingabe noch abweicht;
+     * sonst fragte das nächste Speichern erneut nach ihnen.
      *
      * @param array<string, mixed> $result Antwort `ContentDraftService::inputConflict()` oder eine andere Ablehnung
      * @param array<string, mixed> $post
@@ -469,22 +478,28 @@ final class DraftEditor
      * @param array<string, mixed> $current
      * @return array<string, mixed>
      */
-    private function withQuestions(DraftProvider $provider, array $result, array $post, array $fields, array $current): array
+    private function withQuestions(DraftProvider $provider, DraftKey $key, array $result, array $post, array $fields, array $current): array
     {
-        $answers = array_diff_key($this->answers($provider, $post, $current), array_flip($result['conflicts'] ?? []));
-        $units = array_intersect_key(DraftFields::units($provider), array_flip($result['conflicts'] ?? []) + $answers);
-        $fields = $provider->completeInput($fields, $current);
+        $asked = array_flip($result['conflicts'] ?? []);
+        $answers = array_diff_key($this->answers($provider, $key, $post, $current, $fields), $asked);
+        $shown = self::read($post, self::FIELD_CONFIRM);
+        $fields = $provider->completeInput($fields, $current) + $current;
+        $units = array_filter(DraftFields::units($provider), static fn (array $unit, string $name): bool => isset($asked[$name]) || (isset($shown[$name]) && !DraftFields::same($provider, $unit['fields'], $fields, $current)), ARRAY_FILTER_USE_BOTH);
+        if ($units === []) {
+            return $result;
+        }
         $conflicts = [];
         foreach ($units as $name => $unit) {
             $conflicts[$name] = ['group' => $unit['group'], 'label' => ContentDraftService::unitLabel($name), 'conflict' => true, 'published' => DraftFields::pick($unit['fields'], $current, []), 'draft' => DraftFields::pick($unit['fields'], $fields, $current)];
         }
 
         $questions = $this->describeUnits($provider, $conflicts);
-        foreach ($answers as $name => $answer) {
-            $questions[$name]['choice'] = $answer['choice'];
+        foreach (array_intersect_key($answers, $questions) as $name => $choice) {
+            $questions[$name]['choice'] = $choice;
         }
 
-        return $result + ['draft_conflicts' => $questions, 'draft_confirm' => self::encodeRead($this->unitChecksums($provider, $units, $current))];
+        return $result + ['draft_conflicts' => $questions, 'draft_confirm' => self::encodeRead($this->unitChecksums($provider, $key, $units, $current)),
+            'draft_input_shown' => self::encodeRead($this->unitChecksums($provider, $key, $units, $fields))];
     }
 
     /**
@@ -492,9 +507,9 @@ final class DraftEditor
      * @param array<string, mixed> $fields
      * @return array<string, string>
      */
-    private function unitChecksums(DraftProvider $provider, array $units, array $fields): array
+    private function unitChecksums(DraftProvider $provider, DraftKey $key, array $units, array $fields): array
     {
-        return array_map(static fn (array $unit): string => DraftFields::checksum($provider, $unit, $fields), array_intersect_key(DraftFields::units($provider), $units));
+        return array_map(static fn (array $unit): string => DraftFields::checksum($provider, $key, $unit, $fields), array_intersect_key(DraftFields::units($provider), $units));
     }
 
     /**
@@ -624,7 +639,7 @@ final class DraftEditor
         if ($provider !== null && $compared['success']) {
             // Die Version des Fensters reicht nicht: Ein automatisches Speichern liefert die neue auch dann, wenn andere mitgeschrieben haben.
             $seen = [$this->lastRead($key, $post)[1], self::read($post, self::FIELD_CONFIRM), self::read($post, self::FIELD_COMPARED)];
-            $unseen = array_filter($this->unitChecksums($provider, $compared['units'], $compared['fields']), static fn (string $checksum, string $name): bool => !in_array($checksum, array_map(static fn (array $read): string => rtrim($read[$name] ?? '', DraftFields::MARK), $seen), true), ARRAY_FILTER_USE_BOTH);
+            $unseen = array_filter($this->unitChecksums($provider, $key, $compared['units'], $compared['fields']), static fn (string $checksum, string $name): bool => !in_array($checksum, array_map(static fn (array $read): string => rtrim($read[$name] ?? '', DraftFields::MARK), $seen), true), ARRAY_FILTER_USE_BOTH);
             if ($unseen !== []) {
                 return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('discard_unseen', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen)))), 'draft_compare' => true];
             }
@@ -662,12 +677,12 @@ final class DraftEditor
             $read = $this->lastRead($key, $post)[1];
             $unseen = array_filter(DraftFields::units($provider), static fn (array $unit): bool => array_intersect_key($fields, array_flip($unit['fields'])) !== []
                 && !DraftFields::same($provider, $unit['fields'], DraftFields::pick($unit['fields'], $fields, $current), $current));
-            $unseen = array_filter($unseen, static fn (array $unit, string $name): bool => rtrim($read[$name] ?? '', DraftFields::MARK) !== DraftFields::checksum($provider, $unit, $current), ARRAY_FILTER_USE_BOTH);
+            $unseen = array_filter($unseen, static fn (array $unit, string $name): bool => rtrim($read[$name] ?? '', DraftFields::MARK) !== DraftFields::checksum($provider, $key, $unit, $current), ARRAY_FILTER_USE_BOTH);
             if ($unseen !== []) {
                 return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen))))];
             }
         }
-        $result = $this->drafts->save($key, $fields, $userId, '', DraftFields::version($provider, $current));
+        $result = $this->drafts->save($key, $fields, $userId, '', DraftFields::version($provider, $key, $current));
         if (!$result['success']) {
             return $result;
         }

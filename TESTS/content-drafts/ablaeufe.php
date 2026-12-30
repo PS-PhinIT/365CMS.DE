@@ -1,6 +1,7 @@
 <?php
 /**
- * Teil von content-drafts, läuft in der Testinstallation: zufällige Abläufe mit mehreren Editorfenstern an einem Beitrag.
+ * Teil von content-drafts, läuft in der Testinstallation: zufällige Abläufe mit mehreren Editorfenstern zweier Personen an einem Beitrag,
+ * mit Bearbeitungssperre und fremd geändertem Termin.
  *
  * Nach jedem Schritt gilt: Kein Fenster ersetzt, verwirft oder veröffentlicht einen Wert, den es nicht gezeigt hat; was es als gespeichert
  * meldet, steht auch da; eine Ablehnung ändert nichts; und wer alle Rückfragen einzeln beantwortet, kommt ans Ziel. Aufruf mit
@@ -12,6 +13,7 @@ declare(strict_types=1);
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\EditLockService;
 
 require __DIR__ . '/helfer.php';
 
@@ -22,7 +24,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 final class Ablauf
 {
     private const DEUTSCH = ['title', 'excerpt', 'meta_title', 'keywords', 'hinweis', 'preis'];
-    private const ENGLISCH = ['title_en', 'excerpt_en', 'keywords', 'hinweis'];
+    private const ENGLISCH = ['title_en', 'excerpt_en', 'meta_title', 'keywords', 'hinweis', 'preis'];
     private const ALLE = ['title', 'excerpt', 'meta_title', 'keywords', 'hinweis', 'preis', 'title_en', 'excerpt_en'];
     private const EINHEIT = ['hinweis' => 'custom_fields', 'preis' => 'custom_fields'];
 
@@ -38,7 +40,7 @@ final class Ablauf
     private array $oeffentlich = [];
     private int $nummer = 100;
 
-    public function __construct(private readonly \Random\Randomizer $zufall, private readonly PostsModule $modul, private readonly int $nutzer, string $slug)
+    public function __construct(private readonly \Random\Randomizer $zufall, private readonly PostsModule $modul, private int $nutzer, string $slug)
     {
         $this->key = Fassung::beitrag(['slug' => $slug, 'custom_fields_json' => '{"v":1,"fields":{"hinweis":"Alt","preis":1}}']);
         $this->editor = new DraftEditor();
@@ -56,7 +58,7 @@ final class Ablauf
             $this->oeffne($i);
         }
         $topf = [];
-        foreach (['tippen' => 30, 'auto' => 14, 'verloren' => 3, 'fassung' => 13, 'raus' => 6, 'antwort' => 14, 'verwerfen' => 5, 'version' => 3, 'direkt' => 5, 'oeffnen' => 3] as $art => $gewicht) {
+        foreach (['tippen' => 30, 'auto' => 14, 'verloren' => 3, 'fassung' => 13, 'raus' => 6, 'antwort' => 14, 'verwerfen' => 5, 'version' => 3, 'direkt' => 5, 'oeffnen' => 3, 'termin' => 4] as $art => $gewicht) {
             array_push($topf, ...array_fill(0, $gewicht, $art));
         }
         for ($i = $this->zufall->getInt(10, 22); $i > 0; $i--) {
@@ -64,14 +66,23 @@ final class Ablauf
         }
         // Wer jede Rückfrage einzeln beantwortet, muss jedes Fenster speichern können.
         for ($i = 0; $i < $anzahl; $i++) {
-            for ($versuch = 0; !$this->speichere($i, 'draft', true); $versuch++) {
-                $this->pruefe($versuch < 12, "Fenster {$i} kommt aus den Rückfragen nicht heraus");
+            $ziel = $this->treffer(50) ? 'draft' : 'publish';
+            $this->setzeAn($i);
+            for ($versuch = 0; !$this->speichere($i, $ziel, true); $versuch++) {
+                $this->pruefe($versuch < 16, "Fenster {$i} kommt aus den Rückfragen nicht heraus");
             }
         }
     }
 
     private function schritt(string $art, int $i): void
     {
+        if ($art === 'termin') {
+            // Kalender oder Sammelaktion
+            Fassung::db()->execute('UPDATE cms_posts SET published_at = ? WHERE id = ?', [$termin = $this->neuerTermin(), $this->key->id]);
+            $this->verlauf[] = "direkt in der Zeile: Termin {$termin}";
+
+            return;
+        }
         if ($art === 'direkt') {
             // Import, Plugin oder ein anderer Weg an der Arbeitsfassung vorbei
             $feld = ['title', 'excerpt', 'meta_title', 'title_en', 'hinweis', 'preis'][$this->zufall->getInt(0, 5)];
@@ -87,6 +98,7 @@ final class Ablauf
 
             return;
         }
+        $this->setzeAn($i, $this->treffer(15));
         if ($art === 'oeffnen' || !isset($this->fenster[$i])) {
             $this->oeffne($i);
         }
@@ -104,6 +116,24 @@ final class Ablauf
 
     // ── Schritte ────────────────────────────────────────────────────────────────────────────────────────────────
 
+    /** Die Person am Fenster $i ist dran, und niemand sonst bearbeitet den Beitrag; mit $gesperrt hat ihn gerade die andere übernommen. */
+    private function setzeAn(int $i, bool $gesperrt = false): void
+    {
+        $konten = $i === 1 ? ['redakteur', 'admin'] : ['admin', 'redakteur'];
+        $andere = Fassung::als($konten[1]);
+        $this->nutzer = Fassung::als($konten[0]);
+        Fassung::db()->execute('UPDATE cms_content_edit_locks SET user_id = 0 WHERE content_id = ?', [$this->key->id]);
+        if ($gesperrt) {
+            EditLockService::getInstance()->takeOver('post', $this->key->id, $andere);
+            $this->verlauf[] = $konten[1] . ' übernimmt die Bearbeitung';
+        }
+    }
+
+    private function neuerTermin(): string
+    {
+        return date('Y-m-d H:i:00', strtotime('2020-01-01') + ++$this->nummer * 86400);
+    }
+
     private function oeffne(int $i): void
     {
         $sprache = $this->fenster[$i]['sprache'] ?? ($i === 1 && $this->treffer(30) ? 'en' : 'de');
@@ -111,9 +141,9 @@ final class Ablauf
         $felder = $stand['fields'] !== [] ? $stand['fields'] : ContentDraftService::getInstance()->provider('post')->currentFields($this->key);
         $zeigt = self::werte($felder);
         $this->fenster[$i] = [
-            'sprache' => $sprache, 'eigene' => $sprache === 'en' ? self::ENGLISCH : self::DEUTSCH, 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [],
+            'sprache' => $sprache, 'eigene' => $sprache === 'en' ? self::ENGLISCH : self::DEUTSCH, 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
             'gesehen' => array_map(static fn (string $wert): array => [$wert => true], $zeigt),
-            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_version' => \CMS\Services\Content\EditLockService::getInstance()->version('post', $this->key->id)],
+            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => EditLockService::getInstance()->version('post', $this->key->id)],
         ];
         $this->uebernimm($i, $stand);
         $this->verlauf[] = "F{$i} ({$sprache}) öffnet";
@@ -121,6 +151,12 @@ final class Ablauf
 
     private function tippe(int $i): void
     {
+        if ($this->treffer(12)) {
+            $this->fenster[$i]['termin'] = $this->neuerTermin();
+            $this->verlauf[] = "F{$i} tippt Termin=" . $this->fenster[$i]['termin'];
+
+            return;
+        }
         $eigene = $this->fenster[$i]['eigene'];
         $feld = $eigene[$this->zufall->getInt(0, $this->treffer(60) ? 1 : count($eigene) - 1)];
         // Meist Neues, manchmal zurück auf den veröffentlichten oder den zuletzt gelesenen Wert
@@ -147,6 +183,9 @@ final class Ablauf
     {
         [$zeile, $wirksam] = [$this->zeile(), $this->wirksam()];
         $fenster = &$this->fenster[$i];
+        $bestaetigt = $fenster['klick'] !== '' && ($antworten || $this->treffer(50)) ? ['edit_conflict_confirm' => $fenster['klick']] : [];
+        $fenster['klick'] = '';
+        $termin = $this->termin();
         $wahl = $fenster['stand']['conflicts'] ?? [];
         $offen = array_diff_key($fenster['stand']['input_conflicts'] ?? [], $fenster['antworten']);
         $gewaehlt = [];
@@ -157,9 +196,14 @@ final class Ablauf
             $name = array_keys($wahl)[$this->zufall->getInt(0, count($wahl) - 1)];
             $gewaehlt[$name] = $this->treffer(50) ? 'draft' : 'published';
         }
-        $post = ['save_target' => $ziel, 'draft_input_choice' => $fenster['antworten'], 'draft_choice' => $gewaehlt] + $this->formular($i);
+        $post = $bestaetigt + ['save_target' => $ziel, 'draft_input_choice' => $fenster['antworten'], 'draft_choice' => $gewaehlt] + $this->formular($i);
         $antwort = $this->modul->saveFromEditor($post, $this->nutzer);
-        $this->melde($i, ($ziel === 'draft' ? 'Arbeitsfassung' : 'veröffentlichen') . ' ' . json_encode($fenster['antworten'] + $gewaehlt), $antwort);
+        $this->melde($i, ($ziel === 'draft' ? 'Arbeitsfassung' : 'veröffentlichen') . ' ' . json_encode($fenster['antworten'] + $gewaehlt) . ($bestaetigt !== [] ? ' bestätigt' : ''), $antwort);
+        if ($this->termin() !== $termin) {
+            $this->pruefe($antwort['success'] && $ziel === 'publish' && $this->termin() === $fenster['termin'], "Termin {$termin} → " . $this->termin());
+            $this->pruefe(isset($fenster['termine'][$termin]), "ungesehener Termin ersetzt: {$termin}");
+        }
+        $this->pruefe(!$antwort['success'] || $ziel === 'draft' || in_array($fenster['termin'], ['', $this->termin()], true), 'veröffentlicht ohne den eigenen Termin');
         $this->pruefeSchreiben($i, $zeile, $wirksam, $antwort, $ziel === 'publish', $fenster['antworten'] + $gewaehlt);
         if ($antwort['success'] || !empty($antwort['draft_stored'])) {
             $gesehen = $fenster['gesehen'];
@@ -170,11 +214,16 @@ final class Ablauf
 
             return (bool) $antwort['success'];
         }
-        if (($antwort['code'] ?? '') === 'edit_conflict') {
+        $konflikt = $antwort['edit_conflict'] ?? null;
+        if ($konflikt !== null && $konflikt['reason'] === 'changed' && empty($konflikt['controls'])) {
             // Den Vergleich mit einer direkten Änderung prüft content-drafts-editor; hier lädt die Person neu.
             $this->oeffne($i);
 
             return false;
+        }
+        if ($konflikt !== null) {
+            $fenster['klick'] = $konflikt['confirm'] ?? $konflikt['current_version'];
+            $fenster['termine'] += empty($konflikt['controls']) ? [] : [$termin => true];
         }
         $this->uebernimm($i, $this->editor->state($this->key, $this->nutzer, $post, $antwort));
 
@@ -197,8 +246,9 @@ final class Ablauf
             return;
         }
         $this->pruefe($this->wirksam() === $wirksam, 'abgelehntes Verwerfen ändert nichts');
+        // Wie admin/posts.php: Das Formular steht nach jeder Ablehnung wieder da, den Vergleich zeigt es nur nach dieser.
+        $this->uebernimm($i, $this->editor->state($this->key, $this->nutzer, $post, !empty($antwort['draft_compare']) ? $antwort : null));
         if (!empty($antwort['draft_compare'])) {
-            $this->uebernimm($i, $this->editor->state($this->key, $this->nutzer, $post, $antwort));
             foreach ($wirksam as $feld => $wert) {
                 $this->fenster[$i]['gesehen'][$feld][$wert] = true;
             }
@@ -253,6 +303,11 @@ final class Ablauf
                 $this->pruefe(isset($fenster['gesehen'][$feld][$wirksam[$feld]]), "Fremdes ersetzt: {$feld} {$wirksam[$feld]} → {$neu[$feld]}");
                 $this->pruefe(($eigen && $neu[$feld] === $zeigt) || ($antwortet === 'published' && $neu[$feld] === $zeile[$feld]), "unerwarteter Wert: {$feld} {$wirksam[$feld]} → {$neu[$feld]}");
             }
+            if ($gespeichert && $eigen && $neu[$feld] !== $zeigt) {
+                $this->pruefe($antwortet !== 'mine', "Antwort „meine“ gegeben, aber {$feld}={$zeigt} ist nicht gespeichert");
+                $this->pruefe($antwortet !== 'theirs' || $zeigt === ($fenster['gefragt'][$feld] ?? null), "nach der Frage getippt und verworfen: {$feld}={$zeigt}");
+                $this->pruefe($antwortet !== 'published' || $zeigt === $fenster['basis'][$feld], "neu getippt und verworfen: {$feld}={$zeigt}");
+            }
             // Gemeldet ist „gespeichert“: Eine eigene Eingabe gilt dann. Ein nur gelesener Wert darf einem neueren der Arbeitsfassung weichen, der
             // vor dem Veröffentlichen noch gezeigt wird, aber nicht unbemerkt dem veröffentlichten.
             if ($gespeichert && $eigen && $neu[$feld] !== $zeigt && !in_array($antwortet, ['theirs', 'published'], true)) {
@@ -296,6 +351,9 @@ final class Ablauf
             if (isset($stand['input_conflicts'][$einheit]) || isset($stand['conflicts'][$einheit])) {
                 $fenster['gesehen'][$feld] += [$wirksam[$feld] => true, $zeile[$feld] => true];
             }
+            if (isset($stand['input_conflicts'][$einheit])) {
+                $fenster['gefragt'][$feld] = $fenster['zeigt'][$feld];
+            }
         }
     }
 
@@ -314,9 +372,12 @@ final class Ablauf
         // Die Texte der anderen Sprache hat ein Fenster nicht im Formular.
         $fremd = array_filter(array_keys($post), static fn (string $feld): bool => in_array($feld, PostsModule::FIELDS[$fenster['sprache'] === 'en' ? 'de' : 'en'], true));
         $stand = $fenster['stand'];
+        if ($fenster['termin'] !== '') {
+            $post = ['publish_date' => substr($fenster['termin'], 0, 10), 'publish_time' => substr($fenster['termin'], 11, 5)] + $post;
+        }
 
         return array_diff_key($post, array_flip($fremd)) + (array) json_decode($stand['controls'], true) + ['custom_fields_present' => '1', 'draft_version' => $stand['version'], 'draft_read' => $stand['read'],
-            'draft_controls' => $stand['controls'], 'draft_confirm' => $stand['confirm'], 'draft_choice_shown' => $stand['shown'], 'draft_compared' => $stand['compared'] ?? ''];
+            'draft_controls' => $stand['controls'], 'draft_confirm' => $stand['confirm'], 'draft_input_shown' => $stand['input_shown'], 'edit_conflict_confirm' => $stand['settings_confirm'], 'draft_choice_shown' => $stand['shown'], 'draft_compared' => $stand['compared'] ?? ''];
     }
 
     /** @return array<string, string> */
@@ -339,6 +400,11 @@ final class Ablauf
         $vergleich = ContentDraftService::getInstance()->compare($this->key, $this->nutzer);
 
         return $vergleich['success'] ? self::werte($vergleich['fields']) : $this->zeile();
+    }
+
+    private function termin(): string
+    {
+        return (string) Fassung::db()->get_var('SELECT published_at FROM cms_posts WHERE id = ?', [$this->key->id]);
     }
 
     private function merkeOeffentlich(): void

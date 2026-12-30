@@ -124,7 +124,7 @@ final class DraftFields
     }
 
     /** @param array<string, mixed> $fields */
-    public static function version(DraftProvider $provider, array $fields): string
+    public static function version(DraftProvider $provider, DraftKey $key, array $fields): string
     {
         $parts = [];
         foreach ($provider->fields() as $names) {
@@ -132,21 +132,21 @@ final class DraftFields
             foreach ($names as $field) {
                 $values[$field] = $provider->comparable($field, $fields[$field] ?? null);
             }
-            $parts[] = EditVersionGuard::fingerprint($values);
+            $parts[] = EditVersionGuard::fingerprint($values, (string) $key);
         }
 
         return implode('.', $parts);
     }
 
     /** Kurze Prüfsumme einer Einheit; daran erkennt der Server, welchen Wert ein Editorfenster zuletzt gelesen hat. */
-    public static function checksum(DraftProvider $provider, array $unit, array $fields): string
+    public static function checksum(DraftProvider $provider, DraftKey $key, array $unit, array $fields): string
     {
         $values = [];
         foreach ($unit['fields'] as $field) {
             $values[$field] = $provider->comparable($field, $fields[$field] ?? null);
         }
 
-        return substr(EditVersionGuard::fingerprint($values), 0, 12);
+        return substr(EditVersionGuard::fingerprint($values, (string) $key), 0, 12);
     }
 
     /**
@@ -156,15 +156,15 @@ final class DraftFields
      * @param array<string, mixed> $published
      * @return array<string, string>
      */
-    public static function checksums(DraftProvider $provider, array $fields, array $published): array
+    public static function checksums(DraftProvider $provider, DraftKey $key, array $fields, array $published): array
     {
-        return array_map(static fn (array $unit): string => self::checksum($provider, $unit, $fields) . (self::same($provider, $unit['fields'], $fields, $published) ? '' : self::MARK), self::units($provider));
+        return array_map(static fn (array $unit): string => self::checksum($provider, $key, $unit, $fields) . (self::same($provider, $unit['fields'], $fields, $published) ? '' : self::MARK), self::units($provider));
     }
 
     /** Prüfsumme beider Werte einer Frage „Arbeitsfassung oder veröffentlichte Fassung“; die Antwort gilt nur, solange sie noch stimmt. */
-    public static function shown(DraftProvider $provider, array $unit, array $draft, array $published): string
+    public static function shown(DraftProvider $provider, DraftKey $key, array $unit, array $draft, array $published): string
     {
-        return substr(hash('sha256', self::checksum($provider, $unit, $draft) . self::checksum($provider, $unit, $published)), 0, 12);
+        return substr(hash('sha256', self::checksum($provider, $key, $unit, $draft) . self::checksum($provider, $key, $unit, $published)), 0, 12);
     }
 
     /**
@@ -179,18 +179,18 @@ final class DraftFields
      * @param array<string, mixed> $published veröffentlichter Stand; ohne Arbeitsfassung derselbe wie `$current`
      * @return array{fields: array<string, mixed>, conflicts: list<string>, seen: list<string>} `seen`: Einheiten, deren neuer Wert dem Fenster bekannt ist
      */
-    public static function mergeRead(DraftProvider $provider, array $units, array $current, array $input, array $read, array $published): array
+    public static function mergeRead(DraftProvider $provider, DraftKey $key, array $units, array $current, array $input, array $read, array $published): array
     {
         $fields = $current;
         $conflicts = [];
         $seen = [];
         foreach (self::units($provider) as $name => $unit) {
             $value = rtrim($read[$name] ?? '', self::MARK);
-            $known = $value === self::checksum($provider, $unit, $current);
+            $known = $value === self::checksum($provider, $key, $unit, $current);
             $mine = isset($units[$name]) && array_intersect_key($input, array_flip($unit['fields'])) !== [] ? self::pick($unit['fields'], $input, $current) : null;
             $same = $mine !== null && self::same($provider, $unit['fields'], $mine, $current);
-            $lost = $value !== ($read[$name] ?? '') && self::same($provider, $unit['fields'], $current, $published);
-            if ($mine !== null && !$same && ($lost || $value !== self::checksum($provider, $unit, $mine))) {
+            $lost = $value !== ($read[$name] ?? '') && $mine !== null && self::withdrawn($provider, $unit['fields'], $mine, $current, $published);
+            if ($mine !== null && !$same && ($lost || $value !== self::checksum($provider, $key, $unit, $mine))) {
                 if (!$known) {
                     $conflicts[] = $name;
                     continue;
@@ -203,6 +203,80 @@ final class DraftFields
         }
 
         return ['fields' => $fields, 'conflicts' => $conflicts, 'seen' => $seen];
+    }
+
+    /**
+     * Weicht ein Wert des Fensters von dem ab, was jetzt gilt, und das ist der veröffentlichte? Eigene Felder zählen einzeln: Eine Änderung
+     * an einem sagt nichts über die anderen.
+     *
+     * @param list<string> $names
+     * @param array<string, mixed> $mine
+     * @param array<string, mixed> $current
+     * @param array<string, mixed> $published
+     */
+    private static function withdrawn(DraftProvider $provider, array $names, array $mine, array $current, array $published): bool
+    {
+        if (self::same($provider, $names, $current, $published)) {
+            return true;
+        }
+        foreach ($names as $field) {
+            [$own, $now, $live] = self::entries($provider, $field, $mine, $current, $published);
+            foreach (array_keys($own + $now) as $entry) {
+                if (($own[$entry] ?? null) !== ($now[$entry] ?? null) && ($now[$entry] ?? null) === ($live[$entry] ?? null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Ausgangsstand nach dem Speichern. Ist ein Wert wieder der von damals, obwohl der veröffentlichte inzwischen ein anderer ist, gälte er
+     * beim nächsten Abgleich als nicht angefasst und ginge verloren. Ausgangsstand ist dann der Wert, den die Eingabe ersetzt hat; damit
+     * bleibt es bei der Frage.
+     *
+     * @param array<string, mixed> $base
+     * @param array<string, mixed> $before Fassung vor der Eingabe
+     * @param array<string, mixed> $fields Fassung danach
+     * @param array<string, mixed> $published
+     * @return array<string, mixed>
+     */
+    public static function keepOpen(DraftProvider $provider, array $base, array $before, array $fields, array $published): array
+    {
+        foreach (self::units($provider) as ['fields' => $names]) {
+            if (self::same($provider, $names, $fields, $published)) {
+                continue;
+            }
+            if (self::same($provider, $names, $fields, $base)) {
+                $base = array_replace($base, self::pick($names, $before, $base));
+                continue;
+            }
+            foreach ($names as $field) {
+                [$own, $start, $live] = self::entries($provider, $field, $fields, $base, $published);
+                foreach (array_keys($live + $start) as $entry) {
+                    if (($own[$entry] ?? null) === ($start[$entry] ?? null) && ($own[$entry] ?? null) !== ($live[$entry] ?? null)) {
+                        $base[$field] = [$entry => $before[$field][$entry] ?? ''] + (is_array($base[$field] ?? null) ? $base[$field] : []);
+                    }
+                }
+            }
+        }
+
+        return $base;
+    }
+
+    /**
+     * Vergleichswerte eines Felds, das selbst aus benannten Werten besteht (eigene Felder, Vorlagenfelder); leer bei allen anderen.
+     *
+     * @param array<string, mixed> ...$stands
+     * @return list<array<string, mixed>> je Stand Name => Wert
+     */
+    private static function entries(DraftProvider $provider, string $field, array ...$stands): array
+    {
+        $values = array_map(static fn (array $fields): mixed => $provider->comparable($field, $fields[$field] ?? null), $stands);
+        $named = array_filter($values, static fn (mixed $value): bool => is_array($value) && !array_is_list($value)) !== [];
+
+        return array_map(static fn (mixed $value): array => $named && is_array($value) ? $value : [], $values);
     }
 
     /**

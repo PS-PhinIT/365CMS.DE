@@ -276,7 +276,7 @@ final class ContentMediaPlacementService
 
     /**
      * Temporäre Dateien aller Bereiche, auf die ein Wert verweist (4.5.0). Gemeint sind nur die Ablagen für Uploads, kein anderer Ordner
-     * namens „temp“. Ein Pfad ohne /uploads/ davor zählt nur dort, wo ihn das Speichern dieses Inhaltstyps verschieben würde.
+     * namens „temp“. Es zählt, welche Datei der Webserver zu einer Adresse liefert, nicht ihre Schreibweise. Ein Pfad ohne /uploads/ davor zählt nur dort, wo ihn das Speichern dieses Inhaltstyps verschieben würde.
      *
      * @return list<string> Pfade relativ zu uploads/
      */
@@ -287,7 +287,7 @@ final class ContentMediaPlacementService
             $folders[$baseFolder . '/temp/'] = $baseFolder === $this->resolveBaseFolder($contentType);
         }
         $seen = [];
-        $this->collectRelativeMediaPathsFromValue($value, $seen, $folders);
+        $this->collectRelativeMediaPathsFromValue($value, $seen, $folders, true);
 
         return array_map('strval', array_keys($seen));
     }
@@ -295,12 +295,13 @@ final class ContentMediaPlacementService
     /**
      * @param array<string,bool> $seen
      * @param array<string,bool> $folders Anfang des Pfads, z. B. „articles/temp/“ => auch ohne /uploads/ davor
+     * @param bool $served auch andere Schreibweisen derselben Adresse; verschieben ließen sie sich nicht
      */
-    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, array $folders): void
+    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, array $folders, bool $served = false): void
     {
         if (is_array($value)) {
             foreach ($value as $nestedValue) {
-                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $folders);
+                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $folders, $served);
             }
 
             return;
@@ -317,17 +318,52 @@ final class ContentMediaPlacementService
 
         $decoded = Json::decode($trimmedValue, true, null);
         if (is_array($decoded)) {
-            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $folders);
+            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $folders, $served);
         }
 
         foreach ($this->collectPotentialCandidatesFromString($trimmedValue) as $candidate) {
-            $relativePath = $this->extractRelativeMediaPath($candidate);
+            $relativePath = ($served ? $this->servedMediaPath($candidate) : '') ?: $this->extractRelativeMediaPath($candidate);
             foreach ($relativePath !== '' ? $folders : [] as $folder => $withoutUploads) {
                 if (str_starts_with((string) preg_replace('#(?<=/|^)(?:\./)+#', '', $relativePath), $folder) && ($withoutUploads || $relativePath !== $candidate)) {
                     $seen[$relativePath] = true;
                 }
             }
         }
+    }
+
+    /** Datei unter uploads/, die der Webserver zu dieser Adresse liefert: ohne Abfrage und Anker, einmal dekodiert, ./ und ../ aufgelöst; sonst leer. */
+    private function servedMediaPath(string $address): string
+    {
+        // Browser lesen „\“ als „/“ und überspringen Umbrüche und Tabulatoren.
+        $address = str_replace('\\', '/', (string) preg_replace('/[\t\r\n]+/', '', trim($address, " \t\n\r\0\x0B\"'")));
+        if (preg_match('#^(?:https?:)?//([^/?\#:]*)(?::\d*)?(.*)$#is', $address, $match) === 1) {
+            if (!$this->isLocalHost($match[1])) {
+                return '';
+            }
+            $address = $match[2];
+        }
+        [$path, $query] = explode('?', explode('#', $address, 2)[0], 2) + [1 => ''];
+        $path = rawurldecode($path);
+        if (preg_match('#(?:^|/)media-file/*$#D', $path) === 1) {
+            parse_str($query, $values);
+            $path = 'uploads/' . (is_string($values['path'] ?? null) ? $values['path'] : '');
+        }
+        $segments = [];
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '..') {
+                array_pop($segments);
+            } elseif ($segment !== '.') {
+                $segments[] = $segment;
+            }
+        }
+        $path = implode('/', array_filter($segments, static fn (string $segment): bool => $segment !== ''));
+        foreach (['uploads', trim((string) parse_url((string) UPLOAD_URL, PHP_URL_PATH), '/')] as $base) {
+            if ($base !== '' && str_starts_with($path, $base . '/')) {
+                return substr($path, strlen($base) + 1);
+            }
+        }
+
+        return '';
     }
 
     /**

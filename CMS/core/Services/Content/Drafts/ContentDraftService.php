@@ -165,11 +165,11 @@ final class ContentDraftService
                 'published' => DraftFields::pick($unit['fields'], $published, []),
                 'draft' => DraftFields::pick($unit['fields'], $merged['fields'], []),
                 'base' => DraftFields::pick($unit['fields'], $draft->base, []),
-                'shown' => DraftFields::shown($provider, $unit, $merged['fields'], $published),
+                'shown' => DraftFields::shown($provider, $key, $unit, $merged['fields'], $published),
             ];
         }
 
-        return ['success' => true, 'draft' => $draft, 'fields' => $merged['fields'], 'version' => DraftFields::version($provider, $merged['fields']), 'units' => $units, 'conflicts' => $merged['conflicts']];
+        return ['success' => true, 'draft' => $draft, 'fields' => $merged['fields'], 'version' => DraftFields::version($provider, $key, $merged['fields']), 'units' => $units, 'conflicts' => $merged['conflicts']];
     }
 
     // ── Speichern, Verwerfen, Abgleichen ────────────────────────────────────────────────────────────────────────
@@ -204,9 +204,14 @@ final class ContentDraftService
                 ? $this->rebase($provider, $draft, $published)
                 : ['fields' => $published, 'base' => $published, 'conflicts' => []];
 
+            $dropped = [];
             foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
                 [$choice, $shown] = $choices[$name];
-                if (!in_array($choice, ['draft', 'published'], true) || $shown !== DraftFields::shown($provider, $unit, $current['fields'], $published)) {
+                // „Veröffentlichte Fassung“ verwirft die gezeigte Arbeitsfassung, nicht einen Text, der erst danach ins Feld kam.
+                $own = DraftFields::pick($unit['fields'], $provider->completeInput($fields, $current['fields']), $current['fields']);
+                $typed = $choice === 'published' && !DraftFields::same($provider, $unit['fields'], $own, $current['fields']) && !DraftFields::same($provider, $unit['fields'], $own, $published);
+                if ($typed || !in_array($choice, ['draft', 'published'], true) || $shown !== DraftFields::shown($provider, $key, $unit, $current['fields'], $published)) {
+                    $dropped[] = $name;
                     continue;
                 }
                 $value = DraftFields::pick($unit['fields'], $published, []);
@@ -221,9 +226,9 @@ final class ContentDraftService
             $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
             $fields = $provider->completeInput($fields, $current['fields']);
             $input = $read !== null
-                ? DraftFields::mergeRead($provider, $units, $current['fields'], $fields, $read, $published)
-                : $this->mergeInput($provider, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
-            $version = DraftFields::version($provider, $current['fields']);
+                ? DraftFields::mergeRead($provider, $key, $units, $current['fields'], $fields, $read, $published)
+                : $this->mergeInput($provider, $key, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
+            $version = DraftFields::version($provider, $key, $current['fields']);
             if ($input['conflicts'] !== [] && ($confirmedVersion === '' || !in_array($confirmedVersion, [$version, $draft?->version], true))) {
                 return $this->inputConflict($input['conflicts'], $read ?? [], $version, $draft);
             }
@@ -238,11 +243,14 @@ final class ContentDraftService
 
             // Was die Eingabe nicht ändert, bleibt auch dann stehen, wenn die Prüfung es umschriebe, etwa ein Slug aus alten Zeiten.
             $stored = $this->keepUnchanged($provider, $change->fields, $current['fields'], $input['fields']);
-            $result = $this->store($provider, $key, $draft, $stored, $current['base'], $current['conflicts'], $published, $userId, $autosave);
+            $open = array_values(array_filter($current['conflicts'], static fn (string $name): bool => !DraftFields::same($provider, DraftFields::units($provider)[$name]['fields'], $stored, $published)));
+            // Eine Auswahl, die nicht mehr gilt und keine neue Frage ergibt: Vor dem Veröffentlichen zeigt der Editor erst, was jetzt dasteht.
+            $seen = array_diff($input['seen'] ?? [], array_diff($dropped, $open));
+            $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave);
 
             return $read !== null && $result['success'] ? $result + [
-                'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $stored, $published), array_flip($input['seen']))),
-                'unseen' => $result['draft'] !== null ? array_values(array_diff(array_keys($this->changedUnits($provider, $stored, $published)), $input['seen'])) : [],
+                'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $key, $stored, $published), array_flip($seen))),
+                'unseen' => $result['draft'] !== null ? array_values(array_diff(array_keys($this->changedUnits($provider, $stored, $published)), $seen)) : [],
             ] : $result;
         });
     }
@@ -391,7 +399,7 @@ final class ContentDraftService
         if ($fields === $draft->fields) {
             return $draft;
         }
-        $version = DraftFields::version($provider, $fields);
+        $version = DraftFields::version($provider, $draft->key, $fields);
         if (!$this->repository()->update($draft, ['fields_json' => $this->encode($provider, $fields), 'version' => $version])) {
             throw new StaleContentException('Die Arbeitsfassung wurde inzwischen geändert.');
         }
@@ -581,7 +589,7 @@ final class ContentDraftService
         }
         $fields = array_intersect_key($fields, array_flip($names));
 
-        return $draft->withContent($fields, array_intersect_key($base, array_flip($names)), DraftFields::version($provider, $fields));
+        return $draft->withContent($fields, array_intersect_key($base, array_flip($names)), DraftFields::version($provider, $key, $fields));
     }
 
     /**
@@ -613,7 +621,7 @@ final class ContentDraftService
      * @param array<string, mixed> $published
      * @return array{fields: array<string, mixed>, conflicts: list<string>}
      */
-    private function mergeInput(DraftProvider $provider, array $units, array $input, string $knownVersion, array $current, array $ancestors, array $published): array
+    private function mergeInput(DraftProvider $provider, DraftKey $key, array $units, array $input, string $knownVersion, array $current, array $ancestors, array $published): array
     {
         $fields = $current;
         $conflicts = [];
@@ -622,7 +630,7 @@ final class ContentDraftService
             $groupUnits = array_filter($units, static fn (array $unit): bool => $unit['group'] === $group);
             $ancestor = $knownVersion === '' ? $published : null;
             foreach ($knownVersion === '' ? [] : [$current, ...$ancestors] as $candidate) {
-                if (($known[$index] ?? '') === explode('.', DraftFields::version($provider, $candidate))[$index]) {
+                if (($known[$index] ?? '') === explode('.', DraftFields::version($provider, $key, $candidate))[$index]) {
                     $ancestor = $candidate;
                     break;
                 }
@@ -679,7 +687,7 @@ final class ContentDraftService
      */
     private function isKnown(DraftProvider $provider, string $version, ContentDraft $draft, array $merged): bool
     {
-        return $version !== '' && ($version === $draft->version || $version === DraftFields::version($provider, $merged));
+        return $version !== '' && ($version === $draft->version || $version === DraftFields::version($provider, $draft->key, $merged));
     }
 
     /**
@@ -693,7 +701,7 @@ final class ContentDraftService
      */
     private function store(DraftProvider $provider, DraftKey $key, ?ContentDraft $draft, array $fields, array $base, array $conflicts, array $published, int $userId, bool $autosave): array
     {
-        $version = DraftFields::version($provider, $fields);
+        $version = DraftFields::version($provider, $key, $fields);
         if ($this->changedUnits($provider, $fields, $published) === []) {
             if ($draft !== null) {
                 $this->removeUnchanged($key, $draft, $userId);
@@ -708,7 +716,7 @@ final class ContentDraftService
             $changes = ['title' => $this->title($fields), 'fields_json' => $this->encode($provider, $fields), 'version' => $version];
         }
         if ($draft === null || !DraftFields::same($provider, array_keys($base), $base, $draft->base)) {
-            $changes += ['base_json' => $this->encode($provider, $base), 'base_version' => DraftFields::version($provider, $base)];
+            $changes += ['base_json' => $this->encode($provider, $base), 'base_version' => DraftFields::version($provider, $key, $base)];
         }
         // Ohne eigene Änderung bleiben Datum und Bearbeiter: Wer nur den Editor offen hat, war nicht beteiligt.
         if ($draft !== null && !$sameFields) {

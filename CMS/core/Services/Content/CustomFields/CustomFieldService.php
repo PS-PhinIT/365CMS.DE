@@ -187,14 +187,21 @@ final class CustomFieldService
     }
 
     /**
-     * Werte von Feldern, die das angemeldete Konto nicht bearbeiten und deshalb nicht sehen darf (4.5.0).
+     * Werte, die das angemeldete Konto nicht sehen darf (4.5.0). Offen sind nur Felder, deren Gruppe für seine Rolle gilt, auch wenn Feld
+     * oder Gruppe abgeschaltet sind. Bei einem gelöschten Feld weiß niemand mehr, für wen es gedacht war.
      *
      * @param array<string, mixed> $values
      * @return array<string, mixed>
      */
-    public function hiddenValues(string $contentType, array $values): array
+    public function hiddenValues(array $values): array
     {
-        return array_diff_key(array_intersect_key($values, array_column($this->valueFields($contentType), 'key', 'key')), $this->permittedInput($contentType, $values));
+        foreach ($values === [] ? [] : $this->repository->groups() as $group) {
+            if (CustomFieldLocation::matches($group['locations'], ['categories' => null, 'template' => null], self::currentRole())) {
+                $values = array_diff_key($values, array_column($group['fields'], 'key', 'key'));
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -206,7 +213,7 @@ final class CustomFieldService
     public function changes(string $contentType, ?string $beforeJson, ?string $afterJson): array
     {
         [$before, $after] = [$this->describe($beforeJson), $this->describe($afterJson)];
-        $hidden = $this->hiddenValues($contentType, $this->formValues($beforeJson) + $this->formValues($afterJson));
+        $hidden = $this->hiddenValues($this->formValues($beforeJson) + $this->formValues($afterJson));
         $changes = [];
         $hiddenChange = false;
         foreach ($after + $before as $key => $field) {

@@ -147,22 +147,25 @@ final class ContentEntriesModule
         };
     }
 
-    /** @param array<string, mixed> $entry */
-    private static function version(array $entry): string
+    /** @param array<string, mixed> $entry @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous() */
+    private static function version(array $entry, bool $previous = false): string
     {
-        return EditVersionGuard::fingerprint(array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...self::FORM_FIELDS, 'author_id', 'custom_fields_json', 'published_at']));
+        $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...self::FORM_FIELDS, 'author_id', 'custom_fields_json', 'published_at']);
+
+        return $previous ? EditVersionGuard::previous($values, $entry['custom_fields_json'] ?? null) : EditVersionGuard::fingerprint($values, 'entry:' . (int) $entry['id']);
     }
 
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function save(int $id, array $post): array
     {
         $save = fn (): array => ContentEntryService::getInstance()->save($this->type, $id, $post, $this->userId);
-        $saved = $id <= 0 ? $save() : EditVersionGuard::guardedSave('entry:' . $id, $post, function () use ($id): string {
+        $version = function (bool $previous = false) use ($id): string {
             $entry = $this->entries->find($this->type, $id);
 
             // Fremde Einträge: Die Ablehnung kommt aus save(), nicht von der Konfliktprüfung.
-            return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? self::version($entry) : '';
-        }, $save);
+            return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? self::version($entry, $previous) : '';
+        };
+        $saved = $id <= 0 ? $save() : EditVersionGuard::guardedSave('entry:' . $id, $post, $version, $save, static fn (): string => $version(true));
         if ($saved['success']) {
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];
         }

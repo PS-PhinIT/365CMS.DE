@@ -347,7 +347,7 @@ Fassung::teil('T450-21 doppelt und abgebrochen', static function () use ($dienst
 });
 
 Fassung::teil('Gelesener Stand je Feld', static function () use ($dienst, $provider, $admin, $db): void {
-    $gelesen = static fn (DraftKey $key): array => DraftFields::checksums($provider, $dienst->find($key)?->fields ?? $provider->currentFields($key), $provider->currentFields($key));
+    $gelesen = static fn (DraftKey $key): array => DraftFields::checksums($provider, $key, $dienst->find($key)?->fields ?? $provider->currentFields($key), $provider->currentFields($key));
     $key = Fassung::beitrag();
     $felder = $provider->currentFields($key);
     $alt = $gelesen($key);

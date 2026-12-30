@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\EditLockService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -88,11 +89,15 @@ $draftQuestion = static function (string $field, array $units, array $options) u
 <?php if ($draftState['pending'] !== ''): ?>
     <input type="hidden" name="<?php echo DraftEditor::FIELD_PENDING; ?>" value="<?php echo $draftEscape($draftState['pending']); ?>">
 <?php endif; ?>
+<?php if ($draftState['settings_confirm'] !== ''): ?>
+    <input type="hidden" name="<?php echo EditLockService::FIELD_CONFIRM; ?>" value="<?php echo $draftEscape($draftState['settings_confirm']); ?>">
+<?php endif; ?>
 <?php if ($draftState['input_conflicts'] !== []): ?>
     <section class="cms-edit-guard__panel is-conflict" aria-labelledby="draftInputConflictTitle" data-draft-question>
         <h2 class="cms-edit-guard__title" id="draftInputConflictTitle"><i class="ti ti-alert-triangle" aria-hidden="true"></i><?php echo $draftEscape($draftText('question.input_title')); ?></h2>
         <p class="cms-edit-guard__text"><?php echo $draftEscape($draftText('question.input_text')); ?></p>
         <input type="hidden" name="<?php echo DraftEditor::FIELD_CONFIRM; ?>" value="<?php echo $draftEscape($draftState['confirm']); ?>">
+        <input type="hidden" name="<?php echo DraftEditor::FIELD_INPUT_SHOWN; ?>" value="<?php echo $draftEscape($draftState['input_shown']); ?>">
         <?php $draftQuestion(DraftEditor::FIELD_INPUT_CHOICE, $draftState['input_conflicts'], ['mine' => $draftText('question.mine'), 'theirs' => $draftText('question.theirs')]); ?>
         <div class="cms-edit-guard__actions">
             <button type="submit" class="btn btn-primary" name="<?php echo DraftEditor::FIELD_TARGET; ?>" value="<?php echo $draftEscape($draftState['answer_target']); ?>"><?php echo $draftEscape($draftText('question.apply')); ?></button>

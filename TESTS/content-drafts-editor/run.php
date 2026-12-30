@@ -696,6 +696,7 @@ T::run('T450-25: Skript in Titel und Block', static function () use ($neu, $anna
 
 require __DIR__ . '/fremde-staende.php';
 require __DIR__ . '/mehrere-fenster.php';
+require __DIR__ . '/rueckfragen.php';
 
 T::run('Rechte', static function () use ($neu, $anna, $site, $zeile, $fassung): void {
     $id = $neu();

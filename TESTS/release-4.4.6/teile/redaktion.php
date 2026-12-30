@@ -106,6 +106,39 @@ T::run('Zwei Fenster: Das ältere überschreibt nichts, „Trotzdem speichern“
     }
 });
 
+T::run('Geladener Stand bei Feldern einer anderen Rolle und bei Fenstern von vor 4.5.0', static function () use ($site, $pdo, $jar, $otherJar, $form, $send, $text, $one): void {
+    $pdo->exec("INSERT INTO cms_custom_field_groups (name, slug, target_types_json, settings_json) VALUES ('Nur Redaktion', 'nur-redaktion', '[\"kb_entry\",\"projekt\"]', '{\"locations\":{\"categories\":[],\"templates\":[],\"roles\":[\"editor\"]}}')");
+    $pdo->exec("INSERT INTO cms_custom_fields (group_id, name, field_key, type) VALUES ({$pdo->lastInsertId()}, 'Gehalt', 'gehalt', 'text')");
+    // Fingerabdruck, wie ihn Fenster vor 4.5.0 tragen: ohne Schlüssel und damit nachrechenbar
+    $previous = static fn (string $table, int $id): string => $site->runPhp(match ($table) {
+        'kb_entries' => 'require_once ABSPATH . "admin/modules/knowledgebase/KnowledgebaseModule.php"; $entry = (array) CMS\Database::instance()->get_row("SELECT * FROM cms_kb_entries WHERE id = ?", [' . $id . ']);
+            $values = array_diff_key($entry, array_flip(["id", "created_at", "updated_at", "expiry_notified_at", "review_notified_at"]));',
+        default => 'require_once ABSPATH . "admin/modules/content-types/ContentEntriesModule.php"; $entry = (array) CMS\Database::instance()->get_row("SELECT * FROM cms_content_entries WHERE id = ?", [' . $id . ']);
+            $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...(new ReflectionClassConstant(ContentEntriesModule::class, "FORM_FIELDS"))->getValue(), "author_id", "custom_fields_json", "published_at"]);',
+    } . 'echo substr(hash("sha256", (string) json_encode(array_map(static fn (mixed $value): string => (string) $value, $values), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)), 0, 32);');
+    foreach (['Wissensdatenbank' => ['/admin/knowledgebase?section=edit', 'keyword', 'kb_entries'], 'Eintrag' => ['/admin/content-entries?type=projekt&action=edit', 'slug', 'content_entries']] as $name => [$path, $marker, $table]) {
+        $id = (int) $one("SELECT MAX(id) FROM cms_{$table}");
+        $edit = $path . '&id=' . $id;
+        $title = static fn (): string => (string) $one("SELECT title FROM cms_{$table} WHERE id = {$id}");
+        $open = $form($site->request($edit, $jar)['body'], $marker);
+        $old = $previous($table, $id);
+        T::check($open['edit_base_version'] !== $old, $name . ': Stand im Formular lässt sich nicht nachrechnen');
+        $send($edit, $jar, ['title' => 'Aus altem Fenster', 'edit_base_version' => $old] + $open);
+        T::same('Aus altem Fenster', $title(), $name . ': Fenster von vor dem Update speichert ohne Rückfrage');
+
+        $open = $form($site->request($edit, $jar)['body'], $marker);
+        $old = $previous($table, $id);
+        $send($edit, $otherJar, ['title' => 'Vom anderen Fenster'] + $form($site->request($edit, $otherJar)['body'], $marker));
+        $send($edit, $jar, ['title' => 'Überholt', 'edit_base_version' => $old] + $open);
+        T::same('Vom anderen Fenster', $title(), $name . ': überholt ist es trotzdem');
+
+        $pdo->exec("UPDATE cms_{$table} SET custom_fields_json = '{\"v\":1,\"fields\":{\"gehalt\":\"4711\"}}' WHERE id = {$id}");
+        $open = $form($site->request($edit, $jar)['body'], $marker);
+        $rejected = $send($edit, $jar, ['title' => 'Geraten', 'edit_base_version' => $previous($table, $id)] + $open);
+        T::check($title() === 'Vom anderen Fenster' && str_contains($text($rejected), 'inzwischen an anderer Stelle geändert'), $name . ': mit verborgenem Wert fragt das alte Fenster nach', $title());
+    }
+});
+
 T::run('Zwei Fenster bei Menüs und Hub-Vorlagen', static function () use ($has, $site, $pdo, $jar, $otherJar, $form, $send, $text, $one): void {
     $items = static fn (string ...$titles): string => (string) json_encode(array_map(static fn (string $title): array => ['id' => 'n' . $title, 'title' => $title, 'url' => '/' . strtolower($title), 'target' => '_self', 'parent_id' => 0], $titles));
     $send('/admin/menu-editor', $jar, ['menu_name' => 'Hauptmenü'] + $form($site->request('/admin/menu-editor', $jar)['body'], 'menu_name'));

@@ -226,9 +226,16 @@ final class EditLockService
     public function version(string $type, int $id): string
     {
         $row = $this->storedRow($type, $id);
-        if ($row === null) {
-            return '';
-        }
+
+        return $row === null ? '' : implode('.', array_map(static fn (array $values): string => substr(EditVersionGuard::fingerprint($values, $type . ':' . $id), 0, 16), $this->versionParts($type, $row)));
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @return list<array<string,mixed>> Werte je Teil der Version
+     */
+    private function versionParts(string $type, array $row): array
+    {
         $parts = [];
         foreach (self::COLUMNS[$type] as $part => $columns) {
             $values = [];
@@ -239,10 +246,45 @@ final class EditLockService
                 $values['seo'] = $row['_seo'];
                 $values['categories'] = $row['_categories'];
             }
-            $parts[] = substr(hash('sha256', (string) json_encode($values, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)), 0, 16);
+            $parts[] = $values;
         }
 
-        return implode('.', $parts);
+        return $parts;
+    }
+
+    /**
+     * Version eines Fensters, das beim Update auf 4.5.0 schon offen war: Was seitdem gleich geblieben ist, bekommt den neuen Fingerabdruck.
+     *
+     * @return string jede andere Version unverändert
+     */
+    private function currentBase(string $type, int $id, string $base, string $current): string
+    {
+        $row = $base === '' || $base === $current ? null : $this->storedRow($type, $id);
+        $custom = CustomFieldService::getInstance();
+        // Enthält der Inhalt Werte, die das Konto nicht sehen darf, bestätigt niemand einen Fingerabdruck ohne Schlüssel; das Speichern fragt nach.
+        if ($row === null || $custom->hiddenValues($custom->formValues($row['custom_fields_json'] ?? null)) !== []) {
+            return $base;
+        }
+        [$known, $new] = [explode('.', $base), explode('.', $current)];
+        foreach ($this->versionParts($type, $row) as $index => $values) {
+            $previous = substr(hash('sha256', (string) json_encode($values, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)), 0, 16);
+            if ($previous === ($known[$index] ?? '')) {
+                $known[$index] = $new[$index] ?? '';
+            }
+        }
+
+        return implode('.', $known);
+    }
+
+    /** Hat sich etwas geändert, das ein Speichern in dieser Sprache überschreiben würde? Ohne bekannten Stand: nein. */
+    public function changedSince(string $type, int $id, string $base, string $locale): bool
+    {
+        if ($base === '' || !self::supports($type)) {
+            return false;
+        }
+        $current = $this->version($type, $id);
+
+        return self::differs($this->currentBase($type, $id, $base, $current), $current, $locale);
     }
 
     /** Hat sich etwas geändert, das ein Speichern in dieser Sprache überschreiben würde? */
@@ -267,6 +309,7 @@ final class EditLockService
     {
         $lock = $this->acquire($type, $id, $userId);
         $current = $this->version($type, $id);
+        $baseVersion = $this->currentBase($type, $id, $baseVersion, $current);
         $changed = $baseVersion !== '' && self::differs($baseVersion, $current, $locale) && !$this->savedBySession($type, $id, $session, $current);
         $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
 
@@ -298,10 +341,12 @@ final class EditLockService
             if ($current === '') {
                 return $save();
             }
-            $changed = self::differs($base, $current, $locale) && !$this->savedBySession($type, $id, $session, $current);
+            $changed = self::differs($this->currentBase($type, $id, $base, $current), $current, $locale) && !$this->savedBySession($type, $id, $session, $current);
             $row = $this->safeRow($type, $id);
             $lock = $this->describe($row, $userId);
-            $confirmed = self::text($post, self::FIELD_CONFIRM) === $current;
+            $confirm = self::text($post, self::FIELD_CONFIRM);
+            // „+lock“ kommt aus draftConflict(): Genannt war nur die Sperre, nicht dass sich der Inhalt geändert hat.
+            $confirmed = $confirm === $current || (!$changed && $confirm === $current . '+lock');
 
             if (($changed || $lock['state'] === 'foreign') && !$confirmed) {
                 return $this->conflict($type, $id, $post, $locale, $current, $changed, $lock);
@@ -352,7 +397,10 @@ final class EditLockService
             return null;
         }
         if ($controls === []) {
-            return $this->conflict($type, $id, $post, '', $current, false, $lock);
+            $result = $this->conflict($type, $id, $post, '', $current, false, $lock);
+            $result['edit_conflict']['confirm'] = $current . '+lock';
+
+            return $result;
         }
         $diff = PostRevisionService::getInstance();
         $fields = array_map(static fn (array $control): array => ['label' => $control['label'], 'segments' => $diff->diffText($control['stored'], $control['mine'])], $controls);
@@ -360,6 +408,17 @@ final class EditLockService
         $result['edit_conflict'] = ['confirm' => $current . '+' . $shown . ($foreign ? '+lock' : ''), 'controls' => true] + $result['edit_conflict'];
 
         return $result;
+    }
+
+    /**
+     * Die in draftConflict() bestätigten Angaben zu Status und Terminen, ohne die Bestätigung einer Sperre: Wer danach die Bearbeitung
+     * übernimmt, ist noch nicht genannt worden.
+     *
+     * @param array<string,mixed> $post
+     */
+    public static function confirmedControls(array $post): string
+    {
+        return preg_match('/^[0-9a-f.]+\+[0-9a-f]{12}(?=\+|$)/', self::text($post, self::FIELD_CONFIRM), $match) === 1 ? $match[0] : '';
     }
 
     /**

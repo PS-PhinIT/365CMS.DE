@@ -395,7 +395,7 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post, boo
     return $module->formEditData($post, $editorLocale, true);
 }
 
-function cms_admin_posts_view_config(object $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null, ?array $saveResult = null): array
+function cms_admin_posts_view_config(object $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null, ?array $saveResult = null, bool $localeSwitch = false): array
 {
     $normalizedView = cms_admin_posts_normalize_view($view);
     $editorLocale = cms_admin_posts_normalize_editor_locale($editorLocale);
@@ -432,7 +432,8 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
             new DraftKey('post', $editGuardId),
             (int) (Auth::instance()->getCurrentUser()->id ?? 0),
             is_array($overrideEditData) ? $_POST : null,
-            $saveResult
+            $saveResult,
+            $localeSwitch
         ) : null;
         $editData = is_array($overrideEditData) ? $overrideEditData : $module->getEditData($id);
         // Editor mit Arbeitsfassung (4.5.0): ihre Felder statt der veröffentlichten, Status und Termine aus dem Beitrag.
@@ -657,7 +658,8 @@ $sectionPageConfig = [
                         $module,
                         'edit',
                         cms_admin_posts_build_inline_edit_data($module, $post),
-                        $targetLocale
+                        $targetLocale,
+                        localeSwitch: true
                     ),
                 ];
 

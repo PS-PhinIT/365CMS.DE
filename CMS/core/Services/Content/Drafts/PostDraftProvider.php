@@ -141,7 +141,7 @@ final class PostDraftProvider implements DraftProvider
             case 'custom_fields':
                 $custom = CustomFieldService::getInstance();
                 $lines = array_map(static fn (array $field): string => $field['label'] . ': ' . $field['text'], $custom->describe($custom->applyInput(self::TYPE, $values, null, false, true)['json']));
-                $hidden = static fn (array $fields): array => $custom->comparable(self::TYPE, $custom->hiddenValues(self::TYPE, self::customFields($fields)));
+                $hidden = static fn (array $fields): array => $custom->comparable(self::TYPE, $custom->hiddenValues(self::customFields($fields)));
                 if ($before !== null && DraftFields::comparable($hidden($values)) !== DraftFields::comparable($hidden($before))) {
                     $lines[] = ContentDraftService::text('hidden_fields');
                 }
@@ -262,7 +262,7 @@ final class PostDraftProvider implements DraftProvider
     {
         $fields = $this->currentFields($key);
 
-        return $fields !== null ? DraftFields::version($this, $fields) : '';
+        return $fields !== null ? DraftFields::version($this, $key, $fields) : '';
     }
 
     public function rowVersion(DraftKey $key): string
