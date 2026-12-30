@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Customizer
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Status:** Stable
 > **Route:** `/admin/theme-editor` (Menü „Theme-Editor“) | **Capability:** `manage_settings` | **CSRF-Aktion (Theme):** `theme_customizer`
 
 ## English (summary)

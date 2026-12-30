@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Verzeichnisstruktur
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Status:** Stable
 
 ## English (summary)
 

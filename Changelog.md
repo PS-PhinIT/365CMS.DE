@@ -4,6 +4,23 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.4.2] - 2026-12-30
+
+### Hinzugefügt
+- *SEO → Analysen*: Google Consent Mode v2. GA4 und Tag Manager erfahren, welchen Kategorien ein Besucher zugestimmt hat. Vor der Einwilligung geht weiterhin nichts an Google.
+- *Inhaltstypen → Strukturierte Daten*: Einträge als Standort, Termin, Stelle oder Produkt für Suchmaschinen auszeichnen. Die Angaben kommen aus eigenen Feldern oder festen Werten; der Editor zeigt, was fehlt. Filter `cms_entry_schema`.
+- *SEO → Interne Links*: Inhalte, auf die nichts verlinkt, mit passenden Textstellen in anderen Inhalten.
+- Editoren von Beiträgen, Seiten und Einträgen: Karte *Passende interne Links* mit Vorschlägen zum Text. Die Suche läuft auf dem eigenen Server.
+- *Übersetzungen → Fachglossar*: feste Übersetzungen und Namen, die unübersetzt bleiben, für Übersetzungsdienst und KI-Übersetzung. Import und Export als CSV.
+- *Übersetzungen → Übersetzungsbüros (XLIFF)*: Texte als XLIFF 1.2 ausgeben und übersetzt wieder einlesen. Neue Fassungen werden Entwürfe, öffentliche Texte ersetzt der Import nur auf Wunsch.
+
+### Geändert
+- Tag Manager: Erlaubt ein Besucher nur *Marketing*, bleibt die Statistik im Container verweigert. Wer das nicht will, schaltet *Google Consent Mode v2* unter *SEO → Analysen* ab.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v30). Beim Update von 4.3.x gelten die Hinweise zu 4.4.0.
+- Bestehende Inhaltstypen bleiben allgemeine Seiten, bis unter *Strukturierte Daten* eine Art gewählt ist.
+
 ## [4.4.1] - 2026-12-29
 
 ### Hinzugefügt
