@@ -141,6 +141,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Plugins, plugin assignment per site | [admin/plugins/PLUGINS.md](admin/plugins/PLUGINS.md) |
 | SEO | [admin/seo/SEO.md](admin/seo/SEO.md) |
 | Broken link checker | [admin/seo/BROKEN-LINKS.md](admin/seo/BROKEN-LINKS.md) |
+| Internal links | [admin/seo/INTERNAL-LINKS.md](admin/seo/INTERNAL-LINKS.md) |
 | Legal | [admin/legal/README.md](admin/legal/README.md) |
 | Security | [admin/security/README.md](admin/security/README.md) |
 | Login thresholds and lockout | [admin/security/LOGIN-THRESHOLDS.md](admin/security/LOGIN-THRESHOLDS.md) |

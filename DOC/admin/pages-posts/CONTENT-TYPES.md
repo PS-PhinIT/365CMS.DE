@@ -48,6 +48,26 @@ Beide stehen unter *Benutzer & Gruppen → Rollen*. Administratoren haben sie im
 - **Export/Import:** Typ *Inhaltstypen (Definitionen)* und *Einträge eigener Inhaltstypen*. Definitionen laufen zuerst; Einträge eines unbekannten Typs lehnt der Import mit Meldung ab. Beim Überschreiben bleiben Schlüssel und Adressanfang dieser Installation.
 - **Eigene Felder:** Jeder Typ steht bei Feldgruppen als Ziel zur Wahl ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)).
 
+### Strukturierte Daten
+
+*Inhaltstypen → Typ → Strukturierte Daten* legt fest, als was Suchmaschinen die Einträge lesen (seit 4.4.2). Titel, Kurztext und Beitragsbild kommen aus dem Eintrag, alles andere aus eigenen Feldern oder einem festen Wert.
+
+| Art | Ausgabe | Pflichtangaben |
+|---|---|---|
+| Standort | `LocalBusiness` | Straße, Ort |
+| Termin | `Event` | Beginn; Ort oder Adresse der Online-Teilnahme |
+| Stelle | `JobPosting` | Beschreibung; Ort und Land oder Homeoffice mit Land |
+| Produkt | `Product` mit `Offer` | Preis, Währung |
+
+- Zur Auswahl stehen nur öffentliche Felder des Typs mit passender Feldart. Private Felder gelangen nie in die Ausgabe.
+- Fehlt eine Pflichtangabe oder ist sie ungültig, bleibt der Eintrag eine allgemeine Seite. Der Editor des Eintrags zeigt, was fehlt.
+- Auswahlwerte dürfen deutsch sein: „Vollzeit“, „Monat“, „auf Lager“ oder „abgesagt“ übersetzt das CMS.
+- Öffnungszeiten stehen je Zeile, zum Beispiel „Mo–Fr 9:00–12:00, 13:00–17:00“.
+- Export und Import der Inhaltstypen nehmen die Zuordnung mit.
+- Plugins ändern die Ausgabe über den Filter `cms_entry_schema` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)).
+
+Geprüft ist die Gültigkeit gegen das Vokabular von schema.org. Ob Google ein Rich-Suchergebnis zeigt, entscheidet Google; der *Test für Rich-Suchergebnisse* sagt, ob die Seite dafür in Frage kommt.
+
 ### Öffentliche Ansicht
 
 Übersicht und Eintrag setzen Titel, Beschreibung, `canonical` und bei vorhandener englischer Fassung `hreflang`. Ohne englische Fassung zeigt `/en/…` den deutschen Text und verweist per `canonical` auf die deutsche Adresse. Vorlagen sucht das CMS in dieser Reihenfolge: Theme `content-types/<schlüssel>/<archive|single>.php`, Theme `content-types/<archive|single>.php`, Core `CMS/views/content-types/`. Variablen: [COMPONENTS.md](../../theme/COMPONENTS.md#eigene-inhaltstypen-seit-440).

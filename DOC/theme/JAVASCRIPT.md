@@ -44,7 +44,7 @@ Seit 4.3.6 enthält `theme.js` keinen Code mehr für Markup, das das Theme nicht
 |---|---|---|
 | `assets/dompurify/purify.min.js` + `assets/js/cms-csp-runtime.js` (über `cms_csp_runtime_tags()`) | DOMPurify und Trusted-Types-Policies, erlaubte Skript-Ursprünge | immer, als erste Skripte |
 | `assets/js/cookieconsent-init.js` | Consent-Banner, Cookie `cc_cookie` | Modul `legal` + Consent aktiv |
-| `assets/js/cms-analytics.js` | consent-gesteuertes Laden von Matomo/GA4/GTM/Pixel | Analytics konfiguriert |
+| `assets/js/cms-analytics.js` | consent-gesteuertes Laden von Matomo/GA4/GTM/Pixel, Google Consent Mode v2 | Analytics konfiguriert |
 | `assets/js/web-vitals.js` | Core Web Vitals an `/api/v1/analytics/web-vitals` | Web Vitals aktiv |
 | `assets/js/photoswipe-init.js` | Lightbox für Galerien/Hub-Seiten | Inhalt mit Galerie |
 | `assets/js/site-tables.js` | Suche/Sortierung/Paginierung von Tabellen | Seite mit `[site-table]` |

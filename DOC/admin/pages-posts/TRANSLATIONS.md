@@ -19,6 +19,9 @@ appear in German. An internal menu link leads to the version in the visitor's la
 *Translation service* connects DeepL or Google Translate. It is off by default, needs an API key and explicit consent to send texts,
 and stops at a monthly character limit. Results are drafts or unsaved suggestions; existing versions are never overwritten.
 
+The *glossary* fixes the translation of terms for the translation service and the AI translation. Texts can be exported as XLIFF 1.2
+for translation agencies and imported again; new versions become drafts, live texts are only replaced when explicitly chosen.
+
 ## Deutsch
 
 ### Inhaltssprachen
@@ -114,6 +117,42 @@ gehören Dienst, API-Schlüssel, Zeichenlimit je Monat und die Zustimmung *Texte
 - Gesendet wird auch der Text von Entwürfen. Enthält er personenbezogene Daten, ist ein Vertrag zur Auftragsverarbeitung mit dem
   Anbieter nötig.
 
+### Fachglossar
+
+*Übersetzungen → Fachglossar* hält fest, wie Begriffe übersetzt werden (seit 4.4.2). Übersetzungsdienst und KI-Übersetzung
+halten sich daran, in XLIFF-Dateien und im Übersetzungseditor stehen passende Begriffe als Hinweis.
+
+| Angabe | Wirkung |
+|---|---|
+| Übersetzung je Sprache | ersetzt den Begriff; ohne Eintrag wird er frei übersetzt |
+| Nicht übersetzen | der Begriff bleibt, wie er ist, etwa ein Produktname |
+| Groß- und Kleinschreibung beachten | „Teams“ gilt dann nicht für „teams“ |
+| Hinweis | steht für Übersetzer dabei |
+
+- Gesucht wird das ganze Wort in genau dieser Form. Mehrzahl und gebeugte Formen sind eigene Begriffe. Bei mehreren Treffern gilt
+  der längste.
+- Beim Übersetzungsdienst setzt das CMS die Begriffe selbst ein. Bei der KI-Übersetzung stehen sie als Vorgabe in der Anfrage; das
+  Ergebnis bitte prüfen.
+- Höchstens 1000 Begriffe. CSV-Spalten: `begriff`, `nicht_uebersetzen` (`ja`), `schreibweise_beachten` (`ja`), `hinweis` und eine
+  je Sprachkürzel. Der Import ändert vorhandene Begriffe und löscht keine.
+
+### Übersetzungsbüros (XLIFF)
+
+*Übersetzungsbüros (XLIFF)* gibt Texte als XLIFF 1.2 aus und liest die übersetzte Datei wieder ein (seit 4.4.2). Das Format lesen die
+gängigen Übersetzungsprogramme.
+
+- **Ausgeben:** je Inhaltsart und Sprache fehlende und veraltete oder alle Fassungen, höchstens 100 Inhalte je Datei. Im
+  Übersetzungseditor gibt *Als XLIFF laden* einen einzelnen Inhalt aus. Enthalten sind Titel, Kurztext, Inhalt und SEO-Texte, ohne
+  Programmcode, Adressen und Slugs.
+- **Einlesen:** Neue Fassungen werden Entwürfe. Öffentliche Fassungen und englische Texte veröffentlichter Inhalte ersetzt der Import
+  nur mit *Auch öffentliche Fassungen ersetzen* und dem Recht, den Inhalt zu veröffentlichen.
+- Wurde der deutsche Text nach der Ausgabe geändert, bleiben diese Stellen ohne Übersetzung und werden gemeldet.
+- Formatierung kommt immer aus dem Original. Eine Datei kann weder HTML noch Skripte einschleusen.
+- Dateien bis 20 MB, XLIFF 1.2 in UTF-8. XLIFF 2.x wird abgelehnt.
+- Entwürfe stehen ebenfalls in der Datei. Vor der Weitergabe prüfen, ob sie vertrauliche Texte enthält.
+- Bei englischen Texten von Beiträgen und Seiten laufen die Hooks `cms_after_post_copy_de_to_en` und `cms_after_page_copy_de_to_en`
+  auch beim Einlesen.
+
 ### SEO je Sprache
 
 - Leere Angaben bildet das CMS aus Titel, Kurztext und Text derselben Sprache, nie aus den deutschen Angaben.
@@ -130,5 +169,5 @@ ausschalten und den Übersetzungsdienst einrichten verlangt `manage_settings`. A
 ### Dateien
 
 `CMS/admin/translations.php`, `CMS/admin/modules/translations/TranslationsModule.php`,
-`CMS/admin/views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service}.php`, `CMS/core/Services/Content/Translation/`,
+`CMS/admin/views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service,translation-exchange,translation-glossary}.php`, `CMS/core/Services/Content/Translation/`,
 `CMS/core/Services/TranslationStatusService.php`, `CMS/core/Services/FeatureHooks/{TranslationHooks,ContentOverviewHooks}.php`

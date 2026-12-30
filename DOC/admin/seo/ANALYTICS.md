@@ -38,9 +38,22 @@ Beiträge mit Veröffentlichungsdatum in der Zukunft werden in Auswertungen nich
 | Administratoren ausschließen | `seo_analytics_exclude_admins` | an/aus |
 | „Do Not Track“ respektieren | `seo_analytics_respect_dnt` | an/aus |
 | IP anonymisieren | `seo_analytics_anonymize_ip` | an/aus (GA4 `anonymize_ip`, Matomo ohne Cookies) |
+| Google Consent Mode v2 | `seo_analytics_consent_mode` | an/aus, Standard an (seit 4.4.2) |
 | Web Vitals erfassen / Stichprobe | `seo_analytics_web_vitals_enabled`, `seo_analytics_web_vitals_sample_rate` | an/aus, 1–100 |
 
 Search-Console-Property (`seo_analytics_gsc_property`) und Verifizierungscodes der Webmaster-Tools werden seit 3.5.6 unter *SEO → Suchmaschinen* gepflegt ([SEO.md](SEO.md#suchmaschinen-adminseo-search-engines)); `save_analytics_settings` lässt sie unverändert.
+
+### Google Consent Mode v2
+
+Geladen werden GA4 und Tag Manager weiterhin erst nach der Einwilligung; vorher geht nichts an Google (bei Google „einfacher Modus“). Danach erfahren sie, welchen Kategorien der Besucher zugestimmt hat:
+
+| Kategorie im Banner | Zwecke bei Google |
+|---|---|
+| Analyse | `analytics_storage` |
+| Marketing | `ad_storage`, `ad_user_data`, `ad_personalization` |
+| Funktional, Präferenzen | `functionality_storage`, `personalization_storage` |
+
+`security_storage` ist immer erlaubt. Ohne Marketing ist `ads_data_redaction` gesetzt. Wer nur *Marketing* erlaubt, lädt den Tag Manager, `analytics_storage` bleibt dort aber verweigert: Statistik-Tags im Container schreiben dann keine Cookies.
 
 ### Datenschutz
 

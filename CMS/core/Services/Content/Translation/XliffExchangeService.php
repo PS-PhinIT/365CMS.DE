@@ -113,34 +113,36 @@ final class XliffExchangeService
      * @param bool $live auch Fassungen übernehmen, die sofort öffentlich sind
      * @param array<string, callable(int, array{title: string, content: string, excerpt: string}, int): array<string, mixed>> $columnWriters
      *        Typ => speichert die englischen Texte in den Spalten (Beiträge und Seiten, siehe die Admin-Module)
-     * @return array{saved: int, messages: list<string>} übernommene Fassungen und Hinweise je Inhalt
+     * @return array{saved: int, messages: list<string>} übernommene Fassungen und Hinweise
      * @throws \InvalidArgumentException wenn die Datei nicht lesbar ist
      */
     public function import(string $xml, bool $live, array $columnWriters, int $userId): array
     {
         $started = microtime(true);
         $saved = 0;
+        $notice = '';
+        // Gleiche Hinweise stehen einmal da: Meldung => Inhalte.
         $messages = [];
         $files = XliffDocument::read($xml, self::MAX_CONTENTS, self::MAX_UNITS);
         foreach ($files as $index => $file) {
             if (microtime(true) - $started > self::IMPORT_SECONDS) {
-                $messages[] = sprintf('Die Zeit reichte für %d von %d Inhalten. Bitte die Datei mit den übrigen Inhalten noch einmal einlesen.', $index, count($files));
+                $notice = sprintf('Die Zeit reichte für %d von %d Inhalten. Bitte die Datei mit den übrigen Inhalten noch einmal einlesen.', $index, count($files));
                 break;
             }
             $label = mb_substr($file['original'], 0, 80);
             if (preg_match('/^365cms:([a-z_]{1,40}):(\d{1,10})$/', $file['original'], $match) !== 1) {
-                $messages[] = sprintf('„%s“ stammt nicht aus diesem CMS.', $label);
+                $messages['Dieser Inhalt stammt nicht aus diesem CMS.'][] = '„' . $label . '“';
                 continue;
             }
             [$type, $id] = [$match[1], (int) $match[2]];
             $locale = self::locale($file['locale']);
             if ($locale === '' || !self::supports($type, $locale)) {
-                $messages[] = sprintf('„%s“: Die Zielsprache „%s“ ist nicht eingeschaltet.', $label, mb_substr($file['locale'], 0, 20));
+                $messages[sprintf('Die Zielsprache „%s“ ist nicht eingeschaltet.', mb_substr($file['locale'], 0, 20))][] = '„' . $label . '“';
                 continue;
             }
             $entity = TranslationEditorService::canEdit($type, $id) ? $this->editor->entity($type, $id) : null;
             if ($entity === null) {
-                $messages[] = sprintf('„%s“: Diesen Inhalt gibt es nicht oder dir fehlt die Berechtigung.', $label);
+                $messages['Diesen Inhalt gibt es nicht oder dir fehlt die Berechtigung.'][] = '„' . $label . '“';
                 continue;
             }
             $result = $this->importContent($type, $id, $entity, $locale, $file['targets'], $live, $columnWriters, $userId);
@@ -149,12 +151,17 @@ final class XliffExchangeService
                 $saved++;
             }
             if ($result['message'] !== '') {
-                $messages[] = $label . ': ' . $result['message'];
+                $messages[$result['message']][] = $label;
             }
         }
         AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.xliff.import', 'XLIFF-Datei eingelesen.', 'content_translations', null, ['contents' => count($files), 'saved' => $saved, 'live' => $live, 'user_id' => $userId]);
 
-        return ['saved' => $saved, 'messages' => $messages];
+        $lines = $notice !== '' ? [$notice] : [];
+        foreach ($messages as $message => $labels) {
+            $lines[] = implode(', ', array_slice($labels, 0, 5)) . (count($labels) > 5 ? sprintf(' und %d weitere', count($labels) - 5) : '') . ': ' . $message;
+        }
+
+        return ['saved' => $saved, 'messages' => $lines];
     }
 
     /**

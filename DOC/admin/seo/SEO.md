@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: SEO-Suite
 
 > **Stand:** 2026-12-29 | **Version:** 4.4.1 | **Status:** Stable
-> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical`, `/admin/seo-broken-links` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
+> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical`, `/admin/seo-broken-links`, `/admin/seo-internal-links` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
 
@@ -28,6 +28,7 @@ Since 3.4.08 template variables in stored meta fields (`%title%`, `%%sitename%%`
 | `/admin/seo-search-engines` | Suchmaschinen: IndexNow, Google Search Console, Google Indexing API, Website-Verifizierung | `save_search_engine_settings`, `generate_indexnow_key`, `write_indexnow_key_file`, `flush_indexnow_queue`, `clear_indexnow_queue`, `submit_indexing_urls`, `submit_recent_content_indexnow`, `delete_google_url`, `save_google_access_token`, `clear_google_access_token` |
 | `/admin/seo-technical` | Technisches SEO | `save_technical_settings` |
 | `/admin/seo-broken-links` | [Broken Link Checker](BROKEN-LINKS.md) | `run_link_check`, `save_link_check_settings`, `recheck_link`, `ignore_link`, `unignore_link`, `replace_link`, `redirect_link` |
+| `/admin/seo-internal-links` | [Interne Links](INTERNAL-LINKS.md): Inhalte ohne eingehenden Link, passende Stellen | – |
 
 Analysen (`/admin/analytics`), Weiterleitungen und 404-Monitor: siehe [ANALYTICS.md](ANALYTICS.md) und [REDIRECTS.md](REDIRECTS.md).
 

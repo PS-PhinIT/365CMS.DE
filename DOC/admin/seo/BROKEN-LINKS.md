@@ -52,6 +52,10 @@ Erreichbare Adressen kommen nach sieben Tagen wieder dran, auffällige nach zwö
 Tabellen, Hub-Sites, Menüs, Glossar und eigene Felder ändert man im jeweiligen Editor; die Vorschau verlinkt ihn.
 Die Ignorierliste des früheren Berichts wird beim ersten Durchgang übernommen.
 
+## Interne Links
+
+Der nächtliche Bestand der Links speist auch die Seite [Interne Links](INTERNAL-LINKS.md).
+
 ## Technik
 
 | Bereich | Datei |

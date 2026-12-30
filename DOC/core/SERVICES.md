@@ -52,6 +52,9 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Content\Translation\MachineTranslationService` | Übersetzungsdienst: Einstellungen, Zustimmung, Monatslimit (`ai_quota_usage`, Bereich `translation_monthly`), Übersetzen von Inhalten und einzelnen Texten. Speichert keine Inhalte |
 | `Content\Translation\Provider\TranslationProviderInterface` (`DeepLProvider`, `GoogleTranslateProvider`) | Anbieter des Übersetzungsdienstes; weitere über den Filter `cms_translation_providers` |
 | `Content\Translation\EditorJsTextMap` | übersetzbare Texte in Editor.js-Blöcken, ohne Programmcode, Adressen und Einstellungen |
+| `Content\Translation\ContentTexts` | übersetzbare Texte eines Inhalts als flache Liste und zurück (4.4.2) |
+| `Content\Translation\TranslationGlossary` | Fachglossar (4.4.2): Einstellung `translation.glossary`/`terms`; `terms()`, `save()`, `delete()`, `import()`, `rules($locale)`, `matching($text, $locale)` |
+| `Content\Translation\XliffDocument`, `XliffExchangeService` | XLIFF 1.2 schreiben und lesen ohne Datenbank; Ausgabe und Import mit Rechteprüfung je Inhalt (4.4.2) |
 | `TranslationStatusService` | Übersetzungsstatus von Beiträgen, Seiten und Einträgen eigener Inhaltstypen in allen Inhaltssprachen (`missing`, `current`, `outdated`; Tabelle `translation_sync`, [TRANSLATIONS.md](../admin/pages-posts/TRANSLATIONS.md)) |
 | `PermalinkService` | Beitrags-URLs aus der Permalink-Struktur (`/blog/%postname%` …) |
 | `PageTemplateService` | Seitenvorlagen aus dem Theme-Manifest (`theme.json` → `page_templates`), Prüfung der Zusatzfelder |
@@ -228,6 +231,8 @@ Container-Aliase: `db`, `logger`, `cache`, `purifier`, `mail`, `settings`, `mail
 | `Forms\…` | Formulare, Eingänge, Uploads, Spamprüfung, Versand, Vorlagen (`FormTemplates`), Widerruf und Kündigung (`FormCases`) ([FORMS.md](../admin/pages-posts/FORMS.md)) |
 | `Incident\…` | Editor.js-Block „Vorfallsanzeige“ (`IncidentBlock`: Bereinigung, Renderer, bis 50 Vorfälle mit Zeitraum, Art, Schweregrad, Status, Betrieb, Diensten, Ursachen, CVE/CVSS, Links und Verlauf; Registrierung über `FeatureHooks\IncidentHooks`) ([INCIDENTS.md](../admin/pages-posts/INCIDENTS.md)) |
 | `Links\…` | Broken Link Checker (4.4.0): `LinkCheckService` (Durchgänge, Befunde), `LinkSources`, `LinkWalker` und `LinkTarget` (Links finden), `InternalLinkResolver` (eigene Ziele ohne HTTP), `ExternalLinkProbe` (fremde Ziele), `LinkReplacer` (Ersetzen mit Revision); Cron und Speicher-Hooks über `FeatureHooks\LinkCheckHooks` ([BROKEN-LINKS.md](../admin/seo/BROKEN-LINKS.md)) |
+| `Links\InternalLinkAdvisor`, `Links\LinkSuggestionMatcher` | Interne Links (4.4.2): Inhalte ohne eingehenden Link, passende Textstellen, Vorschläge für den Text im Editor |
+| `SEO\EntrySchema` | Strukturierte Daten aus eigenen Feldern (4.4.2): Standort, Termin, Stelle, Produkt; Filter `cms_entry_schema` |
 | `Video\…` | Editor.js-Block „Video“ (`VideoBlock`: Bereinigung, Platzhalter für Anbieter, eigene Dateien mit Untertiteln; Registrierung über `FeatureHooks\VideoHooks`, 4.4.0) ([VIDEO.md](../admin/pages-posts/VIDEO.md)) |
 | `Timeline\…` | Editor.js-Block „Zeitleiste“ (`TimelineBlock`: Bereinigung, Renderer, bis 25 Einträge; Registrierung über `FeatureHooks\TimelineHooks`) ([TIMELINE.md](../admin/pages-posts/TIMELINE.md)) |
 | `Downloads\…` | Downloads mit Versionen, Zugriffsschutz, Statistik und Editor-Block ([DOWNLOADS.md](../admin/media/DOWNLOADS.md)) |
