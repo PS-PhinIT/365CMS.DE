@@ -142,6 +142,11 @@ final class EmergencyAccessService
     /** Löst den Link ein und startet den abgesicherten Modus; jeder Link gilt einmal. */
     public function redeem(string $token): bool
     {
+        return $this->locked(fn (): bool => $this->redeemLocked($token));
+    }
+
+    private function redeemLocked(string $token): bool
+    {
         $state = $this->state();
         $index = $this->findToken($state, $token);
         if ($index === null) {
@@ -190,16 +195,22 @@ final class EmergencyAccessService
     private function send(string $kind, int $interval, string $reason): bool
     {
         $to = self::recipient();
-        $now = ($this->clock)();
-        $state = $this->state();
-        $last = (int) ($state['sent'][$kind] ?? 0);
-        if ($to === '' || ($last > 0 && $last <= $now && $now - $last < $interval)) {
+        // Vor dem Versand merken: Gleichzeitige Anfragen und ein hängender Mailserver sollen keine Mailflut auslösen.
+        $link = $to === '' ? '' : $this->locked(function () use ($kind, $interval): string {
+            $now = ($this->clock)();
+            $state = $this->state();
+            $last = (int) ($state['sent'][$kind] ?? 0);
+            if ($last > 0 && $last <= $now && $now - $last < $interval) {
+                return '';
+            }
+            $state['sent'][$kind] = $now;
+            $this->store($state);
+
+            return $this->createLink($kind);
+        });
+        if ($link === '') {
             return false;
         }
-        // Vor dem Versand merken: Gleichzeitige Anfragen und ein hängender Mailserver sollen keine Mailflut auslösen.
-        $state['sent'][$kind] = $now;
-        $this->store($state);
-        $link = $this->createLink($kind);
         $body = $reason . "\n\n"
             . "Mit diesem Link startest du den abgesicherten Modus. Er lädt für deine Sitzung keine Plugins, danach meldest du dich wie gewohnt an:\n\n"
             . $link . "\n\n"
@@ -264,6 +275,32 @@ final class EmergencyAccessService
         }
 
         return is_string($value) && $value !== '' ? Json::decodeArray($value, []) : [];
+    }
+
+    /**
+     * Lesen, prüfen und schreiben in einem Zug, damit ein Link nur einmal gilt und je Abstand nur eine Mail hinausgeht. Ohne
+     * Sperrfunktion der Datenbank läuft `$fn` ohne Sperre: Der Notzugang soll auch dann funktionieren.
+     *
+     * @template T
+     * @param \Closure(): T $fn
+     * @return T
+     */
+    private function locked(\Closure $fn): mixed
+    {
+        $db = Database::instance();
+        $name = 'cms_emergency:' . substr(hash('sha256', (string) $db->get_var('SELECT DATABASE()') . '|' . $db->getPrefix()), 0, 40);
+        try {
+            $held = (int) $db->get_var('SELECT GET_LOCK(?, 5)', [$name]) === 1;
+        } catch (\Throwable) {
+            $held = false;
+        }
+        try {
+            return $fn();
+        } finally {
+            if ($held) {
+                $db->get_var('SELECT RELEASE_LOCK(?)', [$name]);
+            }
+        }
     }
 
     /** @param array<string, mixed> $state */

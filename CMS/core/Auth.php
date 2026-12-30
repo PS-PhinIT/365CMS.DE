@@ -475,8 +475,10 @@ class Auth
                 return 'Ungültige Anmeldedaten.';
             }
 
-            $accountKey = $this->ldapLoginAccountKey($username);
-            $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username);
+            // 4.4.3: Eigene Kette für das Firmenkonto. Fehlversuche verzögern so kein gleichnamiges lokales Konto. Umgekehrt gelten
+            // die des Passwort-Logins auch hier; sonst verriete die Antwort, ob es zu einem Namen ein lokales Konto gibt.
+            $accountKey = 'ldap:' . mb_strtolower($username, 'UTF-8');
+            $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username, $this->loginAccountKey($username));
             if ($accountDelayMessage !== null) {
                 return $accountDelayMessage;
             }
@@ -516,29 +518,6 @@ class Auth
             $id = $db->get_var(
                 "SELECT id FROM {$db->getPrefix()}users WHERE username = ? OR email = ? LIMIT 1",
                 [$loginIdentifier, $loginIdentifier]
-            );
-        } catch (\Throwable) {
-            $id = null;
-        }
-
-        return $id !== null && (int) $id > 0 ? 'uid:' . (int) $id : 'login:' . mb_strtolower($loginIdentifier, 'UTF-8');
-    }
-
-    /**
-     * Wie {@see loginAccountKey()}, aber für die Anmeldung mit Firmenkonto (4.4.3): Das lokale Konto zählt nur, wenn es mit dem
-     * Verzeichnis verknüpft ist. Fehlversuche mit einem Verzeichnisnamen, den lokal jemand anderes trägt, verzögern sonst
-     * dessen Anmeldung.
-     */
-    private function ldapLoginAccountKey(string $loginIdentifier): string
-    {
-        try {
-            $db = Database::instance();
-            $id = $db->get_var(
-                "SELECT u.id FROM {$db->getPrefix()}users u
-                 WHERE (u.username = ? OR u.email = ?)
-                   AND EXISTS (SELECT 1 FROM {$db->getPrefix()}user_meta m WHERE m.user_id = u.id AND m.meta_key IN ('ldap_dn', ?) AND m.meta_value <> '')
-                 LIMIT 1",
-                [$loginIdentifier, $loginIdentifier, Auth\LDAP\LdapAuthProvider::GUID_META_KEY]
             );
         } catch (\Throwable) {
             $id = null;
@@ -1478,9 +1457,12 @@ class Auth
      * Wartezeit nach wiederholten Fehlversuchen für ein Konto. Liefert null, wenn die Passwortprüfung jetzt
      * laufen darf, sonst die Meldung mit der verbleibenden Wartezeit.
      */
-    private function delayRepeatedAccountFailures(string $accountKey, string $loginIdentifier): ?string
+    private function delayRepeatedAccountFailures(string $accountKey, string $loginIdentifier, ?string $secondKey = null): ?string
     {
         $failures = Security::countDbIdentifierAttempts($accountKey, self::ACCOUNT_FAILURE_ACTION, self::ACCOUNT_FAILURE_WINDOW);
+        if ($secondKey !== null) {
+            $failures = max($failures, Security::countDbIdentifierAttempts($secondKey, self::ACCOUNT_FAILURE_ACTION, self::ACCOUNT_FAILURE_WINDOW));
+        }
         $delay = self::accountFailureDelaySeconds($failures);
         if ($delay <= 0) {
             return null;

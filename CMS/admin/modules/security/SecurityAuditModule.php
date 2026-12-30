@@ -152,14 +152,14 @@ class SecurityAuditModule
 
             return ['success' => true, 'message' => 'Übernommene Abweichungen zurückgesetzt und neu geprüft.'];
         }
-        $result = $service->run();
+        $result = $service->run(true);
         if ($result['state'] === FileIntegrityService::STATE_NO_LIST) {
             return ['success' => true, 'message' => 'Diese Installation hat keine Prüfsummenliste (aus dem Git installiert oder älter als 4.4.3).'];
         }
         if ($result['state'] === FileIntegrityService::STATE_VERSION) {
             return ['success' => false, 'error' => 'Die Prüfsummenliste gehört zu Version ' . $result['version'] . '. Bitte alle Dateien des Updates vollständig übertragen.'];
         }
-        $list = $service->verifyList();
+        $list = $result['list'] ?? 'unavailable';
         if ($list === 'mismatch') {
             return ['success' => false, 'error' => 'Die Prüfsummenliste selbst weicht vom veröffentlichten Release ab. Das Ergebnis ist nicht verlässlich; bitte die Dateien von außen prüfen.'];
         }

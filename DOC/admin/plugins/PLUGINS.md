@@ -45,8 +45,10 @@ Stürzt ein Plugin ab, ordnet `CMS\PluginGuard` den Fehler über die Datei oder 
 
 | Absturz | Folge |
 |---|---|
-| Beim Laden der Plugin-Datei (Ausnahme, Syntax- oder Übersetzungsfehler) | sofort pausiert. Fängt PHP den Fehler ab, läuft schon dieselbe Anfrage ohne das Plugin weiter |
-| Beim Laden durch Speicher- oder Zeitlimit, Datenbankfehler oder `exit` | nach drei Abstürzen in Folge pausiert |
+| Beim Laden der Plugin-Datei: Syntax- oder Übersetzungsfehler | sofort pausiert |
+| Beim Laden der Plugin-Datei: andere Ausnahme | dieselbe Anfrage läuft ohne das Plugin weiter. Der erste Aufruf eines Admins pausiert es, sonst drei Abstürze in Folge bei Besuchern ohne Cookies |
+| Beim Laden durch Speicher- oder Zeitlimit oder Datenbankfehler | nach drei Abstürzen in Folge pausiert |
+| `exit` beim Laden, auf der Anmeldung oder im Adminbereich | nach drei Abstürzen in Folge pausiert, sofern ein Admin angemeldet ist, sonst kommt der Notzugang per Mail. Antworten ab Status 300 und Weiterleitungen an Besucher zählen nicht, so arbeiten Firewall-Plugins |
 | Nach dem Laden, vor dem Routing (`plugins_loaded`, `cms_init`, `cms_before_route` …), also auf jeder Seite | nach drei Abstürzen in Folge pausiert |
 | Auf Adminseiten eines angemeldeten Admins | nach drei Abstürzen in Folge pausiert; der Admin sieht statt der allgemeinen Fehlerseite Plugin, Meldung und Stelle |
 | Auf der Anmeldung oder einer einzelnen Seite | nur vermerkt |

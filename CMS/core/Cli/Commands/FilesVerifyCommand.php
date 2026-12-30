@@ -42,14 +42,16 @@ final class FilesVerifyCommand extends AbstractCommand
     public function execute(Input $input, Output $output): RunResult
     {
         $service = FileIntegrityService::getInstance();
-        $result = $service->run();
+        $result = $service->run($input->flag('online'));
         $data = ['state' => $result['state'], 'version' => $result['version'], 'files' => $result['files'], 'counts' => $result['counts'], 'items' => $result['items'], 'separate' => $result['separate']];
         $warnings = [];
+        if ($result['state'] === FileIntegrityService::STATE_LIST) {
+            $data['list'] = 'mismatch';
+
+            return RunResult::failure(RunResult::ERROR, 'list_mismatch', 'Die Prüfsummenliste weicht vom veröffentlichten Release ab; das Ergebnis der Prüfung ist nicht verlässlich.', $data);
+        }
         if ($input->flag('online')) {
-            $data['list'] = $service->verifyList();
-            if ($data['list'] === 'mismatch') {
-                return RunResult::failure(RunResult::ERROR, 'list_mismatch', 'Die Prüfsummenliste weicht vom veröffentlichten Release ab; das Ergebnis der Prüfung ist nicht verlässlich.', $data);
-            }
+            $data['list'] = $result['list'] ?? 'no_list';
             if ($data['list'] === 'unavailable') {
                 $warnings[] = 'Der veröffentlichte Wert der Prüfsummenliste war nicht abrufbar.';
             }

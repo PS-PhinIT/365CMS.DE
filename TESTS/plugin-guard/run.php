@@ -135,14 +135,15 @@ $site->request('/');
 $admin = (string) $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
 T::check($admin !== '', 'Administration angemeldet');
 
-T::run('Laden bricht ab: sofort pausiert, dieselbe Anfrage läuft ohne das Plugin weiter', static function () use ($plugin, $get, $paused, $option, $site, $admin, $pdo): void {
+T::run('Laden bricht ab: dieselbe Anfrage läuft ohne das Plugin weiter, der erste Aufruf eines Admins pausiert', static function () use ($plugin, $get, $paused, $option, $site, $admin, $pdo): void {
     foreach (['wirft' => "throw new RuntimeException('kaputt');", 'syntax' => 'function ( {', 'fehlt' => 'gibt_es_nicht();'] as $slug => $body) {
         $plugin($slug, $body);
         T::same(200, $get('/cms-login')['status'], $slug . ': Anmeldung antwortet schon beim ersten Aufruf');
+        T::same($slug === 'syntax' ? ['syntax'] : [], array_keys($paused()), $slug . ': Besucher pausieren nur bei einem Syntaxfehler sofort');
+        T::same(200, $get('/admin', $admin)['status'], $slug . ': Admin erreichbar');
         T::same([$slug], array_keys($paused()), $slug . ': pausiert');
         T::same([$slug], $option('active_plugins'), $slug . ': bleibt eingeschaltet');
         T::check($site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD) !== null, $slug . ': Anmeldung gelingt');
-        T::same(200, $get('/admin', $admin)['status'], $slug . ': Admin erreichbar');
     }
     T::same(['load', '1.2.3'], [$paused()['fehlt']['scope'], $paused()['fehlt']['version']], 'Grund und Fassung gemerkt');
     $alert = $pdo->query("SELECT severity, resolved_at FROM cms_alert_state WHERE alert_key = 'plugin.paused:fehlt'")->fetch(PDO::FETCH_ASSOC);
@@ -177,8 +178,12 @@ T::run('Speicherlimit und exit beim Laden: nach drei Aufrufen pausiert', static 
     $counters = $option('plugin_guard_counters');
     $counters['load:ende']['first'] -= PluginGuard::MIN_SPAN;
     $set('plugin_guard_counters', $counters);
+    $set('emergency_access', []);
     $get('/cms-login');
-    T::same(['ende'], array_keys($paused()), 'nach der Mindestdauer pausiert');
+    T::same([], $paused(), 'auch nach der Mindestdauer nicht durch Besucher');
+    T::check(($option('emergency_access')['sent']['auto'] ?? 0) > 0, 'dafür geht der Notzugang per Mail hinaus');
+    $get('/admin', $admin);
+    T::same(['ende'], array_keys($paused()), 'der Aufruf eines Admins pausiert');
     T::check($site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD) !== null, 'Anmeldung gelingt');
 });
 
@@ -228,6 +233,18 @@ T::run('Präparierte Anfrage: schaltet ein Plugin nicht ab', static function () 
     $site->request('/cms-login', null, ['x' => '1'], ['Accept: text/html']);
     T::same([], $paused(), 'nicht pausiert');
     T::same('eingabe', $option('plugin_incidents')[0]['slug'] ?? null, 'Vorfall steht trotzdem im Admin');
+
+    $plugin('sperre', "http_response_code(403); echo 'gesperrt'; exit;");
+    $get('/cms-login');
+    T::same([null, []], [$option('plugin_guard_counters'), $paused()], 'Firewall-Plugin weist Besucher ab: kein Absturz');
+    $plugin('umleitung', "header('Location: /anderswo'); exit;");
+    $get('/cms-login');
+    T::same(null, $option('plugin_guard_counters'), 'Weiterleitung beim Laden: kein Absturz');
+    $plugin('cookie', "if (is_array(\$_COOKIE['x'] ?? null)) { throw new TypeError('Array'); }");
+    foreach ([1, 2, 3] as $_) {
+        T::same(200, $site->request('/', null, null, ['Accept: text/html', 'Cookie: x[]=1'])['status'], 'Seite kommt ohne das Plugin');
+    }
+    T::same(null, $option('plugin_guard_counters'), 'präpariertes Cookie zählt nicht');
 });
 
 T::run('Abschaltbar: ohne selbsttätiges Pausieren bleibt der Notzugang', static function () use ($plugin, $get, $paused, $admin, $pdo): void {

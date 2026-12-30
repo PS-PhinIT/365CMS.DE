@@ -46,10 +46,12 @@ if (function_exists('set_time_limit')) {
     set_time_limit(300);
 }
 
-$userId = (int) (Auth::instance()->getCurrentUser()->id ?? 0);
+$auth = Auth::instance();
+$userId = (int) ($auth->getCurrentUser()->id ?? 0);
 if ($task === 'translate') {
     require_once __DIR__ . '/modules/system/AiEditorJsTranslationModule.php';
-    $result = (new AiEditorJsTranslationModule())->handleRequest(['content_type' => 'editorjs', 'source_locale' => 'de', 'target_locale' => 'en'] + $_POST, $userId);
+    // Andere Rollen: je 40 Blöcke eine Anfrage, sonst wäre das Kontingent mit langen Texten zu umgehen.
+    $result = (new AiEditorJsTranslationModule($auth->isAdmin() ? 0 : 40))->handleRequest(['content_type' => 'editorjs', 'source_locale' => 'de', 'target_locale' => 'en'] + $_POST, $userId);
 } else {
     require_once __DIR__ . '/modules/system/AiAssistModule.php';
     $result = (new AiAssistModule())->draft($task, $text('locale') === 'en' ? 'en' : 'de', $text('title'), $text('excerpt'), $text('editor_data'), $userId);

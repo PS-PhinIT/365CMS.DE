@@ -89,6 +89,22 @@ T::run('Kontingent je Rolle öffnet die Funktion', static function () use ($site
     T::same(2, (int) $pdo->query("SELECT request_count FROM cms_ai_quota_usage q JOIN cms_users u ON u.id = q.user_id WHERE u.username = 'autor' AND scope_name = 'user_daily_requests'")->fetchColumn(), 'gezählt sind nur ausgeführte Anfragen');
 });
 
+T::run('Lange Übersetzung zählt je 40 Blöcke eine Anfrage', static function () use ($site, $pdo, $saveQuotas, $token, $ask, $blocks): void {
+    $saveQuotas(['author' => ['requests' => '3', 'chars' => '2000000']]);
+    $site->grant('author', 'use_ai_translation');
+    $pdo->exec("DELETE FROM cms_ai_quota_usage");
+    $autor = (string) $site->login('autor', 'Konto-2026!xyz');
+    $csrf = $token($autor);
+    $session = $ask($autor, $csrf, ['task' => 'translate', 'editor_data' => '{"blocks":[]}', 'chunk_total' => '121'])['chunk']['session'] ?? '';
+    $done = 0;
+    $last = [];
+    while ($done < 121 && ($last = $ask($autor, $csrf, ['task' => 'translate', 'title' => '', 'editor_data' => $blocks('x'), 'chunk_session' => $session]))['status'] === 200) {
+        $done++;
+    }
+    T::same(119, $done, 'nach drei Anfragen ist Schluss');
+    T::check(str_contains((string) ($last['error'] ?? ''), 'Kontingent'), 'mit Meldung', T::export($last));
+});
+
 T::run('Übrige KI-Bereiche bleiben zu', static function () use ($site, $ask, $token, $admin, $blocks): void {
     $autor = (string) $site->login('autor', 'Konto-2026!xyz');
     foreach (['ai-settings', 'ai-services', 'ai-content-creator', 'ai-translate-editorjs', 'ai-generate-seo-metadata'] as $page) {

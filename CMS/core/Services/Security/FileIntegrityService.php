@@ -7,7 +7,9 @@
  *
  * - geänderte und fehlende Dateien des Pakets,
  * - ausführbare Dateien, die nicht zum Paket gehören, in den Ordnern und auf der obersten Ebene des Cores,
- * - ausführbare Dateien im Upload-Ordner.
+ * - ausführbare Dateien im Upload-Ordner, dazu `.user.ini` und eine `.htaccess`, die Dateien ausführbar macht.
+ *
+ * Verknüpfungen auf Ordner folgt die Prüfung nicht, sie meldet sie.
  *
  * Mitgelieferte Plugins und Themes, die in einer anderen Fassung installiert oder gelöscht sind, zählen nicht als geändert.
  * Bewusste Änderungen lassen sich übernehmen; sie gelten, bis sich die Datei erneut ändert.
@@ -50,6 +52,8 @@ final class FileIntegrityService
     public const STATE_NO_LIST = 'no_list';
     /** Liste gehört zu einer anderen Version als der Code */
     public const STATE_VERSION = 'version';
+    /** Die Liste selbst weicht vom veröffentlichten Wert ab */
+    public const STATE_LIST = 'list_mismatch';
 
     public const KINDS = ['changed', 'missing', 'unexpected', 'uploads'];
     public const MAX_ITEMS = 200;
@@ -58,7 +62,8 @@ final class FileIntegrityService
     private const OPTIONAL = ['install.php', 'LICENSE', 'THIRD-PARTY-NOTICES.md'];
     private const EXECUTABLE = '/\.(?:php\d?|phtml|pht|phar|phps|inc|cgi|pl|py|rb|sh|asp|aspx|jsp|so)$/i';
     private const CORE_DIRS = ['admin', 'assets', 'core', 'includes', 'install', 'lang', 'licenses', 'member', 'views'];
-    private const MAX_UPLOAD_FILES = 200000;
+    /** Anweisungen, mit denen eine `.htaccess` im Upload-Ordner Dateien ausführbar macht */
+    private const HTACCESS_EXECUTES = '/^\s*(?:(?:Add|Set)Handler\s+(?!none\b|default-handler\b)|(?:AddType|ForceType)\s+\S*(?:php|cgi|server-parsed)|php_(?:value|admin)|php_flag\s+(?!engine\s+(?:off|0)\b)|Action\s|Options\b.*(?:ExecCGI|(?<!-)Includes))/mi';
 
     private static ?self $instance = null;
     private readonly string $root;
@@ -93,7 +98,7 @@ final class FileIntegrityService
             return ['state' => self::STATE_VERSION] + $result;
         }
         $files = $list['files'];
-        $separate = $this->separateExtensions($files);
+        $separate = $this->separateExtensions($files, $list['extensions']);
         $result['separate'] = array_keys($separate);
         $add = static function (string $kind, string $path) use (&$result): void {
             $result['counts'][$kind]++;
@@ -119,12 +124,12 @@ final class FileIntegrityService
             $add($hash === null ? 'missing' : 'changed', $path);
         }
         foreach ($this->foreignExecutables($files) as $path) {
-            if (($accepted[$path] ?? null) !== (string) @hash_file('sha256', $this->root . $path)) {
+            if (($accepted[$path] ?? null) !== self::fingerprint($this->root . $path)) {
                 $add('unexpected', $path);
             }
         }
         foreach ($this->uploadedExecutables() as $path) {
-            if (($accepted['uploads/' . $path] ?? null) !== (string) @hash_file('sha256', $this->uploads . $path)) {
+            if (($accepted['uploads/' . $path] ?? null) !== self::fingerprint($this->uploads . $path)) {
                 $add('uploads', 'uploads/' . $path);
             }
         }
@@ -136,18 +141,34 @@ final class FileIntegrityService
     }
 
     /**
-     * Prüft, speichert das Ergebnis und meldet Abweichungen als Alarm.
+     * Prüft, speichert das Ergebnis und meldet Abweichungen als Alarm. Mit `$online` auch die Liste selbst; eine als gefälscht
+     * erkannte Liste gilt so lange, bis sie sich ändert, auch bei den täglichen Läufen ohne Netz.
      *
-     * @return array<string, mixed> Ergebnis von {@see scan()} mit `checked_at`
+     * @param (\Closure(string): array{success: bool, status: int, body: string})|null $fetch
+     * @return array<string, mixed> Ergebnis von {@see scan()} mit `checked_at` und bei `$online` `list` von {@see verifyList()}
      */
-    public function run(): array
+    public function run(bool $online = false, ?\Closure $fetch = null): array
     {
         $result = $this->scan($this->accepted()) + ['checked_at' => time()];
+        $listHash = (string) @hash_file('sha256', $this->root . self::LIST_FILE);
+        if (in_array($result['state'], [self::STATE_OK, self::STATE_CHANGED], true)) {
+            $list = $online ? $this->verifyList($fetch) : 'unavailable';
+            if ($list === 'mismatch' || ($list === 'unavailable' && ($this->lastResult()['bad_list'] ?? '') === $listHash)) {
+                $list = 'mismatch';
+                $result['state'] = self::STATE_LIST;
+                $result['bad_list'] = $listHash;
+            }
+            if ($online) {
+                $result['list'] = $list;
+            }
+        }
         $this->store(self::OPTION_RESULT, $result);
         try {
             $alerts = AlertService::instance();
             if ($alerts->available()) {
-                if ($result['state'] === self::STATE_CHANGED) {
+                if ($result['state'] === self::STATE_LIST) {
+                    $alerts->raise(new Alert(self::ALERT_KEY, 'security', 'critical', 'Prüfsummenliste des CMS verändert', 'Die Liste, gegen die das CMS seine Dateien prüft, weicht vom veröffentlichten Release ab. Bitte die Dateien von außen prüfen.', $result['counts']));
+                } elseif ($result['state'] === self::STATE_CHANGED) {
                     $count = $result['counts'];
                     $alerts->raise(new Alert(self::ALERT_KEY, 'security', $count['unexpected'] + $count['uploads'] > 0 ? 'critical' : 'error', 'Dateien des CMS weichen vom Release ab',
                         sprintf('Geändert: %d, fehlend: %d, fremde ausführbare Dateien im Code: %d, im Upload-Ordner: %d. Details im Sicherheits-Audit.', $count['changed'], $count['missing'], $count['unexpected'], $count['uploads']),
@@ -184,7 +205,7 @@ final class FileIntegrityService
         $done = [];
         foreach (array_intersect(array_unique($paths), $reported) as $path) {
             $file = str_starts_with($path, 'uploads/') ? $this->uploads . substr($path, 8) : $this->root . $path;
-            $accepted[$path] = is_file($file) ? (string) hash_file('sha256', $file) : '-';
+            $accepted[$path] = self::fingerprint($file);
             $done[] = $path;
         }
         if ($done === []) {
@@ -234,7 +255,17 @@ final class FileIntegrityService
         return hash_equals($published, (string) hash_file('sha256', $file)) ? 'match' : 'mismatch';
     }
 
-    /** @return array{version: string, files: array<string, string>}|null */
+    /** Prüfsumme einer Datei, Ziel einer Verknüpfung auf einen Ordner oder `-`, wenn nichts da ist */
+    private static function fingerprint(string $file): string
+    {
+        return match (true) {
+            is_link($file) && !is_file($file) => 'link:' . (string) @readlink($file),
+            is_file($file) => (string) @hash_file('sha256', $file),
+            default => '-',
+        };
+    }
+
+    /** @return array{version: string, files: array<string, string>, extensions: array<string, string>}|null */
     private function readList(): ?array
     {
         $file = $this->root . self::LIST_FILE;
@@ -243,13 +274,17 @@ final class FileIntegrityService
             return null;
         }
         $files = [];
+        $extensions = [];
         foreach (explode("\n", $content) as $line) {
+            if (preg_match('#^\# ((?:plugins|themes)/[a-z0-9_-]+) (\S+)$#', $line, $row) === 1) {
+                $extensions[$row[1]] = $row[2];
+            }
             if (preg_match('/^([a-f0-9]{64})  (.+)$/', $line, $row) === 1 && !str_contains($row[2], '..') && $row[2][0] !== '/') {
                 $files[$row[2]] = $row[1];
             }
         }
 
-        return $files !== [] ? ['version' => $m[1], 'files' => $files] : null;
+        return $files !== [] ? ['version' => $m[1], 'files' => $files, 'extensions' => $extensions] : null;
     }
 
     /** `plugins/<slug>` oder `themes/<slug>`, sonst leer. */
@@ -262,23 +297,26 @@ final class FileIntegrityService
 
     /**
      * Mitgelieferte Plugins und Themes, die gelöscht oder in anderer Fassung installiert sind: Ihre Versionsangabe
-     * (`update.json`) nennt eine andere Version als die Liste.
+     * (`update.json`) nennt eine andere Version als die Liste. Sonst bleibt eine geänderte `update.json` eine Abweichung.
      *
      * @param array<string, string> $files
+     * @param array<string, string> $versions
      * @return array<string, true>
      */
-    private function separateExtensions(array $files): array
+    private function separateExtensions(array $files, array $versions): array
     {
         $separate = [];
-        foreach ($files as $path => $hash) {
+        foreach (array_keys($files) as $path) {
             $extension = self::extensionOf($path);
             if ($extension === '' || $path !== $extension . '/update.json') {
                 continue;
             }
             if (!is_dir($this->root . $extension)) {
                 $separate[$extension] = true;
-            } elseif (is_file($this->root . $path) && hash_file('sha256', $this->root . $path) !== $hash
-                && is_scalar(Json::decodeArray((string) @file_get_contents($this->root . $path), [])['version'] ?? null)) {
+                continue;
+            }
+            $installed = Json::decodeArray((string) @file_get_contents($this->root . $path), [])['version'] ?? null;
+            if (isset($versions[$extension]) && is_string($installed) && preg_match('/^\d+(?:\.\d+)+/', $installed) === 1 && $installed !== $versions[$extension]) {
                 $separate[$extension] = true;
             }
         }
@@ -294,14 +332,14 @@ final class FileIntegrityService
     {
         $found = [];
         foreach (scandir($this->root) ?: [] as $entry) {
-            if (is_file($this->root . $entry) && !isset($files[$entry]) && $entry !== 'config.php' && preg_match(self::EXECUTABLE, $entry) === 1) {
+            if (is_file($this->root . $entry) && !isset($files[$entry]) && $entry !== 'config.php' && ($entry === '.user.ini' || preg_match(self::EXECUTABLE, $entry) === 1)) {
                 $found[] = $entry;
             }
         }
         foreach (self::CORE_DIRS as $dir) {
             foreach (self::walk($this->root . $dir) as $file) {
                 $path = $dir . '/' . $file;
-                if (!isset($files[$path]) && (preg_match(self::EXECUTABLE, $path) === 1 || basename($path) === '.htaccess' || basename($path) === '.user.ini')) {
+                if (!isset($files[$path]) && (preg_match(self::EXECUTABLE, $path) === 1 || in_array(basename($path), ['.htaccess', '.user.ini'], true) || is_link($this->root . $path))) {
                     $found[] = $path;
                 }
             }
@@ -315,12 +353,10 @@ final class FileIntegrityService
     private function uploadedExecutables(): array
     {
         $found = [];
-        $count = 0;
         foreach (self::walk($this->uploads) as $path) {
-            if (++$count > self::MAX_UPLOAD_FILES) {
-                break;
-            }
-            if (preg_match(self::EXECUTABLE, $path) === 1 || basename($path) === '.user.ini') {
+            $name = basename($path);
+            if (preg_match(self::EXECUTABLE, $path) === 1 || $name === '.user.ini' || (is_link($this->uploads . $path) && !is_file($this->uploads . $path))
+                || ($name === '.htaccess' && preg_match(self::HTACCESS_EXECUTES, (string) @file_get_contents($this->uploads . $path)) === 1)) {
                 $found[] = $path;
             }
         }
@@ -329,7 +365,7 @@ final class FileIntegrityService
         return $found;
     }
 
-    /** @return \Generator<string> Dateien relativ zum Ordner, ohne Verknüpfungen auf Ordner zu folgen */
+    /** @return \Generator<string> Dateien und Verknüpfungen auf Ordner relativ zum Ordner; Verknüpfungen folgt der Durchlauf nicht */
     private static function walk(string $dir): \Generator
     {
         $dir = rtrim($dir, '/\\');
@@ -342,7 +378,7 @@ final class FileIntegrityService
             \RecursiveIteratorIterator::CATCH_GET_CHILD
         );
         foreach ($iterator as $file) {
-            if ($file->isFile()) {
+            if ($file->isFile() || $file->isLink()) {
                 yield str_replace('\\', '/', substr($file->getPathname(), strlen($dir) + 1));
             }
         }

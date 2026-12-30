@@ -612,8 +612,10 @@ class PluginManager
         }
 
         $pluginFile = $pluginDir . '/' . $plugin . '.php';
-        // Zuletzt abgestürzte Plugins nicht noch einmal laden; ihr Aufräumcode entfällt dann.
-        if (file_exists($pluginFile) && PluginGuard::incidents($plugin) === []) {
+        // Plugins, die zuletzt beim Laden abstürzten, nicht noch einmal laden; ihr Aufräumcode entfällt dann.
+        if (PluginGuard::failsToLoad($plugin)) {
+            AuditLogger::instance()->log(AuditLogger::CAT_PLUGIN, 'plugin.uninstall_skipped', 'Plugin ohne eigenen Aufräumcode gelöscht, weil es beim Laden abstürzt. Seine Daten können in der Datenbank verblieben sein.', 'plugin', null, ['plugin' => $plugin], 'warning');
+        } elseif (file_exists($pluginFile)) {
             if (!in_array(realpath($pluginFile), get_included_files(), true)) {
                 try {
                     include_once $pluginFile;

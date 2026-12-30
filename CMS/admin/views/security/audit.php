@@ -178,6 +178,7 @@ $fileStates = [
     'changed' => ['bg-danger', 'Abweichungen'],
     'no_list' => ['bg-secondary', 'Keine Prüfsummenliste'],
     'version' => ['bg-warning', 'Liste einer anderen Version'],
+    'list_mismatch' => ['bg-danger', 'Prüfsummenliste verändert'],
 ];
 $fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'Gehört nicht zum Release', 'uploads' => 'Ausführbar im Upload-Ordner'];
 ?>
@@ -211,11 +212,14 @@ $fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'G
         <?php if ($fileState === 'no_list'): ?>
             <p class="form-hint mt-2 mb-0">Die Liste steckt in den Paketen ab 4.4.3. Eine Installation aus dem Git hat keine; dort zeigt <code>git status</code> Abweichungen.</p>
         <?php endif; ?>
+        <?php if ($fileState === 'list_mismatch'): ?>
+            <p class="form-hint mt-2 mb-0">Die Liste weicht vom veröffentlichten Release ab, das Ergebnis ist nicht verlässlich. Bitte die Dateien von außen mit dem Release-Paket vergleichen.</p>
+        <?php endif; ?>
         <?php if (!empty($fileResult['separate'])): ?>
             <p class="form-hint mt-2 mb-0">Nicht verglichen, weil in anderer Fassung installiert oder entfernt: <?php echo htmlspecialchars(implode(', ', (array)$fileResult['separate'])); ?></p>
         <?php endif; ?>
     </div>
-    <?php if ($fileState === 'changed'): ?>
+    <?php if (in_array($fileState, ['changed', 'list_mismatch'], true) && array_sum((array)($fileResult['counts'] ?? [])) > 0): ?>
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
         <input type="hidden" name="action" value="accept_files">

@@ -243,6 +243,13 @@ function releaseChecksumList(array $files, string $version): string
         }
     }
 
+    // Versionen der mitgelieferten Plugins und Themes: Nur eine wirklich andere Fassung bleibt bei der Prüfung außen vor.
+    foreach ($files as $path => $content) {
+        if (releaseInUpdate($path) && preg_match('#^CMS/((?:plugins|themes)/[a-z0-9_-]+)/update\.json$#', $path, $match) === 1) {
+            $lines .= '# ' . $match[1] . ' ' . (string) (json_decode($content, true)['version'] ?? '-') . "\n";
+        }
+    }
+
     return $lines . '# 365CMS ' . $version . "\n";
 }
 

@@ -47,14 +47,14 @@ Jedes Paket enthält ab 4.4.3 die Datei `core/checksums.sha256` mit der Prüfsum
 |---|---|
 | Geändert | Inhalt weicht vom Release ab |
 | Fehlt | Datei des Release ist nicht vorhanden; `install.php` und der Ordner `install/` dürfen fehlen |
-| Gehört nicht zum Release | ausführbare Datei, `.htaccess` oder `.user.ini` in den Ordnern des Cores oder auf der obersten Ebene, die das Paket nicht enthält |
-| Ausführbar im Upload-Ordner | PHP- oder andere Skriptdatei zwischen den Medien |
+| Gehört nicht zum Release | ausführbare Datei, `.htaccess` oder `.user.ini` in den Ordnern des Cores oder auf der obersten Ebene, die das Paket nicht enthält, oder eine Verknüpfung auf einen Ordner |
+| Ausführbar im Upload-Ordner | PHP- oder andere Skriptdatei zwischen den Medien, eine `.user.ini`, eine `.htaccess`, die Dateien ausführbar macht, oder eine Verknüpfung auf einen Ordner |
 
 Abweichungen erscheinen auch als Alarm `security.files_changed` ([MONITORING.md](../system-settings/MONITORING.md)), bei fremden ausführbaren Dateien als kritisch. Wer eine Datei bewusst angepasst hat, etwa die `.htaccess`, wählt sie aus und übernimmt sie (`accept_files`). Die Übernahme gilt für genau diesen Inhalt: Ändert sich die Datei erneut, meldet die Prüfung sie wieder. `reset_files` verwirft alle Übernahmen.
 
-- **Nicht verglichen** werden mitgelieferte Plugins und Themes, die in einer anderen Fassung installiert oder gelöscht sind; die Karte nennt sie. Eigene Plugins und Themes, `config/`, `cache/`, `logs/` und `backups/` gehören nicht zum Release und werden nicht geprüft.
+- **Nicht verglichen** werden mitgelieferte Plugins und Themes, die in einer anderen Version installiert oder gelöscht sind; die Karte nennt sie. Steht dort ein Plugin, das Du nicht selbst aktualisiert hast, prüfe es von Hand. Eigene Plugins und Themes, `config/`, `cache/`, `logs/` und `backups/` gehören nicht zum Release und werden nicht geprüft.
 - **Keine Prüfsummenliste** haben Installationen aus dem Git. Dort zeigt `git status` Abweichungen.
-- **Die Liste selbst** wird beim Prüfen auf Knopfdruck und mit `files:verify --online` mit dem Wert verglichen, den 365cms.de zu dieser Version veröffentlicht (`marketplace/core/365cms/checksums/<version>.txt`).
+- **Die Liste selbst** wird beim Prüfen auf Knopfdruck und mit `files:verify --online` mit dem Wert verglichen, den 365cms.de zu dieser Version veröffentlicht (`marketplace/core/365cms/checksums/<version>.txt`). Weicht sie ab, bleiben Befund und Alarm auch bei den täglichen Läufen stehen, bis die Liste ersetzt ist.
 - **Grenze:** Wer Dateien des CMS ändern kann, kann auch die Prüfung selbst ändern. Bei einem Verdacht deshalb von außen prüfen: `core/checksums.sha256` aus dem Release-Paket in das CMS-Verzeichnis eines schreibgeschützten Abbilds legen und dort `sha256sum -c --quiet core/checksums.sha256` ausführen.
 
 ### Audit-Log

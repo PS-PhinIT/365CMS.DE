@@ -91,7 +91,7 @@ final class UserDataEraser
         if ($userId > 0) {
             array_push($plain, 'uid:' . $userId, 'user:' . $userId);
         }
-        foreach (['login:' => [$email, $username], 'regname:' => [$username], 'regnotice:' => [$email]] as $prefix => $values) {
+        foreach (['login:' => [$email, $username], 'ldap:' => [$email, $username], 'regname:' => [$username], 'regnotice:' => [$email]] as $prefix => $values) {
             foreach ($values as $value) {
                 if ($value !== '') {
                     $plain[] = $prefix . mb_strtolower($value, 'UTF-8');

@@ -43,7 +43,7 @@ Im Editor [eigener Inhaltstypen](../pages-posts/CONTENT-TYPES.md) gibt es drei S
 2. das Recht `use_ai_*` der Funktion,
 3. ein Kontingent unter *KI-Einstellungen → Quotas & technische Limits → KI für weitere Rollen*: Anfragen und Zeichen je Konto und Tag. Es ersetzt für diese Konten das allgemeine Tageskontingent; ein leeres Feld lässt die KI für die Rolle zu.
 
-Kontingente für Provider-Aufrufe je Konto und Anfragen je Provider und Monat gelten für alle. Eine Übersetzung läuft Block für Block, zählt aber als eine Anfrage; als Zeichen zählen auch die Strukturdaten der Blöcke. Ist das Kontingent verbraucht, sagt der Editor das. Die Vorschläge stehen nur im Formular, lassen sich rückgängig machen und werden erst mit dem Speichern übernommen. Datenweitergabe an externe Provider gilt auch hier nur nach ausdrücklicher Freigabe.
+Kontingente für Provider-Aufrufe je Konto und Anfragen je Provider und Monat gelten für alle. Eine Übersetzung läuft Block für Block und zählt je 40 Blöcke als eine Anfrage (bei Admins immer als eine); als Zeichen zählen auch die Strukturdaten der Blöcke. Ist das Kontingent verbraucht, sagt der Editor das. Die Vorschläge stehen nur im Formular, lassen sich rückgängig machen und werden erst mit dem Speichern übernommen. Datenweitergabe an externe Provider gilt auch hier nur nach ausdrücklicher Freigabe.
 
 Endpunkt: `POST /admin/ai-assist` (CSRF-Aktion `admin_ai_assist`).
 

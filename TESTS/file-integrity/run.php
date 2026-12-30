@@ -45,7 +45,7 @@ function integritySite(string $root, string $version = '9.8.7'): void
         file_put_contents($root . '/' . $path, $content);
         $list .= hash('sha256', $content) . '  ' . $path . "\n";
     }
-    file_put_contents($root . '/core/checksums.sha256', $list . '# 365CMS ' . $version . "\n");
+    file_put_contents($root . '/core/checksums.sha256', $list . "# plugins/cms-importer 1.0.0\n# themes/cms-default 2.0.0\n" . '# 365CMS ' . $version . "\n");
     @mkdir($root . '/uploads/2026', 0755, true);
     file_put_contents($root . '/uploads/2026/bild.png', 'png');
     file_put_contents($root . '/uploads/.htaccess', 'deny');
@@ -103,6 +103,32 @@ T::run('Mitgelieferte Plugins und Themes in anderer Fassung', static function ()
     T::same(['ok', ['plugins/cms-importer', 'themes/cms-default']], [$result['state'], $result['separate']], 'andere Fassung oder gelöscht: nicht verglichen');
 });
 
+T::run('Getarnte Änderungen', static function () use ($work): void {
+    $root = $work . '/e';
+    integritySite($root);
+    $service = new FileIntegrityService($root, $root . '/uploads', '9.8.7');
+    file_put_contents($root . '/plugins/cms-importer/update.json', '{"version":"1.0.0"} ');
+    file_put_contents($root . '/plugins/cms-importer/cms-importer.php', 'Hintertür');
+    T::same([['plugins/cms-importer/update.json', 'plugins/cms-importer/cms-importer.php'], []], [$service->scan()['items']['changed'], $service->scan()['separate']], 'geänderte Versionsdatei blendet das Plugin nicht aus');
+    file_put_contents($root . '/plugins/cms-importer/update.json', '{"version":"egal"}');
+    T::same([], $service->scan()['separate'], 'ungültige Version ebenso wenig');
+
+    $root = $work . '/f';
+    integritySite($root);
+    $service = new FileIntegrityService($root, $root . '/uploads', '9.8.7');
+    file_put_contents($root . '/.user.ini', 'auto_prepend_file=uploads/x.jpg');
+    file_put_contents($root . '/uploads/2026/.htaccess', "Options -Indexes\nAddHandler application/x-httpd-php .jpg\n");
+    symlink(sys_get_temp_dir(), $root . '/core/x');
+    symlink(sys_get_temp_dir(), $root . '/uploads/y');
+    $result = $service->scan();
+    T::same([['.user.ini', 'core/x'], ['uploads/2026/.htaccess', 'uploads/y']], [$result['items']['unexpected'], $result['items']['uploads']], '.user.ini, .htaccess mit Handler und Verknüpfungen auf Ordner');
+    T::same([0, 1], array_slice(array_values($service->scan(['.user.ini' => hash('sha256', 'auto_prepend_file=uploads/x.jpg'), 'core/x' => 'link:' . sys_get_temp_dir(), 'uploads/y' => 'link:/anderswo', 'uploads/2026/.htaccess' => hash_file('sha256', $root . '/uploads/2026/.htaccess')])['counts']), 2), 'übernommen; anderes Ziel der Verknüpfung zählt neu');
+    unlink($root . '/core/x');
+    unlink($root . '/uploads/y');
+    file_put_contents($root . '/uploads/2026/.htaccess', (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/uploads/.htaccess') . "\nphp_flag engine off\nSetHandler none\n");
+    T::same([], $service->scan()['items']['uploads'], 'Schutzregeln des CMS sind unauffällig');
+});
+
 T::run('Prüfsummenliste gegen den veröffentlichten Wert', static function () use ($work): void {
     $service = new FileIntegrityService($work . '/a', null, '9.8.7');
     $url = '';
@@ -141,6 +167,15 @@ T::run('Speichern, übernehmen, Alarm', static function () use ($site, $pdo, $wo
     T::same(['critical', 0], $alert(), 'Alarm entwarnt');
     T::same('ok', $code('echo json_encode($s->lastResult()["state"]);'), 'Ergebnis neu gespeichert');
     T::same(['changed', []], $code('$s->resetAccepted(); echo json_encode([$s->lastResult()["state"], $s->accepted()]);'), 'zurückgesetzt');
+
+    unlink($root . '/core/shell.php');
+    $fetch = 'static fn (string $url): array => ["success" => true, "status" => 200, "body" => str_repeat("0", 64)]';
+    T::same(['list_mismatch', 'mismatch'], $code('$r = $s->run(true, ' . $fetch . '); echo json_encode([$r["state"], $r["list"]]);'), 'gefälschte Liste');
+    T::same(['critical', 1], $alert(), 'Alarm offen');
+    T::same('list_mismatch', $code($run), 'der tägliche Lauf ohne Netz entwarnt nicht');
+    T::same(['critical', 1], $alert(), 'Alarm bleibt offen');
+    file_put_contents($root . '/core/checksums.sha256', "\n", FILE_APPEND);
+    T::same('ok', $code($run), 'neue Liste: wieder normal');
 });
 
 T::run('Adminseite und Konsole ohne Liste (Git-Checkout)', static function () use ($site, $pdo): void {

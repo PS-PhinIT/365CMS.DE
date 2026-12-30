@@ -24,7 +24,14 @@
     function content(suffix) {
         var instance = editor(suffix);
 
-        return instance ? instance.save() : Promise.resolve({ blocks: [] });
+        return instance ? instance.save().then(function (saved) {
+            // Ein leerer Editor enthält einen leeren Absatz.
+            saved.blocks = saved.blocks.filter(function (block) {
+                return block.type !== 'paragraph' || String(block.data.text || '').replace(/<br\s*\/?>|&nbsp;/gi, '').trim() !== '';
+            });
+
+            return saved;
+        }) : Promise.resolve({ blocks: [] });
     }
 
     function request(values) {

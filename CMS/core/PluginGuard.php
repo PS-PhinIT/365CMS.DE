@@ -48,6 +48,7 @@ final class PluginGuard
     public const SCOPE_LOGIN = 'login';
     public const SCOPE_PAGE = 'page';
 
+    private const TYPE_EXIT = 'exit';
     private const FATAL_TYPES = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
 
     /** Plugin, dessen Datei gerade eingebunden wird */
@@ -110,7 +111,11 @@ final class PluginGuard
             return null;
         }
 
-        return self::record($slug, $scope, $e::class, $e->getMessage(), $e->getFile(), $e->getLine(), self::isDatabaseError($e));
+        // Ein abgefangener Ladefehler sperrt nichts: Die Seite kommt ohne das Plugin. Sofort pausiert deshalb nur, was sicher am Code
+        // liegt (Syntax) oder ein Admin auslöst; sonst könnte ein Besucher ein Plugin mit einer präparierten Anfrage abschalten.
+        $transient = self::isDatabaseError($e) || ($scope === self::SCOPE_LOAD && !$e instanceof \ParseError && !self::isTrusted());
+
+        return self::record($slug, $scope, $e::class, $e->getMessage(), $e->getFile(), $e->getLine(), $transient, $scope === self::SCOPE_LOAD && !$e instanceof \ParseError);
     }
 
     /**
@@ -152,9 +157,10 @@ final class PluginGuard
         }
         if (self::$loading !== null) {
             // `exit` in der Plugin-Datei. Ein Plugin darf so eine eigene Anfrage beantworten; sperrt es aber jeden Seitenaufruf
-            // im Adminbereich oder die Anmeldung, ist das ein Defekt.
-            if (self::isPageView() && in_array(self::area(), [self::SCOPE_ADMIN, self::SCOPE_LOGIN], true)) {
-                self::record(self::$loading, self::SCOPE_LOAD, 'exit', 'Das Plugin beendet die Anfrage beim Laden.', '', 0, true);
+            // im Adminbereich oder die Anmeldung, ist das ein Defekt. Eine Absage oder Weiterleitung an Besucher ist keiner: So
+            // arbeiten Firewall- und Sperr-Plugins. Pausieren kann hier nur der Aufruf eines Admins.
+            if (self::isPageView() && in_array(self::area(), [self::SCOPE_ADMIN, self::SCOPE_LOGIN], true) && (self::isTrusted() || self::answeredNormally())) {
+                self::record(self::$loading, self::SCOPE_LOAD, self::TYPE_EXIT, 'Das Plugin beendet die Anfrage beim Laden.', '', 0, true);
             }
 
             return;
@@ -324,10 +330,29 @@ final class PluginGuard
         }
     }
 
+    private static function isTrusted(): bool
+    {
+        return PHP_SAPI === 'cli' || self::viewerIsAdmin();
+    }
+
+    private static function answeredNormally(): bool
+    {
+        return (int) http_response_code() < 300 && preg_grep('/^(?:location|refresh):/i', headers_list()) === [];
+    }
+
+    /** Hat die installierte Fassung zuletzt beim Laden versagt? Dann ist auch ihr Aufräumcode nicht ausführbar. */
+    public static function failsToLoad(string $slug): bool
+    {
+        $version = self::installedVersion($slug);
+
+        return isset(self::paused()[$slug])
+            || array_any(self::incidents($slug), static fn (array $incident): bool => ($incident['scope'] ?? '') === self::SCOPE_LOAD && ($incident['version'] ?? '') === $version);
+    }
+
     // ── Vorfall und Pause ────────────────────────────────────────────────────
 
     /** @return array<string, mixed> */
-    private static function record(string $slug, string $scope, string $type, string $message, string $file, int $line, bool $transient): array
+    private static function record(string $slug, string $scope, string $type, string $message, string $file, int $line, bool $transient, bool $caught = false): array
     {
         $fault = [
             'slug' => $slug,
@@ -351,15 +376,20 @@ final class PluginGuard
         } catch (\Throwable) {
         }
 
-        $trusted = PHP_SAPI === 'cli' || self::viewerIsAdmin();
+        $trusted = self::isTrusted();
         $counts = match ($scope) {
-            self::SCOPE_LOAD, self::SCOPE_INIT => $trusted || self::isPlainView(),
+            // Abgefangen und ohne Admin: nur Aufrufe ohne Cookies, damit auch sie den Absturz nicht auslösen können.
+            self::SCOPE_LOAD => $trusted || (self::isPlainView() && (!$caught || $_COOKIE === [])),
+            self::SCOPE_INIT => $trusted || self::isPlainView(),
             self::SCOPE_ADMIN => $trusted && self::isPageView(),
             default => false,
         };
         $counter = $counts ? self::count($scope, $slug) : ['n' => 0, 'first' => $fault['time']];
         // Beim Laden schützt die Pause immer: Ein Plugin, das nicht lädt, würde sonst jede Seite sperren.
-        if ($counts && self::shouldPause($scope, $transient, $counter['n'], $trusted, max(0, $fault['time'] - $counter['first'])) && ($scope === self::SCOPE_LOAD || self::autoPause())) {
+        $pause = $counts && self::shouldPause($scope, $transient, $counter['n'], $trusted, max(0, $fault['time'] - $counter['first'])) && ($scope === self::SCOPE_LOAD || self::autoPause());
+        if ($pause && $type === self::TYPE_EXIT && !$trusted) {
+            $locksLogin = true;
+        } elseif ($pause) {
             $fault['paused'] = self::pause($slug, $fault);
         }
         self::storeIncident($fault);
@@ -369,7 +399,7 @@ final class PluginGuard
             $fault['paused'] ? 'Plugin crashed and was paused.' : 'Plugin crashed.',
             ['plugin' => $slug, 'scope' => $scope, 'error' => $fault['message'], 'file' => $file, 'line' => $line, 'exception' => $type]
         );
-        self::notifyLater($fault);
+        self::notifyLater($fault, $locksLogin ?? false);
 
         return $fault;
     }
@@ -534,9 +564,9 @@ final class PluginGuard
      *
      * @param array<string, mixed> $fault
      */
-    private static function notifyLater(array $fault): void
+    private static function notifyLater(array $fault, bool $locksLogin): void
     {
-        register_shutdown_function(static function () use ($fault): void {
+        register_shutdown_function(static function () use ($fault, $locksLogin): void {
             try {
                 if (function_exists('fastcgi_finish_request')) {
                     fastcgi_finish_request();
@@ -553,7 +583,7 @@ final class PluginGuard
                             ['plugin' => $fault['slug'], 'scope' => $fault['scope'], 'file' => $fault['file'], 'line' => $fault['line']]
                         ));
                     }
-                } elseif (in_array($fault['scope'], [self::SCOPE_INIT, self::SCOPE_LOGIN], true) || ($fault['scope'] === self::SCOPE_ADMIN && !self::autoPause())) {
+                } elseif ($locksLogin || in_array($fault['scope'], [self::SCOPE_INIT, self::SCOPE_LOGIN], true) || ($fault['scope'] === self::SCOPE_ADMIN && !self::autoPause())) {
                     Services\Security\EmergencyAccessService::getInstance()->sendAutomatically((string) $fault['slug']);
                 }
             } catch (\Throwable $e) {

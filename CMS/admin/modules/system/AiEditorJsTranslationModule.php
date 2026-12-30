@@ -26,7 +26,8 @@ final class AiEditorJsTranslationModule
 
     private AiService $aiService;
 
-    public function __construct()
+    /** @param int $blocksPerRequest 4.4.3: Nach so vielen Blöcken zählt eine blockweise Übersetzung als weitere Anfrage, 0 = nie */
+    public function __construct(private readonly int $blocksPerRequest = 0)
     {
         $this->aiService = AiService::getInstance();
     }
@@ -200,6 +201,8 @@ final class AiEditorJsTranslationModule
         }
 
         $entry['remaining'] = (int) $entry['remaining'] - 1;
+        $entry['used'] = (int) ($entry['used'] ?? 0) + 1;
+        $counts = $this->blocksPerRequest > 0 && $entry['used'] % $this->blocksPerRequest === 0;
         $entry['expires'] = $now + self::CHUNK_SESSION_TTL_SECONDS;
         if ($entry['remaining'] > 0) {
             $sessions[$sessionId] = $entry;
@@ -208,7 +211,7 @@ final class AiEditorJsTranslationModule
         }
         $_SESSION[self::CHUNK_SESSION_KEY] = $sessions;
 
-        return ['session_id' => $sessionId, 'count_user_request' => false, 'remaining' => (int) $entry['remaining']];
+        return ['session_id' => $sessionId, 'count_user_request' => $counts, 'remaining' => (int) $entry['remaining']];
     }
 
     /**
