@@ -1519,6 +1519,22 @@ class PostsModule
      */
     public function copyGermanToEnglish(int $id, int $userId = 0): array
     {
+        return $this->writeEnglish($id, null, $userId);
+    }
+
+    /**
+     * Übersetzte Texte in die englischen Felder schreiben (XLIFF-Austausch, 4.4.2). Status, Adressen und Termine bleiben.
+     *
+     * @param array{title: string, content: string, excerpt: string} $texts bereinigter Inhalt
+     */
+    public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
+    {
+        return $this->writeEnglish($id, $texts, $userId);
+    }
+
+    /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
+    private function writeEnglish(int $id, ?array $texts, int $userId): array
+    {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
         }
@@ -1538,9 +1554,10 @@ class PostsModule
                 return ['success' => false, 'error' => 'Der Beitrag wurde nicht gefunden.'];
             }
 
-            $title = $this->sanitizePlainText((string) ($currentPost['title'] ?? ''), 255);
-            $content = (string) ($currentPost['content'] ?? '');
-            $excerpt = $this->sanitizePlainText((string) ($currentPost['excerpt'] ?? ''), 2000);
+            $source = $texts ?? $currentPost;
+            $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
+            $content = (string) ($source['content'] ?? '');
+            $excerpt = $this->sanitizePlainText((string) ($source['excerpt'] ?? ''), 2000);
 
             if ($title === '' && trim($content) === '' && $excerpt === '') {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
@@ -1578,17 +1595,17 @@ class PostsModule
             $this->clearContentCacheIfEnabled('post_copy_de_to_en', $id);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
-                'posts.copy_de_to_en',
-                'Deutsche Beitragsinhalte nach EN kopiert.',
+                $texts !== null ? 'posts.english_texts' : 'posts.copy_de_to_en',
+                $texts !== null ? 'Englische Beitragsinhalte aus einer Übersetzung gespeichert.' : 'Deutsche Beitragsinhalte nach EN kopiert.',
                 'posts',
                 $id,
                 ['post_id' => $id, 'user_id' => $userId],
                 'info'
             );
 
-            return ['success' => true, 'id' => $id, 'message' => $this->appendRevisionWarning('Deutsche Beitragsinhalte wurden serverseitig nach EN kopiert.', $revision)];
+            return ['success' => true, 'id' => $id, 'message' => $this->appendRevisionWarning($texts !== null ? 'Englische Beitragsinhalte gespeichert.' : 'Deutsche Beitragsinhalte wurden serverseitig nach EN kopiert.', $revision)];
         } catch (\Throwable $e) {
-            return $this->failResult('posts.copy_de_to_en.failed', 'Beitragsinhalte konnten nicht nach EN kopiert werden.', $e, ['post_id' => $id, 'user_id' => $userId]);
+            return $this->failResult('posts.copy_de_to_en.failed', 'Englische Beitragsinhalte konnten nicht gespeichert werden.', $e, ['post_id' => $id, 'user_id' => $userId]);
         }
     }
 

@@ -70,6 +70,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-outline-secondary" href="<?= $trE($trSourceUrl) ?>">Deutsche Fassung bearbeiten</a>
+                <a class="btn btn-outline-secondary" href="<?= $trE($trRoute . '?' . http_build_query(['action' => 'xliff', 'type' => $trType, 'id' => $trId, 'locale' => $trLocale])) ?>">Als XLIFF laden</a>
                 <?php if ($data['public_url'] !== ''): ?><a class="btn btn-outline-secondary" href="<?= $trE($data['public_url']) ?>" target="_blank" rel="noopener">Ansehen</a><?php endif; ?>
             </div>
         </div>
@@ -86,6 +87,17 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
         <?php endif; ?>
         <?php if ($trLocked): ?>
             <div class="alert alert-info" role="status">Diese Fassung ist veröffentlicht. Zum Ändern brauchst du das Freigaberecht.</div>
+        <?php endif; ?>
+
+        <?php if ($data['glossary'] !== []): ?>
+            <details class="card cms-collapsible-card mb-4" id="translationGlossaryTerms">
+                <summary class="card-header cms-collapsible-card__summary"><span class="card-title">Fachbegriffe in diesem Text (<?= count($data['glossary']) ?>)</span><span class="cms-collapsible-card__chevron" aria-hidden="true"></span></summary>
+                <ul class="list-group list-group-flush">
+                    <?php foreach ($data['glossary'] as $trRule): ?>
+                        <li class="list-group-item py-2"><?= $trE($trRule['source']) ?> → <strong lang="<?= $trE($trLang) ?>"><?= $trE($trRule['target']) ?></strong><?php if ($trRule['note'] !== ''): ?><div class="small text-secondary"><?= $trE($trRule['note']) ?></div><?php endif; ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </details>
         <?php endif; ?>
 
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">

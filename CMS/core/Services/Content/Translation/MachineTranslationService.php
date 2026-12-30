@@ -11,14 +11,11 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Hooks;
-use CMS\Json;
 use CMS\Logger;
 use CMS\Services\Content\Translation\Provider\DeepLProvider;
 use CMS\Services\Content\Translation\Provider\GoogleTranslateProvider;
 use CMS\Services\Content\Translation\Provider\TranslationProviderException;
 use CMS\Services\Content\Translation\Provider\TranslationProviderInterface;
-use CMS\Services\EditorJs\EditorJsContentNormalizer;
-use CMS\Services\EditorJsService;
 use CMS\Services\SettingsService;
 
 if (!defined('ABSPATH')) {
@@ -34,6 +31,8 @@ final class MachineTranslationService
     private const int BATCH_TEXTS = 40;
     private const int BATCH_CHARACTERS = 20_000;
     private const string SCOPE = 'translation_monthly';
+    /** Für den Anbieter gesperrte Stelle, siehe protect(). */
+    private const string LOCKED = '#<span\b[^>]*\bdata-cms-code="(\d+)"[^>]*>.*?</span>#is';
 
     private static ?self $instance = null;
 
@@ -148,42 +147,9 @@ final class MachineTranslationService
      */
     public function translateContent(array $source, string $target): array
     {
-        $content = trim((string) ($source['content'] ?? ''));
-        $document = $content !== '' ? Json::decodeArray($content, []) : [];
-        if ($content !== '' && !is_array($document['blocks'] ?? null)) {
-            $document = EditorJsContentNormalizer::normalize($content);
-        }
-        $texts = ['title' => [(string) ($source['title'] ?? ''), false], 'excerpt' => [(string) ($source['excerpt'] ?? ''), false]];
-        EditorJsTextMap::map($document, static function (string $text, bool $html) use (&$texts): string {
-            $texts[] = [$text, $html];
+        $texts = ContentTexts::fromSource($source);
 
-            return $text;
-        });
-        // Zusätzliche Angaben (Downloads, Wissensdatenbank), nur soweit sie im Deutschen ausgefüllt sind.
-        $sourceMeta = array_filter(is_array($source['source_meta'] ?? null) ? $source['source_meta'] : [], static fn (mixed $value): bool => is_string($value) && trim($value) !== '');
-        foreach ($sourceMeta as $field => $value) {
-            $texts['meta.' . $field] = [$value, false];
-        }
-        $translated = $this->translate($texts, $target);
-        $next = 0;
-        $document = EditorJsTextMap::map($document, static function (string $text) use (&$next, $translated): string {
-            return $translated[$next++] ?? $text;
-        });
-
-        $json = !empty($document['blocks']) ? (string) json_encode($document, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '';
-        if ($json !== '') {
-            $json = TranslationEditorService::withoutBlockIds(isset($document['sections']) ? FeatureTranslation::clean($json) : EditorJsService::getInstance()->sanitize($json));
-        }
-        $meta = [];
-        foreach (array_keys($sourceMeta) as $field) {
-            $meta[$field] = $translated['meta.' . $field];
-        }
-
-        return [
-            'title' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $translated['title'])), 0, 255),
-            'excerpt' => $translated['excerpt'],
-            'content' => $json,
-        ] + ($meta !== [] ? ['meta' => $meta] : []);
+        return $texts->build($this->translate($texts->texts, $target));
     }
 
     /**
@@ -205,13 +171,22 @@ final class MachineTranslationService
         // Gleiche Texte gehen nur einmal an den Anbieter.
         $pending = [];
         $codes = [];
+        $result = [];
+        $rules = TranslationGlossary::getInstance()->rules($target);
         foreach ($texts as [$text, $html]) {
-            if (preg_match('/\p{L}{2}/u', html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8')) === 1) {
-                $id = ($html ? 'h' : 't') . $text;
-                $pending[$id] ??= self::protect($html ? $text : nl2br(htmlspecialchars($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'), false), $codes[$id]);
+            $id = ($html ? 'h' : 't') . $text;
+            if (isset($pending[$id]) || isset($result[$id]) || !ContentTexts::hasWords($text)) {
+                continue;
+            }
+            $safe = self::protect($html ? $text : nl2br(htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8'), false), $codes[$id]);
+            $prepared = self::protectTerms($safe, $rules, $codes[$id]);
+            if ($prepared !== $safe && !ContentTexts::hasWords((string) preg_replace(self::LOCKED, '', $prepared))) {
+                // Der Text besteht nur aus festgelegten Begriffen: Es gibt nichts zu übersetzen.
+                $result[$id] = self::restore($prepared, $codes[$id]);
+            } else {
+                $pending[$id] = $prepared;
             }
         }
-        $result = [];
         foreach (self::batches($pending) as $batch) {
             $characters = array_sum(array_map(mb_strlen(...), $batch));
             $this->reserve($provider->slug(), $characters);
@@ -278,15 +253,35 @@ final class MachineTranslationService
         return (string) preg_replace_callback('#<(code|kbd|pre)\b[^>]*>.*?</\1>#is', static function (array $match) use (&$codes): string {
             $codes[] = $match[0];
 
-            return sprintf('<span translate="no" class="notranslate" data-cms-code="%d">%s</span>', count($codes) - 1, htmlspecialchars(html_entity_decode(strip_tags($match[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            return self::locked(count($codes) - 1, htmlspecialchars(html_entity_decode(strip_tags($match[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         }, $html);
+    }
+
+    /**
+     * Begriffe des Fachglossars: Der Anbieter bekommt den festgelegten Begriff als gesperrte Stelle und kann ihn nicht ändern.
+     *
+     * @param list<array{source: string, target: string, case: bool, note: string}> $rules
+     * @param list<string>|null $codes
+     */
+    private static function protectTerms(string $html, array $rules, ?array &$codes): string
+    {
+        return TranslationGlossary::replace($html, $rules, static function (string $target) use (&$codes): string {
+            $codes[] = $target;
+
+            return self::locked(count($codes) - 1, $target);
+        });
+    }
+
+    private static function locked(int $number, string $html): string
+    {
+        return sprintf('<span translate="no" class="notranslate" data-cms-code="%d">%s</span>', $number, $html);
     }
 
     /** @param list<string>|null $codes */
     private static function restore(string $html, ?array $codes): string
     {
         return ($codes ?? []) === [] ? $html : (string) preg_replace_callback(
-            '#<span\b[^>]*\bdata-cms-code="(\d+)"[^>]*>.*?</span>#is',
+            self::LOCKED,
             static fn (array $match): string => $codes[(int) $match[1]] ?? $match[0],
             $html
         );

@@ -182,6 +182,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
         </div>
         <p class="text-secondary small mt-3"><?php echo $trsT('translations_status.hint'); ?></p>
         <?php require __DIR__ . '/translation-texts.php'; ?>
+        <?php require __DIR__ . '/translation-exchange.php'; ?>
         <?php require __DIR__ . '/translation-service.php'; ?>
         <?php require __DIR__ . '/translation-languages.php'; ?>
         <?php endif; ?>

@@ -773,6 +773,22 @@ class PagesModule
      */
     public function copyGermanToEnglish(int $id, int $userId = 0): array
     {
+        return $this->writeEnglish($id, null, $userId);
+    }
+
+    /**
+     * Übersetzte Texte in die englischen Felder schreiben (XLIFF-Austausch, 4.4.2). Status und Adressen bleiben.
+     *
+     * @param array{title: string, content: string, excerpt: string} $texts bereinigter Inhalt; Seiten führen keinen englischen Kurztext
+     */
+    public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
+    {
+        return $this->writeEnglish($id, $texts, $userId);
+    }
+
+    /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
+    private function writeEnglish(int $id, ?array $texts, int $userId): array
+    {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Seiten-ID.'];
         }
@@ -787,8 +803,9 @@ class PagesModule
                 return ['success' => false, 'error' => TrashSupport::t('trash.edit.blocked')];
             }
 
-            $title = $this->sanitizePlainText((string) ($page['title'] ?? ''), 255);
-            $content = (string) ($page['content'] ?? '');
+            $source = $texts ?? $page;
+            $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
+            $content = (string) ($source['content'] ?? '');
 
             if ($title === '' && trim($content) === '') {
                 return ['success' => false, 'error' => 'Die deutsche Seite enthält keinen kopierbaren Inhalt.'];
@@ -807,17 +824,17 @@ class PagesModule
             $this->clearContentCacheIfEnabled('page_copy_de_to_en', $id);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
-                'pages.copy_de_to_en',
-                'Deutsche Seiteninhalte nach EN kopiert.',
+                $texts !== null ? 'pages.english_texts' : 'pages.copy_de_to_en',
+                $texts !== null ? 'Englische Seiteninhalte aus einer Übersetzung gespeichert.' : 'Deutsche Seiteninhalte nach EN kopiert.',
                 'pages',
                 $id,
                 ['page_id' => $id, 'user_id' => $userId],
                 'info'
             );
 
-            return ['success' => true, 'id' => $id, 'message' => 'Deutsche Inhalte wurden serverseitig nach EN kopiert.'];
+            return ['success' => true, 'id' => $id, 'message' => $texts !== null ? 'Englische Seiteninhalte gespeichert.' : 'Deutsche Inhalte wurden serverseitig nach EN kopiert.'];
         } catch (\Throwable $e) {
-            return $this->failResult('pages.copy_de_to_en.failed', 'Inhalte konnten nicht nach EN kopiert werden.', $e, ['page_id' => $id, 'user_id' => $userId]);
+            return $this->failResult('pages.copy_de_to_en.failed', 'Englische Seiteninhalte konnten nicht gespeichert werden.', $e, ['page_id' => $id, 'user_id' => $userId]);
         }
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CMS\Services\AI\Providers;
 
 use CMS\Services\AI\AiProviderInterface;
+use CMS\Services\Content\Translation\TranslationGlossary;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -86,6 +87,14 @@ abstract class AbstractPromptingAiProvider implements AiProviderInterface
 
         if (!empty($promptTemplate['enabled']) && trim((string) ($promptTemplate['system_prompt'] ?? '')) !== '') {
             $systemPrompt = $this->renderPromptTemplate((string) $promptTemplate['system_prompt'], $segments, $sourceLocale, $targetLocale, $contentType);
+        }
+
+        // Fachglossar: nur Begriffe, die in diesem Auftrag vorkommen.
+        $glossary = is_array($context['glossary'] ?? null) && $context['glossary'] !== []
+            ? TranslationGlossary::matching($context['glossary'], html_entity_decode(strip_tags(implode("\n", $segments)), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : [];
+        if ($glossary !== []) {
+            $systemPrompt .= "\n\nGLOSSARY (JSON, source term => required translation; inflect only where grammar demands it):\n"
+                . (string) json_encode(array_column($glossary, 'target', 'source'), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
 
         $systemPrompt .= "\n\nMANDATORY_SECURITY_RULES:\n"

@@ -6,6 +6,9 @@ declare(strict_types=1);
  * Route: /admin/translations[?type=post|page][&locale=en][&status=…][&q=…][&page=n]
  *        /admin/translations?action=edit&type=…&id=…&locale=… (4.4.0: Sprachfassung bearbeiten; Englisch nur SEO-Angaben)
  *
+ *        /admin/translations?action=glossary (4.4.2: Fachglossar, mit &export=csv als Datei)
+ *        /admin/translations?action=xliff&type=…&locale=…[&id=…][&scope=all][&q=…] (4.4.2: Datei für Übersetzungsbüros)
+ *
  * Aktionen (POST, CSRF): `create` (Englisch: DE → EN kopieren über die bestehenden Modul-Methoden; weitere Sprachen: Entwurf mit
  * dem deutschen Text), `mark_current`, `save`, `restore`, `delete` und `save_locales` (Inhaltssprachen).
  * „Mit KI übersetzen“ öffnet den Editor in der Zielsprache und startet die vorhandene KI-Übersetzung; das Ergebnis
@@ -87,12 +90,22 @@ $sectionPageConfig = [
     'module_factory' => static fn (): TranslationStatusService => TranslationStatusService::getInstance(),
     'request_context_resolver' => static function (): array {
         $action = $_GET['action'] ?? '';
-        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !in_array($action, ['edit', 'terms', 'hub'], true)) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !in_array($action, ['edit', 'terms', 'hub', 'glossary', 'xliff'], true)) {
             return [];
         }
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
         $module = new TranslationsModule();
+        if ($action === 'xliff') {
+            $error = $module->streamXliff($scalar('type'), (int) $scalar('id'), $scalar('locale'), $scalar('scope'), mb_substr($scalar('q'), 0, 100), cms_admin_translations_types(), cms_admin_translations_entry_types());
+            $_SESSION['admin_alert'] = ['type' => 'warning', 'message' => $error];
+            header('Location: ' . TranslationsModule::ROUTE, true, 303);
+            exit;
+        }
+        if ($action === 'glossary' && $scalar('export') === 'csv') {
+            $module->streamGlossary();
+        }
         $context = match ($action) {
+            'glossary' => $module->glossaryContext($scalar('id'), $scalar('q'), (int) $scalar('page')),
             'terms' => $module->termsContext($scalar('type'), $scalar('locale'), $scalar('q'), (int) $scalar('page')),
             'hub' => $module->hubContext((int) $scalar('id'), $scalar('locale')),
             default => $module->editContext($scalar('type'), (int) $scalar('id'), $scalar('locale')),
@@ -126,6 +139,7 @@ $sectionPageConfig = [
             'texts' => $module->textOverview(),
             'hubs' => $module->hubs(),
             'service' => $module->serviceData(),
+            'glossary_terms' => count(\CMS\Services\Content\Translation\TranslationGlossary::getInstance()->terms()),
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -158,6 +172,16 @@ $sectionPageConfig = [
         }
         if ($action === 'save_service') {
             return $module->saveService($post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if (in_array($action, ['save_glossary', 'delete_glossary', 'import_glossary'], true)) {
+            return match ($action) {
+                'save_glossary' => $module->saveGlossaryTerm($post),
+                'delete_glossary' => $module->deleteGlossaryTerm(is_string($post['term'] ?? null) ? $post['term'] : ''),
+                default => $module->importGlossary($_FILES['glossary_csv'] ?? null),
+            };
+        }
+        if ($action === 'import_xliff') {
+            return $module->importXliff($_FILES['xliff_file'] ?? null, ($post['live'] ?? '') === '1') + ['__redirect' => TranslationsModule::ROUTE];
         }
         if ($action === 'translate_batch') {
             return $module->translateBatch($type, $locale, cms_admin_translations_types(), cms_admin_translations_entry_types()) + ['__redirect' => TranslationsModule::ROUTE];

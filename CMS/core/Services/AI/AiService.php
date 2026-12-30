@@ -5,6 +5,8 @@ namespace CMS\Services\AI;
 
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationGlossary;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 
 if (!defined('ABSPATH')) {
@@ -159,6 +161,7 @@ final class AiService
                         'source_locale' => $sourceLocale,
                         'target_locale' => $targetLocale,
                         'editor_data' => $editorData,
+                        'glossary' => $sourceLocale === LocaleRegistry::SOURCE ? TranslationGlossary::getInstance()->rules($targetLocale) : [],
                     ],
                     $provider,
                     $translationConfig,

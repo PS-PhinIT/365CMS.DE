@@ -10,6 +10,7 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\Translation\ContentTexts;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -17,9 +18,12 @@ use CMS\Services\Content\Translation\MachineTranslationService;
 use CMS\Services\Content\Translation\Provider\TranslationProviderException;
 use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\Content\Translation\TranslationEditorService;
+use CMS\Services\Content\Translation\TranslationGlossary;
 use CMS\Services\Content\Translation\TranslationMirror;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Content\Translation\XliffExchangeService;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\CsvExchange;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Search\SearchIndexService;
 use CMS\Services\SEOService;
@@ -108,6 +112,7 @@ final class TranslationsModule
                 'outdated' => $row !== null && !$seoOnly && (string) ($row['source_version'] ?? '') !== TranslationStatusService::sourceHash($entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
                 'can_publish' => $this->editor->canPublish($type, $entity, $this->userId),
+                'glossary' => !$seoOnly ? $this->glossaryMatches($entity, $locale) : [],
                 'revisions' => !$seoOnly ? $this->repository->revisions($type, $id, $locale) : [],
                 'public_url' => $public ? rtrim((string) SITE_URL, '/') . $this->editor->path($type, $entity, $locale, (string) ($row['slug'] ?? '')) : '',
             ],
@@ -553,6 +558,191 @@ final class TranslationsModule
         }
 
         return $result + ['render_inline' => true, 'runtime_context' => $context];
+    }
+
+    // ── Fachglossar ─────────────────────────────────────────────────────────
+
+    public const GLOSSARY_PER_PAGE = 50;
+    private const GLOSSARY_CSV_MAX_BYTES = 2 * 1024 * 1024;
+
+    /** @param array<string, scalar> $query */
+    public static function glossaryUrl(array $query = []): string
+    {
+        return self::ROUTE . '?' . http_build_query(['action' => 'glossary'] + $query);
+    }
+
+    /** @return array<string, mixed> */
+    public function glossaryContext(string $id, string $search, int $page, ?array $form = null): array
+    {
+        $all = TranslationGlossary::getInstance()->terms();
+        $search = mb_substr(trim($search), 0, 100);
+        $needle = mb_strtolower($search);
+        $terms = $needle === '' ? $all : array_filter($all, static fn (array $term): bool => str_contains(mb_strtolower($term['source'] . "\n" . $term['note'] . "\n" . implode("\n", $term['targets'])), $needle));
+        $pages = max(1, (int) ceil(count($terms) / self::GLOSSARY_PER_PAGE));
+        $page = max(1, min($pages, $page));
+        $id = isset($all[$id]) ? $id : '';
+
+        return [
+            'section' => 'glossary',
+            'view_file' => dirname(__DIR__, 2) . '/views/content/translation-glossary.php',
+            'page_title' => 'Fachglossar',
+            'data' => [
+                'id' => $id,
+                'term' => $form ?? $all[$id] ?? ['source' => '', 'case' => false, 'keep' => false, 'note' => '', 'targets' => []],
+                'terms' => array_slice($terms, ($page - 1) * self::GLOSSARY_PER_PAGE, self::GLOSSARY_PER_PAGE, true),
+                'total' => count($all),
+                'found' => count($terms),
+                'page' => $page,
+                'pages' => $pages,
+                'search' => $search,
+                'locales' => TranslationGlossary::locales(),
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function saveGlossaryTerm(array $post): array
+    {
+        $text = static fn (string $key): string => is_string($post[$key] ?? null) ? $post[$key] : '';
+        $input = [
+            'source' => $text('source'), 'case' => $text('case') === '1', 'keep' => $text('keep') === '1', 'note' => $text('note'),
+            'targets' => array_filter(is_array($post['targets'] ?? null) ? $post['targets'] : [], 'is_string'),
+        ];
+        $result = TranslationGlossary::getInstance()->save($text('term'), $input, $this->userId);
+
+        return $result['success']
+            ? $result + ['__redirect' => self::glossaryUrl()]
+            : $result + ['render_inline' => true, 'runtime_context' => $this->glossaryContext($text('term'), '', 1, $input)];
+    }
+
+    /** @return array<string, mixed> */
+    public function deleteGlossaryTerm(string $id): array
+    {
+        return TranslationGlossary::getInstance()->delete($id, $this->userId) + ['__redirect' => self::glossaryUrl()];
+    }
+
+    /** @return array<string, mixed> */
+    public function importGlossary(mixed $file): array
+    {
+        try {
+            $columns = [
+                'source' => ['begriff', 'deutsch', 'de', 'source'], 'case' => ['schreibweise_beachten', 'case_sensitive'],
+                'keep' => ['nicht_uebersetzen', 'nicht_übersetzen', 'do_not_translate'], 'note' => ['hinweis', 'note'],
+            ];
+            foreach (TranslationGlossary::locales() as $locale) {
+                $columns[$locale] = [$locale, str_replace('-', '_', $locale), mb_strtolower(LocaleRegistry::label($locale))];
+            }
+            $rows = CsvExchange::parse(CsvExchange::readUploadedFile($file, self::GLOSSARY_CSV_MAX_BYTES), $columns, ['source'], TranslationGlossary::MAX_TERMS, 'begriff, nicht_uebersetzen, schreibweise_beachten, hinweis, en, …');
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => false, 'error' => $e->getMessage(), '__redirect' => self::glossaryUrl()];
+        }
+
+        return TranslationGlossary::getInstance()->import($rows, $this->userId) + ['__redirect' => self::glossaryUrl()];
+    }
+
+    public function streamGlossary(): never
+    {
+        $locales = TranslationGlossary::locales();
+        $rows = array_map(static fn (array $term): array => [
+            'begriff' => $term['source'], 'nicht_uebersetzen' => $term['keep'] ? 'ja' : '', 'schreibweise_beachten' => $term['case'] ? 'ja' : '', 'hinweis' => $term['note'],
+        ] + $term['targets'], TranslationGlossary::getInstance()->terms());
+        CsvExchange::stream('fachglossar', ['begriff', 'nicht_uebersetzen', 'schreibweise_beachten', 'hinweis', ...$locales], $rows);
+    }
+
+    /**
+     * Begriffe des Glossars, die im deutschen Text vorkommen.
+     *
+     * @param array<string, mixed> $entity
+     * @return list<array{source: string, target: string, case: bool, note: string}>
+     */
+    private function glossaryMatches(array $entity, string $locale): array
+    {
+        $rules = TranslationGlossary::getInstance()->rules($locale);
+        if ($rules === []) {
+            return [];
+        }
+        $plain = implode("\n", array_map(static fn (array $text): string => $text[1] ? html_entity_decode(strip_tags($text[0]), ENT_QUOTES | ENT_HTML5, 'UTF-8') : $text[0], ContentTexts::fromSource($entity)->texts));
+
+        return TranslationGlossary::matching($rules, $plain);
+    }
+
+    // ── XLIFF ───────────────────────────────────────────────────────────────
+
+    /**
+     * Datei für Übersetzungsbüros ausgeben: ein Inhalt (`$id`) oder alle passenden.
+     *
+     * @param list<string> $types Arten, die das Konto bearbeiten darf
+     * @param list<int> $entryTypes
+     * @return string Fehlertext, wenn es nichts auszugeben gibt
+     */
+    public function streamXliff(string $type, int $id, string $locale, string $scope, string $search, array $types, array $entryTypes): string
+    {
+        if (!in_array($type, $types, true) || !XliffExchangeService::supports($type, $locale)) {
+            return 'Bitte Inhalt und Sprache wählen.';
+        }
+        $contents = $id > 0 ? [[$type, $id]] : [];
+        if ($id <= 0) {
+            foreach ($scope === 'all' ? [''] : ['missing', 'outdated'] as $status) {
+                $result = TranslationStatusService::getInstance()->matrix(
+                    ['types' => [$type], 'type' => $type, 'entry_types' => $entryTypes, 'locale' => $locale, 'status' => $status, 'search' => $search],
+                    1,
+                    XliffExchangeService::MAX_CONTENTS
+                );
+                foreach ($result['items'] as $item) {
+                    $contents[] = [$type, (int) $item['id']];
+                }
+            }
+        }
+        $export = (new XliffExchangeService())->export($contents, $locale);
+        if ($export['count'] === 0) {
+            return 'Dazu gibt es keine Texte.';
+        }
+        AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.xliff.export', 'XLIFF-Datei ausgegeben.', 'content_translations', null, ['type' => $type, 'locale' => $locale, 'contents' => $export['count'], 'user_id' => $this->userId]);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/x-xliff+xml; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="365cms-' . str_replace('_', '-', $type) . ($id > 0 ? '-' . $id : '') . '-de-' . $locale . '-' . date('Ymd-His') . '.xlf"');
+        header('Content-Length: ' . strlen($export['xml']));
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        echo $export['xml']; // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- Download als XML-Anhang, Texte über DOM maskiert
+        exit;
+    }
+
+    /** @return array<string, mixed> */
+    public function importXliff(mixed $file, bool $live): array
+    {
+        $error = is_array($file) && is_int($file['error'] ?? null) ? $file['error'] : UPLOAD_ERR_NO_FILE;
+        $path = is_array($file) && is_string($file['tmp_name'] ?? null) ? $file['tmp_name'] : '';
+        if (in_array($error, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || ($error === UPLOAD_ERR_OK && is_uploaded_file($path) && filesize($path) > XliffExchangeService::MAX_BYTES)) {
+            return ['success' => false, 'error' => sprintf('Die Datei ist zu groß (höchstens %d MB).', intdiv(XliffExchangeService::MAX_BYTES, 1024 * 1024))];
+        }
+        $extension = strtolower(pathinfo(is_array($file) && is_string($file['name'] ?? null) ? $file['name'] : '', PATHINFO_EXTENSION));
+        if ($error !== UPLOAD_ERR_OK || !is_uploaded_file($path) || !in_array($extension, ['xlf', 'xliff', 'xml'], true)) {
+            return ['success' => false, 'error' => 'Bitte eine XLIFF-Datei (.xlf, .xliff oder .xml) auswählen.'];
+        }
+        require_once dirname(__DIR__) . '/posts/PostsModule.php';
+        require_once dirname(__DIR__) . '/pages/PagesModule.php';
+        set_time_limit(180);
+        try {
+            $result = (new XliffExchangeService())->import((string) file_get_contents($path), $live, [
+                'post' => static fn (int $id, array $texts, int $userId): array => (new \PostsModule())->saveEnglishTexts($id, $texts, $userId),
+                'page' => static fn (int $id, array $texts, int $userId): array => (new \PagesModule())->saveEnglishTexts($id, $texts, $userId),
+            ], $this->userId);
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+        $messages = $result['messages'];
+        $details = count($messages) > 30 ? [...array_slice($messages, 0, 30), sprintf('… und %d weitere Hinweise.', count($messages) - 30)] : $messages;
+        $message = match ($result['saved']) {
+            0 => 'Keine Übersetzung übernommen.',
+            1 => 'Eine Übersetzung übernommen.',
+            default => $result['saved'] . ' Übersetzungen übernommen.',
+        };
+
+        return ['success' => $result['saved'] > 0, $result['saved'] > 0 ? 'message' : 'error' => $message, 'details' => $details]
+            + ($result['saved'] > 0 && $messages !== [] ? ['type' => 'warning'] : []);
     }
 
     // ── Sprachen ────────────────────────────────────────────────────────────
