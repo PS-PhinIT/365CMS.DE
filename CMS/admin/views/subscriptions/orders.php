@@ -534,36 +534,35 @@ $assignCycleOptions = array_map(
                             <?php $renderEmptyTableRow(6, 'Noch keine Zuweisungen vorhanden.'); ?>
                         <?php else: ?>
                             <?php foreach ($assignments as $assignment): ?>
-                                <?php $assignmentRange = $assignmentRangeLabel($assignment); ?>
-                                <tr>
-                                    <td>
-                                        <?php $renderPrimarySecondaryText($assignmentUserLabel($assignment), $assignmentEmailLabel($assignment)); ?>
-                                    </td>
-                                    <td><strong><?= htmlspecialchars($assignmentPlanLabel($assignment), ENT_QUOTES, 'UTF-8') ?></strong></td>
-                                    <td><?php $renderStatusBadge($assignmentStatusLabel($assignment), $assignmentStatusClass($assignment)); ?></td>
-                                    <td><?= htmlspecialchars($assignmentBillingLabel($assignment), ENT_QUOTES, 'UTF-8') ?></td>
-                                    <td class="text-secondary">
-                                        <?= htmlspecialchars($assignmentRange['start'], ENT_QUOTES, 'UTF-8') ?>
-                                        <?php if ($assignmentRange['end'] !== ''): ?>
-                                            <div class="small"><?= htmlspecialchars($assignmentRange['end'], ENT_QUOTES, 'UTF-8') ?></div>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td>
-                                        <?php if ((string) ($assignment['status'] ?? '') === 'active'): ?>
-                                            <form method="post" data-confirm-title="Abo beenden" data-confirm-message="Das Abo endet sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Bereits bezahlte Beträge werden nicht erstattet." data-confirm-text="Abo beenden" data-confirm-class="btn-danger">
-                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                                                <input type="hidden" name="action" value="end_subscription">
-                                                <input type="hidden" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap">Abo beenden</button>
-                                            </form>
-                                        <?php endif; ?>
-                                    </td>
-                                </tr>
+<?php $assignmentRange = $assignmentRangeLabel($assignment); ?>
+<tr>
+<td>
+<?php $renderPrimarySecondaryText($assignmentUserLabel($assignment), $assignmentEmailLabel($assignment)); ?>
+</td>
+<td><strong><?= htmlspecialchars($assignmentPlanLabel($assignment), ENT_QUOTES, 'UTF-8') ?></strong></td>
+<td><?php $renderStatusBadge($assignmentStatusLabel($assignment), $assignmentStatusClass($assignment)); ?></td>
+<td><?= htmlspecialchars($assignmentBillingLabel($assignment), ENT_QUOTES, 'UTF-8') ?></td>
+<td class="text-secondary">
+<?= htmlspecialchars($assignmentRange['start'], ENT_QUOTES, 'UTF-8') ?>
+<?php if ($assignmentRange['end'] !== ''): ?>
+<div class="small"><?= htmlspecialchars($assignmentRange['end'], ENT_QUOTES, 'UTF-8') ?></div>
+<?php endif; ?>
+</td>
+<td>
+<?php if ((string) ($assignment['status'] ?? '') === 'active'): ?>
+<button type="submit" form="endSubscriptionForm" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>" class="btn btn-sm btn-outline-danger text-nowrap">Abo beenden</button>
+<?php endif; ?>
+</td>
+</tr>
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </tbody>
                 </table>
             </div>
+            <form method="post" id="endSubscriptionForm" data-confirm-title="Abo beenden" data-confirm-message="Das Abo endet sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Bereits bezahlte Beträge werden nicht erstattet." data-confirm-text="Abo beenden" data-confirm-class="btn-danger">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="action" value="end_subscription">
+            </form>
         </div>
 
     </div>
