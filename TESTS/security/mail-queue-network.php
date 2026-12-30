@@ -162,7 +162,9 @@ T::run('AP-12 INFO-5: Wartezeit nach vorübergehenden Fehlern verdoppelt sich je
     T::same([300, 600, 1200, 2400], array_map(static fn (int $n): int => $delay($temporary, $n), [1, 2, 3, 4]), 'Versuche 1 bis 4: 300, 600, 1.200, 2.400 s');
     T::same(86400, $delay($temporary, 20, ['retry_delay_seconds' => 3600]), 'Obergrenze ein Tag (Grundwert 1 h, 20. Versuch)');
     T::same(900, $delay(['error_category' => 'throttle'], 4), 'Drosselung des Anbieters: feste Wartezeit (throttle_delay_seconds)');
-    T::same(120, $delay(['error_category' => 'temporary', 'recommended_delay' => 120], 4), 'vom Mailer empfohlene Wartezeit hat Vorrang');
+    T::same(120, $delay(['error_category' => 'throttle', 'recommended_delay' => 120], 4), 'Drosselung: vom Mailer empfohlene Wartezeit hat Vorrang');
+    // 4.4.4: Der Transport meldet bei jedem Fehler einen Grundwert; mit Vorrang wuchs die Wartezeit im Betrieb nie.
+    T::same(2400, $delay(['error_category' => 'temporary', 'recommended_delay' => 300], 4), 'sonst wächst die Wartezeit trotz Vorgabe');
     T::same(60, $delay($temporary, 1, ['retry_delay_seconds' => 10]), 'Mindestens 60 s');
 });
 

@@ -8,12 +8,15 @@
  * „ungenutzt“, das Ausgabeformat für Mediathek und Löschwarnung, keine Treffer für fremde Domains, der Neuaufbau in
  * Schritten mit Bereinigung und – statisch – die Einbindung (Hooks, Schema, Mediathek, Papierkorb, Medien-Werkzeuge).
  *
+ * Mit Datenbank (`TESTS/lib/LiveSite.php`): verwendete Dateien lassen sich nicht umbenennen, der Neuaufbau nimmt das Glossar mit.
+ *
  * Aufruf: php TESTS/media-usage/run.php [-v]
  */
 
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
+require_once dirname(__DIR__) . '/lib/LiveSite.php';
 T::$verbose = in_array('-v', $argv ?? [], true);
 
 $root = dirname(__DIR__, 2) . '/CMS/';
@@ -433,5 +436,40 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
         }
     }
 });
+
+T::run('Tabellenprüfungen nennen den Tabellenpräfix', static function () use ($root): void {
+    $found = [];
+    foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS)) as $file) {
+        if ($file->getExtension() === 'php' && !str_contains($file->getPathname(), '/assets/')
+            && preg_match('/(?:\$db|->db|instance\(\))->tableExists\(\s*[\'"][a-z_]+[\'"]/', (string) file_get_contents($file->getPathname())) === 1) {
+            $found[] = $file->getFilename();
+        }
+    }
+    T::same([], $found, 'Database::tableExists() erwartet den vollen Namen; ohne Präfix gilt jede Tabelle als fehlend');
+});
+
+if (!LiveSite::configured()) {
+    echo LiveSite::skipNotice();
+    T::finish();
+}
+
+$site = LiveSite::start('mediausage');
+T::run('Verwendete Dateien lassen sich nicht umbenennen, Glossar zählt mit', static function () use ($site): void {
+    $pdo = $site->pdo();
+    foreach (['frei.txt', 'glossar.txt'] as $name) {
+        file_put_contents($site->dir . '/uploads/' . $name, 'x');
+    }
+    $pdo->exec("INSERT INTO cms_kb_entries (title, keyword, slug, content, is_active) VALUES ('B', 'B', 'b', '<a href=\"/uploads/glossar.txt\">x</a>', 1)");
+    $site->runPhp('\CMS\Bootstrap::instance(); $s = \CMS\Services\Media\MediaUsageIndex::getInstance(); foreach ((new \CMS\Services\Media\Usage\KnowledgebaseReferenceExtractor())->ids(0, 100) as $id) { $s->reindexContent("kb_entry", $id); }');
+    T::same(['glossar.txt'], $pdo->query("SELECT media_path FROM cms_media_usage WHERE content_type = 'kb_entry'")->fetchAll(\PDO::FETCH_COLUMN), 'Neuaufbau erfasst Glossareinträge');
+    $jar = (string) $site->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
+    foreach (['glossar.txt', 'frei.txt'] as $name) {
+        $token = LiveSite::csrfToken($site->request('/admin/media', $jar)['body'], 'name="action"');
+        $site->request('/admin/media', $jar, ['csrf_token' => $token, 'action' => 'rename_item', 'old_path' => $name, 'new_name' => 'neu-' . $name]);
+    }
+    T::check(is_file($site->dir . '/uploads/glossar.txt'), 'verwendete Datei behält ihren Namen');
+    T::check(is_file($site->dir . '/uploads/neu-frei.txt'), 'unbenutzte Datei wird umbenannt');
+});
+$site->stop();
 
 T::finish();

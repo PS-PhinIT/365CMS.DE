@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
 $dl = $download;
 $meta = [];
 if (!empty($options['showVersion']) && $dl['version'] !== '') {
-    $meta[] = ['version', sprintf(__('downloads.meta.version'), (string) $dl['version'])];
+    $meta[] = ['version', sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version'), (string) $dl['version'])];
 }
 if (!empty($options['showDate']) && $dl['release_date_label'] !== '') {
     $meta[] = ['date', (string) $dl['release_date_label']];
@@ -30,7 +30,7 @@ if (!empty($options['showSize']) && $dl['size_label'] !== '') {
     $meta[] = ['size', (string) $dl['size_label']];
 }
 if (!empty($options['showCount'])) {
-    $meta[] = ['count', sprintf(__('downloads.meta.count'), (string) $dl['count_label'])];
+    $meta[] = ['count', sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.count'), (string) $dl['count_label'])];
 }
 ?>
 <article class="cms-dl cms-dl--card<?php echo $dl['locked'] ? ' is-locked' : ''; ?>">
@@ -67,6 +67,6 @@ if (!empty($options['showCount'])) {
         <?php else : ?>
             <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr((string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?></a>
         <?php endif; ?>
-        <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(__('downloads.link.all_versions')); ?></a>
+        <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.all_versions')); ?></a>
     </div>
 </article>

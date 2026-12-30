@@ -221,7 +221,7 @@ class MediaService {
     private function getTypeMap(): array {
         return [
             'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico'],
-            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'],
+            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'vtt'],
             'audio' => ['mp3', 'wav', 'aac', 'flac', 'm4a'],
             'document' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv'],
             'archive' => ['zip', 'rar', '7z', 'tar', 'gz'],
@@ -440,6 +440,7 @@ class MediaService {
             'mov'  => ['video/quicktime'],
             'avi'  => ['video/avi', 'video/x-msvideo'],
             'mkv'  => ['video/x-matroska'],
+            'vtt'  => ['text/vtt', 'text/plain'],
             'mp3'  => ['audio/mpeg', 'audio/mp3'],
             'wav'  => ['audio/wav', 'audio/x-wav'],
             'aac'  => ['audio/aac', 'audio/x-aac'],
@@ -531,13 +532,20 @@ class MediaService {
             return new WP_Error('invalid_upload', 'Ungültige Upload-Datei.');
         }
 
-        if (PHP_SAPI !== 'cli' && !is_uploaded_file($tmpName)) {
+        if (PHP_SAPI !== 'cli' && !is_uploaded_file($tmpName) && !Media\LocalUploadSource::isTrusted($tmpName)) {
             return new WP_Error('invalid_upload_source', 'Upload-Quelle wurde nicht als HTTP-Dateiupload erkannt.');
         }
 
         $maxSize = $this->parseSize((string) ($settings['max_upload_size'] ?? '64M'));
         if ($fileSize > $maxSize) {
             return new WP_Error('size_limit', 'Datei ist zu groß. Maximum: ' . ($settings['max_upload_size'] ?? '64M'));
+        }
+        // 4.4.1: Mit Teilstücken gelten die PHP-Grenzen nicht mehr. Bilder werden aber im Speicher bereinigt; zu große brächen
+        // dabei mit einem Fatal Error ab und lägen dann mit GPS-Daten im Ordner.
+        $memory = Media\ChunkedUploadService::iniBytes((string) ini_get('memory_limit'));
+        if ($memory > 0 && $fileSize > 16 * 1048576 && $fileSize * 3 > $memory
+            && $this->isImageExtension(strtolower((string) pathinfo($fileName, PATHINFO_EXTENSION)))) {
+            return new WP_Error('image_too_heavy', sprintf('Für Bilder reicht der Arbeitsspeicher von PHP nur bis etwa %d MB.', max(16, intdiv($memory, 3 * 1048576))));
         }
 
         return $this->validateFileTypeAndContent($fileName, $tmpName, $settings);
@@ -737,6 +745,10 @@ class MediaService {
         if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
             return '';
         }
+        // „./member/…“ zeigte auf dieselbe Datei, umginge aber Prüfungen auf den ersten Ordner.
+        if (in_array('.', explode('/', $path), true)) {
+            return '';
+        }
 
         return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
     }
@@ -896,6 +908,34 @@ class MediaService {
             + $this->managedDirectoryBytes(EditorJs\EditorJsMediaPolicy::memberTargetPath($userId));
     }
 
+    /**
+     * Eigene Uploads eines Mitglieds für die Selbstauskunft (4.4.5): Dateien aus denselben Ordnern, die für das Kontingent zählen.
+     *
+     * @return list<array{path:string,size:int,modified:string}>
+     */
+    public function memberUploads(int $userId): array
+    {
+        $files = [];
+        foreach ($userId > 0 ? ['member/user-' . $userId, EditorJs\EditorJsMediaPolicy::memberTargetPath($userId)] : [] as $folder) {
+            $absolutePath = $this->resolveManagedAbsolutePath($folder);
+            if (!is_string($absolutePath) || !is_dir($absolutePath)) {
+                continue;
+            }
+            foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($absolutePath, \FilesystemIterator::SKIP_DOTS)) as $file) {
+                if ($file->isFile() && !$file->isLink() && !str_starts_with($file->getFilename(), '.')) {
+                    $files[] = [
+                        'path' => $folder . '/' . str_replace('\\', '/', ltrim(substr($file->getPathname(), strlen($absolutePath)), '/\\')),
+                        'size' => (int) $file->getSize(),
+                        'modified' => date('c', (int) $file->getMTime()),
+                    ];
+                }
+            }
+        }
+        usort($files, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));
+
+        return $files;
+    }
+
     /** Belegter Speicher eines verwalteten Ordners in Byte (Kontingent der Mitglieder-Uploads); 0 bei ungültigem Pfad. */
     public function managedDirectoryBytes(string $relativePath): int
     {
@@ -956,6 +996,10 @@ class MediaService {
     {
         if (is_uploaded_file($sourcePath)) {
             return move_uploaded_file($sourcePath, $targetPath);
+        }
+
+        if (Media\LocalUploadSource::isTrusted($sourcePath)) {
+            return Media\LocalUploadSource::move($sourcePath, $targetPath);
         }
 
         if (PHP_SAPI !== 'cli') {
@@ -1025,7 +1069,220 @@ class MediaService {
         @rename($backupPath, $targetAbsolutePath);
     }
 
-    private function syncReplacedFileMeta(string $relativePath, string $originalName): void
+    /**
+     * Erzeugte Fassungen eines Bildes: Größen (`-small` …) sowie WebP und AVIF des Originals und der Größen. Selbst hochgeladene
+     * Dateien mit passendem Namen gehören nicht dazu. Anders als beim Löschen zählen auch veraltete Fassungen.
+     *
+     * @return array{files: list<string>, sizes: list<string>, webp: bool, avif: bool}
+     */
+    private function existingDerivatives(string $absolutePath): array
+    {
+        $found = ['files' => [], 'sizes' => [], 'webp' => false, 'avif' => false];
+        $stem = pathinfo($absolutePath, PATHINFO_FILENAME);
+        foreach (Media\AvifDerivativeService::getInstance()->sizePaths($absolutePath, false) as $index => $sizePath) {
+            $candidates = $index > 0 ? ['size' => $sizePath] : [];
+            foreach (['webp', 'avif'] as $format) {
+                $candidates[$format] = Media\AvifDerivativeService::derivativePath($sizePath, $format);
+            }
+            foreach ($candidates as $kind => $candidate) {
+                if ($candidate === '' || $candidate === $absolutePath || in_array($candidate, $found['files'], true) || !is_file($candidate)) {
+                    continue;
+                }
+                $relative = $this->absoluteManagedPathToRelativePath($candidate);
+                if ($relative === '' || trim((string) ($this->repository->getFileMeta($relative)['uploaded_at'] ?? '')) !== '') {
+                    continue;
+                }
+                $found['files'][] = $candidate;
+                if ($kind === 'size') {
+                    $found['sizes'][] = substr(pathinfo($candidate, PATHINFO_FILENAME), strlen($stem) + 1);
+                } else {
+                    $found[$kind] = true;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * Nach dem Ersetzen dieselben Fassungen aus dem neuen Bild erzeugen, unabhängig davon, ob die Automatik gerade an ist.
+     *
+     * @param array{files: list<string>, sizes: list<string>, webp: bool, avif: bool} $previous
+     * @param array<string, mixed> $settings
+     */
+    private function rebuildDerivatives(string $absolutePath, string $relativePath, array $previous, array $settings): void
+    {
+        $sizes = array_intersect_key($this->buildThumbnailSizes($settings), array_flip($previous['sizes']));
+        if ($sizes !== []) {
+            $result = $this->imageProcessor->generateThumbnails($absolutePath, $sizes, max(60, min(100, (int) ($settings['jpeg_quality'] ?? 85))));
+            if ($result instanceof WP_Error) {
+                $this->logger->warning('Bildgrößen konnten nach dem Ersetzen nicht neu erzeugt werden.', [
+                    'path' => $relativePath,
+                    'error_code' => $result->get_error_code(),
+                ]);
+            }
+        }
+        if ($previous['webp']) {
+            $this->processImageDerivativeJobItem($relativePath, true, false);
+        }
+        if ($previous['avif'] || !empty($settings['auto_avif'])) {
+            $this->generateUploadAvifDerivatives($absolutePath, ['auto_avif' => true] + $settings);
+        }
+        $this->applyGeneratedImageFileModes($absolutePath);
+    }
+
+    /** Gleiches Seitenverhältnis (Abweichung bis 1 %): Der Fokuspunkt passt dann weiterhin. */
+    private static function sameAspectRatio(?array $before, ?array $after): bool
+    {
+        $before = [(int) ($before[0] ?? 0), (int) ($before[1] ?? 0)];
+        $after = [(int) ($after[0] ?? 0), (int) ($after[1] ?? 0)];
+        if (min($before) <= 0 || min($after) <= 0) {
+            return false;
+        }
+
+        return abs(($before[0] / $before[1]) / ($after[0] / $after[1]) - 1) <= 0.01;
+    }
+
+    /**
+     * Beliebige Datei der Mediathek durch eine neue Fassung ersetzen (V50-18). Name und Adresse bleiben, alle Verweise gelten
+     * weiter. Bilder dürfen das Format wechseln, andere Dateien brauchen dieselbe Endung.
+     *
+     * @param array<string,mixed> $file
+     * @return array<string,mixed>|WP_Error
+     */
+    public function replaceLibraryFile(array $file, string $relativePath): array|WP_Error
+    {
+        $path = $this->normalizeManagedRelativePath($relativePath);
+        $absolute = $path !== '' ? $this->resolveManagedAbsolutePath($path) : new WP_Error('invalid_target_path', '');
+        if ($absolute instanceof WP_Error || !is_file($absolute) || $this->isProtectedPath($path)) {
+            return new WP_Error('invalid_target_path', 'Die Datei wurde nicht gefunden.');
+        }
+        $extension = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
+        if ($this->isImageExtension($extension)) {
+            return $this->replaceManagedFile($file, $path);
+        }
+
+        $newExtension = strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+        if ($newExtension !== $extension) {
+            return new WP_Error('extension_mismatch', sprintf('Die neue Datei muss dieselbe Endung haben (.%s).', $extension));
+        }
+        $settings = $this->buildUploadValidationSettings($this->getSettings());
+        $validation = $this->validateFile($file, ['block_dangerous_types' => true] + $settings);
+        if ($validation instanceof WP_Error) {
+            return $validation;
+        }
+
+        // Erst neben die alte Datei legen, dann umbenennen: Zu keinem Zeitpunkt fehlt die Datei oder ist halb geschrieben.
+        $incoming = dirname($absolute) . DIRECTORY_SEPARATOR . '.replace-' . bin2hex(random_bytes(8)) . '.tmp';
+        if (!$this->moveIncomingReplacementFile((string) ($file['tmp_name'] ?? ''), $incoming) || !@rename($incoming, $absolute)) {
+            @unlink($incoming);
+
+            return new WP_Error('replacement_write_failed', 'Die neue Datei konnte nicht gespeichert werden.');
+        }
+        @touch($absolute);
+        $this->applyManagedMediaFileMode($absolute, $path);
+        $this->syncReplacedFileMeta($path, (string) ($file['name'] ?? basename($path)), false);
+
+        return [
+            'path' => $path,
+            'name' => basename($path),
+            'url' => MediaDeliveryService::getInstance()->buildAccessUrl($path, true),
+            'preview_url' => MediaDeliveryService::getInstance()->buildPreviewUrl($path),
+            'rebuilt_sizes' => 0,
+        ];
+    }
+
+    /**
+     * Zuschnitt eines Bildes (V50-16): als neue Datei daneben oder anstelle des Originals.
+     *
+     * @param array{x: float, y: float, w: float, h: float} $area Ausschnitt in Prozent des aufrecht gezeigten Bildes
+     * @return array<string,mixed>|WP_Error
+     */
+    public function cropLibraryImage(string $relativePath, array $area, bool $replace): array|WP_Error
+    {
+        $path = $this->normalizeManagedRelativePath($relativePath);
+        $absolute = $path !== '' ? $this->resolveManagedAbsolutePath($path) : new WP_Error('invalid_target_path', '');
+        if ($absolute instanceof WP_Error || !is_file($absolute) || $this->isProtectedPath($path)) {
+            return new WP_Error('invalid_target_path', 'Die Datei wurde nicht gefunden.');
+        }
+        $extension = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
+        if (!in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+            return new WP_Error('invalid_target_type', 'Dieses Bildformat lässt sich nicht zuschneiden.');
+        }
+        if ($extension === 'gif' && Media\AvifDerivativeService::isAnimatedGif($absolute)) {
+            return new WP_Error('animated', 'Animierte GIFs lassen sich nicht zuschneiden, die Animation ginge verloren.');
+        }
+
+        $settings = $this->getSettings();
+        $quality = max(60, min(100, (int) ($settings['jpeg_quality'] ?? 85)));
+        $temporary = Media\ChunkedUploadService::getInstance()->directory() . 'crop-' . bin2hex(random_bytes(16)) . '.tmp';
+        $cropped = $this->imageProcessor->crop($absolute, $temporary, $area, max(90, $quality));
+        if ($cropped instanceof WP_Error || !Media\LocalUploadSource::trust($temporary)) {
+            @unlink($temporary);
+
+            return $cropped instanceof WP_Error ? $cropped : new WP_Error('crop_failed', 'Der Zuschnitt konnte nicht gespeichert werden.');
+        }
+        $meta = $this->repository->getFileMeta($path);
+        $focus = Media\MediaPresentation::focusAfterCrop((array) ($meta[Media\MediaPresentation::META_FOCUS] ?? []), $area);
+        $file = ['name' => basename($path), 'type' => '', 'tmp_name' => $temporary, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize($temporary)];
+        try {
+            if ($replace) {
+                $result = $this->replaceManagedFile($file, $path);
+            } else {
+                $file['name'] = pathinfo($path, PATHINFO_FILENAME) . '-zuschnitt.' . $extension;
+                $folder = str_contains($path, '/') ? dirname($path) : '';
+                // Neben das Original, unter eigenem Namen, unabhängig von Datumsordnern.
+                $result = $this->uploadManagedFile($file, $folder, false, ['organize_month_year' => false, 'unique_filenames' => true]);
+            }
+        } finally {
+            Media\LocalUploadSource::discard($temporary);
+        }
+        if ($result instanceof WP_Error) {
+            return $result;
+        }
+        $keep = $replace ? [] : array_intersect_key($meta, array_flip(['category', 'tags', Media\MediaLicenseService::META_KEY]));
+        $this->repository->mergeFileMeta((string) $result['path'], $keep + [Media\MediaPresentation::META_FOCUS => $focus !== [] ? $focus : null]);
+
+        return $result + ['width' => $cropped[0], 'height' => $cropped[1]];
+    }
+
+    /** Verkleinertes JPEG für die Bildbeschreibung. Dateien von Mitgliedern verlassen den Server dafür nie. */
+    public function imageForDescription(string $relativePath): string|WP_Error
+    {
+        $path = $this->normalizeManagedRelativePath($relativePath);
+        $absolute = $path !== '' ? $this->resolveManagedAbsolutePath($path) : new WP_Error('invalid_target_path', '');
+        if ($absolute instanceof WP_Error || !is_file($absolute) || $this->isProtectedPath($path)) {
+            return new WP_Error('invalid_target_path', 'Die Datei wurde nicht gefunden.');
+        }
+        // Bilder aus dem Editor der Mitglieder liegen unter `editorjs/user-<id>/`.
+        if (preg_match('#^(?:member|editorjs/user-\d+)(?:/|$)#i', $path) === 1 || $this->isInSystemFolder($path)) {
+            return new WP_Error('private_file', 'Für Dateien von Mitgliedern und Systemordner gibt es keine Vorschläge.');
+        }
+
+        return $this->imageProcessor->jpegPreview($absolute);
+    }
+
+    /** @return array{x: int, y: int}|array{} */
+    public function getFocus(string $relativePath): array
+    {
+        return Media\MediaPresentation::normalizeFocus(
+            $this->repository->getFileMeta($this->normalizeManagedRelativePath($relativePath))[Media\MediaPresentation::META_FOCUS] ?? null
+        );
+    }
+
+    /** Fokuspunkt speichern; die Bildmitte entfernt ihn. */
+    public function setFocus(string $relativePath, mixed $focus): bool
+    {
+        $path = $this->normalizeManagedRelativePath($relativePath);
+        if ($path === '' || !$this->repository->pathExists($path)) {
+            return false;
+        }
+        $focus = Media\MediaPresentation::normalizeFocus($focus);
+
+        return $this->repository->mergeFileMeta($path, [Media\MediaPresentation::META_FOCUS => $focus !== [] ? $focus : null]);
+    }
+
+    private function syncReplacedFileMeta(string $relativePath, string $originalName, bool $keepFocus = true): void
     {
         $normalizedPath = $this->normalizeManagedRelativePath($relativePath);
         if ($normalizedPath === '') {
@@ -1045,7 +1302,8 @@ class MediaService {
             'uploader_id' => $uploaderId,
             'original_name' => function_exists('mb_substr') ? mb_substr($originalName, 0, 180, 'UTF-8') : substr($originalName, 0, 180),
             'category' => $category,
-        ]);
+            Media\MediaPresentation::META_REPLACED => time(),
+        ] + ($keepFocus ? [] : [Media\MediaPresentation::META_FOCUS => null]));
     }
 
 
@@ -1921,11 +2179,12 @@ class MediaService {
      * Wendet Pfad-Organisation, Dateinamensregeln, Maximalmaße und Thumbnails an.
      *
      * @param array<string,mixed> $file
+     * @param array<string,mixed> $overrides abweichende Einstellungen des CMS selbst, z. B. ohne Datumsordner
      * @return array<string,mixed>|WP_Error
      */
-    public function uploadManagedFile(array $file, string $targetPath = '', bool $memberContext = false): array|WP_Error
+    public function uploadManagedFile(array $file, string $targetPath = '', bool $memberContext = false, array $overrides = []): array|WP_Error
     {
-        $settings = $this->buildUploadValidationSettings($this->getSettings(), $memberContext);
+        $settings = $overrides + $this->buildUploadValidationSettings($this->getSettings(), $memberContext);
         $result = $this->uploadHandler->uploadFile($file, $targetPath, false, $settings);
 
         if ($result instanceof WP_Error) {
@@ -2003,6 +2262,11 @@ class MediaService {
             }
         }
 
+        // 4.4.1 (V50-18): Bis 4.4.0 zeigten erzeugte Größen nach dem Ersetzen weiter das alte Bild, ebenso WebP und AVIF, wenn
+        // die Automatik aus war. Vorhandene Fassungen vorher merken und nach dem Ersetzen aus dem neuen Bild neu erzeugen.
+        $previous = $this->existingDerivatives($targetAbsolutePath);
+        $previousSize = $backupPath !== null ? $this->readImageSize($backupPath, 'replace') : null;
+
         try {
             $quality = max(60, min(100, (int) ($settings['jpeg_quality'] ?? 85)));
             $replacementStored = $this->writeReplacementImage($file, $sourceExtension, $targetAbsolutePath, $targetExtension, $quality);
@@ -2012,9 +2276,22 @@ class MediaService {
                 return new WP_Error('replacement_write_failed', 'Die neue Bilddatei konnte nicht gespeichert werden.');
             }
 
+            // Fassungen gelten nur, wenn sie nicht älter als das Original sind.
+            @touch($targetAbsolutePath);
+            clearstatcache(true, $targetAbsolutePath);
             $this->applyManagedMediaFileMode($targetAbsolutePath, $normalizedTargetPath);
-            $this->processManagedImageUpload($targetAbsolutePath, basename($normalizedTargetPath), $settings, true);
-            $this->syncReplacedFileMeta($normalizedTargetPath, (string) ($file['name'] ?? basename($normalizedTargetPath)));
+            foreach ($previous['files'] as $derivative) {
+                @unlink($derivative);
+            }
+            // AVIF erst nach den Größen, sonst fehlten deren Fassungen.
+            $this->processManagedImageUpload($targetAbsolutePath, basename($normalizedTargetPath), ['auto_avif' => false] + $settings, true);
+            $this->rebuildDerivatives($targetAbsolutePath, $normalizedTargetPath, $previous, $settings);
+            $this->syncReplacedFileMeta(
+                $normalizedTargetPath,
+                (string) ($file['name'] ?? basename($normalizedTargetPath)),
+                self::sameAspectRatio($previousSize, $this->readImageSize($targetAbsolutePath, 'replace'))
+            );
+            $this->derivativeCandidateMemo = [];
 
             if ($backupPath !== null && is_file($backupPath)) {
                 @unlink($backupPath);
@@ -2025,6 +2302,7 @@ class MediaService {
                 'name' => basename($normalizedTargetPath),
                 'url' => MediaDeliveryService::getInstance()->buildAccessUrl($normalizedTargetPath, true),
                 'preview_url' => MediaDeliveryService::getInstance()->buildPreviewUrl($normalizedTargetPath),
+                'rebuilt_sizes' => count($previous['sizes']),
             ];
         } catch (\Throwable $exception) {
             $this->restoreManagedReplacementBackup($backupPath, $targetAbsolutePath);

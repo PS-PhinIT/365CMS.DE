@@ -6,6 +6,7 @@
  * mindestens einem öffentlich sichtbaren Inhalt steht:
  * - veröffentlichte Beiträge (`cms_post_publication_where()`, nicht im Papierkorb), Deutsch oder Englisch,
  * - veröffentlichte Seiten (Status `published`, `published_at` erreicht, nicht im Papierkorb),
+ * - öffentliche Felder vom Typ „Tabelle“ an veröffentlichten Beiträgen, Seiten und Einträgen (4.4.0),
  * - aktive Wissensdatenbank-Einträge (nicht im Papierkorb),
  * - eine Hub-Site (Hub-Sites sind über ihre Adresse immer öffentlich) oder eine andere Tabelle, die selbst öffentlich
  *   ist (Verschachtelung bis {@see self::MAX_DEPTH} Ebenen, Zyklen werden erkannt).
@@ -21,6 +22,11 @@ namespace CMS\Services\SiteTable;
 
 use CMS\Database;
 use CMS\Json;
+use CMS\Services\Content\CustomFields\CustomFieldDefinition;
+use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldReferences;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldTypes;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -133,6 +139,10 @@ final class SiteTableExportGuard
             }
         }
 
+        if ($this->inPublicCustomField($tableId)) {
+            return true;
+        }
+
         $kbColumns = ['content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links'];
         $kbFilter = implode(' OR ', array_map(static fn (string $c): string => "({$c} LIKE '%table%' AND {$c} LIKE ?)", $kbColumns));
         try {
@@ -146,6 +156,37 @@ final class SiteTableExportGuard
             // Wissensdatenbank-Tabelle fehlt (sehr alte Installation): kein öffentlicher Fundort.
             return false;
         }
+    }
+
+    /** 4.4.0 (V44-09): Tabelle in einem öffentlichen, sichtbaren Feld eines veröffentlichten Inhalts. */
+    private function inPublicCustomField(int $tableId): bool
+    {
+        $keys = array_filter(
+            CustomFieldDefinitionRepository::getInstance()->fields(),
+            static fn (CustomFieldDefinition $field): bool => $field->type === CustomFieldTypes::TABLE && $field->active && $field->public
+        );
+        if ($keys === []) {
+            return false;
+        }
+        $service = CustomFieldService::getInstance();
+        foreach (['posts', 'pages', 'content_entries'] as $table) {
+            $stmt = $this->db->execute(
+                "SELECT * FROM {$this->prefix}{$table} WHERE status = 'published' AND (published_at IS NULL OR published_at <= ?) AND trashed_at IS NULL AND custom_fields_json LIKE '%\"table:%'",
+                [date('Y-m-d H:i:s')]
+            );
+            while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
+                foreach (array_keys($keys) as $key) {
+                    $value = $service->publicValue((string) $row['custom_fields_json'], (string) $key, \cms_custom_fields_type($row), $row);
+                    if (is_string($value) && CustomFieldReferences::getInstance()->id($value) === $tableId) {
+                        $stmt->closeCursor();
+
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /** @param list<string> $params */

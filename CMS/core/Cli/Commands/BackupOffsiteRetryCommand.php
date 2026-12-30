@@ -44,7 +44,7 @@ final class BackupOffsiteRetryCommand extends AbstractCommand
             return RunResult::failure(RunResult::ERROR, $skipped, trim('Die Sperrdatei für Sicherungen konnte nicht angelegt werden. ' . (string) ($result['advice'] ?? '')), $data);
         }
         if ($data['uploaded'] < $data['retried']) {
-            return RunResult::failure(RunResult::ERROR, 'offsite_failed', ($data['retried'] - $data['uploaded']) . ' von ' . $data['retried'] . ' Offsite-Kopien sind fehlgeschlagen (System → Backups → Offsite).', $data);
+            return RunResult::failure(RunResult::ERROR, 'offsite_failed', ($data['retried'] - $data['uploaded']) . ' von ' . $data['retried'] . ' Offsite-Kopien sind fehlgeschlagen (Einstellungen → Backup-Einstellungen → Offsite).', $data);
         }
 
         return RunResult::ok($data['retried'] === 0 ? 'Keine Offsite-Kopie ausstehend.' : $data['uploaded'] . ' Offsite-Kopie(n) hochgeladen.', $data);

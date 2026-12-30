@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | KI-Assets
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** User and technical reference for the AI-related JavaScript and the server-side AI layer.
 
 # 365CMS AI: Assets

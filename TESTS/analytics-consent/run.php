@@ -65,6 +65,11 @@ namespace {
     analyticsAssert(in_array('https://www.googletagmanager.com', $csp['script-src'], true) && in_array('https://connect.facebook.net', $csp['script-src'], true), 'Anbieter-Hosts fehlen in script-src.');
     analyticsAssert(!in_array("'unsafe-inline'", array_merge(...array_values($csp)), true), 'CSP darf nicht aufgeweicht werden.');
 
+    // 4.4.2 (V50-29): Consent Mode nur mit einem Google-Anbieter, ab Werk an, abschaltbar
+    analyticsAssert($config['consentMode'] === true, 'Consent Mode fehlt trotz GA4 und GTM.');
+    analyticsAssert(analyticsRenderer(['analytics_matomo_url' => 'https://stats.example.org/'])->getClientConfig()['consentMode'] === false, 'Consent Mode ohne Google-Anbieter.');
+    analyticsAssert(analyticsRenderer(['analytics_ga4_id' => 'G-ABC12345', 'analytics_consent_mode' => '0'])->getClientConfig()['consentMode'] === false, 'Consent Mode lässt sich nicht abschalten.');
+
     // 4) Manipulierte IDs/URLs werden verworfen
     $evil = analyticsRenderer([
         'analytics_ga4_id' => "G-ABC');alert(1);//",
@@ -117,6 +122,21 @@ namespace {
         analyticsAssert($browser['statistik_waehlbar'] === true && $browser['statistik']['cookie'] === ['necessary', 'analytics'], 'Kategorie „analytics“ nicht einzeln wählbar.');
         analyticsAssert($browser['statistik']['external'] === ['stats.example.org/matomo.js'], 'Teilzustimmung lädt andere Anbieter: ' . implode(', ', $browser['statistik']['external']));
         analyticsAssert($browser['widerruf']['cookie'] === ['necessary'] && $browser['widerruf']['neu_geladen'] === 1 && $browser['widerruf']['external'] === [], 'Widerruf lädt nicht neu oder lädt weiter Anbieter.');
+        // 4.4.2 (V50-29): erst Vorgabe „denied“, dann der Stand der Einwilligung, dann Google. Ohne Einwilligung weder Skript noch dataLayer.
+        $granted = static function (array $layer): array {
+            $states = array_values(array_filter($layer, static fn (array $entry): bool => ($entry[0] ?? '') === 'consent'));
+
+            return array_map(static fn (array $entry): array => [$entry[1], array_keys(array_filter($entry[2], static fn (string $state): bool => $state === 'granted'))], $states);
+        };
+        analyticsAssert($browser['cm_ohne'] === ['layer' => 'undefined', 'external' => []], 'Consent Mode wirkt schon vor der Einwilligung: ' . json_encode($browser['cm_ohne']));
+        analyticsAssert($granted($browser['cm_statistik']['layer']) === [['default', ['security_storage']], ['update', ['analytics_storage', 'security_storage']]], 'Einwilligung in Statistik falsch gemeldet: ' . json_encode($browser['cm_statistik']['layer']));
+        analyticsAssert(array_column($browser['cm_statistik']['layer'], 0) === ['consent', 'set', 'consent', 'js', 'config'] && $browser['cm_statistik']['layer'][1][2] === true, 'Consent-Stand muss vor GA4 stehen: ' . json_encode($browser['cm_statistik']['layer']));
+        analyticsAssert($browser['cm_statistik']['external'] === ['www.googletagmanager.com/gtag/js'], 'Statistik lädt mehr als GA4.');
+        $states = $granted($browser['cm_beides']['layer']);
+        analyticsAssert(count($states) === 3 && $states[2] === ['update', ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization', 'security_storage']], 'Erweiterte Einwilligung falsch gemeldet: ' . json_encode($states));
+        analyticsAssert($browser['cm_beides']['external'] === ['www.googletagmanager.com/gtm.js'], 'Marketing lädt den Tag Manager nicht genau einmal.');
+        analyticsAssert($granted($browser['cm_marketing']['layer'])[1] === ['update', ['ad_storage', 'ad_user_data', 'ad_personalization', 'security_storage']], 'Nur Marketing: Statistik muss „denied“ bleiben.');
+        analyticsAssert($granted($browser['cm_aus']['layer']) === [], 'Abgeschalteter Consent Mode sendet trotzdem.');
         analyticsAssert(!in_array('_pk_id.1.abcd', $browser['widerruf']['cookies'], true) && in_array('eigenes', $browser['widerruf']['cookies'], true), 'Widerruf löscht die Matomo-Cookies nicht oder fremde Cookies mit.');
         // AP-16.3 (TMP-AP16-6): Ohne gespeicherte Entscheidung rief sich getUserPreferences() endlos selbst auf.
         analyticsAssert(($browser['ohne']['fehler'] ?? null) === [], 'Seitenfehler ohne Entscheidung: ' . json_encode($browser['ohne']['fehler'] ?? null, JSON_UNESCAPED_UNICODE));
@@ -125,6 +145,7 @@ namespace {
         // 8) Audit 4.2.0 (AP-17 INFO-4, AP-16.3): Einbettungen mit Einwilligung unter erzwungener CSP mit Trusted Types.
         //    Platzhalter aus EmbedConsent; vor dem Klick keine Anfrage beim Anbieter, nach dem Klick genau ein iframe mit der
         //    datensparsamen Adresse, „künftig ohne Rückfrage“ setzt die Kategorie external_media, Widerruf entlädt.
+        require_once ABSPATH . 'core/Services/EditorJs/EmbedProviders.php';
         require_once ABSPATH . 'core/Services/EditorJs/EmbedConsent.php';
         $embeds = [
             ['https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1&start=30', 'Big Buck Bunny', 'Mit Untertitel'],
@@ -139,7 +160,8 @@ namespace {
         }
         $embedInput = tempnam(sys_get_temp_dir(), 'cms-embed-');
         file_put_contents($embedInput, json_encode([
-            'frameSources' => \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES,
+            'frameSources' => \CMS\Services\EditorJs\EmbedProviders::frameSources(),
+            'allowed' => \CMS\Services\EditorJs\EmbedProviders::allowedFrames(),
             'placeholders' => $placeholders,
             'control' => '<iframe src="https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ" title="Kontrolle"></iframe>',
         ]));

@@ -4,7 +4,7 @@
  *
  * Konfiguration (Kommaliste, Konstante hat Vorrang vor der Admin-Einstellung):
  *   - `CMS_TRUSTED_PROXIES` in config/app.php oder Option `security_trusted_proxies`
- *     (Admin → Sicherheit → Firewall → „Proxy / CDN & Client-IP“).
+ *     (Einstellungen → Firewall → „Proxy / CDN & Client-IP“).
  *   - Einträge: einzelne IPs, CIDR-Bereiche (IPv4/IPv6) und Schlüsselwörter
  *       `cloudflare` = mitgelieferte Cloudflare-Netze (Standard, wenn nichts gesetzt ist;
  *                      Cloudflare überschreibt CF-Connecting-IP/X-Forwarded-For selbst)

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Weiterleitungen & 404-Monitor
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Routen:** `/admin/redirect-manager`, `/admin/not-found-monitor` | **Capability:** `manage_settings` | **Core-Modul:** `seo`
 
 ## English (summary)
@@ -95,7 +95,7 @@ Seit 4.3.6 entstehen dabei keine Schleifen mehr:
 
 ### Datenschutz
 
-Das 404-Protokoll speichert den User-Agent und die gekürzte IP-Adresse (IPv4 ohne letztes Oktett, IPv6 nur die ersten 48 Bit, `TrackingService::anonymizeIp()`, seit 4.2.17; vorher die volle Adresse). Die Tabelle wächst höchstens auf 20.000 Pfade (`NOT_FOUND_LOG_MAX_ROWS`; neue Pfade werden danach nicht mehr erfasst, bekannte weiter gezählt). Einträge, deren letztes Auftreten länger als 90 Tage zurückliegt, löscht der tägliche Löschlauf (Regel `not_found_logs`, änderbar unter *Recht & Datenschutz → Löschfristen*, [../legal/DATA-RETENTION.md](../legal/DATA-RETENTION.md)). `clear_logs` leert das Protokoll sofort. In der Datenschutzerklärung berücksichtigen.
+Das 404-Protokoll speichert den User-Agent und die gekürzte IP-Adresse (IPv4 ohne letztes Oktett, IPv6 nur die ersten 48 Bit, `TrackingService::anonymizeIp()`, seit 4.2.17; vorher die volle Adresse). Die Tabelle wächst höchstens auf 20.000 Pfade (`NOT_FOUND_LOG_MAX_ROWS`; neue Pfade werden danach nicht mehr erfasst, bekannte weiter gezählt). Einträge, deren letztes Auftreten länger als 90 Tage zurückliegt, löscht der tägliche Löschlauf (Regel `not_found_logs`, änderbar unter *Einstellungen → Löschfristen*, [../legal/DATA-RETENTION.md](../legal/DATA-RETENTION.md)). `clear_logs` leert das Protokoll sofort. In der Datenschutzerklärung berücksichtigen.
 
 ### Tabellen
 

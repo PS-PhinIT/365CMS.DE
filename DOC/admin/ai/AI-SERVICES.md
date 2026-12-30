@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: KI-Dienste (AI Services)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Routen:** `/admin/ai-services`, `/admin/ai-translation`, `/admin/ai-content-creator`, `/admin/ai-seo-creator`, `/admin/ai-settings` | **Core-Modul:** `ai_services` | **CSRF-Aktion:** `admin_ai_services`
 
 ## English (summary)
@@ -31,8 +31,21 @@ Aktionen werden nur im passenden Bereich akzeptiert; unbekannte Aktionen werden 
 | Einstellungen ändern | `manage_settings` |
 | Editor-Übersetzung | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_translation` oder Bearbeitungsrecht (`manage_pages` / `edit_all_posts`) |
 | SEO-Metadaten im Editor | Rolle `admin`, dazu `manage_ai_services`, `manage_settings`, `use_ai_seo_meta` oder Bearbeitungsrecht |
+| Alternativtext-Vorschlag in der Mediathek | Rolle `admin` und `manage_media` |
 
-Wie der gesamte Adminbereich setzen alle Seiten und KI-Endpunkte die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)). Die Rechte `use_ai_translation`, `use_ai_rewrite`, `use_ai_summary` und `use_ai_seo_meta` stehen zwar in der Standardrolle Redakteur, wirken aber derzeit nur für Admins; die Rollenmatrix kennzeichnet sie als „derzeit nur Admin“. KI-Funktionen für weitere Rollen (mit Kontingent je Rolle) sind für 4.4 vorgesehen.
+Alle KI-Seiten und die Endpunkte des Beitrags- und Seiteneditors setzen die Rolle `admin` voraus ([../users-groups/RBAC.md](../users-groups/RBAC.md)).
+
+### KI für weitere Rollen (seit 4.4.3)
+
+Im Editor [eigener Inhaltstypen](../pages-posts/CONTENT-TYPES.md) gibt es drei Schaltflächen: *Kurztext mit KI vorschlagen* (`use_ai_summary`), *Kurztext mit KI überarbeiten* (`use_ai_rewrite`) und *Mit KI aus dem Deutschen übersetzen* (`use_ai_translation`). Admins sehen sie, sobald die Funktion eingeschaltet und beim aktiven Provider freigegeben ist. Andere Rollen brauchen zusätzlich:
+
+1. das Bearbeitungsrecht am Inhaltstyp (`edit_content_<typ>` oder `manage_content_<typ>`),
+2. das Recht `use_ai_*` der Funktion,
+3. ein Kontingent unter *KI-Einstellungen → Quotas & technische Limits → KI für weitere Rollen*: Anfragen und Zeichen je Konto und Tag. Es ersetzt für diese Konten das allgemeine Tageskontingent; ein leeres Feld lässt die KI für die Rolle zu.
+
+Kontingente für Provider-Aufrufe je Konto und Anfragen je Provider und Monat gelten für alle. Eine Übersetzung läuft Block für Block und zählt je 40 Blöcke als eine Anfrage (bei Admins immer als eine); als Zeichen zählen auch die Strukturdaten der Blöcke. Ist das Kontingent verbraucht, sagt der Editor das. Die Vorschläge stehen nur im Formular, lassen sich rückgängig machen und werden erst mit dem Speichern übernommen. Datenweitergabe an externe Provider gilt auch hier nur nach ausdrücklicher Freigabe.
+
+Endpunkt: `POST /admin/ai-assist` (CSRF-Aktion `admin_ai_assist`).
 
 ### Provider
 
@@ -44,6 +57,7 @@ Unterstützte Typen: `mock` (lokal, Standard), `openai`, `mistral`, `openrouter`
 
 - **Übersetzen:** Button „Mit AI nach EN übersetzen“ im Seiten-/Beitragseditor; blockweise Requests, Vorschau/Diff vor Übernahme.
 - **SEO-Metadaten:** erzeugt Meta-Titel, -Beschreibung, Fokus-Keyphrase, Social-Texte u. a. aus dem Inhalt; nur sichtbar, wenn `ai_services_enabled`, `ai_seo_meta_enabled` und `ai_editorjs_enabled` aktiv sind und der Provider die Editor-Sprache erlaubt.
+- **Alternativtexte (seit 4.4.1):** *Medien → Bild bearbeiten → Vorschlag erzeugen*. Ab Werk aus. Nötig sind `ai_alt_text_enabled`, die Freigabe *Bilder (Alternativtexte)* beim aktiven Anbieter und ein Modell, das Bilder verarbeitet; bei externen Anbietern zusätzlich die Datenweitergabe. Übertragen wird ein verkleinertes JPEG ohne Metadaten und Dateiname. Je Bild zählen 1000 Zeichen zum Kontingent.
 - Ergebnisse sind immer Vorschläge; gespeichert wird erst mit dem normalen Speichern.
 
 ### Typische Einrichtung

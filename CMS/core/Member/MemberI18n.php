@@ -33,7 +33,8 @@ final class MemberI18n
     {
         $locale = strtolower(trim((string) $locale));
 
-        return str_starts_with($locale, 'en') ? 'en' : 'de';
+        // Weitere Inhaltssprachen ohne eigenen Katalog: Englisch (wie `Forms\FormI18n`).
+        return str_starts_with($locale, 'en') || \CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($locale) ? 'en' : 'de';
     }
 
     public static function siteLocale(): string
@@ -63,7 +64,11 @@ final class MemberI18n
 
         try {
             if (class_exists(\CMS\Router::class) && defined('DB_NAME')) {
-                return self::$requestLocale = self::normalizeLocale(\CMS\Router::instance()->getRequestLocale());
+                $context = \CMS\Router::instance()->getRequestContext();
+                // Ohne Sprachpräfix gilt die Sprache der Website; der Router meldet dort immer `de`.
+                if (!empty($context['is_localized'])) {
+                    return self::$requestLocale = self::normalizeLocale($context['locale']);
+                }
             }
         } catch (\Throwable) {
         }
@@ -99,6 +104,27 @@ final class MemberI18n
         }
 
         return $text;
+    }
+
+    /** Fester deutscher Text aus dem Kern in der Sprache der Seite (Meldungen, Sicherheitsempfehlungen, Feldnamen). */
+    public static function fixed(string $text): string
+    {
+        return self::locale() === 'en' ? \CMS\Services\FixedTextTranslator::translate($text) : $text;
+    }
+
+    /** Adresse des Mitgliederbereichs mit dem Sprachpräfix der Anfrage (`/member/profile` → `/en/member/profile`). */
+    public static function path(string $path): string
+    {
+        if (preg_match('#^/(?:member|dashboard)(?:[/?\#]|$)#', $path) !== 1) {
+            return $path;
+        }
+        try {
+            $context = class_exists(\CMS\Router::class, false) && defined('DB_NAME') ? \CMS\Router::instance()->getRequestContext() : [];
+        } catch (\Throwable) {
+            $context = [];
+        }
+
+        return !empty($context['is_localized']) ? '/' . $context['locale'] . $path : $path;
     }
 
     /**
@@ -167,6 +193,7 @@ final class MemberI18n
                 $options = \CMS\Services\OptionStore::getInstance();
                 $storedDate = (string) ($options->get('date_format') ?? '');
                 $storedTime = (string) ($options->get('time_format') ?? '');
+                $storedDate = $storedDate === 'long' ? 'd.m.Y' : $storedDate;
                 if (in_array($storedDate, ['d.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true)) {
                     $dateFormat = $storedDate;
                 }

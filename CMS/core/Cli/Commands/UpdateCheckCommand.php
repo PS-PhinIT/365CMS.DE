@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** `update:check` (4.3.0): verfügbares Core-Update wie *System → Updates*; installiert wird über die Konsole nicht (D43-08). */
+/** `update:check` (4.3.0): verfügbares Core-Update wie *Updates*; installiert wird über die Konsole nicht (D43-08). */
 final class UpdateCheckCommand extends AbstractCommand
 {
     /** Felder des Update-Eintrags, die die Konsole zeigt (ohne Changelog-Text und Download-Adressen). */
@@ -67,7 +67,13 @@ final class UpdateCheckCommand extends AbstractCommand
             $data['update_available'] = false;
             unset($data['manual_reason']);
 
-            return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter System → Updates prüfen.', $data);
+            return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter Updates prüfen.', $data);
+        }
+        if (!empty($update['check_failed'])) {
+            $data['latest_version'] = null;
+            $data['update_available'] = false;
+
+            return RunResult::failure(RunResult::ERROR, 'update_source_unreachable', 'Die Update-Quelle ist nicht erreichbar; ob es eine neuere Version gibt, ist nicht bekannt.', $data);
         }
         $latest = $data['latest_version'] ?? null;
         if ($latest !== null) {
@@ -78,7 +84,7 @@ final class UpdateCheckCommand extends AbstractCommand
                     $data['update_available'] = false;
                     unset($data['manual_reason']);
 
-                    return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter System → Updates prüfen.', $data);
+                    return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter Updates prüfen.', $data);
                 }
                 $warnings[] = 'Die Update-Quelle meldet keine gültige Versionsnummer (x.y.z).';
             } else {
@@ -89,7 +95,7 @@ final class UpdateCheckCommand extends AbstractCommand
         if (!$data['update_available']) {
             return RunResult::ok('Kein Core-Update verfügbar (installiert ' . ($data['current_version'] ?? '?') . ').', $data, $warnings);
         }
-        $warnings = $data['critical'] ? ['Kritisches Update: zeitnah installieren (System → Updates).'] : [];
+        $warnings = $data['critical'] ? ['Kritisches Update: zeitnah installieren (Updates).'] : [];
 
         return RunResult::ok('Core-Update verfügbar: ' . ($data['current_version'] ?? '?') . ' → ' . ($data['latest_version'] ?? '?') . '.', $data, $warnings);
     }

@@ -283,7 +283,7 @@ ksort($channelSummary);
                                     <th>Kanal</th>
                                     <th>Größe</th>
                                     <th>Geändert</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

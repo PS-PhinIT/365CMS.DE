@@ -109,7 +109,7 @@ $ccDate = static function (string $value): string {
                                 <th><?php echo $ccT('content_changes.col.content'); ?></th>
                                 <th><?php echo $ccT('content_changes.col.change'); ?></th>
                                 <th><?php echo $ccT('content_changes.col.user'); ?></th>
-                                <th class="w-1"></th>
+                                <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                             </tr>
                         </thead>
                         <tbody>

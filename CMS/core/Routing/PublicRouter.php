@@ -69,7 +69,7 @@ final class PublicRouter
     }
 
     /**
-     * Minimaler Health-Endpunkt für Monitoring (Diagnose → Health-Check).
+     * Minimaler Health-Endpunkt für Monitoring (Website-Zustand → Systemprüfung).
      * Nur aktiv, wenn `monitor_health_endpoint_enabled` = 1; gibt keine Systemdetails preis.
      */
     public function renderHealth(): void
@@ -299,6 +299,7 @@ final class PublicRouter
 
     public function renderMfaChallenge(): void
     {
+        Services\FixedTextTranslator::bufferFor($this->router->getRequestLocale());
         if (empty($_SESSION['mfa_pending_user_id'])) {
             $this->router->redirect($this->getPublicAuthPath('login'));
             return;
@@ -540,6 +541,7 @@ JS;
 
         $auth = Auth::instance();
         $security = Security::instance();
+        Services\FixedTextTranslator::bufferFor($this->router->getRequestLocale());
         try {
             $setup = $auth->setupMfaSecret($userId);
         } catch (Services\WeakEncryptionKeyException) {
@@ -1160,9 +1162,9 @@ JS;
         );
 
         if ($result === false) {
-            $this->flashCommentFormState($postId, 'error', 'Kommentar konnte nicht gespeichert werden. Bitte prüfe deine Eingaben.', $commentFormValues);
+            $this->flashCommentFormState($postId, 'error', \CMS\Services\TranslationService::forRequest('theme.comments.save_failed'), $commentFormValues);
         } else {
-            $this->flashCommentFormState($postId, 'success', 'Kommentar gespeichert und zur Moderation eingereicht.');
+            $this->flashCommentFormState($postId, 'success', \CMS\Services\TranslationService::forRequest('theme.comments.saved'));
         }
 
         $this->router->redirect($redirectTarget);

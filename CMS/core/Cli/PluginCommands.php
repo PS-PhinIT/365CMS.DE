@@ -25,8 +25,8 @@ final class PluginCommands
 
     /** Namensräume des Core, auch solche, die erst später Befehle bekommen. */
     public const RESERVED_NAMESPACES = [
-        'alerts', 'backup', 'cache', 'check', 'cli', 'community', 'core', 'cron', 'diagnose', 'help', 'maintenance', 'media',
-        'queue', 'retention', 'schema', 'search', 'sitemap', 'status', 'system', 'update', 'user', 'webhooks',
+        'alerts', 'backup', 'cache', 'check', 'cli', 'community', 'core', 'cron', 'diagnose', 'help', 'files', 'maintenance', 'media',
+        'plugin', 'queue', 'retention', 'sbom', 'schema', 'search', 'sitemap', 'status', 'system', 'update', 'user', 'webhooks',
     ];
 
     /** Name, den ein Plugin anmelden dürfte (Muster, kein Core-Namensraum). */

@@ -112,7 +112,10 @@ final class SeoSchemaRenderer
                 $things[] = $breadcrumb;
             }
         } else {
-            $primary = $this->buildPrimarySchemaThing($schemaType, $payload);
+            $entity = is_array($payload['schema_entity'] ?? null) ? $payload['schema_entity'] : [];
+            $primary = is_string($entity['@type'] ?? null)
+                ? new Thing(type: $entity['@type'], props: array_diff_key($entity, ['@type' => true, '@context' => true]))
+                : $this->buildPrimarySchemaThing($schemaType, $payload);
             if ($primary !== null) {
                 $things[] = $primary;
             }
@@ -203,7 +206,7 @@ final class SeoSchemaRenderer
         ];
 
         $authorName = trim((string) ($payload['author_name'] ?? ''));
-        // FUN-410-46: SEO → Schema „Person / Author“ steuert die Autorenangabe.
+        // FUN-410-46: SEO → Strukturierte Daten „Person / Author“ steuert die Autorenangabe.
         if ($authorName !== '' && $this->settings->getSetting('schema_person_enabled', '1') !== '0') {
             $props['author'] = new Thing(type: 'Person', props: ['name' => $authorName]);
         }
@@ -351,7 +354,10 @@ final class SeoSchemaRenderer
             if ($sitePath !== '' && str_starts_with($path, $sitePath)) {
                 $path = substr($path, strlen($sitePath)) ?: '/';
             }
-            $locale = preg_match('#^/en(?:/|$)#', $path) === 1 ? 'en' : 'de';
+            $locale = strtolower((string) (\CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($path)['locale'] ?? 'de'));
+        }
+        if (\CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            return \CMS\Services\Content\Translation\LocaleRegistry::languageTag($locale);
         }
 
         return str_starts_with($locale, 'en') ? 'en' : 'de-DE';

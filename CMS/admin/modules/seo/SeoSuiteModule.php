@@ -10,13 +10,16 @@ use CMS\AuditLogger;
 use CMS\Services\AnalyticsService;
 use CMS\Services\CsvExchange;
 use CMS\Services\IndexingService;
-use CMS\Services\PermalinkService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Links\InternalLinkAdvisor;
+use CMS\Services\Links\LinkCheckService;
+use CMS\Services\Links\LinkReplacer;
+use CMS\Services\Links\LinkTarget;
 use CMS\Services\RedirectService;
 use CMS\Services\SEO\PostSeoMetaCsvService;
 use CMS\Services\SEO\SearchEngineVerification;
 use CMS\Services\SEOService;
 use CMS\Services\SeoAnalysisService;
-use CMS\Services\SeoBrokenLinkService;
 use CMS\Services\SeoTrendService;
 
 final class SeoSuiteModule
@@ -60,7 +63,6 @@ final class SeoSuiteModule
 		'seo_technical_noindex_archives' => '0',
 		'seo_technical_noindex_tags' => '0',
 		'seo_technical_pagination_rel' => '1',
-		'seo_technical_broken_link_scan' => '1',
 		// Linkregel für als Anzeige gekennzeichnete Beiträge (4.3.5, D435-06): externe Links zusätzlich nofollow.
 		'seo_sponsored_add_nofollow' => '1',
 		// Sichtbarer Werbehinweis „(Werbung)“ hinter Werbelinks nicht gekennzeichneter Beiträge (4.3.5, D435-18), Standard aus.
@@ -90,6 +92,7 @@ final class SeoSuiteModule
 		'seo_analytics_exclude_admins' => '1',
 		'seo_analytics_respect_dnt' => '1',
 		'seo_analytics_anonymize_ip' => '1',
+		'seo_analytics_consent_mode' => '1',
 		'seo_analytics_web_vitals_enabled' => '1',
 		'seo_analytics_web_vitals_sample_rate' => '100',
 	];
@@ -118,6 +121,9 @@ final class SeoSuiteModule
 		'never',
 	];
 
+	/** Beispielzeilen in den Bereichen Meta und Schema. */
+	private const EXAMPLE_ROWS = 8;
+
 	private Database $db;
 	private string $prefix;
 	private SEOService $seoService;
@@ -125,7 +131,6 @@ final class SeoSuiteModule
 	private AnalyticsService $analyticsService;
 	private IndexingService $indexingService;
 	private RedirectService $redirectService;
-	private SeoBrokenLinkService $brokenLinkService;
 	private SeoTrendService $trendService;
 	private ?array $knownSiteAuthorities = null;
 
@@ -138,7 +143,6 @@ final class SeoSuiteModule
 		$this->analyticsService = AnalyticsService::getInstance();
 		$this->indexingService = IndexingService::getInstance();
 		$this->redirectService = RedirectService::getInstance();
-		$this->brokenLinkService = SeoBrokenLinkService::getInstance();
 		$this->trendService = SeoTrendService::getInstance();
 	}
 
@@ -152,7 +156,7 @@ final class SeoSuiteModule
 			'section' => $section,
 			'overview' => $overview,
 			'dashboard' => $this->getDashboardData($decoratedAuditRows, $overview),
-			'analytics' => $this->getAnalyticsData($decoratedAuditRows),
+			'analytics' => $this->getAnalyticsData(),
 			'audit' => $this->getAuditData($decoratedAuditRows),
 			'meta' => $this->getMetaData($decoratedAuditRows),
 			'social' => $this->getSocialData($decoratedAuditRows),
@@ -175,7 +179,21 @@ final class SeoSuiteModule
 			];
 		}
 
-		$context = $this->buildSectionContext();
+		if ($section === 'broken_links') {
+			return ['section' => 'broken_links', 'broken_links' => $this->getBrokenLinksData($_GET)];
+		}
+
+		if ($section === 'internal_links') {
+			return ['section' => 'internal_links', 'internal_links' => $this->getInternalLinksData($_GET)];
+		}
+
+		// Analysen zeigen Aufrufzahlen, keine Inhalte.
+		if ($section === 'analytics') {
+			return ['section' => 'analytics', 'analytics' => $this->getAnalyticsData()];
+		}
+
+		// Meta und Schema zeigen nur wenige Beispiele; dafür müssen nicht alle Inhalte geladen und bewertet werden.
+		$context = $this->buildSectionContext(in_array($section, ['meta', 'schema'], true) ? self::EXAMPLE_ROWS : null);
 		$overview = $context['overview'];
 		$decoratedAuditRows = $context['audit_rows'];
 
@@ -185,14 +203,10 @@ final class SeoSuiteModule
 				'overview' => $overview,
 				'dashboard' => $this->getDashboardData($decoratedAuditRows, $overview),
 			],
-			'analytics' => [
-				'section' => 'analytics',
-				'analytics' => $this->getAnalyticsData($decoratedAuditRows),
-			],
 			'audit' => [
 				'section' => 'audit',
 				'overview' => $overview,
-				'audit' => $this->getAuditData($decoratedAuditRows),
+				'audit' => $this->getAuditData($decoratedAuditRows, $_GET),
 			],
 			'meta' => [
 				'section' => 'meta',
@@ -238,12 +252,17 @@ final class SeoSuiteModule
 			'write_indexnow_key_file' => $this->writeIndexNowKeyFile(),
 			'flush_indexnow_queue' => $this->flushIndexNowQueue(),
 			'clear_indexnow_queue' => $this->clearIndexNowQueue(),
-			'run_broken_link_scan' => $this->brokenLinkService->runScan('manual'),
-			'ignore_broken_link_target' => $this->brokenLinkService->ignorePath((string)($post['target_path'] ?? '')),
-			'unignore_broken_link_target' => $this->brokenLinkService->removeIgnoredPath((string)($post['target_path'] ?? '')),
+			'run_link_check' => LinkCheckService::getInstance()->runManually(),
+			'save_link_check_settings' => $this->saveLinkCheckSettings($post),
+			'recheck_link' => LinkCheckService::getInstance()->recheck((int)($post['target_id'] ?? 0)),
+			'ignore_link' => LinkCheckService::getInstance()->setIgnored((int)($post['target_id'] ?? 0), true),
+			'unignore_link' => LinkCheckService::getInstance()->setIgnored((int)($post['target_id'] ?? 0), false),
+			'replace_link' => (new LinkReplacer(LinkCheckService::getInstance()))->apply((int)($post['target_id'] ?? 0), (string)($post['new_url'] ?? ''), (int)(\CMS\Auth::getCurrentUser()->id ?? 0)),
+			'redirect_link' => $this->redirectLink($post),
 			'save_analytics_settings' => $this->saveAnalyticsSettings($post),
 			'save_audit_item' => $this->saveAuditItem($post),
 			'save_robots' => $this->saveRobotsTxt(),
+			'save_ai_crawlers' => $this->saveAiCrawlers($post),
 			default => ['success' => false, 'error' => 'Unbekannte SEO-Aktion für Bereich „' . $section . '“.'],
 		};
 	}
@@ -364,29 +383,38 @@ final class SeoSuiteModule
 
 	public function saveSocialDefaults(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_social_default_og_type' => $this->normalizeAllowedValue((string)($post['default_og_type'] ?? 'website'), self::ALLOWED_OG_TYPES, 'website'),
 			'seo_social_default_image' => $this->normalizeOptionalUrl((string)($post['default_image'] ?? ''), true),
 			'seo_social_default_twitter_card' => $this->normalizeAllowedValue((string)($post['default_twitter_card'] ?? 'summary_large_image'), self::ALLOWED_TWITTER_CARDS, 'summary_large_image'),
 			'seo_social_brand_name' => trim((string)($post['brand_name'] ?? '')),
 			'seo_social_facebook_page' => $this->normalizeOptionalUrl((string)($post['facebook_page'] ?? ''), false),
 			'seo_social_twitter_profile' => trim((string)($post['twitter_profile'] ?? '')),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_social_default_image' => ['Standardbild', $post['default_image'] ?? ''],
+			'seo_social_facebook_page' => ['Facebook-Seite', $post['facebook_page'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Social-Media-Defaults gespeichert.'];
+		return ['success' => true, 'message' => 'Social-Media-Defaults gespeichert.' . $rejected];
 	}
 
 	public function saveSchemaDefaults(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_schema_organization_enabled' => !empty($post['organization_enabled']) ? '1' : '0',
 			'seo_schema_breadcrumb_enabled' => !empty($post['breadcrumb_enabled']) ? '1' : '0',
 			'seo_schema_person_enabled' => !empty($post['person_enabled']) ? '1' : '0',
 			'seo_schema_org_name' => trim((string)($post['org_name'] ?? '')),
 			'seo_schema_org_logo' => $this->normalizeOptionalUrl((string)($post['org_logo'] ?? ''), true),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_schema_org_logo' => ['Logo der Organisation', $post['org_logo'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Schema-Standards gespeichert.'];
+		return ['success' => true, 'message' => 'Schema-Standards gespeichert.' . $rejected];
 	}
 
 	public function saveTechnicalSettings(array $post): array
@@ -397,7 +425,6 @@ final class SeoSuiteModule
 			'seo_technical_noindex_archives' => !empty($post['noindex_archives']) ? '1' : '0',
 			'seo_technical_noindex_tags' => !empty($post['noindex_tags']) ? '1' : '0',
 			'seo_technical_pagination_rel' => !empty($post['pagination_rel']) ? '1' : '0',
-			'seo_technical_broken_link_scan' => !empty($post['broken_link_scan']) ? '1' : '0',
 			'seo_sponsored_add_nofollow' => !empty($post['sponsored_add_nofollow']) ? '1' : '0',
 			'seo_sponsored_link_marker' => !empty($post['sponsored_link_marker']) ? '1' : '0',
 		]);
@@ -601,7 +628,7 @@ final class SeoSuiteModule
 
 	public function saveAnalyticsSettings(array $post): array
 	{
-		$this->persistSettings([
+		$values = [
 			'seo_analytics_ga4_id' => $this->normalizeTrackingId((string)($post['ga4_id'] ?? ''), '/^G-[A-Z0-9\-]+$/i'),
 			'seo_analytics_matomo_url' => $this->normalizeOptionalUrl((string)($post['matomo_url'] ?? ''), false),
 			'seo_analytics_matomo_site_id' => $this->normalizePositiveIntString($post['matomo_site_id'] ?? '1', '1'),
@@ -610,11 +637,19 @@ final class SeoSuiteModule
 			'seo_analytics_exclude_admins' => !empty($post['exclude_admins']) ? '1' : '0',
 			'seo_analytics_respect_dnt' => !empty($post['respect_dnt']) ? '1' : '0',
 			'seo_analytics_anonymize_ip' => !empty($post['anonymize_ip']) ? '1' : '0',
+			'seo_analytics_consent_mode' => !empty($post['consent_mode']) ? '1' : '0',
 			'seo_analytics_web_vitals_enabled' => !empty($post['web_vitals_enabled']) ? '1' : '0',
 			'seo_analytics_web_vitals_sample_rate' => (string)max(1, min(100, (int)($post['web_vitals_sample_rate'] ?? 100))),
+		];
+		$rejected = $this->dropInvalid($values, [
+			'seo_analytics_ga4_id' => ['GA4-Mess-ID', $post['ga4_id'] ?? ''],
+			'seo_analytics_matomo_url' => ['Matomo-Adresse', $post['matomo_url'] ?? ''],
+			'seo_analytics_gtm_id' => ['Tag-Manager-ID', $post['gtm_id'] ?? ''],
+			'seo_analytics_fb_pixel_id' => ['Pixel-ID', $post['fb_pixel_id'] ?? ''],
 		]);
+		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.'];
+		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.' . $rejected];
 	}
 
 	public function saveSitemapSettings(array $post): array
@@ -625,8 +660,6 @@ final class SeoSuiteModule
 			'seo_sitemap_posts_priority' => $this->normalizeSitemapPriority((string)($post['posts_priority'] ?? '0.6'), '0.6'),
 			'seo_sitemap_posts_changefreq' => $this->normalizeSitemapChangefreq((string)($post['posts_changefreq'] ?? 'monthly'), 'monthly'),
 			// Sitemap-Ping wird von Google (2023) und Bing (2022) nicht mehr angeboten → dauerhaft aus.
-			'seo_sitemap_ping_google' => '0',
-			'seo_sitemap_ping_bing' => '0',
 			'seo_sitemap_image_enabled' => !empty($post['image_enabled']) ? '1' : '0',
 			'seo_sitemap_news_enabled' => !empty($post['news_enabled']) ? '1' : '0',
 			'seo_sitemap_news_publication_name' => trim((string)($post['news_publication_name'] ?? '365CMS')),
@@ -638,6 +671,18 @@ final class SeoSuiteModule
 		$this->seoService->invalidateSavedSitemaps();
 
 		return ['success' => true, 'message' => 'Sitemap-Einstellungen gespeichert.'];
+	}
+
+	private function saveAiCrawlers(array $post): array
+	{
+		$rewrite = \CMS\Services\SEO\AiCrawlerService::isGeneratedRobotsFile();
+		$this->persistSettings(\CMS\Services\SEO\AiCrawlerService::settingsFromPost($post));
+		$message = 'Einstellungen für KI-Crawler gespeichert.';
+		if ($rewrite && !$this->seoService->saveRobotsTxt()) {
+			$message .= ' Die robots.txt im Webroot ließ sich nicht schreiben; sie hat Vorrang und gilt unverändert.';
+		}
+
+		return ['success' => true, 'message' => $message];
 	}
 
 	public function submitIndexingUrls(array $post): array
@@ -865,6 +910,13 @@ final class SeoSuiteModule
 			return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
 		}
 
+		foreach (['canonical_url' => ['Canonical-URL', false], 'og_image' => ['OG-Bild', true], 'twitter_image' => ['Twitter-Bild', true]] as $field => [$label, $allowRelative]) {
+			$input = trim((string)($post[$field] ?? ''));
+			if ($input !== '' && $this->normalizeOptionalUrl($input, $allowRelative) === '') {
+				return ['success' => false, 'error' => $label . ' ist keine gültige Adresse. Es wurde nichts gespeichert.'];
+			}
+		}
+
 		$table = $contentType === 'page' ? 'pages' : 'posts';
 		$this->db->execute(
 			"UPDATE {$this->prefix}{$table} SET meta_title = ?, meta_description = ? WHERE id = ?",
@@ -948,7 +1000,7 @@ final class SeoSuiteModule
 		];
 	}
 
-	private function getAnalyticsData(array $auditRows): array
+	private function getAnalyticsData(): array
 	{
 		$hasPageViews = $this->db->tableExists($this->prefix . 'page_views');
 		$dailyTraffic = [];
@@ -1014,20 +1066,6 @@ final class SeoSuiteModule
 			}
 		}
 
-		$internalLinkSuggestions = [];
-		foreach ($auditRows as $row) {
-			$stats = (array)($row['analysis']['stats'] ?? []);
-			if ((int)($stats['internal_links'] ?? 0) > 0 || (int)($stats['word_count'] ?? 0) < 120) {
-				continue;
-			}
-			$internalLinkSuggestions[] = [
-				'title' => (string)($row['title'] ?? ''),
-				'type' => (string)($row['type'] ?? ''),
-				'slug' => (string)($row['slug'] ?? ''),
-				'score' => (int)($row['analysis']['score'] ?? 0),
-			];
-		}
-
 		return [
 			'visitor_stats' => $this->analyticsService->getVisitorStats(30),
 			'daily_traffic' => $dailyTraffic,
@@ -1035,17 +1073,33 @@ final class SeoSuiteModule
 			'feature_usage' => $this->analyticsService->getFeatureUsageSummary(30),
 			'referrers' => array_slice($referrers, 0, 10),
 			'backlinks' => $backlinks,
-			'internal_link_suggestions' => array_slice($internalLinkSuggestions, 0, 10),
 			'core_web_vitals' => $this->analyticsService->getCoreWebVitals(30),
 			'tracking_settings' => $this->loadSettings(self::ANALYTICS_DEFAULTS),
 			'has_page_views' => $hasPageViews,
 		];
 	}
 
-	private function getAuditData(array $auditRows): array
+	/** Alle Inhalte sind bewertet, gezeigt wird eine Seite (4.4.5): mit Formular je Zeile waren es bei 7.000 Inhalten 14 MB. */
+	private function getAuditData(array $auditRows, array $query = []): array
 	{
+		$rating = is_string($query['rating'] ?? null) && in_array($query['rating'], ['good', 'warning', 'bad'], true) ? $query['rating'] : '';
+		$search = is_string($query['q'] ?? null) ? mb_substr(trim($query['q']), 0, 100) : '';
+		$rows = $rating === '' && $search === '' ? $auditRows : array_values(array_filter(
+			$auditRows,
+			static fn(array $row): bool => ($rating === '' || ($row['seo_score'] ?? 'warning') === $rating)
+				&& ($search === '' || mb_stripos(($row['title'] ?? '') . ' ' . ($row['slug'] ?? ''), $search) !== false)
+		));
+		$pagination = \CMS\Http\ListPagination::resolve(
+			count($rows),
+			\CMS\Http\ListPagination::page($query['page'] ?? 1),
+			\CMS\Http\ListPagination::perPage($query['per_page'] ?? null)
+		);
+
 		return [
-			'rows' => $auditRows,
+			'rows' => array_slice($rows, $pagination['offset'], $pagination['per_page']),
+			'rating' => $rating,
+			'search' => $search,
+			'pagination' => $pagination,
 			'warning_count' => count(array_filter($auditRows, static fn(array $row): bool => (int)($row['analysis']['score'] ?? 0) >= 55 && (int)($row['analysis']['score'] ?? 0) < 80)),
 			'critical_count' => count(array_filter($auditRows, static fn(array $row): bool => (int)($row['analysis']['score'] ?? 0) < 55)),
 		];
@@ -1261,7 +1315,7 @@ final class SeoSuiteModule
 				'breadcrumbs_enabled' => !empty($settings['seo_schema_breadcrumb_enabled']),
 			],
 			'supported_types' => array_merge(\CMS\Services\SEO\SeoSchemaRenderer::SUPPORTED_TYPES, ['Person']),
-			'examples' => array_slice($auditRows, 0, 8),
+			'examples' => array_slice($auditRows, 0, self::EXAMPLE_ROWS),
 		];
 	}
 
@@ -1286,6 +1340,7 @@ final class SeoSuiteModule
 
 		return [
 			'settings' => $settings,
+			'ai' => \CMS\Services\SEO\AiCrawlerService::adminData(),
 			'files' => $this->getSitemapFilesStatus(),
 			'counts' => [
 				'pages' => count(array_filter($eligibleRows, static fn(array $row): bool => ($row['type'] ?? '') === 'page')),
@@ -1296,10 +1351,123 @@ final class SeoSuiteModule
 		];
 	}
 
+	/** @param array<mixed> $post */
+	private function saveLinkCheckSettings(array $post): array
+	{
+		$this->persistSettings([
+			LinkCheckService::OPTION_ENABLED => !empty($post['enabled']) ? '1' : '0',
+			LinkCheckService::OPTION_EXTERNAL => !empty($post['external']) ? '1' : '0',
+		]);
+		\CMS\Services\OptionStore::getInstance()->flush();
+
+		return ['success' => true, 'message' => 'Einstellungen der Link-Prüfung gespeichert.'];
+	}
+
+	/** Weiterleitung von einem defekten eigenen Pfad auf die neue Adresse. */
+	private function redirectLink(array $post): array
+	{
+		$links = LinkCheckService::getInstance();
+		$target = $links->find((int)($post['target_id'] ?? 0));
+		$newUrl = LinkReplacer::cleanUrl($post['new_url'] ?? '');
+		if ($target === null || $target['kind'] !== LinkTarget::INTERNAL) {
+			return ['success' => false, 'error' => 'Eine Weiterleitung geht nur von einer Seite dieser Website aus.'];
+		}
+		if ($newUrl === '') {
+			return ['success' => false, 'error' => 'Bitte eine vollständige Adresse mit https:// oder einen Pfad dieser Website angeben.'];
+		}
+		$result = $this->redirectService->saveRedirect([
+			'source_path' => (string)$target['url'],
+			'target_url' => $newUrl,
+			'redirect_type' => 301,
+			'is_active' => 1,
+			'notes' => 'Angelegt im Broken Link Checker',
+		]);
+		if (!empty($result['success'])) {
+			$links->recheck((int)$target['id']);
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @param array<mixed> $query
+	 * @return array<string, mixed>
+	 */
+	private function getBrokenLinksData(array $query): array
+	{
+		$filters = [LinkCheckService::BROKEN, LinkCheckService::SUSPECT, LinkCheckService::REDIRECT, LinkCheckService::UNVERIFIABLE, LinkCheckService::OK, LinkCheckService::NEW, 'ignored'];
+		$filter = is_string($query['status'] ?? null) && in_array($query['status'], $filters, true) ? $query['status'] : LinkCheckService::BROKEN;
+		$data = ['available' => false, 'enabled' => LinkCheckService::isEnabled(), 'external' => LinkCheckService::isExternalEnabled(), 'filter' => $filter];
+		try {
+			$links = LinkCheckService::getInstance();
+			$counts = $links->counts();
+			$pagination = \CMS\Http\ListPagination::resolve($counts[$filter] ?? 0, \CMS\Http\ListPagination::page($query['page'] ?? 1), 50);
+			$data = [
+				'available' => true,
+				'counts' => $counts,
+				'state' => $links->state(),
+				'pagination' => $pagination,
+				'findings' => $links->findings($filter, $pagination['offset'], $pagination['per_page']),
+			] + $data;
+			$target = is_scalar($query['link'] ?? null) ? $links->find((int)$query['link']) : null;
+			if ($target !== null) {
+				$input = is_string($query['new_url'] ?? null) ? trim($query['new_url']) : '';
+				$newUrl = LinkReplacer::cleanUrl($input);
+				$newTarget = $newUrl !== '' ? LinkCheckService::target($newUrl) : null;
+				$data['detail'] = [
+					'target' => $target,
+					'usages' => $links->usages((int)$target['id']),
+					'input' => $input,
+					'new_url' => $newUrl,
+					'new_problem' => $newTarget !== null && $newTarget->kind !== LinkTarget::EXTERNAL ? (new \CMS\Services\Links\InternalLinkResolver())->problem($newTarget) : '',
+					'preview' => $newUrl !== '' ? (new LinkReplacer($links))->preview((int)$target['id'], $newUrl) : null,
+				];
+			}
+		} catch (\Throwable $e) {
+			\CMS\Logger::instance()->withChannel('seo')->warning('Broken Link Checker konnte nicht geladen werden.', ['exception' => $e->getMessage()]);
+		}
+
+		return $data;
+	}
+
+	/** 4.4.2 (V50-39): Inhalte ohne eingehenden Link; `find=art:id` sucht passende Stellen in anderen Texten. */
+	private function getInternalLinksData(array $query): array
+	{
+		$locales = [];
+		foreach (InternalLinkAdvisor::locales() as $code) {
+			$locales[$code] = LocaleRegistry::label($code);
+		}
+		$locale = is_string($query['locale'] ?? null) && isset($locales[$query['locale']]) ? $query['locale'] : 'de';
+		$data = ['available' => false, 'enabled' => LinkCheckService::isEnabled(), 'locale' => $locale, 'locales' => $locales];
+		try {
+			$finishedAt = LinkCheckService::getInstance()->state()['finished_at'];
+			if ($finishedAt === '') {
+				return $data;
+			}
+			$advisor = new InternalLinkAdvisor();
+			$orphans = $advisor->orphans($locale);
+			$pagination = \CMS\Http\ListPagination::resolve(count($orphans), \CMS\Http\ListPagination::page($query['page'] ?? 1), 50);
+			$data = [
+				'available' => true,
+				'finished_at' => $finishedAt,
+				'total' => count($advisor->contents($locale)),
+				'orphans' => count($orphans),
+				'pagination' => $pagination,
+				'rows' => array_slice($orphans, $pagination['offset'], $pagination['per_page']),
+			] + $data;
+			if (is_string($query['find'] ?? null) && preg_match('/^(post|page|content_entry):([1-9]\d{0,9})$/', $query['find'], $find) === 1) {
+				$data['detail'] = $advisor->places($find[1], (int)$find[2], $locale);
+			}
+		} catch (\Throwable $e) {
+			\CMS\Logger::instance()->withChannel('seo')->warning('Interne Links konnten nicht ausgewertet werden.', ['exception' => $e->getMessage()]);
+		}
+
+		return $data;
+	}
+
 	private function getTechnicalData(array $auditRows): array
 	{
 		$settings = $this->loadSettings(self::TECHNICAL_DEFAULTS);
-		$brokenLinkReport = $this->brokenLinkService->getAdminData();
 		$redirectData = $this->redirectService->getAdminData();
 
 		$missingAltRows = array_values(array_filter($auditRows, static function (array $row): bool {
@@ -1325,8 +1493,6 @@ final class SeoSuiteModule
 
 		return [
 			'settings' => $settings,
-			'broken_links' => (array)($brokenLinkReport['findings'] ?? []),
-			'broken_links_report' => $brokenLinkReport,
 			'missing_alt_rows' => array_slice($missingAltRows, 0, 10),
 			'noindex_candidates' => array_slice($noindexCandidates, 0, 10),
 			'hreflang_groups' => $hreflangGroups,
@@ -1383,10 +1549,12 @@ final class SeoSuiteModule
 	/**
 	 * @return array{overview: array<string, mixed>, audit_rows: array<int, array<string, mixed>>}
 	 */
-	private function buildSectionContext(): array
+	private function buildSectionContext(?int $rowsPerType = null): array
 	{
 		// FIX: Audit-Zeilen immer zentral normalisieren, damit Views niemals auf rohe Datenstrukturen angewiesen sind.
-		$auditRows = $this->normalizeAuditRows($this->analysisService->enrichAuditRows($this->seoService->getAuditRows()));
+		$auditRows = $this->normalizeAuditRows($this->analysisService->enrichAuditRows(
+			$rowsPerType === null ? $this->seoService->getAuditRows() : $this->seoService->getAuditRows($rowsPerType)
+		));
 		$overview = $this->buildOverview($auditRows);
 
 		return [
@@ -1412,7 +1580,7 @@ final class SeoSuiteModule
 		// Audit 4.3.6 PERF-01: Abschnitte über 25.000 URLs liegen als posts-1.xml, posts-2.xml … vor.
 		$savedFiles = $bundleDir !== null ? \CMS\Services\SEO\SeoSitemapService::bundleFiles($bundleDir) : [];
 		$fileNames = [];
-		foreach (\CMS\Services\SEO\SeoSitemapService::SITEMAP_FILES as $baseFile) {
+		foreach (\CMS\Services\SEO\SeoSitemapService::sitemapFiles() as $baseFile) {
 			$stem = preg_quote(substr($baseFile, 0, -4), '/');
 			$parts = array_values(array_filter($savedFiles, static fn (string $saved): bool => preg_match('/^' . $stem . '-[0-9]+\.xml$/', $saved) === 1));
 			if ($parts !== [] && !in_array($baseFile, $savedFiles, true)) {
@@ -1504,6 +1672,25 @@ final class SeoSuiteModule
 		}
 	}
 
+
+	/**
+	 * Ungültige Eingaben nicht still verwerfen: Das Feld behält seinen bisherigen Wert, der Rückgabetext nennt es (4.4.0, V44-06).
+	 *
+	 * @param array<string, string> $values Option => geprüfter Wert ('' = leer oder ungültig)
+	 * @param array<string, array{0: string, 1: mixed}> $inputs Option => [Bezeichnung, Eingabe]
+	 */
+	private function dropInvalid(array &$values, array $inputs): string
+	{
+		$labels = [];
+		foreach ($inputs as $option => [$label, $input]) {
+			if (is_scalar($input) && trim((string)$input) !== '' && ($values[$option] ?? '') === '') {
+				unset($values[$option]);
+				$labels[] = $label;
+			}
+		}
+
+		return $labels === [] ? '' : ' Nicht übernommen, weil ungültig: ' . implode(', ', $labels) . '. Dort gilt weiter der bisherige Wert.';
+	}
 
 	private function normalizeOptionalUrl(string $value, bool $allowRelative): string
 	{

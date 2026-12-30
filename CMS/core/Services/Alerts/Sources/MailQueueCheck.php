@@ -62,6 +62,27 @@ final class MailQueueCheck implements AlertCheck
              WHERE status = 'pending' AND COALESCE(available_at, created_at) <= NOW() - INTERVAL ? MINUTE",
             [$maxMinutes]
         );
+        // 4.4.4: Lehnt der Mail-Server die Zugangsdaten ab, wird jede Mail neu terminiert und wäre nie überfällig.
+        $rejected = (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$table}
+             WHERE status = 'pending' AND error_category = 'configuration' AND created_at <= NOW() - INTERVAL ? MINUTE",
+            [$maxMinutes]
+        );
+        if ($rejected > 0) {
+            $alerts->raise(new Alert(
+                self::STALE_KEY,
+                'mail_queue',
+                'error',
+                'Mail-Server lehnt die Zugangsdaten ab',
+                sprintf(
+                    '%d Mails warten, weil der Mail-Server die Anmeldung oder Einrichtung ablehnt. Bitte die Zugangsdaten unter Einstellungen → E-Mail & OAuth2 prüfen; danach gehen die Mails von selbst hinaus.',
+                    $rejected
+                ),
+                ['rejected' => $rejected, 'threshold_minutes' => $maxMinutes]
+            ));
+
+            return [self::STALE_KEY => self::RAISED];
+        }
         $due = (int) ($row->due ?? 0);
         if ($due === 0) {
             $alerts->resolve(self::STALE_KEY, 'Die Mail-Warteschlange wird wieder abgearbeitet.');
@@ -75,7 +96,7 @@ final class MailQueueCheck implements AlertCheck
             'error',
             'Mail-Warteschlange hängt',
             sprintf(
-                '%d Mails warten seit mehr als %d Minuten auf den Versand (die älteste seit %d Minuten). Läuft der Cron für die Warteschlange? Stand unter Mail → Warteschlange oder mit „php cli.php queue:status“.',
+                '%d Mails warten seit mehr als %d Minuten auf den Versand (die älteste seit %d Minuten). Läuft der Cron für die Warteschlange? Stand unter Einstellungen → E-Mail & OAuth2 → Warteschlange oder mit „php cli.php queue:status“.',
                 $due,
                 $maxMinutes,
                 $age
@@ -105,7 +126,7 @@ final class MailQueueCheck implements AlertCheck
             'warning',
             'Mails endgültig aufgegeben',
             sprintf(
-                '%d Mails wurden in den letzten %d Tagen endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (etwa Speicher- oder Zeitlimit bei großen Anhängen). Die Einträge unter Mail → Warteschlange prüfen und löschen oder neu einreihen.',
+                '%d Mails wurden in den letzten %d Tagen endgültig aufgegeben, weil ihr Versand den Worker mehrfach abgebrochen hat (etwa Speicher- oder Zeitlimit bei großen Anhängen). Die Einträge unter Einstellungen → E-Mail & OAuth2 → Warteschlange prüfen und löschen oder neu einreihen.',
                 $count,
                 self::POISONED_WINDOW_DAYS
             ),

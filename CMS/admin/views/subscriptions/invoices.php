@@ -61,7 +61,7 @@ $invSenderFields = [
             <div class="alert alert-warning mb-4" role="status">
                 <div class="fw-semibold mb-1">Absenderdaten unvollständig – Rechnungen werden erst mit allen Pflichtangaben erstellt.</div>
                 Es fehlen: <?= $invE(implode(', ', array_merge($invSellerMissing, !empty($invData['tax_id_missing']) ? ['Steuernummer oder USt-IdNr.'] : []))) ?>.
-                Ergänze sie unten oder im Rechtstexte-Profil (<a href="/admin/legal-sites">Recht &amp; Datenschutz → Rechtstexte</a>).
+                Ergänze sie unten oder im Rechtstexte-Profil (<a href="/admin/legal-sites">Einstellungen → Rechtstexte</a>).
             </div>
         <?php endif; ?>
 

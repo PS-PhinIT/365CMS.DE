@@ -1,10 +1,10 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
-*Legal → Retention periods* (`/admin/data-retention`) lists every automatic deletion rule in one place: period,
+*Settings → Retention periods* (`/admin/data-retention`) lists every automatic deletion rule in one place: period,
 action (delete or anonymise), a dry run showing how many entries the next run would affect, and the last run. Rules
 run daily with the cron and can be run manually per rule or all at once (with confirmation). Periods are configured
 where the data lives; comment IP retention is configured on this page.
@@ -20,7 +20,7 @@ where the data lives; comment IP retention is configured on this page.
 | 404-Monitor | `not_found_logs` | 90 Tage | Löschen | Filter |
 | Tages-Logdateien (auch das PHP-Fehlerlog, das der Tageslauf als `error-JJJJ-MM-TT.log` ablegt) | `log_files` | 30 Tage | Löschen | Filter |
 | Freie Sperrdateien (`cache/locks/*.lock` bzw. `CMS_LOCK_PATH`, etwa `cms-importer-<id>.lock`; seit 4.3.2). Seit 4.3.3 nur Sperrdateien von 365CMS: leer mit bekanntem Namen aus Core oder angemeldetem Plugin, oder mit gültiger Sperrinfo einer abgebrochenen Sperre (dann unabhängig vom Namen). Andere Dateien bleiben liegen; die Regel meldet sie im Protokoll `retention` als Warnung („fremde Dateien im Sperrverzeichnis nicht gelöscht“). Ein eigenes `CMS_LOCK_PATH` trotzdem nur für 365CMS nutzen, nie `/run/lock`, `/var/lock` oder `/tmp` | `lock_files` | 30 Tage unbenutzt | Löschen (gehaltene Sperren bleiben) | Filter |
-| Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Sicherheit → Sicherheits-Audit |
+| Aktivitäts-/Audit-Protokoll | `activity_log`, `audit_log` | nie | Löschen | Website-Zustand → Sicherheits-Audit |
 | Sicherheitsprotokoll (Abweisungen von Firewall, Antispam, Formularen und Community mit IP und Browserkennung) | `security_log` | 7 Tage; Zählzeilen des Rate-Limits 2 Stunden (seit 4.3.9, durch die Firewall) | Löschen, auch bei ausgeschalteter Firewall | Filter |
 | Abgelaufene Sitzungen (Sitzungsregister mit IP und Browserkennung; seit 4.3.6) | `sessions` | 1 Tag nach Ablauf der Sitzung; Altzeilen ohne Ablaufzeit 1 Jahr plus Frist nach der letzten Aktivität | Löschen | Filter (mindestens 1 Tag) |
 | Abgelaufene Passwort-Links (mit E-Mail-Adresse; seit 4.3.6) | `password_resets` | 1 Tag nach Ablauf des Links | Löschen | Filter (mindestens 1 Tag) |
@@ -31,13 +31,19 @@ where the data lives; comment IP retention is configured on this page.
 | Formulareingänge | `forms.submissions` | 365 Tage (je Formular änderbar) | Löschen samt Dateien | Formulare → Einstellungen |
 | Papierkorb | `trash` | 30 Tage | Endgültig löschen (verwendete Medien bleiben) | Papierkorb |
 | Kommentar-IP-Adressen | `comment_ips` | nie | Kürzen (letzter Block 0) oder entfernen | diese Seite |
+| Revisionen (4.4.0) | `revisions` | aus | Löschen; behält je Inhalt die neuesten 20, 10 oder 5, einstellbar unter *Einstellungen → Performance → Datenbank* |
+| Abgelaufener Cache (4.4.0) | `cache_files` | aus | Löschen (Cache-Dateien, die seit mindestens einem Tag abgelaufen sind) |
 | Mail-Queue (erledigte Jobs) | `mail_queue` | 30 Tage | Löschen (nur versendet oder endgültig fehlgeschlagen, offene Jobs bleiben) | Filter `cms_mail_retention_days` |
 | Mail-Protokoll | `mail_log` | 90 Tage | Löschen | Filter `cms_mail_retention_days` |
 | Funktionsnutzung (Telemetrie) | `feature_usage` | 180 Tage | Löschen | Filter `cms_feature_usage_retention_days` |
+| KI-Protokoll und Kontingentzähler (4.4.4) | `ai_activity` | 31 Tage | Löschen (Audit-Einträge zu KI-Anfragen, Zähler je Person und Anbieter) | *KI-Einstellungen → Aufbewahrung* |
+| Erledigte DSGVO-Anträge (4.4.4) | `privacy_requests` | 3 Jahre nach Abschluss | Anonymisieren; Art und Zeitpunkte bleiben als Nachweis | fest |
+| Fehlerberichte (4.4.5) | `error_reports` | 90 Tage | Löschen (Meldungen aus dem Adminbereich mit Adresse, Kontext und meldendem Konto) | fest |
 | Webhook-Zustellprotokoll | `webhooks.deliveries` | 30 Tage | Löschen (zugestellte, aufgegebene und seit 4.3.4 nach 30 Tagen noch offene Zustellungen; offene werden dabei zuerst aufgegeben) | fest |
+| Nutzung der API-Integrationen (4.4.0) | `api.usage` | 365 Tage | Löschen (Anfragen je Integration und Tag, ohne IP-Adressen) | fest |
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
 | Rechnungen | `invoices.archive` | keine automatische Löschung (10 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
-| Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community → Einstellungen |
+| Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community-Verwaltung → Einstellungen |
 | Community: Lesestatus | `community.read_states` | 180 Tage | Löschen | Community |
 | Community: verwaiste Uploads | `community.orphan_uploads` | 24 Stunden | Zeile und Datei löschen | Community |
 | Community: Server-Entwürfe | `community.drafts` | 30 Tage | Löschen | Community |

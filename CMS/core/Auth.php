@@ -475,8 +475,10 @@ class Auth
                 return 'Ungültige Anmeldedaten.';
             }
 
-            $accountKey = $this->loginAccountKey($username);
-            $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username);
+            // 4.4.3: Eigene Kette für das Firmenkonto. Fehlversuche verzögern so kein gleichnamiges lokales Konto. Umgekehrt gelten
+            // die des Passwort-Logins auch hier; sonst verriete die Antwort, ob es zu einem Namen ein lokales Konto gibt.
+            $accountKey = 'ldap:' . mb_strtolower($username, 'UTF-8');
+            $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username, $this->loginAccountKey($username));
             if ($accountDelayMessage !== null) {
                 return $accountDelayMessage;
             }
@@ -1213,7 +1215,8 @@ class Auth
         }
 
         $token = Services\JwtService::extractBearerToken();
-        if ($token === null) {
+        // Schlüssel der verwalteten API (4.4.0, V44-04) sind keine JWT und melden kein Konto an.
+        if ($token === null || str_starts_with($token, Services\PublicApi\ApiClientService::KEY_PREFIX)) {
             return false;
         }
 
@@ -1240,6 +1243,20 @@ class Auth
         $this->bearerAuthenticated = true;
 
         return true;
+    }
+
+    /**
+     * Verwaltete API (4.4.0, V44-04): Eine zufällig mitgesendete Browser-Anmeldung zählt für diese Anfrage nicht. Die Sitzung selbst
+     * bleibt unverändert, sie ist vorher schon geschrieben.
+     */
+    public function ignoreSessionForRequest(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        $_SESSION = [];
+        $this->currentUser = null;
+        $this->bearerAuthenticated = false;
     }
 
     public function isBearerAuthenticated(): bool
@@ -1440,9 +1457,12 @@ class Auth
      * Wartezeit nach wiederholten Fehlversuchen für ein Konto. Liefert null, wenn die Passwortprüfung jetzt
      * laufen darf, sonst die Meldung mit der verbleibenden Wartezeit.
      */
-    private function delayRepeatedAccountFailures(string $accountKey, string $loginIdentifier): ?string
+    private function delayRepeatedAccountFailures(string $accountKey, string $loginIdentifier, ?string $secondKey = null): ?string
     {
         $failures = Security::countDbIdentifierAttempts($accountKey, self::ACCOUNT_FAILURE_ACTION, self::ACCOUNT_FAILURE_WINDOW);
+        if ($secondKey !== null) {
+            $failures = max($failures, Security::countDbIdentifierAttempts($secondKey, self::ACCOUNT_FAILURE_ACTION, self::ACCOUNT_FAILURE_WINDOW));
+        }
         $delay = self::accountFailureDelaySeconds($failures);
         if ($delay <= 0) {
             return null;
@@ -1925,6 +1945,7 @@ class Auth
 
         Database::instance()->update('users', ['last_login' => date('Y-m-d H:i:s')], ['id' => $user->id]);
         $this->currentUser = $user;
+        Services\Security\KnownDeviceService::getInstance()->recordLogin((int) $user->id, (string) ($user->role ?? 'member'));
     }
 
     private function getConfiguredSessionLifetime(string $role): int

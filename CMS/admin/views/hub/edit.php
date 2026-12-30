@@ -54,6 +54,11 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                             <a href="<?php echo htmlspecialchars($hubPublicEnPath); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm">
                                 EN öffnen
                             </a>
+                            <?php foreach (\CMS\Services\Content\Translation\LocaleRegistry::additional() as $hubLocale): ?>
+                                <a href="<?php echo htmlspecialchars('/admin/translations?' . http_build_query(['action' => 'hub', 'id' => (int) ($site['id'] ?? 0), 'locale' => $hubLocale])); ?>" class="btn btn-outline-primary btn-sm">
+                                    <?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::label($hubLocale)); ?>
+                                </a>
+                            <?php endforeach; ?>
                         <?php endif; ?>
                     </div>
                 </div>

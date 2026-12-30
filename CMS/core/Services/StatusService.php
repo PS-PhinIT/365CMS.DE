@@ -553,7 +553,6 @@ class StatusService {
         $freed_space = 0;
         
         $cache_dir = ABSPATH . '/cache';
-        $tmp_dir = sys_get_temp_dir();
         
         // Cache bereinigen
         if (is_dir($cache_dir)) {

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: JavaScript
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Referenz-Theme:** `cms-default` 1.2.0
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 
@@ -19,6 +19,7 @@ Theme JavaScript must be external, deferred and compatible with the strict CSP (
 ```
 
 - Externe Dateien brauchen kein Nonce (Quelle `'self'`), Inline-Skripte schon: `<script <?= \CMS\Security::instance()->nonceAttr() ?>>`.
+- *Einstellungen → Performance → Einstellungen → Ladeverhalten* kann Skripte verzögern (4.4.0): Sie laden erst nach einer Eingabe oder einer Wartezeit, also oft nach `DOMContentLoaded`. Ein Skript, das dafür taugen soll, prüft `document.readyState`, statt nur auf das Ereignis zu warten.
 - Mit `perf_minify_js = 1` liefert `AssetOptimizerService::getAssetUrl()` eine minifizierte Variante.
 - Daten an Skripte über `data-*`-Attribute oder JSON in `<script type="application/json" …nonce>` übergeben, nicht über Inline-Code.
 
@@ -43,7 +44,7 @@ Seit 4.3.6 enthält `theme.js` keinen Code mehr für Markup, das das Theme nicht
 |---|---|---|
 | `assets/dompurify/purify.min.js` + `assets/js/cms-csp-runtime.js` (über `cms_csp_runtime_tags()`) | DOMPurify und Trusted-Types-Policies, erlaubte Skript-Ursprünge | immer, als erste Skripte |
 | `assets/js/cookieconsent-init.js` | Consent-Banner, Cookie `cc_cookie` | Modul `legal` + Consent aktiv |
-| `assets/js/cms-analytics.js` | consent-gesteuertes Laden von Matomo/GA4/GTM/Pixel | Analytics konfiguriert |
+| `assets/js/cms-analytics.js` | consent-gesteuertes Laden von Matomo/GA4/GTM/Pixel, Google Consent Mode v2 | Analytics konfiguriert |
 | `assets/js/web-vitals.js` | Core Web Vitals an `/api/v1/analytics/web-vitals` | Web Vitals aktiv |
 | `assets/js/photoswipe-init.js` | Lightbox für Galerien/Hub-Seiten | Inhalt mit Galerie |
 | `assets/js/site-tables.js` | Suche/Sortierung/Paginierung von Tabellen | Seite mit `[site-table]` |

@@ -458,7 +458,7 @@ final class Preflight
     {
         $latestAt ??= (int) (BackupService::getInstance()->getBackupOverview()['latest']['timestamp'] ?? 0);
         $now ??= time();
-        $instruction = 'Vorher ein Backup erstellen (System → Backups).';
+        $instruction = 'Vorher ein Backup erstellen (Werkzeuge → Backups).';
 
         if ($latestAt <= 0) {
             return self::row('backup', 'Letzte Sicherung', 'keine', 'jünger als 24 h', 'warning', $instruction, 'backup_missing');
@@ -643,8 +643,8 @@ final class Preflight
     }
 
     /**
-     * Audit 4.3.6 UPD-04: letzter Cron-Lauf als root (Hinweis `cron_as_root`). 4.3.6 warnt nur; ab 4.4 verweigert der
-     * Cron den Lauf als root (Ausnahme: Konstante `CMS_CRON_ALLOW_ROOT`).
+     * Audit 4.3.6 UPD-04: letzter Cron-Lauf als root (Hinweis `cron_as_root`). Seit 4.4.0 weist `cron.php`
+     * den Aufruf als root ab (Ausnahme: Konstante `CMS_CRON_ALLOW_ROOT`).
      *
      * @param int $lastRootRunAt Unix-Zeit, 0 = letzter Lauf nicht als root
      * @return array<string, string>
@@ -656,9 +656,9 @@ final class Preflight
         }
 
         return self::row('cron_user', 'Cron-Benutzer', 'root (zuletzt ' . date('Y-m-d H:i', $lastRootRunAt) . ')', 'Webserver-Benutzer', 'warning',
-            'Der Cron ist als root gelaufen; neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. '
+            'Der Cron wurde als root gestartet; neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. '
             . 'Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. '
-            . 'Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
+            . 'Seit 4.4.0 weist cron.php den Aufruf als root ab, es laufen dann keine Aufgaben (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
             'cron_as_root');
     }
 

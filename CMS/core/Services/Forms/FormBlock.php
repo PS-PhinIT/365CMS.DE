@@ -1,6 +1,6 @@
 <?php
 /**
- * Editor.js-Block „Formular“ (`form`): bindet ein Formular aus Inhalte → Formulare in Seiten und Beiträge ein.
+ * Editor.js-Block „Formular“ (`form`): bindet ein Formular aus Formulare → Formulare in Seiten und Beiträge ein.
  *
  * Daten: `{ "form": "<schlüssel>", "showHeading": true, "showIntro": true }`. Im Frontend rendert derselbe
  * FormRenderer wie auf `/contact/<schlüssel>`; das Formular sendet an `/contact/<schlüssel>` und springt danach

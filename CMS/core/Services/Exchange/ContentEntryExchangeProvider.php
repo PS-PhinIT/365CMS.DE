@@ -15,6 +15,7 @@ namespace CMS\Services\Exchange;
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\TranslationStatusService;
 use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Types\ContentEntryRepository;
@@ -98,6 +99,10 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             $row['id'] = $cursor;
             $row = ['id' => $cursor, 'content_type' => ContentTypeRepository::getInstance()->find((int) $row['content_type_id'])?->key] + $row;
             unset($row['content_type_id']);
+            $translations = TranslationExchange::export(self::TYPE, $cursor, TranslationStatusService::sourceHash($row));
+            if ($translations !== []) {
+                $row['translations'] = $translations;
+            }
             $row['custom_fields_json'] = CustomFieldService::getInstance()->exportJson($row['custom_fields_json'] !== null ? (string) $row['custom_fields_json'] : null);
             $records[] = $row;
         }
@@ -169,7 +174,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             $values['slug_en'] = null;
         }
         if (array_key_exists('custom_fields_json', $values)) {
-            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null);
+            $values['custom_fields_json'] = CustomFieldService::getInstance()->importJson($values['custom_fields_json'], is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null, $context);
         }
 
         $revisions = new ContentEntryRevisions($this->db);
@@ -199,6 +204,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             Hooks::doAction(ContentEntryService::SAVE_HOOK, $id, $values, []);
         } catch (\Throwable) {
         }
+        TranslationExchange::import(self::TYPE, $id, $record['translations'] ?? null, $context);
 
         return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '');
     }

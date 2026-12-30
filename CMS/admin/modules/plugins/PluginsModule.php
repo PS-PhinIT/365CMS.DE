@@ -34,6 +34,11 @@ class PluginsModule
         $active     = 0;
         $inactive   = 0;
         $activePluginsLookup = $this->getActivePluginsLookup();
+        $paused = \CMS\PluginGuard::paused();
+        $incidents = [];
+        foreach (\CMS\PluginGuard::incidents() as $incident) {
+            $incidents[(string) ($incident['slug'] ?? '')] ??= $incident;
+        }
 
         if (is_dir($pluginsDir)) {
             foreach (new \DirectoryIterator($pluginsDir) as $item) {
@@ -54,6 +59,8 @@ class PluginsModule
                 $info['path']   = $item->getPathname();
                 $info['active'] = isset($activePluginsLookup[$slug]);
                 $info['protected'] = $this->isProtectedPlugin($slug);
+                $info['paused'] = $info['active'] ? ($paused[$slug] ?? null) : null;
+                $info['incident'] = $incidents[$slug] ?? null;
 
                 // update.json lesen
                 $updateFile = $item->getPathname() . DIRECTORY_SEPARATOR . 'update.json';
@@ -76,6 +83,7 @@ class PluginsModule
                 'total'    => count($plugins),
                 'active'   => $active,
                 'inactive' => $inactive,
+                'paused'   => count(array_filter($plugins, static fn (array $plugin): bool => $plugin['paused'] !== null)),
             ],
         ];
     }
@@ -147,6 +155,27 @@ class PluginsModule
         $this->persistActivePlugins($list);
         AuditLogger::instance()->pluginAction('deactivate', $slug);
         return ['success' => true, 'message' => "Plugin \"{$slug}\" deaktiviert."];
+    }
+
+    /** 4.4.3 (V50-56): Plugin eingeschaltet lassen, aber nicht mehr laden. */
+    public function pausePlugin(string $slug): array
+    {
+        $slug = $this->normalizePluginSlug($slug);
+        $result = $slug !== '' ? \CMS\PluginManager::instance()->pausePlugin($slug) : 'Ungültiger Plugin-Slug.';
+
+        return $result === true
+            ? ['success' => true, 'message' => "Plugin \"{$slug}\" pausiert."]
+            : ['success' => false, 'error' => (string) $result];
+    }
+
+    public function resumePlugin(string $slug): array
+    {
+        $slug = $this->normalizePluginSlug($slug);
+        $result = $slug !== '' ? \CMS\PluginManager::instance()->resumePlugin($slug) : 'Ungültiger Plugin-Slug.';
+
+        return $result === true
+            ? ['success' => true, 'message' => "Pause von \"{$slug}\" aufgehoben. Stürzt das Plugin wieder ab, pausiert es sich erneut."]
+            : ['success' => false, 'error' => (string) $result];
     }
 
     public function deletePlugin(string $slug): array

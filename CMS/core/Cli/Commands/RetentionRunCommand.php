@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `retention:run` (4.3.0): Datenaufbewahrung wie *Recht → Datenaufbewahrung*, unter der Sperre `retention`.
+ * `retention:run` (4.3.0): Datenaufbewahrung wie *Einstellungen → Löschfristen*, unter der Sperre `retention`.
  * `--rule` führt eine Regel aus, `--dry-run` zählt nur, was der nächste Lauf entfernen würde. Belegte Sperre: Exit 75
  * (`lock_active`); nicht anlegbare Sperrdatei: Exit 1 (`lock_unavailable`, seit 4.3.2).
  */

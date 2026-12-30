@@ -26,6 +26,9 @@ final class CustomFieldDefinitionRepository
     /** Kerntypen, an die sich Gruppen binden lassen; samt eigenen Inhaltstypen: targets(). @var array<string, string> */
     public const TARGETS = ['post' => 'Beiträge', 'page' => 'Seiten'];
 
+    /** Bereiche mit eigener Tabelle (4.4.0): Felder ja, aber weder Kategorie- und Vorlagenbedingungen noch Ziel von Verknüpfungen. */
+    public const FEATURE_TARGETS = ['download' => 'Downloads', 'kb_entry' => 'Wissensdatenbank'];
+
     public const DISPLAY_NONE = 'none';
     public const DISPLAY_AFTER_CONTENT = 'after_content';
     public const DISPLAYS = [
@@ -68,10 +71,17 @@ final class CustomFieldDefinitionRepository
     public function forget(): void
     {
         $this->groups = null;
+        CustomFieldReferences::getInstance()->forget();
     }
 
-    /** @return array<string, string> Typ => Bezeichnung: Beiträge, Seiten und eigene Inhaltstypen, auch inaktive */
+    /** @return array<string, string> Typ => Bezeichnung, wo sich Gruppen anzeigen lassen; auch inaktive Inhaltstypen */
     public static function targets(): array
+    {
+        return self::contentTargets() + self::FEATURE_TARGETS;
+    }
+
+    /** @return array<string, string> Beiträge, Seiten und eigene Inhaltstypen: mögliche Ziele einer Verknüpfung */
+    public static function contentTargets(): array
     {
         $targets = self::TARGETS;
         foreach (ContentTypeRepository::getInstance()->all() as $type) {
@@ -86,7 +96,7 @@ final class CustomFieldDefinitionRepository
     /**
      * Alle Gruppen samt Feldern in Anzeigereihenfolge.
      *
-     * @return array<int, array{id:int, name:string, slug:string, targets:list<string>, display:string, sort_order:int, is_active:bool, fields:list<CustomFieldDefinition>}>
+     * @return array<int, array{id:int, name:string, slug:string, targets:list<string>, display:string, locations:array{categories:list<string>, templates:list<string>, roles:list<string>}, sort_order:int, is_active:bool, fields:list<CustomFieldDefinition>}>
      */
     public function groups(): array
     {
@@ -105,6 +115,7 @@ final class CustomFieldDefinitionRepository
                     'slug' => (string) $row->slug,
                     'targets' => self::normalizeTargets(json_decode((string) ($row->target_types_json ?? ''), true)),
                     'display' => isset(self::DISPLAYS[$display]) ? $display : self::DISPLAY_NONE,
+                    'locations' => CustomFieldLocation::normalize(is_array($settings) ? ($settings['locations'] ?? null) : null),
                     'sort_order' => (int) $row->sort_order,
                     'is_active' => !empty($row->is_active),
                     'fields' => [],
@@ -171,7 +182,7 @@ final class CustomFieldDefinitionRepository
     // ── Schreiben ───────────────────────────────────────────────────────────
 
     /**
-     * @param array{name?:mixed, slug?:mixed, targets?:mixed, display?:mixed, sort_order?:mixed, is_active?:mixed} $input
+     * @param array{name?:mixed, slug?:mixed, targets?:mixed, display?:mixed, locations?:mixed, sort_order?:mixed, is_active?:mixed} $input
      * @return array{success:bool, id?:int, error?:string}
      */
     public function saveGroup(int $id, array $input): array
@@ -189,10 +200,15 @@ final class CustomFieldDefinitionRepository
             return self::error('Bitte mindestens einen Inhaltstyp auswählen.');
         }
 
+        $display = self::line($input['display'] ?? '', 20);
+        $locations = CustomFieldLocation::normalize($input['locations'] ?? null);
         $values = [
             'name' => $name,
             'target_types_json' => json_encode($targets, JSON_THROW_ON_ERROR),
-            'settings_json' => json_encode(['display' => isset(self::DISPLAYS[self::line($input['display'] ?? '', 20)]) ? self::line($input['display'], 20) : self::DISPLAY_NONE], JSON_THROW_ON_ERROR),
+            'settings_json' => json_encode(
+                ['display' => isset(self::DISPLAYS[$display]) ? $display : self::DISPLAY_NONE] + ($locations !== CustomFieldLocation::EMPTY ? ['locations' => $locations] : []),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
+            ),
             'sort_order' => self::sortOrder($input['sort_order'] ?? 0),
             'is_active' => empty($input['is_active']) ? 0 : 1,
         ];
@@ -205,7 +221,8 @@ final class CustomFieldDefinitionRepository
 
     /**
      * @param array<string, mixed> $input name, key, type, help_text, required, max_length, min, max, options, sort_order,
-     *                                    is_public, is_searchable, is_exportable, is_active; `options` als Text (`wert|Bezeichnung`
+     *                                    is_public, is_searchable, is_exportable, is_active und die Angaben aus
+     *                                    CustomFieldSettings::KEYS; `options` als Text (`wert|Bezeichnung`
      *                                    je Zeile) oder Zuordnung Wert => Bezeichnung
      * @return array{success:bool, id?:int, error?:string}
      */
@@ -251,13 +268,13 @@ final class CustomFieldDefinitionRepository
         }
 
         $rules = [];
-        if (!empty($input['required']) && $type !== CustomFieldTypes::BOOLEAN) {
+        if (!empty($input['required']) && $type !== CustomFieldTypes::BOOLEAN && CustomFieldTypes::hasValue((string) $type)) {
             $rules['required'] = true;
         }
         if (CustomFieldTypes::hasLength((string) $type) && (int) self::line($input['max_length'] ?? '', 10) > 0) {
             $rules['max_length'] = min(CustomFieldTypes::hardLimit((string) $type), (int) self::line($input['max_length'], 10));
         }
-        if ($type === CustomFieldTypes::NUMBER) {
+        if (CustomFieldTypes::isNumeric((string) $type)) {
             foreach (['min' => 'Mindestwert', 'max' => 'Höchstwert'] as $rule => $label) {
                 $value = str_replace(',', '.', self::line($input[$rule] ?? '', 30));
                 if ($value === '') {
@@ -271,6 +288,28 @@ final class CustomFieldDefinitionRepository
             if (isset($rules['min'], $rules['max']) && $rules['min'] > $rules['max']) {
                 return self::error('Der Mindestwert darf nicht über dem Höchstwert liegen.');
             }
+            if ($type === CustomFieldTypes::RANGE && !isset($rules['min'], $rules['max'])) {
+                return self::error('Ein Schieberegler braucht Mindest- und Höchstwert.');
+            }
+        }
+
+        $extra = CustomFieldSettings::normalize((string) $type, (string) $key, $input);
+        if ($extra['error'] !== null) {
+            return self::error($extra['error']);
+        }
+        $settings = $extra['settings'];
+        if (isset($settings['default'])) {
+            $draft = new CustomFieldDefinition(
+                0, $groupId, (string) $key, 'Standardwert', (string) $type,
+                maxLength: $rules['max_length'] ?? 0, min: $rules['min'] ?? null, max: $rules['max'] ?? null, options: $options, settings: $settings
+            );
+            $default = CustomFieldValidator::normalize($draft, $settings['default']);
+            if ($default['error'] !== null) {
+                return self::error(str_replace('Feld „Standardwert“', 'Standardwert', $default['error']));
+            }
+            if ($default['value'] === null) {
+                unset($settings['default']);
+            }
         }
 
         $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE;
@@ -282,6 +321,7 @@ final class CustomFieldDefinitionRepository
             'options_json' => $options !== []
                 ? json_encode(array_map(static fn (int|string $value, string $label): array => ['value' => (string) $value, 'label' => $label], array_keys($options), $options), $flags)
                 : null,
+            'settings_json' => $settings !== [] ? json_encode($settings, $flags) : null,
             'sort_order' => self::sortOrder($input['sort_order'] ?? 0),
             'is_public' => empty($input['is_public']) ? 0 : 1,
             'is_searchable' => empty($input['is_searchable']) ? 0 : 1,

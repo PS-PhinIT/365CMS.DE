@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Services\Security\FileIntegrityService;
 use CMS\Logger;
 
 class SecurityAuditModule
@@ -48,6 +49,7 @@ class SecurityAuditModule
             'stats'   => $this->summarizeChecks($checks),
             'audit_log' => $this->fetchRecentAuditLog(),
             'log_retention' => $this->getLogRetention(),
+            'files' => ['result' => FileIntegrityService::getInstance()->lastResult(), 'accepted' => count(FileIntegrityService::getInstance()->accepted())],
         ];
     }
 
@@ -123,6 +125,50 @@ class SecurityAuditModule
         );
 
         return ['success' => true, 'message' => "Audit abgeschlossen. {$stats['critical']} kritische Probleme gefunden."];
+    }
+
+    /**
+     * Dateiprüfung (4.4.3, V50-54): prüfen, gemeldete Abweichungen übernehmen, übernommene zurücksetzen.
+     *
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function fileIntegrityAction(string $action, array $post): array
+    {
+        if (!$this->canAccess()) {
+            return ['success' => false, 'error' => 'Sie dürfen diese Prüfung nicht ausführen.'];
+        }
+        $service = FileIntegrityService::getInstance();
+        if ($action === 'accept_files') {
+            $paths = array_values(array_filter(is_array($post['files'] ?? null) ? $post['files'] : [], 'is_string'));
+            $count = $service->accept($paths);
+
+            return $count > 0
+                ? ['success' => true, 'message' => $count . ' Abweichung(en) übernommen. Sie gelten, bis sich die Datei erneut ändert.']
+                : ['success' => false, 'error' => 'Keine Datei ausgewählt.'];
+        }
+        if ($action === 'reset_files') {
+            $service->resetAccepted();
+
+            return ['success' => true, 'message' => 'Übernommene Abweichungen zurückgesetzt und neu geprüft.'];
+        }
+        $result = $service->run(true);
+        if ($result['state'] === FileIntegrityService::STATE_NO_LIST) {
+            return ['success' => true, 'message' => 'Diese Installation hat keine Prüfsummenliste (aus dem Git installiert oder älter als 4.4.3).'];
+        }
+        if ($result['state'] === FileIntegrityService::STATE_VERSION) {
+            return ['success' => false, 'error' => 'Die Prüfsummenliste gehört zu Version ' . $result['version'] . '. Bitte alle Dateien des Updates vollständig übertragen.'];
+        }
+        $list = $result['list'] ?? 'unavailable';
+        if ($list === 'mismatch') {
+            return ['success' => false, 'error' => 'Die Prüfsummenliste selbst weicht vom veröffentlichten Release ab. Das Ergebnis ist nicht verlässlich; bitte die Dateien von außen prüfen.'];
+        }
+        $note = $list === 'match' ? ' Die Prüfsummenliste entspricht dem veröffentlichten Release.' : ' Der veröffentlichte Wert der Prüfsummenliste war nicht abrufbar.';
+        $count = array_sum($result['counts']);
+
+        return $count === 0
+            ? ['success' => true, 'message' => $result['files'] . ' Dateien geprüft, keine Abweichung.' . $note]
+            : ['success' => false, 'error' => $result['files'] . ' Dateien geprüft, ' . $count . ' Abweichung(en).' . $note];
     }
 
     public function clearLog(): array
@@ -446,7 +492,7 @@ class SecurityAuditModule
         }
 
         $incompleteHint = $overview['incomplete'] > 0
-            ? ' ' . $overview['incomplete'] . ' unvollständige(s) Backup(s) unter System → Backup & Restore prüfen bzw. löschen.'
+            ? ' ' . $overview['incomplete'] . ' unvollständige(s) Backup(s) unter Werkzeuge → Backups prüfen bzw. löschen.'
             : '';
         $latest = $overview['latest'];
 
@@ -454,7 +500,7 @@ class SecurityAuditModule
             return $this->buildCheck(
                 'Letztes Backup',
                 'critical',
-                'Kein vollständiges lokales Backup im Backup-Verzeichnis gefunden. Unter System → Backup & Restore ein Backup erstellen (externe Hoster-Backups kann das Audit nicht erkennen).' . $incompleteHint
+                'Kein vollständiges lokales Backup im Backup-Verzeichnis gefunden. Unter Werkzeuge → Backups ein Backup erstellen (externe Hoster-Backups kann das Audit nicht erkennen).' . $incompleteHint
             );
         }
 
@@ -508,7 +554,7 @@ class SecurityAuditModule
         // Audit 4.3 F7-4: Arbeitsverzeichnisse abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
         $restoreLeftovers = (int) ($storage['restore_leftovers'] ?? 0);
         if ($restoreLeftovers > 0) {
-            $legacyHint .= ' ' . $restoreLeftovers . ' Restore-Arbeitsverzeichnis(se) einer abgebrochenen Wiederherstellung liegen im CMS-Verzeichnis – prüfen und löschen (siehe System → Backup & Restore).';
+            $legacyHint .= ' ' . $restoreLeftovers . ' Restore-Arbeitsverzeichnis(se) einer abgebrochenen Wiederherstellung liegen im CMS-Verzeichnis – prüfen und löschen (siehe Werkzeuge → Backups).';
         }
 
         if ($storage['encryption_enabled'] && $storage['weak_key']) {
@@ -516,11 +562,11 @@ class SecurityAuditModule
         }
 
         if ($storage['inside_webroot'] && !$storage['encryption_enabled']) {
-            return $this->buildCheck($name, 'warning', 'Backups liegen unverschlüsselt im Webroot und sind nur per .htaccess geschützt (nginx/IIS ignorieren sie). CMS_BACKUP_PATH außerhalb des Webroots setzen oder unter System → Backup & Restore die Verschlüsselung aktivieren.' . $legacyHint);
+            return $this->buildCheck($name, 'warning', 'Backups liegen unverschlüsselt im Webroot und sind nur per .htaccess geschützt (nginx/IIS ignorieren sie). CMS_BACKUP_PATH außerhalb des Webroots setzen oder unter Einstellungen → Backup-Einstellungen die Verschlüsselung aktivieren.' . $legacyHint);
         }
 
         if ($storage['inside_webroot'] && $storage['unencrypted_backups'] > 0) {
-            return $this->buildCheck($name, 'warning', 'Neue Backups werden verschlüsselt, ' . $storage['unencrypted_backups'] . ' ältere(s) Backup(s) liegen aber unverschlüsselt im Webroot – unter System → Backup & Restore löschen oder außerhalb des Webroots verschieben.' . $legacyHint);
+            return $this->buildCheck($name, 'warning', 'Neue Backups werden verschlüsselt, ' . $storage['unencrypted_backups'] . ' ältere(s) Backup(s) liegen aber unverschlüsselt im Webroot – unter Werkzeuge → Backups löschen oder außerhalb des Webroots verschieben.' . $legacyHint);
         }
 
         $keyHint = $storage['encryption_enabled'] ? ' (Schlüssel ' . $storage['key_id'] . ' getrennt von den Backups sichern)' : '';
@@ -606,12 +652,12 @@ class SecurityAuditModule
                 'exception' => $e::class,
             ]);
 
-            return $this->buildCheck($name, 'warning', 'Firewall-Schalter konnte nicht gelesen werden – Einstellungen unter Sicherheit → Firewall prüfen.');
+            return $this->buildCheck($name, 'warning', 'Firewall-Schalter konnte nicht gelesen werden – Einstellungen unter Einstellungen → Firewall prüfen.');
         }
 
         return $enabled
             ? $this->buildCheck($name, 'ok', 'Firewall ist aktiviert; Regeln und Request-Rate-Limit greifen im Bootstrap-Runtime-Pfad.')
-            : $this->buildCheck($name, 'warning', 'Firewall ist deaktiviert: Firewall-Regeln und das Request-Rate-Limit greifen nicht. Unter Sicherheit → Firewall aktivieren; Login-Sperren bleiben unabhängig davon aktiv.');
+            : $this->buildCheck($name, 'warning', 'Firewall ist deaktiviert: Firewall-Regeln und das Request-Rate-Limit greifen nicht. Unter Einstellungen → Firewall aktivieren; Login-Sperren bleiben unabhängig davon aktiv.');
     }
 
     /**
@@ -643,7 +689,7 @@ class SecurityAuditModule
                 'exception' => $e::class,
             ]);
 
-            return $this->buildCheck('AntiSpam Runtime aktiv', 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Sicherheit → Anti-Spam prüfen.');
+            return $this->buildCheck('AntiSpam Runtime aktiv', 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Einstellungen → Anti-Spam prüfen.');
         }
 
         return $this->evaluateAntispamCheck(true, $formsRuntime, $settings, $commentsEnabled);
@@ -684,7 +730,7 @@ class SecurityAuditModule
             return $this->buildCheck(
                 $name,
                 'warning',
-                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne die zentralen Regeln (Mindestzeit, User-Agent-, Link- und Blacklist-Prüfung) angenommen. Unter Sicherheit → Anti-Spam aktivieren.' . $formsDetail
+                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne die zentralen Regeln (Mindestzeit, User-Agent-, Link- und Blacklist-Prüfung) angenommen. Unter Einstellungen → Anti-Spam aktivieren.' . $formsDetail
             );
         }
 

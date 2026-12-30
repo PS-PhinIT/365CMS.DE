@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Sicherheit
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -21,7 +21,7 @@ This folder documents the admin area **Security** (core module `security`): anti
 | Schicht | Komponente |
 |---|---|
 | Transport | HTTPS-Erzwingung (`CMS_HTTPS_REDIRECT_STRATEGY`), HSTS |
-| Header | CSP mit Nonces und Trusted Types (`frame-src` seit 4.2.17 nur für die Einbettungen von YouTube ohne Cookies, Vimeo und Google Maps), `X-Content-Type-Options`, `X-Frame-Options`, Referrer-Policy, Permissions-Policy, Cross-Origin-Resource-Policy (`CMS\Security`) |
+| Header | CSP mit Nonces und Trusted Types (`frame-src` seit 4.2.17 nur für die Einbettungen aus dem Anbieterkatalog `EditorJs\EmbedProviders`), `X-Content-Type-Options`, `X-Frame-Options`, Referrer-Policy, Permissions-Policy, Cross-Origin-Resource-Policy (`CMS\Security`) |
 | Anfrage | Firewall-Regeln und Rate-Limit (`SecurityRuntimeService`) |
 | Anmeldung | Login-Sperre nach Fehlversuchen, MFA, Passkeys, Passwortrichtlinie ([../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md)), Entra-ID-SSO ([SSO-ENTRA.md](SSO-ENTRA.md)), LDAP im öffentlichen Login (seit 4.3.0) mit eigener Sperre je Verzeichniskonto (seit 4.3.2) |
 | Formulare | CSRF-Token je Aktion, Anti-Spam |

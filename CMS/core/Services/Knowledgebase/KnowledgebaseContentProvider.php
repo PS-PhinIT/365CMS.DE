@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace CMS\Services\Knowledgebase;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
 use CMS\Services\ContentTypes\ExportBatch;
@@ -29,6 +32,8 @@ use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashProvider;
 use CMS\Services\ContentTypes\TrashResult;
 use CMS\Services\Exchange\ExchangeSupport;
+use CMS\Services\Exchange\TranslationExchange;
+use CMS\Services\TranslationStatusService;
 use CMS\Services\Search\ReportsChangedDocuments;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 use CMS\Services\Knowledgebase\Service\SectionContent;
@@ -162,7 +167,10 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
             [$cursor, max(1, $limit)]
         )->fetchAll(\PDO::FETCH_ASSOC);
 
-        return array_values(array_filter(array_map(fn (array $row): ?SearchDocument => $this->toDocument($row, $locale), $rows)));
+        return array_values(array_filter(array_map(
+            fn (array $row): ?SearchDocument => $this->toDocument($row, $locale),
+            FeatureTranslation::localizeMany(self::TYPE, $rows, $locale)
+        )));
     }
 
     /**
@@ -191,7 +199,8 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
     /** @param array<string, mixed> $row */
     private function toDocument(array $row, string $locale): ?SearchDocument
     {
-        $slug = trim((string) ($row['slug'] ?? ''));
+        $row = FeatureTranslation::localize(self::TYPE, $row, $locale);
+        $slug = trim((string) ($row['localized_slug'] ?? $row['slug'] ?? ''));
         $title = trim((string) ($row['title'] ?? ''));
         if ($slug === '' || $title === '') {
             return null;
@@ -201,8 +210,8 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
             str_replace(["\r", "\n", ',', ';', '|'], ' ', (string) ($row['synonyms'] ?? '')),
             \CMS\PlainText::stripTags((string) ($row['excerpt'] ?? '')),
             SectionContent::instance()->plainText($row),
+            CustomFieldService::getInstance()->searchText($row[CustomFieldService::COLUMN] ?? null, $locale, self::TYPE, $row),
         ])));
-        $path = '/kb/' . rawurlencode($slug);
 
         return new SearchDocument(
             self::TYPE,
@@ -210,7 +219,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
             $locale,
             $title,
             $body,
-            (str_starts_with(strtolower($locale), 'en') ? '/en' : '') . $path,
+            FeatureTranslation::path(self::TYPE, $slug, $locale === 'en' || isset($row['translated_locale']) ? $locale : LocaleRegistry::SOURCE),
             trim(\CMS\PlainText::stripTags((string) ($row['excerpt'] ?? ''))),
             (string) ($row['updated_at'] ?? '')
         );
@@ -231,7 +240,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
     public function exportBatch(ExchangeFilter $filter, int $cursor, int $limit): ExportBatch
     {
         $limit = max(1, min(200, $limit));
-        $columns = implode(', ', array_merge(['id', 'updated_at'], self::SCALAR_FIELDS, ContentSections::columns()));
+        $columns = implode(', ', array_merge(['id', 'updated_at', CustomFieldService::COLUMN], self::SCALAR_FIELDS, ContentSections::columns()));
         $rows = $this->db->execute(
             "SELECT {$columns} FROM {$this->table} WHERE trashed_at IS NULL AND id > ? ORDER BY id ASC LIMIT ?",
             [$cursor, $limit + 1]
@@ -242,6 +251,11 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
         foreach ($rows as &$row) {
             $next = (int) $row['id'];
             $row['id'] = (int) $row['id'];
+            $translations = TranslationExchange::export(self::TYPE, $next, TranslationStatusService::sourceHash(FeatureTranslation::source(self::TYPE, $row)));
+            if ($translations !== []) {
+                $row['translations'] = $translations;
+            }
+            $row[CustomFieldService::COLUMN] = CustomFieldService::getInstance()->exportJson($row[CustomFieldService::COLUMN]);
         }
         unset($row);
 
@@ -299,12 +313,22 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
             $input[$column] = ExchangeSupport::rewriteMedia(ExchangeSupport::editorJson($record[$column] ?? ''), $context);
         }
 
+        if (is_string($record[CustomFieldService::COLUMN] ?? null)) {
+            $stored = $status === ImportResult::UPDATED ? $this->db->get_var("SELECT custom_fields_json FROM {$this->table} WHERE id = ?", [$existing]) : null;
+            $input[CustomFieldService::COLUMN] = CustomFieldService::getInstance()->importJson(
+                ExchangeSupport::rewriteMedia($record[CustomFieldService::COLUMN], $context),
+                is_string($stored) ? $stored : null,
+                $context
+            );
+        }
+
         $result = EntryRepository::instance()->saveEntry($input, true);
         $newId = (int) ($result['id'] ?? 0);
         if (empty($result['success']) || $newId <= 0) {
             return new ImportResult(ImportResult::FAILED, null, (string) ($result['error'] ?? __('exchange.error.save')));
         }
         $context->map(self::TYPE, (int) ($record['id'] ?? 0), $newId);
+        TranslationExchange::import(self::TYPE, $newId, $record['translations'] ?? null, $context);
 
         return new ImportResult($status, $newId, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '');
     }

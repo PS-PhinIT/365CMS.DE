@@ -5,7 +5,8 @@
  * - Öffentliche Seiten `/kb`, `/kb/<slug>`, `/glossar`, `/glossar-sitemap.xml` (auch unter `/en/…`).
  * - Auto-Verlinkung von Fachbegriffen über den Filter `content_render` und – für Themes ohne diesen Filter –
  *   über den Output-Buffer-Fallback des Linkers.
- * - Tooltip-Skript, Stylesheets und Design-Variablen nur auf Knowledgebase-Seiten.
+ * - Stylesheets und Design-Variablen auf Knowledgebase-Seiten; auf anderen Seiten nur Tooltip-Skript und -Stylesheet und nur,
+ *   wenn die Seite Glossar-Links mit Erklärung enthält.
  * - Optionaler Menüpunkt in der Hauptnavigation (`main_nav`).
  * - Schema-Prüfung einmal je Version (`Installer::maybeUpgrade()`), Inhaltstyp-Provider für Suche, Papierkorb und
  *   Import/Export.
@@ -63,7 +64,7 @@ final class KnowledgebaseHooks
             self::guard('Menüpunkt', static fn () => PublicController::instance()->renderNavItem(is_string($context) ? $context : 'desktop'));
         }, 30);
 
-        // Suchindex aktuell halten (Neuaufbau unter System → Suchindex erfasst alles).
+        // Suchindex aktuell halten (Neuaufbau unter Werkzeuge → Suchindex erfasst alles).
         Hooks::addAction('cms_knowledgebase_entry_saved', static function (mixed $id = 0): void {
             self::guard('Suchindex', static fn () => \CMS\Services\Search\SearchIndexService::getInstance()->refresh(KnowledgebaseContentProvider::TYPE, (int) $id));
         }, 50);
@@ -80,9 +81,13 @@ final class KnowledgebaseHooks
 
     public static function printStyleVariables(): void
     {
-        if (!RequestInspector::shouldOutputPublicStyleVariables()) {
-            return;
+        if (RequestInspector::shouldOutputPublicStyleVariables()) {
+            self::printTokens();
         }
+    }
+
+    private static function printTokens(): void
+    {
         $tokens = [];
         self::guard('Design-Variablen', static function () use (&$tokens): void {
             $tokens = EntryRepository::instance()->getPublicDesignTokens();
@@ -116,7 +121,12 @@ final class KnowledgebaseHooks
     public static function printScripts(): void
     {
         if (!RequestInspector::shouldLoadTooltipAssets()) {
-            return;
+            if (!Linker::instance()->hasTooltips()) {
+                return;
+            }
+            // Beiträge und Seiten: Erst nach dem Inhalt steht fest, ob es Glossar-Links gibt.
+            self::printTokens();
+            echo '<link rel="stylesheet" href="' . htmlspecialchars(self::assetUrl('css/knowledgebase-tooltip.css'), ENT_QUOTES, 'UTF-8') . '">' . "\n";
         }
         $nonce = '';
         try {

@@ -353,6 +353,33 @@ class OrdersModule
         }
     }
 
+    public function endSubscription(int $id): OrdersActionResult
+    {
+        if (!$this->canAccess()) {
+            return OrdersActionResult::failure('Zugriff verweigert.');
+        }
+
+        try {
+            $result = \CMS\SubscriptionManager::instance()->endSubscription($id);
+            if (empty($result['success'])) {
+                return OrdersActionResult::failure((string) ($result['error'] ?? 'Das Abo konnte nicht beendet werden.'));
+            }
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'subscription.assignment.ended',
+                'Abonnement #' . $id . ' beendet.',
+                'subscription',
+                $id,
+                ['user_id' => $result['user_id'] ?? 0, 'plan_id' => $result['plan_id'] ?? 0],
+                'warning'
+            );
+
+            return OrdersActionResult::success('Das Abo ist beendet. Für das Konto gelten wieder die Regeln ohne Paket.');
+        } catch (\Throwable $e) {
+            return $this->failResult('orders.end_subscription_failed', 'Das Abo konnte nicht beendet werden.', $e, ['subscription_id' => $id]);
+        }
+    }
+
     public function updateStatus(int $id, string $status): OrdersActionResult
     {
         if (!$this->canAccess()) {
@@ -435,6 +462,12 @@ class OrdersModule
             $order = $this->requireOrderSnapshot($id);
             if ($order instanceof OrdersActionResult) {
                 return $order;
+            }
+
+            // 4.4.4: Zur gültigen Rechnung gehört die Bestellung; ohne sie ließe sich die Rechnung nicht mehr zuordnen oder stornieren.
+            $invoiceNumber = \CMS\Services\Payments\InvoiceService::getInstance()->activeInvoiceNumberForOrder($id);
+            if ($invoiceNumber !== null) {
+                return OrdersActionResult::failure('Zu dieser Bestellung gibt es die gültige Rechnung ' . $invoiceNumber . '. Bitte die Rechnung zuerst stornieren.');
             }
 
             $deleted = $this->db->delete('orders', ['id' => $id]);

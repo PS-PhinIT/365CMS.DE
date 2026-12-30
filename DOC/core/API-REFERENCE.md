@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
-The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRouter.php`) and, for the generic `pages` endpoint, handled by `CMS\Api`. Requests below `/api` run in runtime mode `api` (`Cache-Control: no-store`). Authentication is the regular CMS session cookie; admin endpoints additionally require role `admin` and a capability, state-changing admin endpoints a CSRF token. There is no public write API and no CORS configuration. Since 3.4.13 API clients can optionally authenticate with `Authorization: Bearer <JWT>` when `JWT_SECRET` (≥ 32 characters) is set; tokens are issued only to an existing, fully logged-in session (`POST /api/v1/auth/token`) and renewed via `POST /api/v1/auth/refresh`. CSRF-protected endpoints still require their CSRF token.
+The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRouter.php`) and, for the generic `pages` endpoint, handled by `CMS\Api`. Requests below `/api` run in runtime mode `api` (`Cache-Control: no-store`). Authentication is the regular CMS session cookie; admin endpoints additionally require role `admin` and a capability, state-changing admin endpoints a CSRF token. There is no public write API and no CORS configuration. Since 3.4.13 API clients can optionally authenticate with `Authorization: Bearer <JWT>` when `JWT_SECRET` (≥ 32 characters) is set; tokens are issued only to an existing, fully logged-in session (`POST /api/v1/auth/token`) and renewed via `POST /api/v1/auth/refresh`. CSRF-protected endpoints still require their CSRF token. Since 4.4.0 a separate managed API serves published content to integrations without an account; it is off by default ([below](#verwaltete-api-seit-440)).
 
 ## Deutsch
 
@@ -19,6 +19,7 @@ The JSON API is registered by `CMS\Routing\ApiRouter` (`CMS/core/Routing/ApiRout
 | GET | `/api/v1/admin/posts` | Admin + `edit_all_posts` | `{"data":[…],"total":n,"page":p,"limit":l}` |
 | GET | `/api/v1/admin/pages` | Admin + `manage_pages` | wie oben |
 | GET | `/api/v1/admin/users` | Admin + `manage_users` | wie oben |
+| GET | `/api/v1/admin/field-references` | Anmeldung + CSRF `custom_field_references` (Kopfzeile `X-CSRF-Token`) | `{"items":[{"ref","label","kind"}]}` für ein Verweisfeld (`field`, `q`; 4.4.0); ohne Administratorrolle nur Veröffentlichtes |
 | GET | `/api/v1/admin/mail/logs` | Admin + `manage_settings` | Mail-Log-Seite |
 | POST | `/api/v1/admin/mail/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Testversands |
 | POST | `/api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Ergebnis des Graph-Tests |
@@ -80,6 +81,39 @@ Plugins registrieren Routen im Hook `register_routes`. Für JSON-Endpunkte unter
 ```bash
 curl -H "Authorization: Bearer $TOKEN" https://example.com/api/v1/admin/posts?limit=10
 curl -X POST -d "refresh_token=$REFRESH" https://example.com/api/v1/auth/refresh
+```
+
+### Verwaltete API (seit 4.4.0)
+
+Lesender Zugriff auf Veröffentlichtes für andere Systeme, ohne Konto und ohne Browser-Sitzung. Einschalten und Zugänge anlegen: [API-INTEGRATIONS.md](../admin/system-settings/API-INTEGRATIONS.md). Verbindlich ist die Beschreibung der eigenen Website unter `/api/v1/openapi.json` (OpenAPI 3.1, ohne Anmeldung lesbar); Routen und Prüfung der Eingaben entstehen aus derselben Liste (`PublicApi\ApiRegistry`).
+
+| Methode | Route | Scope | Antwort |
+|---|---|---|---|
+| POST | `/api/v1/oauth/token` | – | Token nach RFC 6749, Abschnitt 4.4 (`grant_type=client_credentials`), 15 Minuten gültig |
+| GET | `/api/v1/openapi.json` | – | Beschreibung der API |
+| GET | `/api/v1/client` | jeder | eigene Scopes, Typen, Sprachen, Limit, Ablauf |
+| GET | `/api/v1/locales` | `content:read` | Sprachen der Website |
+| GET | `/api/v1/content/types` | `content:read` | Inhaltstypen: `posts`, `pages` und eigene |
+| GET | `/api/v1/content/{type}` | `content:read` | Liste ohne Text; `page`, `per_page` (bis 50), `locale`, `fallback`, `slug`, `category`, `tag`, `updated_since`, `order` |
+| GET | `/api/v1/content/{type}/{id}` | `content:read` | ein Inhalt mit Text als HTML, öffentlichen eigenen Feldern und verfügbaren Sprachen |
+| GET | `/api/v1/taxonomies/categories`, `/tags` | `content:read` | Begriffe mit veröffentlichten Beiträgen |
+| GET | `/api/v1/media` | `media:read` | Dateien aus veröffentlichten Inhalten, mit Fokuspunkt `focus` (`x`, `y` in Prozent oder `null`, 4.4.1); `type`, `content_id` |
+| GET | `/api/v1/search` | `search:read` | Treffer nach Relevanz; `q`, `type`, `locale` |
+| GET | `/api/v1/sitemap` | `content:read` | Adressen eines Typs mit letzter Änderung, ohne „noindex“ |
+
+- **Antworten:** `{"data": …}`, Listen zusätzlich `pagination` (`page`, `per_page`, `total`, `total_pages`). Zeiten nach ISO 8601, Adressen vollständig.
+- **Fehler:** `{"error": "code", "error_description": "Text"}`. Codes: `invalid_request`, `invalid_scope`, `unsupported_grant_type` (400), `invalid_client`, `invalid_token` (401), `insufficient_scope`, `type_not_allowed`, `locale_not_allowed` (403), `not_found` (404), `rate_limited` (429), `server_error` (500), `temporarily_unavailable` (503).
+- **Limit:** Kopfzeilen `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, bei 429 `Retry-After`.
+- **Sprache:** Ohne Angabe Deutsch oder die erste erlaubte Sprache. Inhalte ohne Fassung in der Sprache fehlen; mit `fallback=true` kommt die deutsche, das Feld `locale` nennt sie. Hat eine Fassung keinen eigenen Titel, Auszug oder Text, bleibt die Angabe leer.
+- **Suche:** je eigenem Inhaltstyp höchstens 100 Treffer.
+- **Zwischenspeicher:** Jede Antwort hat ein `ETag`; mit `If-None-Match` antwortet die API mit 304, die Anfrage zählt trotzdem.
+- **Abgleich:** `updated_since` mit `order=updated` liefert Geändertes und neu Veröffentlichtes. Gelöschtes meldet die API nicht; dafür die Adressen aus `/api/v1/sitemap` vergleichen.
+- **Anzeigen:** Steht bei einem Beitrag `sponsored`, die Kennzeichnung bitte mit übernehmen.
+- **Nicht vorgesehen:** schreibende Endpunkte, CORS, Zugangsdaten in der Adresse.
+
+```bash
+curl -s -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials https://example.com/api/v1/oauth/token
+curl -s -H "Authorization: Bearer $TOKEN" "https://example.com/api/v1/content/posts?locale=en&per_page=10"
 ```
 
 ### Verwandte Dokumente

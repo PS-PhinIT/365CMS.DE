@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Sicherheit
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Sicherheitsreferenz für Authentifizierung, CSRF, Capabilities, privates Caching, benutzerbezogene Medien, sichere Ausgabe und die Trennung von Member- und Admin-Bereich. Sie entspricht der Implementierung von Version 4.3.2.
 
 # 365CMS Member Security
@@ -68,6 +68,7 @@ Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Pas
 - **Microsoft-Konto:** Verknüpfen (`sso_link`) und Trennen (`sso_unlink`) mit aktuellem Passwort, sofern Entra-ID-SSO eingerichtet ist.
 - **Aktive Sitzungen:** Liste der eigenen Sessions (Gerät, IP, letzte Aktivität).
 - **Überall sonst abmelden** (`sessions_revoke_all`): beendet nach Eingabe des aktuellen Passworts alle anderen Browser-Sitzungen und macht ausgestellte API-Tokens ungültig; das Passwort bleibt unverändert.
+- **Bekannte Geräte** (seit 4.4.3): Liste der wiedererkannten Browser mit erster und letzter Anmeldung; `device_forget` entfernt einen Eintrag. Meldet sich dieser Browser erneut an, gilt er wieder als neu. Das Entfernen beendet keine Sitzung, dafür ist „Überall sonst abmelden“ da.
 
 ### E-Mail-Adresse ändern (`/member/profile`)
 
@@ -79,4 +80,4 @@ Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Pas
 
 ### Token beim Datei-Upload
 
-Die Upload-Maske unter `/member/media` übergibt ein Token der Aktion `media_action`, das `POST /api/upload` prüft (seit 3.4.12). Jede Antwort enthält ein neues Token für Folge-Uploads.
+Die Upload-Maske unter `/member/media` übergibt ein Token der Aktion `media_action`, das `POST /api/upload` prüft (seit 3.4.12). Jede Antwort enthält ein neues Token für Folge-Uploads. Große Dateien kommen seit 4.4.1 in Teilstücken; Ordner, Größe, Typ und Kontingent gelten beim Start und beim Abschluss ([Ablauf](../workflow/MEDIA-UPLOAD-WORKFLOW.md#upload-in-teilstücken)).

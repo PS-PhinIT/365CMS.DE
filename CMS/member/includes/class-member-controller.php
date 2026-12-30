@@ -25,6 +25,7 @@ use CMS\Services\MemberContentService;
 use CMS\Services\MemberService;
 use CMS\Services\WeakEncryptionKeyException;
 use CMS\Services\MessageService;
+use CMS\Services\Security\KnownDeviceService;
 use CMS\Services\Security\MfaEnforcementService;
 use CMS\Services\NotificationService;
 
@@ -376,7 +377,7 @@ final class MemberController
     public function redirect(string $path): never
     {
         if (!preg_match('#^https?://#i', $path)) {
-            $path = '/' . ltrim($path, '/');
+            $path = MemberI18n::path('/' . ltrim($path, '/'));
         }
 
         $isPost = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST';
@@ -830,7 +831,7 @@ final class MemberController
             'description' => MemberSanitizer::text($widget['description'] ?? '', 400),
             'color' => MemberSanitizer::color($widget['color'] ?? MemberSanitizer::DEFAULT_COLOR),
             'link' => MemberSanitizer::link($widget['link'] ?? '/member/dashboard', '/member/dashboard'),
-            'link_label' => MemberSanitizer::text($widget['link_label'] ?? $defaultLinkLabel, 80, $defaultLinkLabel),
+            'link_label' => MemberI18n::fixed(MemberSanitizer::text($widget['link_label'] ?? $defaultLinkLabel, 80, $defaultLinkLabel)),
             'admin_link' => MemberSanitizer::nullableLink($widget['admin_link'] ?? null),
             'admin_label' => MemberSanitizer::text($widget['admin_label'] ?? $defaultAdminLabel, 80, $defaultAdminLabel),
             'badge' => MemberSanitizer::nullableText($widget['badge'] ?? null, 40),
@@ -1664,14 +1665,14 @@ final class MemberController
         }
 
         $action = (string)($_POST['action'] ?? '');
-        if (!in_array($action, ['password_change', 'totp_start', 'totp_confirm', 'totp_disable', 'backup_generate', 'passkey_register', 'passkey_delete', 'sessions_revoke_all', 'sso_link', 'sso_unlink'], true)) {
+        if (!in_array($action, ['password_change', 'totp_start', 'totp_confirm', 'totp_disable', 'backup_generate', 'passkey_register', 'passkey_delete', 'sessions_revoke_all', 'device_forget', 'sso_link', 'sso_unlink'], true)) {
             return;
         }
 
         $csrfAction = match ($action) {
             'password_change' => 'security_password',
             'passkey_register', 'passkey_delete' => 'security_passkey',
-            'sessions_revoke_all' => 'security_sessions',
+            'sessions_revoke_all', 'device_forget' => 'security_sessions',
             'sso_link', 'sso_unlink' => 'security_sso',
             default => 'security_mfa',
         };
@@ -1738,6 +1739,14 @@ final class MemberController
             }
             $unlinked = EntraSsoService::getInstance()->unlink($userId);
             $this->flash($unlinked ? 'success' : 'danger', MemberI18n::t($unlinked ? 'member.security.sso_unlinked' : 'member.security.sso_unlink_failed'));
+            $this->redirect('/member/security');
+        }
+
+        // 4.4.3 (V50-55): macht ein Gerät nur wieder „neu“, deshalb ohne Passwortabfrage.
+        if ($action === 'device_forget') {
+            if (KnownDeviceService::getInstance()->forget($userId, is_string($_POST['device'] ?? null) ? $_POST['device'] : '')) {
+                $this->flash('success', MemberI18n::t('member.security.device_forgotten'));
+            }
             $this->redirect('/member/security');
         }
 

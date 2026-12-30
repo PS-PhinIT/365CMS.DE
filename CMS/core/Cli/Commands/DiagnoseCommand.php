@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `diagnose` (4.3.0): redigierter Diagnosebericht wie *Systeminfo → Diagnosebericht exportieren*, als JSON. `--output`
+ * `diagnose` (4.3.0): redigierter Diagnosebericht wie *Website-Zustand → Systeminfo → Diagnosebericht exportieren*, als JSON. `--output`
  * schreibt seit 4.3.2 nur in eine neue Datei außerhalb des CMS-Verzeichnisses (`output_in_webroot`), mit 0600 ab dem Anlegen.
  */
 final class DiagnoseCommand extends AbstractCommand

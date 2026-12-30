@@ -14,8 +14,13 @@ declare(strict_types=1);
 
 namespace CMS\Services\Exchange;
 
+use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldReferences;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\CustomFields\CustomFieldTypes;
+use CMS\Services\Content\CustomFields\CustomFieldValueBag;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
 use CMS\Services\ContentTypes\ExportBatch;
@@ -27,7 +32,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class CustomFieldGroupExchangeProvider implements ExchangeProvider
+final class CustomFieldGroupExchangeProvider implements ExchangeProvider, ReportsExchangeAuthors
 {
     public const TYPE = 'custom_field_group';
     private const MAX_FIELDS = 200;
@@ -59,6 +64,31 @@ final class CustomFieldGroupExchangeProvider implements ExchangeProvider
         return 15;
     }
 
+    /** Konten aus Benutzerfeldern (V44-09), damit der Import sie wie Autoren zuordnen kann. */
+    public function exchangeAuthorIds(): array
+    {
+        $keys = array_keys(array_filter($this->repository->fields(), static fn (CustomFieldDefinition $field): bool => $field->type === CustomFieldTypes::USER && $field->exportable));
+        if ($keys === []) {
+            return [];
+        }
+        $db = Database::instance();
+        $ids = [];
+        foreach (['posts', 'pages', 'content_entries'] as $table) {
+            foreach ($db->get_col('SELECT ' . CustomFieldService::COLUMN . " FROM {$db->getPrefix()}{$table} WHERE " . CustomFieldService::COLUMN . ' LIKE \'%"user:%\'') ?: [] as $json) {
+                $bag = CustomFieldValueBag::fromJson((string) $json);
+                foreach ($keys as $key) {
+                    foreach ((array) $bag->get($key) as $reference) {
+                        if (is_string($reference) && str_starts_with($reference, 'user:')) {
+                            $ids[(int) substr($reference, 5)] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return array_keys($ids);
+    }
+
     public function countExport(ExchangeFilter $filter): int
     {
         return count($this->repository->groups());
@@ -72,6 +102,10 @@ final class CustomFieldGroupExchangeProvider implements ExchangeProvider
         $batch = array_slice($pending, 0, max(1, min(500, $limit)), true);
         $records = [];
         foreach ($batch as $group) {
+            $group['locations']['categories'] = array_values(array_filter(array_map(
+                static fn (string $reference): ?string => CustomFieldReferences::getInstance()->portable($reference),
+                $group['locations']['categories']
+            )));
             $group['fields'] = array_map(static fn (CustomFieldDefinition $field): array => [
                 'key' => $field->key,
                 'name' => $field->name,
@@ -83,7 +117,7 @@ final class CustomFieldGroupExchangeProvider implements ExchangeProvider
                 'is_searchable' => $field->searchable,
                 'is_exportable' => $field->exportable,
                 'is_active' => $field->ownActive,
-            ] + $field->rules(), $group['fields']);
+            ] + $field->rules() + $field->settings, $group['fields']);
             $records[] = $group;
         }
 
@@ -118,7 +152,7 @@ final class CustomFieldGroupExchangeProvider implements ExchangeProvider
             return new ImportResult(ImportResult::SKIPPED, $existing['id'], $preview->message);
         }
 
-        $saved = $this->repository->saveGroup($existing['id'] ?? 0, ['slug' => $preview->conflictKey] + array_intersect_key($record, array_flip(['name', 'targets', 'display', 'sort_order', 'is_active'])));
+        $saved = $this->repository->saveGroup($existing['id'] ?? 0, ['slug' => $preview->conflictKey] + array_intersect_key($record, array_flip(['name', 'targets', 'display', 'locations', 'sort_order', 'is_active'])));
         $groupId = (int) ($saved['id'] ?? 0);
         if (!$saved['success'] || $groupId <= 0) {
             return new ImportResult(ImportResult::FAILED, null, (string) ($saved['error'] ?? __('exchange.error.save')));

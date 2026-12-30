@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace CMS\Services\Knowledgebase\Repository;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
 use PDO;
@@ -129,6 +132,14 @@ final class EntryRepository
         $entry = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return is_array($entry) ? $entry : null;
+    }
+
+    /** Aktiver Eintrag außerhalb des Papierkorbs (öffentliche Ausgabe). */
+    public function getActiveEntry(int $id): ?array
+    {
+        $entry = $this->getEntry($id);
+
+        return $entry !== null && (int) $entry['is_active'] === 1 && empty($entry['trashed_at']) ? $entry : null;
     }
 
     public function getEntryBySlug(string $slug): ?array
@@ -339,7 +350,7 @@ final class EntryRepository
         $search = trim((string) ($filters['search'] ?? ''));
         $searchMode = $this->normalizeSearchMode((string) ($filters['search_mode'] ?? 'default'));
         if ($search !== '') {
-            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'count_search');
+            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'count_search', (string) ($filters['search_locale'] ?? ''));
             if ($searchCondition['sql'] !== '') {
                 $conditions[] = $searchCondition['sql'];
                 foreach ($searchCondition['params'] as $paramName => $paramConfig) {
@@ -414,7 +425,10 @@ final class EntryRepository
             FROM {$prefix}post_tag_rel ptr
             INNER JOIN {$prefix}post_tags t ON t.id = ptr.tag_id
             WHERE ptr.post_id = p.id), '')";
-        $localeAvailability = $this->buildPostLocaleAvailabilityExpression('p', $locale);
+        $candidateIds = $this->newestPostIds($locale, 250);
+        if ($candidateIds === []) {
+            return [];
+        }
 
         $sql = "SELECT
                 p.id,
@@ -433,9 +447,8 @@ final class EntryRepository
                 {$tagNamesSql} AS tag_names
             FROM {$prefix}posts p
             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-            WHERE " . self::publishedPostCondition('p') . " AND {$localeAvailability}
-            ORDER BY COALESCE(p.published_at, p.created_at) DESC
-            LIMIT 250";
+            WHERE p.id IN (" . implode(',', $candidateIds) . ")
+            ORDER BY COALESCE(p.published_at, p.created_at) DESC";
 
         $rows = $db->get_results($sql) ?: [];
         if (!is_array($rows)) {
@@ -797,6 +810,10 @@ final class EntryRepository
             'is_whole_word' => $wholeWord,
             'max_links_per_page' => $maxLinksPerPage,
         ];
+        // Eigene Felder (4.4.0): geprüft von CustomFieldService; ohne Angabe bleiben sie unverändert.
+        if (array_key_exists(CustomFieldService::COLUMN, $input)) {
+            $params[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
+        }
         $columns = array_keys($params);
 
         if ($id > 0) {
@@ -964,6 +981,9 @@ final class EntryRepository
 
         $stmt = $db->prepare('DELETE FROM ' . $table);
         $stmt->execute();
+
+        // Ohne das bekämen neue Einträge mit derselben ID die Sprachfassungen der gelöschten.
+        TranslationRepository::getInstance()->deleteType(FeatureTranslation::KB_ENTRY);
 
         try {
             $db->getPdo()->exec('ALTER TABLE ' . $table . ' AUTO_INCREMENT = 1');
@@ -1179,7 +1199,7 @@ final class EntryRepository
         $search = trim((string) ($filters['search'] ?? ''));
         $searchMode = $this->normalizeSearchMode((string) ($filters['search_mode'] ?? 'default'));
         if ($search !== '') {
-            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'entry_search');
+            $searchCondition = $this->buildSearchCondition($search, $searchMode, 'entry_search', (string) ($filters['search_locale'] ?? ''));
             if ($searchCondition['sql'] !== '') {
                 $conditions[] = $searchCondition['sql'];
                 foreach ($searchCondition['params'] as $paramName => $paramConfig) {
@@ -1231,7 +1251,7 @@ final class EntryRepository
     /**
      * @return array{sql: string, params: array<string, array{mixed, int}>}
      */
-    private function buildSearchCondition(string $search, string $searchMode, string $paramPrefix): array
+    private function buildSearchCondition(string $search, string $searchMode, string $paramPrefix, string $locale = ''): array
     {
         $needle = '%' . \cms_escape_like($search) . '%';
         $sqlParts = [
@@ -1247,6 +1267,14 @@ final class EntryRepository
             ":{$paramPrefix}_synonyms" => [$needle, PDO::PARAM_STR],
             ":{$paramPrefix}_excerpt" => [$needle, PDO::PARAM_STR],
         ];
+
+        // 4.4.0: auch Titel und Kurztext der Fassung in der Sprache der Seite.
+        $translated = FeatureTranslation::searchSql(FeatureTranslation::KB_ENTRY, $this->entriesTable(), $locale, ":{$paramPrefix}_tr_title", ":{$paramPrefix}_tr_excerpt");
+        if ($translated !== '') {
+            $sqlParts[] = $translated;
+            $params[":{$paramPrefix}_tr_title"] = [$needle, PDO::PARAM_STR];
+            $params[":{$paramPrefix}_tr_excerpt"] = [$needle, PDO::PARAM_STR];
+        }
 
         if ($searchMode === 'default') {
             $tokens = preg_split('/\s+/u', mb_strtolower($search, 'UTF-8')) ?: [];
@@ -1318,7 +1346,8 @@ final class EntryRepository
             $stmt = $db->prepare($query);
             $stmt->execute($params);
             $exists = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!is_array($exists)) {
+            // Unter /en/kb/… sucht die Seite auch deutsche Slugs: Die Adresse einer fremden Sprachfassung ist deshalb belegt.
+            if (!is_array($exists) && !TranslationRepository::getInstance()->slugTaken(FeatureTranslation::KB_ENTRY, $candidate, $ignoreId)) {
                 return $candidate;
             }
 
@@ -1367,42 +1396,6 @@ final class EntryRepository
         }
 
         return $lookup;
-    }
-
-    /**
-     * @param array<string, mixed> $entry
-     */
-    private function isGeneratedPlaceholderEntry(array $entry): bool
-    {
-        $excerpt = trim((string) ($entry['excerpt'] ?? ''));
-        $tooltip = trim((string) ($entry['tooltip_text'] ?? ''));
-        $content = trim((string) ($entry['content'] ?? ''));
-
-        if ($excerpt === '' && $tooltip === '' && $content === '') {
-            return true;
-        }
-
-        $markers = [
-            'kompakt erklärt – als Startpunkt für interne Verlinkung',
-            'ist ein Standardbegriff aus dem Bereich',
-            'kurz erklärt – ein Standardbegriff',
-            'Nutze diesen Standardartikel als Startpunkt',
-            '<h2>Typischer Einsatz</h2>',
-            '<h2>Worauf sollte man achten?</h2>',
-            '<h2>Praxis-Hinweis</h2>',
-            '<h2>Lizenz &amp; Verfügbarkeit</h2>',
-            'Standardpaket-Generator',
-            'allgemeine Einordnung, Lizenz- und Verfügbarkeitsinfos',
-        ];
-
-        $haystack = $excerpt . "\n" . $tooltip . "\n" . $content;
-        foreach ($markers as $marker) {
-            if (str_contains($haystack, $marker)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
@@ -1558,45 +1551,6 @@ final class EntryRepository
         }
 
         return "({$alias}.status = 'published' AND ({$alias}.published_at IS NULL OR {$alias}.published_at <= '" . date('Y-m-d H:i:s') . "'))";
-    }
-
-    private function buildPostLocaleAvailabilityExpression(string $alias, string $locale): string
-    {
-        $locale = $this->normalizeContentLocale($locale);
-        $baseContent = $this->buildBasePostContentExpression($alias);
-        $englishLegacyOnly = $this->buildLegacyEnglishOnlyPostExpression($alias);
-
-        if ($locale === 'de') {
-            return "{$baseContent} AND NOT {$englishLegacyOnly}";
-        }
-
-        if ($locale === 'en') {
-            $localizedContent = $this->buildLocalizedPostContentExpression($alias, 'en');
-            return "({$localizedContent} OR {$englishLegacyOnly})";
-        }
-
-        return '1=1';
-    }
-
-    private function buildBasePostContentExpression(string $alias): string
-    {
-        return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.content, ''))) > 0"
-            . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.excerpt, ''))) > 0"
-            . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.title, ''))) > 0)";
-    }
-
-    private function buildLocalizedPostContentExpression(string $alias, string $locale): string
-    {
-        return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.content_{$locale}, ''))) > 0"
-            . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.excerpt_{$locale}, ''))) > 0"
-            . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.title_{$locale}, ''))) > 0)";
-    }
-
-    private function buildLegacyEnglishOnlyPostExpression(string $alias): string
-    {
-        $englishContent = $this->buildLocalizedPostContentExpression($alias, 'en');
-
-        return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.slug_en, ''))) > 0 AND NOT {$englishContent})";
     }
 
     /**
@@ -1793,6 +1747,30 @@ final class EntryRepository
      * @param array<int, int> $excludeIds
      * @return array<int, array<string, mixed>>
      */
+    /**
+     * Neueste veröffentlichte Beiträge der Sprache, nur Kennungen (4.4.5): Die Inhalte aller Beiträge mitzusortieren
+     * kostete bei 20.000 Beiträgen über eine Sekunde je Begriffsseite.
+     *
+     * @param array<int, mixed> $excludeIds
+     * @return list<int>
+     */
+    private function newestPostIds(string $locale, int $limit, array $excludeIds = []): array
+    {
+        $db = Database::instance();
+        $available = in_array($locale, ['de', 'en'], true)
+            ? ContentLocalizationService::getInstance()->buildPostAvailabilitySql('p', $locale)
+            : '1=1';
+        $excludeIds = array_filter(array_map('intval', $excludeIds), static fn (int $id): bool => $id > 0);
+        $exclude = $excludeIds !== [] ? ' AND p.id NOT IN (' . implode(',', $excludeIds) . ')' : '';
+
+        return array_values(array_map('intval', $db->get_col(
+            "SELECT p.id FROM {$db->getPrefix()}posts p
+             WHERE " . self::publishedPostCondition('p') . " AND {$available}{$exclude}
+             ORDER BY COALESCE(p.published_at, p.created_at) DESC
+             LIMIT " . max(1, $limit)
+        ) ?: []));
+    }
+
     private function getFallbackRelatedPosts(string $locale, int $limit, array $excludeIds = []): array
     {
         if ($limit <= 0) {
@@ -1802,20 +1780,9 @@ final class EntryRepository
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $locale = $this->normalizeContentLocale($locale);
-        $localeAvailability = $this->buildPostLocaleAvailabilityExpression('p', $locale);
-        $conditions = [self::publishedPostCondition('p'), $localeAvailability];
-        /** @var array<string, int> $params */
-        $params = [];
-
-        $excludeIds = array_values(array_filter(array_map(static fn(mixed $id): int => (int) $id, $excludeIds)));
-        if ($excludeIds !== []) {
-            $placeholders = [];
-            foreach ($excludeIds as $index => $excludeId) {
-                $placeholder = ':exclude_id_' . $index;
-                $placeholders[] = $placeholder;
-                $params[$placeholder] = $excludeId;
-            }
-            $conditions[] = 'p.id NOT IN (' . implode(', ', $placeholders) . ')';
+        $candidateIds = $this->newestPostIds($locale, max(1, $limit * 3), $excludeIds);
+        if ($candidateIds === []) {
+            return [];
         }
 
         $sql = "SELECT
@@ -1834,15 +1801,10 @@ final class EntryRepository
                 COALESCE(c.name, '') AS category_name
             FROM {$prefix}posts p
             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
-            WHERE " . implode(' AND ', $conditions) . "
-            ORDER BY COALESCE(p.published_at, p.created_at) DESC
-            LIMIT :fallback_limit";
+            WHERE p.id IN (" . implode(',', $candidateIds) . ")
+            ORDER BY COALESCE(p.published_at, p.created_at) DESC";
 
         $stmt = $db->prepare($sql);
-        foreach ($params as $name => $value) {
-            $stmt->bindValue($name, $value, PDO::PARAM_INT);
-        }
-        $stmt->bindValue(':fallback_limit', max(1, $limit * 3), PDO::PARAM_INT);
         $stmt->execute();
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if (!is_array($rows)) {

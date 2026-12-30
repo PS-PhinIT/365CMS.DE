@@ -1,6 +1,6 @@
 <?php
 /**
- * Hooks des Inhalts-Export/-Imports (System → Import/Export).
+ * Hooks des Inhalts-Export/-Imports (Werkzeuge → Import/Export).
  *
  * - Export/Import-Provider des Cores: Kategorien, Schlagwörter, Medien, Seiten, Beiträge, Hub-Sites,
  *   Definitionen eigener Felder

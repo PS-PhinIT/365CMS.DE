@@ -38,7 +38,7 @@ if (!defined('ABSPATH')) {
  * Laufzeit: Im Web-Request (automatische Migration beim ersten Aufruf nach dem Update, Laufzeitprüfung) laufen Indexaufbau und
  * Übernahme nur, wenn die betroffene Tabelle höchstens REQUEST_ROW_LIMIT Zeilen hat (Neuinstallation, kleine Seiten). Sonst bleiben
  * Index bzw. Marke offen, die Integritätsprüfung (DatabaseUpdateRunner) meldet sie, und das Datenbank-Update (`schema:update`,
- * System → Updates) holt sie nach (`$explicit` = true, ohne Zeitlimit). Alle Schritte arbeiten in Stapeln, sind wiederholbar und
+ * Updates) holt sie nach (`$explicit` = true, ohne Zeitlimit). Alle Schritte arbeiten in Stapeln, sind wiederholbar und
  * nutzen nur die übergebene Verbindung (DB-410-02).
  */
 final class SchemaV29

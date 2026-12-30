@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
 
 final class ErrorReportService
 {
+    public const RETENTION_DAYS = 90;
+
     private const MAX_TITLE_LENGTH = 255;
     private const MAX_MESSAGE_LENGTH = 2000;
     private const MAX_ERROR_CODE_LENGTH = 120;
@@ -182,6 +184,21 @@ final class ErrorReportService
         } catch (\Throwable) {
             return [];
         }
+    }
+
+    /** Aufbewahrung gemeldeter Fehler (4.4.5): Die Berichte enthalten Adresse, Kontext und das meldende Konto. */
+    public static function retentionRule(): Retention\RetentionRule
+    {
+        return new Retention\RetentionRule(
+            'error_reports',
+            Retention\RetentionRule::text('retention.rule.error_reports', 'Fehlerberichte'),
+            Retention\RetentionRule::text('retention.rule.error_reports_desc', 'Im Adminbereich gemeldete Fehler samt Adresse, Kontext und meldendem Konto.'),
+            // Die Tabelle entsteht erst mit dem ersten Bericht bzw. dem ersten Aufruf der Diagnose.
+            static fn (): int => Database::instance()->tableExists(Database::instance()->getPrefix() . 'error_reports') ? self::RETENTION_DAYS : 0,
+            static fn (): int => (int) Database::instance()->get_var('SELECT COUNT(*) FROM ' . Database::instance()->getPrefix() . 'error_reports WHERE created_at < NOW() - INTERVAL ? DAY', [self::RETENTION_DAYS]),
+            static fn (): int => Database::instance()->execute('DELETE FROM ' . Database::instance()->getPrefix() . 'error_reports WHERE created_at < NOW() - INTERVAL ? DAY', [self::RETENTION_DAYS])->rowCount(),
+            '/admin/diagnose'
+        );
     }
 
     public function clearReports(): int

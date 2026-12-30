@@ -14,9 +14,9 @@ if (!defined('ABSPATH')) {
 }
 ?>
 <div class="cms-dl-external">
-    <p><?php echo esc_html(sprintf(__('downloads.external.text'), (string) ($data['item']['title'] ?? ''), (string) ($data['host'] ?? ''))); ?></p>
+    <p><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.external.text'), (string) ($data['item']['title'] ?? ''), (string) ($data['host'] ?? ''))); ?></p>
     <p class="cms-dl__actions">
-        <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $data['continue_url'])); ?>" rel="nofollow noopener noreferrer"><?php echo esc_html(sprintf(__('downloads.external.continue'), (string) ($data['host'] ?? ''))); ?></a>
-        <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $data['back_url'])); ?>"><?php echo esc_html(__('downloads.external.back')); ?></a>
+        <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $data['continue_url'])); ?>" rel="nofollow noopener noreferrer"><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.external.continue'), (string) ($data['host'] ?? ''))); ?></a>
+        <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $data['back_url'])); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.external.back')); ?></a>
     </p>
 </div>

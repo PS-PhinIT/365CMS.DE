@@ -34,7 +34,10 @@ final class I18n
 
     public static function normalizeLocale(mixed $locale): string
     {
-        return str_starts_with(strtolower(trim((string) $locale)), 'en') ? 'en' : 'de';
+        $locale = strtolower(trim((string) $locale));
+
+        // Weitere Inhaltssprachen (4.4.0) ohne eigenen Katalog: Englisch.
+        return str_starts_with($locale, 'en') || \CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($locale) ? 'en' : 'de';
     }
 
     /**
@@ -134,14 +137,7 @@ final class I18n
 
     private static function siteTimezone(): \DateTimeZone
     {
-        $name = self::$timezone;
-        if ($name === null) {
-            $name = '';
-            try {
-                $name = function_exists('get_option') ? (string) get_option('timezone', '') : '';
-            } catch (\Throwable) {
-            }
-        }
+        $name = (string) self::$timezone;
 
         try {
             return new \DateTimeZone($name !== '' ? $name : date_default_timezone_get());

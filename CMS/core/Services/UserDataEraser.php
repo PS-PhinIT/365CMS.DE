@@ -12,7 +12,7 @@
  *
  * Bewusst nicht dabei: Bestellungen und Rechnungen (Aufbewahrungspflicht, eigene Hooks `cms_user_deleted` /
  * `dsgvo_delete_data`), Protokolle (Sicherheitsprotokoll, Audit- und Workflow-Einträge: Nachweis, Fristen unter
- * Recht → Löschfristen), Mail-Queue und Mail-Protokoll (eigene Fristen), Community, Formulare, Newsletter und Feeds
+ * Einstellungen → Löschfristen), Mail-Queue und Mail-Protokoll (eigene Fristen), Community, Formulare, Newsletter und Feeds
  * (eigene Hooks, seit 4.3.6 auch beim Löschen über die Benutzerverwaltung) sowie Beiträge und Seiten (Inhalt bleibt,
  * siehe Datenschutz-Einstellungen).
  *
@@ -91,7 +91,7 @@ final class UserDataEraser
         if ($userId > 0) {
             array_push($plain, 'uid:' . $userId, 'user:' . $userId);
         }
-        foreach (['login:' => [$email, $username], 'regname:' => [$username], 'regnotice:' => [$email]] as $prefix => $values) {
+        foreach (['login:' => [$email, $username], 'ldap:' => [$email, $username], 'regname:' => [$username], 'regnotice:' => [$email]] as $prefix => $values) {
             foreach ($values as $value) {
                 if ($value !== '') {
                     $plain[] = $prefix . mb_strtolower($value, 'UTF-8');

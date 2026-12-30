@@ -22,6 +22,7 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\MediaService;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\PurifierService;
@@ -548,6 +549,7 @@ final class DownloadService
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.status', 'Status von Downloads geändert', 'download', null, [
                 'status' => $status,
                 'count' => $changed,
+                'ids' => array_slice(array_map('intval', $ids), 0, 200),
             ]);
         }
 
@@ -566,6 +568,13 @@ final class DownloadService
         $count = $this->repo->updateItems($ids, ['category_id' => $categoryId > 0 ? $categoryId : null, 'updated_by' => $userId > 0 ? $userId : null]);
         foreach ($ids as $id) {
             $this->afterSave($id, 'category', $userId, false);
+        }
+        if ($count > 0) {
+            AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.category', 'Kategorie von Downloads geändert', 'download', null, [
+                'category_id' => $categoryId,
+                'count' => $count,
+                'ids' => array_slice($ids, 0, 200),
+            ]);
         }
 
         return $count;
@@ -586,7 +595,9 @@ final class DownloadService
             return 0;
         }
         $plans = $access === 'member' ? $this->validPlans($plans) : [];
-        $ids = array_keys(array_filter($this->repo->findItemsByIds($ids), static fn (array $row): bool => (string) $row['status'] !== 'trash'));
+        $ids = array_keys(array_filter($this->repo->findItemsByIds($ids), static fn (array $row): bool => (string) $row['status'] !== 'trash'
+            // 4.4.4: Schon auf Mitglieder begrenzt und keine Pakete angegeben: eine Beschränkung auf Pakete bleibt bestehen.
+            && !($access === 'member' && $plans === [] && (string) ($row['access_level'] ?? '') === 'member')));
         $count = $this->repo->updateItems($ids, [
             'access_level' => $access,
             'access_roles' => self::encodeList($roles),
@@ -600,6 +611,7 @@ final class DownloadService
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.access', 'Zugriff von Downloads geändert', 'download', null, [
                 'access' => $access,
                 'count' => $count,
+                'ids' => array_slice($ids, 0, 200),
             ]);
         }
 
@@ -1424,6 +1436,11 @@ final class DownloadService
             'seo_description' => self::plainText((string) $value('seo_description'), 500),
             'seo_noindex' => DownloadSettings::toBool($value('seo_noindex', 0)) ? 1 : 0,
         ];
+
+        // Eigene Felder (4.4.0): geprüft von CustomFieldService::applyInput(); ohne Angabe bleiben sie unverändert.
+        if (array_key_exists(CustomFieldService::COLUMN, $input)) {
+            $data[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
+        }
 
         return [$data, $errors];
     }

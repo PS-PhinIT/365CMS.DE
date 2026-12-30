@@ -56,6 +56,7 @@ final class DataRetentionModule
                 'label' => $rule->label !== '' ? $rule->label : (string) $key,
                 'description' => $rule->description,
                 'days' => $days,
+                'limit' => $rule->limitText(),
                 'action' => $rule->action === RetentionRule::ACTION_ANONYMIZE ? RetentionRule::ACTION_ANONYMIZE : RetentionRule::ACTION_DELETE,
                 'settings_url' => $this->sanitizeAdminUrl($rule->settingsUrl),
                 'core' => $this->service->isCoreRule((string) $key) || $key === CommentIpRetention::RULE_KEY,

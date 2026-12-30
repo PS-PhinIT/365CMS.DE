@@ -30,6 +30,8 @@ class Security
     /** @var array<string, array<string, bool>> Direktive => zusätzliche Quellen */
     private array $extraCspSources = [];
 
+    private bool $livePreviewPolicy = false;
+
     /**
      * Singleton instance
      */
@@ -118,8 +120,8 @@ class Security
             "connect-src 'self'" . $this->getExtraCspSources('connect-src'),
             "media-src 'self' data: blob:" . $this->getSiteOriginCspSource(),
             // Audit 4.2.0 (AP-17, INFO-4): Einbettungen nur von den freigegebenen Anbietern und erst nach Klick oder
-            // Einwilligung (Services\EditorJs\EmbedConsent, js/cms-embed-consent.js); 'self' wie bisher über default-src.
-            "frame-src 'self' " . implode(' ', \CMS\Services\EditorJs\EmbedConsent::FRAME_SOURCES),
+            // Einwilligung (Services\EditorJs\EmbedProviders, js/cms-embed-consent.js); 'self' wie bisher über default-src.
+            "frame-src 'self' " . implode(' ', \CMS\Services\EditorJs\EmbedProviders::frameSources()) . $this->getExtraCspSources('frame-src'),
             "object-src 'none'",
             "frame-ancestors 'none'",
             "base-uri 'self'",
@@ -140,9 +142,23 @@ class Security
     }
 
     /**
+     * Richtlinie der Live-Vorschau im Editor (4.4.0, V44-03): einbettbar nur in die eigene Website, ohne Skripte, Formulare und
+     * Rahmen. Bilder, Medien und Verbindungen nur von der eigenen Website, damit ein Entwurf nichts bei Dritten abruft; Schriften wie
+     * auf der Website. Gilt auch im Debug-Modus und bleibt bestehen, wenn später jemand Quellen freigibt.
+     */
+    public function useLivePreviewPolicy(): void
+    {
+        $this->livePreviewPolicy = true;
+        if (!headers_sent()) {
+            header('X-Frame-Options: SAMEORIGIN', true);
+            $this->sendCspHeader();
+        }
+    }
+
+    /**
      * Erlaubt zusätzliche HTTPS-Quellen für einzelne CSP-Direktiven (z. B. einen
      * explizit konfigurierten Analytics-Anbieter) und sendet die CSP neu.
-     * Nur script-src, connect-src und img-src; nur https-Hosts ohne Pfad.
+     * Nur script-src, connect-src, img-src und frame-src; nur https-Hosts ohne Pfad.
      *
      * @param array<string, list<string>> $sourcesByDirective
      */
@@ -154,7 +170,7 @@ class Security
 
         $added = false;
         foreach ($sourcesByDirective as $directive => $sources) {
-            if (!in_array($directive, ['script-src', 'connect-src', 'img-src'], true)) {
+            if (!in_array($directive, ['script-src', 'connect-src', 'img-src', 'frame-src'], true)) {
                 continue;
             }
 
@@ -281,6 +297,8 @@ class Security
             }
 
             header('X-Content-Type-Options: nosniff');
+            // PHP-Version nicht verraten; Apache entfernt den Kopf per .htaccess, nginx nicht (4.4.5).
+            header_remove('X-Powered-By');
             header('X-Frame-Options: ' . $xFrameOptions);
             header('X-XSS-Protection: 0');
             header('Referrer-Policy: strict-origin-when-cross-origin');
@@ -311,6 +329,23 @@ class Security
         }
 
         $nonce = $this->cspNonce;
+        if ($this->livePreviewPolicy) {
+            header_remove('Content-Security-Policy-Report-Only');
+            header('Content-Security-Policy: ' . $this->buildCspPolicy([
+                "default-src 'none'",
+                "script-src 'none'",
+                "style-src 'self' 'nonce-{$nonce}' https://fonts.googleapis.com",
+                "font-src 'self' data: https://fonts.gstatic.com",
+                "img-src 'self' data:" . $this->getSiteOriginCspSource(),
+                "media-src 'self' data:" . $this->getSiteOriginCspSource(),
+                "frame-src 'none'",
+                "form-action 'none'",
+                "base-uri 'none'",
+                "frame-ancestors 'self'",
+            ]), true);
+
+            return;
+        }
         $enforcedCsp = $this->buildCspPolicy(array_merge(
             $this->getBaseCspDirectives($nonce, true),
             [
@@ -1272,6 +1307,18 @@ class Security
     private static function reservable(string $key, string $action): bool
     {
         return $action !== '' && filter_var($key, FILTER_VALIDATE_IP) !== false;
+    }
+
+    /** Einträge einer IP (IPv6 je /64) und Aktion im Fenster, ohne etwas einzutragen. Bei Datenbankfehlern 0. */
+    public static function countDbIpAttempts(string $ip, string $action, int $timeWindow): int
+    {
+        try {
+            return self::countDbRateLimitByIp(self::rateLimitIp($ip), self::normalizeRateLimitAction($action), $timeWindow);
+        } catch (\Throwable $e) {
+            error_log('Security::countDbIpAttempts() Fehler: ' . self::sanitizeDiagnosticText($e->getMessage()));
+
+            return 0;
+        }
     }
 
     private static function countDbRateLimitByIp(string $key, string $action, int $timeWindow): int

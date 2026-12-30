@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * `alerts:resolve` (4.3.3, Audit 4.3 ALERT-05): entwarnt einen offenen Alarm von Hand und bestätigt ihn zugleich, wie
- * „Entwarnen“ auf *Monitoring → Alarme* (`AlertService::resolveManually()`); mit `--source=plugin:<slug>` alle offenen
+ * „Entwarnen“ auf *Website-Zustand → Alarme* (`AlertService::resolveManually()`); mit `--source=plugin:<slug>` alle offenen
  * Alarme einer Plugin-Quelle (höchstens 500 je Lauf), etwa solche, die bis 4.3.1 beim Deaktivieren eines Plugins offen
  * blieben. Der Zustand selbst wird nicht geprüft; besteht er weiter, meldet ihn die Quelle als neuen Alarm. Audit
  * `alerts.resolved_manually` je Alarm, dazu `cli.alerts:resolve`.

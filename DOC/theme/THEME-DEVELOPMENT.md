@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Referenz-Theme:** `cms-default` 1.2.0 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Referenz-Theme:** `cms-default` 1.3.0 | **Status:** Stable
 
 ## English (summary)
 
@@ -121,12 +121,12 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 
 - Bei `privacy_use_local_fonts = 1` keine Google-Fonts laden; lokale Schriften kommen aus der Schriftverwaltung ([../admin/themes-design/FONTS.md](../admin/themes-design/FONTS.md)).
 - Eigene Cookie-Banner nur ausgeben, wenn `CookieConsentService::getInstance()->isManagedExternally()` **false** ist.
-- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur YouTube (`youtube-nocookie.com`), Vimeo und Google Maps (CSP `frame-src`).
+- Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur die Anbieter aus `EditorJs\EmbedProviders` (CSP `frame-src`).
 
 ### 7. Customizer, Menüs, Mitgliederbereich
 
 - **Customizer:** `admin/customizer.php` wird unter `/admin/theme-editor` eingebunden ([../admin/themes-design/CUSTOMIZER.md](../admin/themes-design/CUSTOMIZER.md)). Werte über `ThemeCustomizer::instance()->get($bereich, $schluessel, $standard)` lesen, als CSS-Variablen ausgeben.
-- **Menüs:** `ThemeManager::instance()->getMenu('primary')` liefert die Einträge (`title`, `url`, `target`, `icon`, `parent_id`).
+- **Menüs:** `ThemeManager::instance()->getLocalizedMenu('primary', $locale)` (seit 4.4.0, sonst `getMenu('primary')`) liefert die Einträge (`title`, `url`, `target`, `icon`, `parent_id`).
 - **Mitgliederbereich:** `member/<seite>.php` im Theme überschreibt die Core-Seite; `member/dashboard.php` aktiviert zusätzlich die Route `/dashboard`.
 
 ### 8. Versionierung & Auslieferung
@@ -145,6 +145,7 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 - **Captcha bei Registrierung.** Ist unter *Anmeldeseite → Registrierung* `register_captcha` aktiv, muss jede Registrierungsseite innerhalb des `<form>` das Fragment `cms_captcha_field('register', 'pow')` ausgeben. Die Assets werden durch `cms_captcha_asset_tags()` geladen. Das Standard-Theme (`register.php`) und die CMS-Anmeldeseite erfüllen das. Der Browser löst den selbst gehosteten Proof-of-Work; ohne JavaScript/Web Crypto bleibt eine Rechenaufgabe. `PublicRouter` prüft den Kontext `register` vor dem Konto-Anlegen; ohne die Felder kann ein eigenes Theme die Registrierungsanfrage nicht erfolgreich senden.
 - **Kommentarformular.** Neben `post_id`, `csrf_token`, `author`, `email` und `comment` gehören die Lockfelder `comment_hp` und `url` (unsichtbar, `aria-hidden`, `tabindex="-1"`) und `comment_started_at` mit `FormSpamGuard::timestampToken('comment-post|' . $postId)` ins Formular. Eine unsignierte Zahl (`time()`) als Startzeit wird seit 4.2.12 nicht mehr anerkannt; ohne gültige Startzeit lehnt die Mindestzeit-Prüfung angemeldete Nutzer ab, Gäste nutzen ersatzweise ihr signiertes `csrf_token`. Die Klasse `visually-hidden` muss das Theme definieren (`cms-default`: gleiche Regel wie `.sr-only`). Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md#kommentare).
 - **Captcha in eigenen Formularen.** Für beliebige Formulare gilt derselbe Vertrag: zuerst ein stabiler, eindeutiger Kontext, dann im Formular `cms_captcha_field($context, $provider)` und serverseitig `CaptchaService::instance()->verify($_POST, $context)`. Verfahren: `pow`, `image` oder `math`; nicht verfügbare Auswahl fällt auf `math`. Details: [../admin/security/ANTISPAM.md](../admin/security/ANTISPAM.md).
+- **Fokuspunkt (4.4.1).** Bilder mit Fokuspunkt tragen `--cms-focus: X% Y%`. Ergänze bei `object-fit: cover` die Zeile `object-position: var(--cms-focus, 50% 50%);` ([Mediathek](../admin/media/MEDIA.md#bild-bearbeiten)).
 - **Editor.js-Blöcke „Zeitleiste“ (4.2.21) und „Vorfallsanzeige“ (4.2.23).** Der Core lädt `css/timeline.css` bzw. `css/incidents.css` im `head` und `js/timeline.js` bzw. `js/incidents.js` in `body_end`, nur auf Seiten mit dem Block; ein Theme ohne diese Hooks zeigt die Blöcke ungestaltet. Farben folgen den Theme-Variablen (`--color-primary` bzw. `--accent`, `--color-text` bzw. `--ink`, `--color-border` bzw. `--rule`, `--color-surface` bzw. `--surface`); gezielt anpassen lassen sie sich über `--cms-tl-*` an `.cms-timeline` und `--cms-inc-*` an `.cms-incidents` ([../admin/pages-posts/TIMELINE.md](../admin/pages-posts/TIMELINE.md), [../admin/pages-posts/INCIDENTS.md](../admin/pages-posts/INCIDENTS.md)).
 - **Bilder in eigenen Vorlagen.** Der Core entfernt Metadaten erhaltener Originale ohne Reencode. Für eigene GD-Verarbeitung gilt: JPEG-EXIF wird nur aus JPEG gelesen, alle acht Orientierungen vor dem Speichern auf Pixel anwenden (`ImageOrientation::orient()`) und `imagesavealpha(true)` setzen. PNG-`eXIf`/WebP-EXIF wird nicht über diesen GD-Leser ausgewertet.
 

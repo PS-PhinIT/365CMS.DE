@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)
@@ -34,13 +34,13 @@ defined('CMS_BACKUP_PATH') || define('CMS_BACKUP_PATH', '../365cms-backups');   
 ```
 
 - Das Verzeichnis wird bei Bedarf mit den Rechten `0750` angelegt; der PHP-Benutzer braucht Schreibrechte.
-- Abgelehnt werden die Dateisystem-Wurzel, das CMS-Verzeichnis und alle übergeordneten Verzeichnisse. Innerhalb des CMS-Verzeichnisses ist nur `backups/` oder ein Unterordner davon zulässig, weil der Datei-Restore `uploads/`, `themes/` und `plugins/` und ein Core-Update die übrigen Verzeichnisse ersetzt. Ein unzulässiger Pfad wird nicht angelegt; *System → Backup & Restore* zeigt dann die Ursache an.
+- Abgelehnt werden die Dateisystem-Wurzel, das CMS-Verzeichnis und alle übergeordneten Verzeichnisse. Innerhalb des CMS-Verzeichnisses ist nur `backups/` oder ein Unterordner davon zulässig, weil der Datei-Restore `uploads/`, `themes/` und `plugins/` und ein Core-Update die übrigen Verzeichnisse ersetzt. Ein unzulässiger Pfad wird nicht angelegt; *Werkzeuge → Backups* zeigt dann die Ursache an.
 - Die Karte *Speicherort & Verschlüsselung* zeigt den aktiven Pfad, ob er im Webroot liegt, und wie viele Backups noch im bisherigen Verzeichnis `CMS/backups/` liegen. Diese Altbestände erscheinen nach dem Umstellen nicht mehr in der Liste; bei Bedarf per SFTP/SSH in das neue Verzeichnis verschieben oder löschen.
-- Die Update-Vorprüfung unter *System → Updates* prüft die Schreibrechte des konfigurierten Verzeichnisses. Die Rollback-Snapshots der Performance-Wartung bleiben unter `CMS/backups/performance-rollbacks/`.
+- Die Update-Vorprüfung unter *Updates* prüft die Schreibrechte des konfigurierten Verzeichnisses. Die Rollback-Snapshots der Performance-Wartung bleiben unter `CMS/backups/performance-rollbacks/`.
 
 ### Verschlüsselung
 
-Unter *System → Backup & Restore → Speicherort & Verschlüsselung* lässt sich die Verschlüsselung neuer Backups einschalten (Option `backup_encryption`, Aktion `set_encryption`, Audit-Ereignisse `backup.encryption.enabled`/`backup.encryption.disabled`).
+Unter *Einstellungen → Backup-Einstellungen → Speicherort & Verschlüsselung* lässt sich die Verschlüsselung neuer Backups einschalten (Option `backup_encryption`, Aktion `set_encryption`, Audit-Ereignisse `backup.encryption.enabled`/`backup.encryption.disabled`).
 
 - **Verfahren:** libsodium secretstream (XChaCha20-Poly1305) in Blöcken zu 64 KiB. Dump und Datei-Archiv werden nach `<datei>.enc` verschlüsselt, der Klartext wird danach gelöscht. Das Manifest erhält einen Block `encryption` (Format `cmsenc2`, Schlüssel-ID); die Prüfsummen beziehen sich auf die verschlüsselten Dateien.
 - **Schlüssel:** `CMS_ENCRYPTION_KEY` aus `config/app.php` (ohne eigenen Schlüssel aus `AUTH_KEY`/`SECURE_AUTH_KEY` abgeleitet). Der Schlüssel liegt nie im Backup. **Ohne Schlüssel ist ein verschlüsseltes Backup nicht wiederherstellbar**, `config/app.php` bzw. den Schlüssel getrennt von den Backups sichern (Passwortmanager, Tresor).

@@ -51,6 +51,8 @@ class SettingsModule
         ['table' => 'content_entries', 'column' => 'excerpt_en'],
         ['table' => 'content_entries', 'column' => 'featured_image'],
         ['table' => 'content_entries', 'column' => 'custom_fields_json'],
+        ['table' => 'downloads_items', 'column' => 'custom_fields_json'],
+        ['table' => 'kb_entries', 'column' => 'custom_fields_json'],
         ['table' => 'landing_sections', 'column' => 'data'],
         ['table' => 'plugins', 'column' => 'settings'],
         ['table' => 'plugin_meta', 'column' => 'meta_value'],
@@ -124,14 +126,6 @@ class SettingsModule
         ],
     ];
 
-    private const TIMEZONES = [
-        'Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich',
-        'Europe/London', 'Europe/Paris', 'Europe/Rome',
-        'Europe/Madrid', 'Europe/Amsterdam', 'Europe/Brussels',
-        'UTC', 'America/New_York', 'America/Chicago',
-        'America/Los_Angeles', 'Asia/Tokyo', 'Asia/Shanghai',
-    ];
-
     private const LANGUAGES = [
         'de' => 'Deutsch',
         'en' => 'English',
@@ -200,7 +194,7 @@ class SettingsModule
                 'admin_email'          => $settings['admin_email'] ?? '',
                 'language'             => $settings['language'] ?? 'de',
                 'timezone'             => $settings['timezone'] ?? 'Europe/Berlin',
-                'date_format'          => $settings['date_format'] ?? 'd.m.Y',
+                'date_format'          => $settings['date_format'] ?? 'long',
                 'time_format'          => $settings['time_format'] ?? 'H:i',
                 'posts_per_page'       => $settings['posts_per_page'] ?? '10',
                 'comments_enabled'     => ($settings['comments_enabled'] ?? '1') === '1',
@@ -241,7 +235,7 @@ class SettingsModule
                 'tag_base_en'          => $tagBaseEn,
             ],
             'mail'      => $this->getMailData($settings),
-            'timezones' => self::TIMEZONES,
+            'timezones' => \DateTimeZone::listIdentifiers(),
             'languages' => self::LANGUAGES,
         ];
     }
@@ -268,6 +262,16 @@ class SettingsModule
                 'custom' => $permalinkCustom,
                 default => class_exists('\CMS\Services\PermalinkService') ? \CMS\Services\PermalinkService::PRESET_BLOG : '/blog/%postname%',
             };
+
+            // 4.4.4: unbekannte Platzhalter ablehnen; `%category%` wurde sonst still zum festen Wort „category“.
+            $unknownTokens = $permalinkPreset === 'custom' ? \CMS\Services\PermalinkService::unknownPlaceholders($permalinkCustom) : [];
+            if ($unknownTokens !== []) {
+                return $this->buildValidationFailure(
+                    'Die Beitrags-URL-Struktur enthält unbekannte Platzhalter: ' . implode(', ', $unknownTokens) . '. Nichts wurde gespeichert.',
+                    ['post_permalink_custom'],
+                    ['Erlaubte Platzhalter sind %year%, %monthnum%, %day% und %postname%.']
+                );
+            }
 
             if (class_exists('\CMS\Services\PermalinkService')) {
                 $permalinkStructure = \CMS\Services\PermalinkService::normalizePostStructure($permalinkStructure);
@@ -337,6 +341,18 @@ class SettingsModule
             $siteFavicon = $this->normalizeMediaReference((string)($post['site_favicon'] ?? ''));
 
             $settings = $this->loadSettings();
+            // 4.4.4: Unbrauchbare Eingaben löschen keinen gültigen Wert mehr; die Meldung nennt die Felder.
+            $rejected = new \CMS\Http\RejectedInput();
+            $adminEmail = self::contactEmail($post['admin_email'] ?? '');
+            $contactEmail = self::contactEmail($post['contact_email'] ?? '');
+            $contactEmailDisplay = self::contactEmail($post['contact_email_display'] ?? '');
+            if (!$isContentSettingsSave) {
+                $siteLogo = $rejected->keep('Logo', $post['site_logo'] ?? '', $siteLogo, (string) ($settings['site_logo'] ?? ''));
+                $siteFavicon = $rejected->keep('Favicon', $post['site_favicon'] ?? '', $siteFavicon, (string) ($settings['site_favicon'] ?? ''));
+                $adminEmail = $rejected->keep('Admin-E-Mail', $post['admin_email'] ?? '', $adminEmail, (string) ($settings['admin_email'] ?? ''));
+                $contactEmail = $rejected->keep('Kontakt-E-Mail', $post['contact_email'] ?? '', $contactEmail, (string) ($settings['contact_email'] ?? ''));
+                $contactEmailDisplay = $rejected->keep('Angezeigte Kontakt-E-Mail', $post['contact_email_display'] ?? '', $contactEmailDisplay, (string) ($settings['contact_email_display'] ?? ''));
+            }
             $storedSiteUrl = '';
             foreach ([
                 (string)($settings['site_url'] ?? ''),
@@ -358,7 +374,7 @@ class SettingsModule
             }
 
             $marketplaceEndpoints = MarketplaceEndpoints::resolve(
-                array_intersect_key($post, MarketplaceEndpoints::DEFAULTS)
+                MarketplaceEndpoints::resetDerivedPairs(array_intersect_key($post, MarketplaceEndpoints::DEFAULTS), $settings)
             );
 
             $values = [
@@ -368,10 +384,10 @@ class SettingsModule
                 'site_url'             => $newSiteUrl,
                 'site_logo'            => $siteLogo,
                 'site_favicon'         => $siteFavicon,
-                'admin_email'          => filter_var($post['admin_email'] ?? '', FILTER_VALIDATE_EMAIL) ?: '',
+                'admin_email'          => $adminEmail,
                 'language'             => array_key_exists($post['language'] ?? 'de', self::LANGUAGES) ? ($post['language'] ?? 'de') : 'de',
-                'timezone'             => in_array($post['timezone'] ?? '', self::TIMEZONES, true) ? $post['timezone'] : 'Europe/Berlin',
-                'date_format'          => in_array($post['date_format'] ?? 'd.m.Y', ['d.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true) ? ($post['date_format'] ?? 'd.m.Y') : 'd.m.Y',
+                'timezone'             => is_string($post['timezone'] ?? null) && \CMS\Services\SiteTimeZone::isValid($post['timezone']) ? $post['timezone'] : (string) ($settings['timezone'] ?? 'Europe/Berlin'),
+                'date_format'          => in_array($post['date_format'] ?? 'long', ['long', 'd.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true) ? ($post['date_format'] ?? 'long') : 'long',
                 'time_format'          => in_array($post['time_format'] ?? 'H:i', ['H:i', 'H:i:s', 'g:i A'], true) ? ($post['time_format'] ?? 'H:i') : 'H:i',
                 'posts_per_page'       => (string)max(1, min(100, (int)($post['posts_per_page'] ?? 10))),
                 'comments_enabled'     => !empty($post['comments_enabled']) ? '1' : '0',
@@ -379,8 +395,8 @@ class SettingsModule
                 'maintenance_message'  => trim(strip_tags($post['maintenance_message'] ?? '', '<p><strong><em><br>')),
                 'robots_txt'           => \CMS\PlainText::stripTags($post['robots_txt'] ?? ''),
                 'marketplace_enabled'  => !empty($post['marketplace_enabled']) ? '1' : '0',
-                'contact_email'        => self::contactEmail($post['contact_email'] ?? ''),
-                'contact_email_display' => self::contactEmail($post['contact_email_display'] ?? ''),
+                'contact_email'        => $contactEmail,
+                'contact_email_display' => $contactEmailDisplay,
                 'contact_phone'        => self::contactText($post['contact_phone'] ?? '', 60, false),
                 'contact_address'      => self::contactText($post['contact_address'] ?? '', 500, true),
                 'contact_hours'        => self::contactText($post['contact_hours'] ?? '', 500, true),
@@ -440,7 +456,7 @@ class SettingsModule
                 ? array_intersect_key($values, array_fill_keys(self::CONTENT_SETTINGS_KEYS, true))
                 : $values;
             $existingSettingNames = $this->loadExistingSettingNames(array_keys($settingsToSave));
-            $robotsFileIsGenerated = !$isContentSettingsSave && $this->isUnmodifiedGeneratedRobotsFile();
+            $robotsFileIsGenerated = !$isContentSettingsSave && \CMS\Services\SEO\AiCrawlerService::isGeneratedRobotsFile();
 
             foreach ($settingsToSave as $key => $value) {
                 if (isset($existingSettingNames[$key])) {
@@ -471,6 +487,7 @@ class SettingsModule
 
             $message = $isContentSettingsSave
                 ? 'Einstellungen für Beiträge & Sites gespeichert.'
+                    . ($permalinkPreset === 'custom' && trim($permalinkStructure, '/') !== trim($permalinkCustom, '/') ? ' Beitrags-URL-Struktur: ' . $permalinkStructure . '.' : '')
                 : 'Einstellungen gespeichert. Runtime-URL aktualisiert auf ' . $newSiteUrl . '.';
             if (is_array($migrationSummary)) {
                 $migrationSourceLabel = $migrationSourceUrl !== '' ? $migrationSourceUrl : $oldSiteUrl;
@@ -506,7 +523,7 @@ class SettingsModule
                 $message .= ' Hinweis: Für „Veröffentlichung braucht eine zweite Person“ gibt es weniger als zwei aktive Konten mit Freigaberecht – neue Inhalte können dann nicht veröffentlicht werden.';
             }
 
-            return ['success' => true, 'message' => $message];
+            return $rejected->result($message);
         } catch (\Throwable $e) {
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SETTING,
@@ -1487,7 +1504,6 @@ PHP;
     private function findExistingContentMatch(string $targetType, string $desiredSlug, string $title, string $sourceDate): ?array
     {
         $table = $targetType === 'post' ? 'posts' : 'pages';
-        $dateField = $targetType === 'post' ? 'COALESCE(published_at, created_at)' : 'created_at';
 
         if ($desiredSlug !== '') {
             $row = $this->db->get_row(
@@ -1600,38 +1616,6 @@ PHP;
         }
 
         return ' Hinweis: Im Webroot liegt eine manuell angepasste oder nicht beschreibbare robots.txt, die Vorrang vor dieser Einstellung hat – unter SEO → Sitemap & robots.txt neu schreiben oder die Datei löschen.';
-    }
-
-    /**
-     * Vor dem Speichern prüfen, ob eine statische robots.txt exakt der bisherigen CMS-Ausgabe entspricht
-     * (Zeitstempel- und Kopfkommentar ausgenommen) und damit gefahrlos neu geschrieben werden darf.
-     */
-    private function isUnmodifiedGeneratedRobotsFile(): bool
-    {
-        $file = ABSPATH . 'robots.txt';
-        if (!is_file($file)) {
-            return false;
-        }
-
-        $current = @file_get_contents($file, false, null, 0, 65536);
-        if (!is_string($current)) {
-            return false;
-        }
-
-        try {
-            $expected = \CMS\Services\SEOService::getInstance()->generateRobotsTxt();
-        } catch (\Throwable) {
-            return false;
-        }
-
-        $normalize = static function (string $content): string {
-            $content = str_replace(["\r\n", "\r"], "\n", $content);
-            $content = (string) preg_replace('/^# (?:robots\.txt for |Generated: ).*$/m', '', $content);
-
-            return trim((string) preg_replace("/\n{2,}/", "\n", $content));
-        };
-
-        return $normalize($current) === $normalize($expected);
     }
 
     /**

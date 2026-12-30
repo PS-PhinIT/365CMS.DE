@@ -1,6 +1,6 @@
 # 365CMS: Admin: Papierkorb
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -34,7 +34,7 @@ Weitere Bereiche erscheinen automatisch, sobald sie einen Papierkorb-Provider re
   stillschweigend gelöscht: Die Seite listet sie mit den Fundstellen auf und löscht erst nach ausdrücklicher
   Bestätigung.
 - **Automatisch leeren:** Frist in Tagen (0 = nie, Standard 30). Der tägliche Cron löscht ältere Einträge endgültig;
-  noch verwendete Medien bleiben erhalten. Die Regel erscheint auch unter *Recht & Datenschutz → Löschfristen*.
+  noch verwendete Medien bleiben erhalten. Die Regel erscheint auch unter *Einstellungen → Löschfristen*.
 
 Rechte: `manage_trash` und je Typ die Capability des Bereichs (z. B. `manage_pages`, `manage_media`). Alle Aktionen
 werden im Audit-Log protokolliert (`trash.*`, `hub_sites.*`).

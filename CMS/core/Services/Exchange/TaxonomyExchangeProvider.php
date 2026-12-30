@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace CMS\Services\Exchange;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
 use CMS\Services\ContentTypes\ExportBatch;
@@ -84,6 +85,10 @@ final class TaxonomyExchangeProvider implements ExchangeProvider
                 'slug_en' => (string) ($row['slug_en'] ?? ''),
                 'description' => (string) ($row['description'] ?? ''),
             ];
+            $translations = TermTranslationService::getInstance()->export($this->type, $next);
+            if ($translations !== []) {
+                $record['translations'] = $translations;
+            }
             if ($this->type === 'category') {
                 $record['parent_id'] = (int) ($row['parent_id'] ?? 0);
                 $record['sort_order'] = (int) ($row['sort_order'] ?? 0);
@@ -144,6 +149,7 @@ final class TaxonomyExchangeProvider implements ExchangeProvider
             }
             if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
                 $this->db->update($this->shortTable(), $values, ['id' => (int) $existing['id']]);
+                TermTranslationService::getInstance()->import($this->type, (int) $existing['id'], $record['translations'] ?? null, $context->userId);
                 $context->map($this->type, $oldId, (int) $existing['id']);
                 $this->rememberPendingParent($context, (int) $existing['id'], $pendingParent ?? 0);
                 $this->applyPendingParents($context, $oldId, (int) $existing['id']);
@@ -159,6 +165,7 @@ final class TaxonomyExchangeProvider implements ExchangeProvider
         if (!is_int($newId) || $newId <= 0) {
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.save'));
         }
+        TermTranslationService::getInstance()->import($this->type, $newId, $record['translations'] ?? null, $context->userId);
         $context->map($this->type, $oldId, $newId);
         $this->rememberPendingParent($context, $newId, $pendingParent ?? 0);
         $this->applyPendingParents($context, $oldId, $newId);

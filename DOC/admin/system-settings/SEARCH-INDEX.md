@@ -1,6 +1,6 @@
 # 365CMS: Admin: Suchindex
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -60,7 +60,7 @@ Gespeichert werden nur normalisierter Begriff, Sprache, Trefferzahl und Zeitpunk
 keine Session, kein User-Agent. Begriffe, die wie E-Mail-Adressen oder lange Ziffernfolgen aussehen, sowie Anfragen von
 Bots und Prefetches werden nicht gespeichert. Die Rohdaten (`search_queries`) werden täglich je Tag, Sprache und
 Begriff in `search_term_daily` verdichtet und gelöscht; die Aufbewahrung der Tageswerte steht auch unter
-*Recht → Löschfristen* (Regel `search_terms`).
+*Einstellungen → Löschfristen* (Regel `search_terms`).
 
 ### Dateien
 

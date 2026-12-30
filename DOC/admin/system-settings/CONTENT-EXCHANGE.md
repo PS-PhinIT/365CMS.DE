@@ -1,6 +1,6 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -66,7 +66,7 @@ Hub-Site danach nicht mehr). Enthält ein Paket für eine Hub-Site oder Tabelle 
   Inhaltstyps; Aktionen sind per Token geschützt.
 - Hochgeladene Archive werden in einem privaten Staging-Ordner entpackt und nach Import oder Verwerfen gelöscht;
   übrig gebliebene Ordner entfernt der tägliche Cron.
-- Medien: nur erlaubte Dateitypen; Pfade werden per `realpath` auf den Staging-Ordner begrenzt.
+- Medien: Alternativtext, Lizenz und Fokuspunkt kommen mit. Nur erlaubte Dateitypen; Pfade werden per `realpath` auf den Staging-Ordner begrenzt.
 - Export und Import werden im Audit-Log protokolliert.
 
 ### Erweiterung

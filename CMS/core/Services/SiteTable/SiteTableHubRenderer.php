@@ -3,8 +3,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\SiteTable;
 
-use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PurifierService;
 
@@ -98,10 +98,12 @@ final class SiteTableHubRenderer
             'id' => (int) ($table['id'] ?? 0),
             'title' => trim((string) ($localizedSettings['hub_hero_title'] ?? '')) !== ''
                 ? (string) $localizedSettings['hub_hero_title']
-                : (string) ($table['name'] ?? 'Hub Site'),
+                : $this->hubName($table, $locale),
             'slug' => $slug,
             'content_type' => 'hub',
             'content_locale' => $locale,
+            // Ohne einen übersetzten Text zeigt die Adresse der Sprache den deutschen Inhalt; der Canonical nennt dann die deutsche (4.4.0).
+            'content_translated' => HubTranslationService::getInstance()->isTranslated($table, $locale),
             'content' => $this->renderHubMarkup($table, $locale),
             'hub_settings' => $settings,
             'meta_description' => $this->buildHubMetaDescription(
@@ -126,8 +128,10 @@ final class SiteTableHubRenderer
         }
 
         $template = (string) ($templateProfile['base_template'] ?? $templateKey ?: 'general-it');
+        // Feste Texte gibt es auf Deutsch und Englisch; weitere Sprachen zeigen sie auf Englisch.
+        $labelLocale = $locale === 'de' ? 'de' : 'en';
         $pageSlug = trim((string) ($settings['hub_slug'] ?? ''));
-        $heroTitle = trim((string) ($settings['hub_hero_title'] ?? '')) ?: (string) ($table['name'] ?? 'Hub Site');
+        $heroTitle = trim((string) ($settings['hub_hero_title'] ?? '')) ?: $this->hubName($table, $locale);
         $heroText = trim((string) ($settings['hub_hero_text'] ?? ''))
             ?: trim((string) ($settings['hub_description'] ?? $table['description'] ?? ''));
         if ($heroText === '') {
@@ -144,10 +148,10 @@ final class SiteTableHubRenderer
         $cards = ContentLocalizationService::getInstance()->localizeHubCards($cards, $locale, ['table' => $table]);
         $featureCardInterval = max(0, (int) ($settings['hub_feature_card_interval'] ?? 0));
         $featureCards = $this->normalizeFeatureCards($settings['hub_feature_cards_json'] ?? []);
-        $featureCards = $this->localizeFeatureCards($featureCards, $locale);
-        $quickLinks = $this->templateRegistry->resolveHubLinks($settings, $templateProfile, $template, $locale);
+        $featureCards = $this->localizeFeatureCards($featureCards, $locale, (int) ($table['id'] ?? 0));
+        $quickLinks = $this->templateRegistry->resolveHubLinks($settings, $templateProfile, $template, $labelLocale);
         $tocEntries = $this->buildCardTocEntries($cards);
-        $sections = $this->templateRegistry->resolveHubSections($settings, $templateProfile, $template, $locale);
+        $sections = $this->templateRegistry->resolveHubSections($settings, $templateProfile, $template, $labelLocale);
         $navigationProfile = is_array($templateProfile['navigation'] ?? null) ? $templateProfile['navigation'] : [];
         $tocEnabled = !empty($navigationProfile['toc_enabled']);
         $metaSettings = array_merge([
@@ -165,20 +169,20 @@ final class SiteTableHubRenderer
                 }] ?? '');
             }
         }
-        $metaItems = $this->templateRegistry->buildHubMetaItems($metaSettings, $template, $templateProfile, $locale);
+        $metaItems = $this->templateRegistry->buildHubMetaItems($metaSettings, $template, $templateProfile, $labelLocale);
         $cardDesign = $this->templateRegistry->resolveHubCardDesign($rawSettings, $templateProfile, $template);
         $cardSchema = is_array($templateProfile['card_schema'] ?? null) ? $templateProfile['card_schema'] : [];
         $colorSettings = is_array($templateProfile['colors'] ?? null) ? $templateProfile['colors'] : [];
         $styleVariables = $this->templateRegistry->buildHubStyleVariables($colorSettings, $cardDesign);
         $contentLanguage = array_merge([
-            'quicklinks_label' => $locale === 'en' ? 'Hub navigation' : 'Hub-Navigation',
-            'toc_label' => $locale === 'en' ? 'Table of contents' : 'Inhaltsverzeichnis',
-            'toc_eyebrow' => $locale === 'en' ? 'Jump to the right section' : 'Schnell zum richtigen Abschnitt',
-            'toc_empty' => $locale === 'en'
+            'quicklinks_label' => $labelLocale === 'en' ? 'Hub navigation' : 'Hub-Navigation',
+            'toc_label' => $labelLocale === 'en' ? 'Table of contents' : 'Inhaltsverzeichnis',
+            'toc_eyebrow' => $labelLocale === 'en' ? 'Jump to the right section' : 'Schnell zum richtigen Abschnitt',
+            'toc_empty' => $labelLocale === 'en'
                 ? 'No cards with titles available for the table of contents.'
                 : 'Keine Karten mit Titel für das Inhaltsverzeichnis vorhanden.',
-            'card_cta_label' => $locale === 'en' ? '… read more' : '… weiterlesen',
-        ], $this->templateRegistry->getTemplateContentLanguage($template, $locale));
+            'card_cta_label' => $labelLocale === 'en' ? '… read more' : '… weiterlesen',
+        ], $this->templateRegistry->getTemplateContentLanguage($template, $labelLocale));
 
         $templateClass = htmlspecialchars($template, ENT_QUOTES, 'UTF-8');
         $html = '<section class="hubsite hubsite--' . $templateClass . ' cms-hub-site cms-hub-site--' . $templateClass . '"';
@@ -865,10 +869,18 @@ final class SiteTableHubRenderer
         return $featureCards;
     }
 
-    private function localizeFeatureCards(array $featureCards, string $locale): array
+    private function hubName(array $table, string $locale): string
+    {
+        return (string) (HubTranslationService::getInstance()->localize($table, ['name'], (int) ($table['id'] ?? 0), $locale)['name'] ?? 'Hub Site');
+    }
+
+    private function localizeFeatureCards(array $featureCards, string $locale, int $hubId): array
     {
         if ($locale === 'de') {
             return $featureCards;
+        }
+        if ($locale !== 'en') {
+            return array_map(static fn (array $card): array => HubTranslationService::getInstance()->localize($card, ['title', 'text', 'image_alt'], $hubId, $locale), $featureCards);
         }
 
         return array_map(static function (array $card): array {

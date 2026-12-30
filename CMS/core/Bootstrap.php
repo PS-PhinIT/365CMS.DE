@@ -378,6 +378,9 @@ class Bootstrap
         $this->container->bindInstance('db', $this->db);
         Debug::checkpoint('bootstrap.database_ready');
 
+        // 4.4.0 (V44-05): Zeitzone der Website, bevor etwas Zeiten schreibt oder vergleicht.
+        Services\SiteTimeZone::apply($this->db);
+
         // H-10: Inkrementelle DB-Migrationen ausführen (idempotent, version-basiert –
         // nur 1 DB-Query pro Request wenn bereits aktuell). Audit 4.3 F7-2: seit 4.3.3 nur unter der Sperre `schema`;
         // belegt → dieser Request überspringt die Migration.
@@ -543,7 +546,7 @@ class Bootstrap
         if (in_array($this->mode, ['web', 'admin'], true)) {
             $this->themeManager = ThemeManager::instance();
             $this->container->bindInstance(ThemeManager::class, $this->themeManager);
-            if ($this->mode === 'web') {
+            if ($this->mode === 'web' && !Services\Security\EmergencyAccessService::themeSuspended()) {
                 $this->themeManager->loadTheme();
             }
         }
@@ -741,8 +744,16 @@ class Bootstrap
                     return;
                 }
 
-                echo '<script src="' . htmlspecialchars(cms_asset_url('js/cms-embed-consent.js'), ENT_QUOTES, 'UTF-8') . '" defer></script>' . "\n";
+                echo Services\EditorJs\EmbedConsent::scriptTag() . "\n";
             }, 21);
+
+            // Eigene Videoserver (PeerTube, SharePoint) aus den Einstellungen; die festen Anbieter stehen immer in frame-src.
+            Hooks::addAction('cms_csp_prepare', static function (): void {
+                $sources = Services\EditorJs\EmbedProviders::ownFrameSources();
+                if ($sources !== []) {
+                    Security::instance()->allowCspSources(['frame-src' => $sources]);
+                }
+            });
 
             // Analytics: CSP nur für konfigurierte Anbieter öffnen, Loader lädt erst nach Einwilligung
             $analyticsCspReady = false;
@@ -852,85 +863,8 @@ class Bootstrap
                         return;
                     }
 
-                    $db = Database::instance();
-                    $requestedFontSlugs = Hooks::applyFilters('local_font_slugs', []);
-                    $requestedFontSlugs = array_values(array_unique(array_filter(array_map(
-                        static fn($slug): string => preg_replace('/[^a-z0-9_-]/i', '', (string)$slug) ?? '',
-                        is_array($requestedFontSlugs) ? $requestedFontSlugs : []
-                    ))));
-
-                    if ($requestedFontSlugs === []) {
-                        foreach (\CMS\Services\OptionStore::getInstance()->getMany(['font_heading', 'font_body']) as $fontSettingValue) {
-                            $slug = preg_replace('/[^a-z0-9_-]/i', '', (string) ($fontSettingValue ?? ''));
-                            if ($slug !== '') {
-                                $requestedFontSlugs[] = $slug;
-                            }
-                        }
-
-                        $requestedFontSlugs = array_values(array_unique($requestedFontSlugs));
-                    }
-
-                    if ($requestedFontSlugs === []) {
-                        return;
-                    }
-
-                    $placeholders = implode(',', array_fill(0, count($requestedFontSlugs), '?'));
-                    $fonts = $db->get_results(
-                        "SELECT slug, css_path, file_path FROM {$db->getPrefix()}custom_fonts WHERE slug IN ({$placeholders}) AND css_path IS NOT NULL AND css_path != ''",
-                        $requestedFontSlugs
-                    ) ?: [];
-
-                    $fontMap = [];
-                    foreach ($fonts as $font) {
-                        $slug = preg_replace('/[^a-z0-9_-]/i', '', (string)($font->slug ?? ''));
-                        if ($slug === '') {
-                            continue;
-                        }
-                        $fontMap[$slug] = [
-                            'css' => (string)($font->css_path ?? ''),
-                            'file' => (string)($font->file_path ?? ''),
-                        ];
-                    }
-
-                    // Nur Dateien direkt unter uploads/fonts/ – DB-Werte nie ungeprüft als Pfad verwenden.
-                    $isManagedFontPath = static fn (string $path, string $extensionPattern): bool => preg_match(
-                        '#^uploads/fonts/[A-Za-z0-9._-]+\.(?:' . $extensionPattern . ')$#',
-                        $path
-                    ) === 1 && !str_contains($path, '..');
-                    $buildFontUrl = static fn (string $path): string => function_exists('cms_runtime_base_url')
-                        ? cms_runtime_base_url($path)
-                        : rtrim((string) SITE_URL, '/') . '/' . $path;
-
-                    $preloadTags = '';
-                    $stylesheetTags = '';
-                    foreach ($requestedFontSlugs as $slug) {
-                        if (!isset($fontMap[$slug])) {
-                            continue;
-                        }
-
-                        $cssPath = ltrim(str_replace('\\', '/', $fontMap[$slug]['css']), '/');
-                        if (!$isManagedFontPath($cssPath, 'css')) {
-                            continue;
-                        }
-
-                        $cssMtime = @filemtime(ABSPATH . $cssPath);
-                        if ($cssMtime === false) {
-                            continue;
-                        }
-
-                        // Primärschnitt (latin, normal, 400) vorladen: spart die Kette HTML → CSS → Font.
-                        $filePath = ltrim(str_replace('\\', '/', $fontMap[$slug]['file']), '/');
-                        if ($isManagedFontPath($filePath, 'woff2') && is_file(ABSPATH . $filePath)) {
-                            $preloadTags .= '<link rel="preload" href="' . htmlspecialchars($buildFontUrl($filePath), ENT_QUOTES, 'UTF-8')
-                                . '" as="font" type="font/woff2" crossorigin>' . "\n";
-                        }
-
-                        // CSS wird per .htaccess ein Jahr immutable gecacht → Version für Neu-Downloads anhängen.
-                        $stylesheetTags .= '<link rel="stylesheet" href="'
-                            . htmlspecialchars($buildFontUrl($cssPath) . '?ver=' . $cssMtime, ENT_QUOTES, 'UTF-8') . '">' . "\n";
-                    }
-
-                    echo $preloadTags . $stylesheetTags;
+                    $slugs = Hooks::applyFilters('local_font_slugs', []);
+                    echo Services\LocalFontStyles::render(is_array($slugs) ? array_values($slugs) : [], Security::instance()->nonceAttr());
                 } catch (\Throwable $e) {
                     // Tabelle existiert noch nicht – ignorieren
                 }
@@ -966,11 +900,15 @@ class Bootstrap
             Services\MailQueueService::getInstance()->handleCronHook(...$args);
         }, 10);
         Hooks::addAction('cms_cron_hourly', static function (): void {
-            Services\SeoBrokenLinkService::getInstance()->runScheduledScan();
-        }, 20);
-        Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\SeoTrendService::getInstance()->runScheduledSnapshot();
         }, 30);
+        // 4.4.0 (V44-08): Kurzfassungen der Stylesheets aus den zuletzt gemerkten Seiten.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            $critical = Services\Performance\CriticalCssService::getInstance();
+            if (Services\OptionStore::getInstance()->get('perf_critical_css', '0') === '1' && $critical->hasPending()) {
+                $critical->generate(Http\PublicPageOptimizer::lines((string) Services\OptionStore::getInstance()->get('perf_critical_css_keep', '')));
+            }
+        }, 50);
         Hooks::addAction('cms_cron_hourly', static function (): void {
             Services\MonitoringTrendService::getInstance()->runScheduledSnapshot();
         }, 35);
@@ -1019,7 +957,7 @@ class Bootstrap
         }, 46);
         // Sitemaps nach Inhaltsänderungen verwerfen: die nächste Anfrage auf /sitemap.xml erzeugt
         // das Bundle neu, statt bis zum nächsten Tages-Cron veraltete URLs auszuliefern.
-        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted'] as $sitemapInvalidationHook) {
+        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted', 'cms_after_translation_save'] as $sitemapInvalidationHook) {
             Hooks::addAction($sitemapInvalidationHook, static function (): void {
                 try {
                     Services\SEOService::getInstance()->invalidateSavedSitemaps();
@@ -1062,6 +1000,16 @@ class Bootstrap
                 }
             }, 95);
         }
+        Hooks::addAction('cms_after_translation_save', static function (mixed $contentType = '', mixed $contentId = 0): void {
+            try {
+                $indexing = Services\IndexingService::getInstance();
+                if (in_array($contentType, ['post', 'page'], true) && $indexing->queueContentForIndexNow($contentType, (int) $contentId) > 0) {
+                    $indexing->scheduleIndexNowQueueFlush();
+                }
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('seo.indexing')->warning('IndexNow: Sprachfassung konnte nicht vorgemerkt werden.', ['type' => $contentType, 'exception' => $e]);
+            }
+        }, 95);
         // Tagesaufgaben einzeln absichern: Hooks::doAction() fängt nichts ab, ein Fehler (z. B. Webroot nicht
         // beschreibbar) würde sonst alle späteren Aufgaben – Löschfristen, Papierkorb, Statistik – dauerhaft blockieren.
         Hooks::addAction('cms_cron_daily', static function (): void {
@@ -1104,6 +1052,9 @@ class Bootstrap
 
         Hooks::doAction('cms_init');
         Hooks::doAction('cms_init_' . $this->mode); // H-12: Modus-spezifischer Hook
+        if ($this->mode === 'cli' || defined('CMS_CRON_RUNNING')) {
+            PluginGuard::booted();
+        }
         Debug::checkpoint('bootstrap.hooks_initialized', ['mode' => $this->mode]);
     }
     
@@ -1143,12 +1094,21 @@ class Bootstrap
 
         Debug::checkpoint('bootstrap.run.start', ['mode' => $this->mode]);
 
+        // 4.4.3 (V50-56): Notzugang vor Routing, Weiterleitungen und Wartungsmodus.
+        if (Services\Security\EmergencyAccessService::isEmergencyRequest()) {
+            (new Services\Security\EmergencyAccessPage())->handle();
+
+            return;
+        }
+
         // Pre-routing hook
         Hooks::doAction('cms_before_route');
         
         // Allow plugins to register routes (MUST be before dispatch)
         Hooks::doAction('register_routes', $this->router);
         
+        PluginGuard::booted();
+
         // Style-Attribute vollständiger HTML-Antworten in nonce-geschützte Klassen überführen (CSP style-src-attr)
         if (in_array($this->mode, ['web', 'admin'], true) && class_exists(Http\InlineStyleRewriter::class)) {
             Http\InlineStyleRewriter::startBuffer(Security::instance()->getNonce());

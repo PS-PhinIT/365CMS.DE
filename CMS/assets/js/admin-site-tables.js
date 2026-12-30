@@ -293,6 +293,10 @@
         var contentSourceModeInput = document.getElementById('contentSourceMode');
         var contentSourceItemsBlock = document.getElementById('contentSourceItemsBlock');
         var contentSourceCategoryBlock = document.getElementById('contentSourceCategoryBlock');
+        var layoutInput = document.getElementById('setting_layout_template');
+        var layouts = config.layouts || {};
+        var columnTypes = config.types || {};
+        var typeHints = config.typeHints || {};
         var manualEditorBlocks = document.querySelectorAll('[data-manual-table-editor]');
 
         if (!columnsBody || !rowsHeadContainer || !rowsBody || !tableForm || !columnsJsonInput || !rowsJsonInput) {
@@ -387,6 +391,58 @@
             }
         }
 
+        function currentLayout() {
+            return layoutInput && layouts[layoutInput.value] ? layouts[layoutInput.value] : null;
+        }
+
+        // Startspalten und Schalter nur in eine leere Tabelle: vorhandene Spalten und Einstellungen bleiben.
+        function applyLayout() {
+            var layout = currentLayout();
+            var untouched = rows.length === 0 && (columns.length === 0 || Object.keys(layouts).some(function (key) {
+                return JSON.stringify(layouts[key].columns) === JSON.stringify(columns);
+            }));
+
+            if (layout && untouched && !isContentSourceEnabled()) {
+                columns = layout.columns.map(function (column) {
+                    return { label: column.label, type: column.type };
+                });
+                Object.keys(layout.settings).forEach(function (name) {
+                    var control = tableForm.querySelector('[name="setting_' + name + '"]');
+                    if (control && control.type === 'checkbox') {
+                        control.checked = Boolean(layout.settings[name]);
+                    } else if (control) {
+                        control.value = layout.settings[name];
+                    }
+                });
+            }
+            updateLayoutControls();
+            renderColumns();
+            updateContentSourceMode();
+        }
+
+        function updateLayoutControls() {
+            var hasLayout = currentLayout() !== null;
+            document.querySelectorAll('[data-layout-only], [data-column-type-head]').forEach(function (element) {
+                element.classList.toggle('d-none', !hasLayout);
+            });
+        }
+
+        function createTypeCell(column) {
+            var cell = document.createElement('td');
+            var select = document.createElement('select');
+            select.className = 'form-select form-select-sm';
+            select.setAttribute('aria-label', 'Typ der Spalte ' + (column.label || ''));
+            Object.keys(columnTypes).forEach(function (type) {
+                select.add(new Option(columnTypes[type], type, false, type === (column.type || 'text')));
+            });
+            select.addEventListener('change', function () {
+                column.type = select.value;
+                renderRows();
+            });
+            cell.appendChild(select);
+            return cell;
+        }
+
         function renderRowsHead() {
             clearElement(rowsHeadContainer);
             var handleTh = document.createElement('th');
@@ -426,6 +482,10 @@
                     input.className = 'form-control form-control-sm';
                     input.value = row[column.label] || '';
                     input.maxLength = maxCellLength;
+                    input.setAttribute('aria-label', (column.label || '') + ', Zeile ' + (rowIndex + 1));
+                    if (currentLayout() && typeHints[column.type]) {
+                        input.placeholder = typeHints[column.type];
+                    }
                     input.addEventListener('change', function () {
                         rows[rowIndex][column.label] = sanitizeText(input.value, maxCellLength);
                         input.value = rows[rowIndex][column.label];
@@ -475,6 +535,9 @@
                 });
                 labelTd.appendChild(labelInput);
                 tr.appendChild(labelTd);
+                if (currentLayout()) {
+                    tr.appendChild(createTypeCell(column));
+                }
 
                 var actionTd = document.createElement('td');
                 var removeButton = createIconButton('btn btn-ghost-danger btn-icon btn-sm', 'Spalte entfernen', '×');
@@ -559,6 +622,11 @@
 
             syncHiddenInputs();
         });
+
+        if (layoutInput) {
+            layoutInput.addEventListener('change', applyLayout);
+        }
+        updateLayoutControls();
 
         makeRowsReorderable(columnsBody, isContentSourceEnabled, function (fromIndex, toIndex) {
             var moved = columns.splice(fromIndex, 1)[0];

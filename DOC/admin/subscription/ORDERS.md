@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bestellungen & Zuweisung
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/orders` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_orders`
 
 ## English (summary)
@@ -71,7 +71,8 @@ Schlägt nur das nachträgliche Setzen der endgültigen Nummer fehl, bleibt die 
 |---|---|---|
 | `assign_subscription` | `user_id`, `plan_id`, `billing_cycle` (`monthly`, `yearly`, `lifetime`) | `SubscriptionManager::assignSubscription()`: setzt ein bestehendes aktives Abo auf `cancelled` und legt ein neues aktives Abo an |
 | `update_status` | `id`, `status` | Bestellstatus ändern. Seit 4.3.3 hält ein manuelles „bezahlt“ (etwa nach Überweisung) einmalig die Zahlungszeit `paid_at` fest (Ortszeit); ein bereits gesetztes `paid_at` bleibt. Erstattungen und die Vorlage für Folgebestellungen ordnen nach dieser Zeit (siehe [PAYMENTS.md](PAYMENTS.md)) |
-| `delete` | `id` | Bestellung löschen |
+| `delete` | `id` | Bestellung löschen; abgelehnt, solange eine gültige Rechnung dazu besteht (seit 4.4.4) |
+| `end_subscription` | `id` der Zuweisung | Abo sofort beenden, auch die wiederkehrende Zahlung beim Anbieter. Scheitert das dort, bleibt das Abo aktiv (seit 4.4.4) |
 
 ### Export
 

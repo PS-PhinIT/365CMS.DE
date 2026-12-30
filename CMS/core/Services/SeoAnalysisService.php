@@ -65,7 +65,6 @@ final class SeoAnalysisService
     public function resolveMetaTitle(array $context): string
     {
         $settings = $this->getSettings();
-        $title = trim((string)($context['title'] ?? ''));
         $explicit = trim((string)($context['meta_title'] ?? ''));
 
         // Ein gepflegter Meta-Titel kann eine importierte Vorlage sein (Yoast/Rank Math: „%title% %sep% %sitename%“).

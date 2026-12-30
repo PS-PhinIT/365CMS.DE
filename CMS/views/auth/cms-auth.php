@@ -66,7 +66,8 @@ $footerRegisterText = (string) ($settings['footer_link_register'] ?? 'Registrier
 $footerForgotText = (string) ($settings['footer_link_forgot'] ?? 'Passwort vergessen');
 $footerHomeText = (string) ($settings['footer_link_home'] ?? 'Zur Startseite');
 $documentLanguage = trim((string) ($documentLanguage ?? $requestLocale ?? 'de'));
-$passwordPolicyHint = 'Mindestens 12 Zeichen sowie Groß-/Kleinbuchstabe, Zahl und Sonderzeichen.';
+// 4.4.4: die eingestellte Passwort-Richtlinie statt eines festen Texts, der bei anderen Regeln falsch war.
+$passwordPolicyHint = implode(' · ', array_column((new \CMS\Services\Security\PasswordPolicyService())->evaluate('')['requirements'], 'label'));
 $passkeyErrorText = trim((string) ($passkeyErrorText ?? '')) !== ''
     ? (string) $passkeyErrorText
     : 'Die Passkey-Anmeldung konnte nicht abgeschlossen werden. Bitte erneut versuchen oder Passwort-Login nutzen.';

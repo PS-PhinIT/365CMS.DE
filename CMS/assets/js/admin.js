@@ -223,9 +223,23 @@ function initPostTagDeleteFlow() {
         ? bootstrap.Modal.getOrCreateInstance(modalElement)
         : null;
 
+    // Die Ersatztags stehen einmal in der Seite (Sammelaktion); der Dialog übernimmt sie beim ersten Öffnen.
+    function fillReplacementOptions() {
+        var source = document.getElementById('bulkTagReplacementSelect');
+        if (!source || replacementSelect.options.length > 1) {
+            return;
+        }
+        Array.prototype.forEach.call(source.options, function(option) {
+            if (option.value !== '0') {
+                replacementSelect.appendChild(option.cloneNode(true));
+            }
+        });
+    }
+
     function configureReplacementOptions(tagId) {
         var availableOptions = 0;
         var firstAvailableValue = '0';
+        fillReplacementOptions();
         Array.prototype.forEach.call(replacementSelect.options, function(option) {
             var isPlaceholder = option.value === '0';
             option.disabled = !isPlaceholder && option.value === tagId;
@@ -989,7 +1003,20 @@ function restoreRejectedInput() {
 document.addEventListener('DOMContentLoaded', function() {
     cleanupStaleGlobalOverlays();
     restoreRejectedInput();
-    
+
+    // Listen mit Seitenleiste: Filter, Suche und Seite gehen mit jeder Aktion mit, der Server springt dorthin zurück.
+    if (window.location.search && document.querySelector('[data-list-pagination], [data-trash-bulk], [data-nl-bulk]')) {
+        document.querySelectorAll('form[method="post"]').forEach(function (form) {
+            if (!form.querySelector('input[name="list_query"]')) {
+                const field = document.createElement('input');
+                field.type = 'hidden';
+                field.name = 'list_query';
+                field.value = window.location.search;
+                form.appendChild(field);
+            }
+        });
+    }
+
     // Confirmation for destructive actions
     const deleteButtons = document.querySelectorAll('[data-confirm]');
     deleteButtons.forEach(button => {

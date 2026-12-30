@@ -72,7 +72,8 @@ class MediaModule
     private const MEMBER_FOLDER_CONFIRM_MESSAGE = 'Der Member-Bereich enthält sensible Uploads. Möchten Sie den Ordner wirklich öffnen?';
     private const MAX_UPLOAD_BATCH_FILES = 20;
     private const MAX_UPLOAD_BATCH_BYTES = 104857600;
-    private const MAX_UPLOAD_SIZE_MB = 256;
+    /** 4.4.1: Große Dateien kommen in Teilstücken, die PHP-Grenzen zählen dafür nicht mehr. */
+    private const MAX_UPLOAD_SIZE_MB = 2048;
     private const MIN_UPLOAD_SIZE_MB = 1;
     private const MEDIA_PROCESSING_JOB_BATCH_SIZE = 5;
     private const MEDIA_PROCESSING_JOB_MAX_CANDIDATES = 1000;
@@ -150,7 +151,7 @@ class MediaModule
     {
         return [
             'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico'],
-            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv'],
+            'video' => ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'vtt'],
             'audio' => ['mp3', 'wav', 'aac', 'flac', 'm4a'],
             'document' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv'],
             'archive' => ['zip', 'rar', '7z', 'tar', 'gz'],
@@ -444,6 +445,7 @@ class MediaModule
                 'max_upload_files' => self::MAX_UPLOAD_BATCH_FILES,
                 'max_upload_batch_bytes' => self::MAX_UPLOAD_BATCH_BYTES,
                 'max_upload_batch_label' => $this->formatBytes(self::MAX_UPLOAD_BATCH_BYTES),
+                'max_upload_label' => $this->formatBytes(\CMS\Services\Media\ChunkedUploadService::iniBytes((string) ($this->service->getSettings()['max_upload_size'] ?? '64M'))),
                 'search_max_length' => self::SEARCH_MAX_LENGTH,
                 'folder_name_max_length' => self::FOLDER_NAME_MAX_LENGTH,
                 'tag_name_max_length' => self::TAG_NAME_MAX_LENGTH,
@@ -952,6 +954,7 @@ class MediaModule
             ]);
         }
 
+        $this->afterFileChanged($normalizedPath);
         $usageItems = $featuredUsageMap[$normalizedPath] ?? [];
         $usageCount = count($usageItems);
 
@@ -966,6 +969,92 @@ class MediaModule
                     : 'Die bestehende Medien-Referenz wurde beibehalten.',
             ],
         ];
+    }
+
+    /**
+     * Beliebige Datei der Mediathek ersetzen (4.4.1). Adresse und Verweise bleiben.
+     *
+     * @param array<string,mixed> $file
+     */
+    public function replaceLibraryItem(string $path, array $file): array
+    {
+        $path = $this->normalizeRelativePath($path);
+        $result = $this->service->replaceLibraryFile($file, $path);
+        if ($result instanceof WP_Error) {
+            return ['success' => false, 'error' => $result->get_error_message()];
+        }
+        $this->afterFileChanged($path);
+
+        return ['success' => true, 'path' => $path, 'usage' => count((array) ($this->usageService->buildUsageMap([$path])[$path] ?? []))];
+    }
+
+    /** @param array{x: float, y: float, w: float, h: float} $area Ausschnitt in Prozent */
+    public function cropLibraryItem(string $path, array $area, bool $replace): array
+    {
+        $path = $this->normalizeRelativePath($path);
+        $result = $this->service->cropLibraryImage($path, $area, $replace);
+        if ($result instanceof WP_Error) {
+            return ['success' => false, 'error' => $result->get_error_message()];
+        }
+        $newPath = (string) $result['path'];
+        if ($replace) {
+            $this->afterFileChanged($newPath);
+        } else {
+            // Der Zuschnitt zeigt dasselbe Motiv; der Alternativtext des Originals ist ein brauchbarer Anfang.
+            $altText = $this->loadMediaAltTextMap([$path])[$path] ?? '';
+            if ($altText !== '') {
+                $this->upsertMediaAltText($newPath, $altText);
+            }
+        }
+
+        return ['success' => true, 'path' => $newPath, 'width' => (int) $result['width'], 'height' => (int) $result['height']];
+    }
+
+    /** Alternativtext und Fokuspunkt einer Datei speichern. */
+    public function savePresentation(string $path, string $altText, mixed $focus): array
+    {
+        $path = $this->normalizeRelativePath($path);
+        if ($path === '' || !$this->isFileItem($path)) {
+            return ['success' => false, 'error' => 'Die Datei wurde nicht gefunden.'];
+        }
+        $altText = $this->normalizeAltText($altText);
+        if ($altText !== ($this->loadMediaAltTextMap([$path])[$path] ?? '') && !$this->upsertMediaAltText($path, $altText)) {
+            return ['success' => false, 'error' => 'Der Alternativtext konnte nicht gespeichert werden.'];
+        }
+        if ($this->service->getFocus($path) !== \CMS\Services\Media\MediaPresentation::normalizeFocus($focus)) {
+            if (!$this->service->setFocus($path, $focus)) {
+                return ['success' => false, 'error' => 'Der Fokuspunkt konnte nicht gespeichert werden.'];
+            }
+        }
+        $this->clearPublicCache();
+
+        return ['success' => true, 'path' => $path, 'alt_text' => $altText, 'focus' => $this->service->getFocus($path)];
+    }
+
+    /** Größe und Typ in der Tabelle `media` nachziehen und gespeicherte Seiten verwerfen. */
+    private function afterFileChanged(string $path): void
+    {
+        $absolute = rtrim((string) UPLOAD_PATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);
+        if ($this->mediaTableExists() && is_file($absolute)) {
+            clearstatcache(true, $absolute);
+            try {
+                $this->db->update('media', [
+                    'filesize' => max(0, (int) filesize($absolute)),
+                    'filetype' => (string) (mime_content_type($absolute) ?: 'application/octet-stream'),
+                ], ['filepath' => $path]);
+            } catch (\Throwable) {
+                // Die Datei ist ersetzt; veraltete Angaben in der Tabelle sind kein Grund für eine Fehlermeldung.
+            }
+        }
+        $this->clearPublicCache();
+    }
+
+    private function clearPublicCache(): void
+    {
+        try {
+            \CMS\CacheManager::instance()->clear();
+        } catch (\Throwable) {
+        }
     }
 
     /**
@@ -1131,6 +1220,9 @@ class MediaModule
 
         $result = $this->service->moveFile($normalizedPath, $targetPath);
         if ($result instanceof WP_Error) {
+            if ($result->get_error_code() === 'target_exists') {
+                return ['success' => false, 'error' => $result->get_error_message()];
+            }
             return $this->buildGenericFailureFromWpError($result, [
                 'title' => 'Element konnte nicht verschoben werden',
                 'source' => '/admin/media',
@@ -1797,7 +1889,7 @@ class MediaModule
                     $val .= 'M';
                 }
                 if (preg_match('/^(\d+)(?:\.\d+)?M$/i', $val, $matches) === 1) {
-                    $mb = max(1, min(256, (int)$matches[1]));
+                    $mb = max(1, min(self::MAX_UPLOAD_SIZE_MB, (int)$matches[1]));
                     $val = $mb . 'M';
                 }
                 $settings[$key] = $val;
@@ -2262,6 +2354,9 @@ class MediaModule
 
         $result = $this->service->moveFile($selectedPath, $targetPath);
         if ($result instanceof WP_Error) {
+            if ($result->get_error_code() === 'target_exists') {
+                return ['status' => 'skipped', 'detail' => $selectedPath . ': ' . $result->get_error_message()];
+            }
             $failure = $this->buildGenericFailureFromWpError($result, [
                 'title' => 'Bulk-Verschieben fehlgeschlagen',
                 'source' => '/admin/media',
@@ -2278,6 +2373,8 @@ class MediaModule
                 'report_payload' => $failure['report_payload'] ?? [],
             ];
         }
+
+        $this->renameMediaTablePaths($selectedPath, $targetPath);
 
         return [
             'status' => 'success',
@@ -2589,7 +2686,8 @@ class MediaModule
                 'name' => $fileName,
                 'path' => $filePath,
                 'url' => $fileUrl,
-                'preview_url' => $previewUrl,
+                // Die Adresse einer ersetzten Datei bleibt gleich; der Zusatz umgeht den Browser-Cache.
+                'preview_url' => $previewUrl . (empty($file['replaced_at']) ? '' : (str_contains($previewUrl, '?') ? '&' : '?') . 'v=' . (int) $file['replaced_at']),
                 'category' => (string)($file['category'] ?? ''),
                 'category_label' => (string)($file['category'] ?? 'Ohne Kategorie'),
                 'tags' => $this->normalizeTags($file['tags'] ?? []),
@@ -3696,7 +3794,7 @@ class MediaModule
         }
         try {
             $db = \CMS\Database::instance();
-            if (!$db->tableExists('media_usage')) {
+            if (!$db->tableExists($db->getPrefix() . 'media_usage')) {
                 return null;
             }
             $count = (int) $db->get_var(

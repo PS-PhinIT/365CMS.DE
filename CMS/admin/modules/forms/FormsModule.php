@@ -15,12 +15,15 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Services\FieldConditions;
+use CMS\Services\Forms\FormCases;
 use CMS\Services\Forms\FormFieldTypes;
 use CMS\Services\Forms\FormFrontendController;
 use CMS\Services\Forms\FormI18n;
 use CMS\Services\Forms\FormService;
 use CMS\Services\Forms\FormSettings;
 use CMS\Services\Forms\FormSubmissionService;
+use CMS\Services\Forms\FormTemplates;
 
 class FormsModule
 {
@@ -29,7 +32,6 @@ class FormsModule
     public const ACTIONS = [
         'create', 'save', 'duplicate', 'activate', 'deactivate', 'trash', 'restore', 'delete', 'save_settings',
     ];
-    public const TEMPLATES = ['blank', 'contact'];
     public const MAX_FIELDS_JSON_BYTES = 262144;
 
     private FormService $forms;
@@ -88,6 +90,7 @@ class FormsModule
                 'title' => (string) $form['title'],
                 'form_key' => (string) $form['form_key'],
                 'status' => (string) $form['status'],
+                'case_type' => FormCases::type($form),
                 'is_builtin' => (bool) $form['is_builtin'],
                 'field_count' => $inputs,
                 'submissions' => (int) ($counts[$id]['total'] ?? 0),
@@ -115,6 +118,7 @@ class FormsModule
                 'trash' => $available ? $this->forms->count(['status' => FormService::STATUS_TRASH]) : 0,
             ],
             'contact_form_key' => FormSettings::string('contact_form_key', FormService::CONTACT_FORM_KEY),
+            'templates' => FormTemplates::CATALOG,
             'submissions_url' => is_file(ABSPATH . 'admin/form-submissions.php') ? '/admin/form-submissions' : '',
         ];
     }
@@ -148,6 +152,9 @@ class FormsModule
             'retention_limits' => ['min' => FormSettings::MIN_RETENTION_DAYS, 'max' => FormSettings::MAX_RETENTION_DAYS],
             'default_recipient' => \CMS\Services\Forms\FormMailer::recipients(['settings' => ['recipients' => []]])[0] ?? '',
             'submissions_url' => is_file(ABSPATH . 'admin/form-submissions.php') ? '/admin/form-submissions?form=' . $id : '',
+            'routing_fields' => self::routingFields($form['fields']),
+            'case_types' => FormCases::TYPES,
+            'case_active' => in_array((string) $form['form_key'], FormCases::activeForms(), true),
             'builder' => [
                 'fields' => $form['fields'],
                 'types' => $typeLabels,
@@ -155,6 +162,8 @@ class FormsModule
                 'optionTypes' => FormFieldTypes::OPTION_TYPES,
                 'widths' => FormFieldTypes::WIDTHS,
                 'roles' => FormFieldTypes::ROLES,
+                'conditionOperators' => self::conditionOperators(),
+                'maxConditions' => FieldConditions::MAX_RULES,
                 'maxFields' => FormFieldTypes::MAX_FIELDS,
                 'maxOptions' => FormFieldTypes::MAX_OPTIONS,
                 'maxFiles' => FormFieldTypes::MAX_FILES_PER_FIELD,
@@ -297,11 +306,14 @@ class FormsModule
      */
     private function create(array $post, int $userId): array
     {
-        $template = in_array($post['template'] ?? '', self::TEMPLATES, true) ? (string) $post['template'] : 'blank';
-        $definition = $template === 'contact' ? FormService::defaultContactDefinition() : ['fields' => [], 'settings' => []];
+        $template = is_string($post['template'] ?? null) && isset(FormTemplates::CATALOG[$post['template']]) ? $post['template'] : FormTemplates::BLANK;
+        $definition = FormTemplates::definition($template);
+        $title = is_scalar($post['title'] ?? null) ? trim((string) $post['title']) : '';
+        $key = is_scalar($post['form_key'] ?? null) ? trim((string) $post['form_key']) : '';
         $result = $this->forms->create([
-            'title' => is_scalar($post['title'] ?? null) ? (string) $post['title'] : '',
-            'form_key' => is_scalar($post['form_key'] ?? null) ? (string) $post['form_key'] : '',
+            // Ohne eigene Angaben gelten Titel und Schlüssel der Vorlage; mit eigenem Titel entsteht der Schlüssel daraus.
+            'title' => $title !== '' ? $title : $definition['title'],
+            'form_key' => $key !== '' || $title !== '' ? $key : $definition['form_key'],
             'status' => FormService::STATUS_INACTIVE,
             'fields' => $definition['fields'],
             'settings' => $definition['settings'],
@@ -313,7 +325,9 @@ class FormsModule
 
         return [
             'success' => true,
+            'type' => FormTemplates::CATALOG[$template] ? 'warning' : 'success',
             'message' => __('forms.admin.created'),
+            'details' => FormTemplates::CATALOG[$template] ? [__('forms.admin.template_legal')] : [],
             '__redirect' => self::url(['action' => 'edit', 'id' => (int) $result['id']]),
         ];
     }
@@ -368,7 +382,7 @@ class FormsModule
             'status' => (string) ($saved['status'] ?? ''),
         ]);
 
-        $warnings = $this->saveWarnings($saved ?? $form);
+        $warnings = array_merge($this->saveWarnings($saved ?? $form), self::routingWarnings($post, $saved ?? $form));
 
         $oldKey = (string) $form['form_key'];
         $newKey = (string) ($saved['form_key'] ?? $oldKey);
@@ -414,6 +428,13 @@ class FormsModule
         if (empty($settings['store_submissions']) && array_filter($form['fields'], static fn (array $field): bool => ($field['type'] ?? '') === 'file') !== []) {
             $warnings[] = __('forms.admin.warning_files_not_stored');
         }
+        $unknown = \CMS\Services\Forms\FormMailer::unknownPlaceholders($form);
+        if ($unknown !== []) {
+            $warnings[] = sprintf(__('forms.admin.warning_placeholders'), implode(', ', $unknown));
+        }
+        if (FormCases::type($form) !== '' && FormFieldTypes::fieldByRole($form['fields'], 'reference') === null) {
+            $warnings[] = __('forms.admin.warning_case_reference');
+        }
         if (!empty($settings['confirmation']['enabled']) && FormFieldTypes::fieldByRole($form['fields'], 'email') === null) {
             $warnings[] = __('forms.admin.warning_confirmation_email');
         }
@@ -453,6 +474,10 @@ class FormsModule
             'cc' => $scalar('cc'),
             'bcc' => $scalar('bcc'),
             'mail_subject' => $scalar('mail_subject'),
+            'notification_body' => $text('notification_body'),
+            'mail_html' => !empty($raw['mail_html']),
+            'recipient_routing' => ['field' => $scalar('routing_field'), 'rules' => self::parseRouting($scalar('routing_rules'))],
+            'case_type' => $scalar('case_type'),
             'notify' => !empty($raw['notify']),
             'reply_to_sender' => !empty($raw['reply_to_sender']),
             'confirmation' => [
@@ -473,6 +498,91 @@ class FormsModule
     }
 
     /**
+     * Felder, nach denen sich die Empfänger richten können (Auswahl, Radio, Häkchen mit Optionen).
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return array<string, string> Feldname => Bezeichnung
+     */
+    private static function routingFields(array $fields): array
+    {
+        $choices = [];
+        foreach ($fields as $field) {
+            if (FormFieldTypes::hasOptions((string) $field['type']) && ($field['options'] ?? []) !== []) {
+                $label = FormI18n::pick($field['label'] ?? [], 'de');
+                $choices[(string) $field['name']] = ($label !== '' ? $label : $field['name']) . ' (' . implode(', ', array_column($field['options'], 'value')) . ')';
+            }
+        }
+
+        return $choices;
+    }
+
+    /**
+     * Zeilen `wert = adresse, adresse`.
+     *
+     * @return list<array{value: string, emails: string}>
+     */
+    private static function parseRouting(string $text): array
+    {
+        $rules = [];
+        foreach (preg_split('/\R/', $text) ?: [] as $line) {
+            // Der Wert darf selbst ein Gleichheitszeichen enthalten, die Adressen nicht.
+            $position = strrpos($line, '=');
+            if ($position !== false) {
+                $rules[] = ['value' => trim(substr($line, 0, $position)), 'emails' => trim(substr($line, $position + 1))];
+            }
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Zeilen der Empfängerregel, die nicht gelten: unbekannter Wert, ungültige Adresse, fehlendes Feld.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $form Gespeicherter Stand
+     * @return list<string>
+     */
+    private static function routingWarnings(array $post, array $form): array
+    {
+        $text = is_scalar($post['settings']['routing_rules'] ?? null) ? trim((string) $post['settings']['routing_rules']) : '';
+        if ($text === '') {
+            return [];
+        }
+        $routing = $form['settings']['recipient_routing'];
+        $allowed = [];
+        foreach ($form['fields'] as $field) {
+            if ($field['name'] === $routing['field']) {
+                $allowed = array_map('strval', array_column($field['options'] ?? [], 'value'));
+            }
+        }
+        $invalid = [];
+        $stored = array_column($routing['rules'], 'emails', 'value');
+        foreach (preg_split('/\R/', $text) ?: [] as $line) {
+            $rule = self::parseRouting($line)[0] ?? null;
+            if (trim($line) === '') {
+                continue;
+            }
+            $given = $rule !== null ? array_filter(preg_split('/[\s,;]+/', $rule['emails']) ?: []) : [];
+            if ($rule === null || !in_array($rule['value'], $allowed, true) || count($stored[$rule['value']] ?? []) < count(array_unique(array_map('strtolower', $given)))) {
+                $invalid[] = trim($line);
+            }
+        }
+
+        return $invalid !== [] ? [sprintf(__('forms.admin.warning_routing'), implode(' · ', array_slice($invalid, 0, 5)))] : [];
+    }
+
+    /** @return array<string, string> */
+    private static function conditionOperators(): array
+    {
+        $operators = [];
+        foreach (array_keys(FieldConditions::OPERATORS) as $operator) {
+            $operators[$operator] = __('forms.builder.op_' . $operator);
+        }
+
+        return $operators;
+    }
+
+    /**
      * @param array<string, mixed> $post
      * @return array<string, mixed>
      */
@@ -483,6 +593,21 @@ class FormsModule
         $redirect = self::url(['tab' => 'settings']);
         if (empty($result['saved'])) {
             return ['success' => false, 'error' => __('forms.settings.save_failed'), 'details' => $result['errors'], '__redirect' => $redirect];
+        }
+
+        // Unbekannte Platzhalter der globalen Vorlagen nennen; {field:…} hängt vom Formular ab.
+        $templates = '';
+        foreach (FormSettings::MAIL_TEMPLATES as $template) {
+            foreach (FormI18n::LOCALES as $locale) {
+                $templates .= FormSettings::string('mail_' . $template . '_' . $locale) . "\n";
+            }
+        }
+        $unknown = array_filter(
+            \CMS\Services\Forms\FormMailer::placeholdersIn($templates),
+            static fn (string $name): bool => !str_starts_with($name, '{field:') && !in_array(trim($name, '{}'), \CMS\Services\Forms\FormMailer::PLACEHOLDERS, true)
+        );
+        if ($unknown !== []) {
+            $result['errors'][] = sprintf(__('forms.admin.warning_placeholders'), implode(', ', $unknown));
         }
 
         AuditLogger::instance()->log(AuditLogger::CAT_SETTING, 'forms.settings.save', 'Formular-Einstellungen gespeichert', 'forms', null, [
@@ -532,12 +657,16 @@ class FormsModule
             'headingLevel', 'privacyUrl', 'privacyUrlHint', 'consentHint', 'minLength', 'maxLength', 'pattern',
             'patternHint', 'patternMessage', 'min', 'max', 'step', 'minDate', 'maxDate', 'accept', 'acceptHint',
             'maxSizeKb', 'maxFiles', 'sectionBasics', 'sectionTexts', 'sectionValidation', 'sectionAdvanced',
-            'unsaved', 'langDe', 'langEn',
+            'unsaved', 'langDe', 'langEn', 'roleReference', 'sectionConditions', 'conditionsHint', 'conditionsMatch', 'matchAll', 'matchAny',
+            'conditionField', 'conditionOperator', 'conditionValue', 'conditionAdd', 'conditionRemove', 'conditionsNone', 'conditional',
         ];
         $texts = [];
         foreach ($keys as $key) {
             $texts[$key] = __('forms.builder.' . strtolower((string) preg_replace('/([a-z])([A-Z])/', '$1_$2', $key)));
         }
+
+        $texts['yes'] = __('forms.value.yes');
+        $texts['no'] = __('forms.value.no');
 
         return $texts;
     }

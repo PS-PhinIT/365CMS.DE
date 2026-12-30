@@ -1,7 +1,7 @@
 # 365CMS Projektdokumentation | Admin: SEO-Suite
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
-> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Routen:** `/admin/seo-dashboard`, `/admin/seo-audit`, `/admin/seo-meta`, `/admin/seo-social`, `/admin/seo-schema`, `/admin/seo-sitemap`, `/admin/seo-search-engines`, `/admin/seo-technical`, `/admin/seo-broken-links`, `/admin/seo-internal-links` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_seo_suite` | **Core-Modul:** `seo`
 
 ## English (summary)
 
@@ -24,9 +24,11 @@ Since 3.4.08 template variables in stored meta fields (`%title%`, `%%sitename%%`
 | `/admin/seo-meta` | Titel-Format, Trenner, Startseite, Standard-Robots, Lesbarkeitsgrenzen, CSV-Export/-Import der Beitrags-SEO-Metadaten | `save_meta_defaults`, `save_templates`, `import_post_meta_csv`; Export per GET `?export=posts_csv` |
 | `/admin/seo-social` | Open Graph / Twitter-Standards, Profile | `save_social_defaults` |
 | `/admin/seo-schema` | Strukturierte Daten (JSON-LD) | `save_schema_defaults` |
-| `/admin/seo-sitemap` | Sitemap-Einstellungen, Einreichung in Webmaster-Tools | `save_sitemap_settings` |
+| `/admin/seo-sitemap` | Sitemap-Einstellungen, Einreichung in Webmaster-Tools, KI-Crawler, `llms.txt` | `save_sitemap_settings`, `save_ai_crawlers` |
 | `/admin/seo-search-engines` | Suchmaschinen: IndexNow, Google Search Console, Google Indexing API, Website-Verifizierung | `save_search_engine_settings`, `generate_indexnow_key`, `write_indexnow_key_file`, `flush_indexnow_queue`, `clear_indexnow_queue`, `submit_indexing_urls`, `submit_recent_content_indexnow`, `delete_google_url`, `save_google_access_token`, `clear_google_access_token` |
-| `/admin/seo-technical` | Technisches SEO, Broken-Link-Scan | `save_technical_settings`, `run_broken_link_scan`, `ignore_broken_link_target`, `unignore_broken_link_target` |
+| `/admin/seo-technical` | Technisches SEO | `save_technical_settings` |
+| `/admin/seo-broken-links` | [Broken Link Checker](BROKEN-LINKS.md) | `run_link_check`, `save_link_check_settings`, `recheck_link`, `ignore_link`, `unignore_link`, `replace_link`, `redirect_link` |
+| `/admin/seo-internal-links` | [Interne Links](INTERNAL-LINKS.md): Inhalte ohne eingehenden Link, passende Stellen | – |
 
 Analysen (`/admin/analytics`), Weiterleitungen und 404-Monitor: siehe [ANALYTICS.md](ANALYTICS.md) und [REDIRECTS.md](REDIRECTS.md).
 
@@ -88,6 +90,8 @@ FAQ-, HowTo-, Review- und Event-Markup wird bewusst nicht angeboten. Die gleichn
 - `robots.txt` liefert `ThemeRouter::serveRobotsTxt()` dynamisch aus: der Inhalt aus *Einstellungen → Allgemein → robots.txt* oder die Standardregeln. Fehlt in eigenen Regeln eine `Sitemap:`-Zeile, hängt das CMS seit 4.0.0 `Sitemap: <SITE_URL>/sitemap.xml` an.
 - Einstellungen: Priorität und Änderungsfrequenz für Seiten/Beiträge, Bild-Sitemap (`image_enabled`), Google-News-Sitemap (`news_enabled`, `news_publication_name`, `news_language`, seit 4.3.5 `news_exclude_sponsored`: als Anzeige gekennzeichnete Beiträge nicht in `news.xml`, Standard an). In der Bild-Sitemap werden Bildadressen mit Leerzeichen oder Umlauten (z. B. ein manuell eingetragenes OG-Bild `/uploads/bild ä.jpg`) seit 4.3.4 prozentkodiert ausgegeben.
 - `regenerate_sitemap_bundle` speichert das Sitemap-Bundle neu, auf der Konsole seit 4.3.0 `php CMS/cli.php sitemap:regenerate` ([../../core/CLI.md](../../core/CLI.md#suche-sitemap-und-webhooks)). `save_robots` (*robots.txt schreiben*) legt eine statische `robots.txt` im Webroot an; der Webserver liefert sie vor der dynamischen Route aus. Seit 4.0.0 aktualisiert das CMS eine unveränderte, selbst geschriebene Datei, wenn sich die `robots.txt`-Einstellung oder die Site-URL ändert. Eine manuell angepasste Datei bleibt erhalten; beim Speichern erscheint dann ein Hinweis.
+- **KI-Crawler** (seit 4.4.0): Schalter je Crawler, gegliedert nach Training, KI-Suche und Abruf auf Wunsch eines Nutzers. Gewählte Crawler stehen als ein Block mit `Disallow: /` in der `robots.txt`. Ab Werk ist keiner gesperrt. Nennen eigene Zeilen einen Crawler, gilt nur Deine Regel. Eine von Hand geänderte statische `robots.txt` hat Vorrang und bleibt unverändert. Weitere Crawler über den Filter `cms_ai_crawlers`.
+- **`llms.txt`** (seit 4.4.0, ab Werk aus): Name und Beschreibung der Website, freie Einleitung, bis zu 100 Seiten und die neuesten 50 Beiträge mit Meta-Beschreibung oder Kurztext. Entwürfe, geplante Inhalte, `noindex` und Inhalte mit fremdem Canonical fehlen. Die Links führen zu den HTML-Seiten.
 - Die Karte *Sitemap bei Suchmaschinen einreichen* zeigt die URL der Index-Datei und wo sie in Google Search Console, Bing Webmaster Tools und den übrigen Webmaster-Tools eingetragen wird.
 - Den anonymen Sitemap-Ping haben Bing (2022) und Google (2023) abgeschaltet. Die früheren Schalter `seo_sitemap_ping_google`/`seo_sitemap_ping_bing` werden beim Speichern auf `0` gesetzt und nicht mehr angezeigt; sofortige Benachrichtigungen übernimmt IndexNow (siehe *Suchmaschinen*).
 
@@ -124,7 +128,6 @@ Seit 3.5.6 sind alle suchmaschinenbezogenen Einstellungen hier gebündelt (vorhe
 - **Pagination-SEO** (`pagination_rel`, Standard an): Folgeseiten (`?page=2`, ältere Links `?p=2`) erhalten einen eigenen Canonical mit `?page=N`, dem Parameter der Seitenlinks; aus = Canonical der ersten Seite. Der Core gibt `rel="prev/next"` nicht aus (von Google nicht mehr ausgewertet); das Theme `cms-default` ergänzt es seit 4.3.6 auf paginierten Archiven, solange der Schalter an ist ([COMPONENTS.md](../../theme/COMPONENTS.md#englische-seiten-en)).
 - **Hreflang** (`hreflang_enabled`): DE/EN-Gruppen.
 - **Automatische Weiterleitung bei Slug-Änderung** (`auto_redirect_slug`, Standard an): 301-Regel vom alten auf den neuen Pfad, für Beiträge nur, wenn der Beitrag öffentlich war, und nie beim Autosave.
-- **Broken-Link-Scan** (`SeoBrokenLinkService`) mit Ignorierliste. Der Scan prüft die je 1 000 zuletzt geänderten Seiten und Beiträge, die Weiterleitungsziele, die Sitemap-Dateien und die beobachteten 404-Treffer. Seit 4.3.6 liest er die Links auch aus Inhalten im Editor.js-Format (Texte der Blöcke, Listen, Zitate, Tabellen, Raw-HTML unabhängig von Groß- und Kleinschreibung, die Link-Felder von Link-Karten und die Adresse von Schaltflächen; Dateien und Bildadressen von Bild-, Galerie-, Karussell- und Anhang-Blöcken sowie Vorschaubilder von Link-Karten zählen nicht), bis 4.3.5 fand er dort keinen einzigen Link. Inhalte lädt er blockweise, nicht alle auf einmal. Ein interner Link gilt als defekt, wenn sein Ziel weder unter den geprüften Inhalten noch als vorhandener Beitrag oder vorhandene Seite (deutscher oder englischer Slug) noch als Weiterleitung existiert; ein Link auf einen älteren, nicht mehr zu den zuletzt geänderten zählenden Beitrag wird deshalb nicht gemeldet.
 - **`nofollow` für Werbelinks** (`sponsored_add_nofollow`, seit 4.3.5, Standard an) und **sichtbarer Hinweis „(Werbung)“** (`sponsored_link_marker`, seit 4.3.5, Standard aus), siehe [Kennzeichnung „Anzeige“ und Werbelinks](#kennzeichnung-anzeige-und-werbelinks).
 
 Alle Schalter wirken seit 4.1.0; bis dahin wurden „Archive/Tags noindex“, „Pagination-SEO“ und „Weiterleitung bei Slug-Änderung“ gespeichert, aber nicht ausgewertet. Die Schalter „Breadcrumbs aktiv“ (doppelt zu *Strukturierte Daten → BreadcrumbList*) und „Bild-Alt-Texte verpflichtend“ (keine Prüfung vorhanden) sind entfernt. IndexNow und Webmaster-Verifizierung: siehe *Suchmaschinen*.

@@ -243,7 +243,7 @@ final class AiQuotaService
                 $increment = $scope === self::USER_DAILY_CHARACTERS ? $characters : $requests;
 
                 if ($currentValue + $increment > ($limits[$scope] ?? 0)) {
-                    throw new \RuntimeException($this->getLimitMessage($scope));
+                    throw new AiQuotaExceededException($this->getLimitMessage($scope));
                 }
 
                 $this->db->execute(

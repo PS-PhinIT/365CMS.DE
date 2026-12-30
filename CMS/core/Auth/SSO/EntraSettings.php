@@ -193,6 +193,40 @@ final class EntraSettings
         ];
     }
 
+    /**
+     * Unbrauchbare Eingaben behalten den gespeicherten Wert (4.4.4). Ein Tippfehler in „Erlaubte Domains“ leerte sonst die
+     * Liste, und leer heißt „alle Domains“.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $current gespeicherte Einstellungen (`load()`)
+     * @return array<string, mixed>
+     */
+    public static function keepRejected(array $input, array $current, \CMS\Http\RejectedInput $rejected): array
+    {
+        foreach (['tenant_id' => 'Tenant-ID', 'client_id' => 'Client-ID'] as $key => $label) {
+            if (array_key_exists($key, $input)) {
+                $guid = self::normalizeGuid($input[$key]);
+                $input[$key] = $rejected->keep($label, $input[$key], $guid, (string) ($current[$key] ?? ''));
+            }
+        }
+        $valid = [
+            'allowed_tenants' => ['Erlaubte Tenants', static fn (mixed $v): bool => self::normalizeGuid($v) !== ''],
+            'allowed_domains' => ['Erlaubte Domains', static fn (mixed $v): bool => preg_match(self::DOMAIN_PATTERN, strtolower(trim(ltrim((string) $v, '@')))) === 1],
+        ];
+        foreach ($valid as $key => [$label, $isValid]) {
+            if (!array_key_exists($key, $input)) {
+                continue;
+            }
+            $entries = array_filter(self::listValue($input[$key]), static fn (mixed $v): bool => trim((string) $v) !== '');
+            if (array_filter($entries, static fn (mixed $v): bool => !$isValid($v)) !== []) {
+                $rejected->reject($label);
+                $input[$key] = $current[$key] ?? [];
+            }
+        }
+
+        return $input;
+    }
+
     public static function normalizeGuid(mixed $value): string
     {
         $value = strtolower(trim(is_scalar($value) ? (string) $value : ''));

@@ -40,6 +40,8 @@ const RELEASE_RUNTIME_DIRS = ['config', 'logs', 'uploads', 'backups', 'cache', '
 const RELEASE_GUARD_FILES = ['.htaccess', 'index.html', '.gitkeep', '.gitignore'];
 /** Dateien einer einzelnen Website: im Repository erlaubt, in keinem Paket (würden die Datei der Installation überschreiben). */
 const RELEASE_SITE_FILES = ['CMS/robots.txt'];
+/** Nur in den Paketen, nicht im Repository (4.4.3, V50-54). */
+const RELEASE_CHECKSUMS = 'CMS/core/checksums.sha256';
 const RELEASE_ROOT_FILES = ['README.md', 'Changelog.md', 'LICENSE', 'CODE_OF_CONDUCT.md'];
 
 $options = getopt('', ['ref:', 'out:', 'check:']);
@@ -202,6 +204,11 @@ function releaseEntries(array $files, string $version, string $manifestJson, str
     $update = [];
     $full = [];
     $prefix = '365CMS-' . $version . '/';
+    // 4.4.3 (V50-54): Prüfsummen aller Dateien des Update-Pakets für die Dateiprüfung im Admin. Ältere Versionen haben keine.
+    if (version_compare($version, '4.4.3', '>=')) {
+        $files[RELEASE_CHECKSUMS] = releaseChecksumList($files, $version);
+        ksort($files, SORT_STRING);
+    }
     foreach ($files as $path => $content) {
         if (releaseInUpdate($path)) {
             $update[$path] = $content;
@@ -219,12 +226,42 @@ function releaseEntries(array $files, string $version, string $manifestJson, str
     return ['update' => $update, 'full' => $full];
 }
 
+/**
+ * Liste im Format von `sha256sum`, Pfade ab dem CMS-Verzeichnis, letzte Zeile mit der Version. Gelesen von
+ * `CMS\Services\Security\FileIntegrityService`.
+ *
+ * @param array<string, string> $files
+ */
+function releaseChecksumList(array $files, string $version): string
+{
+    unset($files[RELEASE_CHECKSUMS]);
+    ksort($files, SORT_STRING);
+    $lines = '';
+    foreach ($files as $path => $content) {
+        if (releaseInUpdate($path)) {
+            $lines .= hash('sha256', $content) . '  ' . substr($path, 4) . "\n";
+        }
+    }
+
+    // Versionen der mitgelieferten Plugins und Themes: Nur eine wirklich andere Fassung bleibt bei der Prüfung außen vor.
+    foreach ($files as $path => $content) {
+        if (releaseInUpdate($path) && preg_match('#^CMS/((?:plugins|themes)/[a-z0-9_-]+)/update\.json$#', $path, $match) === 1) {
+            $lines .= '# ' . $match[1] . ' ' . (string) (json_decode($content, true)['version'] ?? '-') . "\n";
+        }
+    }
+
+    return $lines . '# 365CMS ' . $version . "\n";
+}
+
 function releaseBuild(string $root, string $ref, string $out): string
 {
     $files = releaseTree($root, $ref);
     $state = releaseValidate($files, $root, $out);
     $version = $state['version'];
-    $mtime = (int) strtotime($state['released'] . ' 00:00:00');
+    // Uhrzeit aus der Version (4.4.5 = 04:05): Zwei Releases am selben Tag hätten sonst gleiche Zeiten, und `rsync` oder FTP
+    // („nur neuere“) überspringen gleich große Dateien wie core/Version.php.
+    [, $minor, $patch] = array_map(intval(...), explode('.', $version));
+    $mtime = (int) strtotime($state['released'] . ' 00:00:00') + ($minor * 60 + $patch) * 60;
     $base = $out . '/365CMS-' . $version;
 
     $entries = releaseEntries($files, $version, '', '');

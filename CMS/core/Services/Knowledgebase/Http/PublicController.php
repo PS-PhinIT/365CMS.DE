@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Knowledgebase\Http;
 
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 use CMS\Services\Knowledgebase\Support\LoggerFactory;
 
@@ -57,7 +59,7 @@ final class PublicController
         $active = preg_match('#^/kb(?:/|$)#', $currentPath) === 1 || $currentPath === '/glossar';
         $label = $this->resolvePublicI18nText($settings, 'nav_label', $publicLang, 'Knowledgebase', 'Knowledgebase');
 
-        echo \CMS\Services\FeatureHooks\Registry::navItem($this->publicUrl('kb', $publicLang), $label, $active, $context);
+        echo \CMS\Services\FeatureHooks\Registry::navItem($this->publicUrl('kb', FeatureTranslation::requestLocale()), $label, $active, $context);
     }
 
     public function archivePage(): void
@@ -65,6 +67,7 @@ final class PublicController
         $repository = EntryRepository::instance();
         $settings = $repository->getSettings();
         $publicLang = $this->resolvePublicLanguage();
+        $contentLocale = FeatureTranslation::requestLocale();
         $uiText = $this->publicUiText($publicLang);
         $search = $this->sanitizeSearchTerm($_GET['q'] ?? '');
         if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
@@ -80,16 +83,17 @@ final class PublicController
             'search' => $search,
             'search_mode' => $searchMode,
             'category' => $category,
+            'search_locale' => $contentLocale,
         ];
         $totalEntries = $repository->countEntries($filters);
         $totalPages = max(1, (int) ceil($totalEntries / $perPage));
         $currentPage = $this->sanitizePageNumber($_GET['page'] ?? 1);
         $currentPage = min($currentPage, $totalPages);
-        $entries = $repository->getEntries([
+        $entries = $this->localizeEntries($repository->getEntries([
             ...$filters,
             'limit' => $perPage,
             'offset' => ($currentPage - 1) * $perPage,
-        ]);
+        ]), $contentLocale);
         $categories = $repository->getCategories();
         $archiveHeroEyebrow = $uiText['archive_eyebrow_knowledgebase'];
         $archiveIntro = $this->resolvePublicI18nText(
@@ -104,9 +108,9 @@ final class PublicController
             ? $uiText['results_label_kb_filtered']
             : $uiText['results_label_kb_default'];
         $perPageOptions = $allowedPerPage;
-        $pageBaseUrl = $this->publicUrl('kb', $publicLang);
-        $archiveUrl = $this->publicUrl('kb', $publicLang);
-        $entryBaseUrl = $this->publicUrl('kb', $publicLang);
+        $pageBaseUrl = $this->publicUrl('kb', $contentLocale);
+        $archiveUrl = $this->publicUrl('kb', $contentLocale);
+        $entryBaseUrl = $this->publicUrl('kb', $contentLocale);
         $searchModeOptions = ['default', 'strict'];
         $theme = \CMS\ThemeManager::instance();
         $theme->getHeader(['title' => $archiveTitle]);
@@ -121,6 +125,7 @@ final class PublicController
         $repository = EntryRepository::instance();
         $settings = $repository->getSettings();
         $publicLang = $this->resolvePublicLanguage();
+        $contentLocale = FeatureTranslation::requestLocale();
         $uiText = $this->publicUiText($publicLang);
         $search = $this->sanitizeSearchTerm($_GET['q'] ?? '');
         if (\CMS\Services\SiteSearchService::rejectThrottled($search)) {
@@ -136,21 +141,22 @@ final class PublicController
             'search' => $search,
             'search_mode' => $searchMode,
             'category' => $category,
+            'search_locale' => $contentLocale,
         ];
         $totalEntries = $repository->countEntries($filters);
         $totalPages = max(1, (int) ceil($totalEntries / $perPage));
         $currentPage = $this->sanitizePageNumber($_GET['page'] ?? 1);
         $currentPage = min($currentPage, $totalPages);
-        $entries = $repository->getEntries([
+        $entries = $this->localizeEntries($repository->getEntries([
             ...$filters,
             'limit' => $perPage,
             'offset' => ($currentPage - 1) * $perPage,
-        ]);
+        ]), $contentLocale);
         $categories = $repository->getCategories();
         $archiveVariant = 'glossary';
-        $archiveBasePath = $this->publicPath('glossar', $publicLang);
-        $archiveUrl = $this->publicUrl('glossar', $publicLang);
-        $entryBaseUrl = $this->publicUrl('kb', $publicLang);
+        $archiveBasePath = $this->publicPath('glossar', $contentLocale);
+        $archiveUrl = $this->publicUrl('glossar', $contentLocale);
+        $entryBaseUrl = $this->publicUrl('kb', $contentLocale);
         $pageBaseUrl = $archiveUrl;
         $perPageOptions = $allowedPerPage;
         $searchModeOptions = ['default', 'strict'];
@@ -179,8 +185,13 @@ final class PublicController
         $repository = EntryRepository::instance();
         $entries = $repository->getEntryList(['status' => 'active']);
         $generatedAt = function_exists('gmdate') ? gmdate('c') : date('c');
-        $publicLang = $this->resolvePublicLanguage();
-        $glossaryUrl = $this->publicUrl('glossar', $publicLang);
+        $contentLocale = FeatureTranslation::requestLocale();
+        $glossaryUrl = $this->publicUrl('glossar', $contentLocale);
+        $entries = FeatureTranslation::localizeMany(FeatureTranslation::KB_ENTRY, $entries, $contentLocale);
+        if (LocaleRegistry::isTableLocale($contentLocale)) {
+            // Weitere Sprachen nennen nur übersetzte Einträge; sonst stünde der deutsche Text mehrfach in den Sitemaps.
+            $entries = array_values(array_filter($entries, static fn (array $entry): bool => isset($entry['translated_locale'])));
+        }
 
         $latestGlossaryTimestamp = null;
         foreach ($entries as $entry) {
@@ -202,14 +213,14 @@ final class PublicController
         ]];
 
         foreach ($entries as $entry) {
-            $slug = trim((string) ($entry['slug'] ?? ''));
+            $slug = trim((string) ($entry['localized_slug'] ?? $entry['slug'] ?? ''));
             if ($slug === '') {
                 continue;
             }
 
             $timestamp = $this->resolveLastModified((string) ($entry['updated_at'] ?? ''), (string) ($entry['created_at'] ?? ''));
             $urls[] = [
-                'loc' => $this->publicUrl('kb/' . rawurlencode($slug), $publicLang),
+                'loc' => $this->publicUrl('kb/' . rawurlencode($slug), $contentLocale),
                 'lastmod' => $timestamp !== null ? gmdate('c', $timestamp) : $generatedAt,
                 'changefreq' => 'weekly',
                 'priority' => '0.7',
@@ -243,7 +254,8 @@ final class PublicController
         }
 
         $repository = EntryRepository::instance();
-        $entry = $repository->getEntryBySlug($slug);
+        $contentLocale = FeatureTranslation::requestLocale();
+        $entry = FeatureTranslation::resolve(FeatureTranslation::KB_ENTRY, $slug, $contentLocale, $repository->getActiveEntry(...), $repository->getEntryBySlug(...));
         $settings = $repository->getSettings();
         $publicLang = $this->resolvePublicLanguage();
         $uiText = $this->publicUiText($publicLang);
@@ -253,26 +265,73 @@ final class PublicController
             return;
         }
 
-        $requestPath = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/kb/' . $slug), PHP_URL_PATH);
-        $requestContext = class_exists('CMS\\Services\\ContentLocalizationService')
-            ? \CMS\Services\ContentLocalizationService::getInstance()->resolveRequestContext($requestPath)
-            : ['locale' => $publicLang];
-        $contentLocale = (string) ($requestContext['locale'] ?? $publicLang);
+        $source = $entry;
+        $entry = FeatureTranslation::localize(FeatureTranslation::KB_ENTRY, $entry, $contentLocale);
+        $localizedSlug = (string) ($entry['localized_slug'] ?? $entry['slug']);
+        if (mb_strtolower($localizedSlug, 'UTF-8') !== mb_strtolower($slug, 'UTF-8')) {
+            // Eine Adresse je Sprache: Der deutsche Slug unter /en leitet auf den englischen weiter.
+            header('Location: ' . $this->publicUrl('kb/' . rawurlencode($localizedSlug), $contentLocale), true, 301);
+            exit;
+        }
+        $this->translationMeta($source, $entry, $contentLocale);
         $relatedPostsLimit = max(3, min(6, (int) ($settings['related_posts_limit'] ?? 4)));
         $relatedPosts = $repository->getRelatedPosts($entry, $contentLocale, $relatedPostsLimit);
-        $kbUrl = $this->publicUrl('kb', $publicLang);
-        $singleUrl = $this->publicUrl('kb/' . rawurlencode($slug), $publicLang);
+        $kbUrl = $this->publicUrl('kb', $contentLocale);
+        $singleUrl = $this->publicUrl('kb/' . rawurlencode($slug), $contentLocale);
         $structuredDataEnabled = ($settings['enable_structured_data'] ?? '1') === '1';
-        $structuredDataJson = $structuredDataEnabled ? $this->buildStructuredDataJson($entry, $singleUrl, $publicLang) : '';
+        $structuredDataJson = $structuredDataEnabled ? $this->buildStructuredDataJson($entry, $singleUrl, $contentLocale) : '';
         // Audit 4.3.6 (PERF-25): Bereiche vor dem <head> rendern, damit editorjs-content.css samt kritischer Regeln im Kopf steht
         // (der Renderer meldet Editor-Inhalt) und nicht erst am Seitenende nachgeladen wird.
         $contentSections = \CMS\Services\Knowledgebase\Service\SectionContent::instance()->renderEntrySections($entry, $publicLang);
+        $customFieldsHtml = cms_custom_fields_html($entry, $contentLocale);
         $theme = \CMS\ThemeManager::instance();
         $theme->getHeader(['title' => (string) ($entry['title'] ?? '')]);
 
         include $this->viewPath('single');
 
         $theme->getFooter();
+    }
+
+    /**
+     * Einträge für die Übersicht: Titel, Kurztext und Adresse in der Sprache der Seite.
+     *
+     * @param array<int, array<string, mixed>> $entries
+     * @return array<int, array<string, mixed>>
+     */
+    private function localizeEntries(array $entries, string $locale): array
+    {
+        return array_map(
+            static fn (array $entry): array => isset($entry['localized_slug']) ? ['slug' => $entry['localized_slug']] + $entry : $entry,
+            FeatureTranslation::localizeMany(FeatureTranslation::KB_ENTRY, $entries, $locale)
+        );
+    }
+
+    /**
+     * Kopfdaten eines Eintrags mit Sprachfassungen: `hreflang` und die Adresse der gezeigten Fassung als Canonical.
+     *
+     * @param array<string, mixed> $source deutsche Zeile
+     * @param array<string, mixed> $entry  Zeile in der Sprache der Seite
+     */
+    private function translationMeta(array $source, array $entry, string $locale): void
+    {
+        $alternates = FeatureTranslation::alternates(FeatureTranslation::KB_ENTRY, $source);
+        if ($alternates === []) {
+            return;
+        }
+        $title = (string) ($entry['meta_title'] ?? '') !== '' ? (string) $entry['meta_title'] : (string) $entry['title'];
+        $description = (string) ($entry['meta_description'] ?? '') !== '' ? (string) $entry['meta_description']
+            : mb_substr(trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags((string) ($entry['excerpt'] ?? '')))), 0, 300, 'UTF-8');
+        $seo = \CMS\Services\SEOService::getInstance();
+        $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '';
+        $seo->setRequestMeta(array_filter([
+            'title' => $title . ($siteTitle !== '' ? ' ' . (trim($seo->getTitleSeparator()) ?: '|') . ' ' . $siteTitle : ''),
+            'og_title' => $title,
+            'twitter_title' => $title,
+            'description' => $description,
+            'og_type' => 'article',
+            // Ohne eigene Fassung steht unter dieser Sprache der deutsche Text.
+            'canonical_url' => $alternates[isset($entry['translated_locale']) ? $locale : LocaleRegistry::SOURCE] ?? '',
+        ]) + ['alternates' => $alternates]);
     }
 
     private function resolveLastModified(string $updatedAt, string $createdAt): ?int
@@ -377,7 +436,7 @@ final class PublicController
         $theme = \CMS\ThemeManager::instance();
         $theme->getHeader(['title' => $uiText['not_found_title'], 'error_code' => $status === 410 ? 410 : 404]);
 
-        echo '<div class="cms-kb-content cms-kb-content--single"><article class="cms-kb-article"><h1>' . htmlspecialchars($uiText['not_found_title'], ENT_QUOTES, 'UTF-8') . '</h1><p>' . htmlspecialchars($uiText['not_found_body'], ENT_QUOTES, 'UTF-8') . '</p><p><a class="cms-kb-entry__cta" href="' . htmlspecialchars($this->publicUrl('kb', $publicLang), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($uiText['back_to_kb'], ENT_QUOTES, 'UTF-8') . '</a></p></article></div>';
+        echo '<div class="cms-kb-content cms-kb-content--single"><article class="cms-kb-article"><h1>' . htmlspecialchars($uiText['not_found_title'], ENT_QUOTES, 'UTF-8') . '</h1><p>' . htmlspecialchars($uiText['not_found_body'], ENT_QUOTES, 'UTF-8') . '</p><p><a class="cms-kb-entry__cta" href="' . htmlspecialchars($this->publicUrl('kb', FeatureTranslation::requestLocale()), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($uiText['back_to_kb'], ENT_QUOTES, 'UTF-8') . '</a></p></article></div>';
 
         $theme->getFooter();
     }

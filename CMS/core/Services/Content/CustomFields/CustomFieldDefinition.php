@@ -18,6 +18,7 @@ final class CustomFieldDefinition
     /**
      * @param array<string, string> $options Wert => Bezeichnung (nur Auswahlfelder)
      * @param list<string>          $targets Inhaltstypen der Gruppe
+     * @param array<string, mixed>  $settings Angaben aus `settings_json`, geprüft durch CustomFieldSettings
      * @param bool                  $active  Feld und Gruppe aktiv; `$ownActive` nur der Schalter des Feldes
      */
     public function __construct(
@@ -40,6 +41,7 @@ final class CustomFieldDefinition
         public readonly array $targets = [],
         public readonly bool $autoDisplay = false,
         public readonly bool $ownActive = true,
+        public readonly array $settings = [],
     ) {
     }
 
@@ -78,12 +80,48 @@ final class CustomFieldDefinition
             $group['targets'] ?? [],
             ($group['display'] ?? '') === CustomFieldDefinitionRepository::DISPLAY_AFTER_CONTENT,
             !empty($row['is_active']),
+            CustomFieldSettings::read((string) ($row['settings_json'] ?? '')),
         );
     }
 
     public function appliesTo(string $contentType): bool
     {
         return in_array($contentType, $this->targets, true);
+    }
+
+    /** Angabe als Text: `default`, `placeholder`, `prefix`, `suffix`, `message`. */
+    public function text(string $setting): string
+    {
+        return is_string($this->settings[$setting] ?? null) ? $this->settings[$setting] : '';
+    }
+
+    /** Breite im Editor in Zwölfteln. */
+    public function columns(): int
+    {
+        $wide = in_array($this->type, [
+            CustomFieldTypes::TEXTAREA, CustomFieldTypes::RICHTEXT, CustomFieldTypes::GALLERY, CustomFieldTypes::RELATION,
+            CustomFieldTypes::MESSAGE, CustomFieldTypes::TAB, CustomFieldTypes::ACCORDION,
+        ], true);
+
+        return CustomFieldSettings::WIDTHS[(int) ($this->settings['width'] ?? 0)] ?? ($wide ? 12 : 6);
+    }
+
+    /** @return array{match: string, rules: list<array{field: string, op: string, value: string}>}|null */
+    public function conditions(): ?array
+    {
+        return is_array($this->settings['conditions'] ?? null) ? $this->settings['conditions'] : null;
+    }
+
+    /** @return list<string> erlaubte Quellen eines Verweises; leer = alle */
+    public function sources(): array
+    {
+        return is_array($this->settings['sources'] ?? null) ? $this->settings['sources'] : [];
+    }
+
+    /** Darf eine Liste von Verweisen mehr als einen Eintrag haben? */
+    public function multiple(): bool
+    {
+        return $this->type === CustomFieldTypes::RELATION || !empty($this->settings['multiple']);
     }
 
     /** @return array<string, int|float|bool> Regeln für `rules_json` und den Export */

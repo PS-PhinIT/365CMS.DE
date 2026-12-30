@@ -1,0 +1,258 @@
+<?php
+/**
+ * Einen Link in allen Beiträgen, Seiten, Einträgen und Vorlagen ersetzen (4.4.0, V44-15), mit Vorschau und je Inhalt einer Revision.
+ *
+ * Tabellen, Hub-Sites, Menüs und Glossar haben keine Revisionen; dort ändert man den Link im jeweiligen Editor.
+ *
+ * @package CMSv2\Core\Services\Links
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Links;
+
+use CMS\AuditLogger;
+use CMS\Database;
+use CMS\Hooks;
+use CMS\Logger;
+use CMS\PageManager;
+use CMS\Services\Content\Translation\TranslationEditorService;
+use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\Content\Types\ContentEntryRevisions;
+use CMS\Services\Content\Types\ContentEntryService;
+use CMS\Services\PostRevisionService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class LinkReplacer
+{
+    private readonly Database $db;
+    private readonly LinkSources $sources;
+
+    public function __construct(private readonly LinkCheckService $links, ?Database $db = null)
+    {
+        $this->db = $db ?? Database::instance();
+        $this->sources = new LinkSources($this->db);
+    }
+
+    /** Vollständige Adresse oder Pfad dieser Website, sonst ''. */
+    public static function cleanUrl(mixed $value): string
+    {
+        $url = is_string($value) ? trim($value) : '';
+
+        return strlen($url) <= LinkTarget::MAX_LENGTH && LinkTarget::parse($url) !== null ? TranslationEditorService::url($url) : '';
+    }
+
+    /**
+     * @return array{total: int, rows: list<array{label: string, title: string, locale: string, edit_url: string, count: int}>, manual: list<array<string, mixed>>}
+     */
+    public function preview(int $targetId, string $newUrl): array
+    {
+        $rows = [];
+        $manual = [];
+        $total = 0;
+        foreach ($this->sourcesOf($targetId) as [$type, $id, $usages]) {
+            $changes = isset(LinkSources::REPLACEABLE[$type]) ? $this->changes($type, $id, $targetId, $newUrl) : [];
+            foreach ($usages as $usage) {
+                $count = (int) ($changes[$usage['locale']]['count'] ?? 0);
+                if ($count > 0) {
+                    $rows[] = ['label' => LinkSources::label($type), 'title' => (string) $usage['source_title'], 'locale' => (string) $usage['locale'], 'edit_url' => (string) $usage['edit_url'], 'count' => $count];
+                    $total += $count;
+                }
+                if ($count < (int) $usage['occurrences']) {
+                    $manual[] = $usage;
+                }
+            }
+        }
+
+        return ['total' => $total, 'rows' => $rows, 'manual' => $manual];
+    }
+
+    /** @return array{success: bool, message?: string, error?: string} */
+    public function apply(int $targetId, string $newUrl, int $userId): array
+    {
+        $target = $this->links->find($targetId);
+        $newUrl = self::cleanUrl($newUrl);
+        if ($target === null) {
+            return ['success' => false, 'error' => 'Diesen Link gibt es nicht mehr.'];
+        }
+        if ($newUrl === '') {
+            return ['success' => false, 'error' => 'Bitte eine vollständige Adresse mit https:// oder einen Pfad dieser Website angeben.'];
+        }
+        if (LinkCheckService::target($newUrl)?->hash() === $target['url_hash']) {
+            return ['success' => false, 'error' => 'Die neue Adresse ist dieselbe wie bisher.'];
+        }
+
+        $replaced = 0;
+        $contents = 0;
+        $failed = [];
+        foreach ($this->sourcesOf($targetId) as [$type, $id, $usages]) {
+            if (!isset(LinkSources::REPLACEABLE[$type])) {
+                continue;
+            }
+            $changes = $this->changes($type, $id, $targetId, $newUrl);
+            if ($changes === []) {
+                continue;
+            }
+            try {
+                $this->store($type, $id, $changes, $userId);
+                $replaced += array_sum(array_column($changes, 'count'));
+                $contents++;
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('seo')->error('Link konnte nicht ersetzt werden.', ['type' => $type, 'id' => $id, 'exception' => $e->getMessage()]);
+                $failed[] = (string) $usages[0]['source_title'];
+            }
+            $this->links->indexSource($type, $id, true);
+        }
+        if ($contents > 0) {
+            AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'seo.links.replaced', 'Link in Inhalten ersetzt.', 'link', $targetId, ['from' => $target['url'], 'to' => $newUrl, 'contents' => $contents, 'links' => $replaced, 'user_id' => $userId]);
+        }
+        if ($failed !== []) {
+            return ['success' => false, 'error' => sprintf('In %d Inhalten ersetzt. Nicht gespeichert: %s.', $contents, implode(', ', array_slice($failed, 0, 5)))];
+        }
+
+        return $contents === 0
+            ? ['success' => false, 'error' => 'In Beiträgen, Seiten, Einträgen und Vorlagen kommt dieser Link nicht mehr vor.']
+            : ['success' => true, 'message' => sprintf('%s in %s ersetzt. Die vorherige Fassung steht in den Revisionen.', $replaced === 1 ? 'Ein Link' : $replaced . ' Links', $contents === 1 ? 'einem Inhalt' : $contents . ' Inhalten')];
+    }
+
+    /** @return list<array{0: string, 1: int, 2: list<array<string, mixed>>}> */
+    private function sourcesOf(int $targetId): array
+    {
+        $grouped = [];
+        foreach ($this->links->usages($targetId, 5000) as $usage) {
+            $key = $usage['source_type'] . '|' . $usage['source_id'];
+            $grouped[$key] ??= [(string) $usage['source_type'], (int) $usage['source_id'], []];
+            $grouped[$key][2][] = $usage;
+        }
+
+        return array_values($grouped);
+    }
+
+    /** @return array<string, array{count: int, fields: array<string, string>}> je Sprache die geänderten Felder */
+    private function changes(string $type, int $id, int $targetId, string $newUrl): array
+    {
+        $hash = (string) ($this->links->find($targetId)['url_hash'] ?? '');
+        $changes = [];
+        foreach ($this->sources->load($type, $id)['parts'] ?? [] as $part) {
+            if ($part['mode'] !== LinkWalker::CONTENT) {
+                continue;
+            }
+            $count = 0;
+            $value = LinkSources::walk($part['value'], $part['mode'], static function (string $url) use ($hash, $newUrl, &$count): ?string {
+                if (LinkCheckService::target($url)?->hash() !== $hash) {
+                    return null;
+                }
+                $count++;
+                $anchor = (string) strstr($url, '#');
+
+                return str_contains($newUrl, '#') ? $newUrl : $newUrl . $anchor;
+            });
+            if ($count > 0) {
+                $changes[$part['locale']] ??= ['count' => 0, 'fields' => []];
+                $changes[$part['locale']]['count'] += $count;
+                $changes[$part['locale']]['fields'][$part['field']] = $value;
+            }
+        }
+
+        return $changes;
+    }
+
+    /** @param array<string, array{count: int, fields: array<string, string>}> $changes */
+    private function store(string $type, int $id, array $changes, int $userId): void
+    {
+        $values = array_merge(...array_values(array_map(static fn (array $change): array => $change['fields'], array_intersect_key($changes, ['de' => 1, 'en' => 1]))) ?: [[]]);
+        if ($values !== []) {
+            match ($type) {
+                'post' => $this->storePost($id, $values, $userId),
+                'page' => $this->storePage($id, $values),
+                'content_entry' => $this->storeEntry($id, $values, $userId),
+                'reusable_block' => $this->storeBlock($id, $values, $userId),
+            };
+        }
+
+        $repository = TranslationRepository::getInstance();
+        foreach (array_diff_key($changes, ['de' => 1, 'en' => 1]) as $locale => $change) {
+            $existing = $repository->find($type, $id, (string) $locale);
+            if ($existing === null) {
+                continue;
+            }
+            $repository->addRevision($type, $id, (string) $locale, TranslationEditorService::snapshot($existing), $userId);
+            $fields = $change['fields'];
+            $repository->save($type, $id, (string) $locale, [
+                'scope_id' => $existing['scope_id'] ?? 0,
+                'title' => $existing['title'],
+                'slug' => $existing['slug'],
+                'content' => $fields['content_json'] ?? $existing['content_json'],
+                'excerpt' => $fields['excerpt'] ?? $existing['excerpt'],
+                'status' => $existing['status'],
+                'meta' => $existing['meta'],
+                'source_locale' => $existing['source_locale'] ?? 'de',
+                'source_version' => $existing['source_version'] ?? null,
+                'method' => $existing['method'] ?? null,
+                'updated_by' => $userId,
+            ]);
+            Hooks::doAction(TranslationEditorService::SAVE_HOOK, $type, $id, (string) $locale);
+        }
+    }
+
+    /** @param array<string, string> $values */
+    private function storePost(int $id, array $values, int $userId): void
+    {
+        $revisions = PostRevisionService::getInstance();
+        if (!$revisions->captureBaseline($id, null, false)) {
+            throw new \RuntimeException('Ausgangsfassung ließ sich nicht sichern.');
+        }
+        $this->update('posts', $id, $values);
+        $revisions->record($id, PostRevisionService::TYPE_MANUAL, $userId);
+        Hooks::doAction('cms_after_post_save', $id, $values, []);
+    }
+
+    /** @param array<string, string> $values */
+    private function storePage(int $id, array $values): void
+    {
+        if (!PageManager::instance()->updatePage($id, $values)) {
+            throw new \RuntimeException('Seite wurde nicht gespeichert.');
+        }
+        Hooks::doAction('cms_after_page_save', $id, $values, []);
+    }
+
+    /** @param array<string, string> $values */
+    private function storeEntry(int $id, array $values, int $userId): void
+    {
+        $repository = ContentEntryRepository::getInstance();
+        $type = $repository->typeOf($id);
+        $entry = $type !== null ? $repository->find($type, $id) : null;
+        if ($entry === null) {
+            throw new \RuntimeException('Eintrag fehlt.');
+        }
+        $revisions = new ContentEntryRevisions($this->db);
+        $revisions->record($entry, PostRevisionService::TYPE_BASELINE, $userId);
+        $this->update('content_entries', $id, $values);
+        $revisions->record($values + $entry, PostRevisionService::TYPE_MANUAL, $userId);
+        Hooks::doAction(ContentEntryService::SAVE_HOOK, $id, $values, []);
+    }
+
+    /** @param array<string, string> $values */
+    private function storeBlock(int $id, array $values, int $userId): void
+    {
+        $service = ReusableBlockService::getInstance();
+        $block = $service->find($id);
+        $result = $block === null ? ['success' => false] : $service->save($id, (string) $block['title'], $values['content'] ?? (string) $block['content'], $values['content_en'] ?? ($block['content_en'] ?? null), $userId);
+        if (empty($result['success'])) {
+            throw new \RuntimeException((string) ($result['error'] ?? 'Vorlage fehlt.'));
+        }
+    }
+
+    /** @param array<string, string> $values */
+    private function update(string $table, int $id, array $values): void
+    {
+        if (!$this->db->update($table, $values, ['id' => $id])) {
+            throw new \RuntimeException('Datenbank hat die Änderung abgelehnt.');
+        }
+    }
+}

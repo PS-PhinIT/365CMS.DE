@@ -31,6 +31,7 @@ spl_autoload_register(static function (string $class): void {
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once ABSPATH . 'assets/htmlpurifier/HTMLPurifier.auto.php';
 require_once ABSPATH . 'includes/functions/escaping.php';
+require_once ABSPATH . 'includes/functions/translation.php';
 require_once ABSPATH . 'admin/modules/comments/CommentsModule.php';
 
 use CMS\Services\CommentService;

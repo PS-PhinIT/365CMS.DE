@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -59,6 +59,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `register_menu_locations` | Filter | `$locations` | Menüpositionen ergänzen |
 | `site_favicon_default` | Filter | `$relativePath` | Standard-Favicon |
 | `local_font_slugs` | Filter | `$slugs` | lokal ausgelieferte Schriften |
+| `cms_prefetch_blocked_segments` | Filter | `list<string> $segments` | 4.4.0: weitere Pfadteile, die Browser nicht vorab laden dürfen (`Http\PrefetchRequest`); die eingebauten Sperren lassen sich nicht aufheben |
 | `cms_csp_prepare` | Action | – | vor dem Senden der CSP: zusätzliche Quellen mit `Security::allowCspSources()` |
 | `main_nav` | Action | `string $context` (`'desktop'` \| `'mobile'`) | Das ausgelieferte Theme ruft den Hook im Desktop- und im mobilen Menü auf. Verbraucher hängen passendes Theme-Markup an; keine Rückgabe. Eigene Themes müssen den Hook an beiden Ausgabestellen selbst auslösen. |
 
@@ -123,6 +124,13 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_after_content_entry_save` | Action | `int $id, array $values, array $post` | nach dem Speichern, auch durch Import, Freigabe, Papierkorb und Wiederherstellen (dann `$post` leer) |
 | `content_entry_deleted` | Action | `int $id` | Eintrag endgültig gelöscht |
 | `cms_content_type_saved`, `cms_content_type_deleted` | Action | `string $key, int $id` | Definition gespeichert bzw. gelöscht |
+| `cms_after_translation_save` | Action | `string $type, int $id, string $locale` | Sprachfassung gespeichert, importiert oder gelöscht (`$type`: `post`, `page`, `content_entry`); Deutsch und Englisch melden weiter die Speicher-Hooks ihres Inhalts, Englisch hier nur bei SEO-Angaben |
+| `cms_ai_crawlers` | Filter | `array<string, array{operator: string, kind: string, note: string}> $crawlers` | KI-Crawler für *SEO → Sitemap & robots.txt*; Schlüssel ist der Name in der `robots.txt`, `kind` ist `training`, `search` oder `user` |
+| `cms_translation_providers` | Filter | `list<TranslationProviderInterface> $providers` | Übersetzungsdienste; eigene Anbieter anhängen. Schlüssel, Zustimmung und Monatslimit verwaltet das CMS |
+| `cms_translation_block_fields` | Filter | `array<string, list<string>> $fields` | übersetzbare Felder je Editor-Block, z. B. `'meinBlock' => ['title=', 'items.*.text']`; `=` am Ende steht für reinen Text |
+| `cms_entry_schema` (`SEO\EntrySchema::FILTER`) | Filter | `array $data, string $typeKey, array $entry, string $locale` | 4.4.2: strukturierte Daten eines Eintrags aus eigenen Feldern, vor der Ausgabe als JSON-LD |
+| `cms_link_is_reachable` (`Links\InternalLinkResolver::FILTER`) | Filter | `bool $reachable (false), string $path, string $locale` | 4.4.0: `true` = ein Plugin liefert diese eigene Adresse aus, der Broken Link Checker meldet sie nicht. Wird mit dem vollen Pfad (Sprache leer) und danach mit dem Pfad ohne Sprachkürzel aufgerufen |
+| `cms_menu_localized_target` | Filter | `string $target, string $path, string $locale` | Ziel eines internen Menülinks in einer anderen Sprache als Deutsch; `''` = keine Fassung, das deutsche Ziel bleibt. Plugins geben hier den Pfad ihrer eigenen Seite in der Sprache zurück |
 
 ### Plugins, Admin, Benutzer, Abos
 
@@ -200,6 +208,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente | Hinweis |
 |---|---|---|---|
 | `cms_form_submitted` | Action | `int $submissionId`, `array $form`, `array $data` | nach dem Speichern eines Formulareingangs (`FormFrontendController`); Fehler in Callbacks werden protokolliert und brechen die Absendung nicht ab |
+| `cms_form_case_received` | Action | `int $submissionId`, `string $type` (`withdrawal`, `cancellation`), `array $case` (`reference`, `match`, `order_id`, `order_number`, `subscription_id`, `plan`) | Widerruf oder Kündigung ist eingegangen und gespeichert; Bestellung und Abo bleiben unverändert. Seit 4.4.0 |
 | `contact_submitted` | Action | `int $submissionId`, `int $formId`, `array $meta` | Kompatibilität zum früheren Plugin cms-contact; neue Erweiterungen nutzen `cms_form_submitted` |
 | `cms_after_download_save` | Action | `int $id`, `array $item` | nach dem Speichern eines Downloads |
 | `cms_download_trashed` | Action | `int $id` | Download in den Papierkorb verschoben |
@@ -299,11 +308,14 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_payment_refunded` | Action | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
 | `cms_subscription_renewal_unbilled` | Action | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |
 | `cms_subscription_cancelled_by_member` | Action | `int $subscriptionRowId, int $userId`; Mitglied hat gekündigt, Zugang bis Periodenende (seit 4.1.7) |
+| `cms_subscription_ended` | Action | `int $subscriptionRowId, int $userId`; Admin hat das Abo unter *Bestellungen* sofort beendet (seit 4.4.4) |
 | `cms_invoice_created` | Action | `int $invoiceId, string $type, int $orderId, int $userId`; nach dem Erstellen einer Rechnung (`invoice`) bzw. Storno-Rechnung (`cancellation`), PDF liegt vor |
 | `cms_user_deleted` | Action | `int $userId`; nach dem endgültigen Löschen eines Kontos (`UserService::deleteUser(…, true)`), z. B. Sperrvermerk für Rechnungen |
 | `cms_webhook_endpoint_disabled` | Action | `int $endpointId, string $reason`; Empfänger automatisch deaktiviert (410 oder 20 Fehlschläge) |
 | `cms_webhook_endpoint_enabled` | Action | `int $endpointId`; seit 4.3.0: Empfänger beim Speichern (wieder) eingeschaltet |
 | `cms_webhook_endpoint_deleted` | Action | `int $endpointId`; seit 4.3.0: Empfänger gelöscht |
+| `cms_api_client_rejected` | Action | `int $clientId, string $reason`; 4.4.0: verwaltete API hat eine Integration abgelehnt (`revoked`, `expired`, `paused`, `ip`, `wrong_kind`; `wrong_secret` erst ab zehn Ablehnungen am Tag) oder eine IP-Adresse nach zu vielen Fehlversuchen gesperrt (`0`, `too_many_failures`) |
+| `cms_api_client_changed` | Action | `int $clientId, string $action`; 4.4.0: Integration angelegt, geändert, erneuert, widerrufen oder gelöscht (`created`, `updated`, `rotated`, `revoked`, `deleted`) |
 | `cms_cron_feeds` / `cms_cron_<name>` | Action | keine (über `cron.php --task=…`) |
 | `cms_cli_commands` | Filter | `array<string, Command> $commands` (beginnt leer), `array<string, Command> $core` (vorhandene Befehle, nur zum Lesen); seit 4.3.0: Konsolenbefehle `<namensraum>:<aktion>` aus Plugins. Core-Namensräume, ungültige Namen und Werte ohne `CMS\Cli\Command` werden verworfen, seit 4.3.2 auch Befehle mit unbekanntem oder werfendem `preflightProfile()` ([CLI.md](CLI.md#erweiterung-durch-plugins)) |
 | `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
@@ -315,7 +327,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_alert_raised` | Action | `CMS\Services\Alerts\Alert $alert, AlertOutcome $outcome`; nach jeder Zustellung eines Alarms (auch der stündlichen Zusammenfassung), nicht für unterdrückte Wiederholungen. Titel, Text und Kontext sind bereits redigiert; `$alert->severity` ist die Schwere der offenen Phase. Für Chat-Dienste und eigene Kanäle |
-| `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde, seit 4.3.3 auch beim Entwarnen von Hand (*Monitoring → Alarme*, `alerts:resolve`; der Hook läuft vor der Bestätigung von Hand, ein schon bestätigter Alarm bleibt bestätigt) |
+| `cms_alert_resolved` | Action | `string $key`; nachdem ein offener Alarm entwarnt wurde, seit 4.3.3 auch beim Entwarnen von Hand (*Website-Zustand → Alarme*, `alerts:resolve`; der Hook läuft vor der Bestätigung von Hand, ein schon bestätigter Alarm bleibt bestätigt) |
 | `cms_alert_types` | Filter | `array $types` (beginnt leer); seit 4.3.0: Alarmtypen der Plugins, je Eintrag `key` (`plugin:<slug>:<typ>`), `label`, optional `description`, `severity`, `thresholds` (bis zu fünf: `label`, `unit`, `default`, `min`, `max`). Einmal je Anfrage gelesen; ungültige Einträge werden verworfen ([PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md)) |
 
 Beide Hooks laufen einzeln abgesichert: ein werfender Callback stoppt die übrigen nicht (Log-Kanal `alerts`). Ein `raise()`, `resolve()` oder `flushSuppressed()` aus diesen Hooks (oder aus einem Kanal) wird verworfen. Die sofortige Webhook-Zustellung eines `critical`-Alarms läuft seit 4.3.2 erst nach dem Alarm und nach `cms_alert_raised`; schaltet sie einen Empfänger ab, löst `cms_webhook_endpoint_disabled` seinen Alarm deshalb aus.

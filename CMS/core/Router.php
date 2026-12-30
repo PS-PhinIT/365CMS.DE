@@ -57,9 +57,42 @@ class Router
         return self::$instance;
     }
 
-    private function __construct()
+    /**
+     * Eigener Router mit den öffentlichen Routen, nur zum Nachschlagen (4.4.0, Link-Prüfung): im Adminbereich und im Cron lädt
+     * die laufende Anfrage sie nicht. Er nimmt keine Anfrage an.
+     */
+    public static function forLookup(): self
     {
-        $this->requestUri = $this->resolveRequestUri();
+        $router = new self('/');
+        Hooks::doAction('register_routes', $router);
+
+        return $router;
+    }
+
+    /**
+     * Alle GET-Routen, die auf einen Pfad ohne Sprachkürzel passen, in der Reihenfolge ihrer Anmeldung; eine Route ohne Platzhalter zuerst.
+     *
+     * @return list<array{pattern: string, callback: callable, params: list<string>}>
+     */
+    public function matchingRoutes(string $path): array
+    {
+        $matches = [];
+        if (isset($this->routes['GET'][$path])) {
+            $matches[] = ['pattern' => $path, 'callback' => $this->routes['GET'][$path], 'params' => []];
+        }
+        foreach ($this->routes['GET'] ?? [] as $pattern => $callback) {
+            $params = (string) $pattern !== $path ? $this->matchRoute((string) $pattern, $path) : false;
+            if ($params !== false) {
+                $matches[] = ['pattern' => (string) $pattern, 'callback' => $callback, 'params' => array_values($params)];
+            }
+        }
+
+        return $matches;
+    }
+
+    private function __construct(?string $requestUri = null)
+    {
+        $this->requestUri = $requestUri ?? $this->resolveRequestUri();
         $this->requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
         $this->registerDefaultRoutes();
     }
@@ -93,7 +126,8 @@ class Router
             return;
         }
 
-        if ($this->isMemberRequest($this->requestUri)) {
+        // 4.4.4: ohne Sprachpräfix prüfen; `/en/member/…` fand sonst keine Route und endete mit 404.
+        if ($this->isMemberRequest((string) Services\ContentLocalizationService::getInstance()->resolveRequestContext($this->requestUri)['base_uri'])) {
             $this->loadRouteModule('MemberRouter');
             return;
         }
@@ -234,6 +268,12 @@ class Router
         $this->routes[$method][$path] = $callback;
     }
 
+    /** Gibt es für diesen Pfad eine eigene Route ohne Platzhalter? */
+    public function hasRoute(string $path, string $method = 'GET'): bool
+    {
+        return isset($this->routes[$method][$path]);
+    }
+
     /** Gibt es schon eine Route, deren erster Pfadteil `$segment` ist? Routen mit Platzhalter vorn zählen nicht. */
     public function hasRouteSegment(string $segment): bool
     {
@@ -259,6 +299,14 @@ class Router
         $this->routingUri = $routingUri;
 
         $this->applyRequestCacheHeaders($routingUri, $method);
+
+        // 4.4.0 (V50-64): Ein Vorabruf darf nichts auslösen; Konto, Bestellung, Downloads und Aktionen lädt erst der Klick.
+        if (Http\PrefetchRequest::isPrefetch() && !Http\PrefetchRequest::isSafePath($routingUri)
+            && Services\OptionStore::getInstance()->get('perf_prefetch', '0') === '1') {
+            http_response_code(503);
+            header('Cache-Control: no-store');
+            return;
+        }
 
         // Apache-ErrorDocument (siehe .htaccess): Der Webserver leitet eigene Fehler (z. B. 403 für gesperrte
         // Pfade) intern an index.php weiter und setzt REDIRECT_STATUS. Normales Rewrite-Routing liefert 200.
@@ -311,8 +359,9 @@ class Router
         // geöffnet (Sitzungs-Cookie ist SameSite=Strict); geschützt ist der POST über den geheimen Bestätigungs-Token.
         // `/payments/webhook/`: Aufrufe der Zahlungsanbieter ohne Sitzung; geprüft wird die Signatur bzw. der Abruf beim Anbieter.
         // `/cms-community-unsubscribe/`: Abmeldelink der Community-Mails, geschützt über das HMAC-Token; One-Click (RFC 8058) ohne Sitzung.
+        // `/preview/live`: Live-Vorschau im Editor (V44-03); prüft Anmeldung, Recht und das Token des Editors selbst.
         $csrfBypassPrefixes = ['/contact/', '/newsletter/', '/cms-community-unsubscribe/', '/payments/webhook/'];
-        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable'];
+        $csrfBypassExact = ['/login', '/register', '/forgot-password', '/cms-login', '/cms-register', '/cms-password-forgot', '/cms-verify-email', '/cms-confirm-email-change', '/logout', '/contact', '/kontakt', '/comments/post', '/mfa-challenge', '/mfa-setup', '/mfa-disable', Services\Content\LivePreviewService::ROUTE];
         $isProtectedMethod = in_array($method, ['POST', 'PUT', 'DELETE', 'PATCH'], true);
 
         if ($isProtectedMethod
@@ -649,6 +698,16 @@ class Router
 
             if ($this->redirectLegacyEnglishPostSlug($routingUri)) {
                 return;
+            }
+
+            // 4.4.0 (V44-02): fehlende Sprachfassung einer Seite, nur mit der Einstellung „Zur deutschen Fassung“.
+            if ($locale !== 'de' && Services\Content\Translation\LocaleRegistry::fallbackFor('page') === 'redirect') {
+                $sourcePage = $pageManager->getPageBySlug($slug, 'de');
+                if ($sourcePage !== null && (string) ($sourcePage['status'] ?? '') === 'published' && $pageManager->pageMatchesLocaleAvailability($sourcePage, 'de')
+                    && Routing\ContentVisibility::decide($sourcePage, 'manage_pages') === Routing\ContentVisibility::PUBLIC) {
+                    $this->redirect($this->buildLocalizedPagePath($sourcePage, 'de'), 302);
+                    return;
+                }
             }
 
             // Abgelaufen und zurückgestuft (4.1.0, 3c): auf Wunsch 410 Gone statt 404.
@@ -1310,6 +1369,32 @@ class Router
     public function getRequestContext(): array
     {
         return $this->requestContext;
+    }
+
+    /**
+     * Etwas so ausgeben, als wäre `$path` aufgerufen worden (verwaltete API, 4.4.0): Sprache, Sprungmarken und Formularadressen im
+     * Inhalt richten sich nach der Anfrage. Danach gilt wieder die eigentliche Anfrage.
+     *
+     * @template T
+     * @param \Closure(): T $callback
+     * @return T
+     */
+    public function withRequestPath(string $path, \Closure $callback): mixed
+    {
+        [$context, $uri, $query] = [$this->requestContext, $_SERVER['REQUEST_URI'] ?? '/', $_GET];
+        try {
+            $basePath = rtrim((string) SITE_URL_PATH, '/');
+            $relative = $basePath !== '' && str_starts_with($path, $basePath . '/') ? substr($path, strlen($basePath)) : $path;
+            $this->requestContext = Services\ContentLocalizationService::getInstance()->resolveRequestContext($relative);
+            $_SERVER['REQUEST_URI'] = $path;
+            $_GET = [];
+
+            return $callback();
+        } finally {
+            $this->requestContext = $context;
+            $_SERVER['REQUEST_URI'] = $uri;
+            $_GET = $query;
+        }
     }
 
     public function prepareRenderableContent(string $content, string $type, int $id = 0, array $options = []): string

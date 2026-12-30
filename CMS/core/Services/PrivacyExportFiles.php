@@ -2,7 +2,7 @@
 /**
  * Datenschutz-Exportdateien aller Bereiche (Audit 4.3.6, PRIV-03).
  *
- * Die Auskunft (Recht → Auskunft & Löschen, „Abschließen & exportieren“) schreibt je Bereich eine JSON-Datei mit allen
+ * Die Auskunft (Einstellungen → Auskunft & Löschen, „Abschließen & exportieren“) schreibt je Bereich eine JSON-Datei mit allen
  * Personendaten in den privaten Speicher: Konto (`privacy/account-exports/`), Rechnungen (`invoices/privacy-exports/`),
  * Formulare, Newsletter und Community. Jede Datei nennt im Schlüssel `subject` die betroffene Person (`user_id`, `email`).
  *

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -20,7 +20,7 @@ CMS/admin/
 │   ├── comments/  community/  content/  content-types/  custom-fields/  dashboard/  downloads/  feeds/  forms/  hub/
 │   ├── knowledgebase/  landing/  legal/  media/  member/  menus/  newsletter/
 │   ├── pages/  plugins/  posts/  reusable-blocks/  security/  seo/  settings/  subscriptions/
-│   └── system/  tables/  themes/  toc/  trash/  users/
+│   └── system/  tables/  themes/  toc/  translations/  trash/  users/
 ├── partials/                  # header.php, sidebar.php, topbar.php, footer.php,
 │                              # sidebar-nav.php, section-page-shell.php, redirect-alias-shell.php,
 │                              # post-action-shell.php,
@@ -33,7 +33,7 @@ CMS/admin/
 
 | Controller | Routen (Einstiegsdateien setzen nur die Sektion) |
 |---|---|
-| `seo-page.php` | `seo-dashboard`, `seo-audit`, `seo-meta`, `seo-social`, `seo-schema`, `seo-sitemap`, `seo-search-engines`, `seo-technical`, `analytics` |
+| `seo-page.php` | `seo-dashboard`, `seo-audit`, `seo-meta`, `seo-social`, `seo-schema`, `seo-sitemap`, `seo-search-engines`, `seo-technical`, `seo-broken-links`, `seo-internal-links`, `analytics` |
 | `performance-page.php` | `performance`, `performance-cache`, `-media`, `-database`, `-settings`, `-sessions` |
 | `system-monitor-page.php` | `info`, `diagnose`, `monitor-warnings`, `monitor-assets`, `cms-logs`, `monitor-response-time`, `monitor-disk-usage`, `monitor-scheduled-tasks`, `monitor-health-check`, `monitor-email-alerts`, `monitor-cron-status` |
 | `logs-page.php` | `logs`, `logs/operational`, `logs/security-audit`, `logs/php-errors`, `logs/channels` |
@@ -47,14 +47,19 @@ CMS/admin/
 | `design-settings.php`, `theme-settings.php`, `privacy-requests.php`, `deletion-requests.php`, `support.php`, `system-info.php`, `cms-logs.php` (→ `/admin/logs`) | Weiterleitungen über `redirect-alias-shell.php`; `member-dashboard.php` leitet alte `?section=`-Aufrufe auf die Unterseiten um |
 | `ai-translate-editorjs.php`, `ai-generate-seo-metadata.php` | JSON-Endpunkte für den Editor |
 | `admin-ui.php` | JSON-Endpunkt der Admin-Shell (`/admin/admin-ui`): Sidebar-Präferenzen, Site-Wechsel, Systemhinweise |
-| `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen |
+| `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen, Bearbeitungssperre |
 | `plugin-assignment.php` | *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-assignment`), View `views/settings/plugin-assignment.php` |
 | `reusable-blocks.php` | *EditorJS Block Vorlagen* (`/admin/reusable-blocks`, Recht `blocks.reusable`), Modul `modules/reusable-blocks/ReusableBlocksModule.php`, Views `views/reusable-blocks/{index,list,edit}.php` |
-| `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` |
+| `custom-fields.php` | *Eigene Felder* (`/admin/custom-fields`, Recht `manage_settings`), Modul `modules/custom-fields/CustomFieldsModule.php`, Views `views/custom-fields/{index,list,group,field}.php`, Editor-Karte `views/partials/custom-fields-card.php` mit `custom-fields-control.php` je Feld |
 | `content-types.php` | *Inhaltstypen* (`/admin/content-types`, Recht `manage_settings`), Modul `modules/content-types/ContentTypesModule.php`, Views `views/content-types/{index,list,type}.php` |
 | `content-entries.php` | Einträge eines Inhaltstyps (`/admin/content-entries?type=<schlüssel>`, Rechte `edit_content_<schlüssel>`/`manage_content_<schlüssel>`), Modul `modules/content-types/ContentEntriesModule.php`, Views `views/content-entries/{index,list,edit}.php` |
+| `translation-service.php` | JSON-Endpunkt: deutsche Editor-Inhalte mit dem Übersetzungsdienst nach Englisch |
+| `link-suggestions.php` | JSON-Endpunkt: Vorschläge für interne Links zum Text im Editor (4.4.2) |
+| `ai-assist.php` | JSON-Endpunkt: Kurztext vorschlagen, überarbeiten und übersetzen im Editor eigener Inhaltstypen (4.4.3) |
+| `translations.php` | *Übersetzungen* (`/admin/translations`, Recht `manage_translations`), Modul `modules/translations/TranslationsModule.php`, Views `views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service,translation-exchange,translation-glossary}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |
 | `webhooks.php` | *Webhooks* (`/admin/webhooks`, Recht `webhooks.manage`), View `views/system/webhooks.php` |
+| `api-integrations.php` | *API-Integrationen* (`/admin/api-integrations`, Recht `api.manage`, 4.4.0), View `views/system/api-integrations.php` |
 | `payments.php` | *Abos › Zahlungen* (`/admin/payments`, Recht `payments.manage`), View `views/subscriptions/payments.php` |
 | `error-report.php` | Fehlerbericht speichern |
 | `monitor-cron-runner.php` | Cron aus dem Admin auslösen (POST) |
@@ -79,9 +84,9 @@ Seit 4.0.0 zusätzlich:
 |---|---|
 | `CMS/assets/css/admin-tabler.css` | Design-Tokens (`--cms-*`, auf `--tblr-*` abgebildet), Site-Akzente, `@font-face` |
 | `CMS/assets/css/admin-shell.css` | Layout-Shell: Seitenleiste, Icon-Leiste, Drawer, Topbar, Site-Umschalter, Benutzerbereich |
-| `CMS/assets/css/admin-post-editor.css`, `admin-plugin-assignment.css` | Beitragseditor bzw. Plugin-Zuweisung |
+| `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css`, `admin-plugin-assignment.css` | Beitragseditor, gemeinsame Werkzeuge von Beitrags- und Seiteneditor bzw. Plugin-Zuweisung |
 | `CMS/assets/js/admin-shell/` | ES-Module der Shell (`shell.js` als Einstieg, geladen in `partials/footer.php`; Importmap in `partials/header.php`) |
-| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`) |
+| `CMS/assets/js/post-editor/` | ES-Module des Beitragseditors (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`) und des Seiteneditors (`page-editor.js`); gemeinsam: `edit-guard.js`, `live-preview.js`, `announcer.js` |
 | `CMS/assets/js/admin-plugin-assignment.js` | „Alle“/„Keine“ je Site-Spalte |
 | `CMS/assets/fonts/` | lokal ausgelieferte Schriften Inter, Source Serif 4, JetBrains Mono (je mit Lizenzdatei) |
 

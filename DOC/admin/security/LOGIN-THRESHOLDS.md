@@ -1,6 +1,6 @@
 # 365CMS: Admin: Login & Sperren
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -73,6 +73,23 @@ Die Standardwerte entsprechen dem Verhalten bis 4.0.0.
   `cms_password_changed` aus.
 - Dienst: `CMS\Services\Security\PasswordPolicyService`; Spezifikation:
   [DOC_PLAN/v4/4.1-01-IDENTITY.md](../../../DOC_PLAN/v4/4.1-01-IDENTITY.md) §1a.
+
+### Geleakte Passwörter (seit 4.4.3)
+
+Das Kontrollkästchen „Geleakte Passwörter ablehnen“ in der Karte der Passwort-Richtlinie ist ab Werk eingeschaltet. Jedes neue Passwort wird mit der Sammlung von *Have I Been Pwned* verglichen. Das CMS sendet dafür nur die ersten fünf Zeichen des SHA-1-Hashes an `api.pwnedpasswords.com`; aus den zurückgegebenen Hash-Enden prüft es selbst, ob das Passwort dabei ist. Weder das Passwort noch der Benutzername verlassen den Server, die IP-Adresse des Servers sieht der Dienst.
+
+- Antwortet der Dienst nicht innerhalb von drei Sekunden, wird das Passwort angenommen. Ein Ausfall sperrt also niemanden aus.
+- Wer keine ausgehende Verbindung möchte, schaltet das Kästchen ab.
+- Vorhandene Passwörter bleiben gültig; geprüft wird beim Setzen und Ändern.
+
+## Hinweis bei Anmeldung von einem neuen Gerät (seit 4.4.3)
+
+Die Karte „Neue Geräte“ legt fest, wer eine Mail bekommt, wenn sein Konto von einem unbekannten Browser aus benutzt wird: niemand, alle Rollen außer „Mitglied“ (Standard) oder alle Konten. Die Mail nennt Zeitpunkt, Browser und IP-Adresse und verweist auf die Seite *Sicherheit* im Mitgliederbereich.
+
+- Erkannt wird der Browser am Cookie `cms_known_device`, nicht an Merkmalen des Geräts. Gelöschte Cookies und private Fenster gelten deshalb als neues Gerät.
+- Die erste Anmeldung nach dem Einschalten legt das Gerät ohne Mail an.
+- Je Konto gehen höchstens drei Hinweise am Tag hinaus. Im Audit-Log steht jede Anmeldung von einem neuen Gerät (`login_new_device`).
+- Das Cookie dient allein der Kontosicherheit. Nimm es trotzdem in deine Datenschutz- und Cookie-Hinweise auf.
 
 ## MFA-Zwang je Rolle
 

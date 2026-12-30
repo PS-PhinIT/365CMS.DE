@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\EditorJs\EmbedProviders;
 
 class CookieManagerModule
 {
@@ -30,7 +31,6 @@ class CookieManagerModule
     private const int MAX_SERVICE_DESCRIPTION_LENGTH = 2000;
     private const int MAX_COOKIE_NAMES_LENGTH = 1000;
     private const int MAX_CODE_SNIPPET_LENGTH = 30000;
-    private const int MAX_SETTING_TEXT_LENGTH = 1000;
     private const int MAX_SETTING_HTML_LENGTH = 5000;
     private const int MAX_SCAN_FILES = 400;
     private const int MAX_SCAN_FILE_BYTES = 262144;
@@ -67,9 +67,7 @@ class CookieManagerModule
         'matomo' => ['name' => 'Matomo', 'provider' => 'Matomo', 'category_slug' => 'analytics', 'description' => 'Datenschutzfreundliche Webanalyse.', 'patterns' => ['matomo', '_paq']],
         'facebook_pixel' => ['name' => 'Facebook Pixel', 'provider' => 'Meta', 'category_slug' => 'marketing', 'description' => 'Conversion- und Remarketing-Tracking für Facebook/Instagram.', 'patterns' => ['connect.facebook.net', 'fbq(']],
         'linkedin_insight' => ['name' => 'LinkedIn Insight Tag', 'provider' => 'LinkedIn', 'category_slug' => 'marketing', 'description' => 'Kampagnen- und Zielgruppenmessung für LinkedIn Ads.', 'patterns' => ['snap.licdn.com', '_linkedin_partner_id']],
-        'youtube' => ['name' => 'YouTube', 'provider' => 'Google', 'category_slug' => 'external_media', 'description' => 'Eingebettete YouTube-Videos.', 'patterns' => ['youtube.com/embed', 'youtu.be/', 'youtube-nocookie.com']],
-        'vimeo' => ['name' => 'Vimeo', 'provider' => 'Vimeo', 'category_slug' => 'external_media', 'description' => 'Eingebettete Vimeo-Videos.', 'patterns' => ['player.vimeo.com', 'vimeo.com']],
-        'google_maps' => ['name' => 'Google Maps', 'provider' => 'Google', 'category_slug' => 'external_media', 'description' => 'Karten und Standort-Einbindungen.', 'patterns' => ['maps.googleapis.com', 'www.google.com/maps/embed', 'google.com/maps/embed']],
+        ...EmbedProviders::COOKIE_SERVICES,
         'hubspot' => ['name' => 'HubSpot', 'provider' => 'HubSpot', 'category_slug' => 'marketing', 'description' => 'CRM-, Form- und Marketing-Automation.', 'patterns' => ['js.hs-scripts.com', 'hs-script-loader']],
         'cms_core' => ['name' => '365CMS Kernfunktionen', 'provider' => '365CMS', 'category_slug' => 'necessary', 'description' => 'Session-, Login-, Sicherheits- und Formularfunktionen.', 'patterns' => ['csrf_token', 'PHPSESSID'], 'is_essential' => true],
     ];
@@ -262,7 +260,6 @@ class CookieManagerModule
             'cookie_scan_results',
             'cookie_scan_last_run',
         ];
-        $placeholders = implode(',', array_fill(0, count($settingKeys), '?'));
         $settings = $this->getSettingsMap($settingKeys, array_fill_keys($settingKeys, ''));
 
         $scanResults = \CMS\Json::decodeArray($settings['cookie_scan_results'] ?? null, []);
@@ -319,6 +316,14 @@ class CookieManagerModule
             'cookie_matomo_dsgvo_note' => $this->sanitizeLimitedHtml((string)($post['cookie_matomo_dsgvo_note'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br><ul><ol><li>'),
         ];
 
+        $rejected = new \CMS\Http\RejectedInput();
+        $keys['cookie_policy_url'] = $rejected->keep(
+            'Datenschutz-URL',
+            $post['cookie_policy_url'] ?? '',
+            $keys['cookie_policy_url'],
+            (string) ($this->getSettingsMap(['cookie_policy_url'])['cookie_policy_url'] ?? '')
+        );
+
         try {
             $this->storeSettings($keys);
 
@@ -336,7 +341,7 @@ class CookieManagerModule
                 'info'
             );
 
-            return ['success' => true, 'message' => 'Cookie-Einstellungen gespeichert.'];
+            return $rejected->result('Cookie-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('legal.cookies.settings.save_failed', 'Cookie-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -907,11 +912,7 @@ class CookieManagerModule
             || str_contains($content, 'googletagmanager.com/')
             || str_contains($content, 'connect.facebook.net')
             || str_contains($content, 'snap.licdn.com')
-            || str_contains($content, 'player.vimeo.com')
-            || str_contains($content, 'youtube.com/embed')
-            || str_contains($content, 'youtube-nocookie.com')
-            || str_contains($content, 'maps.googleapis.com')
-            || str_contains($content, 'google.com/maps/embed')
+            || array_any(array_merge(...array_column(EmbedProviders::COOKIE_SERVICES, 'patterns')), static fn (string $pattern): bool => str_contains($content, $pattern))
             || str_contains($content, '_paq');
     }
 
@@ -1106,7 +1107,7 @@ class CookieManagerModule
     }
 
     /**
-     * Audit 4.3.6 (REFS-18): Leer (oder ungültig) = '' = Link auf die unter Recht → Rechtstexte zugeordnete
+     * Audit 4.3.6 (REFS-18): Leer (oder ungültig) = '' = Link auf die unter Einstellungen → Rechtstexte zugeordnete
      * Datenschutzerklärung (Legal\LegalPageLinks), kein festes /datenschutz mehr.
      */
     private function normalizePolicyUrl(string $url): string

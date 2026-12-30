@@ -99,6 +99,9 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
                                     <?php if (!empty($fmRow['is_builtin'])): ?>
                                         <span class="badge bg-blue-lt ms-1"><?= $fmT('forms.admin.badge_builtin') ?></span>
                                     <?php endif; ?>
+                                    <?php if ((string) ($fmRow['case_type'] ?? '') !== ''): ?>
+                                        <span class="badge bg-purple-lt ms-1"><?= $fmT('forms.case.' . $fmRow['case_type']) ?></span>
+                                    <?php endif; ?>
                                     <?php if ($fmRow['form_key'] === $fmContactKey && !$fmIsTrash): ?>
                                         <span class="badge bg-azure-lt ms-1"><?= $fmT('forms.admin.badge_contact_page') ?></span>
                                     <?php endif; ?>
@@ -183,25 +186,28 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
             <div class="card-header"><h3 class="card-title"><?= $fmT('forms.admin.create_title') ?></h3></div>
             <div class="card-body">
                 <div class="mb-3">
-                    <label class="form-label required" for="fmCreateTitle"><?= $fmT('forms.admin.field_title') ?></label>
-                    <input type="text" class="form-control" id="fmCreateTitle" name="title" maxlength="255" required>
+                    <label class="form-label" for="fmCreateTemplate"><?= $fmT('forms.admin.field_template') ?></label>
+                    <select class="form-select" id="fmCreateTemplate" name="template" aria-describedby="fmCreateTemplateHint">
+                        <?php foreach ([false => 'forms.admin.templates_general', true => 'forms.admin.templates_legal'] as $fmLegal => $fmGroupLabel): ?>
+                            <optgroup label="<?= $fmT($fmGroupLabel) ?>">
+                                <?php foreach (is_array($fmData['templates'] ?? null) ? $fmData['templates'] : [] as $fmTemplate => $fmTemplateLegal): ?>
+                                    <?php if ((bool) $fmTemplateLegal === (bool) $fmLegal): ?><option value="<?= $fmE($fmTemplate) ?>"><?= $fmT('forms.admin.template_' . $fmTemplate) ?></option><?php endif; ?>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="form-hint" id="fmCreateTemplateHint"><?= $fmT('forms.admin.template_hint') ?> <?= $fmT('forms.admin.template_legal') ?></div>
                 </div>
                 <div class="mb-3">
+                    <label class="form-label" for="fmCreateTitle"><?= $fmT('forms.admin.field_title') ?></label>
+                    <input type="text" class="form-control" id="fmCreateTitle" name="title" maxlength="255" aria-describedby="fmCreateTitleHint">
+                    <div class="form-hint" id="fmCreateTitleHint"><?= $fmT('forms.admin.create_title_hint') ?></div>
+                </div>
+                <div>
                     <label class="form-label" for="fmCreateKey"><?= $fmT('forms.admin.field_key') ?></label>
                     <input type="text" class="form-control" id="fmCreateKey" name="form_key" maxlength="64" pattern="[a-z0-9][a-z0-9\-]{0,63}" aria-describedby="fmCreateKeyHint">
                     <div class="form-hint" id="fmCreateKeyHint"><?= $fmT('forms.admin.field_key_hint') ?></div>
                 </div>
-                <fieldset>
-                    <legend class="form-label"><?= $fmT('forms.admin.field_template') ?></legend>
-                    <label class="form-check">
-                        <input class="form-check-input" type="radio" name="template" value="blank" checked>
-                        <span class="form-check-label"><?= $fmT('forms.admin.template_blank') ?></span>
-                    </label>
-                    <label class="form-check mb-0">
-                        <input class="form-check-input" type="radio" name="template" value="contact">
-                        <span class="form-check-label"><?= $fmT('forms.admin.template_contact') ?></span>
-                    </label>
-                </fieldset>
             </div>
             <div class="card-footer text-end">
                 <button type="submit" class="btn btn-primary"><i class="ti ti-plus me-1" aria-hidden="true"></i><?= $fmT('forms.admin.create_submit') ?></button>

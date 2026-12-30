@@ -100,7 +100,7 @@ endif;
                         <th><?= $feedsT('digests.categories') ?></th>
                         <th><?= $feedsT('digests.frequency') ?></th>
                         <th><?= $feedsT('digests.last_sent') ?></th>
-                        <th class="w-1"></th>
+                        <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                     </tr>
                 </thead>
                 <tbody>

@@ -1303,7 +1303,7 @@ PHP;
                 ['installed_cms_schema_version', $this->getSchemaVersion()],
                 ['db_schema_version', $this->getSchemaVersion()],
                 ['timezone', 'Europe/Berlin'],
-                ['date_format', 'd.m.Y'],
+                ['date_format', 'long'],
                 ['time_format', 'H:i'],
                 ['active_theme', 'cms-default'],
                 ['active_plugins', '[]'],

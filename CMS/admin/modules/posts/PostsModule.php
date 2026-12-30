@@ -23,6 +23,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentMediaPlacementService;
@@ -682,6 +683,7 @@ class PostsModule
 
         return [
             'posts'      => $postRows,
+            'editors'    => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_POST, array_column($postRows, 'id'), $this->currentUserId()),
             'categories' => $categories,
             'counts'     => $counts,
             'pagination' => $paging,
@@ -791,37 +793,41 @@ class PostsModule
     }
 
     /**
-     * Daten für die Admin-Ansicht der Beitrags-Tags.
+     * Daten für die Admin-Ansicht der Beitrags-Tags, seitenweise und mit Suche (4.4.5).
+     *
+     * @return array{tags:list<array<string,mixed>>,tagOptions:list<array<string,mixed>>,editTag:?array<string,mixed>,search:string,pagination:array{page:int,pages:int,per_page:int,offset:int,total:int},counts:array{total:int,assigned_posts:int}}
      */
-    public function getTagAdminData(int $editTagId = 0): array
+    public function getTagAdminData(int $editTagId = 0, string $search = '', int $page = 1, int $perPage = 50): array
     {
-        $tags = $this->db->get_results(
-            "SELECT t.id, t.name, t.slug, t.slug_en, t.description, COUNT(ptr.post_id) AS post_count
-             FROM {$this->prefix}post_tags t
-             LEFT JOIN {$this->prefix}post_tag_rel ptr ON ptr.tag_id = t.id
-             GROUP BY t.id, t.name, t.slug, t.slug_en, t.description
-             ORDER BY t.name ASC"
-        ) ?: [];
-
-        $tagRows = array_map(fn($tag) => (array) $tag, $tags);
-        $editTag = null;
-
-        if ($editTagId > 0) {
-            foreach ($tagRows as $tagRow) {
-                if ((int) ($tagRow['id'] ?? 0) === $editTagId) {
-                    $editTag = $tagRow;
-                    break;
-                }
-            }
+        $search = mb_substr(trim($search), 0, 100);
+        $where = '';
+        $params = [];
+        if ($search !== '') {
+            $like = '%' . addcslashes($search, '\\%_') . '%';
+            $where = 'WHERE t.name LIKE ? OR t.slug LIKE ? OR t.slug_en LIKE ?';
+            $params = [$like, $like, $like];
         }
+        $total = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tags");
+        $paging = \CMS\Http\ListPagination::resolve(
+            $search === '' ? $total : (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tags t {$where}", $params),
+            $page,
+            $perPage
+        );
+        $select = "SELECT t.id, t.name, t.slug, t.slug_en, t.description,
+                    (SELECT COUNT(*) FROM {$this->prefix}post_tag_rel ptr WHERE ptr.tag_id = t.id) AS post_count
+             FROM {$this->prefix}post_tags t";
+        $tags = $this->db->get_results("{$select} {$where} ORDER BY t.name ASC, t.id ASC LIMIT {$paging['per_page']} OFFSET {$paging['offset']}", $params) ?: [];
+        $editTag = $editTagId > 0 ? $this->db->get_row("{$select} WHERE t.id = ?", [$editTagId]) : null;
 
         return [
-            'tags' => $tagRows,
-            'tagOptions' => $tagRows,
-            'editTag' => $editTag,
+            'tags' => array_map(static fn (object $tag): array => (array) $tag, $tags),
+            'tagOptions' => array_map(static fn (object $tag): array => (array) $tag, $this->db->get_results("SELECT id, name FROM {$this->prefix}post_tags ORDER BY name ASC, id ASC") ?: []),
+            'editTag' => $editTag ? (array) $editTag : null,
+            'search' => $search,
+            'pagination' => $paging,
             'counts' => [
-                'total' => count($tags),
-                'assigned_posts' => array_sum(array_map(static fn($tag): int => (int) ($tag->post_count ?? 0), $tags)),
+                'total' => $total,
+                'assigned_posts' => (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}post_tag_rel ptr INNER JOIN {$this->prefix}post_tags t ON t.id = ptr.tag_id"),
             ],
         ];
     }
@@ -940,6 +946,112 @@ class PostsModule
      * @param string $revisionType Revisionstyp für den gespeicherten Stand (manual oder autosave).
      */
     public function save(array $post, int $userId, string $revisionType = PostRevisionService::TYPE_MANUAL): array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        if ($id > 0 && !$this->canAccessPost($id)) {
+            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
+        }
+
+        // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor.
+        $result = EditLockService::getInstance()->guardedSave(
+            EditLockService::TYPE_POST,
+            $post,
+            $userId,
+            fn (): array => $this->persist($post, $userId, $revisionType),
+            static function () use ($id): void {
+                PostRevisionService::getInstance()->captureBaseline($id, null, false);
+            }
+        );
+        if (($result['code'] ?? '') === 'edit_conflict') {
+            $result['edit_conflict']['revision_stored'] = $this->keepRejectedInput($post, $id, $userId);
+        }
+
+        return $result;
+    }
+
+    /** Abgelehnte Eingaben als Revision ablegen: Sie gehen auch dann nicht verloren, wenn das Fenster geschlossen wird. */
+    private function keepRejectedInput(array $post, int $id, int $userId): bool
+    {
+        try {
+            $revisions = PostRevisionService::getInstance();
+            $revisions->captureBaseline($id);
+            $snapshot = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']) === ''
+                ? $this->buildRevisionSnapshotFromInput($post, $id)
+                : null;
+
+            return $snapshot !== null
+                && in_array($revisions->record($id, PostRevisionService::TYPE_CONFLICT, $userId > 0 ? $userId : null, $snapshot)['reason'], ['stored', 'unchanged'], true);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('admin.posts')->warning('Abgelehnte Eingaben konnten nicht als Revision gesichert werden.', ['post_id' => $id, 'exception' => $e->getMessage()]);
+
+            return false;
+        }
+    }
+
+    /** @return array<string,mixed> */
+    /**
+     * Live-Vorschau (4.4.0, V44-03): der Beitrag, wie er nach dem Speichern aussähe. Gleiche Aufbereitung der Felder wie in persist(),
+     * aber ohne Schreiben, Hooks und Medienverschiebung; halb getippte Datumsangaben und Feldwerte zählen noch nicht.
+     *
+     * @param array<string, mixed> $post
+     * @return array{row: array<string, mixed>}|array{error: string}
+     */
+    public function previewRow(array $post, int $userId): array
+    {
+        if ($this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']) !== '') {
+            return ['error' => 'Die Vorschau konnte das Formular nicht lesen. Bitte die Seite neu laden.'];
+        }
+        $id = (int) ($post['id'] ?? 0);
+        $stored = $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+        if ($id > 0 && ($stored === [] || !$this->canAccessPost($id))) {
+            return ['error' => 'Dieser Beitrag ist nicht verfügbar.'];
+        }
+        if (($stored['status'] ?? '') === 'trash') {
+            return ['error' => TrashSupport::t('trash.edit.blocked')];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $stored + ['id' => 0, 'author_id' => $userId, 'created_at' => $now, 'updated_at' => $now, 'views' => 0, 'allow_comments' => 1, 'title_en' => '', 'slug_en' => null, 'content_en' => '', 'excerpt_en' => '', 'title' => '', 'slug' => '', 'content' => '', 'excerpt' => ''];
+
+        $suffix = strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
+        foreach ($stored === [] ? ['', '_en'] : [$suffix] as $field) {
+            $row['title' . $field] = $this->sanitizePlainText($this->collapseLineBreaks((string) ($post['title' . $field] ?? '')), 255);
+            $row['content' . $field] = $this->preserveOriginalEditorContentIfUnchanged($post['content' . $field] ?? '', $post['content' . $field . '_original'] ?? '');
+            $row['excerpt' . $field] = $this->sanitizePlainText((string) ($post['excerpt' . $field] ?? ''), 2000);
+            $row['slug' . $field] = $this->normalizeSlug(trim((string) ($post['slug' . $field] ?? '')), 255);
+        }
+        $row['slug'] = $row['slug'] !== '' ? $row['slug'] : $this->normalizeSlug($this->generateSlug($row['title'] !== '' ? $row['title'] : ($row['title_en'] !== '' ? $row['title_en'] : 'vorschau')), 255);
+
+        $categoryId = (int) ($post['category_id'] ?? 0);
+        $categoryIds = $this->normalizeSelectedCategoryIds($categoryId, $post['additional_category_ids'] ?? []);
+        $row['category_id'] = in_array($categoryId, $categoryIds, true) ? $categoryId : ($categoryIds[0] ?? null);
+        $featuredImage = $this->sanitizeMediaReference((string) ($post['featured_image'] ?? ''));
+        $row['featured_image'] = $featuredImage !== '' ? $featuredImage : $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
+        $row['tag_items'] = $this->normalizeTagInput($post['tags'] ?? '');
+        $row['meta_title'] = $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255);
+        $row['meta_description'] = $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000);
+        $row['author_display_name'] = $this->sanitizeAuthorDisplayName((string) ($post['author_display_name'] ?? ''));
+        $row['author_display_url'] = $this->sanitizeAuthorDisplayUrl((string) ($post['author_display_url'] ?? ''));
+
+        $publishedAt = $this->normalizePublishedAtInput(trim((string) ($post['publish_date'] ?? '')), trim((string) ($post['publish_time'] ?? '')));
+        $row['published_at'] = $publishedAt['value'] ?? ($stored['published_at'] ?? null);
+        $updatedAt = $this->normalizeContentUpdatedAtInput(trim((string) ($post['content_updated_date'] ?? '')), trim((string) ($post['content_updated_time'] ?? '')));
+        $row['content_updated_at'] = $updatedAt['error'] === null ? $updatedAt['value'] : ($stored['content_updated_at'] ?? null);
+
+        $templates = $this->getPostTemplateDefinitions();
+        $row['post_template'] = $this->sanitizePostTemplate((string) ($post['post_template'] ?? ''), $templates);
+        $sponsored = SponsoredContentService::getInstance();
+        $storedMeta = isset($stored['post_meta_json']) ? (string) $stored['post_meta_json'] : null;
+        $sponsoredInput = $sponsored->normalizeInput($post);
+        $row['post_meta_json'] = $sponsored->mergeIntoMetaJson(
+            $sponsored->carryReservedNamespace($this->sanitizePostTemplateMeta($post['post_meta'] ?? [], $row['post_template'], $templates), $storedMeta),
+            $sponsoredInput['present'] ? $sponsoredInput['value'] : $sponsored->fromMetaJson($storedMeta)
+        );
+        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('post', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
+
+        return ['row' => $row];
+    }
+
+    private function persist(array $post, int $userId, string $revisionType): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
         if ($invalidInputField !== '') {
@@ -1411,6 +1523,22 @@ class PostsModule
      */
     public function copyGermanToEnglish(int $id, int $userId = 0): array
     {
+        return $this->writeEnglish($id, null, $userId);
+    }
+
+    /**
+     * Übersetzte Texte in die englischen Felder schreiben (XLIFF-Austausch, 4.4.2). Status, Adressen und Termine bleiben.
+     *
+     * @param array{title: string, content: string, excerpt: string} $texts bereinigter Inhalt
+     */
+    public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
+    {
+        return $this->writeEnglish($id, $texts, $userId);
+    }
+
+    /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
+    private function writeEnglish(int $id, ?array $texts, int $userId): array
+    {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
         }
@@ -1430,9 +1558,10 @@ class PostsModule
                 return ['success' => false, 'error' => 'Der Beitrag wurde nicht gefunden.'];
             }
 
-            $title = $this->sanitizePlainText((string) ($currentPost['title'] ?? ''), 255);
-            $content = (string) ($currentPost['content'] ?? '');
-            $excerpt = $this->sanitizePlainText((string) ($currentPost['excerpt'] ?? ''), 2000);
+            $source = $texts ?? $currentPost;
+            $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
+            $content = (string) ($source['content'] ?? '');
+            $excerpt = $this->sanitizePlainText((string) ($source['excerpt'] ?? ''), 2000);
 
             if ($title === '' && trim($content) === '' && $excerpt === '') {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
@@ -1470,17 +1599,17 @@ class PostsModule
             $this->clearContentCacheIfEnabled('post_copy_de_to_en', $id);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
-                'posts.copy_de_to_en',
-                'Deutsche Beitragsinhalte nach EN kopiert.',
+                $texts !== null ? 'posts.english_texts' : 'posts.copy_de_to_en',
+                $texts !== null ? 'Englische Beitragsinhalte aus einer Übersetzung gespeichert.' : 'Deutsche Beitragsinhalte nach EN kopiert.',
                 'posts',
                 $id,
                 ['post_id' => $id, 'user_id' => $userId],
                 'info'
             );
 
-            return ['success' => true, 'id' => $id, 'message' => $this->appendRevisionWarning('Deutsche Beitragsinhalte wurden serverseitig nach EN kopiert.', $revision)];
+            return ['success' => true, 'id' => $id, 'message' => $this->appendRevisionWarning($texts !== null ? 'Englische Beitragsinhalte gespeichert.' : 'Deutsche Beitragsinhalte wurden serverseitig nach EN kopiert.', $revision)];
         } catch (\Throwable $e) {
-            return $this->failResult('posts.copy_de_to_en.failed', 'Beitragsinhalte konnten nicht nach EN kopiert werden.', $e, ['post_id' => $id, 'user_id' => $userId]);
+            return $this->failResult('posts.copy_de_to_en.failed', 'Englische Beitragsinhalte konnten nicht gespeichert werden.', $e, ['post_id' => $id, 'user_id' => $userId]);
         }
     }
 
@@ -1749,7 +1878,7 @@ class PostsModule
         // Beiträge im Papierkorb bleiben von Status-, Kategorie- und Autorenaktionen unberührt.
         $ids = $this->withoutTrashedPosts($ids);
         if ($ids === []) {
-            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.only_trashed')];
+            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -1774,7 +1903,7 @@ class PostsModule
                     if ($publishIds === []) {
                         return [
                             'success' => false,
-                            'error' => 'Keine Beiträge veröffentlicht – die Veröffentlichungs-Checkliste ist unvollständig (Beitragsbild, Meta-Beschreibung mit 120–160 Zeichen, Kategorie): ' . $this->formatTitleList($skippedTitles) . '.',
+                            'error' => 'Keine Beiträge veröffentlicht – die Veröffentlichungs-Checkliste ist unvollständig (Beitragsbild, Meta-Beschreibung mit 120–160 Zeichen, Kategorie, Pflichtfelder): ' . $this->formatTitleList($skippedTitles) . '.',
                         ];
                     }
 
@@ -1785,7 +1914,9 @@ class PostsModule
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_POST, $previousStatuses, 'published', $workflowUserId);
                     $this->clearContentCacheIfEnabled('post_bulk_publish', (int) $publishIds[0]);
-                    $message = count($publishIds) . ' Beitrag/Beiträge veröffentlicht.';
+                    $scheduled = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}posts WHERE id IN ({$publishPlaceholders}) AND published_at > NOW()", $publishIds);
+                    $message = (count($publishIds) - $scheduled) . ' Beitrag/Beiträge veröffentlicht.'
+                        . ($scheduled > 0 ? ' ' . $scheduled . ' geplant: Sie erscheinen zum eingestellten Termin.' : '');
                     if ($skippedTitles !== []) {
                         $message .= ' Nicht veröffentlicht, weil die Checkliste unvollständig ist: ' . $this->formatTitleList($skippedTitles) . '.';
                     }
@@ -2245,6 +2376,7 @@ class PostsModule
                 return ['success' => false, 'error' => 'Kategorie wurde nicht gefunden oder bereits gelöscht.'];
             }
 
+            \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('category', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_category_delete', $id);
             }
@@ -2496,6 +2628,7 @@ class PostsModule
                 return ['success' => false, 'error' => 'Tag wurde nicht gefunden oder bereits gelöscht.'];
             }
 
+            \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('tag', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_tag_delete', $id);
             }
@@ -3086,6 +3219,7 @@ class PostsModule
             : 'NULL';
         $rows = $this->db->get_results(
             "SELECT p.id, p.title, p.title_en, p.status, p.featured_image, p.meta_description, p.category_id, p.content, p.content_en,
+                    p.post_template, p.custom_fields_json,
                     {$relationSelect} AS rel_category_id
              FROM {$this->prefix}posts p
              WHERE p.id IN ({$placeholders})",
@@ -3113,7 +3247,7 @@ class PostsModule
                 'category_id' => $categoryId,
                 'content' => [(string) ($row->content ?? ''), (string) ($row->content_en ?? '')], // FUN-410-42
             ]);
-            if ($result['passed']) {
+            if ($result['passed'] && CustomFieldService::getInstance()->missingRequired('post', (array) $row) === null) {
                 $publishIds[] = $postId;
                 continue;
             }
@@ -3803,7 +3937,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('post', $slug, $ignoreId);
     }
 
     private function isLocalizedSlugTaken(string $slugEn, int $ignoreId = 0): bool
@@ -3821,7 +3956,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('post', $slugEn, $ignoreId);
     }
 
     private function isCategorySlugTaken(string $slug, int $ignoreId = 0): bool
@@ -3834,7 +3970,8 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int) $this->db->get_var($sql, $params) > 0;
+        return (int) $this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TermTranslationService::getInstance()->slugTaken('category', $slug, $ignoreId);
     }
 
     private function isTagSlugTaken(string $slug, int $ignoreId = 0): bool
@@ -3847,8 +3984,10 @@ class PostsModule
             $params[] = $ignoreId;
         }
 
-        return (int) $this->db->get_var($sql, $params) > 0;
+        return (int) $this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TermTranslationService::getInstance()->slugTaken('tag', $slug, $ignoreId);
     }
+
     private function isCategoryDescendant(int $candidateParentId, int $categoryId): bool
     {
         if ($candidateParentId <= 0 || $categoryId <= 0) {
@@ -4379,7 +4518,7 @@ class PostsModule
     /**
      * @param array<string, string> $postDates
      */
-    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technik); Standard an. */
+    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technisches SEO); Standard an. */
     private static function autoSlugRedirectEnabled(): bool
     {
         return !function_exists('get_option') || (string) get_option('seo_technical_auto_redirect_slug', '1') !== '0';

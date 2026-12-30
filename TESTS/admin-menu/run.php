@@ -109,6 +109,8 @@ const MANUAL_ACCESS = [
     'seo.sitemap' => ['admin/seo-page.php', ['manage_settings']],
     'seo.search-engines' => ['admin/seo-page.php', ['manage_settings']],
     'seo.technical' => ['admin/seo-page.php', ['manage_settings']],
+    'seo.broken-links' => ['admin/seo-page.php', ['manage_settings']],
+    'seo.internal-links' => ['admin/seo-page.php', ['manage_settings']],
 
     // Protokolle: admin/logs/<x>.php → admin/logs-<x>.php → admin/logs-page.php (ein gemeinsames Gate).
     'logs.overview' => ['admin/logs-page.php', ['manage_settings']],
@@ -170,10 +172,14 @@ const NOT_IN_MENU = [
     'admin/admin-ui.php' => ['endpoint', 'gemeinsame Admin-UI-Aktionen (JSON)'],
     'admin/ai-generate-seo-metadata.php' => ['endpoint', 'KI: SEO-Metadaten erzeugen (JSON)'],
     'admin/ai-translate-editorjs.php' => ['endpoint', 'KI: Editor.js-Inhalte übersetzen (JSON)'],
+    'admin/link-suggestions.php' => ['endpoint', 'Passende interne Links für den Text im Editor (JSON)'],
+    'admin/ai-assist.php' => ['endpoint', 'KI-Hilfe im Editor eigener Inhaltstypen (JSON)'],
+    'admin/translation-service.php' => ['endpoint', 'Übersetzungsdienst: Editor-Inhalte nach Englisch (JSON)'],
     'admin/editorial-calendar-api.php' => ['endpoint', 'Redaktionskalender: Termine und Verschieben (JSON)'],
     'admin/content-exchange-api.php' => ['endpoint', 'Import/Export: Fortschritt von Export und Import (JSON)'],
     'admin/media-tools-api.php' => ['endpoint', 'Medien-Werkzeuge: Vorschaubilder neu erzeugen (JSON)'],
     'admin/error-report.php' => ['endpoint', 'Fehlerbericht senden (POST)'],
+    'admin/media-edit-api.php' => ['endpoint', 'Medien: Bild bearbeiten, Datei ersetzen, Alternativtext-Vorschlag (JSON)'],
     'admin/media-license-api.php' => ['endpoint', 'Medien: Urheber- und Lizenzangaben (JSON)'],
     'admin/monitor-cron-runner.php' => ['endpoint', 'Cron-Runner der Monitore'],
     'admin/post-editor-api.php' => ['endpoint', 'API des Beitragseditors (JSON)'],
@@ -847,7 +853,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
         $byId[$item->id] = $item;
     }
     $allIds = am_sorted(array_keys($byId));
-    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical'];
+    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links', 'seo.internal-links'];
 
     $all = static fn (): bool => true;
     $builder = new MenuBuilder($all, $all, $all, true);
@@ -984,6 +990,39 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
 // ─────────────────────────────────────────────────────────────────────────────
 // Teil 5: Unit-Tests mit Fakes (keine Datenbank, keine Rechteänderung)
 // ─────────────────────────────────────────────────────────────────────────────
+
+T::run('Teil 4b: Menüpfade in Texten und Doku', static function (): void {
+    // Die Gruppen kommen aus den Menüprofilen; Einträge und Gruppen von früher dürfen in keinem Text mehr stehen.
+    $labels = [];
+    foreach (ProfileLayouts::PROFILES as $profile) {
+        foreach (ProfileLayouts::get($profile)['nodes'] as $node) {
+            $labels[] = (string) ($node['label'] ?? '');
+        }
+    }
+    $former = ['System', 'Monitoring', 'Recht', 'Rechtliches', 'Recht & Datenschutz', 'Diagnose', 'Entwickler', 'Benutzer & Gruppen', 'Aboverwaltung'];
+    T::same([], array_values(array_intersect($former, $labels)), 'frühere Gruppen gibt es in keinem Menüprofil');
+    $root = dirname(__DIR__, 2);
+    $found = [];
+    foreach (['CMS', 'DOC'] as $base) {
+        $files = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
+            new RecursiveDirectoryIterator($root . '/' . $base, FilesystemIterator::SKIP_DOTS),
+            static fn (SplFileInfo $file): bool => !in_array($file->getFilename(), ['cache', 'audits', 'DEVLIST.md', 'HosterCatalog.php', 'uploads', 'dompdf', 'suneditor'], true)
+        ));
+        foreach ($files as $file) {
+            if (preg_match('/(?<!\.min)\.(php|js|yaml|md)$/', $file->getFilename()) !== 1) {
+                continue;
+            }
+            foreach (file($file->getPathname(), FILE_IGNORE_NEW_LINES) ?: [] as $number => $line) {
+                // Kommentarzeile in den .htaccess-Dateien bestehender Installationen: bleibt, wie sie geschrieben wurde.
+                if (str_contains($line, '→') && !str_contains($line, 'BLOCK_NOTE')
+                    && preg_match('/(?<![\w→&-])(?<!→ )(?:' . implode('|', array_map('preg_quote', $former)) . ') → \p{Lu}/u', str_replace('&amp;', '&', $line), $match) === 1) {
+                    $found[] = substr($file->getPathname(), strlen($root) + 1) . ':' . ($number + 1) . ' ' . $match[0];
+                }
+            }
+        }
+    }
+    T::same([], $found, 'keine Verweise auf frühere Menügruppen');
+});
 
 T::run('Teil 5a: LayoutValidator', static function (): void {
     $known = ['dashboard' => true, 'people.users' => true, 'a' => true, 'b' => true, 'c' => true];

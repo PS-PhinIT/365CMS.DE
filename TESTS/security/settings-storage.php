@@ -87,7 +87,8 @@ T::run('AP-13 / 13.3 (13.12.2026, INFO-2): Kontaktangaben haben Oberfläche und 
     $module = (string) file_get_contents(ABSPATH . 'admin/modules/settings/SettingsModule.php');
     $view = (string) file_get_contents(ABSPATH . 'admin/views/settings/general.php');
     foreach (['contact_email', 'contact_email_display', 'contact_phone', 'contact_address', 'contact_hours'] as $key) {
-        T::check(preg_match("/'" . $key . "'\s*=>\s*self::contact(?:Email|Text)\(\\\$post\['" . $key . "'\]/", $module) === 1, $key . ': wird beim Speichern bereinigt geschrieben');
+        // E-Mail-Felder laufen seit 4.4.4 über eine Variable, damit Ungültiges den alten Wert behält.
+        T::check(preg_match("/(?:'" . $key . "'\s*=>|\\\$contactEmail(?:Display)? =)\s*self::contact(?:Email|Text)\(\\\$post\['" . $key . "'\]/", $module) === 1, $key . ': wird beim Speichern bereinigt geschrieben');
         T::check(preg_match("/'" . $key . "'\s*=>\s*\\\$settings\['" . $key . "'\]/", $module) === 1, $key . ': in getData()');
         T::check(str_contains($view, 'name="' . $key . '"') && str_contains($view, 'for="fld-' . $key . '"'), $key . ': Feld mit Beschriftung in Einstellungen › Allgemein');
     }

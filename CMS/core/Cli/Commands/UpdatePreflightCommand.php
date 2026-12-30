@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `update:preflight` (4.3.0): dieselbe Update-Vorprüfung wie *System → Updates* (`Preflight::run('update')` und
+ * `update:preflight` (4.3.0): dieselbe Update-Vorprüfung wie *Updates* (`Preflight::run('update')` und
  * `Preflight::component('core', …)`). Sperrt eine Zeile, endet der Befehl mit Exit 3.
  */
 final class UpdatePreflightCommand extends AbstractCommand

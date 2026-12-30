@@ -1,7 +1,7 @@
 <?php
 /**
  * Aufbewahrungsregeln der Community (PR #5): Löschfristen für personenbezogene und betriebliche Daten, registriert bei
- * `DataRetentionService` (täglicher Cron, Übersicht *System → Datenaufbewahrung* mit Trockenlauf).
+ * `DataRetentionService` (täglicher Cron, Übersicht *Einstellungen → Löschfristen* mit Trockenlauf).
  *
  * Die Regeln gelten auch bei abgeschaltetem Modul: die Daten bleiben beim Abschalten erhalten, ihre Löschfristen laufen weiter.
  * Gelöscht wird blockweise (BLOCK Zeilen je Durchgang, höchstens BLOCKS Durchgänge je Lauf) über die Indizes der Tabellen, nie mit

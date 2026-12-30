@@ -242,7 +242,7 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     <?php echo $isTrashView ? $tt('trash.list.column_trashed') : 'Aktualisiert'; ?> <i class="ti ti-arrows-sort" aria-hidden="true"></i>
                                 </button>
                             </th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -331,6 +331,9 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                     <?php endif; ?>
                                     <?php if ($postHasEnglishVariant): ?>
                                         <span class="badge bg-secondary-lt ms-2">EN</span>
+                                    <?php endif; ?>
+                                    <?php if (isset($data['editors'][$postId])): ?>
+                                        <span class="badge bg-yellow-lt ms-2"><?php echo htmlspecialchars((string) $data['editors'][$postId], ENT_QUOTES, 'UTF-8'); ?> bearbeitet gerade</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-secondary content-listing-table__slug-cell">

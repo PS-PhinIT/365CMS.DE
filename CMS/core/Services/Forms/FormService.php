@@ -225,6 +225,7 @@ final class FormService
             return ['success' => false, 'error' => __('forms.admin.error_save')];
         }
 
+        FormCases::sync();
         // 4.1.0 (2b): u. a. Verwendungsindex der Medien aktualisieren
         Hooks::doAction('cms_after_form_save', (int) $id);
 
@@ -279,6 +280,7 @@ final class FormService
         $ok = $this->db->update('form_forms', $row, ['id' => $id]);
         unset($this->cache[$id]);
         if ($ok !== false) {
+            FormCases::sync();
             Hooks::doAction('cms_after_form_save', $id);
         }
 
@@ -321,6 +323,7 @@ final class FormService
             'trashed_by' => $userId > 0 ? $userId : null,
         ], ['id' => $id]);
         unset($this->cache[$id]);
+        FormCases::sync();
 
         return $ok !== false;
     }
@@ -340,6 +343,7 @@ final class FormService
             'trashed_by' => null,
         ], ['id' => $id]);
         unset($this->cache[$id]);
+        FormCases::sync();
 
         return $ok !== false;
     }
@@ -499,6 +503,8 @@ final class FormService
         $flag = static fn(string $key, bool $default): bool => array_key_exists($key, $raw) ? !empty($raw[$key]) && $raw[$key] !== '0' : $default;
         $layout = (string) ($raw['layout'] ?? 'standard');
         $level = (string) ($raw['antispam_level'] ?? 'standard');
+        // 4.4.0 (V44-10): Widerruf und Kündigung werden immer gespeichert und bestätigt.
+        $caseType = in_array($raw['case_type'] ?? '', FormCases::TYPES, true) ? (string) $raw['case_type'] : '';
         $legacyTemplate = strtolower(trim((string) ($raw['legacy_template'] ?? '')));
 
         return [
@@ -512,22 +518,46 @@ final class FormService
             'cc' => self::normalizeEmails($raw['cc'] ?? []),
             'bcc' => self::normalizeEmails($raw['bcc'] ?? []),
             'mail_subject' => FormI18n::cleanText((string) ($raw['mail_subject'] ?? ''), 300),
+            'notification_body' => FormI18n::texts($raw['notification_body'] ?? '', 10000, true),
+            'mail_html' => $flag('mail_html', false),
+            'recipient_routing' => self::normalizeRouting($raw['recipient_routing'] ?? null),
+            'case_type' => $caseType,
             'notify' => $flag('notify', true),
             'reply_to_sender' => $flag('reply_to_sender', true),
             'confirmation' => [
-                'enabled' => !empty($confirmation['enabled']) && $confirmation['enabled'] !== '0',
+                'enabled' => $caseType !== '' || (!empty($confirmation['enabled']) && $confirmation['enabled'] !== '0'),
                 'subject' => FormI18n::texts($confirmation['subject'] ?? '', 300),
                 'body' => FormI18n::texts($confirmation['body'] ?? '', 10000, true),
             ],
             'antispam_level' => in_array($level, self::ANTISPAM_LEVELS, true) ? $level : 'standard',
             'rate_limit' => max(0, min(1000, (int) ($raw['rate_limit'] ?? 5))),
-            'store_submissions' => $flag('store_submissions', true),
+            'store_submissions' => $caseType !== '' || $flag('store_submissions', true),
             'retention_days' => array_key_exists('retention_days', $raw) ? FormSettings::normalizeRetentionDays($raw['retention_days']) : null,
             'layout' => in_array($layout, self::LAYOUTS, true) ? $layout : 'standard',
             'custom_css' => self::sanitizeCss((string) ($raw['custom_css'] ?? '')),
             'show_company_info' => $flag('show_company_info', false),
             'legacy_template' => preg_match('/^[a-z0-9-]{1,40}$/', $legacyTemplate) === 1 ? $legacyTemplate : '',
         ];
+    }
+
+    /**
+     * Empfänger nach Auswahlfeld (4.4.0, V44-10).
+     *
+     * @return array{field: string, rules: list<array{value: string, emails: list<string>}>}
+     */
+    public static function normalizeRouting(mixed $raw): array
+    {
+        $field = is_array($raw) && is_string($raw['field'] ?? null) && preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $raw['field']) === 1 ? $raw['field'] : '';
+        $rules = [];
+        foreach ($field !== '' && is_array($raw['rules'] ?? null) ? $raw['rules'] : [] as $rule) {
+            $value = is_array($rule) && is_scalar($rule['value'] ?? null) ? FormI18n::cleanText((string) $rule['value'], 200) : '';
+            $emails = $value !== '' ? self::normalizeEmails($rule['emails'] ?? []) : [];
+            if ($emails !== [] && count($rules) < FormFieldTypes::MAX_OPTIONS) {
+                $rules[] = ['value' => $value, 'emails' => $emails];
+            }
+        }
+
+        return ['field' => $rules !== [] ? $field : '', 'rules' => $rules];
     }
 
     /**

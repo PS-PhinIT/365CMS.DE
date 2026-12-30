@@ -33,7 +33,7 @@ $fdSourceNames = $feedsData['source_names'] ?? [];
                         <th><?= $feedsT('nav.sources') ?></th>
                         <th><?= $feedsT('subscriptions.plan') ?></th>
                         <th><?= $feedsT('digests.last_sent') ?></th>
-                        <th class="w-1"></th>
+                        <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                     </tr>
                 </thead>
                 <tbody>

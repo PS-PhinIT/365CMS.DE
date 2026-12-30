@@ -25,6 +25,7 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\Media\MediaLicenseService;
+use CMS\Services\Media\MediaPresentation;
 use CMS\Services\MediaService;
 
 if (!defined('ABSPATH')) {
@@ -88,6 +89,7 @@ final class MediaExchangeProvider implements ExchangeProvider
                 'caption' => (string) ($row['caption'] ?? ''),
                 'category' => (string) ($item['category'] ?? ''),
                 'tags' => (array) ($item['tags'] ?? []),
+                'focus' => (object) MediaService::getInstance()->getFocus($path),
                 'license' => $this->license($path),
                 'has_file' => $filter->includeMediaFiles,
             ];
@@ -310,6 +312,11 @@ final class MediaExchangeProvider implements ExchangeProvider
                 ]);
             }
         } catch (\Throwable) {
+        }
+
+        $focus = MediaPresentation::normalizeFocus(is_object($record['focus'] ?? null) ? (array) $record['focus'] : ($record['focus'] ?? null));
+        if ($focus !== []) {
+            MediaService::getInstance()->setFocus($path, $focus);
         }
 
         $license = is_array($record['license'] ?? null) ? array_filter($record['license'], static fn ($v): bool => $v !== '' && $v !== null && $v !== false) : [];

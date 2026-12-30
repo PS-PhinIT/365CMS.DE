@@ -677,13 +677,6 @@ final class SiteTableTemplateRegistry
         return $defaults;
     }
 
-    private function decodeConfiguredArray(string $json): array
-    {
-        $decoded = \CMS\Json::decodeArray($json, []);
-
-        return is_array($decoded) ? $decoded : [];
-    }
-
     private function normalizeHubLinks(array $links, string $template): array
     {
         if ($links === [] && $template !== '') {

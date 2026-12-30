@@ -170,6 +170,32 @@ final class MarketplaceEndpoints
     }
 
     /**
+     * Zurücksetzen eines Paars aus Basis und Index (4.4.4): Wird nur eine der beiden Adressen geleert und war die andere bloß
+     * davon abgeleitet, gilt für beide wieder der Standard. Sonst leitete `resolve()` die geleerte Adresse gleich wieder ab.
+     *
+     * @param array<string, mixed> $submitted
+     * @param array<string, mixed> $stored
+     * @return array<string, mixed>
+     */
+    public static function resetDerivedPairs(array $submitted, array $stored): array
+    {
+        foreach ([['theme_marketplace_url', 'theme_registry_url'], ['plugin_marketplace_base_url', 'plugin_registry_url']] as [$baseKey, $indexKey]) {
+            $value = static fn (array $from, string $key): string => is_scalar($from[$key] ?? null) ? rtrim(trim((string) $from[$key]), '/') : '';
+            $oldBase = $value($stored, $baseKey);
+            $oldIndex = $value($stored, $indexKey);
+            if ($oldBase === '' || $oldIndex === '' || $oldIndex !== self::indexFromBase($oldBase)) {
+                continue;
+            }
+            $isReset = static fn (string $key): bool => in_array($value($submitted, $key), ['', rtrim(self::DEFAULTS[$key], '/')], true);
+            if ($isReset($indexKey) && $value($submitted, $baseKey) === $oldBase || $isReset($baseKey) && $value($submitted, $indexKey) === $oldIndex) {
+                $submitted[$baseKey] = $submitted[$indexKey] = '';
+            }
+        }
+
+        return $submitted;
+    }
+
+    /**
      * Setzt den In-Memory-Cache zurück (z. B. nach dem Speichern der Settings).
      */
     public static function flush(): void

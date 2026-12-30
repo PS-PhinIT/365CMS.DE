@@ -76,7 +76,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                             <th>Template</th>
                             <th>Einträge</th>
                             <th>Aktualisiert</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>

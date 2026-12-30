@@ -1045,6 +1045,12 @@
     animation: modalSlideIn 0.3s;
 }
 
+/* 4.4.1: Breite Dialoge waren bis dahin ebenfalls auf 600 px begrenzt. */
+.modal-lg > .modal-content,
+.modal-xl > .modal-content {
+    max-width: none;
+}
+
 @keyframes modalSlideIn {
     from {
         opacity: 0;
@@ -7554,3 +7560,83 @@ body.admin-body .admin-section-toolbar__actions {
     overflow-wrap: break-word;
 }
 
+
+/* Eigene Felder (4.4.0, V44-09): Editor-Karte und Definition. */
+.cms-custom-fields-card [hidden],
+.cms-cf-empty,
+[data-cf-types][hidden] { display: none !important; }
+
+.cms-cf-color { width: 2rem; height: 1.5rem; padding: 0; border: 0; background: none; cursor: pointer; }
+[data-cf-field-form] summary.form-label,
+.cms-cf-summary { display: list-item; cursor: pointer; }
+
+.cms-cf-places { max-height: 14rem; overflow-y: auto; }
+
+.cms-cf-buttons { display: flex; flex-wrap: wrap; gap: .25rem; }
+.cms-cf-buttons--icons { max-height: 11rem; overflow-y: auto; padding: 3px; }
+.cms-cf-button { position: relative; margin: 0; }
+.cms-cf-button input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cms-cf-button > span { display: flex; align-items: center; justify-content: center; min-width: 2.25rem; min-height: 2.25rem; padding: .25rem .6rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+.cms-cf-button input:checked + span { border-color: var(--tblr-primary); background: var(--tblr-primary); color: #fff; }
+.cms-cf-button input:focus-visible + span { outline: 2px solid var(--tblr-primary); outline-offset: 2px; }
+
+.cms-cf-tabs { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid var(--tblr-border-color); margin-bottom: 1rem; }
+.cms-cf-tabs__button { padding: .5rem .9rem; border: 0; border-bottom: 2px solid transparent; background: none; color: inherit; }
+.cms-cf-tabs__button[aria-selected="true"] { border-bottom-color: var(--tblr-primary); font-weight: 600; }
+.cms-cf-tab { margin-bottom: 1rem; }
+.cms-cf-tab--panel > .cms-cf-tab__title { display: none; }
+.cms-cf-accordion { margin-bottom: .75rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); padding: 0 1rem; }
+.cms-cf-accordion > summary { padding: .6rem 0; font-weight: 600; cursor: pointer; }
+.cms-cf-accordion[open] { padding-bottom: 1rem; }
+
+.cms-cf-thumbs { display: flex; flex-wrap: wrap; gap: .5rem; }
+.cms-cf-thumbs img { height: 4.5rem; max-width: 9rem; margin-top: .5rem; object-fit: cover; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+
+.cms-cf-references { list-style: none; margin: 0; padding: 0; }
+.cms-cf-references li { display: flex; align-items: center; gap: .25rem; margin-bottom: .35rem; padding: .2rem .25rem .2rem .75rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); }
+.cms-cf-references__label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+[data-cf-references] { position: relative; }
+.cms-cf-results { position: absolute; z-index: 20; left: 0; right: 0; max-height: 16rem; margin: 2px 0 0; padding: .25rem; overflow-y: auto; list-style: none; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); background: var(--tblr-bg-surface, #fff); box-shadow: 0 6px 18px rgba(0, 0, 0, .15); }
+.cms-cf-results__item { padding: .4rem .6rem; border-radius: 3px; cursor: pointer; }
+.cms-cf-results__item:hover,
+.cms-cf-results__item[aria-selected="true"] { background: var(--tblr-active-bg, rgba(0, 0, 0, .06)); }
+
+.cms-cf-media { width: min(64rem, 94vw); max-height: 88vh; padding: 1rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius-lg, 8px); background: var(--tblr-bg-surface, #fff); color: inherit; }
+.cms-cf-media::backdrop { background: rgba(0, 0, 0, .45); }
+.cms-cf-media__head { display: flex; gap: .5rem; margin-bottom: .5rem; }
+.cms-cf-media__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; }
+.cms-cf-media__item { display: flex; flex-direction: column; justify-content: flex-end; gap: .35rem; padding: .4rem; border: 1px solid var(--tblr-border-color); border-radius: var(--tblr-border-radius); background: none; color: inherit; font-size: .75rem; text-align: left; overflow-wrap: anywhere; }
+.cms-cf-media__item:hover,
+.cms-cf-media__item:focus-visible { border-color: var(--tblr-primary); }
+.cms-cf-media__item img { width: 100%; height: 6rem; object-fit: cover; }
+
+/* Medienbibliothek: Bild bearbeiten (4.4.1) */
+.modal .cms-media-edit-panel { padding: 0; }
+.cms-media-edit { position: relative; display: table; max-width: 100%; margin-inline: auto; overflow: hidden; cursor: crosshair; touch-action: none; user-select: none; background: repeating-conic-gradient(var(--tblr-gray-200, #e2e8f0) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.cms-media-edit > img { display: block; max-width: 100%; max-height: 60vh; }
+.cms-media-edit__focus { position: absolute; width: 2.25rem; height: 2.25rem; padding: 0; border: 3px solid #fff; border-radius: 50%; background: rgba(0, 0, 0, .25); box-shadow: 0 0 0 2px #000, inset 0 0 0 2px #000; transform: translate(-50%, -50%); cursor: move; }
+.cms-media-edit__focus:focus-visible { outline: 3px solid var(--tblr-primary); outline-offset: 4px; }
+.cms-media-edit__crop { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid #000; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .5); cursor: move; }
+.cms-media-edit__crop > span { position: absolute; width: 1.5rem; height: 1.5rem; margin: -.75rem; border: 2px solid #000; border-radius: 50%; background: #fff; }
+.cms-media-edit__crop > [data-corner="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.cms-media-edit__crop > [data-corner="ne"] { top: 0; left: 100%; cursor: nesw-resize; }
+.cms-media-edit__crop > [data-corner="sw"] { top: 100%; left: 0; cursor: nesw-resize; }
+.cms-media-edit__crop > [data-corner="se"] { top: 100%; left: 100%; cursor: nwse-resize; }
+.cms-media-edit__focus[hidden],
+.cms-media-edit__crop[hidden] { display: none; }
+
+/* Strukturierte Daten am Inhaltstyp (4.4.2): nur die Angaben der gewählten Art zeigen */
+@supports selector(:has(a)) {
+    .ct-schema:not(:has(option[value="LocalBusiness"]:checked)) .ct-schema__map[data-schema="LocalBusiness"],
+    .ct-schema:not(:has(option[value="Event"]:checked)) .ct-schema__map[data-schema="Event"],
+    .ct-schema:not(:has(option[value="JobPosting"]:checked)) .ct-schema__map[data-schema="JobPosting"],
+    .ct-schema:not(:has(option[value="Product"]:checked)) .ct-schema__map[data-schema="Product"] {
+        display: none;
+    }
+}
+
+/* Mitglieder-Dialog der Benutzergruppen (4.4.5) */
+.cms-group-members {
+    max-height: 18rem;
+    overflow: auto;
+}

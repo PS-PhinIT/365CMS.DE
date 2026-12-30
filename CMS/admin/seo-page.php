@@ -54,7 +54,7 @@ function cms_admin_seo_allowed_page_configs(): array
             'view_file' => __DIR__ . '/views/seo/sitemap.php',
             'page_title' => 'SEO Sitemap',
             'active_page' => 'seo-sitemap',
-            'actions' => ['save_sitemap_settings', 'regenerate_sitemap_bundle', 'save_robots'],
+            'actions' => ['save_sitemap_settings', 'save_ai_crawlers', 'regenerate_sitemap_bundle', 'save_robots'],
         ],
         'search_engines' => [
             'route_path' => '/admin/seo-search-engines',
@@ -68,7 +68,21 @@ function cms_admin_seo_allowed_page_configs(): array
             'view_file' => __DIR__ . '/views/seo/technical.php',
             'page_title' => 'Technisches SEO',
             'active_page' => 'seo-technical',
-            'actions' => ['save_technical_settings', 'run_broken_link_scan', 'ignore_broken_link_target', 'unignore_broken_link_target', 'regenerate_sitemap_bundle', 'save_robots'],
+            'actions' => ['save_technical_settings', 'regenerate_sitemap_bundle', 'save_robots'],
+        ],
+        'broken_links' => [
+            'route_path' => '/admin/seo-broken-links',
+            'view_file' => __DIR__ . '/views/seo/broken-links.php',
+            'page_title' => 'Broken Link Checker',
+            'active_page' => 'seo-broken-links',
+            'actions' => ['run_link_check', 'save_link_check_settings', 'recheck_link', 'ignore_link', 'unignore_link', 'replace_link', 'redirect_link'],
+        ],
+        'internal_links' => [
+            'route_path' => '/admin/seo-internal-links',
+            'view_file' => __DIR__ . '/views/seo/internal-links.php',
+            'page_title' => 'Interne Links',
+            'active_page' => 'seo-internal-links',
+            'actions' => [],
         ],
         'analytics' => [
             'route_path' => '/admin/analytics',
@@ -94,6 +108,8 @@ function cms_admin_seo_read_capabilities_by_section(): array
         'sitemap' => ['manage_settings'],
         'search_engines' => ['manage_settings'],
         'technical' => ['manage_settings'],
+        'broken_links' => ['manage_settings'],
+        'internal_links' => ['manage_settings'],
         'analytics' => ['manage_settings', 'view_analytics'],
     ];
 }
@@ -255,6 +271,11 @@ $sectionPageConfig = [
     'redirect_path_resolver' => static function (SeoSuiteModule $module, string $section, ?array $result = null) use ($seoRoutePath): string {
         $fallback = $seoRoutePath;
         $requestedTarget = $_POST['return_to'] ?? ($result['redirect_path'] ?? '');
+        if ($section === 'audit') {
+            // Filter und Seite der Liste bleiben nach dem Speichern erhalten.
+            $query = array_filter(array_intersect_key($_GET, array_flip(['rating', 'q', 'per_page', 'page'])), static fn (mixed $value): bool => is_string($value) && $value !== '');
+            $fallback .= $query !== [] ? '?' . http_build_query($query) : '';
+        }
 
         return cms_admin_seo_normalize_redirect_target($requestedTarget, $fallback);
     },

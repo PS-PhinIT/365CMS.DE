@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -70,7 +70,7 @@ Zeitgesteuerte Arbeit hängt an den Cron-Hooks `cms_cron_hourly` und `cms_cron_d
 
 Im Funktionsnamen werden Bindestriche zu Unterstrichen: Plugin `hallo-welt` → `hallo_welt_activate()`. Zusätzlich feuern `plugin_activated`, `plugin_deactivated`, `plugin_before_delete` und `plugin_deleted` (jeweils mit dem Slug).
 
-**Automatisch deaktiviert** wird ein Plugin, wenn seine Startdatei fehlt oder beim Laden einen Fehler wirft. Der Grund steht im Protokoll (`/admin/cms-logs`, Kanal `plugins`) und im Audit-Log. Seit 4.3.2 werden dabei seine offenen Alarme (Quelle `plugin:<slug>`) entwarnt; `<slug>_deactivate()` und `plugin_deactivated` laufen nicht. Alarme, die davor offen blieben, schließt seit 4.3.3 „Entwarnen“ auf *Monitoring → Alarme* bzw. `php cli.php alerts:resolve --source=plugin:<slug>`.
+**Automatisch deaktiviert** wird ein Plugin, wenn seine Startdatei fehlt oder beim Laden einen Fehler wirft. Der Grund steht im Protokoll (`/admin/cms-logs`, Kanal `plugins`) und im Audit-Log. Seit 4.3.2 werden dabei seine offenen Alarme (Quelle `plugin:<slug>`) entwarnt; `<slug>_deactivate()` und `plugin_deactivated` laufen nicht. Alarme, die davor offen blieben, schließt seit 4.3.3 „Entwarnen“ auf *Website-Zustand → Alarme* bzw. `php cli.php alerts:resolve --source=plugin:<slug>`.
 
 ### 4. Ein vollständiges Beispiel-Plugin
 

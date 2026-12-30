@@ -319,7 +319,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     $read = static fn (string $file): string => (string) file_get_contents($root . $file);
 
     $media = $read('core/Services/MediaService.php');
-    T::same(2, substr_count($media, '$this->generateUploadAvifDerivatives('), 'Upload: beide Upload-Wege erzeugen AVIF nach WebP');
+    T::same(3, substr_count($media, '$this->generateUploadAvifDerivatives('), 'beide Upload-Wege und das Ersetzen erzeugen AVIF nach WebP');
     T::check(preg_match('/generateUploadWebpDerivative\(\$absolutePath, \$quality\);\s*\}\s*\$this->generateUploadAvifDerivatives\(/', $media) === 1, 'AVIF erst nach WebP (Vergleichsgröße)');
     T::check(str_contains($media, "'auto_avif' => false,"), 'Standard: AVIF aus');
     T::check(str_contains($media, '$derivatives = $this->collectDerivativesForDeletion($path);') && str_contains($media, "getFileMeta(\$relative)['uploaded_at']"), 'Löschen: Derivate ermittelt, hochgeladene Dateien geschützt');

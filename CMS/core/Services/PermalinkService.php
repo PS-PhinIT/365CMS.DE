@@ -48,6 +48,22 @@ final class PermalinkService
         return ['%year%', '%monthnum%', '%day%', '%postname%'];
     }
 
+    /**
+     * Platzhalter, die `normalizePostStructure()` nicht kennt (`%category%`, `{id}`, …).
+     *
+     * @return list<string>
+     */
+    public static function unknownPlaceholders(string $structure): array
+    {
+        $known = [...self::getSupportedTokens(), '%post_name%', '%slug%', '%month%', '{slug}', '{postname}'];
+        preg_match_all('/%[a-z_]+%|\{[^{}\/]*\}/i', html_entity_decode($structure, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $matches);
+
+        return array_values(array_unique(array_filter(
+            $matches[0],
+            static fn (string $token): bool => !in_array(strtolower($token), $known, true)
+        )));
+    }
+
     public static function normalizePostStructure(string $structure): string
     {
         $structure = html_entity_decode(trim($structure), ENT_QUOTES | ENT_HTML5, 'UTF-8');

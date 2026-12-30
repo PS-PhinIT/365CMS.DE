@@ -123,7 +123,7 @@ $cookieManagerConfig = [
                                 <div class="col-md-8">
                                     <label for="fld-cookie_policy_url" class="form-label">Datenschutz-URL</label>
                                     <input id="fld-cookie_policy_url" type="text" name="cookie_policy_url" class="form-control" aria-describedby="fld-cookie_policy_url-hint" value="<?php echo htmlspecialchars($settings['cookie_policy_url'] ?? ''); ?>">
-                                    <div class="form-hint" id="fld-cookie_policy_url-hint">Pfad oder vollständige Adresse. Leer = zugeordnete Datenschutzerklärung (Recht → Rechtstexte).</div>
+                                    <div class="form-hint" id="fld-cookie_policy_url-hint">Pfad oder vollständige Adresse. Leer = zugeordnete Datenschutzerklärung (Einstellungen → Rechtstexte).</div>
                                 </div>
                                 <div class="col-md-4">
                                     <label for="fld-cookie_lifetime_days" class="form-label">Cookie-Laufzeit (Tage)</label>
@@ -305,7 +305,7 @@ $cookieManagerConfig = [
                                 <tr>
                                     <th>Service</th>
                                     <th>Kategorie</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -355,7 +355,7 @@ $cookieManagerConfig = [
                                     <th>Slug</th>
                                     <th>Pflicht</th>
                                     <th>Status</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -405,7 +405,7 @@ $cookieManagerConfig = [
                                     <th>Kategorie</th>
                                     <th>Status</th>
                                     <th>Cookie-Namen</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

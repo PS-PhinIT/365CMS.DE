@@ -34,6 +34,8 @@ function cms_admin_plugins_allowed_actions(): array
         'activate' => true,
         'deactivate' => true,
         'delete' => true,
+        'pause' => true,
+        'resume' => true,
     ];
 }
 
@@ -66,6 +68,8 @@ function cms_admin_plugins_handle_action(PluginsModule $module, array $payload):
         'activate' => $module->activatePlugin($payload['slug']),
         'deactivate' => $module->deactivatePlugin($payload['slug']),
         'delete' => $module->deletePlugin($payload['slug']),
+        'pause' => $module->pausePlugin($payload['slug']),
+        'resume' => $module->resumePlugin($payload['slug']),
         default => ['success' => false, 'error' => 'Unbekannte oder nicht erlaubte Aktion.'],
     };
 }

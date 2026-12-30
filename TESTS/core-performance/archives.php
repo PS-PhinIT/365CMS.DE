@@ -234,6 +234,8 @@ T::run('Sortierung: Beiträge ohne Datum, gleiche Zeitpunkte, Gleichstand nach i
         // der Caches: Der Abgleich schreibt über Database und verwirft damit selbst die Kennzahlen.
         passthru(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/run.php') . ' --cron-daily ' . escapeshellarg($siteDir), $code);
         T::same(0, $code, 'Cron cms_cron_daily im Prozess der Testinstallation ausgeführt');
+        // published_at ist seit v30 Ortszeit; created_at (TIMESTAMP) dafür mit dem Versatz der Installation lesen.
+        $archivePdo->exec("SET time_zone = '" . (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('P') . "'");
         T::same(1, (int) $archivePdo->query("SELECT published_at <=> created_at FROM cms_posts WHERE id = {$undatedId}")->fetchColumn(), 'Cron: Beitrag ohne Datum hat published_at = created_at');
         $blog = request($base, '/blog', null, $stats, 'bdat' . bin2hex(random_bytes(3)));
         $list = archiveLogged($blog, static fn (string $sql): bool => str_contains($sql, 'FROM cms_posts p') && preg_match('/\bOFFSET\s+\d+/', $sql) === 1);

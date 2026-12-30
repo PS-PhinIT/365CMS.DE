@@ -28,10 +28,10 @@ try {
 }
 ?>
 <div class="cms-dl-single">
-    <p class="cms-dl-single__back"><a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $data['archive_url'])); ?>">← <?php echo esc_html(__('downloads.single.back')); ?></a></p>
+    <p class="cms-dl-single__back"><a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $data['archive_url'])); ?>">← <?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.back')); ?></a></p>
 
     <?php if (!empty($data['is_draft'])) : ?>
-        <p class="cms-dl-notice cms-dl-notice--warning" role="note"><?php echo esc_html(__('downloads.single.draft_notice')); ?></p>
+        <p class="cms-dl-notice cms-dl-notice--warning" role="note"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.draft_notice')); ?></p>
     <?php endif; ?>
 
     <?php if ($dlModel !== null) : ?>
@@ -41,17 +41,19 @@ try {
         echo DownloadRenderer::getInstance()->renderPartial('featured', [$dlModel], $dlOptions, 'page');
         ?>
     <?php else : ?>
-        <p class="cms-dl-notice cms-dl-notice--info" role="note"><?php echo esc_html(__('downloads.single.no_version')); ?></p>
+        <p class="cms-dl-notice cms-dl-notice--info" role="note"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.no_version')); ?></p>
     <?php endif; ?>
 
     <?php if (trim((string) ($data['description_html'] ?? '')) !== '') : ?>
-        <section class="cms-dl-single__description" aria-label="<?php echo esc_attr(__('downloads.single.description')); ?>">
-            <?php echo (string) $data['description_html']; // beim Speichern mit PurifierService bereinigt ?>
+        <section class="cms-dl-single__description" aria-label="<?php echo esc_attr(\CMS\Services\TranslationService::forRequest('downloads.single.description')); ?>">
+            <?php echo (string) $data['description_html']; // beim Speichern mit PurifierService bereinigt, Sprachfassungen vom Editor.js-Renderer ?>
         </section>
     <?php endif; ?>
 
+    <?php echo (string) ($data['custom_fields_html'] ?? ''); // eigene Felder, escaped ?>
+
     <?php if ($dlTags !== []) : ?>
-        <ul class="cms-dl-single__tags" role="list" aria-label="<?php echo esc_attr(__('downloads.single.tags')); ?>">
+        <ul class="cms-dl-single__tags" role="list" aria-label="<?php echo esc_attr(\CMS\Services\TranslationService::forRequest('downloads.single.tags')); ?>">
             <?php foreach ($dlTags as $dlTag) : ?>
                 <li><?php echo esc_html((string) $dlTag['name']); ?></li>
             <?php endforeach; ?>
@@ -60,15 +62,15 @@ try {
 
     <?php if ($dlVersions !== []) : ?>
         <section class="cms-dl-single__versions" id="versions" aria-labelledby="cms-dl-versions-title">
-            <h2 id="cms-dl-versions-title"><?php echo esc_html(__('downloads.single.versions')); ?></h2>
+            <h2 id="cms-dl-versions-title"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.versions')); ?></h2>
             <span id="changelog"></span>
             <ol class="cms-dl-versions" role="list">
                 <?php foreach ($dlVersions as $dlVersion) : ?>
                     <li class="cms-dl-version<?php echo $dlVersion['is_current'] ? ' is-current' : ''; ?>">
                         <div class="cms-dl-version__head">
                             <h3 class="cms-dl-version__title">
-                                <?php echo esc_html(sprintf(__('downloads.meta.version'), (string) $dlVersion['version'])); ?>
-                                <?php if ($dlVersion['is_current']) : ?><span class="cms-dl__badge cms-dl__badge--version"><?php echo esc_html(__('downloads.single.current')); ?></span><?php endif; ?>
+                                <?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version'), (string) $dlVersion['version'])); ?>
+                                <?php if ($dlVersion['is_current']) : ?><span class="cms-dl__badge cms-dl__badge--version"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.current')); ?></span><?php endif; ?>
                             </h3>
                             <ul class="cms-dl__meta" role="list">
                                 <?php if ($dlVersion['release_date_label'] !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html((string) $dlVersion['release_date_label']); ?></li><?php endif; ?>
@@ -76,7 +78,7 @@ try {
                             </ul>
                             <?php if ($dlVersion['url'] !== '') : ?>
                                 <a class="cms-dl__button cms-dl__button--small" href="<?php echo esc_attr(esc_url((string) $dlVersion['url'])); ?>" rel="nofollow"
-                                   aria-label="<?php echo esc_attr(sprintf(__('downloads.single.download_version'), (string) $dlVersion['version'])); ?>"><?php echo esc_html(__($dlVersion['is_external'] ? 'downloads.button.external' : 'downloads.button.download')); ?></a>
+                                   aria-label="<?php echo esc_attr(sprintf(\CMS\Services\TranslationService::forRequest('downloads.single.download_version'), (string) $dlVersion['version'])); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest($dlVersion['is_external'] ? 'downloads.button.external' : 'downloads.button.download')); ?></a>
                             <?php endif; ?>
                         </div>
                         <?php if ($dlVersion['changelog'] !== '') : ?>

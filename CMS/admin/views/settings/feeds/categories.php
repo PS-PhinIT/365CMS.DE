@@ -39,7 +39,7 @@ if (!empty($feedsData['form'])) :
                     <label class="form-label" for="fd-cat-slug"><?= $feedsT('categories.slug') ?></label>
                     <div class="input-group">
                         <span class="input-group-text">/feed/</span>
-                        <input class="form-control" type="text" id="fd-cat-slug" name="slug" maxlength="120" pattern="[a-z0-9-]*" value="<?= $feedsEscape((string) ($fdCategory['slug'] ?? '')) ?>">
+                        <input class="form-control" type="text" id="fd-cat-slug" name="slug" maxlength="120" pattern="[a-z0-9\-]*" value="<?= $feedsEscape((string) ($fdCategory['slug'] ?? '')) ?>">
                     </div>
                     <div class="form-hint"><?= $feedsT('categories.slug_hint') ?></div>
                 </div>

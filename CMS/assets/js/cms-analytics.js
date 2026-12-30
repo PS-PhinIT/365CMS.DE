@@ -75,6 +75,57 @@
         document.head.appendChild(script);
     }
 
+    // Google Consent Mode v2 (4.4.2, V50-29). Geladen wird weiter erst nach der Einwilligung; danach erfahren gtag und Tag Manager,
+    // welchen Zwecken der Besucher zugestimmt hat. Wer nur „Marketing“ erlaubt, bekommt so auch über den Container keine Statistik-Cookies; GA4-Tags dort melden Aufrufe dann ohne Kennung.
+    var consentPurposes = {
+        analytics: ['analytics_storage'],
+        marketing: ['ad_storage', 'ad_user_data', 'ad_personalization'],
+        functional: ['functionality_storage', 'personalization_storage'],
+        preferences: ['functionality_storage', 'personalization_storage']
+    };
+    var consentSent = '';
+
+    function ensureGtag() {
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = window.gtag || function () {
+            window.dataLayer.push(arguments);
+        };
+    }
+
+    function sendConsent(categories) {
+        if (!config.consentMode) {
+            return;
+        }
+        var state = {};
+        Object.keys(consentPurposes).forEach(function (category) {
+            consentPurposes[category].forEach(function (purpose) {
+                if (state[purpose] !== 'granted') {
+                    state[purpose] = categories.indexOf(category) === -1 ? 'denied' : 'granted';
+                }
+            });
+        });
+        state.security_storage = 'granted';
+        var key = JSON.stringify(state);
+        if (key === consentSent) {
+            return;
+        }
+        ensureGtag();
+        if (consentSent === '') {
+            var denied = {};
+            Object.keys(state).forEach(function (purpose) {
+                denied[purpose] = purpose === 'security_storage' ? 'granted' : 'denied';
+            });
+            window.gtag('consent', 'default', denied);
+        }
+        window.gtag('set', 'ads_data_redaction', state.ad_storage !== 'granted');
+        window.gtag('consent', 'update', state);
+        consentSent = key;
+    }
+
+    function isGoogle(key) {
+        return key === 'ga4' || key === 'gtm';
+    }
+
     var loaders = {
         matomo: function (provider) {
             var base = String(provider.url || '');
@@ -93,10 +144,7 @@
         },
         ga4: function (provider) {
             var id = String(provider.id || '');
-            window.dataLayer = window.dataLayer || [];
-            window.gtag = window.gtag || function () {
-                window.dataLayer.push(arguments);
-            };
+            ensureGtag();
             window.gtag('js', new Date());
             window.gtag('config', id, provider.anonymizeIp ? { anonymize_ip: true } : {});
             addScript('https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id));
@@ -141,11 +189,18 @@
             }
             started[key] = true;
             try {
+                if (isGoogle(key)) {
+                    sendConsent(categories);
+                }
                 loaders[key](provider);
             } catch (error) {
                 started[key] = false;
             }
         });
+        // Weitere Zustimmung, während Google schon läuft.
+        if (started.ga4 || started.gtm) {
+            sendConsent(categories);
+        }
     }
 
     // Audit 4.2.0 (AP-17.2): Cookies der eingebauten Anbieter (erstes Zeichen nach dem Präfix beliebig, z. B. _pk_id.1.abcd).

@@ -15,6 +15,8 @@ if (!defined('ABSPATH')) {
  * POST action=restore, post_id, revision_id        Version wiederherstellen
  * POST action=block_preview, type, data, tunes      Server-Vorschau eines registrierten Core-Blocks
  *                                                  (EditorJsBlockRegistry, Kontext „preview“); data/tunes als JSON
+ * POST action=lock_ping|lock_takeover|lock_release, content_type, content_id, edit_base_version, edit_session, editor_locale
+ *                                                  Bearbeitungssperre (V50-07) für Beiträge und Seiten; Recht am Inhalt nötig
  * GET  ?action=form_choices                        aktive Formulare für den Block „Formular“ (Schlüssel, Titel)
  * GET  ?action=reusable_block_choices              Vorlagen für den Block „Vorlagen“ (ID, Titel; seit 4.1.0)
  * GET  ?action=reusable_block_content&id=…&locale=de|en
@@ -34,6 +36,8 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\EditLockService;
+use CMS\Services\ContentEditPermission;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 
 \CMS\CacheManager::instance()->sendResponseHeaders('private');
@@ -64,8 +68,8 @@ $canRead = $canWrite || $auth->hasCapability('posts.view');
 $canEditPages = $auth->hasCapability('manage_pages');
 
 $readActions = ['revisions', 'compare', 'token', 'form_choices', 'download_search', 'reusable_block_choices', 'reusable_block_content'];
-$writeActions = ['autosave', 'restore', 'block_preview', 'download_upload'];
-$pageEditorActions = ['token', 'block_preview', 'form_choices', 'download_search', 'download_upload', 'reusable_block_choices', 'reusable_block_content'];
+$writeActions = ['autosave', 'restore', 'block_preview', 'download_upload', 'lock_ping', 'lock_takeover', 'lock_release'];
+$pageEditorActions = ['token', 'lock_ping', 'lock_takeover', 'lock_release', 'block_preview', 'form_choices', 'download_search', 'download_upload', 'reusable_block_choices', 'reusable_block_content'];
 // Download-Block: Auswählen und Hochladen erfordern zusätzlich upload_downloads (oder manage_downloads).
 $canUseDownloads = $auth->hasCapability('upload_downloads') || $auth->hasCapability('manage_downloads');
 if (in_array($action, ['download_search', 'download_upload'], true) && !$canUseDownloads) {
@@ -100,6 +104,29 @@ if ($action === 'token') {
     }
 
     $cmsPostEditorApiRespond(200, ['success' => true, 'token' => $security->generateToken($csrfAction)]);
+}
+
+if (in_array($action, ['lock_ping', 'lock_takeover', 'lock_release'], true)) {
+    $lockText = static fn (string $key): string => is_scalar($_POST[$key] ?? null) ? trim((string) $_POST[$key]) : '';
+    $lockType = $lockText('content_type');
+    $lockId = (int) $lockText('content_id');
+    $lockUserId = (int) ($auth->getCurrentUser()->id ?? 0);
+    $lockDb = \CMS\Database::instance();
+    $lockAuthorId = EditLockService::supports($lockType) && $lockId > 0
+        ? $lockDb->get_var('SELECT COALESCE(author_id, 0) FROM ' . $lockDb->getPrefix() . ($lockType === EditLockService::TYPE_PAGE ? 'pages' : 'posts') . ' WHERE id = ? LIMIT 1', [$lockId])
+        : null;
+    if ($lockAuthorId === null || !ContentEditPermission::currentUserCanEdit($lockType, (int) $lockAuthorId)) {
+        $cmsPostEditorApiRespond(404, ['success' => false, 'error' => 'Dieser Inhalt ist nicht verfügbar.']);
+    }
+    $editLocks = EditLockService::getInstance();
+    if ($action === 'lock_release') {
+        $editLocks->release($lockType, $lockId, $lockUserId);
+        $cmsPostEditorApiRespond(200, ['success' => true]);
+    }
+    if ($action === 'lock_takeover') {
+        $editLocks->takeOver($lockType, $lockId, $lockUserId);
+    }
+    $cmsPostEditorApiRespond(200, ['success' => true] + $editLocks->ping($lockType, $lockId, $lockUserId, $lockText('edit_base_version'), $lockText('edit_session'), $lockText('editor_locale')));
 }
 
 if ($action === 'form_choices') {
@@ -327,7 +354,9 @@ try {
                 $result['saved_at_label'] = date('H:i');
                 $result['revisions'] = $module->listPostRevisions($postId);
             }
-            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : 422, $result);
+            // Der Vergleich gehört in den Konfliktdialog nach dem Speichern, nicht in jede Autosave-Antwort.
+            unset($result['edit_conflict']['comparison']);
+            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : (($result['code'] ?? '') === 'edit_conflict' ? 409 : 422), $result);
 
         case 'restore':
             $result = $module->restorePostRevision($postId, (int) ($_POST['revision_id'] ?? 0), $userId);

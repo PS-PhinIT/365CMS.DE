@@ -15,7 +15,7 @@ if ($memberFlash === null) {
 }
 
 $memberFlashType = \CMS\Member\MemberSanitizer::choice($memberFlash['type'] ?? 'info', ['success', 'info', 'warning', 'danger'], 'info');
-$memberFlashMessage = (string) ($memberFlash['message'] ?? '');
+$memberFlashMessage = \CMS\Member\MemberI18n::fixed((string) ($memberFlash['message'] ?? ''));
 $memberFlashPayload = is_array($memberFlash['payload'] ?? null) ? $memberFlash['payload'] : [];
 $memberFlashBackupCodes = is_array($memberFlashPayload['backup_codes'] ?? null) ? $memberFlashPayload['backup_codes'] : [];
 // Fehler und Warnungen unterbrechen die Sprachausgabe (alert), Erfolg und Info nicht (status) – UI-08.

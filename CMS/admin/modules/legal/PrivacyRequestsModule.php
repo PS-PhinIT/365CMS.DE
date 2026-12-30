@@ -128,6 +128,65 @@ class PrivacyRequestsModule
         ];
     }
 
+    /**
+     * Anfrage erfassen, die per E-Mail, Post oder Telefon einging (4.4.4). Gehört die Adresse zu einem Konto, wird der Antrag
+     * damit verknüpft; die Prüfung der bestätigten Adresse gilt dann wie bei Anträgen aus dem Mitgliederbereich.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public function createRequest(array $post): array
+    {
+        $text = static fn (string $key): string => is_scalar($post[$key] ?? null) ? trim((string) $post[$key]) : '';
+        $type = $text('request_type') === 'deletion' ? 'deletion' : 'export';
+        $email = $text('email');
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || mb_strlen($email) > 255) {
+            return ['success' => false, 'error' => 'Bitte eine gültige E-Mail-Adresse der Person angeben.'];
+        }
+        $received = \DateTimeImmutable::createFromFormat('!Y-m-d', $text('received_at'));
+        $today = new \DateTimeImmutable('today');
+        if ($received === false || $received->format('Y-m-d') !== $text('received_at') || $received > $today || $received < $today->modify('-2 years')) {
+            return ['success' => false, 'error' => 'Bitte das Eingangsdatum angeben (nicht in der Zukunft, höchstens zwei Jahre zurück).'];
+        }
+        $name = mb_substr(trim((string) preg_replace('/\s+/u', ' ', \CMS\PlainText::stripTags($text('name')))), 0, 200);
+        $user = $this->db->get_row("SELECT id, username FROM {$this->prefix}users WHERE email = ? LIMIT 1", [$email]);
+        $userId = (int) ($user->id ?? 0);
+
+        $open = (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->prefix}privacy_requests WHERE type = ? AND email = ? AND status IN ('pending', 'processing')",
+            [$type, $email]
+        );
+        if ($open > 0) {
+            return ['success' => false, 'error' => 'Für diese Adresse gibt es bereits einen offenen Antrag dieser Art.'];
+        }
+
+        $id = (int) $this->db->insert('privacy_requests', [
+            'type' => $type,
+            'user_id' => $userId > 0 ? $userId : null,
+            'email' => $email,
+            'name' => $name !== '' ? $name : (string) ($user->username ?? ''),
+            'status' => 'pending',
+            // Die Frist zählt ab dem Eingang, nicht ab dem Erfassen.
+            'created_at' => $received == $today ? date('Y-m-d H:i:s') : $received->format('Y-m-d 12:00:00'),
+        ]);
+        if ($id <= 0) {
+            return ['success' => false, 'error' => 'Die Anfrage konnte nicht gespeichert werden.'];
+        }
+        $request = $this->db->get_row("SELECT * FROM {$this->prefix}privacy_requests WHERE id = ?", [$id]);
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_USER,
+            $type === 'deletion' ? 'legal.data_request.deletion.create' : 'legal.data_request.privacy.create',
+            $type === 'deletion' ? 'Löschantrag erfasst' : 'Auskunftsanfrage erfasst',
+            'privacy_request',
+            $id,
+            $request !== null ? $this->buildAuditContext($request, ['status' => 'pending']) : [],
+            'info'
+        );
+
+        return ['success' => true, 'message' => ($type === 'deletion' ? 'Löschantrag erfasst.' : 'Auskunftsanfrage erfasst.')
+            . ($userId > 0 ? ' Die Adresse gehört zu einem Konto, der Antrag ist damit verknüpft.' : ' Zu dieser Adresse gibt es kein Konto.')];
+    }
+
     public function processRequest(int $id): array
     {
         if ($id <= 0) return ['success' => false, 'error' => 'Ungültige ID.'];

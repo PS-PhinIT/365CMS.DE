@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\ThemeManager;
 
 class MenuEditorModule
@@ -345,8 +346,15 @@ class MenuEditorModule
                     'target' => (string) ($item->target ?? '_self'),
                     'icon' => (string) ($item->icon ?? ''),
                     'parent_id' => (string) ($item->parent_id ?? 0),
+                    // Als Objekt, damit JavaScript auch ohne Angaben Sprachen ergänzen kann.
+                    'i18n' => (object) self::decodeI18n($item->i18n_json ?? null),
                 ];
             }, $menuItems),
+            'locales' => array_map(static fn (string $locale): array => [
+                'locale' => $locale,
+                'label' => LocaleRegistry::label($locale),
+                'lang' => LocaleRegistry::languageTag($locale),
+            ], ['en', ...LocaleRegistry::additional()]),
         ];
     }
 
@@ -542,7 +550,7 @@ class MenuEditorModule
         // Sonst schrieb jeder Aufruf des Menü-Editors alle Einträge neu (DELETE plus INSERT je Eintrag),
         // und die Zeilen-IDs, die der Editor gerade ausgeliefert hatte, waren beim nächsten Aufruf verbraucht.
         $existingRows = $this->db->get_results(
-            "SELECT id, parent_id, title, url, target, icon, position FROM {$this->prefix}menu_items WHERE menu_id = ? ORDER BY position ASC, id ASC",
+            "SELECT id, parent_id, title, url, target, icon, position, i18n_json FROM {$this->prefix}menu_items WHERE menu_id = ? ORDER BY position ASC, id ASC",
             [$menuId]
         ) ?: [];
         if (self::mirrorMatchesThemeItems(self::flattenThemeItems($items), $existingRows)) {
@@ -580,7 +588,7 @@ class MenuEditorModule
      * insertThemeItemsRecursive(): parent = Index des Elterneintrags in der Liste, -1 = oberste Ebene.
      *
      * @param array<int|string,mixed> $items
-     * @return list<array{parent:int,title:string,url:string,target:string,icon:string}>
+     * @return list<array{parent:int,title:string,url:string,target:string,icon:string,i18n?:string}>
      */
     public static function flattenThemeItems(array $items, int $parentIndex = -1, array &$rows = []): array
     {
@@ -595,13 +603,14 @@ class MenuEditorModule
             }
 
             $index = count($rows);
+            $i18n = self::encodeI18n($item['i18n'] ?? null);
             $rows[] = [
                 'parent' => $parentIndex,
                 'title' => $title,
                 'url' => trim((string)($item['url'] ?? '#')),
                 'target' => ((string)($item['target'] ?? '_self')) === '_blank' ? '_blank' : '_self',
                 'icon' => trim((string)($item['icon'] ?? '')),
-            ];
+            ] + ($i18n !== null ? ['i18n' => $i18n] : []);
 
             $children = is_array($item['children'] ?? null) ? $item['children'] : [];
             if ($children !== []) {
@@ -615,7 +624,7 @@ class MenuEditorModule
     /**
      * Vergleicht die gespeicherten Zeilen (sortiert nach position) mit der Sollliste aus flattenThemeItems().
      *
-     * @param list<array{parent:int,title:string,url:string,target:string,icon:string}> $desired
+     * @param list<array{parent:int,title:string,url:string,target:string,icon:string,i18n?:string}> $desired
      * @param array<int,object|array<string,mixed>> $existingRows
      */
     public static function mirrorMatchesThemeItems(array $desired, array $existingRows): bool
@@ -646,6 +655,7 @@ class MenuEditorModule
                 || (string) ($row['url'] ?? '') !== $expected['url']
                 || (string) ($row['target'] ?? '') !== $expected['target']
                 || (string) ($row['icon'] ?? '') !== $expected['icon']
+                || (string) ($row['i18n_json'] ?? '') !== (string) ($expected['i18n'] ?? '')
             ) {
                 return false;
             }
@@ -710,6 +720,16 @@ class MenuEditorModule
                 $id = 'item-' . ($index + 1);
             }
 
+            foreach (is_array($item['i18n'] ?? null) ? $item['i18n'] : [] as $locale => $values) {
+                $input = is_array($values) && is_string($values['url'] ?? null) ? trim($values['url']) : '';
+                if ($input !== '' && $this->normalizeMenuItemUrl($input) === '') {
+                    return [
+                        'items' => [],
+                        'error' => 'Menü-Item „' . $title . '“: Die URL für ' . LocaleRegistry::label((string) $locale) . ' ist ungültig.',
+                    ];
+                }
+            }
+
             if (isset($seenIds[$id])) {
                 return [
                     'items' => [],
@@ -734,6 +754,7 @@ class MenuEditorModule
                 'url' => $url,
                 'target' => ((string)($item['target'] ?? '_self')) === '_blank' ? '_blank' : '_self',
                 'icon' => $this->normalizeMenuItemIcon($item['icon'] ?? ''),
+                'i18n' => $this->normalizeMenuItemI18n($item['i18n'] ?? null),
                 'parent_id' => $parentId,
                 '_row' => $index + 1,
             ];
@@ -803,6 +824,40 @@ class MenuEditorModule
             'items' => $normalized,
             'error' => '',
         ];
+    }
+
+    /** @return array<string, array<string, string>> nur bekannte Sprachen mit mindestens einer Angabe */
+    private function normalizeMenuItemI18n(mixed $value): array
+    {
+        $clean = [];
+        foreach (is_array($value) ? $value : [] as $locale => $values) {
+            if (!is_string($locale) || $locale === LocaleRegistry::SOURCE || !isset(LocaleRegistry::KNOWN[$locale]) || !is_array($values)) {
+                continue;
+            }
+            $entry = array_filter([
+                'label' => $this->normalizeMenuItemTitle(is_string($values['label'] ?? null) ? $values['label'] : ''),
+                'url' => $this->normalizeMenuItemUrl(is_string($values['url'] ?? null) ? $values['url'] : ''),
+            ], static fn (string $text): bool => $text !== '');
+            if ($entry !== []) {
+                $clean[$locale] = $entry;
+            }
+        }
+        ksort($clean);
+
+        return $clean;
+    }
+
+    /** @return array<string, array<string, string>> */
+    private static function decodeI18n(mixed $json): array
+    {
+        $value = is_string($json) && $json !== '' ? json_decode($json, true) : null;
+
+        return is_array($value) ? array_filter($value, 'is_array') : [];
+    }
+
+    private static function encodeI18n(mixed $value): ?string
+    {
+        return is_array($value) && $value !== [] ? (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
 
     private function normalizeMenuItemTitle(mixed $value): string
@@ -975,7 +1030,7 @@ class MenuEditorModule
             }
 
             $this->db->execute(
-                "INSERT INTO {$this->prefix}menu_items (menu_id, parent_id, title, url, target, icon, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO {$this->prefix}menu_items (menu_id, parent_id, title, url, target, icon, position, i18n_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     $menuId,
                     $parentDbId,
@@ -984,6 +1039,7 @@ class MenuEditorModule
                     ((string)($item['target'] ?? '_self')) === '_blank' ? '_blank' : '_self',
                     (string) ($item['icon'] ?? ''),
                     $position++,
+                    self::encodeI18n($item['i18n'] ?? null),
                 ]
             );
 
@@ -1012,8 +1068,8 @@ class MenuEditorModule
             }
 
             $this->db->execute(
-                "INSERT INTO {$this->prefix}menu_items (menu_id, parent_id, title, url, target, icon, position) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [$menuId, $parentId, $title, $url, $target, $icon, $position++]
+                "INSERT INTO {$this->prefix}menu_items (menu_id, parent_id, title, url, target, icon, position, i18n_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [$menuId, $parentId, $title, $url, $target, $icon, $position++, self::encodeI18n($item['i18n'] ?? null)]
             );
 
             $currentId = (int) $this->db->lastInsertId();
@@ -1039,6 +1095,10 @@ class MenuEditorModule
             'target' => ((string)($item['target'] ?? '_self')) === '_blank' ? '_blank' : '_self',
             'icon'   => trim(\CMS\PlainText::stripTags((string)($item['icon'] ?? ''))),
         ];
+        $i18n = is_object($item['i18n'] ?? null) ? (array) $item['i18n'] : ($item['i18n'] ?? []);
+        if (is_array($i18n) && $i18n !== []) {
+            $node['i18n'] = $i18n;
+        }
 
         $children = [];
         foreach (($item['children'] ?? []) as $child) {
@@ -1095,9 +1155,14 @@ class MenuEditorModule
                 target    VARCHAR(10) DEFAULT '_self',
                 icon      VARCHAR(100) DEFAULT NULL,
                 position  INT UNSIGNED DEFAULT 0,
+                i18n_json TEXT DEFAULT NULL,
                 INDEX idx_menu (menu_id),
                 INDEX idx_parent (parent_id)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            // 4.4.0: Text und Ziel je Sprache; ältere Tabellen haben die Spalte noch nicht.
+            if (!$this->db->columnExists($this->prefix . 'menu_items', 'i18n_json')) {
+                $this->db->getPdo()->exec("ALTER TABLE {$this->prefix}menu_items ADD COLUMN i18n_json TEXT DEFAULT NULL");
+            }
         } catch (\Throwable $e) {
             // Tabellen existieren bereits; ohne Erfolgsmeldung wird die Prüfung beim nächsten Aufruf wiederholt.
             return false;

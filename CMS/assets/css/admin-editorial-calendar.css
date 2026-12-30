@@ -205,7 +205,6 @@
 .cms-ecal__event-time {
 	flex: 0 0 auto;
 	font-variant-numeric: tabular-nums;
-	color: var(--tblr-secondary, #667382);
 }
 
 .cms-ecal__event-body {

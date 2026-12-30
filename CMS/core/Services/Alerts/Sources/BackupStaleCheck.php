@@ -85,7 +85,7 @@ final class BackupStaleCheck implements AlertCheck
             'warning',
             'Letzte Sicherung zu alt',
             sprintf(
-                'Die letzte Sicherung stammt vom %s UTC und ist %d Stunden alt (Grenze %d Stunden). Eine Sicherung unter System → Backup oder mit „php cli.php backup:create“ anlegen und den Zeitplan prüfen.',
+                'Die letzte Sicherung stammt vom %s UTC und ist %d Stunden alt (Grenze %d Stunden). Eine Sicherung unter Werkzeuge → Backups oder mit „php cli.php backup:create“ anlegen und den Zeitplan prüfen.',
                 gmdate('Y-m-d H:i:s', $latest),
                 $ageHours,
                 $maxHours

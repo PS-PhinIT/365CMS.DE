@@ -31,6 +31,9 @@ final class FormRenderer
 
     private static bool $assetsQueued = false;
     private static bool $assetsPrinted = false;
+    /** Formular mit bedingter Anzeige auf der Seite: `field-conditions.js` laden. */
+    private static bool $conditionAssets = false;
+    private static bool $conditionPrinted = false;
     /** Ein Formular mit Captcha (Antispam-Stufe „hoch“) wurde gerendert: Stil und Skript des Captcha-Dienstes mit ausgeben. */
     private static bool $captchaAssets = false;
     private static bool $captchaCssPrinted = false;
@@ -70,6 +73,11 @@ final class FormRenderer
         $success = ($flash['status'] ?? '') === 'success';
         if ($old === [] && !$preview && !$success) {
             $old = self::userPrefill($fields);
+            // Vorbelegung der Bestell- oder Vertragsnummer aus dem Link (`?ref=`), z. B. aus der Bestellübersicht.
+            $reference = FormFieldTypes::fieldByRole($fields, 'reference');
+            if ($reference !== null && is_string($_GET['ref'] ?? null)) {
+                $old[(string) $reference['name']] = FormI18n::cleanText($_GET['ref'], 64);
+            }
         }
 
         $layout = (string) ($settings['layout'] ?? 'standard');
@@ -81,6 +89,9 @@ final class FormRenderer
 
         if (!$preview && ($settings['antispam_level'] ?? 'standard') === 'high') {
             self::$captchaAssets = true;
+        }
+        if (!$preview && FormFieldTypes::conditions($fields) !== []) {
+            self::$conditionAssets = true;
         }
         $html = $preview ? '' : self::assetTags();
         if (!$preview && trim((string) ($settings['custom_css'] ?? '')) !== '') {
@@ -159,8 +170,9 @@ final class FormRenderer
     public static function assetTags(): string
     {
         $captcha = self::captchaTags();
+        $conditions = Hooks::didAction('head') > 0 ? self::conditionTag() : '';
         if (self::$assetsPrinted) {
-            return $captcha;
+            return $conditions . $captcha;
         }
 
         $css = self::assetUrl('css/forms-public.css');
@@ -171,7 +183,7 @@ final class FormRenderer
         if (Hooks::didAction('head') > 0) {
             self::$assetsPrinted = true;
 
-            return $cssTag . "\n" . $jsTag . "\n" . $captcha;
+            return $cssTag . "\n" . $conditions . $jsTag . "\n" . $captcha;
         }
         self::enqueueAssets();
 
@@ -200,6 +212,17 @@ final class FormRenderer
         return $out;
     }
 
+    /** Skript für die bedingte Anzeige, einmal je Seite und nur bei Bedarf. */
+    private static function conditionTag(): string
+    {
+        if (!self::$conditionAssets || self::$conditionPrinted) {
+            return '';
+        }
+        self::$conditionPrinted = true;
+
+        return '<script src="' . self::esc(self::assetUrl('js/field-conditions.js')) . '" defer></script>' . "\n";
+    }
+
     public static function enqueueAssets(): void
     {
         if (self::$assetsQueued) {
@@ -220,6 +243,7 @@ final class FormRenderer
                 return;
             }
             self::$assetsPrinted = true;
+            echo self::conditionTag();
             echo '<script src="' . self::esc($js) . '" defer></script>' . "\n";
         }, 20);
         // Captcha-Dienst: Stil im Kopf, Skript am Ende, nur wenn ein Formular mit Captcha auf der Seite war (Flag beim Ausgeben geprüft).
@@ -293,6 +317,7 @@ final class FormRenderer
             }
         }
 
+        $conditions = FormFieldTypes::conditions($fields);
         $action = (string) ($options['action'] ?? self::defaultAction($key, $locale));
         $messages = [];
         foreach (self::CLIENT_MESSAGES as $message) {
@@ -302,6 +327,7 @@ final class FormRenderer
         $html = '<form class="cms-form__form" method="post" action="' . self::esc($action) . '" novalidate'
             . ($hasFile ? ' enctype="multipart/form-data"' : '')
             . " data-messages='" . self::esc(FormService::encode($messages)) . "'"
+            . (!$preview && $conditions !== [] ? " data-conditions='" . self::esc(FormService::encode($conditions)) . "'" : '')
             . ' aria-label="' . self::esc((string) $form['title']) . '">';
 
         if (!$preview) {
@@ -334,7 +360,9 @@ final class FormRenderer
 
         $submit = FormI18n::pick($settings['submit_label'] ?? [], $locale);
         if ($submit === '') {
-            $submit = FormI18n::t('forms.submit.default', $locale);
+            // Widerruf und Kündigung: eindeutige Beschriftung auch ohne eigenen Text.
+            $case = FormCases::type($form);
+            $submit = FormI18n::t($case !== '' ? 'forms.case.' . $case . '.submit' : 'forms.submit.default', $locale);
         }
         $html .= '<p class="cms-form__required-note">' . self::esc(FormI18n::t('forms.field.required_note', $locale)) . '</p>';
         $html .= '<div class="cms-form__actions"><button type="submit" class="cms-form__submit btn-solid"'
@@ -359,17 +387,18 @@ final class FormRenderer
         $width = (string) ($field['width'] ?? 'full');
         $cssClass = trim((string) ($field['css_class'] ?? ''));
 
+        $static = isset($field['conditions']) ? ' data-field="' . self::esc($name) . '"' : '';
         if ($type === 'heading') {
             $level = max(2, min(4, (int) ($field['level'] ?? 3)));
             $text = FormI18n::pick($field['content'] ?? [], $locale);
 
-            return $text === '' ? '' : '<div class="cms-form__static cms-form__static--heading cms-form__field--full' . ($cssClass !== '' ? ' ' . self::esc($cssClass) : '') . '">'
+            return $text === '' ? '' : '<div class="cms-form__static cms-form__static--heading cms-form__field--full' . ($cssClass !== '' ? ' ' . self::esc($cssClass) : '') . '"' . $static . '>'
                 . '<h' . $level . ' class="cms-form__section-title">' . self::esc($text) . '</h' . $level . '></div>';
         }
         if ($type === 'paragraph') {
             $text = FormI18n::pick($field['content'] ?? [], $locale);
 
-            return $text === '' ? '' : '<div class="cms-form__static cms-form__static--text cms-form__field--' . self::esc($width) . ($cssClass !== '' ? ' ' . self::esc($cssClass) : '') . '">'
+            return $text === '' ? '' : '<div class="cms-form__static cms-form__static--text cms-form__field--' . self::esc($width) . ($cssClass !== '' ? ' ' . self::esc($cssClass) : '') . '"' . $static . '>'
                 . self::richText($text) . '</div>';
         }
         if ($type === 'hidden') {
@@ -805,6 +834,8 @@ final class FormRenderer
     {
         self::$assetsQueued = false;
         self::$captchaAssets = false;
+        self::$conditionAssets = false;
+        self::$conditionPrinted = false;
         self::$captchaCssPrinted = false;
         self::$captchaJsPrinted = false;
         self::$assetsPrinted = false;

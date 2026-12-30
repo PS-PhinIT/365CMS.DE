@@ -80,6 +80,10 @@ final class DownloadHooks
             }, 70);
         }
 
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guard('Verwendungsindex', static fn () => DownloadUsageService::getInstance()->syncContent((string) $type, (int) $id));
+        }, 70);
+
         // Veröffentlichungs-Checkliste: Inhalte des gerade gespeicherten Beitrags für den Prüfpunkt „Downloads“.
         Hooks::addFilter('cms_prepare_post_save_payload', static function (mixed $payload = [], mixed $post = []): mixed {
             if (is_array($payload)) {
@@ -141,7 +145,7 @@ final class DownloadHooks
             $label = $lang === 'en' && $settings->string('nav_label_en') !== '' ? $settings->string('nav_label_en') : $settings->string('nav_label');
             $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
             $active = preg_match('#^(?:/en)?/downloads(?:/|$)#', $path) === 1;
-            echo Registry::navItem(DownloadRenderer::archiveUrl($lang), $label, $active, $context === 'mobile' ? 'mobile' : 'desktop');
+            echo Registry::navItem(DownloadRenderer::archiveUrl(DownloadRenderer::contentLocale()), $label, $active, $context === 'mobile' ? 'mobile' : 'desktop');
         } catch (\Throwable) {
         }
     }

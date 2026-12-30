@@ -89,26 +89,21 @@ aiAdminContractAssert(str_contains($files['quota'], '[self::USER_DAILY_CHARACTER
 aiAdminContractAssert(preg_match('/CREATE\s+TABLE|->exec\(/i', $files['quota']) !== 1, 'AiQuotaService führt bei jeder Instanziierung DDL aus.');
 aiAdminContractAssert(!str_contains($files['quota'], 'ensureTable'), 'AiQuotaService ruft weiterhin ensureTable() auf.');
 
-// Audit 4.3.6 (AIHUB-10, Entscheidung F8-8): use_ai_* sind derzeit nur für Admins wirksam und so gekennzeichnet.
+// Audit 4.3.6 (AIHUB-10), seit 4.4.3 (F8-8): Die Editor-Endpunkte für Beiträge und Seiten bleiben Admins vorbehalten. `use_ai_seo_meta` ist
+// deshalb „derzeit nur Admin“; die übrigen Rechte wirken mit einem Kontingent je Rolle (Verhalten: TESTS/ai-role-access).
 foreach (['translateEndpoint' => 'use_ai_translation', 'seoEndpoint' => 'use_ai_seo_meta'] as $endpoint => $capability) {
     $adminCheck = strpos($files[$endpoint], 'isAdmin()');
     $capabilityCheck = strpos($files[$endpoint], "'" . $capability . "'");
     aiAdminContractAssert($adminCheck !== false && $capabilityCheck !== false && $adminCheck < $capabilityCheck, $endpoint . ': Die Admin-Prüfung muss vor der Capability-Prüfung stehen.');
 }
-$adminOnly = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'];
-aiAdminContractAssert(
-    preg_match("/ADMIN_ONLY_CAPABILITIES\s*=\s*\[([^\]]*)\]/", $files['rolesModule'], $adminOnlyMatch) === 1
-        && array_diff($adminOnly, array_map(static fn (string $value): string => trim($value, " '\""), explode(',', $adminOnlyMatch[1]))) === [],
-    'RolesModule kennzeichnet use_ai_* nicht als „derzeit nur Admin“.'
-);
-aiAdminContractAssert(str_contains($files['rolesModule'], "'adminOnlyCapabilities' => self::ADMIN_ONLY_CAPABILITIES"), 'Die Rollenansicht erhält die nur für Admins wirksamen Rechte nicht.');
-aiAdminContractAssert(str_contains($files['rolesView'], 'derzeit nur Admin') && str_contains($files['rolesView'], '$adminOnlyCapabilities[$cap]'), 'Die Rollenmatrix zeigt den Hinweis „derzeit nur Admin“ nicht an.');
-aiAdminContractAssert(preg_match('/derzeit nur Admin.*\n(?:.*\n){0,2}\s*\'use_ai_translation\' => true/u', $files['roleDefinitions']) === 1, 'roles.php kennzeichnet die use_ai_*-Rechte des Redakteurs nicht als „derzeit nur Admin“.');
-aiAdminContractAssert(preg_match('/\| KI \|[^\n]*use_ai_seo_meta[^\n]*derzeit nur Admin/u', $files['rbacDoc']) === 1, 'RBAC.md führt use_ai_* ohne den Hinweis „derzeit nur Admin“.');
+aiAdminContractAssert(str_contains($files['rolesModule'], "ADMIN_ONLY_CAPABILITIES = ['use_ai_seo_meta'];"), 'RolesModule kennzeichnet use_ai_seo_meta nicht als „derzeit nur Admin“.');
+aiAdminContractAssert(str_contains($files['rolesModule'], "QUOTA_CAPABILITIES = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary'];"), 'RolesModule kennzeichnet die KI-Rechte mit Kontingent nicht.');
+aiAdminContractAssert(str_contains($files['rolesModule'], "'adminOnlyCapabilities' => self::ADMIN_ONLY_CAPABILITIES") && str_contains($files['rolesModule'], "'quotaCapabilities' => self::QUOTA_CAPABILITIES"), 'Die Rollenansicht erhält die Kennzeichnungen nicht.');
+aiAdminContractAssert(str_contains($files['rolesView'], '$adminOnlyCapabilities[$cap]') && str_contains($files['rolesView'], '$quotaCapabilities[$cap]'), 'Die Rollenmatrix zeigt die Kennzeichnungen nicht an.');
 aiAdminContractAssert(
     preg_match_all('/^\|[^\n]*use_ai_[^\n]*$/mu', $files['rbacDoc'], $rbacAiRows) > 0
-        && array_filter($rbacAiRows[0], static fn (string $row): bool => !str_contains($row, 'derzeit nur Admin')) === [],
-    'RBAC.md: eine Tabellenzeile mit use_ai_* (z. B. Rolle editor) trägt den Hinweis „derzeit nur Admin“ nicht.'
+        && array_filter($rbacAiRows[0], static fn (string $row): bool => !str_contains($row, 'Kontingent')) === [],
+    'RBAC.md: eine Tabellenzeile mit use_ai_* nennt das nötige Kontingent nicht.'
 );
 
 // Audit 4.3.6 (AIHUB-15): Fehlerobjekte ohne Meldung erzeugen keine „Array to string conversion“-Warnung und keine Meldung „Array“.

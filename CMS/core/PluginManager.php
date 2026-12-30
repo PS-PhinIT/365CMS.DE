@@ -50,6 +50,8 @@ class PluginManager
     private static ?self $instance = null;
     private array $plugins = [];
     private array $activePlugins = [];
+    /** 4.4.3: abgesicherter Modus; die Liste der aktiven Plugins bleibt bekannt, geladen ist keines. */
+    private bool $suspended = false;
 
     public static function instance(): self
     {
@@ -60,14 +62,14 @@ class PluginManager
     }
 
     /**
-     * Prüft ob ein Plugin aktiv ist.
+     * Prüft ob ein Plugin aktiv ist. Pausierte Plugins und der abgesicherte Modus zählen als nicht aktiv (4.4.3).
      *
      * @param string $slug Plugin-Slug (z. B. 'cms-companies')
      */
     public function isPluginActive(string $slug): bool
     {
         $slug = $this->canonicalPluginSlug($slug);
-        return in_array($slug, $this->activePlugins, true);
+        return !$this->suspended && in_array($slug, $this->activePlugins, true) && !isset(PluginGuard::paused()[$slug]);
     }
 
     public function isProtectedPlugin(string $slug): bool
@@ -89,7 +91,16 @@ class PluginManager
             return;
         }
 
+        PluginGuard::watch();
         $this->activePlugins = $this->getActivePlugins();
+        // 4.4.3 (V50-56): Notseite und abgesicherter Modus laden kein Plugin.
+        if (Services\Security\EmergencyAccessService::pluginsSuspended()) {
+            $this->suspended = true;
+            Hooks::doAction('plugins_loaded');
+
+            return;
+        }
+        $pausedPlugins = PluginGuard::paused();
 
         // In den Core integrierte Plugins (cms-feed, cms-downloads, cms-contact) nie mehr laden.
         $integratedPlugins = Services\IntegratedPluginService::getInstance();
@@ -123,30 +134,22 @@ class PluginManager
         }
 
         foreach ($availableBootstrapFiles as $pluginSlug => $pluginFile) {
-            if (!in_array($pluginSlug, $this->activePlugins, true)) {
+            if (!in_array($pluginSlug, $this->activePlugins, true) || isset($pausedPlugins[$pluginSlug])) {
                 continue;
             }
 
+            PluginGuard::loading($pluginSlug);
             try {
                 require_once $pluginFile;
                 Hooks::doAction('plugin_loaded', $pluginSlug);
             } catch (\Throwable $e) {
-                $context = [
-                    'plugin'    => $pluginSlug,
-                    'error'     => $e->getMessage(),
-                    'file'      => $e->getFile(),
-                    'line'      => $e->getLine(),
-                    'exception' => get_class($e),
-                ];
-                Logger::instance()->withChannel('plugins')->critical('Plugin caused a fatal error during load and was disabled.', $context);
-                if (class_exists(AuditLogger::class)) {
-                    AuditLogger::instance()->log(
-                        'plugin', 'plugin.load_error',
-                        sprintf('Plugin "%s" verursachte einen Fatal-Error und wurde automatisch deaktiviert.', $pluginSlug),
-                        'plugin', null, $context, 'critical'
-                    );
+                // Seit 4.4.3 pausiert statt deaktiviert: Es bleibt eingeschaltet, Grund und Fortsetzen stehen unter Plugins.
+                $fault = PluginGuard::reportThrowable($e);
+                if (!empty($fault['paused'])) {
+                    Services\FeatureHooks\AlertHooks::resolvePlugin($pluginSlug, Services\FeatureHooks\AlertHooks::PLUGIN_PAUSED);
                 }
-                $disabledPlugins[] = $pluginSlug;
+            } finally {
+                PluginGuard::loaded();
             }
         }
 
@@ -291,10 +294,18 @@ class PluginManager
             return $scanResult;
         }
 
+        // 4.4.3: erst laden, dann speichern. Bricht die Datei ab, bleibt das Plugin ausgeschaltet.
         $this->activePlugins[] = $plugin;
-        $this->saveActivePlugins();
+        try {
+            require_once $pluginFile;
+        } catch (\Throwable $e) {
+            $this->activePlugins = array_values(array_diff($this->activePlugins, [$plugin]));
+            Logger::instance()->withChannel('plugins')->error('Plugin could not be loaded during activation.', ['plugin' => $plugin, 'exception' => $e]);
 
-        require_once $pluginFile;
+            return 'Das Plugin bricht beim Laden ab und bleibt ausgeschaltet: ' . PluginGuard::cleanMessage($e->getMessage());
+        }
+        $this->saveActivePlugins();
+        PluginGuard::resume($plugin, 'activated');
         $this->runLifecycleCallback($plugin, 'activate');
         Hooks::doAction('plugin_activated', $plugin);
         AuditLogger::instance()->pluginAction('activate', $plugin);
@@ -544,11 +555,41 @@ class PluginManager
 
         $this->activePlugins = array_diff($this->activePlugins, [$plugin]);
         $this->saveActivePlugins();
+        PluginGuard::resume($plugin, 'deactivated');
         $this->runLifecycleCallback($plugin, 'deactivate');
         Hooks::doAction('plugin_deactivated', $plugin);
         AuditLogger::instance()->pluginAction('deactivate', $plugin);
 
         return true;
+    }
+
+    /** 4.4.3 (V50-56): Plugin von Hand pausieren; es bleibt eingeschaltet, wird aber nicht mehr geladen. */
+    public function pausePlugin(string $plugin): bool|string
+    {
+        $plugin = $this->canonicalPluginSlug($plugin);
+        if (!in_array($plugin, $this->activePlugins, true)) {
+            return 'Plugin ist nicht aktiviert.';
+        }
+        if (isset(PluginGuard::paused()[$plugin])) {
+            return 'Plugin ist bereits pausiert.';
+        }
+
+        return PluginGuard::pause($plugin) ? true : 'Die Pause konnte nicht gespeichert werden.';
+    }
+
+    /** 4.4.3 (V50-56): Pause aufheben. Stürzt das Plugin wieder ab, pausiert es der Fehlerschutz erneut. */
+    public function resumePlugin(string $plugin): bool|string
+    {
+        $plugin = $this->canonicalPluginSlug($plugin);
+        if (!isset(PluginGuard::paused()[$plugin])) {
+            return 'Plugin ist nicht pausiert.';
+        }
+        $scanResult = $this->securityScanPlugin($plugin);
+        if ($scanResult !== true) {
+            return $scanResult;
+        }
+
+        return PluginGuard::resume($plugin) ? true : 'Die Pause konnte nicht aufgehoben werden.';
     }
 
     /**
@@ -571,7 +612,10 @@ class PluginManager
         }
 
         $pluginFile = $pluginDir . '/' . $plugin . '.php';
-        if (file_exists($pluginFile)) {
+        // Plugins, die zuletzt beim Laden abstürzten, nicht noch einmal laden; ihr Aufräumcode entfällt dann.
+        if (PluginGuard::failsToLoad($plugin)) {
+            AuditLogger::instance()->log(AuditLogger::CAT_PLUGIN, 'plugin.uninstall_skipped', 'Plugin ohne eigenen Aufräumcode gelöscht, weil es beim Laden abstürzt. Seine Daten können in der Datenbank verblieben sein.', 'plugin', null, ['plugin' => $plugin], 'warning');
+        } elseif (file_exists($pluginFile)) {
             if (!in_array(realpath($pluginFile), get_included_files(), true)) {
                 try {
                     include_once $pluginFile;
@@ -592,6 +636,7 @@ class PluginManager
             return 'Plugin-Verzeichnis konnte nicht gelöscht werden.';
         }
 
+        PluginGuard::forget($plugin);
         Hooks::doAction('plugin_deleted', $plugin);
 
         return true;

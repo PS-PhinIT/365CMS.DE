@@ -300,30 +300,32 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                     </select>
                                 </div>
                                 <div class="mb-3">
-                                    <label for="fld-timezone" class="form-label">Zeitzone für Redaktionskalender und Community</label>
+                                    <label for="fld-timezone" class="form-label">Zeitzone</label>
                                     <select id="fld-timezone" name="timezone" class="form-select" aria-describedby="fld-timezone-hint">
-                                        <?php foreach ($timezones as $tz): ?>
-                                            <option value="<?php echo $tz; ?>" <?php echo $s['timezone'] === $tz ? 'selected' : ''; ?>><?php echo htmlspecialchars($tz); ?></option>
+                                        <?php foreach (array_unique([...$timezones, (string) $s['timezone']]) as $tz): ?>
+                                            <option value="<?php echo htmlspecialchars($tz); ?>" <?php echo $s['timezone'] === $tz ? 'selected' : ''; ?>><?php echo htmlspecialchars($tz); ?></option>
                                         <?php endforeach; ?>
                                     </select>
-                                    <div id="fld-timezone-hint" class="form-hint">Gilt nur für die Anzeige im Redaktionskalender und in der Community. Alle übrigen Zeitangaben (Veröffentlichungsplanung, Editor, Theme, Feeds, Datenbanksitzung) rechnen weiter in der Serverzeitzone aus <code>config/app.php</code> (Standard Europe/Berlin).</div>
+                                    <div id="fld-timezone-hint" class="form-hint">Gilt für die ganze Website. Beim Wechsel bleiben alle Zeitpunkte gleich, die angezeigten Uhrzeiten ändern sich: Aus 10:00 in Berlin wird 09:00 in London.</div>
                                 </div>
                                 <div class="row g-3">
                                     <div class="col-sm-6">
                                         <label for="fld-date_format" class="form-label">Datumsformat</label>
                                         <select id="fld-date_format" name="date_format" class="form-select">
-                                            <?php foreach (['d.m.Y' => '31.12.2025', 'Y-m-d' => '2025-12-31', 'm/d/Y' => '12/31/2025', 'd/m/Y' => '31/12/2025'] as $fmt => $example): ?>
-                                                <option value="<?php echo $fmt; ?>" <?php echo $s['date_format'] === $fmt ? 'selected' : ''; ?>><?php echo $example; ?> (<?php echo $fmt; ?>)</option>
+                                            <?php foreach (['long' => '31. Dez. 2025', 'd.m.Y' => '31.12.2025', 'Y-m-d' => '2025-12-31', 'm/d/Y' => '12/31/2025', 'd/m/Y' => '31/12/2025'] as $fmt => $example): ?>
+                                                <option value="<?php echo $fmt; ?>" <?php echo $s['date_format'] === $fmt ? 'selected' : ''; ?>><?php echo $example; ?> (<?php echo $fmt === 'long' ? 'ausgeschrieben' : $fmt; ?>)</option>
                                             <?php endforeach; ?>
                                         </select>
+                                        <div class="form-hint">Im Mitgliederbereich und im Redaktionskalender erscheint die ausgeschriebene Form als 31.12.2025.</div>
                                     </div>
                                     <div class="col-sm-6">
                                         <label for="fld-time_format" class="form-label">Zeitformat</label>
-                                        <select id="fld-time_format" name="time_format" class="form-select">
+                                        <select id="fld-time_format" name="time_format" class="form-select" aria-describedby="fld-time_format-hint">
                                             <?php foreach (['H:i' => '14:30', 'H:i:s' => '14:30:00', 'g:i A' => '2:30 PM'] as $fmt => $example): ?>
                                                 <option value="<?php echo $fmt; ?>" <?php echo $s['time_format'] === $fmt ? 'selected' : ''; ?>><?php echo $example; ?> (<?php echo $fmt; ?>)</option>
                                             <?php endforeach; ?>
                                         </select>
+                                        <div id="fld-time_format-hint" class="form-hint">Gilt im Mitgliederbereich und im Redaktionskalender.</div>
                                     </div>
                                 </div>
                             </div>
@@ -358,7 +360,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                     </div>
                                     <p class="cms-admin-info-box__text">
                                         Mail-Transport, Azure OAuth2, Microsoft Graph und Versand-Logs werden zentral unter
-                                        <a href="<?php echo htmlspecialchars($mailSettingsUrl); ?>">System → Mail &amp; Azure OAuth2</a>
+                                        <a href="<?php echo htmlspecialchars($mailSettingsUrl); ?>">Einstellungen → E-Mail &amp; OAuth2</a>
                                         verwaltet.
                                     </p>
                                 </div>
@@ -386,7 +388,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                         </div>
                                         <p class="cms-admin-info-box__text">
                                             Benutzer-, Registrierungs- und Authentifizierungsoptionen werden unter
-                                            <a href="<?php echo htmlspecialchars($userSettingsUrl); ?>">Benutzer &amp; Gruppen → Einstellungen</a>
+                                            <a href="<?php echo htmlspecialchars($userSettingsUrl); ?>">Benutzer → Einstellungen</a>
                                             verwaltet.
                                         </p>
                                     </div>
@@ -506,10 +508,10 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                         <div class="mb-3">
                             <label class="form-label" for="settingsEditorType">Standard-Editor</label>
                             <select name="editor_type" id="settingsEditorType" class="<?php echo htmlspecialchars($controlClass('editor_type', 'form-select'), ENT_QUOTES, 'UTF-8'); ?>" aria-describedby="<?php echo htmlspecialchars($controlDescribedBy('editor_type', ['settingsEditorTypeHint']), ENT_QUOTES, 'UTF-8'); ?>" aria-invalid="<?php echo $hasInvalidField('editor_type') ? 'true' : 'false'; ?>">
-                                <option value="editorjs" <?php echo $s['editor_type'] === 'editorjs' ? 'selected' : ''; ?>>Editor.js</option>
-                                <option value="suneditor" <?php echo $s['editor_type'] === 'suneditor' ? 'selected' : ''; ?>>SunEditor</option>
+                                <option value="editorjs" <?php echo $s['editor_type'] === 'editorjs' ? 'selected' : ''; ?>><?= htmlspecialchars(__('admin.settings.editor.block'), ENT_QUOTES, 'UTF-8') ?></option>
+                                <option value="suneditor" <?php echo $s['editor_type'] === 'suneditor' ? 'selected' : ''; ?>><?= htmlspecialchars(__('admin.settings.editor.classic'), ENT_QUOTES, 'UTF-8') ?></option>
                             </select>
-                            <small id="settingsEditorTypeHint" class="form-hint">Gilt für formatierte Textfelder wie die Vorstellung im Mitgliederprofil. Seiten und Beiträge verwenden immer Editor.js.</small>
+                            <small id="settingsEditorTypeHint" class="form-hint"><?= htmlspecialchars(__('admin.settings.editor.hint'), ENT_QUOTES, 'UTF-8') ?></small>
                         </div>
                         <div>
                             <label class="form-label" for="settingsPostEditorWidth">Beitrags-Editorbreite</label>

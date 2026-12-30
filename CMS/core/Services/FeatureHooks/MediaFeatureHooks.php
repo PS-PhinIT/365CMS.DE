@@ -57,7 +57,7 @@ final class MediaFeatureHooks
             }
         }, 61);
 
-        // 4.3.7: Auch die WebP-Massenkonvertierung (Performance → Medien-Optimierung) läuft im Cron weiter.
+        // 4.3.7: Auch die WebP-Massenkonvertierung (Einstellungen → Performance → Medien-Optimierung) läuft im Cron weiter.
         Hooks::addAction('cms_cron_hourly', static function (): void {
             try {
                 \CMS\Services\Media\WebpConversionService::getInstance()->continueInCron();
@@ -65,6 +65,15 @@ final class MediaFeatureHooks
                 Logger::instance()->withChannel('media')->warning('WebP-Konvertierung konnte im Cron nicht fortgesetzt werden.', ['exception' => $e->getMessage()]);
             }
         }, 62);
+
+        // 4.4.1: abgebrochene Uploads in Teilstücken nach 24 Stunden löschen.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            try {
+                \CMS\Services\Media\ChunkedUploadService::getInstance()->cleanupExpired();
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('media')->warning('Unvollständige Uploads konnten nicht gelöscht werden.', ['exception' => $e->getMessage()]);
+            }
+        }, 63);
 
         if (defined('CMS_MODE') && CMS_MODE === 'web') {
             Hooks::addAction('body_end', [self::class, 'printSchema'], 20);
@@ -100,6 +109,10 @@ final class MediaFeatureHooks
             'cms_knowledgebase_entry_saved' => ['kb_entry', false],
             'cms_knowledgebase_entry_deleted' => ['kb_entry', true],
         ];
+        // 4.4.0 (V44-02): Sprachfassungen zählen zum Inhalt; der Hook nennt dessen Typ und ID.
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guardUsage(static fn () => \CMS\Services\Media\MediaUsageIndex::getInstance()->reindexContent((string) $type, (int) $id));
+        }, 70);
         foreach ($hooks as $hook => [$type, $deleted]) {
             Hooks::addAction($hook, static function (mixed $id = 0) use ($type, $deleted): void {
                 self::guardUsage(static function () use ($type, $deleted, $id): void {

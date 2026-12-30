@@ -44,8 +44,8 @@ final class CronRunnerService
 
     /**
      * Audit 4.3.6 UPD-04: Zeitpunkt des letzten Laufs als root (Gruppe `cron`; leer = letzter Lauf als anderer Benutzer).
-     * 4.3.6 warnt nur (Log, `status`, `check`, Alarm `cron.as_root`); ab 4.4 verweigert der Cron den Lauf als root,
-     * außer mit der Konstante `CMS_CRON_ALLOW_ROOT`.
+     * Seit 4.4.0 weist `cron.php` einen solchen Aufruf auf der Konsole ab ({@see self::refusesRoot()}), außer mit der
+     * Konstante `CMS_CRON_ALLOW_ROOT`. Übrige Läufe als root (Webserver als root, `cli.php --allow-root`) warnen nur.
      */
     public const ROOT_RUN_SETTING = 'last_root_run_at';
     public const HOOK_RAN_AS_ROOT = 'cms_cron_ran_as_root';
@@ -460,8 +460,8 @@ final class CronRunnerService
 
     /**
      * Audit 4.3.6 UPD-04: Lauf als root festhalten. Als root gehören neu angelegte Dateien (Cache, Sperren, Sicherungen,
-     * Logs) root und sind für PHP im Webserver danach nicht mehr schreibbar. 4.3.6 warnt (Log-Kanal `cron`, Einstellung
-     * `cron.last_root_run_at`, Alarm `cron.as_root`); ein späterer Lauf als anderer Benutzer setzt die Warnung zurück.
+     * Logs) root und sind für PHP im Webserver danach nicht mehr schreibbar. Gewarnt wird über Log-Kanal `cron`, Einstellung
+     * `cron.last_root_run_at` und Alarm `cron.as_root`; ein späterer Lauf als anderer Benutzer setzt die Warnung zurück.
      * Unbekannte Kennung (null, ohne posix und /proc) ändert nichts.
      */
     public static function recordRunUser(?int $uid, string $user, string $task = 'all', string $source = 'cron-runner'): void
@@ -471,8 +471,8 @@ final class CronRunnerService
         }
         try {
             $settings = SettingsService::getInstance();
-            if ($uid === 0) {
-                \CMS\Logger::instance()->withChannel('cron')->warning('Cron läuft als root. Neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e). Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).', [
+            if ($uid === 0 && !self::rootAllowed()) {
+                \CMS\Logger::instance()->withChannel('cron')->warning('Cron läuft als root. Neue Dateien gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e). Seit 4.4.0 weist cron.php den Aufruf als root ab (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).', [
                     'task' => $task,
                     'source' => $source,
                 ]);
@@ -487,6 +487,31 @@ final class CronRunnerService
             }
         } catch (\Throwable) {
             // Die Warnung darf den Cron-Lauf nie beeinträchtigen.
+        }
+    }
+
+    /** Bewusst als root erlaubt (z. B. Container, in denen auch PHP als root läuft)? */
+    public static function rootAllowed(): bool
+    {
+        return defined('CMS_CRON_ALLOW_ROOT') && constant('CMS_CRON_ALLOW_ROOT') === true;
+    }
+
+    /** Muss `cron.php` diesen Aufruf abweisen? Nur Konsole; unbekannte Kennung (null) sperrt nicht. */
+    public static function refusesRoot(?int $uid, string $sapi = PHP_SAPI): bool
+    {
+        return $sapi === 'cli' && $uid === 0 && !self::rootAllowed();
+    }
+
+    /**
+     * Abgewiesenen Lauf nur in der Datenbank festhalten: Eine Logdatei gehörte sonst root. Der Admin zeigt ihn als
+     * gescheiterten Cron-Lauf, `status` und `check` nennen die Ursache.
+     */
+    public static function recordRefusedRootRun(string $task): void
+    {
+        self::getInstance()->recordRunStatus(false, $task, 'Als root gestartet und abgewiesen. Den Cron in der Crontab des Webserver-Benutzers eintragen.');
+        try {
+            SettingsService::getInstance()->set('cron', self::ROOT_RUN_SETTING, (string) time());
+        } catch (\Throwable) {
         }
     }
 
@@ -576,6 +601,8 @@ final class CronRunnerService
         $cronAdapter = CronExpressionAdapter::getInstance();
         $lastRunRaw = $settings->getString('cron', 'hourly_last_run', '');
         $lastRunTs = $lastRunRaw !== '' ? strtotime($lastRunRaw) : false;
+        // Ortszeit: Nach einem Wechsel der Zeitzone kann der letzte Lauf scheinbar in der Zukunft liegen und bremste sonst den nächsten.
+        $lastRunTs = $lastRunTs !== false && $lastRunTs > time() ? false : $lastRunTs;
         $isDueResult = $this->resolveHourlyDueState($cronAdapter, $scheduleExpression, $lastRunTs, $forceRun);
 
         if (!$isDueResult['is_due']) {
@@ -729,6 +756,8 @@ final class CronRunnerService
         $cronAdapter = CronExpressionAdapter::getInstance();
         $lastRunRaw = $settings->getString('cron', 'daily_last_run', '');
         $lastRunTs = $lastRunRaw !== '' ? strtotime($lastRunRaw) : false;
+        // Ortszeit: Nach einem Wechsel der Zeitzone kann der letzte Lauf scheinbar in der Zukunft liegen und bremste sonst den nächsten.
+        $lastRunTs = $lastRunTs !== false && $lastRunTs > time() ? false : $lastRunTs;
         $isDueResult = $this->resolveDailyDueState($cronAdapter, $scheduleExpression, $lastRunTs, $forceRun);
 
         if (!$isDueResult['is_due']) {

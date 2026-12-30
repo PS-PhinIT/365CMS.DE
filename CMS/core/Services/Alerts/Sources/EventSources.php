@@ -65,6 +65,8 @@ final class EventSources
         Hooks::addAction('cms_webhook_endpoint_disabled', $sources->webhookEndpointDisabled(...));
         Hooks::addAction('cms_webhook_endpoint_enabled', $sources->webhookEndpointBack(...));
         Hooks::addAction('cms_webhook_endpoint_deleted', $sources->webhookEndpointBack(...));
+        Hooks::addAction('cms_api_client_rejected', $sources->apiClientRejected(...));
+        Hooks::addAction('cms_api_client_changed', $sources->apiClientChanged(...));
     }
 
     public function cronRunFinished(mixed $task = '', mixed $success = false): void
@@ -82,12 +84,12 @@ final class EventSources
             'cron',
             'error',
             'Cron-Lauf „' . $task . '“ fehlgeschlagen',
-            'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Monitoring → Cron-Status.',
+            'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Website-Zustand → Cron-Job-Status.',
             ['task' => $task]
         ));
     }
 
-    /** Audit 4.3.6 UPD-04: Cron als root gestartet (4.3.6 nur Warnung; ab 4.4 Sperre mit Ausnahme CMS_CRON_ALLOW_ROOT). */
+    /** Audit 4.3.6 UPD-04: Cron als root gestartet (`cron.php` weist das auf der Konsole seit 4.4.0 ab, Ausnahme CMS_CRON_ALLOW_ROOT). */
     public function cronRanAsRoot(mixed $task = '', mixed $source = ''): void
     {
         $this->raise(new Alert(
@@ -97,8 +99,8 @@ final class EventSources
             'Cron läuft als root',
             'Der Cron („' . self::part($task, 'all') . '“, ' . self::part($source, 'cron') . ') ist als root gelaufen. Neue Dateien in cache/, '
             . 'Sicherungen und Logs gehören dann root und sind für PHP im Webserver nicht mehr schreibbar. Den Cron in der Crontab des '
-            . 'Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. Ab 4.4 verweigert '
-            . 'der Cron den Lauf als root (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
+            . 'Webserver-Benutzers eintragen (crontab -u <Webserver-Benutzer> -e) und root-eigene Dateien zurückgeben. Seit 4.4.0 weist '
+            . 'cron.php den Aufruf als root ab (Ausnahme: Konstante CMS_CRON_ALLOW_ROOT).',
             ['task' => self::part($task, 'all'), 'source' => self::part($source, 'cron')]
         ));
     }
@@ -137,7 +139,7 @@ final class EventSources
             'backup',
             'error',
             'Sicherung „' . $type . '“ fehlgeschlagen',
-            'Die Sicherung vom Typ „' . $type . '“ ist gescheitert (Fehlercode ' . self::part($errorCode, 'failed') . '). Details stehen unter System → Backup und im Log-Kanal „backup“.',
+            'Die Sicherung vom Typ „' . $type . '“ ist gescheitert (Fehlercode ' . self::part($errorCode, 'failed') . '). Details stehen unter Werkzeuge → Backups und im Log-Kanal „backup“.',
             ['type' => $type, 'error_code' => self::part($errorCode, 'failed')]
         ));
     }
@@ -167,7 +169,7 @@ final class EventSources
             'backup',
             'error',
             'Sicherung nicht einspielbar',
-            'Die wöchentliche Prüfung einer geplanten Sicherung ist gescheitert. Unter System → Backups die Sicherung prüfen und eine neue erstellen; Details stehen im Log-Kanal „backup“.',
+            'Die wöchentliche Prüfung einer geplanten Sicherung ist gescheitert. Unter Werkzeuge → Backups die Sicherung prüfen und eine neue erstellen; Details stehen im Log-Kanal „backup“.',
             ['backup' => self::part($backupName, 'unknown')]
         ));
     }
@@ -179,7 +181,7 @@ final class EventSources
             'offsite',
             'error',
             'Offsite-Kopie fehlgeschlagen',
-            'Eine Sicherung konnte nicht an das Offsite-Ziel übertragen werden. Der tägliche Cron versucht es erneut; Details stehen unter System → Backup und im Log-Kanal „backup.offsite“.',
+            'Eine Sicherung konnte nicht an das Offsite-Ziel übertragen werden. Der tägliche Cron versucht es erneut; Details stehen unter Werkzeuge → Backups und im Log-Kanal „backup.offsite“.',
             ['backup' => self::part($backupName, 'unknown')]
         ));
     }
@@ -207,7 +209,7 @@ final class EventSources
             'update',
             'critical',
             'Kritisches Core-Update ' . $latest . ' verfügbar',
-            'Für 365CMS ist ein als kritisch markiertes Update auf Version ' . $latest . ' verfügbar (installiert: ' . $current . '). Bitte zeitnah unter System → Updates installieren.',
+            'Für 365CMS ist ein als kritisch markiertes Update auf Version ' . $latest . ' verfügbar (installiert: ' . $current . '). Bitte zeitnah unter Updates installieren.',
             ['latest_version' => $latest, 'current_version' => $current]
         ));
     }
@@ -237,7 +239,7 @@ final class EventSources
             'schema',
             'critical',
             'Datenbank-Update fehlgeschlagen',
-            'Das Datenbank-Update ist gescheitert; die Installation läuft mit einem älteren Schema. Details stehen im Audit-Log (system.schema.update_failed). Das Update lässt sich unter System → Updates oder mit „php cli.php db:upgrade“ erneut starten.',
+            'Das Datenbank-Update ist gescheitert; die Installation läuft mit einem älteren Schema. Details stehen im Audit-Log (system.schema.update_failed). Das Update lässt sich unter Updates oder mit „php cli.php db:upgrade“ erneut starten.',
             ['exception' => self::className($exceptionClass)]
         ));
     }
@@ -259,7 +261,7 @@ final class EventSources
             'webhook',
             'warning',
             'Webhook-Empfänger #' . $id . ' abgeschaltet',
-            'Der Webhook-Empfänger #' . $id . ' wurde nach wiederholten Fehlschlägen abgeschaltet; offene Zustellungen wurden aufgegeben. Unter System → Webhooks lässt er sich prüfen und wieder einschalten.',
+            'Der Webhook-Empfänger #' . $id . ' wurde nach wiederholten Fehlschlägen abgeschaltet; offene Zustellungen wurden aufgegeben. Unter Einstellungen → Webhooks lässt er sich prüfen und wieder einschalten.',
             ['endpoint_id' => $id, 'reason' => mb_substr(trim((string) (is_scalar($reason) ? $reason : '')), 0, 120)]
         ));
     }
@@ -268,6 +270,37 @@ final class EventSources
     {
         $id = (int) $id;
         $this->resolve('webhook.endpoint_disabled:' . $id, 'Der Webhook-Empfänger #' . $id . ' ist wieder aktiv oder wurde entfernt.');
+    }
+
+    /** Verwaltete API (4.4.0, V44-04): gesperrter Client wird weiter benutzt, Geheimnisse werden durchprobiert. */
+    public function apiClientRejected(mixed $id = 0, mixed $reason = ''): void
+    {
+        $id = (int) $id;
+        $reasons = [
+            'revoked' => 'Eine widerrufene Integration wird weiter benutzt.',
+            'expired' => 'Eine abgelaufene Integration wird weiter benutzt.',
+            'paused' => 'Eine abgeschaltete Integration wird weiter benutzt.',
+            'ip' => 'Die Zugangsdaten werden von einer nicht erlaubten IP-Adresse aus benutzt.',
+            'wrong_kind' => 'Die Zugangsdaten werden auf dem falschen Weg benutzt.',
+            'wrong_secret' => 'Für eine Integration kommen gehäuft falsche Geheimnisse an.',
+            'too_many_failures' => 'Von einer IP-Adresse kommen so viele fehlgeschlagene Anmeldungen, dass sie vorübergehend gesperrt ist.',
+        ];
+        if (!is_string($reason) || !isset($reasons[$reason])) {
+            return;
+        }
+        $this->raise(new Alert(
+            $id > 0 ? 'api.client:' . $id : 'api.login_failures',
+            'security',
+            'warning',
+            $id > 0 ? 'API-Integration #' . $id . ' abgelehnt' : 'Fehlgeschlagene Anmeldungen an der API',
+            $reasons[$reason] . ' Einzelheiten stehen unter Einstellungen → API-Integrationen.',
+            ['client_id' => $id, 'reason' => $reason]
+        ));
+    }
+
+    public function apiClientChanged(mixed $id = 0): void
+    {
+        $this->resolve('api.client:' . (int) $id, 'Die API-Integration #' . (int) $id . ' wurde bearbeitet.');
     }
 
     private function raise(Alert $alert): void

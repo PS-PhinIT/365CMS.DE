@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Logik der Seite *Monitoring → Alarme* (`/admin/monitor-email-alerts`, seit 4.3.0): Übersicht der offenen und
+ * Logik der Seite *Website-Zustand → Alarme* (`/admin/monitor-email-alerts`, seit 4.3.0): Übersicht der offenen und
  * unbestätigten Alarme, Alarm-Einstellungen, Plugin-Alarmtypen (W3.7), Bestätigen, Entwarnen (seit 4.3.3) und Testalarm.
  * Ändern, Bestätigen, Entwarnen und Testalarm verlangen `manage_alerts`; das Ansehen regelt die Seite.
  */

@@ -274,7 +274,7 @@
     function initNativeUploader() {
         var form = document.getElementById('uploadForm');
         var input = document.getElementById('uploadFiles');
-        if (!form || !input || typeof window.fetch !== 'function') {
+        if (!form || !input || typeof window.cmsUploadFile !== 'function') {
             return;
         }
 
@@ -307,23 +307,23 @@
             var effectiveTargetPath = uploadPath;
             var sequence = Promise.resolve();
 
-            files.forEach(function (file) {
+            files.forEach(function (file, index) {
                 sequence = sequence.then(function () {
-                    var formData = new FormData();
-                    formData.append('file', file, file.name);
-                    formData.append('path', uploadPath);
-                    formData.append('csrf_token', csrfToken);
-
-                    return fetchJson(uploadUrl, {
-                        method: 'POST',
-                        body: formData,
-                        credentials: 'same-origin'
-                    }).then(function (payload) {
-                        if (payload && payload.new_token) {
-                            csrfToken = String(payload.new_token);
-                            input.dataset.csrfToken = csrfToken;
+                    // Große Dateien gehen in Teilstücken (upload-chunks.js), unabhängig von den PHP-Grenzen.
+                    return window.cmsUploadFile({
+                        url: uploadUrl,
+                        file: file,
+                        path: uploadPath,
+                        token: csrfToken,
+                        chunkSize: Number(input.dataset.chunkSize) || 0,
+                        onToken: function (token) {
+                            csrfToken = token;
+                            input.dataset.csrfToken = token;
+                        },
+                        onProgress: function (part) {
+                            setElementText(statusElement, 'Datei ' + (index + 1) + ' von ' + files.length + ': ' + file.name + ' – ' + Math.floor(part * 100) + ' %');
                         }
-
+                    }).then(function (payload) {
                         successCount += 1;
                         if (payload && payload.path) {
                             effectiveTargetPath = resolveParentPath(payload.path);
@@ -333,11 +333,6 @@
                             detail: payload && payload.path ? payload.path : 'Datei erfolgreich hochgeladen.'
                         });
                     }).catch(function (error) {
-                        if (error && error.payload && error.payload.new_token) {
-                            csrfToken = String(error.payload.new_token);
-                            input.dataset.csrfToken = csrfToken;
-                        }
-
                         errorCount += 1;
                         renderUploadResult(resultsElement, 'danger', {
                             title: file.name,
@@ -1020,6 +1015,38 @@
             });
         });
 
+        // Auswahl und Alternativtexte als je ein JSON-Feld senden: PHP verwirft Felder jenseits von max_input_vars ohne Meldung.
+        function packBulkFields(withAltTexts) {
+            var altTexts = {};
+            document.querySelectorAll('[form="' + bulkFormId + '"][name^="alt_texts["]').forEach(function (input) {
+                var path = input.name.slice('alt_texts['.length, -1);
+                if (withAltTexts && selectedPaths.has(path)) {
+                    altTexts[path] = input.value;
+                }
+                input.disabled = true;
+            });
+            document.querySelectorAll('.bulk-row-check').forEach(function (checkbox) {
+                checkbox.disabled = true;
+            });
+            [['item_paths_json', Array.from(selectedPaths)], ['alt_texts_json', altTexts]].forEach(function (entry) {
+                var field = bulkForm.querySelector('input[name="' + entry[0] + '"]') || document.createElement('input');
+                field.type = 'hidden';
+                field.name = entry[0];
+                field.value = JSON.stringify(entry[1]);
+                bulkForm.appendChild(field);
+            });
+        }
+
+        // Zurück im Browser: Felder wieder bedienbar machen.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted && bulkForm) {
+                document.querySelectorAll('.bulk-row-check, [form="' + bulkFormId + '"][name^="alt_texts["]').forEach(function (input) {
+                    input.disabled = false;
+                });
+                setSubmittingState(bulkForm, false);
+            }
+        });
+
         if (bulkForm) {
             bulkForm.addEventListener('submit', function (event) {
                 if (bulkForm.dataset.submitting === '1') {
@@ -1086,6 +1113,7 @@
                     return;
                 }
                 bulkForm.dataset.confirmed = '';
+                packBulkFields(bulkActionField.value === 'alt_text_update');
 
                 setSubmittingState(bulkForm, true);
             });

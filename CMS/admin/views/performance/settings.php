@@ -183,6 +183,8 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
                 <button type="submit" class="btn btn-primary">Einstellungen speichern</button>
             </div>
         </form>
+
+        <?php require __DIR__ . '/loading-settings.php'; ?>
     </div>
 </div>
 <script <?= \CMS\Security::instance()->nonceAttr() ?>>

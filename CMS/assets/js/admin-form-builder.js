@@ -1,5 +1,5 @@
 /**
- * Formular-Baukasten (Admin → Inhalte → Formulare → Bearbeiten).
+ * Formular-Baukasten (Formulare → Formulare → Bearbeiten).
  *
  * Verwaltet die Feldliste eines Formulars im Browser: hinzufügen, bearbeiten, duplizieren, löschen und
  * sortieren (Ziehen und Ablegen, Pfeil-Schaltflächen, Alt + Pfeiltasten). Beim Speichern gehen die Felder als
@@ -80,6 +80,7 @@
         copy.css_class = String(copy.css_class || '');
         copy.privacy_url = String(copy.privacy_url || '');
         copy.level = Number(copy.level) || 3;
+        copy.conditions = copy.conditions && Array.isArray(copy.conditions.rules) ? copy.conditions : null;
         copy.options = Array.isArray(copy.options) ? copy.options : [];
         copy.validation = copy.validation && typeof copy.validation === 'object' && !Array.isArray(copy.validation) ? copy.validation : {};
         return copy;
@@ -189,6 +190,20 @@
             options.push({ value: value, label: { de: parts[1] || value, en: parts[2] || '' } });
         });
         return options.slice(0, Number(config.maxOptions) || 100);
+    }
+
+    // Regeln anderer Felder folgen einem geänderten Feldnamen.
+    function renameReferences(from, to) {
+        if (!from || from === to) {
+            return;
+        }
+        fields.forEach(function (field) {
+            (field.conditions ? field.conditions.rules : []).forEach(function (rule) {
+                if (rule.field === from) {
+                    rule.field = to;
+                }
+            });
+        });
     }
 
     function markDirty() {
@@ -424,9 +439,15 @@
             }, { max: 64 });
             nameInput.pattern = '[a-z][a-z0-9_]{0,63}';
             nameInput.spellcheck = false;
+            var nameBefore = field.name;
+            nameInput.addEventListener('focus', function () {
+                nameBefore = field.name;
+            });
             nameInput.addEventListener('blur', function () {
                 field.name = uniqueName(slug(nameInput.value) || field.type, index);
                 nameInput.value = field.name;
+                renameReferences(nameBefore, field.name);
+                nameBefore = field.name;
                 refreshSummary();
             });
             basics.row.appendChild(control(t.name, nameInput, t.nameHint));
@@ -435,7 +456,9 @@
                 hint: type === 'consent' ? t.consentHint : '',
                 onChange: function (locale, value) {
                     if (locale === 'de' && field._autoName) {
+                        var oldName = field.name;
                         field.name = uniqueName(slug(value) || field.type, index);
+                        renameReferences(oldName, field.name);
                         nameInput.value = field.name;
                     }
                     refreshSummary();
@@ -536,12 +559,15 @@
             editor.appendChild(rules.wrap);
         }
 
+        editor.appendChild(buildConditions(field, refreshSummary));
+
         if (!isStatic(type)) {
             var advanced = section(t.sectionAdvanced);
             if (['text', 'email', 'textarea', 'select', 'radio'].indexOf(type) !== -1) {
                 var roles = { '': t.roleNone };
                 if (type === 'text') {
                     roles.name = t.roleName;
+                    roles.reference = t.roleReference;
                 }
                 if (type === 'email') {
                     roles.email = t.roleEmail;
@@ -579,6 +605,118 @@
         }
 
         return editor;
+    }
+
+    // ── Bedingte Anzeige ───────────────────────────────────────────────
+
+    function buildConditions(field, refreshSummary) {
+        var part = section(t.sectionConditions);
+        var sources = fields.filter(function (other) {
+            return other !== field && !isStatic(other.type) && other.type !== 'file';
+        });
+        var body = el('div', 'col-12');
+        part.row.appendChild(body);
+
+        function rebuild(focusLast) {
+            body.textContent = '';
+            body.appendChild(el('p', 'form-hint', sources.length ? t.conditionsHint : t.conditionsNone));
+            var rules = field.conditions ? field.conditions.rules : [];
+            if (rules.length > 1) {
+                var match = select(field.conditions.match === 'any' ? 'any' : 'all', { all: t.matchAll, any: t.matchAny }, function (value) {
+                    field.conditions.match = value;
+                });
+                match.classList.add('w-auto', 'mb-2');
+                match.setAttribute('aria-label', t.conditionsMatch);
+                body.appendChild(match);
+            }
+            rules.forEach(function (rule, position) {
+                body.appendChild(buildRule(rule, position));
+            });
+            if (sources.length && rules.length < (config.maxConditions || 10)) {
+                var add = el('button', 'btn btn-sm', t.conditionAdd);
+                add.type = 'button';
+                add.addEventListener('click', function () {
+                    if (!field.conditions) {
+                        field.conditions = { match: 'all', rules: [] };
+                    }
+                    var source = sources[0];
+                    field.conditions.rules.push({ field: source.name, op: 'equals', value: source.options.length ? source.options[0].value : (source.type === 'checkbox' || source.type === 'consent' ? '1' : '') });
+                    markDirty();
+                    refreshSummary();
+                    rebuild(true);
+                });
+                body.appendChild(add);
+            }
+            if (focusLast) {
+                var added = body.querySelector('.cms-fb__rule:last-of-type select');
+                if (added) {
+                    added.focus();
+                }
+            }
+        }
+
+        function buildRule(rule, position) {
+            var row = el('div', 'cms-fb__rule d-flex flex-wrap gap-2 mb-2');
+            var names = {};
+            sources.forEach(function (source) {
+                names[source.name] = fieldTitle(source) + ' (' + source.name + ')';
+            });
+            if (!names[rule.field]) {
+                names[rule.field] = rule.field;
+            }
+            var fieldSelect = select(rule.field, names, function (value) {
+                rule.field = value;
+                rule.value = '';
+                rebuild();
+            });
+            fieldSelect.setAttribute('aria-label', t.conditionField);
+            var operatorSelect = select(rule.op, config.conditionOperators || {}, function (value) {
+                rule.op = value;
+                rebuild();
+            });
+            operatorSelect.setAttribute('aria-label', t.conditionOperator);
+            [fieldSelect, operatorSelect].forEach(function (node) {
+                node.classList.add('w-auto', 'mw-100');
+                row.appendChild(node);
+            });
+            if (rule.op !== 'empty' && rule.op !== 'not_empty') {
+                var source = sources.filter(function (other) { return other.name === rule.field; })[0];
+                var value;
+                if (source && source.options.length) {
+                    var choices = {};
+                    source.options.forEach(function (option) {
+                        choices[option.value] = texts(option.label).de || option.value;
+                    });
+                    if (!Object.prototype.hasOwnProperty.call(choices, rule.value)) {
+                        choices[rule.value] = rule.value || '–';
+                    }
+                    value = select(rule.value, choices, function (next) { rule.value = next; });
+                } else if (source && (source.type === 'checkbox' || source.type === 'consent')) {
+                    if (rule.value !== '1') {
+                        rule.value = '';
+                    }
+                    value = select(rule.value, { 1: t.yes, '': t.no }, function (next) { rule.value = next; });
+                } else {
+                    value = textInput(rule.value, function (next) { rule.value = next; }, { max: 200 });
+                }
+                value.setAttribute('aria-label', t.conditionValue);
+                value.classList.add('w-auto', 'mw-100');
+                row.appendChild(value);
+            }
+            row.appendChild(iconButton('trash', t.conditionRemove, function () {
+                field.conditions.rules.splice(position, 1);
+                if (!field.conditions.rules.length) {
+                    field.conditions = null;
+                }
+                markDirty();
+                refreshSummary();
+                rebuild();
+            }, 'text-danger'));
+            return row;
+        }
+
+        rebuild();
+        return part.wrap;
     }
 
     // ── Liste ──────────────────────────────────────────────────────────
@@ -622,6 +760,9 @@
             var title = fieldTitle(field);
             titleNode.textContent = title;
             metaNode.textContent = isStatic(field.type) ? '' : field.name + (field.required ? ' · ' + t.requiredShort : '');
+            if (field.conditions) {
+                metaNode.textContent += (metaNode.textContent ? ' · ' : '') + t.conditional;
+            }
             // Der zugängliche Name beginnt mit dem sichtbaren Text (WCAG 2.5.3), die Aktion folgt dahinter.
             summary.setAttribute('aria-label', (title + ' ' + metaNode.textContent).trim() + ', ' + (index === openIndex ? t.close : t.edit));
         };

@@ -41,7 +41,7 @@ const page = (body) => '<!DOCTYPE html><html lang="de"><head><meta charset="utf-
   + `<script src="/assets/js/cms-csp-runtime.js" nonce="${NONCE}"></script>`
   + `<script nonce="${NONCE}">window.CMS_COOKIECONSENT_CONFIG=` + JSON.stringify(consentConfig) + ';</script>'
   + `<script src="/assets/js/cookieconsent-init.js" nonce="${NONCE}" defer></script>`
-  + `<script src="/assets/js/cms-embed-consent.js" nonce="${NONCE}" defer></script>`
+  + `<script src="/assets/js/cms-embed-consent.js" data-cms-embed-allowed="${JSON.stringify(input.allowed).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" nonce="${NONCE}" defer></script>`
   + '<link rel="stylesheet" href="/assets/css/editorjs-content.css">'
   + '</head><body><main>' + body + '</main></body></html>';
 

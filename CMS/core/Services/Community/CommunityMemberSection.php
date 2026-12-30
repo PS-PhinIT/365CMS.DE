@@ -22,7 +22,6 @@ use CMS\Services\Community\Repository\TopicRepository;
 use CMS\Services\Community\Repository\UserStatsRepository;
 use CMS\Services\Community\Service\CommunityAccess;
 use CMS\Services\Community\Service\ModerationService;
-use CMS\Services\Community\Service\NotificationDispatcher;
 use CMS\Services\Community\Service\ProfileService;
 use CMS\Services\Community\Service\ReportService;
 use CMS\Services\Community\Service\SubscriptionService;
@@ -65,7 +64,7 @@ final class CommunityMemberSection
             'csrf' => 'core',
             'dashboard_widget' => [
                 'title' => 'Community',
-                'description' => 'Deine Themen, Beiträge und Abos im Forum.',
+                'description' => \CMS\Member\MemberI18n::fixed('Deine Themen, Beiträge und Abos im Forum.'),
                 'color' => '#7c3aed',
                 'stats_callback' => [self::class, 'stats'],
             ],
@@ -84,7 +83,7 @@ final class CommunityMemberSection
         } catch (\Throwable) {
         }
 
-        return ['count' => $count, 'label' => $count === 1 ? 'Beitrag im Forum' : 'Beiträge im Forum'];
+        return ['count' => $count, 'label' => \CMS\Member\MemberI18n::fixed($count === 1 ? 'Beitrag im Forum' : 'Beiträge im Forum')];
     }
 
     // ── Reiter ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -388,7 +387,9 @@ final class CommunityMemberSection
             . '<textarea class="form-control" id="cc-signature" name="signature" rows="3" maxlength="' . ProfileService::SIGNATURE_MAX . '" aria-describedby="cc-signature-help">' . $e($signature) . '</textarea>'
             . '<div class="form-text" id="cc-signature-help">' . $e(I18n::t('community.member.signature_help', ['max' => ProfileService::SIGNATURE_MAX, 'lines' => ProfileService::SIGNATURE_LINES])) . '</div></div>'
             . '<div><button type="submit" class="btn">' . $e(I18n::t('community.member.signature_save')) . '</button>'
-            . ' <a class="btn btn-link" href="' . $e(Urls::member($userId, I18n::requestLocale())) . '">' . $e(I18n::t('community.member.view_profile')) . '</a></div></form>';
+            // Ohne Beiträge gibt es kein öffentliches Profil (404), dann auch keinen Link.
+            . (ProfileService::instance()->profile($userId, $userId) === null ? '' : ' <a class="btn btn-link" href="' . $e(Urls::member($userId, I18n::requestLocale())) . '">' . $e(I18n::t('community.member.view_profile')) . '</a>')
+            . '</div></form>';
     }
 
     private static function renderModeration(int $userId, \Closure $e): void

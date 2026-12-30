@@ -51,7 +51,7 @@ class SchemaManager
      * und Übernahmen auf großen Tabellen laufen nur im Datenbank-Update, nicht im Web-Request (DOC_PLAN/v4/4.3.6-AUDIT.md F8-1).
      *
      * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (eigene Felder und Inhaltstypen) und die Spalte
-     * `custom_fields_json` an `posts`, `pages`, `post_revisions` und `page_revisions` (Services\Content\CustomFields, V44-01).
+     * `custom_fields_json` an `posts`, `pages`, `post_revisions`, `page_revisions`, `downloads_items` und `kb_entries` (Services\Content\CustomFields, V44-01).
      */
     public const SCHEMA_VERSION = 'v30';
 
@@ -120,7 +120,7 @@ class SchemaManager
 
     /**
      * v29 (Release 4.3.6): Tabellen, die bis 4.3.5 nur zur Laufzeit entstanden (`spam_blacklist` beim ersten Öffnen von
-     * Sicherheit → Antispam, `monitoring_trends` beim ersten Cron-Snapshot). Auf frischen Installationen fehlten sie, und jede
+     * Einstellungen → Anti-Spam, `monitoring_trends` beim ersten Cron-Snapshot). Auf frischen Installationen fehlten sie, und jede
      * Kommentar- und Formulareinsendung bzw. jeder Aufruf der Monitor-Seiten schrieb einen Datenbankfehler ins Protokoll
      * (RACE-06, REFS-25). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
@@ -131,14 +131,17 @@ class SchemaManager
     /**
      * v30 (Release 4.4.0): Definitionen der eigenen Felder; die Werte stehen als versioniertes JSON in `custom_fields_json` am
      * Inhalt (D44-01). Dazu eigene Inhaltstypen, ihre Einträge und deren Revisionen (D44-02, eine Tabelle für alle Typen;
-     * Services\Content\Types). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     * Services\Content\Types), die Sprachfassungen aller Inhalte und deren Versionen (D44-04; Services\Content\Translation) sowie
+     * die Links der Inhalte mit ihrem Prüfstand (V44-15; Services\Links), die Bearbeitungssperren (V50-07;
+     * Services\Content\EditLockService) und die Clients der verwalteten API (V44-04; Services\PublicApi). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *
      * @var list<string>
      */
-    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions'];
+    public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
+        'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'];
 
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
-    public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions'];
+    public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
     /**
      * Spalten, die das Zielschema mindestens braucht (zusätzlich zu den Tabellen aus FEATURE_TABLES, FEATURE_TABLES_V26,
@@ -155,7 +158,8 @@ class SchemaManager
         'passkey_credentials' => ['user_verified'],
         'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json'],
         'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
-        'kb_entries' => ['expires_at', 'review_due_at'],
+        'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
+        'downloads_items' => ['custom_fields_json'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
         'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
         'login_attempts' => ['action'],
@@ -172,10 +176,17 @@ class SchemaManager
         'spam_blacklist' => ['id', 'type', 'value', 'created_at'],
         'monitoring_trends' => ['id', 'captured_hour', 'captured_at', 'response_time_ms', 'response_status_code', 'response_has_error', 'disk_used_percent', 'disk_free_bytes', 'disk_total_bytes', 'cron_last_run_at', 'cron_lag_minutes', 'created_at', 'updated_at'],
         'custom_field_groups' => ['id', 'name', 'slug', 'target_types_json', 'settings_json', 'sort_order', 'is_active', 'created_at', 'updated_at'],
-        'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
+        'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'settings_json', 'parent_id', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
         'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
         'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
+        'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
+        'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at'],
+        'link_targets' => ['id', 'url_hash', 'kind', 'url', 'host', 'status', 'http_status', 'reason', 'final_url', 'fail_count', 'first_failed_at', 'checked_at', 'next_check_at', 'ignored_at', 'created_at'],
+        'link_usages' => ['id', 'target_id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'edit_url', 'link_text', 'occurrences', 'seen_at'],
+        'content_edit_locks' => ['id', 'content_type', 'content_id', 'user_id', 'locked_at', 'heartbeat_at', 'saved_by', 'saved_at', 'saved_version', 'saved_session'],
+        'api_clients' => ['id', 'client_id', 'name', 'description', 'kind', 'secret_hash', 'secret_version', 'scopes_json', 'types_json', 'locales_json', 'allowed_ips_json', 'rate_limit', 'window_start', 'window_count', 'status', 'expires_at', 'last_used_at', 'last_failed_at', 'last_failure', 'created_by', 'created_at', 'updated_at', 'rotated_at', 'revoked_at'],
+        'api_client_usage' => ['id', 'api_client_id', 'day', 'request_count', 'rejected_count'],
     ];
 
     /**
@@ -399,7 +410,7 @@ class SchemaManager
                 category_id INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                 content_updated_at DATETIME DEFAULT NULL,
                 planned_at DATETIME DEFAULT NULL,
                 expires_at DATETIME DEFAULT NULL,
@@ -663,7 +674,7 @@ class SchemaManager
                 meta_description TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                 content_updated_at DATETIME DEFAULT NULL,
                 planned_at DATETIME DEFAULT NULL,
                 expires_at DATETIME DEFAULT NULL,
@@ -708,7 +719,7 @@ class SchemaManager
                 author_id INT UNSIGNED DEFAULT NULL,
                 author_display_name VARCHAR(150) DEFAULT NULL,
                 author_display_url VARCHAR(500) DEFAULT NULL,
-                published_at TIMESTAMP NULL,
+                published_at DATETIME DEFAULT NULL,
                     content_updated_at DATETIME DEFAULT NULL,
                 revision_type VARCHAR(20) NOT NULL DEFAULT 'legacy',
                 created_by INT UNSIGNED DEFAULT NULL,
@@ -1055,7 +1066,7 @@ class SchemaManager
                 id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 post_id BIGINT UNSIGNED NOT NULL,
                 tag_id INT UNSIGNED NOT NULL,
-                sort_at TIMESTAMP NULL DEFAULT NULL,
+                sort_at DATETIME DEFAULT NULL,
                 UNIQUE KEY unique_post_tag (post_id, tag_id),
                 INDEX idx_tag_id (tag_id),
                 INDEX idx_post_tag_rel_tag_sort (tag_id, sort_at, post_id),
@@ -1232,6 +1243,7 @@ class SchemaManager
                 published_at DATETIME NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 UNIQUE KEY uniq_downloads_items_slug (slug),
                 UNIQUE KEY uniq_downloads_items_legacy (legacy_id),
                 INDEX idx_downloads_items_status (status, updated_at),
@@ -1508,6 +1520,7 @@ class SchemaManager
                 expiry_notified_at DATETIME DEFAULT NULL,
                 review_notified_at DATETIME DEFAULT NULL,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                custom_fields_json LONGTEXT DEFAULT NULL,
                 UNIQUE KEY uniq_slug (slug),
                 KEY idx_keyword (keyword),
                 KEY idx_active_priority (is_active, priority),
@@ -2429,6 +2442,8 @@ class SchemaManager
                 help_text VARCHAR(255) DEFAULT NULL,
                 rules_json TEXT DEFAULT NULL,
                 options_json TEXT DEFAULT NULL,
+                settings_json TEXT DEFAULT NULL,
+                parent_id INT UNSIGNED DEFAULT NULL,
                 sort_order INT NOT NULL DEFAULT 0,
                 is_public TINYINT(1) NOT NULL DEFAULT 1,
                 is_searchable TINYINT(1) NOT NULL DEFAULT 0,
@@ -2506,6 +2521,141 @@ class SchemaManager
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 KEY idx_entry (entry_id, id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Revisionen der Einträge'",
+
+            // ── v30 (Release 4.4.0, V44-02): Sprachfassungen. `site_id` ist für mehrere Websites vorgesehen (D44-20), `scope_id`
+            // trennt die Adressen der Einträge je Inhaltstyp. Deutsch und Englisch sind Spiegel der Inhaltsspalten (D44-05).
+            'content_translations' => "CREATE TABLE IF NOT EXISTS {$p}content_translations (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                entity_type VARCHAR(30) NOT NULL,
+                entity_id INT UNSIGNED NOT NULL,
+                scope_id INT UNSIGNED NOT NULL DEFAULT 0,
+                locale VARCHAR(10) NOT NULL,
+                slug VARCHAR(200) DEFAULT NULL,
+                title VARCHAR(255) NOT NULL DEFAULT '',
+                content_json LONGTEXT DEFAULT NULL,
+                excerpt TEXT DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                meta_json TEXT DEFAULT NULL,
+                source_locale VARCHAR(10) DEFAULT NULL,
+                source_version CHAR(40) DEFAULT NULL,
+                method VARCHAR(20) NOT NULL DEFAULT 'edit',
+                updated_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                published_at DATETIME DEFAULT NULL,
+                UNIQUE KEY uniq_entity_locale (site_id, entity_type, entity_id, locale),
+                UNIQUE KEY uniq_locale_slug (site_id, entity_type, scope_id, locale, slug),
+                KEY idx_locale_status (locale, status, entity_type)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen der Inhalte'",
+
+            'content_translation_revisions' => "CREATE TABLE IF NOT EXISTS {$p}content_translation_revisions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                entity_type VARCHAR(30) NOT NULL,
+                entity_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL,
+                snapshot_json LONGTEXT NOT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                KEY idx_entity_locale (entity_type, entity_id, locale, id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen: frühere Versionen'",
+
+            // ── v30 (Release 4.4.0, V44-15): Links der Inhalte. Ein Ziel wird einmal geprüft, auch wenn es oft verlinkt ist.
+            'link_targets' => "CREATE TABLE IF NOT EXISTS {$p}link_targets (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                url_hash CHAR(40) NOT NULL,
+                kind VARCHAR(10) NOT NULL,
+                url TEXT NOT NULL,
+                host VARCHAR(255) NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'new',
+                http_status SMALLINT UNSIGNED DEFAULT NULL,
+                reason VARCHAR(190) DEFAULT NULL,
+                final_url TEXT DEFAULT NULL,
+                fail_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                first_failed_at DATETIME DEFAULT NULL,
+                checked_at DATETIME DEFAULT NULL,
+                next_check_at DATETIME DEFAULT NULL,
+                ignored_at DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                UNIQUE KEY uniq_url_hash (url_hash),
+                KEY idx_kind_due (kind, next_check_at),
+                KEY idx_status (status, ignored_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Broken Link Checker: Linkziele und Prüfstand'",
+
+            'link_usages' => "CREATE TABLE IF NOT EXISTS {$p}link_usages (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                target_id INT UNSIGNED NOT NULL,
+                source_type VARCHAR(30) NOT NULL,
+                source_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                source_title VARCHAR(255) NOT NULL DEFAULT '',
+                source_status VARCHAR(20) NOT NULL DEFAULT '',
+                edit_url VARCHAR(255) NOT NULL DEFAULT '',
+                link_text VARCHAR(190) NOT NULL DEFAULT '',
+                occurrences SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                seen_at DATETIME NOT NULL,
+                UNIQUE KEY uniq_usage (target_id, source_type, source_id, locale),
+                KEY idx_source (source_type, source_id),
+                KEY idx_seen (seen_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Broken Link Checker: Fundstellen der Links'",
+
+            // ── v30 (Release 4.4.0, V50-07): Wer bearbeitet gerade, wer hat zuletzt gespeichert. Unix-Zeiten, weil nur Abstände zählen
+            // (kein Sprung bei der Zeitumstellung); user_id 0 = frei.
+            'content_edit_locks' => "CREATE TABLE IF NOT EXISTS {$p}content_edit_locks (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                content_type VARCHAR(30) NOT NULL,
+                content_id BIGINT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL DEFAULT 0,
+                locked_at INT UNSIGNED NOT NULL DEFAULT 0,
+                heartbeat_at INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_by INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_at INT UNSIGNED NOT NULL DEFAULT 0,
+                saved_version VARCHAR(60) NOT NULL DEFAULT '',
+                saved_session CHAR(32) NOT NULL DEFAULT '',
+                UNIQUE KEY uniq_content (content_type, content_id),
+                KEY idx_heartbeat (heartbeat_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Bearbeitungssperren für Beiträge und Seiten'",
+
+            // ── v30 (Release 4.4.0, V44-04): Integrationen der verwalteten API. Das Geheimnis steht nur als Hash hier, Zeiten als
+            // Unix-Zeit (0 = nie).
+            'api_clients' => "CREATE TABLE IF NOT EXISTS {$p}api_clients (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                client_id CHAR(20) NOT NULL,
+                name VARCHAR(100) NOT NULL,
+                description VARCHAR(500) NOT NULL DEFAULT '',
+                kind VARCHAR(10) NOT NULL DEFAULT 'client',
+                secret_hash VARCHAR(255) NOT NULL,
+                secret_version INT UNSIGNED NOT NULL DEFAULT 1,
+                scopes_json TEXT NOT NULL,
+                types_json TEXT NOT NULL,
+                locales_json TEXT NOT NULL,
+                allowed_ips_json TEXT NOT NULL,
+                rate_limit SMALLINT UNSIGNED NOT NULL DEFAULT 60,
+                window_start INT UNSIGNED NOT NULL DEFAULT 0,
+                window_count INT UNSIGNED NOT NULL DEFAULT 0,
+                status VARCHAR(10) NOT NULL DEFAULT 'active',
+                expires_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_used_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_failed_at INT UNSIGNED NOT NULL DEFAULT 0,
+                last_failure VARCHAR(30) NOT NULL DEFAULT '',
+                created_by INT UNSIGNED NOT NULL DEFAULT 0,
+                created_at INT UNSIGNED NOT NULL DEFAULT 0,
+                updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+                rotated_at INT UNSIGNED NOT NULL DEFAULT 0,
+                revoked_at INT UNSIGNED NOT NULL DEFAULT 0,
+                UNIQUE KEY uniq_client_id (client_id),
+                KEY idx_created_by (created_by)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Integrationen der verwalteten API'",
+
+            'api_client_usage' => "CREATE TABLE IF NOT EXISTS {$p}api_client_usage (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                api_client_id INT UNSIGNED NOT NULL,
+                day DATE NOT NULL,
+                request_count INT UNSIGNED NOT NULL DEFAULT 0,
+                rejected_count INT UNSIGNED NOT NULL DEFAULT 0,
+                UNIQUE KEY uniq_client_day (api_client_id, day),
+                KEY idx_day (day)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Anfragen je Integration und Tag, ohne IP-Adressen'",
         ];
     }
 
@@ -3448,7 +3598,7 @@ class SchemaManager
         $this->ensureColumnExists(
             $this->prefix . 'post_tag_rel',
             'sort_at',
-            "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at TIMESTAMP NULL DEFAULT NULL"
+            "ALTER TABLE {$this->prefix}post_tag_rel ADD COLUMN sort_at DATETIME DEFAULT NULL"
         );
 
         // v30 (4.4.0, V44-01): Werte der eigenen Felder am Inhalt und in seinen Revisionen.
@@ -3458,6 +3608,11 @@ class SchemaManager
                 'custom_fields_json',
                 "ALTER TABLE {$this->prefix}{$valueTable} ADD COLUMN custom_fields_json LONGTEXT DEFAULT NULL"
             );
+        }
+
+        // v30 (4.4.0, V44-09): nur für Installationen mit einem Zwischenstand von 4.4.0; sonst kommen die Spalten aus dem CREATE.
+        foreach (['settings_json' => 'TEXT DEFAULT NULL AFTER options_json', 'parent_id' => 'INT UNSIGNED DEFAULT NULL AFTER settings_json'] as $column => $definition) {
+            $this->ensureColumnExists($this->prefix . 'custom_fields', $column, "ALTER TABLE {$this->prefix}custom_fields ADD COLUMN {$column} {$definition}");
         }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).
@@ -3541,6 +3696,17 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v29) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+
+        // v30 (4.4.0, V44-05): Veröffentlichungszeiten als DATETIME, nach den Übernahmen von v29 (sie schreiben noch Zeitpunkte).
+        try {
+            foreach (\CMS\Services\Schema\SchemaV30::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v30) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
     }
 

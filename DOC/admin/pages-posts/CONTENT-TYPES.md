@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhaltstypen
 
-> **Stand:** 2026-12-29 | **Version:** 4.4.0 (in Entwicklung) | **Status:** noch nicht veröffentlicht
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Routen:** `/admin/content-types` (Recht `manage_settings`, nur Administratoren), `/admin/content-entries?type=<schlüssel>` (Rechte je Typ) | **CSRF-Aktionen:** `admin_content_types`, `admin_content_entries`
 
 ## English (summary)
@@ -34,7 +34,7 @@ Für Konten mit nur `edit_content_<schlüssel>` gilt:
 - Ein geplanter Eintrag ist noch nicht erschienen: Jede Änderung daran geht wieder in die Freigabe.
 - Aus dem Papierkorb holen sie nur Einträge zurück, die sie selbst hineingelegt haben.
 
-Beide stehen unter *Benutzer & Gruppen → Rollen*. Administratoren haben sie immer. Bilder kann im Block-Editor hochladen, wer Administrator ist oder Beiträge schreiben darf; andere Konten wählen aus der Mediathek.
+Beide stehen unter *Benutzer → Rollen & Rechte*. Administratoren haben sie immer. Bilder kann im Block-Editor hochladen, wer Administrator ist oder Beiträge schreiben darf; andere Konten wählen aus der Mediathek.
 
 ### Einträge
 
@@ -47,6 +47,26 @@ Beide stehen unter *Benutzer & Gruppen → Rollen*. Administratoren haben sie im
 - **Papierkorb:** in der Liste des Typs und unter *Papierkorb*; der Slug ist dort frei und kommt beim Wiederherstellen zurück, solange er nicht neu vergeben ist.
 - **Export/Import:** Typ *Inhaltstypen (Definitionen)* und *Einträge eigener Inhaltstypen*. Definitionen laufen zuerst; Einträge eines unbekannten Typs lehnt der Import mit Meldung ab. Beim Überschreiben bleiben Schlüssel und Adressanfang dieser Installation.
 - **Eigene Felder:** Jeder Typ steht bei Feldgruppen als Ziel zur Wahl ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)).
+
+### Strukturierte Daten
+
+*Inhaltstypen → Typ → Strukturierte Daten* legt fest, als was Suchmaschinen die Einträge lesen (seit 4.4.2). Titel, Kurztext und Beitragsbild kommen aus dem Eintrag, alles andere aus eigenen Feldern oder einem festen Wert.
+
+| Art | Ausgabe | Pflichtangaben |
+|---|---|---|
+| Standort | `LocalBusiness` | Straße, Ort |
+| Termin | `Event` | Beginn; Ort oder Adresse der Online-Teilnahme |
+| Stelle | `JobPosting` | Beschreibung; Ort und Land oder Homeoffice mit Land |
+| Produkt | `Product` mit `Offer` | Preis, Währung |
+
+- Zur Auswahl stehen nur öffentliche Felder des Typs mit passender Feldart. Private Felder gelangen nie in die Ausgabe.
+- Fehlt eine Pflichtangabe oder ist sie ungültig, bleibt der Eintrag eine allgemeine Seite. Der Editor des Eintrags zeigt, was fehlt.
+- Auswahlwerte dürfen deutsch sein: „Vollzeit“, „Monat“, „auf Lager“ oder „abgesagt“ übersetzt das CMS.
+- Öffnungszeiten stehen je Zeile, zum Beispiel „Mo–Fr 9:00–12:00, 13:00–17:00“.
+- Export und Import der Inhaltstypen nehmen die Zuordnung mit.
+- Plugins ändern die Ausgabe über den Filter `cms_entry_schema` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)).
+
+Geprüft ist die Gültigkeit gegen das Vokabular von schema.org. Ob Google ein Rich-Suchergebnis zeigt, entscheidet Google; der *Test für Rich-Suchergebnisse* sagt, ob die Seite dafür in Frage kommt.
 
 ### Öffentliche Ansicht
 

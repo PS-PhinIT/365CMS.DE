@@ -147,7 +147,7 @@ function cms_get_default_archive_base(string $type, string $locale = 'de'): stri
     $locale = cms_resolve_archive_locale($locale);
 
     return match ($type) {
-        'category' => $locale === 'en' ? 'category' : 'kategorie',
+        'category' => $locale !== 'de' ? 'category' : 'kategorie',
         'tag' => 'tag',
         default => '',
     };

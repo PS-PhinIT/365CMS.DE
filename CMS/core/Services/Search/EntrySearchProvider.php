@@ -46,6 +46,11 @@ final class EntrySearchProvider extends AbstractTableSearchProvider
         return 'content_entries';
     }
 
+    protected function translationType(): string
+    {
+        return 'content_entry';
+    }
+
     protected function scopeCondition(): string
     {
         return 'c.content_type_id = ' . $this->type->id;

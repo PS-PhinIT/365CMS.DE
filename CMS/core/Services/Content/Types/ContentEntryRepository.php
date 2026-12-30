@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -67,15 +69,21 @@ final class ContentEntryRepository
                  WHERE e.content_type_id = ? AND (e.slug_en = ? OR e.slug = ?) ORDER BY (e.slug_en = ?) DESC, e.id ASC LIMIT 1",
                 [$type->id, $slug, $slug, $slug]
             )
+            : (($translatedId = LocaleRegistry::isTableLocale($locale) ? TranslationRepository::getInstance()->findIdBySlug('content_entry', $slug, $locale, $type->id) : null) !== null
+            ? $this->db->get_row(
+                "SELECT e.*, u.display_name AS author_name FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
+                 WHERE e.content_type_id = ? AND e.id = ? LIMIT 1",
+                [$type->id, $translatedId]
+            )
             : $this->db->get_row(
                 "SELECT e.*, u.display_name AS author_name FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
                  WHERE e.content_type_id = ? AND e.slug = ? LIMIT 1",
                 [$type->id, $slug]
-            );
+            ));
         if ($row === null) {
             return null;
         }
-        $row = (array) $row;
+        $row = TranslationRepository::getInstance()->hydrate('content_entry', (array) $row, $locale);
 
         // Nur englisch gepflegte Einträge haben keine deutsche Ansicht (wie Seiten).
         return $locale === 'de' && trim((string) $row['title']) === '' ? null : $row;
@@ -163,7 +171,7 @@ final class ContentEntryRepository
         return (int) $this->db->get_var(
             "SELECT COUNT(*) FROM {$this->table} WHERE content_type_id = ? AND id <> ? AND (slug = ? OR slug_en = ?)",
             [$type->id, $ignoreId, $slug, $slug]
-        ) > 0;
+        ) > 0 || TranslationRepository::getInstance()->slugTaken('content_entry', $slug, $ignoreId, null, $type->id);
     }
 
     /** @return array{0:string, 1:list<mixed>} */

@@ -78,7 +78,7 @@ T::run('AP-14.5: Datum, relative Zeit und Zahlen in der Seitensprache (Audit 4.2
 
     T::same(['vor 2 Minuten', 'vor 2 Minuten', '2 minutes ago'], [time_ago($now - 125), time_ago($now - 125, 'de'), time_ago($now - 125, 'en')], 'time_ago(): ohne Sprache deutsch wie bis 4.3.3, mit en englisch');
     T::same(['vor 1 Stunde', '1 hour ago', 'Gestern', 'Yesterday', 'vor 3 Tagen', '3 days ago'], [time_ago($now - 3700, 'de'), time_ago($now - 3700, 'en'), time_ago($now - 90000, 'de'), time_ago($now - 90000, 'en'), time_ago($now - 3 * 86400 - 10, 'de'), time_ago($now - 3 * 86400 - 10, 'en_US')], 'Stunden und Tage');
-    T::same(['Gerade eben', 'Just now', 'In der Zukunft', 'In the future', 'vor 2 Jahren', '2 years ago', '-'], [time_ago($now - 5, 'de'), time_ago($now - 5, 'en'), time_ago($now + 600, 'de'), time_ago($now + 600, 'en'), time_ago($now - 2 * 31536000 - 10, 'fr'), time_ago($now - 2 * 31536000 - 10, 'EN'), time_ago('kein Datum', 'en')], 'Rückfalltexte; unbekannte Sprache ergibt Deutsch');
+    T::same(['Gerade eben', 'Just now', 'In der Zukunft', 'In the future', '2 years ago', '2 years ago', '-'], [time_ago($now - 5, 'de'), time_ago($now - 5, 'en'), time_ago($now + 600, 'de'), time_ago($now + 600, 'en'), time_ago($now - 2 * 31536000 - 10, 'fr'), time_ago($now - 2 * 31536000 - 10, 'EN'), time_ago('kein Datum', 'en')], 'Rückfalltexte; weitere Sprachen (4.4.0) auf Englisch wie das Theme');
 });
 
 T::run('AP-14.5: Theme-Vorlagen ohne feste deutsche Bedientexte, Sprachschlüssel in de und en (Audit 4.2)', static function (): void {

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Cookie-Manager & Einwilligung
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/cookie-manager` (Alt-Route `/admin/cookies`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cookies` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -39,7 +39,7 @@ Durchsucht `CMS/themes/`, `CMS/includes/` und `CMS/assets/js/` sowie die Analyti
 | `cookie_banner_position`, `cookie_banner_theme` | Position und Darstellung (`light` oder `dark`; Standard hell) |
 | `cookie_banner_text`, `cookie_essential_text` | Texte |
 | `cookie_accept_text`, `cookie_reject_text` | Button-Beschriftungen |
-| `cookie_policy_url` | Link zur Datenschutzerklärung. Seit 4.3.6 gilt er nur, wenn er extern ist (`https://…`) oder auf eine veröffentlichte Seite zeigt; sonst verlinkt der Banner die unter *Recht → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`, `Legal\LegalPageLinks::privacyUrl()`) und ohne eine solche gar nicht (vorher fest `/datenschutz`, auf frischen Installationen eine 404-Seite). Ein leeres (oder ungültiges) Feld speichert seit 4.3.6 einen leeren Wert (= zugeordnete Datenschutzerklärung) statt `/datenschutz`. Die Zuordnung der Datenschutzerklärung setzt `cookie_policy_url` und seit 4.3.6 auch `forms.privacy_url` |
+| `cookie_policy_url` | Link zur Datenschutzerklärung. Seit 4.3.6 gilt er nur, wenn er extern ist (`https://…`) oder auf eine veröffentlichte Seite zeigt; sonst verlinkt der Banner die unter *Einstellungen → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`, `Legal\LegalPageLinks::privacyUrl()`) und ohne eine solche gar nicht (vorher fest `/datenschutz`, auf frischen Installationen eine 404-Seite). Ein leeres (oder ungültiges) Feld speichert seit 4.3.6 einen leeren Wert (= zugeordnete Datenschutzerklärung) statt `/datenschutz`. Die Zuordnung der Datenschutzerklärung setzt `cookie_policy_url` und seit 4.3.6 auch `forms.privacy_url` |
 | `cookie_lifetime_days` | Gültigkeit der Entscheidung in Tagen (1–365, Standard 182); danach fragt der Banner erneut |
 | `cookie_matomo_*` | Matomo-Details: selbst gehostete URL, Site-ID, Hosting-Region, IP-Anonymisierung, ohne Cookies, DNT, Log-Aufbewahrung, DSGVO-Hinweis |
 
@@ -48,6 +48,7 @@ Durchsucht `CMS/themes/`, `CMS/includes/` und `CMS/assets/js/` sowie die Analyti
 1. `CookieConsentService::render()` gibt Stylesheet und `cookieconsent-init.js` aus (nur bei aktivem Modul `legal` und aktiviertem Consent; nie im Adminbereich).
 2. Der Besucher wählt Kategorien; die Entscheidung wird als Cookie `cc_cookie` (Pfad `/`, `SameSite=Lax`, `Secure` unter HTTPS) gespeichert.
 3. Server- und Clientseite fragen die Zustimmung ab: `CookieConsentService::hasConsentForCategory('analytics')` bzw. `hasConsentForService('youtube')`. `SeoAnalyticsRenderer` lädt GA4/Matomo/GTM/Pixel nur mit Zustimmung.
+   Seit 4.4.2 erhalten GA4 und Tag Manager nach dem Laden den Stand der Einwilligung über den Google Consent Mode v2 ([ANALYTICS.md](../seo/ANALYTICS.md#google-consent-mode-v2)).
 4. `/cookie-einstellungen` zeigt die Einstellungsseite zum Ändern oder Widerrufen.
 5. Widerruf: Nimmt der Besucher eine Kategorie zurück, deren Anbieter auf der Seite schon geladen ist, löscht `cms-analytics.js` dessen Cookies (Matomo `_pk_*`, Google `_ga*`, `_gid`, `_gat*`, `_gcl_*`, Meta `_fbp`, `_fbc`) und lädt die Seite neu.
 
@@ -55,12 +56,12 @@ Im Dialog „Auswahl anpassen“ sind optionale Kategorien nicht vorausgewählt;
 
 ### Einbettungen mit Einwilligung (Externe Medien)
 
-Editor.js-Einbettungen von YouTube, Vimeo und Google Maps gibt der Server nie als `<iframe>` aus, sondern als Platzhalter mit Anbieterhinweis, Schaltfläche „Video laden“ bzw. „Karte laden“ und Link zum Anbieter (`CMS\Services\EditorJs\EmbedConsent`). Erst `CMS/assets/js/cms-embed-consent.js` setzt das `<iframe>`:
+Editor.js-Einbettungen fremder Anbieter gibt der Server nie als `<iframe>` aus, sondern als Platzhalter mit Anbieterhinweis, Schaltfläche „Video laden“ bzw. „Karte laden“ und Link zum Anbieter (`CMS\Services\EditorJs\EmbedConsent`). Erst `CMS/assets/js/cms-embed-consent.js` setzt das `<iframe>`:
 
 - nach einem Klick auf die Schaltfläche, nur für diese Einbettung und diesen Seitenaufruf,
-- oder für alle Einbettungen, wenn im Banner die Kategorie `external_media` (bzw. der Dienst `youtube`, `vimeo` oder `google_maps`) gewählt ist. Bei aktivem Banner bietet der Platzhalter dafür „Externe Medien künftig ohne Rückfrage laden“ an; ein Widerruf entfernt die so geladenen Einbettungen wieder.
+- oder für alle Einbettungen, wenn im Banner die Kategorie `external_media` (bzw. der Dienst des Anbieters, z. B. `youtube`) gewählt ist. Bei aktivem Banner bietet der Platzhalter dafür „Externe Medien künftig ohne Rückfrage laden“ an; ein Widerruf entfernt die so geladenen Einbettungen wieder.
 
-Eingebettet wird nur in der datensparsamen Form: YouTube über `www.youtube-nocookie.com`, Vimeo mit `dnt=1`, Google Maps über `www.google.com/maps/embed`. Die CSP erlaubt in `frame-src` genau diese drei Hosts neben der eigenen Website. Andere Dienste (CodePen, X, Instagram usw.) erscheinen als Link. Dasselbe gilt für `<iframe>` dieser drei Anbieter in einem HTML-Block. Ist der Consent-Banner aus, bleibt die Zwei-Klick-Lösung; ohne Kategorie `external_media` fehlt nur die Option „künftig ohne Rückfrage“.
+Eingebettet wird nur in der datensparsamen Form: YouTube über `www.youtube-nocookie.com`, Vimeo mit `dnt=1`, Google Maps über `www.google.com/maps/embed`. Seit 4.4.0 kommen Dailymotion, Twitch, Wistia, Loom, TikTok, Facebook-Videos und eingetragene PeerTube- und SharePoint-Server hinzu ([VIDEO.md](../pages-posts/VIDEO.md)). Die CSP erlaubt in `frame-src` genau die Hosts dieses Katalogs (`EditorJs\EmbedProviders`) neben der eigenen Website; der Cookie-Manager führt je Anbieter einen Dienst. Andere Dienste (CodePen, X, Instagram usw.) erscheinen als Link. Dasselbe gilt für `<iframe>` dieser Anbieter in einem HTML-Block. Ist der Consent-Banner aus, bleibt die Zwei-Klick-Lösung; ohne Kategorie `external_media` fehlt nur die Option „künftig ohne Rückfrage“.
 
 ### Plugin- und Theme-Integration
 

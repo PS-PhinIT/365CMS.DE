@@ -1,0 +1,192 @@
+/* 365CMS – Seitentabellen mit Vorlage (4.4.0, V44-12). Tabellen ohne Vorlage laden diese Datei nicht. */
+
+.cms-site-table-wrap--layout {
+    --cms-table-surface: var(--surface, var(--bg-primary, Canvas));
+    --cms-table-line: color-mix(in srgb, currentColor 16%, transparent);
+    --cms-table-tint: color-mix(in srgb, currentColor 5%, var(--cms-table-surface));
+    --cms-table-space-y: .65rem;
+    --cms-table-space-x: .85rem;
+    container-type: inline-size;
+    font-family: var(--font-sans, inherit);
+    margin: 1.5rem 0;
+}
+
+.cms-site-table-wrap--compact { --cms-table-space-y: .4rem; --cms-table-space-x: .7rem; }
+.cms-site-table-wrap--dense { --cms-table-space-y: .25rem; --cms-table-space-x: .55rem; }
+
+.cms-site-table-wrap--layout .cms-site-table-title { margin: 0 0 .25rem; }
+.cms-site-table-wrap--layout .cms-site-table-description { margin: 0 0 .5rem; }
+.cms-site-table-wrap--layout .cms-site-table-actions { font-size: .85em; margin: 0 0 .5rem; }
+
+.cms-site-table-wrap--layout .cms-site-table-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+    margin: 0 0 .75rem;
+    font-size: .875rem;
+}
+
+.cms-site-table-wrap--layout .cms-site-table-toolbar__search { display: grid; gap: .25rem; flex: 0 1 20rem; }
+
+.cms-site-table-wrap--layout .cms-site-table-toolbar__search-input {
+    width: 100%;
+    padding: .5rem .65rem;
+    border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+    border-radius: 6px;
+    background: var(--cms-table-surface);
+    color: inherit;
+    font: inherit;
+}
+
+.cms-site-table-scroll { overflow-x: auto; }
+.cms-site-table-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.cms-site-table-wrap--layout .cms-site-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: .9rem;
+}
+
+.cms-site-table-wrap--dense .cms-site-table { font-size: .82rem; }
+
+.cms-site-table-wrap--layout .cms-site-table caption { padding: 0 0 .5rem; text-align: left; font-weight: 600; }
+
+.cms-site-table-wrap--layout .cms-site-table th,
+.cms-site-table-wrap--layout .cms-site-table td {
+    padding: var(--cms-table-space-y) var(--cms-table-space-x);
+    border: 0;
+    border-bottom: 1px solid var(--cms-table-line);
+    background: var(--cms-table-surface);
+    color: inherit;
+    font-size: inherit;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: 1.45;
+    text-align: left;
+    text-transform: none;
+    vertical-align: top;
+    /* Wörter bleiben ganz; reicht der Platz nicht, rollt die Tabelle. */
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+/* Zeilenfarben eines Themes nicht übernehmen: Sie gehören zum gewählten Stil. */
+.cms-site-table-wrap--layout .cms-site-table tbody tr > * { background: var(--cms-table-surface); }
+
+.cms-site-table-wrap--layout .cms-site-table thead th {
+    border-bottom: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+    font-weight: 700;
+    vertical-align: bottom;
+}
+
+.cms-site-table-wrap--layout .cms-site-table tbody th { font-weight: 600; }
+
+.cms-site-table-wrap--layout .cms-site-table .cms-site-table__cell--number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.cms-site-table-wrap--layout .cms-site-table--stripe tbody tr:nth-child(even) > *,
+.cms-site-table-wrap--layout .cms-site-table--hover tbody tr:hover > *,
+.cms-site-table-wrap--layout .cms-site-table--highlighted tbody tr:hover > * { background: var(--cms-table-tint); }
+
+.cms-site-table-wrap--layout .cms-site-table--cell-border th,
+.cms-site-table-wrap--layout .cms-site-table--cell-border td { border-right: 1px solid var(--cms-table-line); }
+.cms-site-table-wrap--layout .cms-site-table--cell-border tr > :first-child { border-left: 1px solid var(--cms-table-line); }
+.cms-site-table-wrap--layout .cms-site-table--cell-border thead th { border-top: 1px solid var(--cms-table-line); }
+
+.cms-site-table-wrap--sticky .cms-site-table tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    border-right: 1px solid var(--cms-table-line);
+}
+
+.cms-site-table-wrap--layout .cms-site-table__sort {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .35rem;
+    min-height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+}
+
+.cms-site-table__image {
+    display: block;
+    width: auto;
+    max-width: 6rem;
+    height: auto;
+    max-height: 5rem;
+    margin: 0;
+    border-radius: 4px;
+    object-fit: contain;
+}
+
+.cms-site-table__bool { white-space: nowrap; }
+.cms-site-table__bool--yes { font-weight: 600; }
+
+.cms-site-table-source { margin: .5rem 0 0; font-size: .8rem; }
+
+.cms-site-table-wrap--layout .cms-site-table-pagination__list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .75rem; }
+
+.cms-site-table-wrap--layout .cms-site-table-pagination__button {
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    padding: .25rem .6rem;
+    border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+    border-radius: 6px;
+    background: var(--cms-table-surface);
+    color: inherit;
+    font: inherit;
+    font-size: .85rem;
+    cursor: pointer;
+}
+
+.cms-site-table-wrap--layout .cms-site-table-pagination__button.is-active { border-width: 2px; font-weight: 700; }
+.cms-site-table-wrap--layout .cms-site-table-pagination__button:disabled { opacity: .5; cursor: default; }
+
+/* Karten statt Zeilen, wenn der Platz fehlt; die Beschriftung kommt aus `data-label`. */
+@container (max-width: 34rem) {
+    .cms-site-table-wrap--cards .cms-site-table,
+    .cms-site-table-wrap--cards .cms-site-table tbody,
+    .cms-site-table-wrap--cards .cms-site-table tr,
+    .cms-site-table-wrap--cards .cms-site-table td { display: block; }
+
+    .cms-site-table-wrap--cards .cms-site-table thead { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+    .cms-site-table-wrap--cards .cms-site-table thead tr { display: contents; }
+    .cms-site-table-wrap--cards .cms-site-table thead th { display: block; padding: .25rem 0; border: 0; background: none; font-size: .82rem; }
+    .cms-site-table-wrap--cards:not(.cms-site-table-wrap--interactive) .cms-site-table thead { display: none; }
+
+    .cms-site-table-wrap--cards .cms-site-table tbody tr {
+        margin: .75rem 0 0;
+        overflow: hidden;
+        border: 1px solid var(--cms-table-line);
+        border-radius: 8px;
+        background: var(--cms-table-surface);
+    }
+
+    .cms-site-table-wrap--cards .cms-site-table tbody td {
+        position: relative;
+        min-height: 2rem;
+        padding: .3rem .85rem .3rem calc(42% + .85rem);
+        border: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .cms-site-table-wrap--cards .cms-site-table tbody .cms-site-table__cell--number { text-align: left; white-space: normal; }
+
+    .cms-site-table-wrap--cards .cms-site-table tbody td:empty { display: none; }
+    .cms-site-table-wrap--cards .cms-site-table tbody td::before { content: attr(data-label); position: absolute; left: .85rem; width: calc(42% - .5rem); font-weight: 600; }
+    .cms-site-table-wrap--cards .cms-site-table tbody td[colspan] { padding-left: .85rem; }
+    .cms-site-table-wrap--cards .cms-site-table tbody td[colspan]::before { content: none; }
+}

@@ -4,7 +4,7 @@
  *
  * Funktionsbereiche registrieren Regeln über `DataRetentionService::registerRule()` (typisch in ihrer
  * Klasse unter `CMS\Services\FeatureHooks`). Der tägliche Cron ruft `prune()` auf, die Übersicht
- * *System → Datenaufbewahrung* zeigt Frist, Trockenlauf und letzten Lauf.
+ * *Einstellungen → Löschfristen* zeigt Frist, Trockenlauf und letzten Lauf.
  *
  * @package CMSv2\Core\Services
  */
@@ -31,6 +31,7 @@ final class RetentionRule
      * @param \Closure $prune       `fn(): int` löscht bzw. anonymisiert in Blöcken, liefert die Anzahl
      * @param string   $settingsUrl Admin-Pfad, unter dem sich die Frist ändern lässt
      * @param string   $action      `delete` oder `anonymize`
+     * @param \Closure|null $limitText `fn(): string` Anzeige der Grenze, wenn `$days` keine Tage meint (z. B. eine Anzahl)
      */
     public function __construct(
         public readonly string $key,
@@ -41,6 +42,7 @@ final class RetentionRule
         private readonly \Closure $prune,
         public readonly string $settingsUrl = '',
         public readonly string $action = self::ACTION_DELETE,
+        private readonly ?\Closure $limitText = null,
     ) {
         if (preg_match('/^[a-z0-9_.-]{1,64}$/', $key) !== 1) {
             throw new \InvalidArgumentException('Ungültiger Schlüssel für Aufbewahrungsregel: ' . $key);
@@ -68,6 +70,12 @@ final class RetentionRule
     public function days(): int
     {
         return max(0, (int) ($this->days)());
+    }
+
+    /** Anzeige der Grenze, falls sie nicht in Tagen gilt; leer = Frist in Tagen oder Regel aus. */
+    public function limitText(): string
+    {
+        return $this->limitText !== null && $this->days() > 0 ? (string) ($this->limitText)() : '';
     }
 
     public function countDue(): int

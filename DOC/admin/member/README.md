@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Mitglieder-Dashboard
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/member-dashboard` (+ Unterseiten) | **Capabilities:** `manage_settings` bzw. `manage_users` | **CSRF-Aktion:** `admin_member_dashboard`
 
 ## English (summary)
@@ -37,7 +37,6 @@ Die Navigation zwischen den Unterseiten liefert `views/member/subnav.php`. Alte 
 | Logo | `member_dashboard_logo` | Medien-URL |
 | Begrüßungszeile | `member_dashboard_greeting` | Standard „Guten Tag, {name}!“: `{name}` wird durch den Namen des Mitglieds ersetzt |
 | Willkommenstext / anzeigen | `member_dashboard_welcome_text`, `member_dashboard_show_welcome` | Kopfbereich des Dashboards |
-| Willkommensnachricht | `member_welcome_message` | Nachricht für neue Mitglieder |
 
 ### Design & Farben
 

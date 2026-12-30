@@ -161,6 +161,10 @@ final class UploadHandler
         if (!file_exists($sourceFullPath)) {
             return new WP_Error('source_not_found', 'Quelle nicht gefunden');
         }
+        // 4.4.4: rename() ersetzt eine vorhandene Datei ohne Rückfrage; die Datei am Ziel war dann verloren.
+        if (file_exists($targetFullPath)) {
+            return new WP_Error('target_exists', 'Am Ziel gibt es bereits eine Datei oder einen Ordner mit dem Namen „' . basename($targetFullPath) . '“.');
+        }
 
         $targetDir = dirname($targetFullPath);
         $directoryReady = $this->ensureDirectoryExists($targetDir, 'target_dir_missing', 'Zielverzeichnis konnte nicht erstellt werden');
@@ -610,6 +614,10 @@ final class UploadHandler
 
         if (is_uploaded_file($sourcePath)) {
             return move_uploaded_file($sourcePath, $targetPath);
+        }
+
+        if (LocalUploadSource::isTrusted($sourcePath)) {
+            return LocalUploadSource::move($sourcePath, $targetPath);
         }
 
         if (PHP_SAPI !== 'cli') {

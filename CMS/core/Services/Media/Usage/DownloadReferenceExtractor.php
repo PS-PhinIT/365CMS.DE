@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldValueBag;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaReferenceExtractor;
 
 if (!defined('ABSPATH')) {
@@ -45,7 +47,7 @@ final class DownloadReferenceExtractor implements MediaReferenceExtractor
     {
         $db = Database::instance();
         $row = $db->get_row(
-            "SELECT id, title, slug, cover_media, summary, description FROM {$db->getPrefix()}downloads_items WHERE id = ? LIMIT 1",
+            "SELECT id, title, slug, cover_media, summary, description, custom_fields_json FROM {$db->getPrefix()}downloads_items WHERE id = ? LIMIT 1",
             [$id]
         );
         if ($row === null) {
@@ -59,6 +61,9 @@ final class DownloadReferenceExtractor implements MediaReferenceExtractor
                 ['context' => 'featured', 'value' => (string) ($row->cover_media ?? '')],
                 ['context' => 'content', 'value' => (string) ($row->summary ?? '')],
                 ['context' => 'content', 'value' => (string) ($row->description ?? '')],
+                // 4.4.0: eigene Felder und Sprachfassungen.
+                ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())],
+                ...array_map(static fn (string $text): array => ['context' => 'content', 'value' => $text], TranslationRepository::getInstance()->texts('download', $id)),
             ],
         ];
     }

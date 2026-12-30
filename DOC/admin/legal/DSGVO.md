@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -20,7 +20,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 |---|---|
 | Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte), Sitzungen (IP, Browser, Zeitpunkte) und KI-Nutzung (Kontingent-Zähler je Zeitraum), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
 | Mitglied → `/member/privacy` → „Konto löschen“ (`privacy_delete_request`) | Datensatz in `cms_privacy_requests` (`type = deletion`, `execute_after = jetzt + 30 Tage`) |
-| Anfrage per E-Mail/Post | Bearbeitung und Dokumentation über diese Seite (Exportanfrage `type = export`) |
+| Anfrage per E-Mail, Post oder Telefon | *Anfrage erfassen* (seit 4.4.4): Art, E-Mail-Adresse, Name und Eingangsdatum. Die Frist zählt ab dem Eingang. Gehört die Adresse zu einem Konto, wird der Antrag damit verknüpft |
 
 ### Oberfläche
 
@@ -35,6 +35,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 | Aktion | Wirkung |
 |---|---|
+| `create` | Anfrage erfassen (`request_type` `export` oder `deletion`) |
 | `process` | Status `processing`, Zeitpunkt `processed_at` |
 | `complete` | Status `completed`; schreibt die Kern-Datei mit den Kontodaten (`AccountPrivacyExport`, siehe unten) und löst den Hook `dsgvo_export_data` (`$userId`, `$email`) aus, über den Funktionsbereiche und Plugins ihre eigenen Dateien beisteuern |
 | `reject` | Status `rejected` mit Begründung (`reject_reason`) |
@@ -58,10 +59,12 @@ Siehe [DELETION-REQUESTS.md](DELETION-REQUESTS.md).
 ### Community-Daten
 
 - **Auskunft:** `CommunityPrivacy::collect()` liefert Themen, Beiträge, Revisionen (frühere Fassungen der **eigenen** Beiträge, auch wenn die Moderation sie bearbeitet hat), eigene Bearbeitungen fremder Beiträge (`edits_on_other_posts`: nur Beitrag, Grund und Zeitpunkt, kein fremder Text), Anhänge-Metadaten, Entwürfe, Reaktionen, Abos, Lesestatus, Stimmen, Ignorierliste, Abzeichen, Meldungen, Verwarnungen, Sperren, Moderationsaktionen und Community-Profil. Je Bereich werden höchstens 20 000 Zeilen exportiert (`MAX_ROWS`); die Selbstauskunft begrenzt je Bereich auf 500 und kennzeichnet Kürzungen. Der `ip_hash` selbst wird nicht ausgegeben, nur die Zahl der Beiträge mit gespeicherter Kennung.
-- Admin-Auskunftsdateien liegen privat unter `community/privacy-exports/`, lassen sich in *Community → Einstellungen* verwalten und werden nach 30 Tagen entfernt.
+- Admin-Auskunftsdateien liegen privat unter `community/privacy-exports/`, lassen sich in *Community-Verwaltung → Einstellungen* verwalten und werden nach 30 Tagen entfernt.
 - **`erase_mode = anonymize` (Standard):** Kontobezüge werden auf `NULL` gesetzt, Inhalte bleiben unter „Gelöschtes Mitglied“. IP-Kennung, Abos, Lesestatus, Entwürfe, Reaktionen, Stimmen, Ignorierbeziehungen, Abzeichen, Warnungen/Sperren des Kontos, Statistik und Profileinstellungen werden entfernt bzw. anonymisiert.
 - **`erase_mode = delete`:** zusätzlich werden Text/HTML-Cache eigener Beiträge geleert, `deleted_at` gesetzt, frühere Fassungen gelöscht, Anhänge vom Beitrag gelöst, deren Dateien von der 24-Stunden-Waisenregel entfernt und die Beiträge aus der Community-Suche genommen. Themen-Titel sowie Zitate in fremden Beiträgen bleiben unverändert.
 - Die generierte Datenschutzerklärung der Website nennt diese Verarbeitung in **„8a. Forum (Community)“** und übernimmt die wirksamen Fristen, Gast-Sichtbarkeit, Captcha, Benachrichtigungen und den Löschmodus aus den Community-Einstellungen. Der Text ist eine prüfpflichtige Vorlage, keine Rechtsberatung.
+
+Seit 4.4.5 nennt die Auskunft unter `uploads` auch die eigenen hochgeladenen Dateien mit Pfad, Größe und Datum (`MediaService::memberUploads()`).
 
 ### Tabelle `cms_privacy_requests`
 

@@ -1,13 +1,14 @@
 # 365CMS Projektdokumentation | Admin: Tabellen (Site Tables)
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_tables`
 
 ## English (summary)
 
 Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables.php` → `CMS/admin/modules/tables/TablesModule.php` → `CMS/admin/views/tables/list.php`, `edit.php`, `settings.php`). Tables are stored in `cms_site_tables` (`columns_json`, `rows_json`, `settings_json`) and embedded with `[site-table id="…"]` or `[table id="…"]`. Optional exports are served at `GET /site-table/export/:id/:format`.
 
-- Views: `list`, `edit`, `settings`. Actions: `save`, `delete`, `duplicate`, `save_settings`.
+- Views: `list`, `edit`, `settings`. Actions: `save`, `delete`, `duplicate`, `import_csv`, `save_settings`.
+- Since 4.4.0: eight layout templates with column types (`SiteTable\SiteTableLayouts`); tables without a template keep their markup.
 - Limits: 25 columns, 250 rows, 5000 characters per cell, payload max. 100 KB (columns) / 500 KB (rows).
 
 ## Deutsch
@@ -19,7 +20,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | Einstieg | `CMS/admin/site-tables.php` |
 | Modul | `CMS/admin/modules/tables/TablesModule.php` |
 | Views | `CMS/admin/views/tables/list.php`, `edit.php`, `settings.php` |
-| Rendering | `CMS/core/Services/SiteTableService.php`, `SiteTable/SiteTableTableRenderer.php`, `SiteTableDisplaySettings.php`, `SiteTableContentSource.php` |
+| Rendering | `CMS/core/Services/SiteTableService.php`, `SiteTable/SiteTableTableRenderer.php`, `SiteTableLayouts.php` (Vorlagen und Spaltentypen), `SiteTableDisplaySettings.php`, `SiteTableContentSource.php` |
 | Export-Route | `ThemeRouter::streamSiteTableExport()` → `GET /site-table/export/:id/:format` (Sichtbarkeit: `SiteTable/SiteTableExportGuard.php`) |
 
 ### Ansichten und Aktionen
@@ -32,6 +33,7 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | `save` | Tabelle speichern (Slug wird eindeutig aus dem Namen erzeugt) |
 | `duplicate` | Kopie anlegen |
 | `delete` | Tabelle löschen |
+| `import_csv` | CSV-Datei in den Editor laden (seit 4.4.0); gespeichert wird erst mit `save` |
 | `save_settings` | Darstellungseinstellungen speichern |
 
 ### Grenzen
@@ -54,8 +56,45 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | `enable_search`, `enable_sorting`, `enable_pagination`, `page_size` | an, an, an, 10 | Interaktive Funktionen (Grid.js-basierte Darstellung im Theme) |
 | `highlight_rows` | aus | Zeilen hervorheben |
 | `allow_export_csv` / `allow_export_json` | aus / aus | Download-Buttons; Export über `/site-table/export/<id>/<csv\|json>` (siehe „Export“; einen Excel-Export gibt es nicht; die frühere, stets ausgeschaltete Option `allow_export_excel` ist seit 4.2.13 entfernt). Seit 4.3.6 ist auch der CSV-Export für neue Tabellen und für Tabellen ohne gespeicherten Schalter aus, ebenso für Tabellen, die der WordPress-Importer (`cms-importer`) aus TablePress übernimmt |
+| `layout_template` | leer | Vorlage, siehe unten; leer = bisheriges Layout (seit 4.4.0) |
+| `source_note` | leer | Quellenzeile unter der Tabelle, nur mit Vorlage |
 | `custom_css` | leer | Zusätzliche Styles für diese Tabelle |
 | `content_source_enabled`, `content_source_mode` (`items`), `content_source_item_keys`, `content_source_category_id` | aus | Tabelle aus CMS-Inhalten (z. B. Beiträge einer Kategorie) füllen |
+
+### Vorlagen und Spaltentypen (seit 4.4.0)
+
+Ohne Vorlage bleibt die Ausgabe byteweise wie bisher. Mit Vorlage lädt die Seite zusätzlich `assets/css/site-tables.css`, und die
+Stile `stripe`, `hover` und `cell-border` wirken auf jeder Seite, nicht nur in Hub-Sites.
+
+| `layout_template` | Vorlage | Besonderheit |
+|---|---|---|
+| `products` | Produkte und Modelle | am Handy eine Karte je Zeile |
+| `services` | Leistungen und Preise | Preis rechts |
+| `directory` | Verzeichnisse und Einträge | Karten am Handy, seitenweise |
+| `schedule` | Zeit- und Stundenpläne | erste Spalte steht fest, keine Sortierung |
+| `members` | Teilnehmer und Mitglieder | kompakt |
+| `inventory` | Inventar und Sammlungen | dicht, seitenweise |
+| `comparison` | Vergleiche | erste Spalte steht fest, Ja/Nein als Zeichen mit Text |
+| `statistics` | Forschung und Statistik | Zahlen rechts, Quellenzeile |
+
+Startspalten und passende Schalter legt der Editor nur in einer leeren Tabelle an.
+
+| Spaltentyp | Eingabe | Ausgabe und Sortierung |
+|---|---|---|
+| `number`, `price` | `1.234,50 €`, `1,234.50` | rechtsbündig, sortiert nach dem Zahlenwert |
+| `date` | `31.12.2026`, `2026-12-31`, `12.2026`, `2026`, mit Uhrzeit | sortiert nach dem Datum |
+| `image` | `/uploads/bild.jpg \| Beschreibung` | eigenes Bild; fremde Adressen werden zum Link, damit beim Öffnen keine Daten abfließen |
+| `link` | `https://… \| Linktext`, E-Mail-Adresse, `tel:` | Link |
+| `bool` | `ja`, `nein`, `x`, `1`, `0` | ✓ Ja / ✗ Nein, auf Englisch Yes / No |
+
+Leere und nicht lesbare Werte stehen beim Sortieren am Ende. „Zeilen pro Seite“ gilt mit Vorlage ab 5; ohne Vorlage bleibt es bei
+mindestens 20.
+
+### CSV-Import (seit 4.4.0)
+
+Im Editor eine Datei wählen und *In den Editor laden*. Die erste Zeile enthält die Spaltennamen. „Ersetzen“ übernimmt nur die Datei,
+„Behalten und neue anhängen“ ordnet Spalten nach dem Namen zu und ergänzt neue. Semikolon, Komma und Tab sowie UTF-8, UTF-16 und
+Windows-1252 werden erkannt, höchstens 512 KB. Es gelten die Grenzen oben.
 
 ### Export
 

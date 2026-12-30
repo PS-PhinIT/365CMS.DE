@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\Media;
 
-use CMS\Auth;
 use CMS\Contracts\LoggerInterface;
 use CMS\Json;
 use CMS\Logger;
@@ -40,7 +39,7 @@ final class MediaRepository
 
     public function __construct(
         private readonly string $uploadPath,
-        private readonly string $uploadUrl,
+        string $uploadUrl, // ungenutzt; bleibt für Aufrufer außerhalb des Kerns
         private readonly string $metaFile,
         private readonly array $systemFolders,
         ?LoggerInterface $logger = null
@@ -571,6 +570,8 @@ final class MediaRepository
                     'category' => $category,
                     'tags' => $this->normalizeTags((array) ($metaData['tags'] ?? [])),
                     'license' => is_array($metaData['license'] ?? null) ? $metaData['license'] : [],
+                    'focus' => MediaPresentation::normalizeFocus($metaData[MediaPresentation::META_FOCUS] ?? null),
+                    'replaced_at' => (int) ($metaData[MediaPresentation::META_REPLACED] ?? 0),
                     'uploader_id' => $uploaderId,
                     'uploaded_by' => $uploadedBy,
                     'is_system' => $isSystem,
@@ -870,6 +871,15 @@ final class MediaRepository
             $license = MediaLicenseService::normalize($fileMeta[MediaLicenseService::META_KEY] ?? []);
             if ($license !== []) {
                 $normalizedMeta[MediaLicenseService::META_KEY] = $license;
+            }
+
+            $focus = MediaPresentation::normalizeFocus($fileMeta[MediaPresentation::META_FOCUS] ?? null);
+            if ($focus !== []) {
+                $normalizedMeta[MediaPresentation::META_FOCUS] = $focus;
+            }
+            $replacedAt = (int) ($fileMeta[MediaPresentation::META_REPLACED] ?? 0);
+            if ($replacedAt > 0) {
+                $normalizedMeta[MediaPresentation::META_REPLACED] = $replacedAt;
             }
 
             $files[$normalizedPath] = $normalizedMeta;

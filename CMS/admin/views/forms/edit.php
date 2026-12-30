@@ -47,6 +47,9 @@ $fmBilingual = static function (string $key, string $labelKey, bool $multiline =
 
     return $html;
 };
+$fmRouting = is_array($fmSettings['recipient_routing'] ?? null) ? $fmSettings['recipient_routing'] : ['field' => '', 'rules' => []];
+$fmRoutingFields = is_array($fmData['routing_fields'] ?? null) ? $fmData['routing_fields'] : [];
+$fmCase = (string) ($fmSettings['case_type'] ?? '');
 $fmPanes = [
     'fields' => 'forms.admin.pane_fields',
     'texts' => 'forms.admin.pane_texts',
@@ -157,6 +160,11 @@ $fmPanes = [
                         <input class="form-check-input" type="checkbox" name="settings[notify]" value="1"<?= $fmChecked(!empty($fmSettings['notify'])) ?>>
                         <span class="form-check-label"><?= $fmT('forms.admin.setting_notify') ?></span>
                     </label>
+                    <label class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" name="settings[mail_html]" value="1"<?= $fmChecked(!empty($fmSettings['mail_html'])) ?> aria-describedby="fmMailHtmlHint">
+                        <span class="form-check-label"><?= $fmT('forms.admin.setting_mail_html') ?></span>
+                        <span class="form-hint d-block" id="fmMailHtmlHint"><?= $fmT('forms.admin.setting_mail_html_hint') ?></span>
+                    </label>
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label" for="fmRecipients"><?= $fmT('forms.admin.setting_recipients') ?></label>
@@ -190,6 +198,29 @@ $fmPanes = [
                         </div>
                     </div>
 
+                    <?= $fmBilingual('notification_body', 'forms.admin.setting_notification_body', true, 10000, 'forms.admin.setting_notification_body_hint') ?>
+
+                    <h4 class="mt-4"><?= $fmT('forms.admin.routing_title') ?></h4>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="fmRoutingField"><?= $fmT('forms.admin.routing_field') ?></label>
+                            <select class="form-select" id="fmRoutingField" name="settings[routing_field]" aria-describedby="fmRoutingFieldHint">
+                                <option value=""><?= $fmT('forms.admin.routing_none') ?></option>
+                                <?php foreach ($fmRoutingFields as $fmRoutingName => $fmRoutingLabel): ?>
+                                    <option value="<?= $fmE($fmRoutingName) ?>"<?= $fmSelected($fmRouting['field'] === (string) $fmRoutingName) ?>><?= $fmE($fmRoutingLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="form-hint" id="fmRoutingFieldHint"><?= $fmT('forms.admin.routing_field_hint') ?></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="fmRoutingRules"><?= $fmT('forms.admin.routing_rules') ?></label>
+                            <textarea class="form-control font-monospace" rows="4" id="fmRoutingRules" name="settings[routing_rules]" maxlength="10000" spellcheck="false" aria-describedby="fmRoutingRulesHint"><?php
+                                echo $fmE(implode("\n", array_map(static fn (array $rule): string => $rule['value'] . ' = ' . implode(', ', $rule['emails']), $fmRouting['rules'])));
+                            ?></textarea>
+                            <div class="form-hint" id="fmRoutingRulesHint"><?= $fmT('forms.admin.routing_rules_hint') ?></div>
+                        </div>
+                    </div>
+
                     <h4 class="mt-4"><?= $fmT('forms.admin.confirmation_title') ?></h4>
                     <label class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" name="settings[confirmation][enabled]" value="1"<?= $fmChecked(!empty($fmConfirmation['enabled'])) ?>>
@@ -207,7 +238,7 @@ $fmPanes = [
                             </div>
                         <?php endforeach; ?>
                     </div>
-                    <div class="form-hint mt-2"><?= $fmT('forms.admin.mail_placeholders') ?> <code>{form_title} {site_name} {site_url} {date} {name} {email} {subject} {message} {fields} {page_url} {field:feldname}</code></div>
+                    <div class="form-hint mt-2"><?= $fmT('forms.admin.mail_placeholders') ?> <code>{form_title} {site_name} {site_url} {date} {name} {email} {subject} {message} {fields} {page_url} {admin_url} {from_name} {case_number} {received_at} {field:feldname}</code></div>
                 </div>
 
                 <div class="tab-pane" id="fmPane_protection" role="tabpanel" aria-labelledby="fmPaneTab_protection" tabindex="0">
@@ -259,6 +290,22 @@ $fmPanes = [
                 </div>
 
                 <div class="tab-pane" id="fmPane_embed" role="tabpanel" aria-labelledby="fmPaneTab_embed" tabindex="0">
+                    <div class="mb-4">
+                        <label class="form-label" for="fmCaseType"><?= $fmT('forms.admin.case_title') ?></label>
+                        <select class="form-select w-auto" id="fmCaseType" name="settings[case_type]" aria-describedby="fmCaseHint">
+                            <option value=""><?= $fmT('forms.admin.case_none') ?></option>
+                            <?php foreach (is_array($fmData['case_types'] ?? null) ? $fmData['case_types'] : [] as $fmCaseType): ?>
+                                <option value="<?= $fmE($fmCaseType) ?>"<?= $fmSelected($fmCase === $fmCaseType) ?>><?= $fmT('forms.case.' . $fmCaseType . '.function') ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-hint" id="fmCaseHint"><?= $fmT('forms.admin.case_hint') ?></div>
+                        <?php if ($fmCase !== ''): ?>
+                            <div class="alert alert-<?= !empty($fmData['case_active']) ? 'success' : 'warning' ?> mt-3 mb-0">
+                                <div><?= $fmT(!empty($fmData['case_active']) ? 'forms.admin.case_on' : 'forms.admin.case_off') ?></div>
+                                <div><?= $fmT('forms.admin.template_legal') ?></div>
+                            </div>
+                        <?php endif; ?>
+                    </div>
                     <dl class="row mb-0">
                         <dt class="col-sm-3"><?= $fmT('forms.admin.embed_url') ?></dt>
                         <dd class="col-sm-9">

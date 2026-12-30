@@ -212,7 +212,8 @@ function cms_checkout_send_confirmation(string $email, string $orderNumber, stri
     $customerName = cms_checkout_mail_name($customerName);
     $siteName = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
     $cycleLabels = ['monthly' => 'monatlich', 'yearly' => 'jährlich', 'lifetime' => 'einmalig'];
-    $paymentLabels = ['invoice' => 'Rechnung', 'stripe' => 'Kreditkarte (Stripe)', 'paypal' => 'PayPal'];
+    $paymentLabels = ['invoice' => 'Rechnung', 'stripe' => 'Kreditkarte (Stripe)', 'mollie' => 'Online-Zahlung (Mollie)', 'paypal' => 'PayPal'];
+    $online = isset(\CMS\Services\Payments\PaymentService::METHOD_PROVIDER[$paymentMethod]);
     $amount = number_format((float) ($totals['total_amount'] ?? 0), 2, ',', '.') . ' EUR';
     $lines = [
         'Guten Tag' . ($customerName !== '' ? ' ' . $customerName : '') . ',',
@@ -224,7 +225,7 @@ function cms_checkout_send_confirmation(string $email, string $orderNumber, stri
         'Gesamtbetrag: ' . $amount,
         'Zahlungsart: ' . ($paymentLabels[$paymentMethod] ?? $paymentMethod),
         '',
-        'Wir melden uns, sobald die Bestellung bearbeitet ist.',
+        $online ? 'Die Rechnung folgt, sobald der Zahlungsanbieter den Eingang der Zahlung bestätigt hat.' : 'Wir melden uns, sobald die Bestellung bearbeitet ist.',
         '',
         $siteName,
     ];
@@ -437,6 +438,13 @@ if (!$plan) {
     exit;
 }
 
+// 4.4.4: Hat ein kostenpflichtiges Paket für den gewählten Zeitraum keinen Preis, gilt der andere Zeitraum; sonst ließe es sich für 0 € bestellen.
+$otherBilling = $billing === 'yearly' ? 'monthly' : 'yearly';
+if ((float) ($plan['price_' . $billing] ?? 0) <= 0 && (float) ($plan['price_' . $otherBilling] ?? 0) > 0) {
+    header('Location: /order?plan=' . $planId . '&billing=' . $otherBilling);
+    exit;
+}
+
 $planBasePrice = (float) (($billing === 'yearly') ? ($plan['price_yearly'] ?? 0) : ($plan['price_monthly'] ?? 0));
 $pricingTotals = cms_checkout_calculate_totals($planBasePrice, $taxRate, $taxIncluded);
 $selectedPaymentMethod = cms_checkout_normalize_payment_method($_POST['payment_method'] ?? $defaultPaymentMethod, $paymentMethods, $defaultPaymentMethod);
@@ -550,6 +558,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         trim((string) ($plan['name'] ?? '') . ' (' . ($billing === 'yearly' ? 'jährlich' : 'monatlich') . ')')
                     );
                     if (!empty($checkout['success'])) {
+                        // 4.4.4: vor der Weiterleitung zum Anbieter, sonst erhielte bei Online-Zahlung niemand eine Bestellmail.
+                        cms_checkout_send_confirmation($contactData['email'], (string) $orderNumber, (string) ($plan['name'] ?? ''), $billing, $totals, $selectedPaymentMethod, $customerName);
                         header('Location: ' . (string) $checkout['redirect_url'], true, 303);
                         exit;
                     }

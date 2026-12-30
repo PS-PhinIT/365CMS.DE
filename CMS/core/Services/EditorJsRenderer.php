@@ -1241,6 +1241,18 @@ final class EditorJsRenderer
         return $html;
     }
 
+    /**
+     * Kennung eines Blocks: eindeutig auf der Seite und bei gleichem Inhalt in jeder Anfrage gleich (ETag der verwalteten API).
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function instanceKey(array $data): string
+    {
+        static $counter = 0;
+
+        return substr(hash('xxh128', (string) json_encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR)), 0, 12) . '-' . ++$counter;
+    }
+
     /** @param array<string,mixed> $data */
     private function renderCodeTabs(array $data): string
     {
@@ -1249,7 +1261,7 @@ final class EditorJsRenderer
             return '';
         }
 
-        $instanceId = 'editorjs-code-tabs-' . uniqid();
+        $instanceId = 'editorjs-code-tabs-' . self::instanceKey($data);
         $title = $this->sanitizeInline((string) ($data['title'] ?? ''));
         $buttonsHtml = '';
         $panesHtml = '';
@@ -1305,7 +1317,7 @@ final class EditorJsRenderer
             return '';
         }
 
-        $instanceId = 'editorjs-mermaid-' . uniqid();
+        $instanceId = 'editorjs-mermaid-' . self::instanceKey($data);
         $title = $this->sanitizeInline((string) ($data['title'] ?? ''));
         $caption = $this->sanitizeInline((string) ($data['caption'] ?? ''));
         $script = '(function(){var root=document.getElementById(' . json_encode($instanceId) . ');if(!root||!window.mermaid||typeof window.mermaid.render!=="function"){return;}var source=root.querySelector("[data-mermaid-source]");var target=root.querySelector("[data-mermaid-target]");var preview=root.querySelector("[data-mermaid-preview]");if(!source||!target){return;}try{window.mermaid.initialize({startOnLoad:false,securityLevel:"strict"});window.mermaid.render(' . json_encode($instanceId . '-svg') . ',source.textContent||"").then(function(result){target.innerHTML=result.svg;target.hidden=false;if(preview){preview.hidden=true;}}).catch(function(){});}catch(error){}})();';
@@ -1604,16 +1616,24 @@ final class EditorJsRenderer
      */
     public static function resolveImageDimensions(string $url, array $stored = []): ?array
     {
+        $actual = self::localImageDimensions($url);
         $storedWidth = $stored['width'] ?? null;
         $storedHeight = $stored['height'] ?? null;
         if (is_numeric($storedWidth) && is_numeric($storedHeight)) {
             $width = (int) $storedWidth;
             $height = (int) $storedHeight;
             if ($width > 0 && $height > 0 && $width <= 20000 && $height <= 20000) {
-                return [$width, $height];
+                // 4.4.1: Wurde die Datei ersetzt, passt das im Block gespeicherte Seitenverhältnis nicht mehr; dann gilt die Datei.
+                return $actual === null || abs(($width / $height) / ($actual[0] / $actual[1]) - 1) <= 0.02 ? [$width, $height] : $actual;
             }
         }
 
+        return $actual;
+    }
+
+    /** @return array{0:int,1:int}|null Maße einer Datei der Mediathek, null bei fremden Adressen */
+    private static function localImageDimensions(string $url): ?array
+    {
         $url = trim($url);
         if ($url === '' || str_starts_with(strtolower($url), 'data:')) {
             return null;

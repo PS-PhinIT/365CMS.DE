@@ -14,6 +14,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\Media\MediaUsageIndex;
 use CMS\Services\ReusableBlocks\ReusableBlock;
@@ -54,6 +55,11 @@ final class ReusableBlockHooks
         Hooks::addAction('cms_after_content_entry_save', static function (mixed $id = 0): void {
             self::sync('content_entry', (int) $id);
         }, 30);
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            if (isset(self::TABLES[$type])) {
+                self::sync($type, (int) $id);
+            }
+        }, 30);
         Hooks::addAction('post_deleted', static function (mixed $id = 0): void {
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('post', (int) $id));
         });
@@ -88,7 +94,7 @@ final class ReusableBlockHooks
 
                 return;
             }
-            ReusableBlockService::getInstance()->syncUsage($type, $id, [(string) ($row->content ?? ''), (string) ($row->content_en ?? '')]);
+            ReusableBlockService::getInstance()->syncUsage($type, $id, [(string) ($row->content ?? ''), (string) ($row->content_en ?? ''), ...TranslationRepository::getInstance()->texts($type, $id)]);
         });
     }
 

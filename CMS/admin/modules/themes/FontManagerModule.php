@@ -17,6 +17,7 @@ use CMS\AuditLogger;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
 use CMS\Services\ErrorReportService;
+use CMS\Services\LocalFontStyles;
 
 class FontManagerModule
 {
@@ -241,6 +242,8 @@ class FontManagerModule
             'headingFont'   => $settings['font_heading'] ?? 'system-ui',
             'bodyFont'      => $settings['font_body'] ?? 'system-ui',
             'useLocalFonts' => $useLocalFonts,
+            'fontWeights'   => LocalFontStyles::choice((string) ($settings['font_weights'] ?? ''), LocalFontStyles::WEIGHTS) ?: LocalFontStyles::WEIGHTS,
+            'fontSubsets'   => LocalFontStyles::choice((string) ($settings['font_subsets'] ?? ''), array_keys(LocalFontStyles::SUBSETS)) ?: array_keys(LocalFontStyles::SUBSETS),
             'fontSize'      => $settings['font_size_base'] ?? '16',
             'lineHeight'    => $settings['font_line_height'] ?? '1.6',
             'scanResults'   => $scanResults,
@@ -442,6 +445,9 @@ class FontManagerModule
                 'font_size_base'   => max(12, min(24, (int)($post['font_size'] ?? 16))),
                 'font_line_height' => max(1.0, min(2.5, (float)($post['line_height'] ?? 1.6))),
                 'privacy_use_local_fonts' => (($post['use_local_fonts'] ?? '0') === '1') ? '1' : '0',
+                // Alle oder nichts gewählt = keine Einschränkung.
+                'font_weights' => implode(',', LocalFontStyles::choice(implode(',', array_filter((array)($post['font_weights'] ?? []), 'is_string')), LocalFontStyles::WEIGHTS)),
+                'font_subsets' => implode(',', LocalFontStyles::choice(implode(',', array_filter((array)($post['font_subsets'] ?? []), 'is_string')), array_keys(LocalFontStyles::SUBSETS))),
             ];
 
             $existingSettings = $this->loadExistingSettings(array_keys($settings));

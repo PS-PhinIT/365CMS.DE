@@ -4,13 +4,13 @@
  *
  * Die Aufbewahrungsregeln `comment_ips` (Kommentar-IP-Adressen kürzen oder entfernen) sowie `mail_queue` und
  * `mail_log` (erledigte Mail-Jobs und Mail-Protokoll, siehe Retention\MailRetention) erscheinen in der
- * Übersicht Recht → Löschfristen und laufen im täglichen Lauf von `DataRetentionService` mit. Registriert
+ * Übersicht Einstellungen → Löschfristen und laufen im täglichen Lauf von `DataRetentionService` mit. Registriert
  * werden sie erst im Admin (`cms_init_admin`) und vor dem täglichen Lauf (`cms_cron_daily`, Priorität 1 –
  * der Lauf selbst hängt an Priorität 40), damit Frontend- und API-Anfragen den Übersetzungsdienst nicht
  * allein für die Regelbezeichnung laden müssen. Seit 4.3.4 zusätzlich an `DataRetentionService::REGISTER_ACTION`
  * (einmal je Prozess vor dem ersten Lesen der Regeln, z. B. durch `retention:run` auf der Konsole).
  *
- * Die jährliche Prüf-Erinnerung der Erklärung zur Barrierefreiheit (Recht → Legal Sites) hängt als Prüfung an
+ * Die jährliche Prüf-Erinnerung der Erklärung zur Barrierefreiheit (Einstellungen → Rechtstexte) hängt als Prüfung an
  * `AdminNoticeService`; sie wird erst ausgewertet, wenn das Admin-Dashboard die Systemhinweise abruft.
  *
  * @package CMSv2\Core\Services
@@ -36,6 +36,14 @@ final class SystemFeatureHooks
 {
     public static function register(): void
     {
+        // 4.4.3 (V50-55): Nach einer Passwortänderung gelten andere Geräte wieder als neu.
+        Hooks::addAction('cms_password_changed', static function (mixed $userId = 0): void {
+            \CMS\Services\Security\KnownDeviceService::getInstance()->keepOnlyCurrent((int) $userId);
+        });
+        // 4.4.3 (V50-54): tägliche Dateiprüfung; ohne Prüfsummenliste (Git-Checkout) endet sie sofort.
+        Hooks::addAction('cms_cron_daily', static function (): void {
+            \CMS\Services\Security\FileIntegrityService::getInstance()->run();
+        });
         Hooks::addAction('cms_init_admin', [self::class, 'registerRetentionRules'], 5);
         Hooks::addAction('cms_cron_daily', [self::class, 'registerRetentionRules'], 1);
         // 4.3.4 (NEW-BC-01): auch für `retention:run` auf der Konsole und jeden anderen Leser der Regeln.
@@ -60,10 +68,16 @@ final class SystemFeatureHooks
     public static function registerRetentionRules(): void
     {
         DataRetentionService::registerRule(CommentIpRetention::rule());
+        DataRetentionService::registerRule(\CMS\Services\AI\AiRetention::rule());
+        DataRetentionService::registerRule(\CMS\Services\Retention\PrivacyRequestRetention::rule());
+        DataRetentionService::registerRule(\CMS\Services\ErrorReportService::retentionRule());
         // Release-Prüfung 4.1.0 (PERF, batch:0): erledigte Mail-Queue-Jobs (30 Tage) und Mail-Protokoll (90 Tage).
         // Release-Prüfung 4.1.0 (PERF, batch:10): Aufbewahrung der Feature-Telemetrie (cms_feature_usage).
         \CMS\Services\FeatureUsageService::registerRetentionRule();
         foreach (MailRetention::rules() as $rule) {
+            DataRetentionService::registerRule($rule);
+        }
+        foreach (\CMS\Services\Retention\PerformanceRetention::rules() as $rule) {
             DataRetentionService::registerRule($rule);
         }
     }

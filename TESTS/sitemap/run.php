@@ -1,12 +1,10 @@
 <?php
 /**
- * Sitemap und SEO-Dienste (Audit 4.3.6, Paket AP-436-03: PERF-01, PERF-12, PERF-17, CORE-12).
+ * Sitemap und SEO-Dienste (Audit 4.3.6, Paket AP-436-03: PERF-01, PERF-12, CORE-12). Links in Inhalten (PERF-17): Suite `link-checker`.
  *
  * Ohne Datenbank (läuft immer):
  *  - `SitemapService` teilt Abschnitte über der Höchstzahl URLs je Datei in `posts-1.xml`, `posts-2.xml` …, ein Teil behält
  *    den bisherigen Namen, der Index nennt genau die geschriebenen Dateien und ist nie leer (PERF-01);
- *  - Linkscan findet interne Links in Editor.js-JSON (Blocktexte und Link-Felder, Raw-HTML auch in Großbuchstaben), Bildadressen
- *    in `url` zählen nicht als Link, Altinhalte in HTML wie bisher (PERF-17);
  *  - unter dem alten Namen eines geteilten Abschnitts (`posts.xml`) steht ein Index der Teile, keine leere Liste (PERF-01);
  *  - Canonical-Pfade ohne doppelte und abschließende Schrägstriche (CORE-12).
  *
@@ -22,8 +20,6 @@
  *  - Web-Root für den Server nicht beschreibbar (als root: Server per `setpriv` als www-data): Bundle unter cache/sitemap-bundle,
  *    zweiter Abruf und Teil-Sitemaps ohne Neuaufbau; cache/ nicht beschreibbar: Fehlversuch-Marker im Web-Root (PERF-01);
  *  - Cache-Header aus einem Profil (Expires = max-age = Surrogate-Control, kein Pragma), ETag/Last-Modified, 304 (PERF-12);
- *  - Broken-Link-Scan meldet den Link auf /blog/gibt-es-nicht aus einem Editor.js-Absatz mit Quelle content, aber keinen Link
- *    auf einen bestehenden älteren Beitrag (PERF-17);
  *  - Canonical bei abschließendem und doppeltem Schrägstrich, Archiv-Basis und Slug der anderen Sprache, Beiträge ohne
  *    Seitenparameter (CORE-12).
  *
@@ -146,39 +142,6 @@ T::run('PERF-01: Dateinamen des Bundles', static function (): void {
     foreach (['news-1.xml', 'posts-0.xml', 'posts-01.xml', 'posts-a.xml', 'foo.xml', '../posts.xml', 'posts.xml.bak', 'sitemap-1.xml'] as $name) {
         T::check(!\CMS\Services\SitemapService::isBundleFileName($name), $name . ' gehört nicht zum Bundle');
     }
-});
-
-T::run('PERF-17: Linkscan liest Editor.js-JSON (Blocktexte und Link-Felder)', static function (): void {
-    $class = new \ReflectionClass(\CMS\Services\SeoBrokenLinkService::class);
-    $service = $class->newInstanceWithoutConstructor();
-    $extract = $class->getMethod('extractInternalPathsFromContent');
-    $json = json_encode(['time' => 1, 'blocks' => [
-        ['type' => 'paragraph', 'data' => ['text' => 'Siehe <a href="/blog/alt">alt</a> und <a href="https://fremd.example/x">fremd</a>']],
-        ['type' => 'list', 'data' => ['items' => [['content' => 'Punkt <a href="/seite-1/">eins</a>', 'items' => []]]]],
-        ['type' => 'linkTool', 'data' => ['link' => '/blog/karte', 'meta' => ['title' => 'Karte']]],
-        ['type' => 'image', 'data' => ['file' => ['url' => '/blog/kein-link.jpg']]],
-    ]]);
-    // Gegenprobe aus dem Befund: die bisherige Regex findet im gespeicherten JSON nichts.
-    T::same(0, preg_match_all('/<a\b[^>]*href=["\']([^"\']+)["\']/i', (string) $json), 'Regex auf rohem JSON: 0 Treffer (Ausgangslage)');
-    $paths = $extract->invoke($service, (string) $json);
-    sort($paths);
-    T::same(['/blog/alt', '/blog/karte', '/seite-1'], $paths, 'Editor.js: Absatz, Liste und Link-Karte, ohne fremde Links und Dateien');
-    T::same(['/blog/html'], $extract->invoke($service, '<p><a class="x" href="/blog/html">HTML</a></p>'), 'Altinhalt in HTML wie bisher');
-    T::same([], $extract->invoke($service, '{kein json'), 'ungültiges JSON ohne Fehler');
-
-    // Nachprüfung: Raw-HTML in Großbuchstaben wird gelesen (bisher str_contains('<a')), Bildadressen in `url` zählen nicht als
-    // Link (bisher jedes `url` außerhalb von `file`), der Button-Link schon.
-    T::same(['/raw-link'], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'raw', 'data' => ['html' => '<P><A HREF="/raw-link">Roh</A></P>']]]])), 'Raw-Block mit <A HREF="/raw-link">');
-    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'linkTool', 'data' => ['link' => '', 'meta' => ['title' => 'T', 'image' => ['url' => '/media/thumb/5']]]]]])), 'Link-Karte: meta.image.url ist kein Link');
-    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'image', 'data' => ['url' => '/medien/bild-123', 'caption' => 'Bild']]]])), 'Alt-Bildblock: data.url ist kein Link');
-    T::same([], $extract->invoke($service, (string) json_encode(['blocks' => [['type' => 'carousel', 'data' => [['url' => '/media-file?id=7', 'caption' => 'x']]]]])), 'Karussell: url ist kein Link');
-    $mixed = $extract->invoke($service, (string) json_encode(['blocks' => [
-        ['type' => 'button', 'data' => ['url' => '/kontakt', 'text' => 'Kontakt']],
-        ['type' => 'linkTool', 'data' => ['link' => '/blog/karte', 'meta' => ['image' => ['url' => '/media/thumb/5']]]],
-        ['type' => 'columns', 'data' => ['cols' => [['blocks' => [['type' => 'image', 'data' => ['url' => '/medien/bild-9', 'caption' => 'Siehe <a href="/blog/in-spalte">hier</a>']]]]]]],
-    ]]));
-    sort($mixed);
-    T::same(['/blog/in-spalte', '/blog/karte', '/kontakt'], $mixed, 'Button-url und Link-Karte zählen, Bildadressen (auch in Spalten) nicht, Links in Bildunterschriften schon');
 });
 
 T::run('PERF-01: alter Name eines geteilten Abschnitts liefert einen Index der Teile statt einer leeren Liste', static function (): void {
@@ -498,32 +461,6 @@ T::run('PERF-01: cache/ nicht beschreibbar – Fehlversuch-Marker im Web-Root, k
     T::check(is_file($siteDir . '/sitemap.xml'), 'Bundle wieder im Web-Root');
 });
 
-T::run('PERF-17: Broken-Link-Scan meldet Links aus Editor.js-Inhalten', static function () use ($dbName, $siteDir): void {
-    $pdo = sitePdo($dbName);
-    $content = json_encode(['time' => 1, 'version' => '2.31.0', 'blocks' => [
-        ['id' => 'a1', 'type' => 'paragraph', 'data' => ['text' => 'Siehe <a href="/blog/gibt-es-nicht">verschwunden</a> und <a href="/blog/beitrag-5">ältere Folge</a>.']],
-    ]], JSON_UNESCAPED_UNICODE);
-    $pdo->prepare("INSERT INTO cms_posts (title, slug, content, status, author_id, published_at, created_at, updated_at) VALUES (?, ?, ?, 'published', 1, NOW(), NOW(), NOW())")
-        ->execute(['Linkprüfung Editor.js', 'linkpruefung-editorjs', $content]);
-    // Der verlinkte Beitrag gehört nicht zu den 1.000 zuletzt geänderten (bisher die einzige Quelle bekannter Pfade).
-    $pdo->exec("UPDATE cms_posts SET updated_at = '2020-01-01 00:00:00' WHERE slug = 'beitrag-5'");
-    $report = helper($siteDir, 'scan');
-    $findings = (array) ($report['raw_findings'] ?? []);
-    $byPath = [];
-    foreach ($findings as $finding) {
-        $byPath[(string) ($finding['target_path'] ?? $finding['path'] ?? '')] = $finding;
-    }
-    T::check(isset($byPath['/blog/gibt-es-nicht']), 'Befund für /blog/gibt-es-nicht', json_encode(array_keys($byPath)));
-    $finding = $byPath['/blog/gibt-es-nicht'] ?? [];
-    T::same(1, (int) ($finding['source_counts']['content'] ?? 0), 'Quelle content (source_counts)');
-    $source = (array) (($finding['sources'] ?? [])[0] ?? []);
-    T::same(['content', 'Linkprüfung Editor.js'], [$source['kind'] ?? null, $source['label'] ?? null], 'Quelle: Inhalt „Linkprüfung Editor.js“');
-    T::check(!isset($byPath['/blog/beitrag-5']), 'bestehender älterer Beitrag nicht als defekt gemeldet');
-    $sitemapFalse = array_filter(array_keys($byPath), static fn (string $p): bool => preg_match('#^/blog/beitrag-\d+$#', $p) === 1);
-    T::same([], array_values($sitemapFalse), 'keine bestehenden Beiträge aus der Sitemap als defekt gemeldet');
-    T::check((int) ($report['source_occurrences']['content'] ?? 0) >= 1, 'Quellen-Treffer content ≥ 1');
-});
-
 T::run('CORE-12: Canonical aus Permalink bzw. normalisiertem Pfad', static function () use ($base, $dbName): void {
     $pdo = sitePdo($dbName);
     $pdo->exec("UPDATE cms_post_categories SET slug_en = 'category-three' WHERE slug = 'kategorie-3'");
@@ -613,7 +550,7 @@ function installSite(string $siteDir, string $dbName): void
     exit($ok ? 0 : 1);
 }
 
-/** Aktion im geladenen CMS der Testinstallation (eigener Prozess, wie die Konsole): invalidate | scan. */
+/** Aktion im geladenen CMS der Testinstallation (eigener Prozess, wie die Konsole): invalidate. */
 function runHelper(string $siteDir, string $action): void
 {
     define('CMS_CLI_RUNNING', true);
@@ -631,10 +568,6 @@ function runHelper(string $siteDir, string $action): void
     $result = [];
     if ($action === 'invalidate') {
         \CMS\Services\SEOService::getInstance()->invalidateSavedSitemaps();
-    } elseif ($action === 'scan') {
-        $run = \CMS\Services\SeoBrokenLinkService::getInstance()->runScan('manual');
-        $result = (array) \CMS\Services\SettingsService::getInstance()->get('seo_broken_links', 'report', []);
-        $result['run'] = $run;
     }
     echo "\n@@RESULT@@" . json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 }

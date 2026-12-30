@@ -20,6 +20,7 @@ use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\PermalinkService;
+use CMS\Services\SEO\EntrySchema;
 use CMS\Services\SiteTable\SiteTableRepository;
 use CMS\Slug;
 
@@ -41,7 +42,7 @@ final class ContentTypeRepository
     private const RESERVED_PREFIXES = [
         'admin', 'api', 'member', 'login', 'logout', 'register', 'preview', 'search', 'suche', 'feed', 'sitemap', 'assets',
         'uploads', 'media', 'media-file', 'category', 'kategorie', 'tag', 'author', 'autor', 'install', 'update', 'cron',
-        'authors', 'autoren', 'blog', 'cms-confirm-email-change', 'cms-login', 'cms-password-forgot', 'cms-register', 'cms-verify-email',
+        'authors', 'autoren', 'blog', 'cms-confirm-email-change', 'cms-emergency', 'cms-login', 'cms-password-forgot', 'cms-register', 'cms-verify-email',
         'comments', 'contact', 'cookie-einstellungen', 'dashboard', 'forgot-password', 'health', 'kontakt',
         'mfa-challenge', 'mfa-disable', 'mfa-setup', 'newsletter', 'order', 'payments', 'site-table',
     ];
@@ -133,7 +134,8 @@ final class ContentTypeRepository
 
     /**
      * @param array<string, mixed> $input key (nur neu), label, singular, label_en, singular_en, description, description_en,
-     *                                    route_prefix, icon, content, excerpt, image, archive, per_page, search, sitemap, is_active
+     *                                    route_prefix, icon, content, excerpt, image, archive, per_page, search, sitemap, is_active,
+     *                                    schema (type, map, fixed; siehe EntrySchema)
      * @return array{success:bool, id?:int, error?:string}
      */
     public function save(int $id, array $input): array
@@ -179,6 +181,8 @@ final class ContentTypeRepository
         }
         $perPage = is_scalar($input['per_page'] ?? null) ? (int) $input['per_page'] : 0;
         $settings['per_page'] = $perPage > 0 ? min(100, $perPage) : 12;
+        // Ohne Angabe (älteres Austauschpaket) bleibt die vorhandene Zuordnung.
+        $settings['schema'] = array_key_exists('schema', $input) ? EntrySchema::normalize($input['schema']) : ($existing->schema ?? []);
 
         $values = [
             'label' => $label,

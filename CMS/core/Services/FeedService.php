@@ -110,7 +110,7 @@ final class FeedService
 
         $localeFilter = $localization->buildPostAvailabilitySql('p', $locale);
         $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
-        $siteDescription = 'Aktuelle Beiträge von ' . $siteTitle;
+        $siteDescription = str_replace('{site}', $siteTitle, TranslationService::getInstance()->translate('theme.archive.meta_home', 'default', [], $locale));
         $itemsPerFeed = filter_var($feedSettings['items_per_feed'] ?? 25, FILTER_VALIDATE_INT);
         $itemsPerFeed = max(1, min(100, $itemsPerFeed === false ? 25 : $itemsPerFeed));
         $contentMode = ($feedSettings['content_mode'] ?? 'excerpt') === 'full' ? 'full' : 'excerpt';
@@ -154,13 +154,14 @@ final class FeedService
         $categoryIds = [];
         $tagId = 0;
         $termName = '';
+        $terms = Content\Translation\TermTranslationService::getInstance();
         if ($categorySlug !== '') {
             $category = $db->get_row(
                 "SELECT id, name FROM {$prefix}post_categories
-                 WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
-                 ORDER BY (slug = ?) DESC, id ASC
+                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                 ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
-                [$categorySlug, $categorySlug, $categorySlug]
+                [$translatedId = $terms->idBySlug('category', $categorySlug, $locale), $categorySlug, $categorySlug, $translatedId, $categorySlug]
             );
             if ($category === null) {
                 http_response_code(404);
@@ -170,22 +171,22 @@ final class FeedService
             if ($categoryIds === []) {
                 $categoryIds = [(int) ($category->id ?? 0)];
             }
-            $termName = trim((string) ($category->name ?? ''));
+            $termName = trim((string) $terms->localize('category', (array) $category, $locale)['name']);
         }
         if ($tagSlug !== '') {
             $tag = $db->get_row(
                 "SELECT id, name FROM {$prefix}post_tags
-                 WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
-                 ORDER BY (slug = ?) DESC, id ASC
+                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                 ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
-                [$tagSlug, $tagSlug, $tagSlug]
+                [$translatedId = $terms->idBySlug('tag', $tagSlug, $locale), $tagSlug, $tagSlug, $translatedId, $tagSlug]
             );
             if ($tag === null) {
                 http_response_code(404);
                 exit;
             }
             $tagId = (int) ($tag->id ?? 0);
-            $termName = trim((string) ($tag->name ?? ''));
+            $termName = trim((string) $terms->localize('tag', (array) $tag, $locale)['name']);
         }
         if ($termName !== '') {
             $siteDescription = $siteTitle . ' – ' . $termName;
@@ -288,6 +289,7 @@ final class FeedService
         $newestItem = self::newestFeedItemTimestamp($posts);
         $xml .= '  <lastBuildDate>' . gmdate(DATE_RSS, $newestItem > 0 ? $newestItem : time()) . "</lastBuildDate>\n";
 
+        $localization->primeTranslations('post', array_map(static fn (mixed $post): int => (int) (((array) $post)['id'] ?? 0), $posts), $locale);
         foreach ($posts as $postRow) {
             $postData = $localization->localizePost((array) $postRow, $locale);
             $title = trim((string) ($postData['title'] ?? 'Beitrag'));
@@ -1612,60 +1614,6 @@ final class FeedService
 
 
 
-
-    /**
-     * @param array<int, string> $headerLines
-     * @return array{status:int,location:?string}
-     */
-    private function extractRedirectMetaFromHeaderLines(array $headerLines): array
-    {
-        $blocks = [];
-        $currentBlock = [];
-
-        foreach ($headerLines as $line) {
-            $line = trim((string) $line);
-            if ($line === '') {
-                continue;
-            }
-
-            if (preg_match('/^HTTP\//i', $line) === 1 && $currentBlock !== []) {
-                $blocks[] = $currentBlock;
-                $currentBlock = [];
-            }
-
-            $currentBlock[] = $line;
-        }
-
-        if ($currentBlock !== []) {
-            $blocks[] = $currentBlock;
-        }
-
-        $lastBlock = $blocks !== [] ? $blocks[array_key_last($blocks)] : [];
-        if ($lastBlock === []) {
-            return ['status' => 0, 'location' => null];
-        }
-
-        $status = 0;
-        $location = null;
-
-        if (preg_match('/^HTTP\/\S+\s+(\d{3})\b/i', $lastBlock[0], $matches) === 1) {
-            $status = (int) $matches[1];
-        }
-
-        foreach ($lastBlock as $line) {
-            if (stripos($line, 'Location:') === 0) {
-                $candidate = trim(substr($line, 9));
-                if ($candidate !== '') {
-                    $location = $candidate;
-                }
-            }
-        }
-
-        return [
-            'status' => $status,
-            'location' => $location,
-        ];
-    }
 
     private function resolveRedirectUrl(string $currentUrl, string $location): string
     {

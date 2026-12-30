@@ -249,6 +249,7 @@ final class AssetInventory
         'Formular' => 'Editor.js-Editor und Formular-Baukasten',
         'Vorlagen' => 'Editor.js-Editor und wiederverwendbare Blöcke',
         'Zeitleiste' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
+        'Video' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
         'Vorfallsanzeige' => 'Editor.js-Editor (Beiträge, Seiten und weitere Inhalte)',
     ];
 
@@ -348,8 +349,21 @@ final class AssetInventory
         ['Formular', 'editor-blocks/form-block.js', 'Formular aus dem Formular-Baukasten'],
         ['Vorlagen', 'editor-blocks/reusable-block.js', 'Wiederverwendbare Blöcke'],
         ['Zeitleiste', 'editor-blocks/timeline-block.js', 'Ereignisse als Zeitleiste'],
+        ['Video', 'editor-blocks/video-block.js', 'Eigene Videos und Videos fremder Anbieter'],
         ['Vorfallsanzeige', 'editor-blocks/incident-block.js', 'Störungen und Sicherheitsvorfälle'],
     ];
+
+    /**
+     * Mitgelieferte Fremdpakete ohne Ladeprüfung und Dateigrößen (4.4.3: Stückliste).
+     *
+     * @return list<array{name: string, version: string, license: string, url: string, purpose: string, change: string}>
+     */
+    public static function libraries(): array
+    {
+        return array_map(static fn (array $library): array => [
+            'name' => $library[0], 'version' => $library[2], 'license' => $library[5], 'url' => $library[3], 'purpose' => $library[7], 'change' => self::CHANGES[$library[0]] ?? '',
+        ], self::LIBRARIES);
+    }
 
     /**
      * @return list<array{name: string, path: string, version: string, url: string, category: string, license: string,

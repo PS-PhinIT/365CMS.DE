@@ -4,7 +4,7 @@
  *
  * Nach N Tagen werden die IP-Adressen von Kommentaren gekürzt (IPv4 /24, IPv6 /48) oder entfernt; der Kommentar
  * selbst bleibt bestehen. Einstellungen liegen in der Settings-Gruppe `retention` (`comment_ip_days`, 0 = aus;
- * `comment_ip_mode` = anonymize|remove) und werden unter Recht → Löschfristen gepflegt. Registriert wird die
+ * `comment_ip_mode` = anonymize|remove) und werden unter Einstellungen → Löschfristen gepflegt. Registriert wird die
  * Regel von `CMS\Services\FeatureHooks\SystemFeatureHooks`.
  *
  * @package CMSv2\Core\Services

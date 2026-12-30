@@ -4,6 +4,7 @@
     function createTooltip() {
         var tooltip = document.createElement('div');
         tooltip.className = 'cms-kb-tooltip';
+        tooltip.id = 'cms-kb-tooltip';
         tooltip.setAttribute('role', 'tooltip');
         // Leer und unsichtbar nicht im Baum der Hilfsmittel: ein Tooltip ohne Text hat keinen Namen (axe `aria-tooltip-name`).
         tooltip.hidden = true;
@@ -22,19 +23,20 @@
     function positionTooltip(tooltip, target) {
         var rect = target.getBoundingClientRect();
         var tooltipRect = tooltip.getBoundingClientRect();
-        var top = rect.top + window.scrollY - tooltipRect.height - 14;
-        var left = rect.left + window.scrollX + (rect.width / 2) - (tooltipRect.width / 2);
+        // `position: fixed`: Koordinaten gelten ab dem sichtbaren Bereich, ohne Scrollversatz.
+        var top = rect.top - tooltipRect.height - 14;
+        var left = rect.left + (rect.width / 2) - (tooltipRect.width / 2);
 
         if (left < 12) {
             left = 12;
         }
 
-        if (left + tooltipRect.width > window.scrollX + window.innerWidth - 12) {
-            left = window.scrollX + window.innerWidth - tooltipRect.width - 12;
+        if (left + tooltipRect.width > window.innerWidth - 12) {
+            left = Math.max(12, window.innerWidth - tooltipRect.width - 12);
         }
 
-        if (top < window.scrollY + 12) {
-            top = rect.bottom + window.scrollY + 14;
+        if (top < 12) {
+            top = rect.bottom + 14;
         }
 
         tooltip.style.top = top + 'px';
@@ -50,6 +52,9 @@
         function hideTooltip() {
             tooltip.classList.remove('is-visible');
             tooltip.hidden = true;
+            if (activeTarget) {
+                activeTarget.removeAttribute('aria-describedby');
+            }
             activeTarget = null;
         }
 
@@ -66,8 +71,19 @@
             tooltip.hidden = false;
             tooltip.classList.add('is-visible');
             positionTooltip(tooltip, target);
+            if (activeTarget && activeTarget !== target) {
+                activeTarget.removeAttribute('aria-describedby');
+            }
+            target.setAttribute('aria-describedby', tooltip.id);
             activeTarget = target;
         }
+
+        // Ausblenden ohne den Zeiger oder den Fokus zu bewegen (WCAG 1.4.13).
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && activeTarget) {
+                hideTooltip();
+            }
+        });
 
         document.addEventListener('mouseover', function (event) {
             var target = event.target instanceof Element ? event.target.closest('.cms-kb-link[data-kb-tooltip-body]') : null;

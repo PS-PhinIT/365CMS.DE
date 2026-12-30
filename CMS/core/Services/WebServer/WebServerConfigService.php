@@ -1,6 +1,6 @@
 <?php
 /**
- * Prüft und repariert die Webserver-Regeln dieser Installation (4.3.8, Diagnose → Webserver & .htaccess).
+ * Prüft und repariert die Webserver-Regeln dieser Installation (4.3.8, Website-Zustand → Webserver & .htaccess).
  *
  * - {@see overview()}: alle Ordner, die eine `.htaccess` brauchen, mit „vorhanden/fehlt“, Fehlern und fehlenden Sperren.
  * - {@see fix()}, {@see reset()}, {@see restore()}: schreiben nur berechnete oder gesicherte Inhalte, nie Eingaben aus dem

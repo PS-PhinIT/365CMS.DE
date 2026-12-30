@@ -223,6 +223,77 @@ final class ImageProcessor
         return true;
     }
 
+    /**
+     * Ausschnitt eines Bildes in eine neue Datei schreiben (4.4.1). Format und Transparenz bleiben, die Ausrichtung ist angewendet.
+     *
+     * @param array{x: float, y: float, w: float, h: float} $area in Prozent
+     * @return array{0: int, 1: int}|WP_Error Breite und Höhe des Ausschnitts
+     */
+    public function crop(string $filePath, string $targetPath, array $area, int $quality = 90): array|WP_Error
+    {
+        foreach (['x', 'y', 'w', 'h'] as $key) {
+            if (!is_finite($area[$key]) || $area[$key] < 0 || $area[$key] > 100) {
+                return new WP_Error('invalid_crop', 'Der Ausschnitt ist ungültig.');
+            }
+        }
+        $info = extension_loaded('gd') ? $this->getImageSize($filePath) : false;
+        if ($info === false) {
+            return new WP_Error('invalid_image', 'Ungültige Bilddatei');
+        }
+        $mimeType = strtolower((string) ($info['mime'] ?? ''));
+        $source = $this->createImageResource($filePath, $mimeType);
+        if (!$source instanceof \GdImage) {
+            return new WP_Error('image_load_failed', 'Bild konnte nicht geladen werden');
+        }
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $left = min($width - 1, (int) round($width * $area['x'] / 100));
+        $top = min($height - 1, (int) round($height * $area['y'] / 100));
+        $cropWidth = min($width - $left, (int) round($width * $area['w'] / 100));
+        $cropHeight = min($height - $top, (int) round($height * $area['h'] / 100));
+        if ($cropWidth < 10 || $cropHeight < 10) {
+            return new WP_Error('crop_too_small', 'Der Ausschnitt ist zu klein (mindestens 10 × 10 Pixel).');
+        }
+        if ($cropWidth === $width && $cropHeight === $height) {
+            return new WP_Error('crop_full', 'Der Ausschnitt umfasst das ganze Bild.');
+        }
+
+        imagepalettetotruecolor($source);
+        $canvas = imagecreatetruecolor($cropWidth, $cropHeight);
+        if ($canvas === false) {
+            return new WP_Error('crop_failed', 'Der Zuschnitt konnte nicht erzeugt werden.');
+        }
+        imagealphablending($canvas, false);
+        imagesavealpha($canvas, true);
+        imagefill($canvas, 0, 0, (int) imagecolorallocatealpha($canvas, 255, 255, 255, 127));
+        imagecopy($canvas, $source, 0, 0, $left, $top, $cropWidth, $cropHeight);
+        unset($source);
+
+        return $this->writeImageResource($canvas, $targetPath, $mimeType, $quality)
+            ? [$cropWidth, $cropHeight]
+            : new WP_Error('image_save_failed', 'Der Zuschnitt konnte nicht gespeichert werden.');
+    }
+
+    /** Verkleinerte JPEG-Fassung ohne Metadaten als Zeichenkette, z. B. für Bildbeschreibungen; Transparenz wird weiß. */
+    public function jpegPreview(string $filePath, int $maxEdge = 1024): string|WP_Error
+    {
+        $info = extension_loaded('gd') ? $this->getImageSize($filePath) : false;
+        $source = $info !== false ? $this->createImageResource($filePath, strtolower((string) ($info['mime'] ?? ''))) : false;
+        if (!$source instanceof \GdImage) {
+            return new WP_Error('invalid_image', 'Das Bild konnte nicht gelesen werden.');
+        }
+        $canvas = $this->createResizedCanvas($source, imagesx($source), imagesy($source), $maxEdge, $maxEdge, 'image/jpeg');
+        unset($source);
+        if (!$canvas instanceof \GdImage) {
+            return new WP_Error('resize_failed', 'Das Bild konnte nicht verkleinert werden.');
+        }
+        ob_start();
+        $written = imagejpeg($canvas, null, 82);
+        $jpeg = (string) ob_get_clean();
+
+        return $written && $jpeg !== '' ? $jpeg : new WP_Error('image_save_failed', 'Das Bild konnte nicht verkleinert werden.');
+    }
+
     private function getImageSize(string $filePath): array|false
     {
         return $this->runGdOperation(static fn() => getimagesize($filePath));

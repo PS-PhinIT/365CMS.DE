@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Komponenten & Helfer
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Referenz-Theme:** `cms-default` 1.2.0
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 
@@ -105,7 +105,7 @@ Seit 4.3.5 ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)). Ke
 
 Stellen: vor jedem Update-Badge (`partials/blog-list-cards.php`, `partials/blog-grid-cards.php`, `partials/home-landing.php`, viermal in `home.php`), in der Einzelansicht vor der Kategorie über dem Titel (`single`) und als Hinweiskasten vor dem Inhalt (`notice`), kompakt (`compact`) in Seitenleiste, verwandten Beiträgen, der Liste neuer Beiträge der Startseite und auf der 404-Seite. Die Aufrufe stehen in bestehenden Zeilen, damit die Ausgabe nicht gekennzeichneter Beiträge byte-gleich bleibt.
 
-Gestaltung (`style.css`): Badge weiß auf `#9a3412` (Kontrast 7,3:1), mindestens 0,72 rem, fett, in Großbuchstaben, Text statt Farbe allein; Teaser mit Rahmenlinie links in derselben Farbe und hellem Hintergrund `#fff7ed`; Hinweiskasten `#7c2d12` auf `#fff7ed`. Der optionale Werbehinweis an Links (`.cms-ad-marker`, *SEO → Technisch*) erscheint in gedämpfter Textfarbe. Eigene Themes gestalten `.cms-sponsored-badge`, `.cms-sponsored-notice` und `.cms-ad-marker` selbst; ohne eigene Regeln stehen die Texte ungestaltet, bleiben aber lesbar.
+Gestaltung (`style.css`): Badge weiß auf `#9a3412` (Kontrast 7,3:1), mindestens 0,72 rem, fett, in Großbuchstaben, Text statt Farbe allein; Teaser mit Rahmenlinie links in derselben Farbe und hellem Hintergrund `#fff7ed`; Hinweiskasten `#7c2d12` auf `#fff7ed`. Der optionale Werbehinweis an Links (`.cms-ad-marker`, *SEO → Technisches SEO*) erscheint in gedämpfter Textfarbe. Eigene Themes gestalten `.cms-sponsored-badge`, `.cms-sponsored-notice` und `.cms-ad-marker` selbst; ohne eigene Regeln stehen die Texte ungestaltet, bleiben aber lesbar.
 
 Das Update-Badge (`meridian_post_update_badge()`) übersetzt seinen Text seit 4.3.5 über `theme.post.update_badge` (Englisch ebenfalls „UPDATE“).
 
@@ -127,7 +127,7 @@ Die Theme-Klasse `MeridianCMSDefaultTheme` registriert: Preconnect/Fonts/Styles/
 | Logout | `<form method="post" action="/logout">` mit `csrf_token` aus `Security::generateToken('logout')` |
 | Consent | `CookieConsentService`: eigener Banner nur, wenn nicht extern verwaltet |
 | Editor.js-Blöcke | Zeitleiste (`.cms-timeline`) und Vorfallsanzeige (`.cms-incidents`) kommen als fertiges HTML im Inhalt; Styles und Skripte lädt der Core über `head`/`body_end`, Farben über Theme-Variablen ([THEME-DEVELOPMENT.md §9](THEME-DEVELOPMENT.md#9-änderungen-für-themes-in-420)) |
-| Einbettungen | Editor.js-Embeds (YouTube, Vimeo, Google Maps) als Zwei-Klick-Platzhalter; `iframe` erst nach Klick oder Einwilligung „Externe Medien“ |
+| Einbettungen | Videos und Embeds fremder Anbieter als Zwei-Klick-Platzhalter; `iframe` erst nach Klick oder Einwilligung „Externe Medien“ |
 | PDF-Export | `?pdf=1` an einer Seiten- oder Beitrags-URL liefert die Seite als PDF (`Router::streamContentAsPdf()`, Dompdf): im Theme als „PDF“-Link anbieten. Höchstens zwei Erzeugungen laufen gleichzeitig; weitere Aufrufe erhalten 503 mit `Retry-After: 10` |
 
 ### Regeln

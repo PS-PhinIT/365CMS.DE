@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 
 
 $aiTranslationEnabled = !empty($aiTranslationEnabled);
+$translationServiceLabel = (string) ($translationServiceLabel ?? '');
 $aiSeoMetadataEnabled = !empty($aiSeoMetadataEnabled);
 $aiSeoMetadataUnavailableReason = is_string($aiSeoMetadataUnavailableReason ?? null) ? trim($aiSeoMetadataUnavailableReason) : '';
 $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
@@ -404,6 +405,10 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <button type="button" class="btn btn-ghost-secondary btn-icon cms-editor-header__icon" id="postFocusModeToggle" aria-pressed="false" aria-label="Fokusmodus" title="Fokusmodus (Strg+Umschalt+F)" aria-keyshortcuts="Control+Shift+F">
                     <i class="ti ti-focus-2" aria-hidden="true"></i>
                 </button>
+                <button type="button" class="btn btn-ghost-secondary cms-editor-header__btn" id="livePreviewToggle" aria-expanded="false" aria-controls="livePreview" title="Vorschau neben dem Editor, aktualisiert sich beim Schreiben" hidden>
+                    <i class="ti ti-layout-columns" aria-hidden="true"></i>
+                    <span class="cms-editor-header__label">Live-Vorschau</span>
+                </button>
                 <?php if (!$isNew): ?>
                     <a class="btn btn-ghost-secondary cms-editor-header__btn" id="postPreviewButton" href="<?php echo htmlspecialchars($activePostPreviewUrl, ENT_QUOTES); ?>" target="_blank" rel="noopener noreferrer">
                         <i class="ti ti-eye" aria-hidden="true"></i>
@@ -454,6 +459,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             </div>
         <?php endif; ?>
 
+        <div class="cms-live-preview-layout" data-live-preview-layout>
+        <?php $livePreviewType = 'post'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
         <form
             method="post"
             action="/admin/posts"
@@ -494,6 +501,8 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             <input type="hidden" name="content_original" value="<?php echo htmlspecialchars($postContentValue); ?>">
             <input type="hidden" name="content_en_original" value="<?php echo htmlspecialchars($postContentEnValue); ?>">
 
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+
             <div class="cms-editor-layout">
                 <div class="cms-editor-main">
                     <div class="cms-editor-writing" id="postEditorWriting">
@@ -505,6 +514,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <nav class="cms-editor-langs" aria-label="Inhaltssprache">
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? '' : ' is-active'; ?>" href="<?php echo htmlspecialchars($postEditUrlDe); ?>" lang="de" data-lang-tab="de"<?php echo $isEnglishEditorView ? '' : ' aria-current="page"'; ?>>Deutsch</a>
                                 <a class="cms-editor-langs__link<?php echo $isEnglishEditorView ? ' is-active' : ''; ?>" href="<?php echo htmlspecialchars($postEditUrlEn); ?>" lang="en" data-lang-tab="en"<?php echo $isEnglishEditorView ? ' aria-current="page"' : ''; ?>>English</a>
+                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                    <a class="cms-editor-langs__link" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=post&id=' . (int) ($post['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
+                                <?php endforeach; ?>
                             </nav>
                         </div>
 
@@ -518,7 +530,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <?php endif; ?>
                         </div>
 
-                        <?php if ($isEnglishEditorView && (!$isNew || $aiTranslationEnabled)): ?>
+                        <?php if ($isEnglishEditorView && (!$isNew || $aiTranslationEnabled || $translationServiceLabel !== '')): ?>
                             <div class="cms-editor-writing__toolbar btn-list">
                                 <?php if (!$isNew): ?>
                                     <button
@@ -534,6 +546,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 <?php endif; ?>
                                 <?php if ($aiTranslationEnabled): ?>
                                     <button type="button" class="btn btn-primary btn-sm" id="translatePostDeToEnButton">Mit AI nach EN übersetzen</button>
+                                <?php endif; ?>
+                                <?php if ($translationServiceLabel !== ''): ?>
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="translatePostDeToEnServiceButton">Mit <?php echo htmlspecialchars($translationServiceLabel); ?> nach EN übersetzen</button>
                                 <?php endif; ?>
                             </div>
                         <?php endif; ?>
@@ -757,6 +772,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                         </div>
 
                         <?php
+                        $linkSuggestions = ['type' => 'post', 'id' => $isNew ? 0 : (int) ($post['id'] ?? 0), 'locale' => $isEnglishEditorView ? 'en' : 'de', 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'];
+                        require __DIR__ . '/../partials/link-suggestions-card.php';
+
                         $seoScorePanel = [
                             'badgeId' => 'postSeoScoreBadge',
                             'scoreLabelId' => 'postSeoScoreLabel',
@@ -882,7 +900,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         <input type="time" class="form-control" id="plannedTime" name="planned_time" aria-label="<?php echo htmlspecialchars(__('calendar.planned_at.time_label')); ?>" aria-describedby="plannedAtHint" value="<?php echo htmlspecialchars($plannedAtField['time']); ?>" step="60">
                                     </div>
                                 </div>
-                                <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(trim(__('calendar.planned_at.hint') . ' ' . $plannedAtField['timezone_hint'])); ?></div>
+                                <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(__('calendar.planned_at.hint')); ?></div>
                             </fieldset>
                             <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $isNew ? null : ($post['expires_at'] ?? null), 'review_due_at' => $isNew ? null : ($post['review_due_at'] ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <fieldset class="cms-editor-panel__group">
@@ -1124,6 +1142,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 </aside>
             </div>
         </form>
+        </div>
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
 
         <dialog class="cms-editor-dialog" id="postChecklistDialog" aria-labelledby="postChecklistDialogTitle" aria-describedby="postChecklistDialogText">
@@ -1311,6 +1330,23 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 'buttonId' => 'translatePostDeToEnButton',
                 'endpointUrl' => (string) ($aiTranslationUrl ?? '/admin/ai-translate-editorjs'),
                 'csrfToken' => (string) ($aiTranslationToken ?? ''),
+                'contentType' => 'post',
+                'sourceLocale' => 'de',
+                'targetLocale' => 'en',
+                'sourceEditorKey' => 'de',
+                'targetEditorKey' => 'en',
+                'sourceTitleId' => 'title',
+                'targetTitleId' => 'titleEn',
+                'sourceSlugId' => 'slug',
+                'targetSlugId' => 'slugEn',
+                'sourceExcerptId' => 'excerpt',
+                'targetExcerptId' => 'excerptEn',
+            ] : null,
+            'serviceTranslation' => ($translationServiceLabel !== '' && $isEnglishEditorView) ? [
+                'buttonId' => 'translatePostDeToEnServiceButton',
+                'endpointUrl' => '/admin/translation-service',
+                'csrfToken' => (string) ($translationServiceToken ?? ''),
+                'label' => 'Übersetzung mit ' . $translationServiceLabel,
                 'contentType' => 'post',
                 'sourceLocale' => 'de',
                 'targetLocale' => 'en',

@@ -149,7 +149,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
         <table class="table table-vcenter card-table security-table-modern">
             <thead>
                 <tr>
-                    <th style="width:40px"></th>
+                    <th style="width:40px"><span class="visually-hidden">Auswahl</span></th>
                     <th>Prüfung</th>
                     <th>Status</th>
                     <th>Details</th>
@@ -167,6 +167,85 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
             </tbody>
         </table>
     </div>
+</div>
+
+<!-- Dateiprüfung (4.4.3, V50-54) -->
+<?php
+$fileResult = is_array($data['files']['result'] ?? null) ? $data['files']['result'] : null;
+$fileState = (string)($fileResult['state'] ?? '');
+$fileStates = [
+    'ok' => ['bg-success', 'Keine Abweichung'],
+    'changed' => ['bg-danger', 'Abweichungen'],
+    'no_list' => ['bg-secondary', 'Keine Prüfsummenliste'],
+    'version' => ['bg-warning', 'Liste einer anderen Version'],
+    'list_mismatch' => ['bg-danger', 'Prüfsummenliste verändert'],
+];
+$fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'Gehört nicht zum Release', 'uploads' => 'Ausführbar im Upload-Ordner'];
+?>
+<div class="card security-panel-card mb-4" id="file-integrity">
+    <div class="card-header">
+        <div class="card-title-wrap">
+            <p class="card-eyebrow">Integrität</p>
+            <h3 class="card-title">Dateien gegen das Release prüfen</h3>
+            <div class="card-title-meta">Vergleicht alle Dateien des CMS mit den Prüfsummen des installierten Release und sucht fremde ausführbare Dateien. Läuft auch täglich über den Cron.</div>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <?php if ($fileResult === null): ?>
+                <span class="badge bg-secondary">Noch nicht geprüft</span>
+            <?php else: ?>
+                <span class="badge <?php echo $fileStates[$fileState][0] ?? 'bg-secondary'; ?>"><?php echo htmlspecialchars($fileStates[$fileState][1] ?? $fileState); ?></span>
+                <span class="text-secondary"><?php echo (int)$fileResult['files']; ?> Dateien, zuletzt geprüft am <?php echo htmlspecialchars(date('d.m.Y H:i', (int)$fileResult['checked_at'])); ?></span>
+            <?php endif; ?>
+            <form method="post" class="m-0">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+                <button type="submit" class="btn btn-primary btn-sm" name="action" value="verify_files">Jetzt prüfen</button>
+            </form>
+            <?php if ((int)($data['files']['accepted'] ?? 0) > 0): ?>
+            <form method="post" class="m-0">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+                <button type="submit" class="btn btn-outline-secondary btn-sm" name="action" value="reset_files"><?php echo (int)$data['files']['accepted']; ?> übernommene zurücksetzen</button>
+            </form>
+            <?php endif; ?>
+        </div>
+        <?php if ($fileState === 'no_list'): ?>
+            <p class="form-hint mt-2 mb-0">Die Liste steckt in den Paketen ab 4.4.3. Eine Installation aus dem Git hat keine; dort zeigt <code>git status</code> Abweichungen.</p>
+        <?php endif; ?>
+        <?php if ($fileState === 'list_mismatch'): ?>
+            <p class="form-hint mt-2 mb-0">Die Liste weicht vom veröffentlichten Release ab, das Ergebnis ist nicht verlässlich. Bitte die Dateien von außen mit dem Release-Paket vergleichen.</p>
+        <?php endif; ?>
+        <?php if (!empty($fileResult['separate'])): ?>
+            <p class="form-hint mt-2 mb-0">Nicht verglichen, weil in anderer Fassung installiert oder entfernt: <?php echo htmlspecialchars(implode(', ', (array)$fileResult['separate'])); ?></p>
+        <?php endif; ?>
+    </div>
+    <?php if (in_array($fileState, ['changed', 'list_mismatch'], true) && array_sum((array)($fileResult['counts'] ?? [])) > 0): ?>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+        <input type="hidden" name="action" value="accept_files">
+        <div class="table-responsive security-table-wrap">
+            <table class="table table-vcenter card-table security-table-modern">
+                <thead><tr><th scope="col"><span class="visually-hidden">Auswahl</span></th><th scope="col">Datei</th><th scope="col">Befund</th></tr></thead>
+                <tbody>
+                <?php foreach ($fileKinds as $fileKind => $fileLabel): ?>
+                    <?php foreach ((array)($fileResult['items'][$fileKind] ?? []) as $filePath): ?>
+                    <tr>
+                        <td><input class="form-check-input" type="checkbox" name="files[]" value="<?php echo htmlspecialchars((string)$filePath); ?>" aria-label="<?php echo htmlspecialchars((string)$filePath); ?> übernehmen"></td>
+                        <td><code class="text-break"><?php echo htmlspecialchars((string)$filePath); ?></code></td>
+                        <td><?php echo htmlspecialchars($fileLabel); ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer">
+            <?php if (!empty($fileResult['truncated'])): ?><p class="form-hint">Die Liste zeigt je Befund höchstens <?php echo \CMS\Services\Security\FileIntegrityService::MAX_ITEMS; ?> Dateien.</p><?php endif; ?>
+            <button type="submit" class="btn btn-outline-secondary">Ausgewählte als gewollt übernehmen</button>
+            <span class="form-hint d-inline-block ms-2">Nur, wenn du die Änderung kennst. Sonst die Datei aus dem Release-Paket wiederherstellen.</span>
+        </div>
+    </form>
+    <?php endif; ?>
 </div>
 
 <!-- Audit-Log -->

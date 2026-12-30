@@ -1,6 +1,6 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -22,6 +22,10 @@ Downloads are managed under *Media → Downloads* (`/admin/downloads`, capabilit
 ### Versionen
 
 Jeder Download hat genau eine aktuelle Version (eindeutiger Index). SHA-256 und Größe berechnet der Server beim Hochladen. Eine Version ist entweder eine Datei im privaten Speicher oder ein externer Link. Die aktuelle Version lässt sich nicht löschen; ältere Versionen bleiben über `/download/<slug>/<version>` erreichbar, solange sie existieren.
+
+### Eigene Felder und Sprachen
+
+Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](../pages-posts/CUSTOM-FIELDS.md)); die Einzelseite gibt öffentliche Felder unter der Beschreibung aus, bei Besuchern ohne Zugriff auf den Download nicht. Übersetzungen entstehen unter *Werkzeuge → Übersetzungen* ([TRANSLATIONS.md](../pages-posts/TRANSLATIONS.md)).
 
 ### Zugriff
 

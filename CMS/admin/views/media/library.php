@@ -320,6 +320,30 @@ function renderMediaDuplicateSummary(array $file, bool $compact = false): string
 }
 }
 
+if (!function_exists('renderMediaEditMenuItems')) {
+/** Menüpunkte „Bild bearbeiten“ und „Datei ersetzen“ (4.4.1); beide öffnen Dialoge aus admin-media-edit.js. */
+function renderMediaEditMenuItems(array $file): string {
+    $attributes = '';
+    foreach ([
+        'path' => (string)($file['path'] ?? ''),
+        'name' => (string)($file['name'] ?? ''),
+        'preview' => (string)($file['preview_url'] ?? ''),
+        'alt' => (string)($file['alt_text'] ?? ''),
+        'focus-x' => (string)($file['focus']['x'] ?? 50),
+        'focus-y' => (string)($file['focus']['y'] ?? 50),
+        'usage' => (string)($file['usage_count_label'] ?? ''),
+    ] as $name => $value) {
+        $attributes .= ' data-media-' . $name . '="' . htmlspecialchars($value, ENT_QUOTES) . '"';
+    }
+    $html = '';
+    if (!empty($file['is_image'])) {
+        $html .= '<button type="button" class="dropdown-item js-media-edit-open"' . $attributes . '>' . htmlspecialchars(__('media_edit.open')) . '</button>';
+    }
+
+    return $html . '<button type="button" class="dropdown-item js-media-replace-open"' . $attributes . '>' . htmlspecialchars(__('media_edit.replace_open')) . '</button>';
+}
+}
+
 if (!function_exists('renderMediaLicenseButton')) {
 /** Spalte/Kachelzeile „Urheber & Lizenz“ (#11): Kurzfassung als Button, öffnet #mediaLicenseModal. */
 function renderMediaLicenseButton(array $file, string $context): string {
@@ -439,8 +463,7 @@ if ($modifiedFilter !== 'all') {
                 <div class="media-constraints-inline">
                     <i class="ti ti-info-circle" aria-hidden="true"></i>
                     <span>
-                        Max. <?php echo (int)($constraints['max_upload_files'] ?? 0); ?> Dateien/Upload ·
-                        <?php echo htmlspecialchars((string)($constraints['max_upload_batch_label'] ?? '—')); ?> Gesamtpaket ·
+                        Bis <?php echo htmlspecialchars((string)($constraints['max_upload_label'] ?? '—')); ?> je Datei ·
                         Suchbegriff <?php echo (int)($constraints['search_max_length'] ?? 120); ?> Zeichen
                     </span>
                 </div>
@@ -814,6 +837,7 @@ if ($modifiedFilter !== 'all') {
                                                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg>
                                             </button>
                                             <div class="dropdown-menu dropdown-menu-end">
+                                                <?php echo renderMediaEditMenuItems($file); ?>
                                                 <button type="button" class="dropdown-item js-media-open-rename" data-bs-toggle="modal" data-bs-target="#mediaRenameModal" data-media-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($file['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Datei">Umbenennen</button>
                                                 <button type="button" class="dropdown-item js-media-open-move" data-bs-toggle="modal" data-bs-target="#mediaMoveModal" data-media-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($file['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Datei" data-media-target="<?php echo htmlspecialchars($path, ENT_QUOTES); ?>">Verschieben</button>
                                                 <button type="button" class="dropdown-item text-danger js-media-delete" data-delete-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-delete-name="<?php echo htmlspecialchars((string)($file['name'] ?? 'Datei'), ENT_QUOTES); ?>" data-delete-type="Datei">Löschen</button>
@@ -1014,6 +1038,7 @@ if ($modifiedFilter !== 'all') {
                                                     <div class="dropdown">
                                                         <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">Aktionen</button>
                                                         <div class="dropdown-menu dropdown-menu-end">
+                                                            <?php echo renderMediaEditMenuItems($file); ?>
                                                             <button type="button" class="dropdown-item js-media-open-rename" data-bs-toggle="modal" data-bs-target="#mediaRenameModal" data-media-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($file['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Datei">Umbenennen</button>
                                                             <button type="button" class="dropdown-item js-media-open-move" data-bs-toggle="modal" data-bs-target="#mediaMoveModal" data-media-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-media-name="<?php echo htmlspecialchars((string)($file['name'] ?? ''), ENT_QUOTES); ?>" data-media-kind="Datei" data-media-target="<?php echo htmlspecialchars($path, ENT_QUOTES); ?>">Verschieben</button>
                                                             <button type="button" class="dropdown-item text-danger js-media-delete" data-delete-path="<?php echo htmlspecialchars($filePath, ENT_QUOTES); ?>" data-delete-name="<?php echo htmlspecialchars((string)($file['name'] ?? 'Datei'), ENT_QUOTES); ?>" data-delete-type="Datei">Löschen</button>
@@ -1081,11 +1106,11 @@ if ($modifiedFilter !== 'all') {
                         required
                         data-upload-url="<?php echo htmlspecialchars('/api/upload', ENT_QUOTES); ?>"
                         data-upload-path="<?php echo htmlspecialchars($path, ENT_QUOTES); ?>"
+                        data-chunk-size="<?php echo \CMS\Services\Media\ChunkedUploadService::chunkSize(); ?>"
                         data-csrf-token="<?php echo htmlspecialchars($mediaActionToken, ENT_QUOTES); ?>">
                 </div>
                 <div class="text-secondary small">
-                    Mehrfachauswahl möglich. Pro Upload sind maximal <?php echo (int)($constraints['max_upload_files'] ?? 0); ?> Dateien
-                    mit zusammen höchstens <?php echo htmlspecialchars((string)($constraints['max_upload_batch_label'] ?? '—')); ?> erlaubt.
+                    <?php echo htmlspecialchars(sprintf(__('media_edit.upload_hint'), (string)($constraints['max_upload_label'] ?? '—'))); ?>
                 </div>
                 <div class="alert alert-info mt-3 mb-0" role="status" aria-live="polite" data-upload-status hidden></div>
                 <div class="list-group list-group-flush mt-3" aria-live="polite" data-upload-results hidden></div>
@@ -1152,6 +1177,8 @@ if ($modifiedFilter !== 'all') {
         </form>
     </div>
 </div>
+
+<?php include __DIR__ . '/partials/media-edit-modals.php'; ?>
 
 <?php
 $mediaLicenseOptions = \CMS\Services\Media\MediaLicenseService::licenseOptions();

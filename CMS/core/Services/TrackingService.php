@@ -90,6 +90,11 @@ class TrackingService
         string $pageTitle,
         ?int $userId = null
     ): bool {
+        // Ein Vorabruf ist noch kein Besuch.
+        if (\CMS\Http\PrefetchRequest::isPrefetch()) {
+            return false;
+        }
+
         // DSGVO: only track when the visitor has given explicit consent
         if (!self::hasAnalyticsConsent()) {
             return false;

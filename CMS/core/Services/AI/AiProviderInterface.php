@@ -18,7 +18,9 @@ interface AiProviderInterface
     public function getDefaultModel(): string;
 
     /**
-     * @param list<array{role:string,content:string}> $messages
+     * Nachrichten dürfen Bilder tragen (`images`, 4.4.1); jeder Anbieter wandelt sie in sein Format um.
+     *
+     * @param list<array{role:string,content:string,images?:list<array{mime:string,data:string}>}> $messages `data` = Base64
      * @param array<string, mixed> $options
      */
     public function complete(array $messages, array $options = []): string;

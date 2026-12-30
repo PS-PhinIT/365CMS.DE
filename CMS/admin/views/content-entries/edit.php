@@ -51,6 +51,23 @@ $workflowPanel = [
     'form_id' => 'entryWorkflowForm', 'editor_form_id' => 'entryForm', 'variant' => 'section',
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
+// KI-Hilfe (4.4.3, F8-8): nur Aufgaben, die Rolle, Kontingent und Anbieter erlauben.
+$ceAiTasks = $ceIsTrash ? [] : (array) ($ceData['ai_tasks'] ?? []);
+$ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks): void {
+    $buttons = array_intersect_key($buttons, array_flip($ceAiTasks));
+    if ($buttons === []) {
+        return;
+    }
+    ?>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-2" data-ai-group>
+        <?php foreach ($buttons as $task => $label): ?>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-ai-task="<?= $task ?>" data-suffix="<?= $suffix ?>"><i class="ti ti-wand me-1" aria-hidden="true"></i><?= $label ?></button>
+        <?php endforeach; ?>
+        <button type="button" class="btn btn-sm btn-link px-1" data-ai-undo hidden>Rückgängig</button>
+        <span class="small text-secondary" role="status" aria-live="polite" data-ai-status></span>
+    </div>
+    <?php
+};
 ?>
 <?php if ($ceIsTrash): ?>
     <div class="alert alert-warning" role="status">Der Eintrag liegt im Papierkorb. Zum Bearbeiten zuerst in der Liste wiederherstellen.</div>
@@ -60,13 +77,23 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
     <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
+    <?php if ($ceAiTasks !== []): ?>
+        <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
+    <?php endif; ?>
     <div class="row g-4">
         <div class="col-xl-8">
+            <?php if ($ceId > 0 && !$ceIsTrash && ($ceMore = \CMS\Services\Content\Translation\LocaleRegistry::additional()) !== []): ?>
+                <p class="mb-3">Weitere Sprachen:
+                    <?php foreach ($ceMore as $ceMoreLocale): ?>
+                        <a class="btn btn-sm btn-outline-secondary ms-1" href="<?= $ceE('/admin/translations?action=edit&type=content_entry&id=' . $ceId . '&locale=' . $ceMoreLocale) ?>"><?= $ceE(\CMS\Services\Content\Translation\LocaleRegistry::label($ceMoreLocale)) ?></a>
+                    <?php endforeach; ?>
+                </p>
+            <?php endif; ?>
             <?php foreach ($ceLocales as $ceSuffix => $ceLocaleLabel): ?>
                 <div class="card mb-4">
                     <div class="card-header"><h3 class="card-title"><?= $ceE($ceLocaleLabel) ?></h3></div>
                     <div class="card-body">
-                        <?php if ($ceSuffix === '_en'): ?><p class="form-hint mt-0">Optional. Ohne englische Fassung zeigt die englische Website den deutschen Text.</p><?php endif; ?>
+                        <?php if ($ceSuffix === '_en'): ?><p class="form-hint mt-0">Optional. Ohne englische Fassung zeigt die englische Website den deutschen Text.</p><div class="mb-3"><?php $ceAiButtons('_en', ['translate' => 'Mit KI aus dem Deutschen übersetzen']); ?></div><?php endif; ?>
                         <div class="row g-3 mb-3">
                             <div class="col-md-7">
                                 <label class="form-label<?= $ceSuffix === '' ? ' required' : '' ?>" for="entryTitle<?= $ceSuffix ?>">Titel</label>
@@ -82,11 +109,16 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
                             <div class="mb-3">
                                 <label class="form-label" for="entryExcerpt<?= $ceSuffix ?>">Kurztext</label>
                                 <textarea class="form-control" id="entryExcerpt<?= $ceSuffix ?>" name="excerpt<?= $ceSuffix ?>" rows="3" maxlength="1000"><?= $ceE($ceEntry['excerpt' . $ceSuffix] ?? '') ?></textarea>
+                                <?php $ceAiButtons($ceSuffix, ($ceType->hasContent ? ['summary' => 'Kurztext mit KI vorschlagen'] : []) + ['rewrite' => 'Kurztext mit KI überarbeiten']); ?>
                             </div>
                         <?php endif; ?>
                         <?php if ($ceType->hasContent): ?>
                             <div class="form-label">Inhalt</div>
-                            <?= $ceEditor('content' . $ceSuffix, (string) ($ceEntry['content' . $ceSuffix] ?? ''), 'Inhalt (' . $ceLocaleLabel . ')') ?>
+                            <div id="entryContent<?= $ceSuffix ?>"><?= $ceEditor('content' . $ceSuffix, (string) ($ceEntry['content' . $ceSuffix] ?? ''), 'Inhalt (' . $ceLocaleLabel . ')') ?></div>
+                            <?php
+                            $linkSuggestions = ['type' => 'content_entry', 'id' => $ceId, 'locale' => $ceSuffix === '' ? 'de' : 'en', 'editor' => '#entryContent' . $ceSuffix, 'own_card' => 'mt-3'];
+                            require __DIR__ . '/../partials/link-suggestions-card.php';
+                            ?>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -116,6 +148,24 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
                     <?php require __DIR__ . '/../partials/content-workflow-panel.php'; ?>
                 </div>
             </div>
+
+            <?php if (($ceData['schema'] ?? null) !== null): ?>
+                <div class="card mb-4">
+                    <div class="card-header"><h3 class="card-title">Strukturierte Daten</h3></div>
+                    <div class="card-body">
+                        <p class="mb-1"><?= $ceE(\CMS\Services\SEO\EntrySchema::TYPES[$ceData['schema']['type']][0]) ?>:
+                            <?php if ($ceData['schema']['missing'] === []): ?>
+                                <span class="badge bg-green-lt">vollständig</span>
+                            <?php else: ?>
+                                <span class="badge bg-yellow-lt">unvollständig</span>
+                            <?php endif; ?>
+                        </p>
+                        <div class="form-hint"><?= $ceData['schema']['missing'] === []
+                            ? 'Stand der letzten Speicherung. Suchmaschinen erhalten alle Pflichtangaben.'
+                            : 'Es fehlt: ' . $ceE(implode(', ', $ceData['schema']['missing'])) . '. Bis dahin gilt der Eintrag als allgemeine Seite.' ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
 
             <?php if ($ceType->hasImage): ?>
                 <div class="card mb-4">

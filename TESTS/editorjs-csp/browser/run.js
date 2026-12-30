@@ -77,6 +77,7 @@ function editorJsFiles() {
 const ADMIN_CSS = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css'];
 const publicHtml = php(['public']);
 const fixtureJson = php(['fixture']);
+const frames = JSON.parse(php(['frames']));
 const editorContexts = {};
 ['post', 'page', 'plugin', 'member', 'reusable'].forEach((context) => {
     editorContexts[context] = JSON.parse(php(['editor', context]));
@@ -132,7 +133,7 @@ function createServer() {
             response.writeHead(200, {
                 'Content-Type': 'text/html; charset=utf-8',
                 // Direktiven wie Security::getBaseCspDirectives() + Trusted Types (erzwungen, kein 'unsafe-inline');
-                // frame-src wie dort ('self' und die Hosts aus EmbedConsent::FRAME_SOURCES).
+                // frame-src wie dort ('self' und die Hosts aus EmbedProviders::frameSources()).
                 'Content-Security-Policy': [
                     "default-src 'self'",
                     "script-src 'self' 'nonce-" + nonce + "'",
@@ -141,7 +142,7 @@ function createServer() {
                     "font-src 'self' data:",
                     "connect-src 'self'",
                     "media-src 'self' data: blob:",
-                    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com",
+                    "frame-src 'self' " + frames.sources.join(' '),
                     "object-src 'none'",
                     "frame-ancestors 'none'",
                     "base-uri 'self'",
@@ -169,7 +170,7 @@ function createServer() {
             const body = '<main class="site-main"><div class="page-content-wrap page-content-wrap--detail"><article class="page-article page-article--detail">'
                 + '<div class="post-body page-content">' + publicHtml + '</div></article></div></main>'
                 // Wie der body_end-Hook in Bootstrap.php, sobald EmbedConsent einen Platzhalter ausgegeben hat.
-                + '<script src="/assets/js/cms-embed-consent.js" nonce="__CSP_NONCE__" defer></script>';
+                + '<script src="/assets/js/cms-embed-consent.js" data-cms-embed-allowed="' + escapeAttr(JSON.stringify(frames.allowed)) + '" nonce="__CSP_NONCE__" defer></script>';
             return html(htmlDocument('Öffentliche Ausgabe', ['/themes/cms-default/style.css', '/assets/css/editorjs-content.css'], body, nonce));
         }
         if (url.pathname === '/uploads/csp-fixture/photo.svg' || url.pathname === '/uploads/csp-fixture/portrait.svg') {

@@ -5581,8 +5581,19 @@
         return normalized;
     }
 
+    /** Tool-Klasse des Blocks „Video“ oder null, wenn dieser Editor ihn nicht lädt. */
+    function videoBlockClass() {
+        return EXTRA_BLOCKS.reduce(function (found, block) {
+            return found || (block.name === 'video' && typeof block.toolClass.isVideoUrl === 'function' ? block.toolClass : null);
+        }, null);
+    }
+
     function isEmbedServiceUrl(text) {
         var value = String(text || '').trim();
+        var videoClass = videoBlockClass();
+        if (videoClass && videoClass.isVideoUrl(value)) {
+            return true;
+        }
         var services = cmsEmbedToolClass && cmsEmbedToolClass.services && typeof cmsEmbedToolClass.services === 'object' ? cmsEmbedToolClass.services : null;
         if (!services || value === '' || /\s/.test(value) || value.length > 2000) {
             return false;
@@ -5601,6 +5612,11 @@
         embedClass.prepare = function () {
             var result = originalPrepare.apply(this, arguments);
             var services = embedClass.services && typeof embedClass.services === 'object' ? embedClass.services : {};
+            // Mit dem Block „Video“ (4.4.0) werden eingefügte Videoadressen ein Video-Block; vorhandene Embed-Blöcke bleiben lesbar.
+            if (videoBlockClass() && embedClass.patterns) {
+                delete embedClass.patterns.youtube;
+                delete embedClass.patterns.vimeo;
+            }
             Object.keys(services).forEach(function (key) {
                 if (!services[key]) {
                     return;

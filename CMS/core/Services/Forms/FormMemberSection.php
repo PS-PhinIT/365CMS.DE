@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Forms;
 
+use CMS\Member\MemberI18n;
 use CMS\Member\PluginDashboardRegistry;
 
 if (!defined('ABSPATH')) {
@@ -34,14 +35,14 @@ final class FormMemberSection
             // Plugin-Slug bleibt erhalten, damit die Sichtbarkeits-Einstellung des Mitgliederbereichs weiter gilt.
             'plugin' => 'cms-contact',
             'slug' => self::SLUG,
-            'label' => FormI18n::t('forms.member.title'),
+            'label' => FormI18n::t('forms.member.title', MemberI18n::locale()),
             'icon' => '📩',
             'category' => 'plugins',
             'priority' => 80,
             'csrf' => 'core',
             'dashboard_widget' => [
-                'title' => FormI18n::t('forms.member.title'),
-                'description' => FormI18n::t('forms.member.widget_description'),
+                'title' => FormI18n::t('forms.member.title', MemberI18n::locale()),
+                'description' => FormI18n::t('forms.member.widget_description', MemberI18n::locale()),
                 'color' => '#2563eb',
                 'stats_callback' => [self::class, 'stats'],
             ],
@@ -57,7 +58,7 @@ final class FormMemberSection
     {
         $count = FormSubmissionService::getInstance()->count(['user_id' => (int) ($user->id ?? 0)]);
 
-        return ['count' => $count, 'label' => FormI18n::t($count === 1 ? 'forms.member.count_one' : 'forms.member.count_many')];
+        return ['count' => $count, 'label' => FormI18n::t($count === 1 ? 'forms.member.count_one' : 'forms.member.count_many', MemberI18n::locale())];
     }
 
     /**
@@ -73,10 +74,12 @@ final class FormMemberSection
         $notice = null;
 
         if ((string) ($_POST['member_contact_action'] ?? '') === 'delete_submission' && $userId > 0 && $id > 0) {
-            $deleted = FormSubmissionService::getInstance()->deleteForUser($id, $userId);
+            // Widerruf und Kündigung bleiben als Nachweis bis zum Ende der Löschfrist.
+            $submission = FormSubmissionService::getInstance()->find($id);
+            $deleted = !isset($submission['meta']['case']) && FormSubmissionService::getInstance()->deleteForUser($id, $userId);
             $notice = $deleted
-                ? ['success', FormI18n::t('forms.member.deleted')]
-                : ['danger', FormI18n::t('forms.member.delete_failed')];
+                ? ['success', FormI18n::t('forms.member.deleted', MemberI18n::locale())]
+                : ['danger', FormI18n::t('forms.member.delete_failed', MemberI18n::locale())];
         }
 
         return $notice !== null ? ['type' => $notice[0], 'message' => $notice[1]] : null;
@@ -96,7 +99,7 @@ final class FormMemberSection
 
                 return;
             }
-            self::renderList($userId, ['danger', FormI18n::t('forms.member.not_found')]);
+            self::renderList($userId, ['danger', FormI18n::t('forms.member.not_found', MemberI18n::locale())]);
 
             return;
         }
@@ -117,22 +120,22 @@ final class FormMemberSection
             echo '<div class="alert alert-' . $e($notice[0]) . '" role="status">' . $e($notice[1]) . '</div>';
         }
         if ($submissions === []) {
-            echo '<p class="text-secondary mb-0">' . $e(FormI18n::t('forms.member.empty')) . '</p>';
+            echo '<p class="text-secondary mb-0">' . $e(FormI18n::t('forms.member.empty', MemberI18n::locale())) . '</p>';
 
             return;
         }
 
         echo '<div class="table-responsive"><table class="table table-vcenter"><thead><tr>'
-            . '<th>' . $e(FormI18n::t('forms.member.col_date')) . '</th>'
-            . '<th>' . $e(FormI18n::t('forms.member.col_form')) . '</th>'
-            . '<th>' . $e(FormI18n::t('forms.member.col_subject')) . '</th>'
+            . '<th>' . $e(FormI18n::t('forms.member.col_date', MemberI18n::locale())) . '</th>'
+            . '<th>' . $e(FormI18n::t('forms.member.col_form', MemberI18n::locale())) . '</th>'
+            . '<th>' . $e(FormI18n::t('forms.member.col_subject', MemberI18n::locale())) . '</th>'
             . '<th class="w-1"></th></tr></thead><tbody>';
         foreach ($submissions as $submission) {
             $subject = $submission['subject'] !== '' ? $submission['subject'] : '–';
             echo '<tr><td class="text-nowrap">' . $e(self::formatDate((string) $submission['created_at'])) . '</td>'
                 . '<td>' . $e($submission['form_title']) . '</td>'
                 . '<td><a href="' . $e($base . '?view=' . (int) $submission['id']) . '">' . $e($subject) . '</a></td>'
-                . '<td class="text-nowrap">' . self::deleteForm((int) $submission['id']) . '</td></tr>';
+                . '<td class="text-nowrap">' . (isset($submission['meta']['case']) ? '' : self::deleteForm((int) $submission['id'])) . '</td></tr>';
         }
         echo '</tbody></table></div>';
     }
@@ -145,7 +148,7 @@ final class FormMemberSection
         $e = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         $base = '/member/plugin/' . self::SLUG;
 
-        echo '<p><a href="' . $e($base) . '">← ' . $e(FormI18n::t('forms.member.back')) . '</a></p>';
+        echo '<p><a href="' . $e($base) . '">← ' . $e(FormI18n::t('forms.member.back', MemberI18n::locale())) . '</a></p>';
         echo '<p class="text-secondary">' . $e($submission['form_title']) . ' · ' . $e(self::formatDate((string) $submission['created_at'])) . '</p>';
         echo '<dl class="row">';
         foreach ($submission['data'] as $entry) {
@@ -156,7 +159,7 @@ final class FormMemberSection
             echo '<dt class="col-sm-4">' . $e($entry['label'] ?? '') . '</dt><dd class="col-sm-8">' . ($text !== '' ? nl2br($e($text)) : '–') . '</dd>';
         }
         echo '</dl>';
-        echo self::deleteForm((int) $submission['id']);
+        echo isset($submission['meta']['case']) ? '<p class="text-secondary">' . $e(FormI18n::t('forms.case.member_note', MemberI18n::locale())) . '</p>' : self::deleteForm((int) $submission['id']);
     }
 
     private static function deleteForm(int $id): string
@@ -164,13 +167,13 @@ final class FormMemberSection
         $e = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 
         return '<form method="post" action="/member/plugin/' . self::SLUG . '" class="d-inline"'
-            . ' data-confirm-title="' . $e(FormI18n::t('forms.member.delete')) . '"'
-            . ' data-confirm-message="' . $e(FormI18n::t('forms.member.delete_confirm')) . '"'
-            . ' data-confirm-text="' . $e(FormI18n::t('forms.member.delete')) . '" data-confirm-class="btn-danger">'
+            . ' data-confirm-title="' . $e(FormI18n::t('forms.member.delete', MemberI18n::locale())) . '"'
+            . ' data-confirm-message="' . $e(FormI18n::t('forms.member.delete_confirm', MemberI18n::locale())) . '"'
+            . ' data-confirm-text="' . $e(FormI18n::t('forms.member.delete', MemberI18n::locale())) . '" data-confirm-class="btn-danger">'
             . PluginDashboardRegistry::instance()->csrfField(self::SLUG)
             . '<input type="hidden" name="member_contact_action" value="delete_submission">'
             . '<input type="hidden" name="submission_id" value="' . $id . '">'
-            . '<button type="submit" class="btn btn-sm btn-outline-danger">' . $e(FormI18n::t('forms.member.delete')) . '</button></form>';
+            . '<button type="submit" class="btn btn-sm btn-outline-danger">' . $e(FormI18n::t('forms.member.delete', MemberI18n::locale())) . '</button></form>';
     }
 
     private static function formatDate(string $value): string

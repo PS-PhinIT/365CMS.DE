@@ -449,6 +449,8 @@ class ThemeManager
             if (file_exists($file)) {
                 $this->publishCurrentContent($template, $data);
 
+                Http\PublicPageOptimizer::prepare($this->activeTheme, $template);
+
                 // Pre-render hook
                 Hooks::doAction('before_render', $template);
                 
@@ -462,7 +464,9 @@ class ThemeManager
                 $this->getFooter($data);
                 
                 // Track page view (for analytics)
-                $this->trackPageView($template, $data);
+                if (empty($data['isPreview'])) {
+                    $this->trackPageView($template, $data);
+                }
                 
                 // Post-render hook
                 Hooks::doAction('after_render', $template);
@@ -1059,6 +1063,14 @@ class ThemeManager
         }
 
         return [];
+    }
+
+    /**
+     * Menü in der Sprache der Seite (4.4.0): Texte und Ziele je Sprache, siehe MenuLocalizer.
+     */
+    public function getLocalizedMenu(string $location, string $locale): array
+    {
+        return Services\Content\Translation\MenuLocalizer::localize($this->getMenu($location), $locale);
     }
 
     /**

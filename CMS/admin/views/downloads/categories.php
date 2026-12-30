@@ -25,7 +25,7 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
                 <div class="card-body text-secondary"><?= $dlT('downloads.admin.categories_empty') ?></div>
             <?php else: ?>
                 <table class="table table-vcenter card-table">
-                    <thead><tr><th><?= $dlT('downloads.admin.field_name') ?></th><th class="text-end"><?= $dlT('downloads.admin.col_downloads') ?></th><th><?= $dlT('downloads.admin.col_status') ?></th><th class="w-1"></th></tr></thead>
+                    <thead><tr><th><?= $dlT('downloads.admin.field_name') ?></th><th class="text-end"><?= $dlT('downloads.admin.col_downloads') ?></th><th><?= $dlT('downloads.admin.col_status') ?></th><th class="w-1"><span class="visually-hidden">Aktionen</span></th></tr></thead>
                     <tbody>
                     <?php foreach ($dlList as $dlCategory): ?>
                         <tr>

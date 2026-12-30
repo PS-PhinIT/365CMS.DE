@@ -112,7 +112,8 @@ final class FormFrontendController
         $anchor = '#cms-form-' . $form['form_key'];
 
         if ($result['status'] !== 'error') {
-            $redirect = (string) ($form['settings']['redirect_url'] ?? '');
+            // Bei Widerruf und Kündigung muss die Eingangsbestätigung auf der Seite erscheinen.
+            $redirect = FormCases::type($form) === '' ? (string) ($form['settings']['redirect_url'] ?? '') : '';
             if ($redirect !== '' && ($target = self::localTarget($redirect)) !== '') {
                 $this->redirect($target);
             }
@@ -149,7 +150,7 @@ final class FormFrontendController
         ]);
         if ($result['status'] !== 'error') {
             $payload = ['success' => true, 'message' => $result['message']];
-            $redirect = (string) ($form['settings']['redirect_url'] ?? '');
+            $redirect = FormCases::type($form) === '' ? (string) ($form['settings']['redirect_url'] ?? '') : '';
             if ($redirect !== '') {
                 $payload['redirect'] = $redirect;
             }
@@ -220,9 +221,13 @@ final class FormFrontendController
         }
 
         $sourceUrl = (string) ($options['source'] ?? '');
-        $consentText = self::consentText($fields, $locale);
+        $consentText = self::consentText($fields, $values, $locale);
         $userId = self::currentUserId();
+        $userEmail = self::currentUserEmail();
         $submissionId = 0;
+        $createdAt = date('Y-m-d H:i:s');
+        $caseType = FormCases::type($form);
+        $case = $caseType !== '' ? FormCases::link($form, $values, $userId, $userEmail) : null;
         $storedFiles = [];
         $fileCount = FormUploadService::countFiles($fields, $values);
 
@@ -241,6 +246,9 @@ final class FormFrontendController
                 'source_url' => $sourceUrl,
                 'consent_text' => $consentText,
                 'privacy_url' => self::privacyUrl($fields),
+                'created_at' => $createdAt,
+                'meta' => $case !== null ? ['case' => $case] : [],
+                'subject' => $case !== null ? trim(FormI18n::t('forms.case.' . $caseType) . ' ' . $case['reference']) : '',
             ]);
             if ($submissionId <= 0) {
                 Logger::instance()->withChannel('forms')->error('Formulareingang konnte nicht gespeichert werden.', ['form' => $key]);
@@ -266,6 +274,7 @@ final class FormFrontendController
             'locale' => $locale,
             'page_url' => $sourceUrl !== '' && defined('SITE_URL') ? rtrim((string) SITE_URL, '/') . $sourceUrl : '',
             'files' => $storedFiles,
+            'created_at' => $createdAt,
         ];
         $notified = true;
         if (!empty($settings['notify'])) {
@@ -281,17 +290,29 @@ final class FormFrontendController
             ]);
         }
         // Das Rate-Limit zählt bereits FormSpamGuard::check() – vor Speichern und Versand.
-        FormMailer::sendConfirmation($form, $values, $mailContext + ['user_email' => self::currentUserEmail()]);
+        $confirmed = FormMailer::deliverConfirmation($form, $values, $mailContext + ['user_email' => $userEmail]);
 
         $data = FormSubmissionService::buildData($fields, $values, FormI18n::siteLocale());
         try {
             Hooks::doAction('cms_form_submitted', $submissionId, $form, $data);
+            if ($case !== null) {
+                Hooks::doAction('cms_form_case_received', $submissionId, $caseType, $case);
+            }
             Hooks::doAction('contact_submitted', $submissionId, (int) $form['id'], self::legacyHookMeta($fields, $values, $consentText !== ''));
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('forms')->warning('Hook nach Formular-Absendung fehlgeschlagen.', ['form' => $key, 'exception' => $e->getMessage()]);
         }
 
-        return ['status' => 'success', 'message' => self::successMessage($settings, $locale), 'errors' => [], 'old' => [], 'submission_id' => $submissionId];
+        $message = self::successMessage($settings, $locale);
+        if ($case !== null) {
+            $placeholders = FormMailer::placeholders($form, $values, $locale, $mailContext);
+            $custom = FormI18n::pick($settings['success_message'] ?? [], $locale);
+            $message = ($custom !== '' ? $custom . "\n\n" : '')
+                . FormCases::receipt($caseType, $placeholders['{case_number}'], $placeholders['{received_at}'], $placeholders['{fields}'], $locale)
+                . "\n\n" . FormI18n::t($confirmed === FormMailer::CONFIRMATION_SENT ? 'forms.case.mail_sent' : 'forms.case.mail_missing', $locale);
+        }
+
+        return ['status' => 'success', 'message' => $message, 'errors' => [], 'old' => [], 'submission_id' => $submissionId];
     }
 
     /**
@@ -419,11 +440,12 @@ final class FormFrontendController
      * Wortlaut der Einwilligung zum Zeitpunkt der Absendung (Nachweis).
      *
      * @param list<array<string, mixed>> $fields
+     * @param array<string, mixed> $values Ausgeblendete Einwilligungen fehlen hier
      */
-    private static function consentText(array $fields, string $locale): string
+    private static function consentText(array $fields, array $values, string $locale): string
     {
         foreach ($fields as $field) {
-            if (($field['type'] ?? '') !== 'consent') {
+            if (($field['type'] ?? '') !== 'consent' || ($values[$field['name']] ?? '') !== '1') {
                 continue;
             }
             $text = FormI18n::pick($field['label'] ?? [], $locale);

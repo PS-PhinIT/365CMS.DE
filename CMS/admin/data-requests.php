@@ -52,6 +52,7 @@ function cms_admin_data_requests_allowed_actions_by_scope(): array
 {
     return [
         'privacy' => [
+            'create' => true,
             'process' => true,
             'complete' => true,
             'reject' => true,
@@ -109,6 +110,7 @@ function cms_admin_data_requests_handle_privacy_action(PrivacyRequestsModule $pr
     $reason = cms_admin_data_requests_normalize_reason($post);
 
     return match ($action) {
+        'create'   => $privacyModule->createRequest($post),
         'process'  => $privacyModule->processRequest($id),
         'complete' => $privacyModule->completeRequest($id, !empty($post['include_email'])),
         'reject'   => $privacyModule->rejectRequest($id, $reason),

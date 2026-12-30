@@ -167,7 +167,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                     <th>Ebene</th>
                                     <th>Ersatz</th>
                                     <th>Beiträge</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>

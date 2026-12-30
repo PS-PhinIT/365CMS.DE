@@ -59,7 +59,7 @@ final class DownloadStatsService
     public function recordHit(int $downloadId, int $versionId, ?array $source, string $visitorKey, string $userAgent, bool $isStaff): bool
     {
         $repo = DownloadRepository::getInstance();
-        if ($downloadId <= 0 || !$repo->isAvailable()) {
+        if ($downloadId <= 0 || !$repo->isAvailable() || \CMS\Http\PrefetchRequest::isPrefetch()) {
             return false;
         }
         $settings = DownloadSettings::getInstance();

@@ -125,6 +125,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
                     <?php endforeach; ?>
                 </div>
             </div>
+            <?php $customFieldsCard = ['type' => 'kb_entry', 'row' => $kbEntry]; require __DIR__ . '/../partials/custom-fields-card.php'; ?>
         </div>
 
         <div class="col-xl-4">

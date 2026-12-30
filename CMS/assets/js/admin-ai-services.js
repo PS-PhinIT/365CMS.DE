@@ -32,7 +32,8 @@
             summary: form.querySelector('[name="provider_summary_enabled"]'),
             rewrite: form.querySelector('[name="provider_rewrite_enabled"]'),
             seo: form.querySelector('[name="provider_seo_meta_enabled"]'),
-            editorjs: form.querySelector('[name="provider_editorjs_enabled"]')
+            editorjs: form.querySelector('[name="provider_editorjs_enabled"]'),
+            altText: form.querySelector('[name="provider_alt_text_enabled"]')
         };
         const description = document.getElementById('aiProviderDescription');
         const secretLabel = document.getElementById('aiProviderSecretLabel');
@@ -87,6 +88,7 @@
             setChecked(inputs.rewrite, values.rewrite_enabled, preserveValues);
             setChecked(inputs.seo, values.seo_meta_enabled, preserveValues);
             setChecked(inputs.editorjs, values.editorjs_enabled, preserveValues);
+            setChecked(inputs.altText, values.alt_text_enabled, preserveValues);
 
             if (secretLabel) {
                 secretLabel.textContent = definition.secret_label || 'API-Key';

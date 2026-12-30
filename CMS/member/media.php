@@ -85,7 +85,7 @@ include __DIR__ . '/partials/header.php';
             <div class="card-header"><h2 class="card-title" id="member-upload-title"><?= $e($t('member.media.upload_title')) ?></h2></div>
             <div class="card-body">
                 <?php if (!empty($mediaSettings['member_uploads_enabled'])): ?>
-                    <form method="post" action="" class="vstack gap-3" data-member-upload-form data-upload-endpoint="/api/upload" data-upload-token="<?= $e(\CMS\Security::instance()->generateToken('media_action')) ?>" data-upload-path="<?= $e($memberPath) ?>">
+                    <form method="post" action="" class="vstack gap-3" data-member-upload-form data-upload-endpoint="/api/upload" data-upload-token="<?= $e(\CMS\Security::instance()->generateToken('media_action')) ?>" data-upload-path="<?= $e($memberPath) ?>" data-chunk-size="<?= \CMS\Services\Media\ChunkedUploadService::chunkSize() ?>">
                         <div>
                             <label class="form-label" for="member_upload_files"><?= $e($t('member.media.upload_label')) ?></label>
                             <input type="file" class="form-control" id="member_upload_files" name="member_upload_files[]" multiple required aria-describedby="member_upload_hint">

@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content\CustomFields;
 
+use CMS\Services\Forms\FormService;
 use CMS\Services\PurifierService;
 
 if (!defined('ABSPATH')) {
@@ -36,8 +37,14 @@ final class CustomFieldValidator
      */
     public static function normalize(CustomFieldDefinition $field, mixed $raw, bool $stored = false): array
     {
+        if (!CustomFieldTypes::hasValue($field->type)) {
+            return self::ok(null);
+        }
         if ($field->type === CustomFieldTypes::MULTISELECT) {
             return self::multiselect($field, $raw, $stored);
+        }
+        if (CustomFieldTypes::isList($field->type)) {
+            return self::entries($field, $raw, $stored);
         }
         if ($raw === null) {
             return self::ok(null);
@@ -75,12 +82,21 @@ final class CustomFieldValidator
         return match ($field->type) {
             CustomFieldTypes::TEXT, CustomFieldTypes::TEXTAREA => self::ok($value),
             CustomFieldTypes::RICHTEXT => self::richtext($value),
-            CustomFieldTypes::NUMBER => self::number($field, $value, $stored),
+            CustomFieldTypes::NUMBER, CustomFieldTypes::RANGE => self::number($field, $value, $stored),
             CustomFieldTypes::DATE => self::date($field, $value),
+            CustomFieldTypes::TIME => preg_match('/^((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/', $value, $match) === 1 ? self::ok($match[1]) : self::fail($field, 'bitte eine Uhrzeit wie 14:30 angeben.'),
+            CustomFieldTypes::DATETIME => self::dateTime($field, $value),
             CustomFieldTypes::URL => self::isWebUrl($value) ? self::ok($value) : self::fail($field, 'bitte eine vollständige Adresse mit http:// oder https:// angeben.'),
+            CustomFieldTypes::EMBED => self::isWebUrl($value) ? self::ok($value) : self::fail($field, 'bitte die Adresse des Videos oder der Karte mit https:// angeben.'),
             CustomFieldTypes::EMAIL => filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? self::ok($value) : self::fail($field, 'bitte eine gültige E-Mail-Adresse angeben.'),
-            CustomFieldTypes::SELECT => isset($field->options[$value]) ? self::ok($value) : self::fail($field, 'der gewählte Wert steht nicht zur Auswahl.'),
-            CustomFieldTypes::IMAGE => self::image($field, $value),
+            CustomFieldTypes::PHONE => preg_match('#^\+?[0-9][0-9 ()/.\-]*$#', $value) === 1 && preg_match_all('/\d/', $value) >= 3 ? self::ok($value) : self::fail($field, 'bitte eine Telefonnummer aus Ziffern, Leerzeichen und + ( ) / - angeben.'),
+            CustomFieldTypes::SELECT, CustomFieldTypes::RADIO, CustomFieldTypes::BUTTON_GROUP => isset($field->options[$value]) ? self::ok($value) : self::fail($field, 'der gewählte Wert steht nicht zur Auswahl.'),
+            CustomFieldTypes::COLOR => preg_match('/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iD', $value) === 1 ? self::ok(self::hexColor($value)) : self::fail($field, 'bitte eine Farbe wie #1a73e8 angeben.'),
+            CustomFieldTypes::ICON => isset(CustomFieldIcons::NAMES[$value]) ? self::ok($value) : self::fail($field, 'dieses Symbol gibt es nicht.'),
+            CustomFieldTypes::IMAGE => self::address($field, $value, 'eine Bildadresse wie /uploads/bild.jpg'),
+            CustomFieldTypes::FILE => self::address($field, $value, 'eine Dateiadresse wie /uploads/preisliste.pdf'),
+            CustomFieldTypes::FORM => preg_match(FormService::KEY_PATTERN . 'D', $value) === 1 ? self::ok($value) : self::fail($field, 'bitte ein Formular aus der Liste wählen.'),
+            CustomFieldTypes::CONTENT, CustomFieldTypes::PAGE_LINK, CustomFieldTypes::TABLE => CustomFieldReferences::accepts($field, $value, $stored) ? self::ok($value) : self::fail($field, 'bitte einen Eintrag aus der Liste wählen.'),
             default => self::fail($field, 'unbekannter Feldtyp.'),
         };
     }
@@ -123,6 +139,52 @@ final class CustomFieldValidator
         return self::ok($values !== [] ? $values : null);
     }
 
+    /**
+     * Galerie (Adressen, auch als Text mit einer je Zeile) und Listen von Verweisen in der gewählten Reihenfolge.
+     *
+     * @return array{value: list<string>|null, error: ?string}
+     */
+    private static function entries(CustomFieldDefinition $field, mixed $raw, bool $stored): array
+    {
+        $gallery = $field->type === CustomFieldTypes::GALLERY;
+        $raw = is_string($raw) && $gallery ? (preg_split('/\R/', $raw) ?: []) : $raw;
+        $values = [];
+        foreach (is_array($raw) ? $raw : [$raw] as $entry) {
+            $entry = is_scalar($entry) && mb_check_encoding((string) $entry, 'UTF-8') ? trim((string) $entry) : ($entry === null ? '' : "\0");
+            if ($entry === '') {
+                continue;
+            }
+            if ($gallery) {
+                $result = mb_strlen($entry) <= CustomFieldTypes::hardLimit(CustomFieldTypes::IMAGE) ? self::address($field, $entry, 'Bildadressen wie /uploads/bild.jpg') : self::fail($field, 'eine Bildadresse ist zu lang.');
+            } else {
+                $result = CustomFieldReferences::accepts($field, $entry, $stored) ? self::ok($entry) : self::fail($field, 'bitte Einträge aus der Liste wählen.');
+            }
+            if ($result['error'] !== null) {
+                if ($stored) {
+                    continue;
+                }
+                return $result;
+            }
+            $values[(string) $result['value']] = true;
+        }
+        $values = array_map('strval', array_keys($values));
+        if (!$stored && !$gallery && !$field->multiple() && count($values) > 1) {
+            return self::fail($field, 'bitte nur einen Eintrag wählen.');
+        }
+        if (count($values) > CustomFieldTypes::MAX_ITEMS) {
+            return $stored ? self::ok(array_slice($values, 0, CustomFieldTypes::MAX_ITEMS)) : self::fail($field, sprintf('höchstens %d Einträge.', CustomFieldTypes::MAX_ITEMS));
+        }
+
+        return self::ok($values !== [] ? $values : null);
+    }
+
+    private static function hexColor(string $value): string
+    {
+        $value = strtolower($value);
+
+        return strlen($value) === 4 ? '#' . $value[1] . $value[1] . $value[2] . $value[2] . $value[3] . $value[3] : $value;
+    }
+
     /** @return array{value: ?string, error: ?string} */
     private static function richtext(string $value): array
     {
@@ -149,6 +211,14 @@ final class CustomFieldValidator
             return self::fail($field, sprintf('höchstens %s.', str_replace('.', ',', self::decimal($field->max))));
         }
 
+        $step = $field->settings['step'] ?? null;
+        if (!$stored && is_float($step)) {
+            $steps = ($number - ($field->min ?? 0)) / $step;
+            if (abs($steps - round($steps)) > 1e-6) {
+                return self::fail($field, sprintf('bitte einen Wert in Schritten von %s angeben.', str_replace('.', ',', self::decimal($step))));
+            }
+        }
+
         return self::ok($number);
     }
 
@@ -163,14 +233,24 @@ final class CustomFieldValidator
     }
 
     /** @return array{value: ?string, error: ?string} */
-    private static function image(CustomFieldDefinition $field, string $value): array
+    private static function dateTime(CustomFieldDefinition $field, string $value): array
+    {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d)?$/', $value, $match) !== 1 || !checkdate((int) $match[2], (int) $match[3], (int) $match[1])) {
+            return self::fail($field, 'bitte ein gültiges Datum mit Uhrzeit angeben.');
+        }
+
+        return self::ok("{$match[1]}-{$match[2]}-{$match[3]}T{$match[4]}");
+    }
+
+    /** Pfad dieser Website oder vollständige Webadresse. @return array{value: ?string, error: ?string} */
+    private static function address(CustomFieldDefinition $field, string $value, string $example): array
     {
         $value = str_starts_with($value, 'uploads/') ? '/' . $value : $value;
-        $local = preg_match('#^/(?![/\\\\])[^\s"\'<>\\\\]+$#u', $value) === 1 && preg_match('#(?:^|/)\.\.(?:/|$)#', $value) !== 1;
+        $local = preg_match('#^/(?![/\\\\])[^\s"\'<>\\\\\x00-\x1F]+$#uD', $value) === 1 && preg_match('#(?:^|/)\.\.(?:/|$)#', $value) !== 1;
 
         return $local || self::isWebUrl($value)
             ? self::ok($value)
-            : self::fail($field, 'bitte eine Bildadresse wie /uploads/bild.jpg oder https://… angeben.');
+            : self::fail($field, sprintf('bitte %s oder https://… angeben.', $example));
     }
 
     /**

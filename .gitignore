@@ -104,3 +104,6 @@ cache/*
 /RELEASE/365CMS-*
 *.bak
 CMS/assets/*/Test/*
+
+# Prüfsummenliste der Release-Pakete (build-release.php erzeugt sie nur im Paket)
+CMS/core/checksums.sha256

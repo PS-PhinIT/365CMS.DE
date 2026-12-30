@@ -123,7 +123,7 @@ function cms_admin_font_manager_family_was_truncated(array $post, string $normal
     return cms_admin_font_manager_length($rawFamily) > cms_admin_font_manager_length($normalizedFamily);
 }
 
-/** @return array<string, string> */
+/** @return array<string, string|list<string>> */
 function cms_admin_font_manager_normalize_save_payload(array $post): array
 {
     return [
@@ -132,11 +132,14 @@ function cms_admin_font_manager_normalize_save_payload(array $post): array
         'font_size' => (string) cms_admin_font_manager_normalize_font_size($post['font_size'] ?? 16),
         'line_height' => cms_admin_font_manager_normalize_line_height($post['line_height'] ?? 1.6),
         'use_local_fonts' => array_key_exists('use_local_fonts', $post) ? '1' : '0',
+        // Listen aus Ankreuzfeldern; FontManagerModule::saveSettings() lässt nur bekannte Werte zu.
+        'font_weights' => array_values(array_filter((array) ($post['font_weights'] ?? []), 'is_string')),
+        'font_subsets' => array_values(array_filter((array) ($post['font_subsets'] ?? []), 'is_string')),
     ];
 }
 
 /**
- * @return array{action:?string,font_id:int,google_font_family:string,settings:array<string,string>,error:string}
+ * @return array{action:?string,font_id:int,google_font_family:string,settings:array<string,string|list<string>>,error:string}
  */
 function cms_admin_font_manager_normalize_payload(array $post): array
 {

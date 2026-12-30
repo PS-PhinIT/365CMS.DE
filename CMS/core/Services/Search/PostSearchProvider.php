@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Search;
 
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
 
@@ -46,7 +47,7 @@ final class PostSearchProvider extends AbstractTableSearchProvider implements Re
     protected function localeCondition(string $locale): ?string
     {
         // Sprachen ohne eigene Inhaltsspalten bietet das Frontend für Beiträge nicht an.
-        if ($locale !== 'de' && !$this->hasColumn('content_' . $locale)) {
+        if ($locale !== 'de' && !LocaleRegistry::isTableLocale($locale) && !$this->hasColumn('content_' . $locale)) {
             return null;
         }
 

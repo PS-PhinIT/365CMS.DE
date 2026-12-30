@@ -20,6 +20,7 @@ if (!defined('ABSPATH')) {
 use CMS\Services\ContentLocalizationService;
 
 $aiTranslationEnabled = !empty($aiTranslationEnabled);
+$translationServiceLabel = (string) ($translationServiceLabel ?? '');
 $aiSeoMetadataEnabled = !empty($aiSeoMetadataEnabled);
 $aiSeoMetadataUnavailableReason = is_string($aiSeoMetadataUnavailableReason ?? null) ? trim($aiSeoMetadataUnavailableReason) : '';
 $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
@@ -187,6 +188,10 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <h2 class="page-title"><?= $isNew ? 'Neue Seite' : 'Seite bearbeiten' ?></h2>
             </div>
             <div class="col-auto ms-auto">
+                <button type="button" class="btn btn-outline-secondary" id="livePreviewToggle" aria-expanded="false" aria-controls="livePreview" title="Vorschau neben dem Editor, aktualisiert sich beim Schreiben" hidden>
+                    <i class="ti ti-layout-columns me-1" aria-hidden="true"></i>
+                    Live-Vorschau
+                </button>
                 <a href="<?= $pageAdminBaseUrl ?>" class="btn btn-outline-secondary" id="pageBackToList">
                     ← Zurück zur Liste
                 </a>
@@ -205,7 +210,9 @@ $isEnglishEditorView = $editorLocale === 'en';
         include __DIR__ . '/../partials/flash-alert.php';
         ?>
 
-        <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm">
+        <div class="cms-live-preview-layout" data-live-preview-layout>
+        <?php $livePreviewType = 'page'; $livePreviewLocale = $editorLocale; require __DIR__ . '/../partials/live-preview.php'; ?>
+        <form method="post" action="<?= htmlspecialchars($pageAdminBaseUrl, ENT_QUOTES, 'UTF-8') ?>" id="pageForm" data-api-url="<?= htmlspecialchars((string) ($postEditorApiUrl ?? ''), ENT_QUOTES) ?>" data-api-token="<?= htmlspecialchars((string) ($postEditorApiToken ?? ''), ENT_QUOTES) ?>">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
             <input type="hidden" name="_action" value="save">
             <input type="hidden" name="editor_locale" value="<?= htmlspecialchars($editorLocale) ?>">
@@ -326,6 +333,7 @@ $isEnglishEditorView = $editorLocale === 'en';
             <?php endif; ?>
             <input type="hidden" name="content_original" value="<?= htmlspecialchars($pageContentValue) ?>">
             <input type="hidden" name="content_en_original" value="<?= htmlspecialchars($pageContentEnValue) ?>">
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; require __DIR__ . '/../partials/edit-guard.php'; ?>
 
             <div class="row g-3 cms-content-editor-layout cms-content-editor-layout--page <?php echo $isNew ? 'cms-content-editor-layout--page-new' : 'cms-content-editor-layout--page-existing'; ?>">
                 <div class="col-lg-4 d-flex cms-editor-sidebar-slot">
@@ -472,7 +480,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         <input type="time" class="form-control" id="pagePlannedTime" name="planned_time" aria-label="<?= htmlspecialchars(__('calendar.planned_at.time_label')) ?>" aria-describedby="pagePlannedAtHint" value="<?= htmlspecialchars($pagePlannedAtField['time']) ?>" step="60">
                                     </div>
                                 </div>
-                                <div class="form-hint" id="pagePlannedAtHint"><?= htmlspecialchars(trim(__('calendar.planned_at.hint') . ' ' . $pagePlannedAtField['timezone_hint'])) ?></div>
+                                <div class="form-hint" id="pagePlannedAtHint"><?= htmlspecialchars(__('calendar.planned_at.hint')) ?></div>
                             </fieldset>
                             <?php $expiryFields = ['prefix' => 'page', 'expires_at' => $isNew ? null : ($page->expires_at ?? null), 'review_due_at' => $isNew ? null : ($page->review_due_at ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <div class="mb-0">
@@ -499,6 +507,9 @@ $isEnglishEditorView = $editorLocale === 'en';
                             <div class="btn-group" role="group" aria-label="Inhaltssprache wählen">
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
+                                <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
+                                    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=page&id=' . (int) ($page['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
+                                <?php endforeach; ?>
                             </div>
                         </div>
                         <div class="card-body">
@@ -520,6 +531,9 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         <?php endif; ?>
                                         <?php if ($aiTranslationEnabled): ?>
                                             <button type="button" class="btn btn-primary btn-sm" id="translatePageDeToEnButton">Mit AI nach EN übersetzen</button>
+                                        <?php endif; ?>
+                                        <?php if ($translationServiceLabel !== ''): ?>
+                                            <button type="button" class="btn btn-outline-primary btn-sm" id="translatePageDeToEnServiceButton">Mit <?php echo htmlspecialchars($translationServiceLabel); ?> nach EN übersetzen</button>
                                         <?php endif; ?>
                                     </div>
                                 </div>
@@ -669,6 +683,13 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 require __DIR__ . '/../partials/content-preview-card.php';
                                 ?>
                             </div>
+                        </div>
+
+                        <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
+                            <?php
+                            $linkSuggestions = ['type' => 'page', 'id' => $isNew ? 0 : (int) ($page->id ?? 0), 'locale' => $isEnglishEditorView ? 'en' : 'de', 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'];
+                            require __DIR__ . '/../partials/link-suggestions-card.php';
+                            ?>
                         </div>
 
                         <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
@@ -824,6 +845,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 </div>
             </div>
         </form>
+        </div>
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
 
         <?php
@@ -955,6 +977,21 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'buttonId' => 'translatePageDeToEnButton',
                 'endpointUrl' => (string) ($aiTranslationUrl ?? '/admin/ai-translate-editorjs'),
                 'csrfToken' => (string) ($aiTranslationToken ?? ''),
+                'contentType' => 'page',
+                'sourceLocale' => 'de',
+                'targetLocale' => 'en',
+                'sourceEditorKey' => 'de',
+                'targetEditorKey' => 'en',
+                'sourceTitleId' => 'pageTitle',
+                'targetTitleId' => 'pageTitleEn',
+                'sourceSlugId' => 'pageSlug',
+                'targetSlugId' => 'pageSlugEn',
+            ] : null,
+            'serviceTranslation' => ($translationServiceLabel !== '' && $isEnglishEditorView) ? [
+                'buttonId' => 'translatePageDeToEnServiceButton',
+                'endpointUrl' => '/admin/translation-service',
+                'csrfToken' => (string) ($translationServiceToken ?? ''),
+                'label' => 'Übersetzung mit ' . $translationServiceLabel,
                 'contentType' => 'page',
                 'sourceLocale' => 'de',
                 'targetLocale' => 'en',

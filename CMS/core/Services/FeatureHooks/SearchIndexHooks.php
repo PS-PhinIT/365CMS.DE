@@ -17,6 +17,7 @@ declare(strict_types=1);
 namespace CMS\Services\FeatureHooks;
 
 use CMS\Hooks;
+use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\ContentTypes\SearchDocument;
@@ -37,6 +38,8 @@ final class SearchIndexHooks
 {
     /** Höchstzahl zusätzlicher Treffer je Provider auf der Suchseite. */
     private const MAX_RESULTS_PER_PROVIDER = 20;
+    /** Verwaltete API (`$context['paged']`): Sie blättert durch die Treffer. */
+    private const MAX_RESULTS_PAGED = 100;
 
     public static function register(): void
     {
@@ -61,6 +64,16 @@ final class SearchIndexHooks
                 });
             }, 60);
         }
+
+        // Sprachfassungen (4.4.0): Einträge eigener Inhaltstypen stehen unter dem Schlüssel ihres Typs im Index.
+        Hooks::addAction('cms_after_translation_save', static function (mixed $type = '', mixed $id = 0): void {
+            self::guard('Index-Aktualisierung', static function () use ($type, $id): void {
+                $indexType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf((int) $id)?->key : $type;
+                if (is_string($indexType) && in_array($type, ['post', 'page', 'content_entry', 'kb_entry'], true)) {
+                    SearchIndexService::getInstance()->refresh($indexType, (int) $id);
+                }
+            });
+        }, 60);
 
         Hooks::addFilter('search_results', [self::class, 'appendIndexResults'], 90);
 
@@ -112,7 +125,7 @@ final class SearchIndexHooks
 
             $scope = strtolower(trim((string) ($context['type'] ?? '')));
             $locale = SearchTermStatsService::normalizeLocale((string) ($context['locale'] ?? 'de'));
-            $max = max(1, min(self::MAX_RESULTS_PER_PROVIDER, is_numeric($limit) ? (int) $limit : 20));
+            $max = max(1, min(empty($context['paged']) ? self::MAX_RESULTS_PER_PROVIDER : self::MAX_RESULTS_PAGED, is_numeric($limit) ? (int) $limit : 20));
             $seen = [];
             foreach ($results as $row) {
                 if (is_array($row) && isset($row['url'])) {
@@ -147,6 +160,7 @@ final class SearchIndexHooks
                         'url' => $document->url,
                         'excerpt' => $document->excerpt,
                         '_type' => $type,
+                        '_source_id' => (int) $id,
                         '_type_label' => $provider->label(),
                         'date' => $document->updatedAt,
                     ];

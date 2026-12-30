@@ -1,5 +1,5 @@
 # ASSET-Übersicht 365CMS
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Aktuell
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Aktuell
 
 ## Inhaltsverzeichnis
 - <a>Aktive Runtime-Bundles</a>
@@ -74,7 +74,7 @@ Wichtige Regeln im aktuellen Stand:
 
 - **Basis:** `Tabler` plus 365CMS-spezifische Overrides in `CMS/assets/css/`
 - **Produktive Styles:** `admin.css`, `admin-tabler.css`, `admin-hub-*`, `hub-sites.css`, `member-dashboard.css`, `cms-cookie-consent.css`
-- **Admin-Shell:** Design-Tokens `--cms-*` (auf `--tblr-*` abgebildet), Site-Akzente und `@font-face` in `admin-tabler.css`; Layout in `admin-shell.css`; bereichsbezogen `admin-post-editor.css`, `admin-plugin-assignment.css`
+- **Admin-Shell:** Design-Tokens `--cms-*` (auf `--tblr-*` abgebildet), Site-Akzente und `@font-face` in `admin-tabler.css`; Layout in `admin-shell.css`; bereichsbezogen `admin-post-editor.css`, `admin-editor-tools.css`, `admin-plugin-assignment.css`
 - **Editor-Sonderfälle:** `SunEditor` bringt eigenes CSS mit; `Editor.js` nutzt eigene Tool-/Block-Assets. Die Core-Blöcke „Zeitleiste“ und „Vorfallsanzeige“ haben je ein Frontend-Stylesheet (`timeline.css`, `incidents.css`), das nur auf Seiten mit dem Block geladen wird, und ein Editor-Stylesheet (`timeline-editor.css`, `incidents-editor.css`), das ihr Tool-Skript nachlädt; Übersicht in [`css/README.md`](css/README.md)
 - **Theme-Trennung:** Themes liefern zusätzliches Frontend-CSS in `CMS/themes/<theme>/`; globale Runtime-Assets bleiben davon getrennt
 
@@ -83,7 +83,7 @@ Wichtige Regeln im aktuellen Stand:
 - **Zentrale Runtime-Zone:** `CMS/assets/js/`
 - **Wichtige produktive Dateien:** `admin.js`, `admin-content-editor.js`, `admin-media-integrations.js`, `admin-seo-redirects.js`, `admin-system-cron.js`, `admin-plugin-assignment.js`, `member-dashboard.js`, `photoswipe-init.js`, `cookieconsent-init.js`
 - **ES-Module ohne Build-Schritt:** `js/admin-shell/` (Seitenleiste, Drawer, Site-Umschalter, Benutzermenü/Systemhinweise; Einstieg `shell.js`) und `js/post-editor/` (Checkliste, Fokusmodus, Autosave, Revisionen; Einstieg `editor.js`). Die Importmap in `admin/partials/header.php` bildet `cms-admin/<datei>.js` auf `js/admin-shell/` und `cms-editor/<datei>.js` auf `js/post-editor/` ab (versionierte URLs); Seiten binden Module über `page_assets['modules']` ein
-- **Editor.js-Core-Blöcke:** Tool-Skripte in `js/editor-blocks/` (`download-block.js`, `form-block.js`, `reusable-block.js`, `timeline-block.js`, `incident-block.js`, gemeinsame Server-Vorschau `block-preview.js`), registriert über `EditorJsBlockRegistry`; Frontend-Skripte `timeline.js` und `incidents.js` nur auf Seiten mit dem Block. Details in [`js/README.md`](js/README.md) und [`editorjs/README.md`](editorjs/README.md)
+- **Editor.js-Core-Blöcke:** Tool-Skripte in `js/editor-blocks/` (`download-block.js`, `form-block.js`, `reusable-block.js`, `timeline-block.js`, `incident-block.js`, `video-block.js`, gemeinsame Server-Vorschau `block-preview.js`), registriert über `EditorJsBlockRegistry`; Frontend-Skripte `timeline.js` und `incidents.js` nur auf Seiten mit dem Block. Details in [`js/README.md`](js/README.md) und [`editorjs/README.md`](editorjs/README.md)
 - **Editor-Zonen:**
   - `Editor.js` = kuratierter Block-Editor mit mehreren Plugin-Builds
   - `SunEditor` = Legacy-WYSIWYG für HTML-Eingabe

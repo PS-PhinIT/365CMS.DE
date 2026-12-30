@@ -108,7 +108,7 @@ final class LockOverdueCheck implements AlertCheck
                 'warning',
                 'Sperre „' . $name . '“ überfällig',
                 sprintf(
-                    'Der Lauf „%s“ hält seine Sperre seit %d Minuten (gestartet %s UTC, vorgesehen %d Minuten, Alarmgrenze %d Minuten; Quelle %s, PID %d%s). Sperren werden nie nach Zeit gebrochen: Prozess prüfen und bei einem Hänger beenden, die Sperre wird mit dem Prozessende frei. Stand mit „php CMS/cli.php check“ (Zeile „Laufende Sperren“); Grenze unter Monitoring → Alarme.',
+                    'Der Lauf „%s“ hält seine Sperre seit %d Minuten (gestartet %s UTC, vorgesehen %d Minuten, Alarmgrenze %d Minuten; Quelle %s, PID %d%s). Sperren werden nie nach Zeit gebrochen: Prozess prüfen und bei einem Hänger beenden, die Sperre wird mit dem Prozessende frei. Stand mit „php CMS/cli.php check“ (Zeile „Laufende Sperren“); Grenze unter Website-Zustand → Alarme.',
                     $name,
                     intdiv($held, 60),
                     gmdate('Y-m-d H:i:s', $startedAt),

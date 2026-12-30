@@ -19,7 +19,6 @@ if (!defined('ABSPATH')) {
  * @var array<string, mixed> $adminMenuEditorData      Startdaten für admin-sidebar-editor.js
  */
 
-use CMS\Services\AdminMenu\LayoutValidator;
 use CMS\Services\AdminMenu\ProfileLayouts;
 
 $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');

@@ -50,7 +50,8 @@ final class LoginLockoutService
     {
         $keys = [];
         if (in_array('login', $scopes, true)) {
-            $keys[] = ['action' => Auth::ACCOUNT_FAILURE_ACTION, 'identifiers' => ['uid:' . $userId, 'login:' . mb_strtolower($username, 'UTF-8'), 'login:' . mb_strtolower($email, 'UTF-8')], 'ip' => null];
+            $keys[] = ['action' => Auth::ACCOUNT_FAILURE_ACTION, 'identifiers' => ['uid:' . $userId, 'login:' . mb_strtolower($username, 'UTF-8'), 'login:' . mb_strtolower($email, 'UTF-8'),
+                'ldap:' . mb_strtolower($username, 'UTF-8'), 'ldap:' . mb_strtolower($email, 'UTF-8')], 'ip' => null];
             if ($ip !== null && $ip !== '') {
                 $keys[] = ['action' => 'login', 'identifiers' => [$username, $email], 'ip' => $ip];
             }
@@ -130,8 +131,8 @@ final class LoginLockoutService
 
         $keys = [
             ['action' => Auth::LDAP_FAILURE_ACTION, 'identifiers' => $ldapKeys, 'ip' => null],
-            // Verzögerung je Konto unter dem eingegebenen Namen (Auth::loginAccountKey() ohne lokales Konto).
-            ['action' => Auth::ACCOUNT_FAILURE_ACTION, 'identifiers' => ['login:' . mb_strtolower($name, 'UTF-8')], 'ip' => null],
+            // Verzögerung je Konto unter dem eingegebenen Namen (Auth::loginViaLdap(), Auth::loginAccountKey() ohne lokales Konto).
+            ['action' => Auth::ACCOUNT_FAILURE_ACTION, 'identifiers' => ['ldap:' . mb_strtolower($name, 'UTF-8'), 'login:' . mb_strtolower($name, 'UTF-8')], 'ip' => null],
         ];
         if ($ip !== null && $ip !== '') {
             $keys[] = ['action' => 'login', 'identifiers' => [$name], 'ip' => $ip];
@@ -193,7 +194,7 @@ final class LoginLockoutService
     {
         return array_values(array_unique(array_filter(
             array_map(Security::normalizeRateLimitIdentifier(...), $identifiers),
-            static fn (string $identifier): bool => $identifier !== '' && $identifier !== 'login:'
+            static fn (string $identifier): bool => !in_array($identifier, ['', 'login:', 'ldap:'], true)
         )));
     }
 

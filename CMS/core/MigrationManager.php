@@ -4,7 +4,7 @@
  *
  * Verantwortlich für:
  * - Hinzufügen fehlender Spalten / Indizes zu bestehenden Tabellen (ALTER TABLE)
- * - Öffentliche repairTables()-Methode (Diagnose → Tabellen-Reparatur)
+ * - Öffentliche repairTables()-Methode (Website-Zustand → Diagnose (Datenbank))
  * - Audit 4.3 F7-2 (4.3.3): Migration und Reparatur nur unter der Betriebssperre `schema` ({@see runUnderSchemaLock()}),
  *   dieselbe wie Datenbank-Update und Wiederherstellung. Belegt: Die automatische Migration beim Start überspringt,
  *   die Reparatur meldet „läuft bereits“. `CMS_SCHEMA_BOOTSTRAP_LOCK` = false (config/app.php) schaltet die Sperre nur
@@ -431,7 +431,7 @@ class MigrationManager
         // bestehen (Altbestand mit Duplikaten): exakte Duplikate (gleicher Typ und Wert) entfernen, dann den Schlüssel anlegen.
         array_push(
             $migrations,
-            "ALTER TABLE `{$p}post_tag_rel` ADD COLUMN `sort_at` TIMESTAMP NULL DEFAULT NULL",
+            "ALTER TABLE `{$p}post_tag_rel` ADD COLUMN `sort_at` DATETIME DEFAULT NULL",
             "DELETE b FROM `{$p}spam_blacklist` b INNER JOIN `{$p}spam_blacklist` a ON a.`type` = b.`type` AND a.`value` = b.`value` AND a.`id` < b.`id`",
             "ALTER TABLE `{$p}spam_blacklist` ADD UNIQUE KEY `uniq_type_value` (`type`, `value`)",
         );
@@ -527,6 +527,19 @@ class MigrationManager
         } catch (\Throwable $e) {
             error_log('MigrationManager: schema_v29: ' . $e->getMessage());
             $this->failures[] = 'schema_v29: ' . mb_substr($e->getMessage(), 0, 300);
+        }
+
+        // v30 (4.4.0, V44-05): Veröffentlichungszeiten als DATETIME, mit denselben Regeln für große Tabellen und Fehler wie v29.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV30::migrate($this->db, $explicit) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v30 ' . $column . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v30 ' . $column . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v30: ' . $e->getMessage());
+            $this->failures[] = 'schema_v30: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

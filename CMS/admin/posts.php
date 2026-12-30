@@ -14,6 +14,7 @@ use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\AI\AiSettingsService;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\CoreModuleService;
 use CMS\Services\EditorJsService;
 
@@ -497,16 +498,22 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post): ar
     return $editData;
 }
 
-function cms_admin_posts_view_config(object $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de'): array
+function cms_admin_posts_view_config(object $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null): array
 {
     $normalizedView = cms_admin_posts_normalize_view($view);
     $editorLocale = cms_admin_posts_normalize_editor_locale($editorLocale);
+    // Übersetzungsdienst (4.4.0, V44-11.4): nur in der EN-Ansicht und nur, wenn er eingerichtet ist.
+    $translationService = $editorLocale === 'en' && \CMS\Services\Content\Translation\TranslationEditorService::canEdit('post')
+        ? \CMS\Services\Content\Translation\MachineTranslationService::getInstance()->status() : ['ready' => false, 'label' => ''];
+    $translationServiceLabel = $translationService['ready'] ? $translationService['label'] : '';
     $aiTranslationEnabled = !class_exists(CoreModuleService::class)
         || CoreModuleService::getInstance()->isModuleEnabled('ai_services');
     $aiSeoMetadataState = cms_admin_posts_ai_seo_metadata_state($editorLocale);
     $aiSeoMetadataEnabled = $aiSeoMetadataState['available'];
     $baseTemplateVars = [
         'editorMediaToken' => Security::instance()->generateToken('editorjs_media'),
+        'translationServiceLabel' => $translationServiceLabel,
+        'translationServiceToken' => $translationServiceLabel !== '' ? Security::instance()->generateToken('admin_translation_service') : '',
         'aiTranslationEnabled' => $aiTranslationEnabled,
         'aiTranslationToken' => $aiTranslationEnabled ? Security::instance()->generateToken('admin_ai_editorjs_translation') : '',
         'aiTranslationUrl' => $aiTranslationEnabled ? '/admin/ai-translate-editorjs' : '',
@@ -521,6 +528,9 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
 
     if ($normalizedView === 'edit') {
         $id = cms_admin_posts_normalize_positive_id($_GET['id'] ?? 0);
+        // Bearbeitungssperre (V50-07): die Version vor den Daten lesen, siehe EditLockService::editorState().
+        $editGuardId = $id > 0 ? $id : (is_array($overrideEditData) ? cms_admin_posts_normalize_positive_id($_POST['id'] ?? 0) : 0);
+        $editGuardVersion = $editGuardId > 0 && !is_array($overrideEditData) ? EditLockService::getInstance()->version(EditLockService::TYPE_POST, $editGuardId) : '';
         $editData = is_array($overrideEditData) ? $overrideEditData : $module->getEditData($id);
 
         if ($id > 0 && !empty($editData['isNew'])) {
@@ -545,11 +555,23 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         $pageAssets['modules'] = $pageAssets['modules'] ?? [];
         if (!class_exists(CoreModuleService::class) || CoreModuleService::getInstance()->isModuleEnabled('seo')) {
             $pageAssets['js'][] = cms_asset_url('js/admin-seo-editor.js');
+            $pageAssets['js'][] = cms_asset_url('js/admin-link-suggestions.js');
         }
         $pageAssets['js'][] = cms_asset_url('js/admin-content-editor.js');
         // Editor-Layout, Veröffentlichungs-Checkliste, Fokusmodus, Autosave und Revisionen (ES-Module, 4.0.0).
         $pageAssets['css'][] = cms_asset_url('css/admin-post-editor.css');
+        $pageAssets['css'][] = cms_asset_url('css/admin-editor-tools.css');
         $pageAssets['modules'][] = cms_asset_url('js/post-editor/editor.js');
+
+        // Erst jetzt belegen: Fehlt der Inhalt oder das Recht daran, ist oben schon umgeleitet worden.
+        $editGuardState = $editGuardId > 0 ? EditLockService::getInstance()->editorState(
+            EditLockService::TYPE_POST,
+            $editGuardId,
+            (int) (Auth::instance()->getCurrentUser()->id ?? 0),
+            is_array($overrideEditData) ? $_POST : null,
+            $editConflict,
+            $editGuardVersion
+        ) : null;
 
         return [
             'section' => 'edit',
@@ -560,6 +582,7 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
             'template_vars' => array_replace($baseTemplateVars, [
                 'useEditorJs' => $useEditorJs,
                 'editData' => $editData,
+                'editGuard' => $editGuardState,
                 'postEditorApiUrl' => '/admin/post-editor-api',
                 'postEditorApiToken' => Security::instance()->generateToken('admin_post_editor'),
             ]),
@@ -755,7 +778,7 @@ $sectionPageConfig = [
                     'details' => is_array($result['details'] ?? null) ? $result['details'] : [],
                     'render_inline' => true,
                     'editor_locale' => $editorLocale,
-                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale),
+                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale, is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null),
                 ];
 
             case 'copy_de_to_en':

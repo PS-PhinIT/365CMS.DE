@@ -630,7 +630,7 @@ class MemberService
     public function exportCoreUserData(int $userId, ?string $matchEmail = null): ?array
     {
         $user = $this->db->get_row(
-            "SELECT id, username, email, role, status, created_at FROM {$this->prefix}users WHERE id = ?",
+            "SELECT id, username, display_name, email, role, status, created_at, last_login FROM {$this->prefix}users WHERE id = ?",
             [$userId]
         );
 
@@ -643,6 +643,7 @@ class MemberService
             'meta'              => $this->filterExportableUserMeta($this->getUserMeta($userId)),
             'privacy_settings'  => $this->getPrivacySettings($userId),
             'notifications'     => $this->getNotificationPreferences($userId),
+            'uploads'           => MediaService::getInstance()->memberUploads($userId),
             'exported_at'       => date('c'),
         ];
 
@@ -667,6 +668,10 @@ class MemberService
      */
     private function filterExportableUserMeta(array $meta): array
     {
+        if (isset($meta[\CMS\Services\Security\KnownDeviceService::META_KEY])) {
+            $meta[\CMS\Services\Security\KnownDeviceService::META_KEY] = \CMS\Services\Security\KnownDeviceService::exportValue($meta[\CMS\Services\Security\KnownDeviceService::META_KEY]);
+        }
+
         return array_filter(
             $meta,
             static fn (int|string $key): bool => preg_match('/^(?:mfa_|2fa_|ldap_|passkey)|token|secret|password|passwd|hash|nonce|backup_code|api_key/i', (string) $key) !== 1,

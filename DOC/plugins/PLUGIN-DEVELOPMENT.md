@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -85,7 +85,7 @@ The canonical hook names and signatures are maintained in the Core hook document
 
 #### Sitemap, search and SEO metadata for public plugin pages
 
-- **Sitemap:** `cms_sitemap_entries` receives an array and returns it with additional entries `['url' => 'path/relative/to/SITE_URL', 'lastmod' => '2026-09-29 12:00:00', 'changefreq' => 'daily', 'priority' => 0.6]`. Absolute URLs are accepted for the site's own host only; foreign hosts and duplicates are dropped. The core writes the entries to `plugins.xml` (daily via `cms_cron_daily` or *SEO → Sitemap*). List only indexable pages (no filter, search or sort variants).
+- **Sitemap:** `cms_sitemap_entries` receives an array and returns it with additional entries `['url' => 'path/relative/to/SITE_URL', 'lastmod' => '2026-09-29 12:00:00', 'changefreq' => 'daily', 'priority' => 0.6]`. Absolute URLs are accepted for the site's own host only; foreign hosts and duplicates are dropped. The core writes the entries to `plugins.xml` (daily via `cms_cron_daily` or *SEO → Sitemap & robots.txt*). List only indexable pages (no filter, search or sort variants).
 - **Search:** `search_results($results, $query, $limit, $context = [])` appends hits with at least `title` and `url` (own host or path relative to `SITE_URL`) plus optional `excerpt`, `_type` (search scope, e.g. `messagecenter`), `_type_label` and `date` (publication or modification date, used by *newest first*). The core computes relevance from title and excerpt and sorts plugin hits together with pages and posts (`?sort=relevance` or `?sort=date`), so return only hits that contain every search word. `$context` contains `type`, `locale` and `source`; the search page only asks plugins when no core scope (`pages`, `posts`, …) is selected, and `?type=<_type>` shows only that plugin's hits. Split the query into words and match all of them against the plugin tables with prepared statements.
 - **Meta tags:** set title, description, canonical and robots of plugin pages per request with `\CMS\Services\SEOService::getInstance()->setRequestMeta([...])` (keys `title`, `description`, `canonical_url`, `robots_index`, `robots_follow`, `og_type`, `schema_type`). `SeoAnalysisService::resolveMetaTitle()` applies the title format from the SEO settings.
 
@@ -141,7 +141,7 @@ Every plugin admin page uses the same two-level structure inside `.cms-plugin-ad
 - **New hooks:** `cms_content_submitted`, `cms_content_approved`, `cms_content_returned`, `cms_content_status_changed`, `cms_content_expired`, `cms_content_review_due`, `cms_reusable_block_saved|deleted|changed`, `cms_media_derivative_created`, `cms_backup_created`, `cms_backup_offsite_uploaded|failed`, `cms_payment_succeeded|failed`, `cms_subscription_renewed|ended`, `cms_invoice_created`, `cms_sso_login`, `cms_sso_user_provisioned`, `cms_password_changed`; filters `cms_password_policy`, `cms_mfa_enforcement_required`, `cms_webhook_event`, signatures in [HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.md).
 - **Media usage.** Plugins that store media references register an extractor on the action `cms_register_media_reference_extractors` (`$index->register(new MyExtractor())`, interface `CMS\Services\Media\MediaReferenceExtractor`) so the library shows "used in …" and warns before deleting.
 - **Webhooks.** Custom events: filter `cms_webhook_event` (`['area.action' => 'Label']`) plus `WebhookService::getInstance()->dispatch('area.action', [...])` ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)).
-- **Capabilities.** New: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage` ([RBAC.md](../admin/users-groups/RBAC.md)).
+- **Capabilities.** New: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage`, `api.manage` (4.4.0) ([RBAC.md](../admin/users-groups/RBAC.md)).
 - **Markup.** Images in content may be wrapped in `<picture>` (`display: contents`); selectors like `figure > img` no longer match.
 
 #### Changes for plugins in 4.2.x
@@ -237,7 +237,7 @@ if ($alerts->available()) {
 }
 ```
 
-- *Monitoring → Alerts* shows the types per plugin with on/off, severity and thresholds; the values are stored under `alerts.plugin.<slug>.<type>.*`. The severity set there replaces the one passed to `raise()`. `threshold()` returns the configured value within the type's limits, otherwise the default; `null` for unknown types or thresholds.
+- *Website-Zustand → Alarme* shows the types per plugin with on/off, severity and thresholds; the values are stored under `alerts.plugin.<slug>.<type>.*`. The severity set there replaces the one passed to `raise()`. `threshold()` returns the configured value within the type's limits, otherwise the default; `null` for unknown types or thresholds.
 - A key may carry a suffix after the type (`plugin:my-shop:sync:eu`); settings apply to the type. Thresholds are integers from 0 to 10 000 000 with `min` ≤ `default` ≤ `max`. Invalid entries are dropped and noted in the log channel `alerts`; at most 100 types are accepted.
 - `raise()` rejects (`AlertOutcome::Rejected`) core keys under a plugin source, unknown or switched-off types and types under another plugin's source, and since 4.3.2 new keys while `alert_state` holds 1,000 rows (log reason `state_full`); keep suffixes after the type bounded. When the plugin is deactivated or deleted, its open alerts are resolved, since 4.3.2 also when the CMS deactivates it on load (missing bootstrap file, load error); its settings stay for a later activation.
 
@@ -247,7 +247,7 @@ In production the CSP is enforced with request nonces and Trusted Types. Inline 
 
 #### Localized public routes
 
-`includes/functions/plugin-public-i18n.php` provides `cms_plugin_public_language()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` and related helpers for `/en/…` routes. Plugins must not depend on a shared folder outside their own directory.
+`includes/functions/plugin-public-i18n.php` provides `cms_plugin_public_language()`, `cms_plugin_public_content_locale()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` and related helpers for `/en/…` routes. Plugins must not depend on a shared folder outside their own directory.
 
 #### Example: protected settings page
 
@@ -403,7 +403,7 @@ Die kanonischen Hook-Namen und Signaturen stehen in der Core-Hook-Dokumentation.
 
 #### Sitemap, Suche und SEO-Metadaten für öffentliche Plugin-Seiten
 
-- **Sitemap:** `cms_sitemap_entries` erhält ein Array und gibt es um Einträge `['url' => 'pfad/relativ/zu/SITE_URL', 'lastmod' => '2026-09-29 12:00:00', 'changefreq' => 'daily', 'priority' => 0.6]` ergänzt zurück. Absolute URLs sind nur für die eigene Domain erlaubt; fremde Hosts und Duplikate werden verworfen. Der Core schreibt die Einträge in `plugins.xml` (täglich über `cms_cron_daily` oder unter *SEO → Sitemap*). Nur indexierbare Seiten melden, keine Filter-, Such- oder Sortiervarianten.
+- **Sitemap:** `cms_sitemap_entries` erhält ein Array und gibt es um Einträge `['url' => 'pfad/relativ/zu/SITE_URL', 'lastmod' => '2026-09-29 12:00:00', 'changefreq' => 'daily', 'priority' => 0.6]` ergänzt zurück. Absolute URLs sind nur für die eigene Domain erlaubt; fremde Hosts und Duplikate werden verworfen. Der Core schreibt die Einträge in `plugins.xml` (täglich über `cms_cron_daily` oder unter *SEO → Sitemap & robots.txt*). Nur indexierbare Seiten melden, keine Filter-, Such- oder Sortiervarianten.
 - **Suche:** `search_results($results, $query, $limit, $context = [])` hängt Treffer mit mindestens `title` und `url` (eigene Domain oder Pfad relativ zu `SITE_URL`) an, optional `excerpt`, `_type` (Such-Scope, z. B. `messagecenter`), `_type_label` und `date` (Veröffentlichungs- oder Änderungsdatum für „Neueste zuerst“). Die Relevanz berechnet der Core aus Titel und Auszug und sortiert Plugin-Treffer gemeinsam mit Seiten und Beiträgen (`?sort=relevance` bzw. `?sort=date`); Plugins liefern deshalb nur Treffer, die alle Suchwörter enthalten. `$context` enthält `type`, `locale` und `source`; die Suchseite fragt Plugins nur, wenn kein Core-Scope (`pages`, `posts`, …) gewählt ist, und `?type=<_type>` zeigt nur die Treffer dieses Plugins. Den Suchbegriff in Wörter zerlegen und alle Wörter per Prepared Statement gegen die Plugin-Tabellen prüfen.
 - **Meta-Tags:** Titel, Beschreibung, Canonical und Robots von Plugin-Seiten pro Request über `\CMS\Services\SEOService::getInstance()->setRequestMeta([...])` setzen (Schlüssel `title`, `description`, `canonical_url`, `robots_index`, `robots_follow`, `og_type`, `schema_type`). `SeoAnalysisService::resolveMetaTitle()` wendet das Titelformat der SEO-Einstellungen an.
 
@@ -484,7 +484,7 @@ echo cms_plugin_workspace_close();
 - **Neue Hooks:** `cms_content_submitted`, `cms_content_approved`, `cms_content_returned`, `cms_content_status_changed`, `cms_content_expired`, `cms_content_review_due`, `cms_reusable_block_saved|deleted|changed`, `cms_media_derivative_created`, `cms_backup_created`, `cms_backup_offsite_uploaded|failed`, `cms_payment_succeeded|failed`, `cms_subscription_renewed|ended`, `cms_sso_login`, `cms_sso_user_provisioned`, `cms_password_changed`; Filter `cms_password_policy`, `cms_mfa_enforcement_required`, `cms_webhook_event`. Signaturen in [HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.md).
 - **Medien-Verwendung.** Plugins, die Medienverweise speichern, melden einen Extraktor an der Action `cms_register_media_reference_extractors` an (`$index->register(new MeinExtractor())`, Schnittstelle `CMS\Services\Media\MediaReferenceExtractor`), damit die Mediathek „verwendet in …“ zeigt und vor dem Löschen warnt.
 - **Webhooks.** Eigene Ereignisse: Filter `cms_webhook_event` (`['bereich.aktion' => 'Bezeichnung']`) und `WebhookService::getInstance()->dispatch('bereich.aktion', [...])` ([WEBHOOKS.md](../admin/system-settings/WEBHOOKS.md)).
-- **Capabilities.** Neu: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage` ([RBAC.md](../admin/users-groups/RBAC.md)).
+- **Capabilities.** Neu: `security.sso`, `posts.publish`, `pages.publish`, `blocks.reusable`, `backups.offsite`, `payments.manage`, `invoices.view`, `webhooks.manage`, `api.manage` (4.4.0) ([RBAC.md](../admin/users-groups/RBAC.md)).
 - **Markup.** Bilder in Inhalten können in `<picture>` stehen (`display: contents`); Selektoren wie `figure > img` greifen nicht mehr.
 
 #### Änderungen für Plugins in 4.2.x
@@ -582,10 +582,10 @@ if ($alerts->available()) {
 }
 ```
 
-- *Monitoring → Alarme* zeigt die Typen je Plugin mit Ein/Aus, Schwere und Schwellen; die Werte liegen unter `alerts.plugin.<slug>.<typ>.*`. Die dort eingestellte Schwere ersetzt die an `raise()` übergebene. `threshold()` liefert den eingestellten Wert in den Grenzen des Typs, sonst den Standard; `null` für unbekannte Typen oder Schwellen.
+- *Website-Zustand → Alarme* zeigt die Typen je Plugin mit Ein/Aus, Schwere und Schwellen; die Werte liegen unter `alerts.plugin.<slug>.<typ>.*`. Die dort eingestellte Schwere ersetzt die an `raise()` übergebene. `threshold()` liefert den eingestellten Wert in den Grenzen des Typs, sonst den Standard; `null` für unbekannte Typen oder Schwellen.
 - Ein Schlüssel darf hinter dem Typ einen Zusatz tragen (`plugin:my-shop:sync:eu`); die Einstellungen gelten für den Typ. Schwellen sind ganze Zahlen von 0 bis 10 000 000 mit `min` ≤ `default` ≤ `max`. Ungültige Einträge werden verworfen und im Log-Kanal `alerts` vermerkt; angenommen werden höchstens 100 Typen.
 - `raise()` lehnt Core-Schlüssel unter einer Plugin-Quelle, unbekannte oder abgeschaltete Typen und Typen unter der Quelle eines anderen Plugins ab (`AlertOutcome::Rejected`), seit 4.3.2 auch neue Schlüssel, solange `alert_state` 1 000 Zeilen hält (Grund `state_full`); Zusätze hinter dem Typ deshalb begrenzt halten. Wird das Plugin deaktiviert oder gelöscht, werden seine offenen Alarme entwarnt, seit 4.3.2 auch, wenn das CMS es beim Laden selbst deaktiviert (Startdatei fehlt, Ladefehler); seine Einstellungen bleiben für eine spätere Aktivierung.
-- Seit 4.3.3 können Admins offene Alarme von Hand entwarnen (*Monitoring → Alarme* → „Entwarnen“, `php cli.php alerts:resolve`). Besteht der Zustand weiter, beginnt der nächste `raise()` eine neue Phase. `resolve()` liefert seit 4.3.3 `true`, wenn der Aufruf entwarnt hat (bisher ohne Rückgabewert); Code, der den Wert nicht nutzt, läuft unverändert.
+- Seit 4.3.3 können Admins offene Alarme von Hand entwarnen (*Website-Zustand → Alarme* → „Entwarnen“, `php cli.php alerts:resolve`). Besteht der Zustand weiter, beginnt der nächste `raise()` eine neue Phase. `resolve()` liefert seit 4.3.3 `true`, wenn der Aufruf entwarnt hat (bisher ohne Rückgabewert); Code, der den Wert nicht nutzt, läuft unverändert.
 
 #### Content Security Policy
 
@@ -593,7 +593,7 @@ Im Produktivbetrieb wird die CSP mit Request-Nonces und Trusted Types erzwungen.
 
 #### Lokalisierte öffentliche Routen
 
-`includes/functions/plugin-public-i18n.php` stellt `cms_plugin_public_language()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` und weitere Helfer für `/en/…`-Routen bereit. Plugins hängen nicht von einem gemeinsamen Ordner außerhalb ihres eigenen Verzeichnisses ab.
+`includes/functions/plugin-public-i18n.php` stellt `cms_plugin_public_language()`, `cms_plugin_public_content_locale()`, `cms_plugin_public_path_without_lang()`, `cms_plugin_public_localized_path()` und weitere Helfer für `/en/…`-Routen bereit. Plugins hängen nicht von einem gemeinsamen Ordner außerhalb ihres eigenen Verzeichnisses ab.
 
 #### Beispiel: geschützte Settings-Seite
 

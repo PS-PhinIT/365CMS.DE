@@ -159,10 +159,10 @@ final class StatusCommand extends AbstractCommand
         if ($hourly === 0 || time() - $hourly > self::CRON_STALE_SECONDS) {
             $this->warnings[] = 'Der stündliche Cron-Lauf ist seit über zwei Stunden nicht gelaufen.';
         }
-        // Audit 4.3.6 UPD-04: Lauf als root (4.3.6 Warnung, ab 4.4 Sperre mit Ausnahme CMS_CRON_ALLOW_ROOT).
+        // Audit 4.3.6 UPD-04: Lauf als root (Sperre seit 4.4.0, Ausnahme CMS_CRON_ALLOW_ROOT).
         $rootRunAt = CronRunnerService::lastRootRunAt();
         if ($rootRunAt > 0) {
-            $this->warnings[] = 'Der Cron ist als root gelaufen (' . date('Y-m-d H:i', $rootRunAt) . '); in der Crontab des Webserver-Benutzers eintragen. Ab 4.4 verweigert der Cron den Lauf als root (Ausnahme: CMS_CRON_ALLOW_ROOT).';
+            $this->warnings[] = 'Der Cron wurde als root gestartet (' . date('Y-m-d H:i', $rootRunAt) . '); in der Crontab des Webserver-Benutzers eintragen. Seit 4.4.0 weist cron.php den Aufruf als root ab, es laufen dann keine Aufgaben (Ausnahme: CMS_CRON_ALLOW_ROOT).';
         }
 
         return [

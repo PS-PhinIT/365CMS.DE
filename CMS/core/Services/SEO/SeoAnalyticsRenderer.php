@@ -29,7 +29,7 @@ final class SeoAnalyticsRenderer
     /**
      * Konfiguration aller aktiven Anbieter (IDs validiert).
      *
-     * @return array{respectDnt: bool, providers: array<string, array<string, mixed>>}
+     * @return array{respectDnt: bool, consentMode: bool, providers: array<string, array<string, mixed>>}
      */
     public function getClientConfig(): array
     {
@@ -60,6 +60,8 @@ final class SeoAnalyticsRenderer
 
         return [
             'respectDnt' => $this->settings->getSetting('analytics_respect_dnt') === '1',
+            // Google Consent Mode v2 (4.4.2, V50-29): Einwilligung je Zweck an gtag und Tag Manager melden.
+            'consentMode' => $this->settings->getSetting('analytics_consent_mode', '1') === '1' && (isset($providers['ga4']) || isset($providers['gtm'])),
             'providers' => $providers,
         ];
     }

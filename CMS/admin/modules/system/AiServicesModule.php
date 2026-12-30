@@ -12,6 +12,7 @@ use CMS\Logger;
 use CMS\Services\AI\AiService;
 use CMS\Services\AI\AiSettingsService;
 use CMS\Services\AI\AiQuotaService;
+use CMS\Services\AI\AiRoleAccess;
 
 final class AiServicesModule
 {
@@ -86,6 +87,9 @@ final class AiServicesModule
             if ($section === 'overview') {
                 $configuration = $this->attachOverviewInsights($configuration);
             }
+            if ($section === 'settings') {
+                $configuration['quota_roles'] = $this->quotaRoles();
+            }
 
             return $configuration;
         } catch (\Throwable $e) {
@@ -103,6 +107,34 @@ final class AiServicesModule
 
             return $fallback;
         }
+    }
+
+    /**
+     * Rollen für die Kontingente (4.4.3, F8-8), ohne „admin“, mit den Aufgaben, die ihre Rechte erlauben.
+     *
+     * @return array<string, array{label: string, tasks: list<string>}>
+     */
+    private function quotaRoles(): array
+    {
+        $definitions = cms_get_default_role_definitions();
+        $roles = array_keys($definitions);
+        foreach ($this->db?->get_results("SELECT DISTINCT role FROM {$this->dbPrefix}role_permissions UNION SELECT DISTINCT role FROM {$this->dbPrefix}users") ?? [] as $row) {
+            $roles[] = (string) $row->role;
+        }
+        $labels = ['summary' => 'Kurztext vorschlagen', 'rewrite' => 'Kurztext überarbeiten', 'translate' => 'Übersetzen'];
+        $result = [];
+        foreach (array_unique($roles) as $role) {
+            if ($role === '' || $role === 'admin') {
+                continue;
+            }
+            $capabilities = cms_load_role_capabilities($role);
+            $result[$role] = [
+                'label' => (string) ($definitions[$role]['display_name'] ?? cms_humanize_role_slug($role)),
+                'tasks' => array_values(array_filter($labels, static fn (string $task): bool => !empty($capabilities[AiRoleAccess::TASKS[$task][0]]), ARRAY_FILTER_USE_KEY)),
+            ];
+        }
+
+        return $result;
     }
 
     /** @return array<string, mixed> */
@@ -246,7 +278,7 @@ final class AiServicesModule
         $rows = $this->db->get_results(
             "SELECT user_id, action, severity, description, metadata, created_at
              FROM {$this->dbPrefix}audit_log
-                 WHERE action IN (?, ?, ?, ?, ?, ?) AND created_at >= ?
+                 WHERE action IN (?, ?, ?, ?, ?, ?, ?, ?) AND created_at >= ?
              ORDER BY created_at DESC
              LIMIT ?",
             [
@@ -256,6 +288,8 @@ final class AiServicesModule
                      'ai.editorjs.seo_metadata.failed',
                 'ai.content.creator.processed',
                 'ai.content.creator.failed',
+                'ai.media.alt_text.processed',
+                'ai.media.alt_text.failed',
                 $since,
                 self::USAGE_DATASET_LIMIT,
             ]
@@ -307,7 +341,7 @@ final class AiServicesModule
             'provider_label' => $providerLabel,
             'operation' => str_contains($action, '.seo_metadata.')
                 ? 'SEO-Metadaten'
-                : (str_contains($action, '.content.creator.') ? 'Content Creator' : 'Editor.js-Übersetzung'),
+                : (str_contains($action, '.content.creator.') ? 'Content Creator' : (str_contains($action, '.alt_text.') ? 'Alternativtext' : 'Editor.js-Übersetzung')),
             'target_locale' => $targetLocale,
             'duration_ms' => $this->normalizePositiveNullable($metadata['duration_ms'] ?? null),
             'translated_blocks' => $this->normalizePositiveNullable($metadata['translated_blocks'] ?? null),
@@ -633,6 +667,7 @@ final class AiServicesModule
                 'ai_summary_enabled' => !empty($post['ai_summary_enabled']),
                 'ai_seo_meta_enabled' => !empty($post['ai_seo_meta_enabled']),
                 'ai_editorjs_enabled' => !empty($post['ai_editorjs_enabled']),
+                'ai_alt_text_enabled' => !empty($post['ai_alt_text_enabled']),
                 'ai_beta_providers_enabled' => !empty($post['ai_beta_providers_enabled']),
                 'ai_external_provider_data_sharing_enabled' => !empty($post['ai_external_provider_data_sharing_enabled']),
             ];
@@ -789,7 +824,7 @@ final class AiServicesModule
                 'warning'
             );
 
-            return ['success' => false, 'error' => 'Content-Entwurf konnte nicht erzeugt werden. Bitte Einstellungen und Logs prüfen.'];
+            return ['success' => false, 'render_inline' => true, 'error' => 'Content-Entwurf konnte nicht erzeugt werden. ' . \CMS\Services\AI\AiErrorText::describe($e)];
         }
     }
 
@@ -866,11 +901,9 @@ final class AiServicesModule
             }
 
             $values = [
-                'logging_mode' => $this->sanitizeLoggingMode((string) ($post['logging_mode'] ?? 'technical')),
-                'retention_days' => $this->sanitizeInt((int) ($post['retention_days'] ?? 30), 1, 3650),
+                'retention_days' => $this->sanitizeInt((int) ($post['retention_days'] ?? \CMS\Services\AI\AiRetention::MIN_DAYS), \CMS\Services\AI\AiRetention::MIN_DAYS, \CMS\Services\AI\AiRetention::MAX_DAYS),
                 'store_content_hashes' => !empty($post['store_content_hashes']),
                 'store_request_metrics' => !empty($post['store_request_metrics']),
-                'store_error_context' => !empty($post['store_error_context']),
                 'store_prompt_preview' => false,
             ];
 
@@ -887,7 +920,6 @@ final class AiServicesModule
                 'setting',
                 null,
                 [
-                    'logging_mode' => $values['logging_mode'],
                     'retention_days' => $values['retention_days'],
                     'store_prompt_preview' => $values['store_prompt_preview'],
                 ],
@@ -917,6 +949,8 @@ final class AiServicesModule
                 'daily_chars_per_user' => $this->sanitizeInt((int) ($post['daily_chars_per_user'] ?? 120000), 500, 2000000),
                 'daily_provider_calls_per_user' => $this->sanitizeInt((int) ($post['daily_provider_calls_per_user'] ?? 1000), 10, 1000000),
                 'monthly_requests_per_provider' => $this->sanitizeInt((int) ($post['monthly_requests_per_provider'] ?? 5000), 10, 1000000),
+                // 4.4.3 (F8-8): KI für weitere Rollen
+                'roles' => AiRoleAccess::normalizeRoles($post['role_quotas'] ?? []),
             ];
 
             if (!$this->settings->saveQuotas($values)) {
@@ -945,28 +979,8 @@ final class AiServicesModule
             return;
         }
 
-        $retentionDays = max(31, min(3650, $retentionDays));
-        $cutoff = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
-            ->modify('-' . $retentionDays . ' days')
-            ->format('Y-m-d H:i:s');
-        $actions = [
-            'ai.editorjs.translate.processed',
-            'ai.editorjs.translate.failed',
-            'ai.editorjs.seo_metadata.processed',
-            'ai.editorjs.seo_metadata.failed',
-            'ai.content.creator.processed',
-            'ai.content.creator.failed',
-            'ai.provider.healthcheck.processed',
-            'ai.provider.healthcheck.failed',
-        ];
-        $placeholders = implode(', ', array_fill(0, count($actions), '?'));
-
         try {
-            $this->db->execute(
-                "DELETE FROM {$this->dbPrefix}audit_log WHERE action IN ({$placeholders}) AND created_at < ?",
-                [...$actions, $cutoff]
-            );
-            (new \CMS\Services\AI\AiQuotaService($this->db))->prune($retentionDays);
+            \CMS\Services\AI\AiRetention::prune($retentionDays);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('admin.ai-services')->warning('AI-Aufbewahrung konnte nicht vollständig bereinigt werden.', [
                 'exception' => $e::class,
@@ -1005,14 +1019,6 @@ final class AiServicesModule
         $allowed = ['preview', 'localized-field', 'overwrite-current-draft'];
 
         return in_array($value, $allowed, true) ? $value : 'localized-field';
-    }
-
-    private function sanitizeLoggingMode(string $value): string
-    {
-        $value = strtolower(trim($value));
-        $allowed = ['minimal', 'technical', 'debug-no-content'];
-
-        return in_array($value, $allowed, true) ? $value : 'technical';
     }
 
     private function sanitizePromptArea(string $value): string
@@ -1227,6 +1233,7 @@ final class AiServicesModule
             'summary_enabled' => !empty($post['provider_summary_enabled']),
             'seo_meta_enabled' => !empty($post['provider_seo_meta_enabled']),
             'editorjs_enabled' => !empty($post['provider_editorjs_enabled']),
+            'alt_text_enabled' => !empty($post['provider_alt_text_enabled']),
             'allowed_locales' => $this->sanitizeCsvList((string) ($post['provider_allowed_locales'] ?? implode(',', (array) ($currentEntry['allowed_locales'] ?? $defaultEntry['allowed_locales'] ?? ['de', 'en']))), (array) ($defaultEntry['allowed_locales'] ?? ['de', 'en'])),
             'allowed_internal_hosts' => $this->sanitizeCsvList((string) ($post['provider_allowed_internal_hosts'] ?? implode(',', (array) ($currentEntry['allowed_internal_hosts'] ?? $defaultEntry['allowed_internal_hosts'] ?? []))), (array) ($defaultEntry['allowed_internal_hosts'] ?? [])),
             'beta_only' => !empty($post['provider_beta_only']),
@@ -1273,7 +1280,8 @@ final class AiServicesModule
                 'report_payload' => ['provider_health' => $result],
             ];
         } catch (\Throwable $e) {
-            return $this->failResult('ai.provider.healthcheck.failed', 'Provider-Healthcheck ist fehlgeschlagen.', $e);
+            return ['error' => 'Provider-Healthcheck ist fehlgeschlagen. ' . \CMS\Services\AI\AiErrorText::describe($e)]
+                + $this->failResult('ai.provider.healthcheck.failed', 'Provider-Healthcheck ist fehlgeschlagen.', $e);
         }
     }
 

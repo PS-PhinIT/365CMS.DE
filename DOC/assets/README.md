@@ -1,5 +1,5 @@
 # 365CMS Asset-Dokumentation
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Aktuell | **Update:** 2026-11-23
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Aktuell | **Update:** 2026-11-23
 
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>
@@ -208,7 +208,7 @@ cms_asset_url('images/LOGO_365CMS-75px.png')
 - **Runtime-Pfad:** `CMS/assets/`
 - **Zentraler Autoloader:** `CMS/assets/autoload.php`: PSR-4-Map (`cms_vendor_psr4_map()`), Composer-`files`-Bootstraps (Polyfills, `trigger_deprecation()`, `Clock\now()`) und Classmap für den `Normalizer`-Stub
 - **Neue Library aufnehmen:** Paket ohne Tests/Tooling nach `CMS/assets/<name>/` kopieren, Präfix in `cms_vendor_psr4_map()` eintragen, ggf. `files` ergänzen und in `CMS/core/VendorRegistry.php` (Bundle + ggf. Funktions-Probe) registrieren
-- **Versionsstand ändern:** auch in `CMS/core/AssetInventory.php` nachziehen (Anzeige unter *Diagnose → Assets*; ein Test vergleicht beide)
+- **Versionsstand ändern:** auch in `CMS/core/AssetInventory.php` nachziehen (Anzeige unter *Website-Zustand → Assets*; ein Test vergleicht beide)
 - **PDF:** Dompdf und seine vier Abhängigkeiten liegen seit 4.3.4 als eigene Ordner unter `CMS/assets/` und laden über denselben Autoloader; `CMS/vendor/` gibt es nicht mehr
 - **Gescopte Bündel:** Eine Bibliothek mit vielen kleinen Dateien und Abhängigkeiten, die Plugins ebenfalls mitbringen könnten (heute nur `league/commonmark`), liegt als eine Datei unter `CMS/assets/<name>/<name>.php` mit allen Namensräumen unter `CMS\Vendor\` (keine Kollision mit fremden Kopien, die sonst einen Fatal Error auslösen). Der Assets-Autoloader lädt die Datei beim ersten Zugriff auf ein Präfix (`static $bundles` in `autoload.php`). Die Datei ist generiert und wird nie von Hand geändert. Build-Skript und Lockdatei lagen früher unter `.github/deps/` und sind seit 27.12.2026 nicht mehr im Repository (siehe [Versionsüberwachung](#versionsüberwachung)); die Stände stehen jetzt in der Spalte *Runtime-Stand* und in `DOC/assets/<name>/README.md`. `.gitattributes` hält die Zeilenenden fest (`-text`), ein automatischer Test vergleicht Kopf, Prüfsumme und Lizenz mit `DOC/assets/<name>/README.md`. Der Kopfkommentar von `commonmark.php` nennt noch die früheren Pfade unter `.github/deps/`; er wird beim nächsten Bundle-Bau angepasst (die Datei ist prüfsummengeschützt).
 - **SunEditor-Sonderfall:** Die Runtime wird aus `dist/` plus `src/langs/de.js` übernommen; Quelle ist das npm-Paket `suneditor@3.4.3` (das Archiv `suneditor-3.4.3.zip` im privaten `CMS_ASSETS/` enthält denselben Inhalt) (GitHub-Quellarchive enthalten kein `dist/`). Seit 3.x müssen Toolbar-Plugins beim `SUNEDITOR.create()` explizit übergeben werden (`plugins`), Inhalte laufen über `value`/`$.html.get()`/`$.html.set()` und Änderungen über `events.onChange`
@@ -270,9 +270,9 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 
 | Library | Verifizierter Stand | Einbindung im Code |
 |---|---|---|
-| `dompurify` | 3.5.0 (`purify.min.js`) | `cms_csp_runtime_tags()` in `includes/functions/options-runtime.php` zusammen mit `js/cms-csp-runtime.js` |
+| `dompurify` | 3.5.2 (`purify.min.js`) | `cms_csp_runtime_tags()` in `includes/functions/options-runtime.php` zusammen mit `js/cms-csp-runtime.js` |
 | `editorjs` | 2.31.7 + 27 Plugin-UMDs | `EditorJsService` / `EditorJsAssetService` |
-| `tabler` | 1.6.1 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
+| `tabler` | 1.8.6 (`tabler.min.css`/`tabler.min.js` ohne `sourceMappingURL`-Kommentar) | Admin-/Member-Partials, `js/tabler-bootstrap-bridge.js` |
 | `photoswipe` | 5.4.4 (ESM-Build) | `Bootstrap.php` (Customizer `performance.enable_photoswipe`), `js/photoswipe-init.js` |
 | `tabler-icons` | 3.48.0 | Admin-Header (lokal) |
 | `htmlpurifier` | 4.19.0 | eigener Autoloader in `assets/autoload.php`; `PurifierService` (Cache nur `cache/htmlpurifier`, seit 4.3.6 kein Rückfall auf das Temp-Verzeichnis) |

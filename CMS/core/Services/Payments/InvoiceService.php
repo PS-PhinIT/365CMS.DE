@@ -88,7 +88,7 @@ final class InvoiceService
         'footer_note' => '',
     ];
 
-    /** Absenderfeld → Schlüssel im Rechtstexte-Profil (Admin → Rechtstexte). */
+    /** Absenderfeld → Schlüssel im Rechtstexte-Profil (Einstellungen → Rechtstexte). */
     public const LEGAL_PROFILE_FALLBACK = [
         'sender_street' => 'legal_profile_street',
         'sender_zip' => 'legal_profile_postal_code',
@@ -1331,6 +1331,14 @@ final class InvoiceService
         }
 
         return $this->createCancellation($invoiceId, $reason);
+    }
+
+    /** Nummer der gültigen (nicht stornierten) Rechnung einer Bestellung oder null. */
+    public function activeInvoiceNumberForOrder(int $orderId): ?string
+    {
+        $id = $this->activeInvoiceIdForOrder($orderId);
+
+        return $id === null ? null : (string) $this->db->get_var("SELECT invoice_number FROM {$this->prefix}invoices WHERE id = ?", [$id]);
     }
 
     private function activeInvoiceIdForOrder(int $orderId): ?int

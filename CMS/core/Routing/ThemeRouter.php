@@ -103,6 +103,7 @@ final class ThemeRouter
         $this->router->addRoute('GET', '/blog', [$this, 'renderBlogIndex']);
         // Vorschau-Link für Entwürfe und eingereichte Inhalte (4.1.0, 3a): signierter Token statt Login.
         $this->router->addRoute('GET', '/preview/:token', [$this, 'renderPreview']);
+        $this->router->addRoute('POST', Services\Content\LivePreviewService::ROUTE, [$this, 'renderLivePreview']);
         // Beitragsmuster erst nach den Routen der Funktionsbereiche und Plugins (`register_routes`) eintragen:
         // Muster wie /:year/:slug fingen sonst /download/<slug>, /kb/<slug> oder /feed/<bereich> ab (erster Treffer gewinnt).
         $registerPostRoutes = function () use ($currentPostRoutePattern): void {
@@ -118,12 +119,13 @@ final class ThemeRouter
         }
         $this->router->addRoute('GET', '/feed', [$this, 'serveRssFeed']);
         $this->router->addRoute('GET', '/sitemap.xml', [$this, 'serveSitemap']);
-        foreach (['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images', 'news'] as $sitemapPart) {
+        foreach ([...Services\SitemapService::sections(), 'news'] as $sitemapPart) {
             $this->router->addRoute('GET', '/' . $sitemapPart . '.xml', fn() => $this->serveSitemapFile($sitemapPart . '.xml'));
             // Audit 4.3.6 PERF-01: Teil-Sitemaps ab 25.000 URLs (posts-1.xml, posts-2.xml …).
             $this->router->addRoute('GET', '/' . $sitemapPart . '-:part.xml', fn(string $part) => $this->serveSitemapFile($sitemapPart . '-' . $part . '.xml'));
         }
         $this->router->addRoute('GET', '/robots.txt', [$this, 'serveRobotsTxt']);
+        $this->router->addRoute('GET', '/llms.txt', [$this, 'serveLlmsTxt']);
         $this->router->addRoute('GET', '/security.txt', [$this, 'serveSecurityTxt']);
         $this->router->addRoute('GET', '/.well-known/security.txt', [$this, 'serveSecurityTxt']);
         // Nur protokollgültige Keys (a-z, A-Z, 0-9, -) registrieren – sonst könnten Zeichen wie ':' als Routen-Parameter wirken.
@@ -389,6 +391,32 @@ final class ThemeRouter
         ]);
     }
 
+    /**
+     * Kandidaten der Seitensuche für die verwaltete API (4.4.0, V44-04), nach Relevanz. Ob der Aufrufer sie sehen darf, prüft die API
+     * danach mit ihrer eigenen Sichtbarkeitsregel.
+     *
+     * @param array{query:string, terms:list<string>, words:list<string>} $parsed
+     * @param list<string> $types `post`, `page` und Schlüssel eigener Inhaltstypen
+     * @return list<array{type: string, id: int}>
+     */
+    public function searchPublicIds(array $parsed, array $types, string $locale): array
+    {
+        $siteSearch = Services\SiteSearchService::getInstance();
+        $results = [];
+        foreach ($types as $type) {
+            $results = array_merge($results, match ($type) {
+                'post' => $this->searchPostsForQuery($siteSearch, $parsed, $locale),
+                'page' => $this->searchPagesForQuery($siteSearch, $parsed, $locale),
+                default => Services\FeatureHooks\SearchIndexHooks::appendIndexResults([], $parsed['query'], 100, ['type' => $type, 'locale' => $locale, 'source' => 'search_page', 'paged' => true]),
+            });
+        }
+
+        return array_map(
+            static fn (array $row): array => ['type' => (string) $row['_type'], 'id' => (int) ($row['id'] ?? $row['_source_id'] ?? 0)],
+            $siteSearch->rank($results, $parsed['terms'], '')
+        );
+    }
+
     /** Such-Scope aus `?type=` (Plural-Werte, Aliase, Plugin-Scopes); ungültige Werte = alle Typen. */
     private function normalizeSearchType(mixed $type): string
     {
@@ -416,6 +444,31 @@ final class ThemeRouter
     }
 
     /**
+     * Weitere Sprachen (4.4.0, V44-02) durchsucht die Seitensuche in `content_translations`, nur veröffentlichte Fassungen.
+     *
+     * @return array{}|array{from: string, title: list<string>, excerpt: list<string>, content: list<string>}
+     */
+    private function translatedSearchSource(string $type, string $locale): array
+    {
+        if (!Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            return [];
+        }
+        $prefix = Database::instance()->getPrefix();
+        $table = Services\Content\Translation\TranslationRepository::TYPES[$type]['table'];
+        $translations = $prefix . Services\Content\Translation\TranslationRepository::TABLE;
+
+        // Typ und Sprache stammen aus festen Listen (TYPES, LocaleRegistry::KNOWN).
+        return [
+            'from' => "(SELECT b.*, tr.title AS tr_title, tr.excerpt AS tr_excerpt, tr.content_json AS tr_content FROM {$prefix}{$table} b"
+                . " INNER JOIN {$translations} tr ON tr.site_id = " . Services\Content\Translation\TranslationRepository::SITE_ID
+                . " AND tr.entity_type = '{$type}' AND tr.entity_id = b.id AND tr.locale = '{$locale}' AND tr.status = 'published')",
+            'title' => ['tr_title'],
+            'excerpt' => ['tr_excerpt'],
+            'content' => ['tr_content'],
+        ];
+    }
+
+    /**
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
      */
@@ -423,7 +476,7 @@ final class ThemeRouter
     {
         $prefix = Database::instance()->getPrefix();
         $english = $locale === 'en';
-        $rows = $siteSearch->searchTable($parsed, [
+        $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('page', $locale) + [
             'table' => "{$prefix}pages",
             'alias' => 'pg',
             'where' => "pg.status = 'published'",
@@ -451,7 +504,7 @@ final class ThemeRouter
     {
         $prefix = Database::instance()->getPrefix();
         $english = $locale === 'en';
-        $rows = $siteSearch->searchTable($parsed, [
+        $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('post', $locale) + [
             'table' => "{$prefix}posts",
             'alias' => 'p',
             'where' => \cms_post_publication_where('p') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', $locale),
@@ -492,7 +545,7 @@ final class ThemeRouter
             $label = '';
         }
 
-        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale === 'en' ? $fallback['en'] : $fallback['de']);
+        return $label !== '' && $label !== $fallback['key'] ? $label : ($locale !== 'de' ? $fallback['en'] : $fallback['de']);
     }
 
     /**
@@ -513,11 +566,15 @@ final class ThemeRouter
         }
 
         $localization = Services\ContentLocalizationService::getInstance();
+        foreach (['post', 'page'] as $primed) {
+            $localization->primeTranslations($primed, array_column(array_filter($results, static fn (array $row): bool => ($row['_type'] ?? '') === $primed), 'id'), $locale);
+        }
         foreach ($results as &$row) {
             $type = (string) ($row['_type'] ?? '');
             if ($type !== 'post' && $type !== 'page') {
                 continue;
             }
+            $row = Services\Content\Translation\TranslationRepository::getInstance()->hydrate($type, $row, $locale);
 
             $slug = $row['slug'] ?? null;
             $translated = trim((string) ($row['title_' . $locale] ?? '')) !== '' || trim((string) ($row['content_' . $locale] ?? '')) !== '';
@@ -559,17 +616,15 @@ final class ThemeRouter
             'content' => [],
             'date' => [],
         ]);
+        $terms = Services\Content\Translation\TermTranslationService::getInstance();
+        $rows = $this->addTranslatedTermMatches($rows, $parsed, $prefix . $table, $type, $locale);
 
         foreach ($rows as &$row) {
+            $row = $terms->localize($type, $row, $locale);
             $row['_type'] = $type;
             $row['_type_label'] = $label;
             $slug = (string) ($row['slug'] ?? '');
-            if ($locale !== '' && $locale !== 'de') {
-                $localizedSlug = trim((string) ($row['slug_' . $locale] ?? ''));
-                $row['slug'] = $locale . '/' . $type . '/' . rawurlencode($localizedSlug !== '' ? $localizedSlug : $slug);
-            } else {
-                $row['slug'] = $type . '/' . rawurlencode($slug);
-            }
+            $row['slug'] = ($locale !== '' && $locale !== 'de' ? $locale . '/' : '') . $type . '/' . rawurlencode($slug);
             $row['title'] = $row['name'] ?? $label;
             $row['meta_description'] = $row['description'] ?? '';
             $row['_search_date'] = '';
@@ -577,6 +632,36 @@ final class ThemeRouter
         unset($row);
 
         return $rows;
+    }
+
+    /**
+     * Begriffe, deren übersetzter Name oder deren übersetzte Beschreibung alle Suchwörter enthält (4.4.0).
+     *
+     * @param array<int, array<string, mixed>> $rows Treffer im deutschen Text
+     * @return array<int, array<string, mixed>>
+     */
+    private function addTranslatedTermMatches(array $rows, array $parsed, string $table, string $type, string $locale): array
+    {
+        $known = array_map('intval', array_column($rows, 'id'));
+        $ids = [];
+        foreach ($locale !== '' && $locale !== 'de' ? Services\Content\Translation\TermTranslationService::getInstance()->all($type, $locale) : [] as $id => $term) {
+            $haystack = mb_strtolower($term['name'] . ' ' . $term['description'], 'UTF-8');
+            foreach ($parsed['words'] ?? [] as $word) {
+                if (!str_contains($haystack, mb_strtolower((string) $word, 'UTF-8'))) {
+                    continue 2;
+                }
+            }
+            if (!in_array($id, $known, true)) {
+                $ids[] = $id;
+            }
+        }
+        if ($ids === [] || ($parsed['words'] ?? []) === []) {
+            return $rows;
+        }
+        $ids = array_slice($ids, 0, 50);
+        $found = Database::instance()->get_results("SELECT * FROM {$table} WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY name ASC', $ids) ?: [];
+
+        return array_merge($rows, array_map(static fn (object $row): array => (array) $row, $found));
     }
 
     /**
@@ -729,7 +814,7 @@ final class ThemeRouter
             : '';
         $title = $form !== null && !$isContactPage
             ? (Services\Forms\FormI18n::pick($form['settings']['heading'] ?? [], $locale) ?: (string) $form['title'])
-            : ($locale === 'en' ? 'Contact' : 'Kontakt');
+            : ($locale !== 'de' ? 'Contact' : 'Kontakt');
 
         if (is_file($themeManager->getThemePath() . 'contact.php')) {
             $themeManager->render('contact', [
@@ -795,7 +880,13 @@ final class ThemeRouter
     {
         $query = $_GET;
         unset($query['category'], $query['tag']);
-        $target = \cms_get_archive_path($type, $slug, $this->router->getRequestLocale());
+        $locale = $this->router->getRequestLocale();
+        $table = Database::instance()->getPrefix() . Services\Content\Translation\TermTranslationService::TYPES[$type];
+        $term = $locale !== 'de' ? Database::instance()->get_row("SELECT id, slug, slug_en FROM {$table} WHERE slug = ? LIMIT 1", [$slug]) : null;
+        if ($term !== null) {
+            $slug = (string) Services\Content\Translation\TermTranslationService::getInstance()->localize($type, (array) $term, $locale)['slug'];
+        }
+        $target = \cms_get_archive_path($type, $slug, $locale);
         if ($query !== []) {
             $target .= (str_contains($target, '?') ? '&' : '?') . http_build_query($query);
         }
@@ -941,12 +1032,14 @@ final class ThemeRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $locale = $this->getResolvedContentLocale();
+        $terms = Services\Content\Translation\TermTranslationService::getInstance();
         $category = $db->get_row(
             "SELECT id, name, slug, slug_en, description, parent_id
              FROM {$prefix}post_categories
-             WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+             WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+             ORDER BY (id = ?) DESC
              LIMIT 1",
-            [$slug, $slug]
+            [$translatedId = $terms->idBySlug('category', $slug, $locale), $slug, $slug, $translatedId]
         );
 
         if ($category === null) {
@@ -957,9 +1050,7 @@ final class ThemeRouter
         $categoryData = (array) $category;
         $categoryData['slug_de'] = trim((string) ($categoryData['slug'] ?? ''));
         $categoryData['slug_en'] = trim((string) ($categoryData['slug_en'] ?? ''));
-        if ($locale === 'en' && $categoryData['slug_en'] !== '') {
-            $categoryData['slug'] = $categoryData['slug_en'];
-        }
+        $categoryData = $terms->localize('category', $categoryData, $locale);
 
         $query = mb_substr(trim(Request::stringFromGet('q')), 0, 120);
         $page = $this->requestedListPage();
@@ -1126,9 +1217,9 @@ final class ThemeRouter
 
         ThemeManager::instance()->render('category', [
             'category' => [
-                'name' => $locale === 'en' ? 'Categories' : 'Kategorien',
+                'name' => $locale !== 'de' ? 'Categories' : 'Kategorien',
                 'slug' => '',
-                'description' => $locale === 'en'
+                'description' => $locale !== 'de'
                     ? 'Browse all editorial categories and jump directly into the right topic cluster.'
                     : 'Alle Themenbereiche im Überblick – direkt zum passenden Fachbereich springen.',
             ],
@@ -1160,13 +1251,15 @@ final class ThemeRouter
         $page = $this->requestedListPage();
         $perPage = $this->configuredPostsPerPage(10);
 
+        $terms = Services\Content\Translation\TermTranslationService::getInstance();
         // Länger als die Spalte post_tags.slug: kein Schlagwort-Eintrag möglich (nur noch der Freitext bis zur Übernahme).
         $tagRow = strlen($normalizedSlug) > ThemeArchiveRepository::TAG_SLUG_MAX_LENGTH ? null : $db->get_row(
             "SELECT id, name, slug, slug_en, description
              FROM {$prefix}post_tags
-             WHERE slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+             WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+             ORDER BY (id = ?) DESC
              LIMIT 1",
-            [$normalizedSlug, $normalizedSlug]
+            [$translatedId = $terms->idBySlug('tag', $normalizedSlug, $locale), $normalizedSlug, $normalizedSlug, $translatedId]
         );
 
         if ($tagRow !== null) {
@@ -1267,16 +1360,17 @@ final class ThemeRouter
 
             $tagSlugDe = trim((string) ($tagRow->slug ?? $normalizedSlug));
             $tagSlugEn = trim((string) ($tagRow->slug_en ?? ''));
-            $tagLocalizedSlug = $locale === 'en' && $tagSlugEn !== '' ? $tagSlugEn : $tagSlugDe;
+            $localizedTag = $terms->localize('tag', (array) $tagRow, $locale);
 
             ThemeManager::instance()->render('tag', [
                 'tag' => [
-                    'name' => (string) ($tagRow->name ?? str_replace('-', ' ', $normalizedSlug)),
-                    'slug' => $tagLocalizedSlug,
+                    'id' => $tagId,
+                    'name' => (string) ($localizedTag['name'] ?? str_replace('-', ' ', $normalizedSlug)),
+                    'slug' => (string) $localizedTag['slug'],
                     'slug_de' => $tagSlugDe,
                     'slug_en' => $tagSlugEn,
                     // 4.3.6 (THEME-25): Beschreibung aus der Schlagwort-Verwaltung (Vorlage und Meta-Beschreibung), ohne zusätzliche Abfrage.
-                    'description' => trim((string) ($tagRow->description ?? '')),
+                    'description' => trim((string) ($localizedTag['description'] ?? '')),
                 ],
                 'posts' => $posts,
                 'query' => $query,
@@ -1403,9 +1497,9 @@ final class ThemeRouter
 
         ThemeManager::instance()->render('tag', [
             'tag' => [
-                'name' => $locale === 'en' ? 'Tags' : 'Schlagwörter',
+                'name' => $locale !== 'de' ? 'Tags' : 'Schlagwörter',
                 'slug' => '',
-                'description' => $locale === 'en'
+                'description' => $locale !== 'de'
                     ? 'Explore recurring topics, tools, releases and keyword clusters across the blog.'
                     : 'Alle Schlagwörter im Überblick – ideal für Serien, Tools, Releases und wiederkehrende Themen.',
             ],
@@ -1613,6 +1707,14 @@ final class ThemeRouter
         $localeAvailability = $this->buildPostLocaleAvailabilityExpression('p', $locale);
         $slugField = $locale === 'en' ? '(p.slug_en = ? OR p.slug = ?)' : 'p.slug = ?';
         $slugParams = $locale === 'en' ? [$slug, $slug] : [$slug];
+        // 4.4.0 (V44-02): Adressen weiterer Sprachen stehen in content_translations, sonst gilt wie bei Englisch der deutsche Slug.
+        $translatedId = Services\Content\Translation\LocaleRegistry::isTableLocale($locale)
+            ? Services\Content\Translation\TranslationRepository::getInstance()->findIdBySlug('post', $slug, $locale)
+            : null;
+        if ($translatedId !== null) {
+            $slugField = 'p.id = ?';
+            $slugParams = [$translatedId];
+        }
         $postRow = $db->get_row(
             "SELECT p.*, " . \cms_post_author_name_sql($locale) . " AS author_name, c.name AS category_name, " . $this->categorySlugSelectExpression($locale) . "
              FROM {$prefix}posts p
@@ -1646,6 +1748,9 @@ final class ThemeRouter
             }
 
             if (Services\PermalinkService::getInstance()->usesSlugOnlyStructure() && count($segments) === 1 && $this->renderPageFallback($slug)) {
+                return;
+            }
+            if ($this->redirectToSourceLanguage($slug, $locale)) {
                 return;
             }
 
@@ -1767,15 +1872,7 @@ final class ThemeRouter
                 $this->router->render404();
                 return;
             }
-            $post = (object) $this->attachLegacyCompatibleTagsToPost(
-                Services\ContentLocalizationService::getInstance()->localizePost((array) $postRow, $locale)
-            );
-            if (!empty($post->content)) {
-                $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
-                    'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
-                ]);
-            }
-            ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
+            $this->renderPostPreview((array) $postRow, $locale);
             return;
         }
 
@@ -1792,11 +1889,78 @@ final class ThemeRouter
             $this->router->render404();
             return;
         }
-        $page = Services\ContentLocalizationService::getInstance()->localizePage($page, $locale);
+        $this->renderPagePreview($page, $locale);
+    }
+
+    /**
+     * Live-Vorschau im Editor (4.4.0, V44-03): der ungespeicherte Stand des Formulars über dieselbe Ausgabe wie der Vorschau-Link.
+     */
+    public function renderLivePreview(): void
+    {
+        $locale = $this->router->getRequestLocale();
+        (new Services\Content\LivePreviewService())->respond($_POST, function (string $type, array $row) use ($locale): void {
+            if ($type === Services\Content\ContentWorkflow::TYPE_PAGE) {
+                $this->renderPagePreview($row, $locale);
+                return;
+            }
+            $this->renderPostPreview($this->withPreviewRelations($row, $locale), $locale, is_array($row['tag_items'] ?? null) ? $row['tag_items'] : []);
+        });
+    }
+
+    /**
+     * Zeile eines Beitrags in der Vorschau ausgeben. `$tags` ersetzt die gespeicherten Schlagwörter (Live-Vorschau).
+     *
+     * @param array<string, mixed> $row
+     * @param list<array{name: string, slug: string}>|null $tags
+     */
+    private function renderPostPreview(array $postRow, string $locale, ?array $tags = null): void
+    {
+        $post = Services\ContentLocalizationService::getInstance()->localizePost($postRow, $locale);
+        if ($tags === null) {
+            $post = $this->attachLegacyCompatibleTagsToPost($post);
+        } else {
+            $tags = $this->archiveRepository->localizeTagNames($tags, $locale);
+            $post['tag_items'] = $tags;
+            $post['tags'] = implode(', ', array_column($tags, 'name'));
+        }
+        $post = (object) $post;
+        if (!empty($post->content)) {
+            $post->content = $this->router->prepareRenderableContent((string) $post->content, 'post', (int) ($post->id ?? 0), [
+                'link_context' => Services\Content\LinkContext::fromRow('post', $postRow),
+            ]);
+        }
+        ThemeManager::instance()->render('blog-single', ['post' => $post, 'contentLocale' => $locale, 'isPreview' => true]);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function renderPagePreview(array $row, string $locale): void
+    {
+        $page = Services\ContentLocalizationService::getInstance()->localizePage($row, $locale);
         if (!empty($page['content'])) {
             $page['content'] = $this->router->prepareRenderableContent((string) $page['content'], 'page', (int) ($page['id'] ?? 0));
         }
         ThemeManager::instance()->render('page', ['page' => $page, 'contentLocale' => $locale, 'isPreview' => true]);
+    }
+
+    /**
+     * Autor und Kategorie zur ungespeicherten Zeile, wie sie die Abfrage des Vorschau-Links mitliefert.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function withPreviewRelations(array $row, string $locale): array
+    {
+        $db = Database::instance();
+        $prefix = $db->getPrefix();
+        $relations = $db->get_row(
+            'SELECT ' . \cms_post_author_name_sql($locale) . ' AS author_name, c.name AS category_name, ' . $this->categorySlugSelectExpression($locale) . "
+             FROM (SELECT ? AS author_id, ? AS category_id, ? AS author_display_name) p
+             LEFT JOIN {$prefix}users u ON u.id = p.author_id
+             LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id",
+            [(int) ($row['author_id'] ?? 0), (int) ($row['category_id'] ?? 0), (string) ($row['author_display_name'] ?? '')]
+        );
+
+        return array_merge($row, (array) ($relations ?: []));
     }
 
     public function renderLegacyBlogSingle(string $slug): void
@@ -1880,6 +2044,18 @@ final class ThemeRouter
         exit;
     }
 
+    /** `/llms.txt` (4.4.0, V50-41); ausgeschaltet wie eine unbekannte Adresse. */
+    public function serveLlmsTxt(): void
+    {
+        $text = Services\SEO\AiCrawlerService::llmsTxt();
+        if ($text === null) {
+            http_response_code(404);
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $text ?? "Not found\n";
+        exit;
+    }
+
     public function serveSecurityTxt(): void
     {
         $canonicalUrl = rtrim(SITE_URL, '/') . '/.well-known/security.txt';
@@ -1915,6 +2091,28 @@ final class ThemeRouter
         header('Cache-Control: no-cache, no-store, must-revalidate');
         echo $indexNowKey;
         exit;
+    }
+
+    /**
+     * Fehlende Sprachfassung (4.4.0, V44-02): Ab Werk 404; mit der Einstellung „Zur deutschen Fassung“ eine vorübergehende
+     * Weiterleitung, wenn der Inhalt auf Deutsch öffentlich ist.
+     */
+    private function redirectToSourceLanguage(string $slug, string $locale): bool
+    {
+        if ($locale === 'de' || Services\Content\Translation\LocaleRegistry::fallbackFor('post') !== 'redirect') {
+            return false;
+        }
+        $prefix = Database::instance()->getPrefix();
+        $row = Database::instance()->get_row(
+            "SELECT p.* FROM {$prefix}posts p WHERE p.slug = ? AND " . \cms_post_publication_where('p') . ' AND ' . $this->buildPostLocaleAvailabilityExpression('p', 'de') . ' LIMIT 1',
+            [$slug]
+        );
+        if (!$row) {
+            return false;
+        }
+        $this->router->redirect(Services\PermalinkService::getInstance()->buildPostPath($row, 'de'), 302);
+
+        return true;
     }
 
     private function renderPageFallback(string $slug): bool
@@ -2022,11 +2220,12 @@ final class ThemeRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $rows = $db->get_results(
-            "SELECT slug, slug_en, name
+            "SELECT id, slug, slug_en, name
              FROM {$prefix}post_categories",
             []
         ) ?: [];
 
+        $translatedId = Services\Content\Translation\TermTranslationService::getInstance()->idBySlug('category', $value, $this->getResolvedContentLocale());
         $needle = mb_strtolower($value, 'UTF-8');
         $normalizedNeedle = $this->archiveRepository->normalizeArchiveSlug($value);
 
@@ -2039,7 +2238,7 @@ final class ThemeRouter
                 continue;
             }
 
-            if ($slug === $value || ($slugEn !== '' && $slugEn === $value) || mb_strtolower($name, 'UTF-8') === $needle) {
+            if (($translatedId > 0 && (int) $row->id === $translatedId) || $slug === $value || ($slugEn !== '' && $slugEn === $value) || mb_strtolower($name, 'UTF-8') === $needle) {
                 return $slug;
             }
 
@@ -2073,11 +2272,12 @@ final class ThemeRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
         $rows = $db->get_results(
-            "SELECT slug, slug_en, name
+            "SELECT id, slug, slug_en, name
              FROM {$prefix}post_tags",
             []
         ) ?: [];
 
+        $translatedId = Services\Content\Translation\TermTranslationService::getInstance()->idBySlug('tag', $value, $this->getResolvedContentLocale());
         $needle = mb_strtolower($value, 'UTF-8');
 
         foreach ($rows as $row) {
@@ -2089,7 +2289,7 @@ final class ThemeRouter
                 continue;
             }
 
-            if ($slug === $value || ($slugEn !== '' && $slugEn === $value) || mb_strtolower($name, 'UTF-8') === $needle) {
+            if (($translatedId > 0 && (int) $row->id === $translatedId) || $slug === $value || ($slugEn !== '' && $slugEn === $value) || mb_strtolower($name, 'UTF-8') === $needle) {
                 return $slug;
             }
 
@@ -2198,8 +2398,7 @@ final class ThemeRouter
             return false;
         }
 
-        $purpose = strtolower((string) ($_SERVER['HTTP_SEC_PURPOSE'] ?? $_SERVER['HTTP_PURPOSE'] ?? $_SERVER['HTTP_X_MOZ'] ?? ''));
-        if ($purpose !== '' && str_contains($purpose, 'prefetch')) {
+        if (\CMS\Http\PrefetchRequest::isPrefetch()) {
             return false;
         }
 
@@ -2273,12 +2472,23 @@ final class ThemeRouter
                 . ')';
         }
 
+        if (Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            $table = Database::instance()->getPrefix() . Services\Content\Translation\TranslationRepository::TABLE;
+
+            return "EXISTS (SELECT 1 FROM {$table} cts WHERE cts.site_id = " . Services\Content\Translation\TranslationRepository::SITE_ID
+                . " AND cts.entity_type = 'post' AND cts.entity_id = {$alias}.id AND cts.locale = '{$locale}' AND cts.status = 'published'"
+                . ' AND (cts.title LIKE ? OR cts.excerpt LIKE ? OR cts.content_json LIKE ?))';
+        }
+
         return "({$alias}.title LIKE ? OR {$alias}.excerpt LIKE ? OR {$alias}.content LIKE ?)";
     }
 
     private function buildLocalizedPostSearchHaystack(array $post, string $locale): string
     {
         $locale = Services\ContentLocalizationService::getInstance()->normalizeLocale($locale);
+        if (Services\Content\Translation\LocaleRegistry::isTableLocale($locale)) {
+            $post = Services\ContentLocalizationService::getInstance()->localizePost($post, $locale);
+        }
 
         if ($locale === 'en') {
             $title = trim((string) ($post['title_en'] ?? '')) !== ''

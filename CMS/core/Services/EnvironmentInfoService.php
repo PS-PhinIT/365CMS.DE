@@ -1,6 +1,6 @@
 <?php
 /**
- * Umgebungsinfo für System → Info: PHP-Erweiterungen mit der Funktion, die sie brauchen, sowie OPcache und
+ * Umgebungsinfo für Website-Zustand → Systeminfo: PHP-Erweiterungen mit der Funktion, die sie brauchen, sowie OPcache und
  * Datenbank (Produkt und Version).
  *
  * Pflicht-Erweiterungen fehlen nur in kaputten Installationen (der Installer prüft sie); optionale schalten

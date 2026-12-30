@@ -49,6 +49,7 @@ foreach ($providers as $provider) {
             'summary_enabled' => !empty($provider['summary_enabled']),
             'seo_meta_enabled' => !empty($provider['seo_meta_enabled']),
             'editorjs_enabled' => !empty($provider['editorjs_enabled']),
+            'alt_text_enabled' => !empty($provider['alt_text_enabled']),
             'beta_only' => !empty($provider['beta_only']),
             'secret_configured' => !empty($provider['secret_configured']),
         ];
@@ -87,11 +88,6 @@ $navItems = [
     'content_creator' => ['label' => 'Inhaltsassistent', 'url' => '/admin/ai-content-creator'],
     'seo_creator' => ['label' => 'SEO-Assistent', 'url' => '/admin/ai-seo-creator'],
     'settings' => ['label' => 'Einstellungen', 'url' => '/admin/ai-settings'],
-];
-$loggingModes = [
-    'minimal' => 'Minimal',
-    'technical' => 'Technical',
-    'debug-no-content' => 'Debug ohne Rohinhalt',
 ];
 $resultModes = [
     'preview' => 'Nur Preview / keine Persistenz',
@@ -198,6 +194,10 @@ if (!empty($activeProvider['readiness']['content_rewrite']['ready'])) {
     $contentCreatorTasks['outline'] = 'Gliederung erstellen';
     $contentCreatorTasks['cta'] = 'CTA-Varianten erstellen';
 }
+// 4.4.4: Eingaben des Inhaltsassistenten bleiben nach dem Lauf stehen (die Seite wird inline gerendert).
+$draftInput = static fn (string $key): string => ($_POST['action'] ?? '') === 'generate_content_draft' && is_string($_POST[$key] ?? null)
+    ? htmlspecialchars($_POST[$key], ENT_QUOTES)
+    : '';
 $contentDraft = is_array($alert['report_payload']['content_draft'] ?? null) ? $alert['report_payload']['content_draft'] : [];
 $contentDraftTaskLabels = [
     'summary' => 'Kurzfassung',
@@ -248,7 +248,7 @@ if (empty($summary['translation_ready'])) {
             <div class="d-flex flex-wrap gap-2 align-items-center">
                 <strong>Blocker</strong>
                 <?php foreach ($aiBlockingBadges as $badgeLabel): ?>
-                    <span class="badge bg-warning text-dark"><?php echo htmlspecialchars((string) $badgeLabel); ?></span>
+                    <span class="badge bg-warning"><?php echo htmlspecialchars((string) $badgeLabel); ?></span>
                 <?php endforeach; ?>
             </div>
         </div>
@@ -319,8 +319,6 @@ if (empty($summary['translation_ready'])) {
                             <dd class="col-5"><?php echo count($contentAssistProviders); ?> Provider</dd>
                             <dt class="col-7">SEO-Assist</dt>
                             <dd class="col-5"><?php echo count($seoAssistProviders); ?> Provider</dd>
-                            <dt class="col-7">Logging-Modus</dt>
-                            <dd class="col-5"><?php echo htmlspecialchars((string) ($summary['logging_mode'] ?? 'technical')); ?></dd>
                         </dl>
                     </div>
                 </div>
@@ -561,7 +559,7 @@ if (empty($summary['translation_ready'])) {
                                 <label class="form-label" for="aiContentTask">Aktion</label>
                                 <select class="form-select" id="aiContentTask" name="content_task" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?>>
                                     <?php foreach ($contentCreatorTasks as $taskValue => $taskLabel): ?>
-                                        <option value="<?php echo htmlspecialchars($taskValue, ENT_QUOTES); ?>"><?php echo htmlspecialchars($taskLabel); ?></option>
+                                        <option value="<?php echo htmlspecialchars($taskValue, ENT_QUOTES); ?>"<?php echo $draftInput('content_task') === $taskValue ? ' selected' : ''; ?>><?php echo htmlspecialchars($taskLabel); ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -569,20 +567,20 @@ if (empty($summary['translation_ready'])) {
                                 <label class="form-label" for="aiContentLocale">Ausgabesprache</label>
                                 <select class="form-select" id="aiContentLocale" name="content_locale" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?>>
                                     <option value="de">Deutsch</option>
-                                    <option value="en">Englisch</option>
+                                    <option value="en"<?php echo $draftInput('content_locale') === 'en' ? ' selected' : ''; ?>>Englisch</option>
                                 </select>
                             </div>
                             <div class="col-12">
                                 <label class="form-label" for="aiContentBrief">Briefing</label>
-                                <textarea class="form-control" id="aiContentBrief" name="content_brief" rows="4" maxlength="2000" required <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="Ziel, Zielgruppe, Kernbotschaft und gewünschtes Ergebnis …"></textarea>
+                                <textarea class="form-control" id="aiContentBrief" name="content_brief" rows="4" maxlength="2000" required <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="Ziel, Zielgruppe, Kernbotschaft und gewünschtes Ergebnis …"><?php echo $draftInput('content_brief'); ?></textarea>
                             </div>
                             <div class="col-12">
                                 <label class="form-label" for="aiContentContext">Optionaler Kontext</label>
-                                <textarea class="form-control" id="aiContentContext" name="content_context" rows="5" maxlength="12000" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="Fakten, vorhandene Notizen oder eine Rohfassung …"></textarea>
+                                <textarea class="form-control" id="aiContentContext" name="content_context" rows="5" maxlength="12000" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="Fakten, vorhandene Notizen oder eine Rohfassung …"><?php echo $draftInput('content_context'); ?></textarea>
                             </div>
                             <div class="col-12">
                                 <label class="form-label" for="aiContentTone">Tonalität</label>
-                                <input type="text" class="form-control" id="aiContentTone" name="content_tone" maxlength="120" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="z. B. sachlich, prägnant, professionell">
+                                <input type="text" class="form-control" id="aiContentTone" name="content_tone" maxlength="120" value="<?php echo $draftInput('content_tone'); ?>" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?> placeholder="z. B. sachlich, prägnant, professionell">
                             </div>
                         </div>
                     </div>
@@ -739,6 +737,7 @@ if (empty($summary['translation_ready'])) {
                             <div class="col-md-4">
                                 <?php $renderSwitch('ai_seo_meta_enabled', 'SEO-/Meta-Helfer erlauben', !empty($features['ai_seo_meta_enabled'])); ?>
                                 <?php $renderSwitch('ai_editorjs_enabled', 'Editor.js-Integration erlauben', !empty($features['ai_editorjs_enabled'])); ?>
+                                <?php $renderSwitch('ai_alt_text_enabled', 'Alternativtexte für Bilder vorschlagen', !empty($features['ai_alt_text_enabled']), 'Auf Knopfdruck in der Mediathek. Das Bild geht verkleinert und ohne Metadaten an den Provider.'); ?>
                                 <?php $renderSwitch('ai_beta_providers_enabled', 'Beta-Provider ausdrücklich erlauben', !empty($features['ai_beta_providers_enabled']), 'Erforderlich für Provider mit dem Profil „Nur Beta“.'); ?>
                                 <?php $renderSwitch('ai_external_provider_data_sharing_enabled', 'Externe Datenweitergabe erlauben', !empty($features['ai_external_provider_data_sharing_enabled']), 'Erforderlich, bevor Inhalte an Cloud-Provider übermittelt werden.'); ?>
                             </div>
@@ -802,11 +801,11 @@ if (empty($summary['translation_ready'])) {
                                     <option value="">Kein Ersatz-Provider</option>
                                     <?php foreach ($providers as $provider): ?>
                                         <?php $providerId = (string) ($provider['id'] ?? ''); ?>
-                                        <?php if ($providerId === '' || $providerId === $activeProviderId): continue; endif; ?>
+                                        <?php if ($providerId === '' || $providerId === $activeProviderId || (string) ($provider['type'] ?? '') === 'mock'): continue; endif; ?>
                                         <option value="<?php echo htmlspecialchars($providerId, ENT_QUOTES); ?>" <?php echo $isSelected($fallbackProviderId, $providerId); ?>><?php echo htmlspecialchars((string) ($provider['label'] ?? $providerId)); ?></option>
                                     <?php endforeach; ?>
                                 </select>
-                                <div class="form-hint">Wird nur nach einem transienten Fehler und erneutem Policy-/Quota-Check genutzt.</div>
+                                <div class="form-hint">Wird nur nach einem transienten Fehler und erneutem Policy-/Quota-Check genutzt. Ohne Ersatz-Provider meldet das CMS den Fehler; Mock steht hier nicht zur Wahl, weil es nur Platzhaltertext liefert.</div>
                             </div>
                             <div class="col-md-6">
                                 <label for="aiProviderLabel" class="form-label">Anzeigename</label>
@@ -861,8 +860,9 @@ if (empty($summary['translation_ready'])) {
                                         <div class="col-md-4"><?php $renderSwitch('provider_translation_enabled', 'Übersetzung', !empty($activeProvider['translation_enabled'])); ?></div>
                                         <div class="col-md-4"><?php $renderSwitch('provider_summary_enabled', 'Zusammenfassungen', !empty($activeProvider['summary_enabled'])); ?></div>
                                         <div class="col-md-4"><?php $renderSwitch('provider_rewrite_enabled', 'Content-Entwürfe', !empty($activeProvider['rewrite_enabled'])); ?></div>
-                                        <div class="col-md-6"><?php $renderSwitch('provider_seo_meta_enabled', 'SEO-Metadaten', !empty($activeProvider['seo_meta_enabled'])); ?></div>
-                                        <div class="col-md-6"><?php $renderSwitch('provider_editorjs_enabled', 'Editor.js-Kontext', !empty($activeProvider['editorjs_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_seo_meta_enabled', 'SEO-Metadaten', !empty($activeProvider['seo_meta_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_editorjs_enabled', 'Editor.js-Kontext', !empty($activeProvider['editorjs_enabled'])); ?></div>
+                                        <div class="col-md-4"><?php $renderSwitch('provider_alt_text_enabled', 'Bilder (Alternativtexte)', !empty($activeProvider['alt_text_enabled']), 'Das Modell muss Bilder verarbeiten können.'); ?></div>
                                     </div>
                                 </div>
                             </div>
@@ -905,20 +905,12 @@ if (empty($summary['translation_ready'])) {
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label for="fld-logging_mode" class="form-label">Logging-Modus</label>
-                                <select id="fld-logging_mode" class="form-select" name="logging_mode">
-                                    <?php foreach ($loggingModes as $modeValue => $modeLabel): ?>
-                                        <option value="<?php echo htmlspecialchars($modeValue, ENT_QUOTES); ?>" <?php echo $isSelected((string) ($logging['logging_mode'] ?? 'technical'), $modeValue); ?>><?php echo htmlspecialchars($modeLabel); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
                                 <label for="fld-retention_days" class="form-label">Aufbewahrung (Tage)</label>
-                                <input id="fld-retention_days" type="number" class="form-control" name="retention_days" min="1" max="3650" value="<?php echo (int) ($logging['retention_days'] ?? 30); ?>">
+                                <input id="fld-retention_days" type="number" class="form-control" name="retention_days" min="31" max="3650" value="<?php echo (int) ($logging['retention_days'] ?? 31); ?>" aria-describedby="hint-retention_days">
+                                <div id="hint-retention_days" class="form-hint">Gilt für Audit-Einträge zu KI-Anfragen und Kontingentzähler, täglich per Cron. Mindestens 31 Tage, weil monatlich gezählt wird.</div>
                             </div>
                             <div class="col-md-6"><?php $renderSwitch('store_content_hashes', 'Content-Hashes speichern', !empty($logging['store_content_hashes'])); ?></div>
                             <div class="col-md-6"><?php $renderSwitch('store_request_metrics', 'Request-Metriken speichern', !empty($logging['store_request_metrics'])); ?></div>
-                            <div class="col-md-6"><?php $renderSwitch('store_error_context', 'Fehlerkontext speichern', !empty($logging['store_error_context'])); ?></div>
                             <div class="col-md-6"><div class="form-hint pt-2">Rohprompts und Inhaltsvorschauen werden aus Datenschutzgründen niemals gespeichert.</div></div>
                         </div>
                     </div>
@@ -968,6 +960,25 @@ if (empty($summary['translation_ready'])) {
                                 <input id="fld-monthly_requests_per_provider" type="number" class="form-control" name="monthly_requests_per_provider" min="10" max="1000000" value="<?php echo (int) ($quotas['monthly_requests_per_provider'] ?? 5000); ?>">
                             </div>
                         </div>
+                        <?php $quotaRoles = (array) ($data['quota_roles'] ?? []); if ($quotaRoles !== []): ?>
+                        <h4 class="mt-4 mb-1" id="ai-role-quotas">KI für weitere Rollen</h4>
+                        <p class="text-secondary">Administratoren nutzen die Werte oben. Andere Rollen sehen die KI-Hilfe im Editor eigener Inhaltstypen erst, wenn hier Anfragen eingetragen sind und die Rolle das passende Recht hat. Das Kontingent gilt je Konto und Tag.</p>
+                        <div class="table-responsive">
+                            <table class="table table-vcenter" aria-labelledby="ai-role-quotas">
+                                <thead><tr><th scope="col">Rolle</th><th scope="col">Anfragen je Tag</th><th scope="col">Zeichen je Tag</th></tr></thead>
+                                <tbody>
+                                <?php foreach ($quotaRoles as $quotaRole => $quotaRoleInfo): ?>
+                                    <?php $quotaRoleValue = (array) ($quotas['roles'][$quotaRole] ?? []); $quotaRoleKey = htmlspecialchars((string) $quotaRole, ENT_QUOTES); $quotaRoleLabel = htmlspecialchars($quotaRoleInfo['label'], ENT_QUOTES); ?>
+                                    <tr>
+                                        <th scope="row" class="fw-normal"><?php echo $quotaRoleLabel; ?><div class="small text-secondary"><?php echo $quotaRoleInfo['tasks'] === [] ? 'kein KI-Recht in der Rollenverwaltung' : htmlspecialchars(implode(', ', $quotaRoleInfo['tasks'])); ?></div></th>
+                                        <td><input type="number" class="form-control" name="role_quotas[<?php echo $quotaRoleKey; ?>][requests]" min="0" max="<?php echo \CMS\Services\AI\AiRoleAccess::REQUESTS_MAX; ?>" value="<?php echo isset($quotaRoleValue['requests']) ? (int) $quotaRoleValue['requests'] : ''; ?>" placeholder="keine KI" aria-label="Anfragen je Tag für <?php echo $quotaRoleLabel; ?>"></td>
+                                        <td><input type="number" class="form-control" name="role_quotas[<?php echo $quotaRoleKey; ?>][chars]" min="<?php echo \CMS\Services\AI\AiRoleAccess::CHARS_MIN; ?>" max="<?php echo \CMS\Services\AI\AiRoleAccess::CHARS_MAX; ?>" value="<?php echo isset($quotaRoleValue['chars']) ? (int) $quotaRoleValue['chars'] : ''; ?>" placeholder="20000" aria-label="Zeichen je Tag für <?php echo $quotaRoleLabel; ?>"></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </form>
             </div>

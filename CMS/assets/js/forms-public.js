@@ -266,7 +266,7 @@
 
     wrappers.forEach(function (wrapper) {
       var revalidate = function () {
-        if (wrapper.classList.contains('has-error')) {
+        if (!wrapper.hidden && wrapper.classList.contains('has-error')) {
           setError(wrapper, validateField(wrapper, messages, lang));
         }
       };
@@ -277,7 +277,7 @@
     form.addEventListener('submit', function (event) {
       var problems = [];
       wrappers.forEach(function (wrapper) {
-        var message = validateField(wrapper, messages, lang);
+        var message = wrapper.hidden ? '' : validateField(wrapper, messages, lang);
         setError(wrapper, message);
         if (message) {
           problems.push({ wrapper: wrapper, message: message, label: fieldLabel(wrapper) });
@@ -295,10 +295,57 @@
     });
   }
 
+  // Bedingte Anzeige (4.4.0): Der Server lässt ausgeblendete Felder aus; hier werden sie nur versteckt und nicht gesendet.
+  function initConditions(form) {
+    var conditions;
+    try {
+      conditions = JSON.parse(form.getAttribute('data-conditions') || 'null');
+    } catch (e) {
+      conditions = null;
+    }
+    if (!conditions || !window.CMSFieldConditions) {
+      return;
+    }
+
+    function valueOf(name) {
+      var list = Array.prototype.slice.call(form.querySelectorAll('[name="fields[' + name + '][]"]'));
+      return list.length > 0
+        ? window.CMSFieldConditions.readValue(list, true)
+        : window.CMSFieldConditions.readValue(Array.prototype.slice.call(form.querySelectorAll('[name="fields[' + name + ']"]')), false);
+    }
+
+    function update() {
+      var shown = window.CMSFieldConditions.visible(conditions, valueOf);
+      Object.keys(shown).forEach(function (name) {
+        var wrapper = form.querySelector('[data-field="' + name + '"]');
+        if (!wrapper || wrapper.hidden === !shown[name]) {
+          return;
+        }
+        wrapper.hidden = !shown[name];
+        Array.prototype.forEach.call(wrapper.querySelectorAll('input, select, textarea'), function (control) {
+          control.disabled = !shown[name];
+        });
+        if (!shown[name]) {
+          setError(wrapper, '');
+        }
+      });
+    }
+
+    form.addEventListener('input', update);
+    form.addEventListener('change', update);
+    update();
+  }
+
   function boot() {
     var forms = document.querySelectorAll('[data-cms-form] form.cms-form__form');
     for (var i = 0; i < forms.length; i++) {
       init(forms[i]);
+      if (window.CMSFieldConditions) {
+        initConditions(forms[i]);
+      } else if (forms[i].hasAttribute('data-conditions')) {
+        // Das Regel-Skript folgt später im Dokument (zweites Formular in einer Theme-Vorlage).
+        window.addEventListener('load', initConditions.bind(null, forms[i]));
+      }
     }
 
     var notice = document.querySelector('[data-cms-form] [data-cms-form-focus]');

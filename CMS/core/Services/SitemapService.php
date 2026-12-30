@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace CMS\Services;
 
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\VendorRegistry;
 use Melbahja\Seo\Sitemap\IndexBuilder;
 use Melbahja\Seo\Sitemap\LinksBuilder;
@@ -32,6 +33,9 @@ final class SitemapService
 
     /** Teil-Sitemaps, die geteilt werden dürfen (Basisname ohne `.xml`), in der Reihenfolge des Index. */
     public const SPLITTABLE_SECTIONS = ['pages', 'posts', 'en-pages', 'en-posts', 'plugins', 'images'];
+
+    /** @var array<string, iterable<array<string, mixed>>> Abschnitte weiterer Sprachen (`fr-pages`, `fr-posts` …, 4.4.0) */
+    private array $localizedSections = [];
 
     private string $baseUrl;
     private string $saveDir;
@@ -75,6 +79,33 @@ final class SitemapService
     }
 
     /**
+     * Teilbare Abschnitte einschließlich der eingeschalteten weiteren Sprachen, in der Reihenfolge des Index.
+     *
+     * @param list<string>|null $locales ohne Angabe die eingeschalteten Sprachen
+     * @return list<string>
+     */
+    public static function sections(?array $locales = null): array
+    {
+        $sections = [];
+        foreach (self::SPLITTABLE_SECTIONS as $section) {
+            $sections[] = $section;
+            if ($section === 'en-posts') {
+                foreach ($locales ?? LocaleRegistry::additional() as $locale) {
+                    array_push($sections, $locale . '-pages', $locale . '-posts');
+                }
+            }
+        }
+
+        return $sections;
+    }
+
+    /** Alle möglichen Abschnitte, damit auch Dateien einer abgeschalteten Sprache zum Bundle zählen und verschwinden. */
+    private static function knownSections(): array
+    {
+        return self::sections(array_values(array_diff(array_keys(LocaleRegistry::KNOWN), LocaleRegistry::COLUMN_LOCALES)));
+    }
+
+    /**
      * Ist $fileName eine Datei des Sitemap-Bundles (`sitemap.xml`, `news.xml`, `posts.xml`, `posts-2.xml` …)?
      */
     public static function isBundleFileName(string $fileName): bool
@@ -83,7 +114,7 @@ final class SitemapService
             return true;
         }
 
-        $sections = implode('|', array_map(static fn(string $section): string => preg_quote($section, '/'), self::SPLITTABLE_SECTIONS));
+        $sections = implode('|', array_map(static fn(string $section): string => preg_quote($section, '/'), self::knownSections()));
 
         return preg_match('/^(?:' . $sections . ')(?:-[1-9][0-9]{0,4})?\.xml$/', $fileName) === 1;
     }
@@ -104,7 +135,7 @@ final class SitemapService
             }
         }
 
-        $order = array_flip(array_merge(['sitemap'], self::SPLITTABLE_SECTIONS, ['news']));
+        $order = array_flip(array_merge(['sitemap'], self::knownSections(), ['news']));
         usort($files, static function (string $left, string $right) use ($order): int {
             $parse = static function (string $name) use ($order): array {
                 $base = substr($name, 0, -4);
@@ -186,6 +217,18 @@ final class SitemapService
     }
 
     /**
+     * Registriert Seiten und Beiträge einer weiteren Sprache für `<sprache>-pages.xml` und `<sprache>-posts.xml` (4.4.0).
+     *
+     * @param iterable<array<string, mixed>> $pages
+     * @param iterable<array<string, mixed>> $posts
+     */
+    public function generateLocalized(string $locale, iterable $pages, iterable $posts): void
+    {
+        $this->localizedSections[$locale . '-pages'] = $this->normalizeItems($pages, fn(string|array $item): array => $this->normalizePageItem($item));
+        $this->localizedSections[$locale . '-posts'] = $this->normalizeItems($posts, fn(array $item): array => $this->normalizePostItem($item));
+    }
+
+    /**
      * Registriert Bild-URLs für `images.xml`.
      *
      * @param iterable<array<string, mixed>> $items
@@ -246,6 +289,7 @@ final class SitemapService
             'posts' => [$this->posts, false],
             'en-pages' => [$this->englishPages, false],
             'en-posts' => [$this->englishPosts, false],
+            ...array_map(static fn (iterable $items): array => [$items, false], $this->localizedSections),
             'plugins' => [$this->plugins, false],
             'images' => [$this->images, true],
         ];

@@ -48,18 +48,20 @@ class RolesModule
         'security' => ['security.sso'],
         'backups'  => ['backups.offsite'],
         'webhooks' => ['webhooks.manage'],
+        'api'      => ['api.manage'],
         'payments' => ['payments.manage', 'invoices.view', 'invoices.manage'],
         // 4.2.0: Community-Modul (CommunityCapabilities::ALL, PERMISSIONS-MODERATION.md §2).
         'community' => ['community.view', 'community.participate', 'community.moderate', 'community.ban', 'community.manage', 'community.view_private_data'],
     ];
 
     /**
-     * Audit 4.3.6 (AIHUB-10, Entscheidung F8-8): Rechte, die in der Matrix vergeben werden können, derzeit aber nur für
-     * Admins wirken. Die KI-Endpunkte (`ai-translate-editorjs.php`, `ai-generate-seo-metadata.php`, KI-Seiten) verlangen
-     * zuerst die Rolle „admin“; `use_ai_rewrite` und `use_ai_summary` prüft noch keine Stelle. Die Rollenansicht
-     * kennzeichnet sie als „derzeit nur Admin“; die Standardvergabe an Redakteure bleibt für die KI-Freigabe in 4.4.
+     * Audit 4.3.6 (AIHUB-10): Rechte, die in der Matrix vergeben werden können, derzeit aber nur für Admins wirken. SEO-Metadaten
+     * entstehen im Beitrags- und Seiteneditor, den nur Admins öffnen.
      */
-    public const ADMIN_ONLY_CAPABILITIES = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary', 'use_ai_seo_meta'];
+    public const ADMIN_ONLY_CAPABILITIES = ['use_ai_seo_meta'];
+
+    /** 4.4.3 (F8-8): wirken für andere Rollen erst mit einem Kontingent in den KI-Einstellungen ({@see \CMS\Services\AI\AiRoleAccess}). */
+    public const QUOTA_CAPABILITIES = ['use_ai_translation', 'use_ai_rewrite', 'use_ai_summary'];
 
     public function __construct()
     {
@@ -94,6 +96,7 @@ class RolesModule
             'customCapabilities' => $this->getCustomCapabilities($capabilities),
             'roleComparison' => $this->buildRoleComparison($roles, $capabilities, $permissions, $query),
             'adminOnlyCapabilities' => self::ADMIN_ONLY_CAPABILITIES,
+            'quotaCapabilities' => self::QUOTA_CAPABILITIES,
         ];
     }
 
@@ -678,7 +681,7 @@ class RolesModule
                 $perms['editor'][$cap] = true;
             }
         }
-        // Derzeit nur Admin wirksam (ADMIN_ONLY_CAPABILITIES, F8-8); die Vergabe bleibt für die KI-Freigabe in 4.4.
+        // Derzeit nur Admin wirksam (ADMIN_ONLY_CAPABILITIES, F8-8); die Vergabe bleibt für die KI-Freigabe in 4.4.3.
         foreach (self::ADMIN_ONLY_CAPABILITIES as $cap) {
             $perms['editor'][$cap] = true;
         }

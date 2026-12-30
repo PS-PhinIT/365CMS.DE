@@ -140,7 +140,7 @@ endif;
                         <th><?= $feedsT('sources.category') ?></th>
                         <th><?= $feedsT('sources.col_items') ?></th>
                         <th><?= $feedsT('sources.col_fetched') ?></th>
-                        <th class="w-1"></th>
+                        <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                     </tr>
                 </thead>
                 <tbody>

@@ -125,9 +125,10 @@ final class LiveSite
      * HTTP-Anfrage ohne Weiterleitungen.
      *
      * @param array<string, string>|null $post
+     * @param list<string> $extraHeaders weitere Kopfzeilen, `Name: Wert`
      * @return array{status: int, headers: array<string, list<string>>, body: string, location: string}
      */
-    public function request(string $path, ?string $jar = null, ?array $post = null): array
+    public function request(string $path, ?string $jar = null, ?array $post = null, array $extraHeaders = []): array
     {
         $headers = [];
         $ch = curl_init($this->base . $path);
@@ -135,7 +136,7 @@ final class LiveSite
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT => 60,
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_HTTPHEADER => ['User-Agent: Mozilla/5.0 (X11; Linux x86_64) cms-live-site'],
+            CURLOPT_HTTPHEADER => ['User-Agent: Mozilla/5.0 (X11; Linux x86_64) cms-live-site', ...$extraHeaders],
             CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$headers): int {
                 $parts = explode(':', $line, 2);
                 if (count($parts) === 2) {
@@ -149,7 +150,8 @@ final class LiveSite
             curl_setopt_array($ch, [CURLOPT_COOKIEFILE => $jar, CURLOPT_COOKIEJAR => $jar]);
         }
         if ($post !== null) {
-            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($post)]);
+            curl_setopt_array($ch, [CURLOPT_POST => true, // Dateien (`CURLFile`) gehen als multipart; die Schlüssel sind dann schon ausgeschrieben (`fields[name]`).
+                CURLOPT_POSTFIELDS => array_filter($post, static fn (mixed $value): bool => $value instanceof \CURLFile) !== [] ? $post : http_build_query($post)]);
         }
         $body = (string) curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

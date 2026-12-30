@@ -353,19 +353,6 @@ class EditorService
             'sub', 'sup'
         ];
         
-        $allowedAttributes = [
-            'a' => ['href', 'title', 'target', 'rel'],
-            'img' => ['src', 'alt', 'title', 'width', 'height', 'class', 'style'],
-            'table' => ['class', 'border', 'cellpadding', 'cellspacing'],
-            'td' => ['colspan', 'rowspan'],
-            'th' => ['colspan', 'rowspan'],
-            'div' => ['class', 'style'],
-            'span' => ['class', 'style'],
-            'p' => ['style'],
-            'h1' => ['style'], 'h2' => ['style'], 'h3' => ['style'],
-            'h4' => ['style'], 'h5' => ['style'], 'h6' => ['style']
-        ];
-        
         // Build allowed tags string
         $allowedTagsString = '<' . implode('><', $allowedTags) . '>';
         

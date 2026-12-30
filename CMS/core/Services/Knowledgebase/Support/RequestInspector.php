@@ -101,11 +101,6 @@ final class RequestInspector
         return self::$cachedStyleVariables;
     }
 
-    public static function shouldAttachTooltipAttributes(): bool
-    {
-        return self::shouldLoadTooltipAssets();
-    }
-
     public static function isPostSingleRequest(?string $path = null): bool
     {
         if ($path === null && self::$cachedPostSingle !== null) {

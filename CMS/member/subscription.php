@@ -11,6 +11,15 @@ require __DIR__ . '/includes/bootstrap.php';
 
 if (class_exists('\CMS\Services\CoreModuleService')
     && !\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('subscription_member_area')) {
+    // 4.4.4: Hinweis aus den Abo-Einstellungen; er wurde gespeichert, aber nirgends angezeigt.
+    if (!\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('subscriptions')) {
+        $notice = trim((string) (\CMS\Database::instance()->get_var(
+            'SELECT option_value FROM ' . \CMS\Database::instance()->getPrefix() . "settings WHERE option_name = 'subscription_disabled_notice'"
+        ) ?? ''));
+        if ($notice !== '') {
+            $controller->flash('info', $notice);
+        }
+    }
     $controller->redirect($controller->getHomePath());
 }
 
@@ -42,6 +51,7 @@ $renewalAlertClass = match ($renewalSeverity) {
     default => 'alert-info',
 };
 $isEnglish = MemberI18n::locale() === 'en';
+$caseLinks = \CMS\Services\Forms\FormCases::links(MemberI18n::locale());
 $money = static fn (float $amount): string => '€ ' . number_format($amount, 2, $isEnglish ? '.' : ',', $isEnglish ? ',' : '.');
 
 include __DIR__ . '/partials/header.php';
@@ -54,7 +64,7 @@ include __DIR__ . '/partials/header.php';
                 <?php if ($subscription !== null): ?>
                     <p class="display-6 mb-2"><?= $e($subscription->package_name ?? $subscription->name ?? '') ?></p>
                     <?php if (!empty($subscription->status)): ?>
-                        <div class="badge bg-primary-lt mb-3"><?= $e($subscription->status) ?></div>
+                        <div class="badge bg-primary-lt mb-3"><?= $e(in_array($subscription->status, ['active', 'trial', 'cancelled', 'expired', 'suspended'], true) ? $t('member.subscription.state_' . $subscription->status) : $subscription->status) ?></div>
                     <?php endif; ?>
                     <?php if (!empty($renewalNotice['due_label'])): ?>
                         <p class="text-secondary mb-3">
@@ -155,6 +165,9 @@ include __DIR__ . '/partials/header.php';
                                     <td>
                                         <div class="fw-medium"><?= $e($order->order_number ?? ('#' . (int)($order->id ?? 0))) ?></div>
                                         <div class="text-secondary small"><?= $e($order->resolved_customer_email ?? $order->customer_email ?? $order->email ?? '') ?></div>
+                                        <?php foreach ($caseLinks as $caseLink): ?>
+                                            <a class="small d-block" href="<?= $e($caseLink['url'] . '?ref=' . rawurlencode((string) ($order->order_number ?? ''))) ?>"><?= $e($caseLink['label']) ?></a>
+                                        <?php endforeach; ?>
                                     </td>
                                     <td><?= $e(($order->plan_name ?? '') !== '' ? $order->plan_name : $t('member.common.unknown')) ?></td>
                                     <td><span class="badge bg-<?= $e($statusClass) ?>-lt"><?= $e($statusLabel) ?></span></td>

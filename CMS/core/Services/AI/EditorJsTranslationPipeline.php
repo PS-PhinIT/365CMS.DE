@@ -104,6 +104,7 @@ final class EditorJsTranslationPipeline
             'source_locale' => (string) ($payload['source_locale'] ?? 'de'),
             'target_locale' => (string) ($payload['target_locale'] ?? 'en'),
             'prompt_template' => $promptTemplate,
+            'glossary' => is_array($payload['glossary'] ?? null) ? $payload['glossary'] : [],
         ];
         [$translatedTexts, $translationBatchCount, $callStats] = $this->translateSegmentsInBatches($segments, $provider, $translationContext);
 

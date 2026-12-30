@@ -283,6 +283,38 @@ T::run('Audit 4.3 REST-05: Sperre je Verzeichniskonto in der Datenbank (Wächter
     $pdo->exec('DELETE FROM cms_login_attempts');
 });
 
+T::run('4.4.3: Kontoverzögerung trifft kein gleichnamiges lokales Konto und verrät keins', static function () use ($siteDir, $pdo): void {
+    $pdo->exec("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('nora', 'nora@example.org', 'Nora lokal', 'x', 'member', 'active', NOW(), NOW())");
+    $id = (int) $pdo->query("SELECT id FROM cms_users WHERE username = 'nora'")->fetchColumn();
+    $data = providerChild($siteDir, <<<'PHP'
+        $_SESSION = [];
+        $auth = CMS\Auth::instance();
+        $delay = new ReflectionMethod($auth, 'delayRepeatedAccountFailures');
+        $key = new ReflectionMethod($auth, 'loginAccountKey');
+        $fail = new ReflectionMethod($auth, 'recordAccountLoginFailure');
+        $answers = static function () use ($auth, $delay, $key): array {
+            $result = [];
+            foreach (['nora', 'fremd'] as $name) {
+                $_SESSION = [];
+                $result[$name] = [$delay->invoke($auth, $key->invoke($auth, $name), $name) !== null, $delay->invoke($auth, 'ldap:' . $name, $name, $key->invoke($auth, $name)) !== null];
+            }
+
+            return $result;
+        };
+        session_status() === PHP_SESSION_ACTIVE || session_start();
+        foreach (['nora', 'fremd'] as $name) { for ($i = 0; $i < 8; $i++) { $fail->invoke($auth, 'ldap:' . $name); } }
+        $out = ['ldap' => $answers()];
+        CMS\Database::instance()->execute("DELETE FROM cms_login_attempts WHERE username LIKE 'ldap:%'");
+        foreach (['nora', 'fremd'] as $name) { for ($i = 0; $i < 8; $i++) { $fail->invoke($auth, $key->invoke($auth, $name)); } }
+        $out['local'] = $answers();
+        echo json_encode($out);
+PHP);
+    T::same(['nora' => [false, true], 'fremd' => [false, true]], $data['ldap'] ?? null, 'Fehlversuche mit Firmenkonto: nur dessen Anmeldung wartet, gleich ob es das lokale Konto gibt', T::export($data));
+    T::same(['nora' => [true, true], 'fremd' => [true, true]], $data['local'] ?? null, 'Fehlversuche mit Passwort: beide warten, gleich ob es das lokale Konto gibt');
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE username IN ('login:fremd', 'uid:{$id}')");
+    $pdo->exec("DELETE FROM cms_users WHERE id = {$id}");
+});
+
 T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, nicht in der Kette je Verzeichniskonto (loginViaLdap)', static function () use ($siteDir, $pdo): void {
     $pdo->exec('DELETE FROM cms_login_attempts');
     $pdo->exec("DELETE FROM cms_audit_log WHERE action IN ('ldap_login_failed', 'login_blocked')");
@@ -537,7 +569,7 @@ T::run('Falsches Passwort, unbekannter Name, leeres Passwort, Filter-Sonderzeich
     T::check(str_contains($page, 'Ungültige Anmeldedaten.'), 'Meldung „Ungültige Anmeldedaten.“ wie beim Passwort-Login');
     T::check(str_contains($page, 'value="alice"'), 'Benutzername bleibt im Formular');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login'")->fetchColumn(), 'falsches Passwort zählt im IP-Limit');
-    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login_account' AND username = 'uid:" . $aliceId . "'")->fetchColumn(), 'und für das Konto (gleicher Schlüssel uid:ID wie beim Passwort-Login)');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login_account' AND username = 'ldap:alice'")->fetchColumn(), 'und für den eingegebenen Namen (seit 4.4.3 getrennt vom Passwort-Login)');
     $audit = $pdo->query("SELECT metadata FROM cms_audit_log WHERE action = 'ldap_login_failed' ORDER BY id DESC LIMIT 1")->fetchColumn();
     T::check(str_contains((string) $audit, '"reason":"credentials"'), 'Audit ldap_login_failed mit Grund credentials');
 
@@ -557,7 +589,7 @@ T::run('Falsches Passwort, unbekannter Name, leeres Passwort, Filter-Sonderzeich
 
     $ok = ldapPost($ldap, jar(), 'alice', LDAP_TEST_PASSWORDS['alice']);
     T::same('/member/dashboard', parse_url($ok['location'], PHP_URL_PATH), 'danach richtige Zugangsdaten: angemeldet');
-    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login_account' AND username = 'uid:" . $aliceId . "'")->fetchColumn(), 'erfolgreiche Anmeldung löscht die Fehlversuche des Kontos (wie beim Passwort-Login)');
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = 'login_account' AND username = 'ldap:alice'")->fetchColumn(), 'erfolgreiche Anmeldung löscht die Fehlversuche des Kontos (wie beim Passwort-Login)');
 });
 
 T::run('Gemeinsame Anmeldesperre: Passwort- und LDAP-Fehlversuche zählen zusammen', static function () use ($ldap, $pdo, $resetLimits): void {

@@ -20,6 +20,9 @@ $marketplaceEnabled = \CMS\Services\AdminMenu\AdminMenuService::getInstance()->i
                 <div class="content-listing-header__meta">
                     <span>Installiert: <?php echo (int)($stats['total'] ?? 0); ?></span>
                     <span>Aktiv: <?php echo (int)($stats['active'] ?? 0); ?></span>
+                    <?php if ((int)($stats['paused'] ?? 0) > 0): ?>
+                    <span>Pausiert: <?php echo (int)$stats['paused']; ?></span>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="admin-section-toolbar__actions">
@@ -88,7 +91,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                             <th>Version</th>
                             <th>Autor</th>
                             <th>Status</th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -104,6 +107,8 @@ require __DIR__ . '/../partials/flash-alert.php';
                         <?php foreach ($plugins as $p): ?>
                         <?php
                         $isActive = !empty($p['active']);
+                        $pause = is_array($p['paused'] ?? null) ? $p['paused'] : null;
+                        $incident = is_array($p['incident'] ?? null) ? $p['incident'] : null;
                         $isSystem = !empty($p['is_system']) || !empty($p['protected']);
                         $pluginName = (string)($p['name'] ?? '');
                         $deleteConfirmMessage = 'Plugin [' . $pluginName . '] und alle zugehörigen Daten werden entfernt. Diese Aktion kann nicht rückgängig gemacht werden.';
@@ -118,12 +123,25 @@ require __DIR__ . '/../partials/flash-alert.php';
                                 </div>
                                 <?php endif; ?>
                                 <div class="text-secondary small"><code><?php echo htmlspecialchars($p['slug']); ?></code></div>
+                                <?php if ($incident !== null): ?>
+                                <details class="small mt-1">
+                                    <summary>Letzter Absturz: <?php echo htmlspecialchars(date('d.m.Y H:i', (int)($incident['time'] ?? 0))); ?><?php echo (int)($incident['count'] ?? 1) > 1 ? ' (' . (int)$incident['count'] . '-mal)' : ''; ?></summary>
+                                    <div class="text-break"><?php echo htmlspecialchars((string)($incident['type'] ?? '') . ': ' . (string)($incident['message'] ?? '')); ?></div>
+                                    <?php if ((string)($incident['file'] ?? '') !== ''): ?>
+                                    <code class="text-break"><?php echo htmlspecialchars((string)$incident['file'] . ':' . (int)($incident['line'] ?? 0)); ?></code>
+                                    <?php endif; ?>
+                                </details>
+                                <?php endif; ?>
                             </td>
                             <td><?php echo htmlspecialchars($p['version'] ?? '-'); ?></td>
                             <td><?php echo htmlspecialchars($p['author'] ?? '-'); ?></td>
                             <td>
                                 <div class="d-flex flex-column gap-1 align-items-start">
+                                    <?php if ($pause !== null): ?>
+                                    <span class="badge bg-warning"><?php echo (string)($pause['scope'] ?? '') === 'manual' ? 'Pausiert' : 'Pausiert nach Absturz'; ?></span>
+                                    <?php else: ?>
                                     <span class="badge <?php echo $isActive ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $isActive ? 'Aktiv' : 'Inaktiv'; ?></span>
+                                    <?php endif; ?>
                                     <?php if ($isSystem): ?>
                                     <span class="badge bg-blue-lt text-primary">Mitgeliefert</span>
                                     <?php endif; ?>
@@ -142,6 +160,14 @@ require __DIR__ . '/../partials/flash-alert.php';
                                     <span class="admin-plugin-toggle-status js-plugin-toggle-status <?php echo $isActive ? 'is-active' : 'is-inactive'; ?>">
                                         <?php echo $isActive ? 'Aktiv' : 'Inaktiv'; ?>
                                     </span>
+                                    <?php if ($isActive): ?>
+                                    <form method="post" class="m-0">
+                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+                                        <input type="hidden" name="action" value="<?php echo $pause !== null ? 'resume' : 'pause'; ?>">
+                                        <input type="hidden" name="slug" value="<?php echo htmlspecialchars($p['slug']); ?>">
+                                        <button class="btn btn-outline-secondary btn-sm" type="submit"><?php echo $pause !== null ? 'Fortsetzen' : 'Pausieren'; ?></button>
+                                    </form>
+                                    <?php endif; ?>
                                     <?php if (!$isActive && !$isSystem): ?>
                                         <form method="post" class="m-0 admin-plugin-delete-form"
                                               data-confirm-message="<?php echo htmlspecialchars($deleteConfirmMessage); ?>"
@@ -184,6 +210,10 @@ require __DIR__ . '/../partials/flash-alert.php';
                     Zum Plugin-Marktplatz
                 </a>
                 <?php endif; ?>
+                <div class="text-secondary small">
+                    Stürzt ein Plugin beim Laden ab, läuft die Seite ohne es weiter. Sperrt es Website oder Adminbereich, pausiert es sich selbst. Es bleibt eingeschaltet und behält seine Einstellungen.
+                </div>
+                <a href="/cms-emergency" class="btn btn-outline-secondary btn-sm w-100">Abgesicherter Modus</a>
                 <div class="alert alert-info mb-0">
                     <div class="fw-semibold mb-1">Hinweis</div>
                     <div class="small">Mitgelieferte System-Plugins sind deaktivierbar, aber nicht löschbar.</div>

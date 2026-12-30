@@ -211,6 +211,9 @@ final class AdminNoticeService
         $text = $lastRunAt > 0
             ? sprintf('Der Cron-Lauf am %s Uhr%s ist fehlgeschlagen.', date('d.m.Y H:i', $lastRunAt), $task !== '' ? ' (Aufgabe „' . $task . '“)' : '')
             : 'Der letzte Cron-Lauf ist fehlgeschlagen.';
+        if (CronRunnerService::lastRootRunAt() >= $lastRunAt && $lastRunAt > 0) {
+            $text .= ' Er wurde als root gestartet und abgewiesen. Den Cron in der Crontab des Webserver-Benutzers eintragen.';
+        }
 
         return $this->notice('cron_failed', 'danger', 'Cron-Lauf fehlgeschlagen', $text, '/admin/monitor-cron-status', 'Cron-Status öffnen');
     }

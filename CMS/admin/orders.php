@@ -26,6 +26,7 @@ function cms_admin_orders_allowed_actions(): array
 {
     return [
         'assign_subscription' => 'assign_subscription',
+        'end_subscription' => 'end_subscription',
         'update_status' => 'update_status',
         'delete' => 'delete',
     ];
@@ -116,6 +117,7 @@ function cms_admin_orders_handle_action(OrdersModule $module, string $action, ar
             cms_admin_orders_normalize_positive_id($post['plan_id'] ?? 0),
             cms_admin_orders_normalize_billing_cycle($post['billing_cycle'] ?? 'monthly')
         ),
+        'end_subscription' => $module->endSubscription(cms_admin_orders_normalize_positive_id($post['id'] ?? 0)),
         'update_status' => $module->updateStatus(
             cms_admin_orders_normalize_positive_id($post['id'] ?? 0),
             cms_admin_orders_normalize_status_value($post['status'] ?? '')

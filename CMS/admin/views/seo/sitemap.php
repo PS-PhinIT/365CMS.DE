@@ -82,8 +82,8 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
                                     $delivery = (string) ($file['delivery'] ?? (!empty($file['exists']) ? 'file' : 'on_demand'));
                                     $statusTooltip = match ($fileName) {
                                         'plugins.xml' => 'Wird erzeugt, sobald aktive Plugins öffentliche Seiten melden',
-                                        'en-pages.xml' => 'Wird erzeugt, sobald veröffentlichte Seiten einen englischen Titel und Inhalt haben',
-                                        'en-posts.xml' => 'Wird erzeugt, sobald veröffentlichte Beiträge einen englischen Titel und Inhalt haben',
+                                        'en-pages.xml' => 'Wird erzeugt, sobald veröffentlichte Seiten eine englische Fassung haben',
+                                        'en-posts.xml' => 'Wird erzeugt, sobald veröffentlichte Beiträge eine englische Fassung haben',
                                         default => 'Teil-Sitemap ohne Einträge – wird beim nächsten Generieren wieder geschrieben, sobald Inhalte vorhanden sind',
                                     };
                                     $statusBadge = ['class' => 'bg-success', 'label' => 'vorhanden'];
@@ -190,6 +190,8 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             </div>
         </div>
 
+        <?php require __DIR__ . '/ai-crawlers.php'; ?>
+
         <div class="row g-4">
             <div class="col-lg-7">
                 <div class="card h-100">
@@ -239,11 +241,15 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
                             </div>
                             <div class="mb-3">
                                 <div class="fw-bold"><code>en-pages.xml</code></div>
-                                <div class="text-secondary small">Englische Homepage und veröffentlichte Seiten mit englischem Titel und Inhalt.</div>
+                                <div class="text-secondary small">Englische Homepage und veröffentlichte Seiten mit englischer Fassung.</div>
                             </div>
                             <div class="mb-3">
                                 <div class="fw-bold"><code>en-posts.xml</code></div>
-                                <div class="text-secondary small">Veröffentlichte Beiträge mit englischem Titel und Inhalt sowie ihrer englischen Permalink-URL.</div>
+                                <div class="text-secondary small">Veröffentlichte Beiträge mit englischer Fassung und ihrer englischen Permalink-URL.</div>
+                            </div>
+                            <div class="mb-3">
+                                <div class="fw-bold"><code>&lt;sprache&gt;-pages.xml</code>, <code>&lt;sprache&gt;-posts.xml</code></div>
+                                <div class="text-secondary small">Je weiterer Inhaltssprache (z. B. <code>fr-pages.xml</code>): Startseite und Inhalte mit veröffentlichter Sprachfassung.</div>
                             </div>
                             <div class="mb-3">
                                 <div class="fw-bold"><code>plugins.xml</code></div>

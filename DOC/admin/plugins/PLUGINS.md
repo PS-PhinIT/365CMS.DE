@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Verwaltung
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Routen:** `/admin/plugins`, `/admin/plugin-assignment` | **Capability:** `manage_settings` | **CSRF-Aktionen:** `admin_plugins`, `admin_plugin_assignment`
 
 ## English (summary)
@@ -17,12 +17,13 @@ Since 4.0.0, *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-as
 
 ### Liste
 
-Je Plugin: Name, Beschreibung, Version, Autor, Status (aktiv/inaktiv), Abhängigkeiten, verfügbares Update, Schutzstatus.
+Je Plugin: Name, Beschreibung, Version, Autor, Status (aktiv/inaktiv), Abhängigkeiten, verfügbares Update, Schutzstatus, seit 4.4.3 Pause und letzter Absturz.
 
 | Aktion | Wirkung |
 |---|---|
 | `activate` | Prüft Abhängigkeiten (`Requires Plugins`) und Mindestversion (`Requires CMS` aus Header oder `update.json`), führt den Aktivierungs-Callback aus, löst `plugin_activated` aus und protokolliert im Audit-Log |
 | `deactivate` | Entfernt das Plugin aus `active_plugins`, führt den Deaktivierungs-Callback aus |
+| `pause` / `resume` | Seit 4.4.3: Plugin eingeschaltet lassen, aber nicht laden, und wieder laden ([Fehlerschutz](#fehlerschutz-und-abgesicherter-modus-seit-443)). Vor dem Fortsetzen prüft das CMS Syntax und gefährliche Funktionen wie beim Einschalten |
 | `delete` | Löscht das Plugin-Verzeichnis: nur für inaktive Plugins; `cms-importer` ist geschützt |
 
 ### Bereitstellen
@@ -36,7 +37,35 @@ Seit 4.3.4 gibt es keinen ZIP-Upload mehr: Der Weg hatte kein Formular mehr, und
 
 ### Laden zur Laufzeit
 
-`PluginManager::loadPlugins()` bindet für jedes aktive Plugin `CMS/plugins/<slug>/<slug>.php` ein, löst je Plugin `plugin_loaded` und am Ende `plugins_loaded` aus. Fehlende Dateien werden protokolliert, ohne die Seite zu blockieren. Historische Slugs werden über Aliase umgeschrieben (z. B. `cms-companies` → `cms-365netcompanies`, `cms-events` → `cms-365neteventsandspeaker`).
+`PluginManager::loadPlugins()` bindet für jedes aktive Plugin `CMS/plugins/<slug>/<slug>.php` ein, löst je Plugin `plugin_loaded` und am Ende `plugins_loaded` aus. Fehlende Dateien werden protokolliert, ohne die Seite zu blockieren; Abstürze behandelt der [Fehlerschutz](#fehlerschutz-und-abgesicherter-modus-seit-443). Historische Slugs werden über Aliase umgeschrieben (z. B. `cms-companies` → `cms-365netcompanies`, `cms-events` → `cms-365neteventsandspeaker`).
+
+### Fehlerschutz und abgesicherter Modus (seit 4.4.3)
+
+Stürzt ein Plugin ab, ordnet `CMS\PluginGuard` den Fehler über die Datei oder den Aufrufweg zu und pausiert das Plugin, wenn es sonst die Website oder den Adminbereich sperrt. Ein pausiertes Plugin bleibt in `active_plugins`, behält seine Einstellungen und wird nicht geladen; `isPluginActive()` meldet es als nicht aktiv.
+
+| Absturz | Folge |
+|---|---|
+| Beim Laden der Plugin-Datei: Syntax- oder Übersetzungsfehler | sofort pausiert |
+| Beim Laden der Plugin-Datei: andere Ausnahme | dieselbe Anfrage läuft ohne das Plugin weiter. Der erste Aufruf eines Admins pausiert es, sonst drei Abstürze in Folge bei Besuchern ohne Cookies |
+| Beim Laden durch Speicher- oder Zeitlimit oder Datenbankfehler | nach drei Abstürzen in Folge pausiert |
+| `exit` beim Laden, auf der Anmeldung oder im Adminbereich | nach drei Abstürzen in Folge pausiert, sofern ein Admin angemeldet ist, sonst kommt der Notzugang per Mail. Antworten ab Status 300 und Weiterleitungen an Besucher zählen nicht, so arbeiten Firewall-Plugins |
+| Nach dem Laden, vor dem Routing (`plugins_loaded`, `cms_init`, `cms_before_route` …), also auf jeder Seite | nach drei Abstürzen in Folge pausiert |
+| Auf Adminseiten eines angemeldeten Admins | nach drei Abstürzen in Folge pausiert; der Admin sieht statt der allgemeinen Fehlerseite Plugin, Meldung und Stelle |
+| Auf der Anmeldung oder einer einzelnen Seite | nur vermerkt |
+
+„In Folge“ heißt ohne gelungenen Aufruf dazwischen und innerhalb von zehn Minuten. Damit niemand ein Plugin mit einer präparierten Anfrage abschaltet, zählen ohne Admin-Anmeldung nur Aufrufe von Startseite, Anmeldung und `/admin` ohne Parameter, und eine Folge muss mindestens 20 Sekunden dauern. Andere Abstürze beim Laden lassen das Plugin nur in der betroffenen Anfrage weg.
+
+Eine Pause endet mit *Fortsetzen*, beim Aus- und Einschalten und mit der Installation einer neuen Fassung. Sie löst den Alarm `plugin.paused:<slug>` aus und steht im Audit-Log (`plugin.paused`, `plugin.resumed`). Die letzten 20 Abstürze liegen in der Einstellung `plugin_incidents`, ohne Serverpfade und Zugangsdaten. Bricht ein Plugin schon beim Einschalten ab, bleibt es ausgeschaltet.
+
+**Abgesicherter Modus:** Für die eigene Sitzung lädt das CMS zwei Stunden lang keine Plugins, auf der Anmeldung auch kein Theme. Besucher merken nichts davon. Er meldet niemanden an. Wege hinein:
+
+1. `/cms-emergency` als angemeldeter Admin, auch über *Plugins → Abgesicherter Modus*.
+2. `/cms-emergency` ohne Anmeldung: *Link anfordern* schickt einen Einmal-Link an die E-Mail-Adresse der Website-Verwaltung (`admin_email`, sonst `ADMIN_EMAIL`). Er gilt zwei Stunden; eine Mail gibt es höchstens alle 30 Minuten. Der Link zeigt erst eine Bestätigung, damit ihn Vorschau und Virenscanner nicht verbrauchen.
+3. Dieselbe Mail kommt von selbst, wenn ein Plugin die Anmeldung oder den Start der Website abbricht (höchstens alle sechs Stunden, abschaltbar).
+4. `php cli.php plugin:emergency-link` gibt den Link auf der Konsole aus; `php cli.php --no-plugins plugin:pause <slug>` pausiert ohne Browser.
+5. `define('CMS_SAFE_MODE', true);` in `config/app.php` schaltet alle Plugins für die ganze Website ab, bis die Zeile wieder entfernt ist. Dieser Weg braucht nur Dateizugriff.
+
+`/cms-emergency` lädt nie Plugins oder Theme, antwortet auch im Wartungsmodus und ist je IP-Adresse auf zehn Versuche in 15 Minuten begrenzt. Selbsttätiges Pausieren nach Abstürzen auf dem Weg zur Seite und die Mail lassen sich unter *Einstellungen → Sicherheit → Fehlerschutz für Plugins* abschalten; Ladefehler pausieren immer.
 
 ### Plugin-Adminseiten
 

@@ -54,7 +54,7 @@ include __DIR__ . '/partials/header.php';
                             <div class="col-12 col-sm-6">
                                 <label class="form-check">
                                     <input class="form-check-input" type="checkbox" name="public_profile_fields[]" value="<?= $e($fieldKey) ?>"<?= in_array($fieldKey, (array)($privacy['public_profile_fields'] ?? []), true) ? ' checked' : '' ?>>
-                                    <span class="form-check-label"><?= $e($fieldDefinition['label'] ?? $fieldKey) ?></span>
+                                    <span class="form-check-label"><?= $e(\CMS\Member\MemberI18n::fixed((string) ($fieldDefinition['label'] ?? $fieldKey))) ?></span>
                                 </label>
                             </div>
                         <?php endforeach; ?>

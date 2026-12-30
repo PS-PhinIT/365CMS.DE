@@ -38,8 +38,8 @@ final class NewsletterMemberSection
             return;
         }
         $widget = [
-            'title' => (string) __('newsletter.member.title'),
-            'description' => (string) __('newsletter.member.widget_description'),
+            'title' => (string) \CMS\Services\TranslationService::forRequest('newsletter.member.title'),
+            'description' => (string) \CMS\Services\TranslationService::forRequest('newsletter.member.widget_description'),
             'color' => '#0d9488',
             'stats_callback' => [self::class, 'stats'],
             'anchor' => self::ANCHOR,
@@ -50,7 +50,7 @@ final class NewsletterMemberSection
         $registry->register([
             'plugin' => 'cms-newsletter',
             'slug' => self::SLUG,
-            'label' => (string) __('newsletter.member.title'),
+            'label' => (string) \CMS\Services\TranslationService::forRequest('newsletter.member.title'),
             'icon' => '✉️',
             'category' => 'plugins',
             'priority' => 85,
@@ -66,7 +66,7 @@ final class NewsletterMemberSection
     {
         $status = NewsletterMemberService::instance()->statusFor($user)['status'];
 
-        return ['count' => $status === 'active' ? 1 : 0, 'label' => (string) __($status === 'active' ? 'newsletter.member.status_active' : 'newsletter.member.status_none')];
+        return ['count' => $status === 'active' ? 1 : 0, 'label' => (string) \CMS\Services\TranslationService::forRequest($status === 'active' ? 'newsletter.member.status_active' : 'newsletter.member.status_none')];
     }
 
     /**

@@ -146,6 +146,36 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                                             </div>
                                         </div>
                                     </div>
+                                    <?php $featureId = (int) ($feature['id'] ?? 0); if ($featureId > 0): ?>
+                                    <details class="card-body border-top">
+                                        <summary>Bearbeiten</summary>
+                                        <form method="post" class="mt-3">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
+                                            <input type="hidden" name="action" value="save_feature">
+                                            <input type="hidden" name="active_tab" value="content">
+                                            <input type="hidden" name="feature_id" value="<?php echo $featureId; ?>">
+                                            <div class="mb-2">
+                                                <label class="form-label" for="featureTitle<?php echo $featureId; ?>">Titel</label>
+                                                <input id="featureTitle<?php echo $featureId; ?>" type="text" name="title" class="form-control" required maxlength="80" value="<?php echo $escape($feature['title'] ?? ''); ?>">
+                                            </div>
+                                            <div class="row g-2 mb-2">
+                                                <div class="col-6">
+                                                    <label class="form-label" for="featureIcon<?php echo $featureId; ?>">Icon</label>
+                                                    <input id="featureIcon<?php echo $featureId; ?>" type="text" name="icon" class="form-control" maxlength="16" value="<?php echo $escape($feature['icon'] ?? ''); ?>">
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label" for="featureOrder<?php echo $featureId; ?>">Reihenfolge</label>
+                                                    <input id="featureOrder<?php echo $featureId; ?>" type="number" name="sort_order" class="form-control" min="1" max="999" value="<?php echo (int) ($feature['sort_order'] ?? 1); ?>">
+                                                </div>
+                                            </div>
+                                            <div class="mb-3">
+                                                <label class="form-label" for="featureText<?php echo $featureId; ?>">Beschreibung</label>
+                                                <textarea id="featureText<?php echo $featureId; ?>" name="description" class="form-control" rows="3"><?php echo $escape($feature['description'] ?? ''); ?></textarea>
+                                            </div>
+                                            <button type="submit" class="btn btn-primary btn-sm">Feature speichern</button>
+                                        </form>
+                                    </details>
+                                    <?php endif; ?>
                                     <div class="card-footer d-flex gap-2">
                                             <form method="post" class="d-inline"
                                                 data-confirm-message="Feature wirklich löschen?"

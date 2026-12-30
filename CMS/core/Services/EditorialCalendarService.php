@@ -20,6 +20,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\AuditLogger;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Auth;
 use CMS\CacheManager;
 use CMS\Database;
@@ -115,19 +116,6 @@ final class EditorialCalendarService
         }
 
         return ['value' => $value->format('Y-m-d H:i:s'), 'error' => null];
-    }
-
-    /**
-     * Zeitzone der Website: gültiger IANA-Bezeichner aus den Einstellungen, sonst die Serverzeitzone.
-     */
-    public static function resolveTimezoneName(?string $configured, string $fallback): string
-    {
-        $configured = trim((string) $configured);
-        if ($configured !== '' && in_array($configured, \DateTimeZone::listIdentifiers(), true)) {
-            return $configured;
-        }
-
-        return $fallback;
     }
 
     public static function parseDate(string $value): ?\DateTimeImmutable
@@ -303,15 +291,10 @@ final class EditorialCalendarService
         return new \DateTimeZone(date_default_timezone_get());
     }
 
+    /** Seit 4.4.0 (V44-05) dieselbe Zone wie im übrigen CMS, siehe SiteTimeZone. */
     public function getSiteTimezone(): \DateTimeZone
     {
-        $configured = '';
-        try {
-            $configured = function_exists('get_option') ? (string) get_option('timezone', '') : '';
-        } catch (\Throwable) {
-        }
-
-        return new \DateTimeZone(self::resolveTimezoneName($configured, date_default_timezone_get()));
+        return $this->getServerTimezone();
     }
 
     public function nowServer(): string
@@ -338,6 +321,10 @@ final class EditorialCalendarService
         $locales = ['de'];
         foreach (ContentLocalizationService::getInstance()->getContentLocales() as $locale) {
             // Sprachspalten heißen `*_<code>`; regionale Codes (xx-yy) haben keine gültigen Spaltennamen.
+            if (LocaleRegistry::isTableLocale($locale)) {
+                $locales[] = $locale;
+                continue;
+            }
             if (preg_match('/^[a-z]{2}$/', $locale) === 1
                 && $this->hasColumn('posts', 'title_' . $locale)
                 && $this->hasColumn('pages', 'title_' . $locale)
@@ -510,7 +497,7 @@ final class EditorialCalendarService
         if ($filters['lang'] !== '') {
             $where[] = $isPost
                 ? ContentLocalizationService::getInstance()->buildPostAvailabilitySql($alias, $filters['lang'])
-                : ContentLocalizationService::pageLocaleAvailabilityExpression($filters['lang'], $alias);
+                : ContentLocalizationService::getInstance()->buildPageAvailabilitySql($alias, $filters['lang']);
         }
 
         $params[] = self::EVENT_LIMIT;
@@ -805,12 +792,7 @@ final class EditorialCalendarService
             }
         }
 
-        $serverName = $this->getServerTimezone()->getName();
-        $hint = $this->getSiteTimezone()->getName() !== $serverName
-            ? sprintf(self::t('calendar.planned_at.timezone_hint'), $serverName)
-            : '';
-
-        return ['date' => $date, 'time' => $time, 'timezone_hint' => $hint];
+        return ['date' => $date, 'time' => $time];
     }
 
     /**

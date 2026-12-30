@@ -21,6 +21,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
@@ -390,6 +391,7 @@ class PagesModule
                 return $page;
             }, $pages),
             'categories' => $this->buildOrderedCategoryOptions(array_map(fn($category) => (array) $category, $categories)),
+            'editors'   => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_PAGE, array_column($pages, 'id'), ContentEditPermission::currentUserId()),
             'counts'    => $counts,
             'pagination' => $paging,
             'filter'    => $statusFilter,
@@ -434,6 +436,65 @@ class PagesModule
      * Seite speichern (Create oder Update)
      */
     public function save(array $post, int $userId): array
+    {
+        // Konfliktprüfung (4.4.0, V50-07): nur mit `edit_base_version` aus dem Editor. Den überschriebenen Stand sichert PageManager::updatePage().
+        return EditLockService::getInstance()->guardedSave(EditLockService::TYPE_PAGE, $post, $userId, fn (): array => $this->persist($post, $userId));
+    }
+
+    /** @return array<string,mixed> */
+    /**
+     * Live-Vorschau (4.4.0, V44-03): die Seite, wie sie nach dem Speichern aussähe. Gleiche Aufbereitung der Felder wie in persist(),
+     * aber ohne Schreiben, Hooks und Medienverschiebung.
+     *
+     * @param array<string, mixed> $post
+     * @return array{row: array<string, mixed>}|array{error: string}
+     */
+    public function previewRow(array $post, int $userId): array
+    {
+        if ($this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true])) !== '') {
+            return ['error' => 'Die Vorschau konnte das Formular nicht lesen. Bitte die Seite neu laden.'];
+        }
+        $template = $this->resolvePageTemplateSelection($post);
+        if (isset($template['error'])) {
+            return ['error' => (string) $template['error']];
+        }
+        $id = (int) ($post['id'] ?? 0);
+        $stored = $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}pages WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+        if ($id > 0 && $stored === []) {
+            return ['error' => 'Diese Seite ist nicht verfügbar.'];
+        }
+        if (($stored['status'] ?? '') === 'trash') {
+            return ['error' => TrashSupport::t('trash.edit.blocked')];
+        }
+        $now = date('Y-m-d H:i:s');
+        $row = $stored + ['id' => 0, 'author_id' => $userId, 'status' => 'draft', 'created_at' => $now, 'updated_at' => $now, 'title' => '', 'title_en' => '', 'slug' => '', 'slug_en' => null, 'content' => '', 'content_en' => '', 'page_template' => PageTemplateService::DEFAULT_TEMPLATE, 'page_meta_json' => null];
+
+        $suffix = strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
+        foreach ($stored === [] ? ['', '_en'] : [$suffix] as $field) {
+            $row['title' . $field] = $this->sanitizePlainText((string) ($post['title' . $field] ?? ''), 255);
+            $row['content' . $field] = $this->preserveOriginalEditorContentIfUnchanged($post['content' . $field] ?? '', $post['content' . $field . '_original'] ?? '');
+            $row['slug' . $field] = $this->normalizeSlug(trim((string) ($post['slug' . $field] ?? '')));
+        }
+        $row['slug'] = $row['slug'] !== '' ? $row['slug'] : 'vorschau';
+        $row['hide_title'] = (int) ($post['hide_title'] ?? 0);
+        $row['show_title_toc'] = !empty($post['show_title_toc']) ? 1 : 0;
+        $row['category_id'] = (int) ($post['category_id'] ?? 0) ?: null;
+        $featuredImage = $this->sanitizeMediaReference((string) ($post['featured_image'] ?? ''));
+        $row['featured_image'] = $featuredImage !== '' ? $featuredImage : $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
+        $row['meta_title'] = $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255);
+        $row['meta_description'] = $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000);
+        $updatedAt = $this->normalizeContentUpdatedAtInput(trim((string) ($post['content_updated_date'] ?? '')), trim((string) ($post['content_updated_time'] ?? '')));
+        $row['content_updated_at'] = $updatedAt['error'] === null ? $updatedAt['value'] : ($stored['content_updated_at'] ?? null);
+        if ($template['provided']) {
+            $row['page_template'] = $template['template'];
+            $row['page_meta_json'] = $template['meta_json'];
+        }
+        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('page', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
+
+        return ['row' => $row];
+    }
+
+    private function persist(array $post, int $userId): array
     {
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, ['page_meta' => true, CustomFieldService::FIELD_VALUES => true]));
         if ($invalidInputField !== '') {
@@ -558,6 +619,12 @@ class PagesModule
         $archiveType = ContentTypeRepository::getInstance()->archiveAt($slug) ?? ContentTypeRepository::getInstance()->archiveAt($slugEn);
         if ($archiveType !== null) {
             return ['success' => false, 'error' => sprintf('Unter „/%s“ liegt die Übersicht des Inhaltstyps „%s“. Bitte einen anderen Slug wählen.', $archiveType->routePrefix, $archiveType->label)];
+        }
+
+        foreach (array_unique([$slug, $slugEn]) as $candidate) {
+            if (\CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($candidate)) {
+                return ['success' => false, 'error' => sprintf('Unter „/%s“ liegt die Startseite einer weiteren Sprache. Bitte einen anderen Slug wählen.', $candidate)];
+            }
         }
 
         if ($this->isSlugTaken($slug, $id)) {
@@ -706,6 +773,22 @@ class PagesModule
      */
     public function copyGermanToEnglish(int $id, int $userId = 0): array
     {
+        return $this->writeEnglish($id, null, $userId);
+    }
+
+    /**
+     * Übersetzte Texte in die englischen Felder schreiben (XLIFF-Austausch, 4.4.2). Status und Adressen bleiben.
+     *
+     * @param array{title: string, content: string, excerpt: string} $texts bereinigter Inhalt; Seiten führen keinen englischen Kurztext
+     */
+    public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
+    {
+        return $this->writeEnglish($id, $texts, $userId);
+    }
+
+    /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
+    private function writeEnglish(int $id, ?array $texts, int $userId): array
+    {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Seiten-ID.'];
         }
@@ -720,8 +803,9 @@ class PagesModule
                 return ['success' => false, 'error' => TrashSupport::t('trash.edit.blocked')];
             }
 
-            $title = $this->sanitizePlainText((string) ($page['title'] ?? ''), 255);
-            $content = (string) ($page['content'] ?? '');
+            $source = $texts ?? $page;
+            $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
+            $content = (string) ($source['content'] ?? '');
 
             if ($title === '' && trim($content) === '') {
                 return ['success' => false, 'error' => 'Die deutsche Seite enthält keinen kopierbaren Inhalt.'];
@@ -740,17 +824,17 @@ class PagesModule
             $this->clearContentCacheIfEnabled('page_copy_de_to_en', $id);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
-                'pages.copy_de_to_en',
-                'Deutsche Seiteninhalte nach EN kopiert.',
+                $texts !== null ? 'pages.english_texts' : 'pages.copy_de_to_en',
+                $texts !== null ? 'Englische Seiteninhalte aus einer Übersetzung gespeichert.' : 'Deutsche Seiteninhalte nach EN kopiert.',
                 'pages',
                 $id,
                 ['page_id' => $id, 'user_id' => $userId],
                 'info'
             );
 
-            return ['success' => true, 'id' => $id, 'message' => 'Deutsche Inhalte wurden serverseitig nach EN kopiert.'];
+            return ['success' => true, 'id' => $id, 'message' => $texts !== null ? 'Englische Seiteninhalte gespeichert.' : 'Deutsche Inhalte wurden serverseitig nach EN kopiert.'];
         } catch (\Throwable $e) {
-            return $this->failResult('pages.copy_de_to_en.failed', 'Inhalte konnten nicht nach EN kopiert werden.', $e, ['page_id' => $id, 'user_id' => $userId]);
+            return $this->failResult('pages.copy_de_to_en.failed', 'Englische Seiteninhalte konnten nicht gespeichert werden.', $e, ['page_id' => $id, 'user_id' => $userId]);
         }
     }
 
@@ -995,7 +1079,7 @@ class PagesModule
         // Seiten im Papierkorb bleiben von Status- und Kategorieaktionen unberührt.
         $ids = $this->withoutTrashedPages($ids);
         if ($ids === []) {
-            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.only_trashed')];
+            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -1013,6 +1097,19 @@ class PagesModule
                             ? ['success' => true, 'message' => $submittedCount . ' Seite(n) zur Prüfung eingereicht – eine zweite Person muss freigeben.']
                             : ['success' => false, 'error' => 'Keine Seiten veröffentlicht – Ihnen fehlt für die Auswahl das Freigaberecht.'];
                     }
+                    // Pflichtfelder wie im Editor: Seiten mit leerem Pflichtfeld bleiben unverändert (4.4.4).
+                    $skippedTitles = [];
+                    $rows = $this->db->get_results("SELECT * FROM {$this->prefix}pages WHERE status <> 'published' AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) ?: [];
+                    foreach ($rows as $row) {
+                        if (CustomFieldService::getInstance()->missingRequired('page', (array) $row) !== null) {
+                            $skippedTitles[(int) $row->id] = '„' . trim((string) ($row->title ?? '')) . '“';
+                        }
+                    }
+                    $ids = array_values(array_diff($ids, array_keys($skippedTitles)));
+                    $skippedNote = $skippedTitles !== [] ? ' Nicht veröffentlicht, weil ein Pflichtfeld leer ist: ' . implode(', ', array_slice($skippedTitles, 0, 5)) . (count($skippedTitles) > 5 ? ' …' : '') . '.' : '';
+                    if ($ids === []) {
+                        return ['success' => false, 'error' => trim('Keine Seiten veröffentlicht.' . $skippedNote)];
+                    }
                     $placeholders = implode(',', array_fill(0, count($ids), '?'));
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'published');
                     $previousStatuses = $workflow->statusMap(ContentWorkflow::TYPE_PAGE, $changedIds);
@@ -1023,7 +1120,7 @@ class PagesModule
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_PAGE, $previousStatuses, 'published', $workflowUserId);
                     $this->clearContentCacheIfEnabled('page_bulk_publish', (int) $ids[0]);
-                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '')];
+                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . $skippedNote . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '')];
 
                 case 'draft':
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'draft');
@@ -1613,7 +1710,8 @@ class PagesModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('page', $slug, $ignoreId);
     }
 
     private function isLocalizedSlugTaken(string $slug, int $ignoreId = 0): bool
@@ -1626,7 +1724,8 @@ class PagesModule
             $params[] = $ignoreId;
         }
 
-        return (int)$this->db->get_var($sql, $params) > 0;
+        return (int)$this->db->get_var($sql, $params) > 0
+            || \CMS\Services\Content\Translation\TranslationRepository::getInstance()->slugTaken('page', $slug, $ignoreId);
     }
 
     /**
@@ -1676,7 +1775,7 @@ class PagesModule
         return $flat;
     }
 
-    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technik); Standard an. */
+    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technisches SEO); Standard an. */
     private static function autoSlugRedirectEnabled(): bool
     {
         return !function_exists('get_option') || (string) get_option('seo_technical_auto_redirect_slug', '1') !== '0';

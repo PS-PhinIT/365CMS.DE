@@ -229,7 +229,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                     <?= $isTrashView ? $tt('trash.list.column_trashed') : 'Aktualisiert' ?> <i class="ti ti-arrows-sort" aria-hidden="true"></i>
                                 </button>
                             </th>
-                            <th class="w-1"></th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -311,6 +311,9 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                         <span class="badge bg-blue-lt ms-2">Nur EN</span>
                                     <?php elseif ($pageHasEnglishVariant): ?>
                                         <span class="badge bg-secondary-lt ms-2">EN</span>
+                                    <?php endif; ?>
+                                    <?php if (isset($data['editors'][$pageId])): ?>
+                                        <span class="badge bg-yellow-lt ms-2"><?= htmlspecialchars((string) $data['editors'][$pageId]) ?> bearbeitet gerade</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-secondary content-listing-table__slug-cell">

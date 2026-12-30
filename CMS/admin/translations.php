@@ -4,8 +4,13 @@ declare(strict_types=1);
 /**
  * Übersetzungen – Status je Inhalt und Sprache (fehlt / aktuell / veraltet)
  * Route: /admin/translations[?type=post|page][&locale=en][&status=…][&q=…][&page=n]
+ *        /admin/translations?action=edit&type=…&id=…&locale=… (4.4.0: Sprachfassung bearbeiten; Englisch nur SEO-Angaben)
  *
- * Aktionen (POST, CSRF): `create` (DE → EN kopieren über die bestehenden Modul-Methoden), `mark_current`.
+ *        /admin/translations?action=glossary (4.4.2: Fachglossar, mit &export=csv als Datei)
+ *        /admin/translations?action=xliff&type=…&locale=…[&id=…][&scope=all][&q=…] (4.4.2: Datei für Übersetzungsbüros)
+ *
+ * Aktionen (POST, CSRF): `create` (Englisch: DE → EN kopieren über die bestehenden Modul-Methoden; weitere Sprachen: Entwurf mit
+ * dem deutschen Text), `mark_current`, `save`, `restore`, `delete` und `save_locales` (Inhaltssprachen).
  * „Mit KI übersetzen“ öffnet den Editor in der Zielsprache und startet die vorhandene KI-Übersetzung; das Ergebnis
  * erscheint als Vorschau und wird nie automatisch veröffentlicht.
  */
@@ -34,14 +39,35 @@ function cms_admin_translations_types(): array
     if (Auth::instance()->hasCapability('manage_pages')) {
         $types[] = 'page';
     }
+    if (cms_admin_translations_entry_types() !== []) {
+        $types[] = 'content_entry';
+    }
+    foreach (\CMS\Services\Content\Translation\FeatureTranslation::CAPABILITIES as $type => $capability) {
+        if (Auth::instance()->hasCapability($capability)) {
+            $types[] = $type;
+        }
+    }
 
     return $types;
+}
+
+/** @return list<int> Inhaltstypen, deren Einträge das Konto verwalten darf */
+function cms_admin_translations_entry_types(): array
+{
+    static $ids = null;
+
+    return $ids ??= array_values(array_map(
+        static fn ($type): int => $type->id,
+        array_filter(\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->active(), \CMS\Services\Content\Types\ContentEntryService::canManage(...))
+    ));
 }
 
 if (!cms_admin_translations_can_access()) {
     header('Location: /');
     exit;
 }
+
+require_once __DIR__ . '/modules/translations/TranslationsModule.php';
 
 function cms_admin_translations_ai_enabled(): bool
 {
@@ -62,11 +88,42 @@ $sectionPageConfig = [
     'active_page' => 'translations',
     'csrf_action' => 'admin_translations',
     'module_factory' => static fn (): TranslationStatusService => TranslationStatusService::getInstance(),
+    'request_context_resolver' => static function (): array {
+        $action = $_GET['action'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !in_array($action, ['edit', 'terms', 'hub', 'glossary', 'xliff'], true)) {
+            return [];
+        }
+        $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? (string) $_GET[$key] : '';
+        $module = new TranslationsModule();
+        if ($action === 'xliff') {
+            $error = $module->streamXliff($scalar('type'), (int) $scalar('id'), $scalar('locale'), $scalar('scope'), mb_substr($scalar('q'), 0, 100), cms_admin_translations_types(), cms_admin_translations_entry_types());
+            $_SESSION['admin_alert'] = ['type' => 'warning', 'message' => $error];
+            header('Location: ' . TranslationsModule::ROUTE, true, 303);
+            exit;
+        }
+        if ($action === 'glossary' && $scalar('export') === 'csv') {
+            $module->streamGlossary();
+        }
+        $context = match ($action) {
+            'glossary' => $module->glossaryContext($scalar('id'), $scalar('q'), (int) $scalar('page')),
+            'terms' => $module->termsContext($scalar('type'), $scalar('locale'), $scalar('q'), (int) $scalar('page')),
+            'hub' => $module->hubContext((int) $scalar('id'), $scalar('locale')),
+            default => $module->editContext($scalar('type'), (int) $scalar('id'), $scalar('locale')),
+        };
+        if ($context === null) {
+            $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('translations_status.error.not_found')];
+            header('Location: ' . TranslationsModule::ROUTE, true, 303);
+            exit;
+        }
+
+        return $context;
+    },
     'data_loader' => static function (TranslationStatusService $service): array {
         $types = cms_admin_translations_types();
         $scalar = static fn (string $key): string => is_scalar($_GET[$key] ?? null) ? trim((string) $_GET[$key]) : '';
         $filters = [
             'types' => $types,
+            'entry_types' => cms_admin_translations_entry_types(),
             'type' => in_array($scalar('type'), $types, true) ? $scalar('type') : '',
             'locale' => in_array($scalar('locale'), $service->locales(), true) ? $scalar('locale') : '',
             'status' => in_array($scalar('status'), TranslationStatusService::STATUSES, true) ? $scalar('status') : '',
@@ -78,6 +135,11 @@ $sectionPageConfig = [
             'filters' => $filters,
             'types' => $types,
             'locales' => $service->locales(),
+            'languages' => ($module = new TranslationsModule())->localeData(),
+            'texts' => $module->textOverview(),
+            'hubs' => $module->hubs(),
+            'service' => $module->serviceData(),
+            'glossary_terms' => count(\CMS\Services\Content\Translation\TranslationGlossary::getInstance()->terms()),
             'ai' => cms_admin_translations_ai_enabled(),
             'result' => $service->matrix($filters, max(1, (int) $scalar('page'))),
         ];
@@ -97,17 +159,66 @@ $sectionPageConfig = [
         $locale = is_scalar($post['locale'] ?? null) ? (string) $post['locale'] : 'en';
         $return = is_scalar($post['return'] ?? null) ? (string) $post['return'] : '/admin/translations';
         $userId = (int) (Auth::instance()->currentUser()->id ?? 0);
+        $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
+        $module = new TranslationsModule();
+        if ($action === 'save_locales') {
+            return $module->saveLocales($post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'save_terms') {
+            return $module->saveTerms($type, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'save_hub') {
+            return $module->saveHub($id, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'save_service') {
+            return $module->saveService($post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if (in_array($action, ['save_glossary', 'delete_glossary', 'import_glossary'], true)) {
+            return match ($action) {
+                'save_glossary' => $module->saveGlossaryTerm($post),
+                'delete_glossary' => $module->deleteGlossaryTerm(is_string($post['term'] ?? null) ? $post['term'] : ''),
+                default => $module->importGlossary($_FILES['glossary_csv'] ?? null),
+            };
+        }
+        if ($action === 'import_xliff') {
+            return $module->importXliff($_FILES['xliff_file'] ?? null, ($post['live'] ?? '') === '1') + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'translate_batch') {
+            return $module->translateBatch($type, $locale, cms_admin_translations_types(), cms_admin_translations_entry_types()) + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if (in_array($action, ['suggest', 'suggest_terms', 'suggest_hub'], true)) {
+            return match ($action) {
+                'suggest_terms' => $module->suggestTerms($type, $locale, $post),
+                'suggest_hub' => $module->suggestHub($id, $locale, $post),
+                default => $module->suggest($type, $id, $locale, $post),
+            } + ['__redirect' => TranslationsModule::ROUTE];
+        }
+        if ($action === 'translate') {
+            return $module->translate($type, $id, $locale) + ['__redirect' => $return];
+        }
+        if (in_array($action, ['save', 'restore', 'delete'], true) || ($action === 'create' && ($locale !== 'en' || \CMS\Services\Content\Translation\TranslationRepository::isTableOnly($type)))) {
+            // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.
+            return match ($action) {
+                'save' => $module->save($type, $id, $locale, $post),
+                'restore' => $module->restore($type, $id, $locale, is_scalar($post['revision_id'] ?? null) ? (int) $post['revision_id'] : 0),
+                'delete' => $module->delete($type, $id, $locale),
+                default => $module->createFromSource($type, $id, $locale),
+            } + ['__redirect' => $return];
+        }
         if (!in_array($type, cms_admin_translations_types(), true) || $id <= 0 || !in_array($locale, $service->locales(), true)) {
             return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
         }
 
-        $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
+        if ($type === 'content_entry' && !\CMS\Services\Content\Translation\TranslationEditorService::canEdit($type, $id)) {
+            return ['success' => false, 'error' => __('translations_status.error.not_found'), '__redirect' => $return];
+        }
+
         if ($action === 'mark_current') {
             return $service->markCurrent($type, $id, $locale, $userId)
                 ? ['success' => true, 'message' => __('translations_status.marked'), '__redirect' => $return]
                 : ['success' => false, 'error' => __('translations_status.error.mark'), '__redirect' => $return];
         }
-        if ($action === 'create' && $locale === 'en') {
+        if ($action === 'create' && $locale === 'en' && in_array($type, ['post', 'page'], true)) {
             if ($type === 'post') {
                 require_once __DIR__ . '/modules/posts/PostsModule.php';
                 $result = (new PostsModule())->copyGermanToEnglish($id, $userId);

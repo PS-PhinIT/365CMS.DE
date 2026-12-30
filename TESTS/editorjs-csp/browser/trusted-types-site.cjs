@@ -5,7 +5,7 @@
  * Ablauf:
  *   1. Öffentliche Seiten als Gast, Mitgliederbereich als Mitglied, alle Admin-Seiten aus der Seitenleiste als Admin aufrufen.
  *   2. Im Beitrags- und Seiten-Editor tippen, HTML mit Tabelle, `<img onerror>` und `<script>` einfügen, einen YouTube-Link
- *      einfügen (wird ein Embed-Block mit youtube-nocookie.com).
+ *      einfügen (wird ein Video-Block, dessen Vorschau keinen Anbieter kontaktiert).
  *   3. Je Seite `securitypolicyviolation`-Ereignisse, Seitenfehler und CSP-/Trusted-Types-Meldungen der Konsole sammeln.
  * Fremde Hosts werden abgebrochen und nur gezählt.
  *
@@ -159,14 +159,15 @@ const trustedTypes = (v) => /trusted-types/.test(v.dir);
       await a.page.locator('#editorjs .ce-block [contenteditable="true"]').last().click();
       await paste({ 'text/plain': 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' });
       await a.page.waitForTimeout(1500);
-      const embeds = await a.page.locator('#editorjs iframe').evaluateAll((els) => els.map((e) => e.getAttribute('src')));
+      const embeds = await a.page.locator('#editorjs .cms-video-block__preview [data-cms-embed]').evaluateAll((els) => els.map((e) => e.getAttribute('data-cms-embed-src')));
+      const frames = await a.page.locator('#editorjs iframe').count();
       const xss = await a.page.evaluate(() => window.__xss || 0);
       await a.record('/admin/' + kind + '?action=edit (Editor: Tippen, HTML einfügen, YouTube-Link)');
       if (xss !== 0) {
         report.problems.push({ role: 'admin', name: kind + ': eingefügtes Skript ausgeführt', xss });
       }
-      if (!embeds.some((src) => /^https:\/\/www\.youtube-nocookie\.com\/embed\/aqz-KE-bpKQ/.test(src || ''))) {
-        report.problems.push({ role: 'admin', name: kind + ': YouTube-Link ergibt keinen Embed-Block mit youtube-nocookie.com', embeds });
+      if (frames > 0 || !embeds.some((src) => /^https:\/\/www\.youtube-nocookie\.com\/embed\/aqz-KE-bpKQ/.test(src || ''))) {
+        report.problems.push({ role: 'admin', name: kind + ': YouTube-Link ergibt keinen Video-Block mit youtube-nocookie.com ohne iframe', embeds, frames });
       }
     }
     await a.context.close();

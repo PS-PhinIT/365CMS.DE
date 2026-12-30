@@ -3,9 +3,9 @@
  * Content Localization Service
  *
  * Verwaltet sprachspezifische Content-Varianten für Seiten, Beiträge und Hub-Sites.
- * Die Standardsprache bleibt Deutsch; zusätzliche Sprachvarianten werden über
- * Felder wie `title_en` bzw. `content_en` gespeichert und über Prefix-Pfade
- * wie `/en/...` ausgeliefert.
+ * Die Standardsprache bleibt Deutsch; Englisch steht in Spalten wie `title_en`, weitere
+ * Sprachen (4.4.0) stehen in `content_translations` und werden als `title_fr` usw. eingeblendet
+ * (Content\Translation\TranslationRepository). Ausgeliefert werden sie über Prefix-Pfade wie `/en/...`.
  *
  * @package CMSv2\Core\Services
  */
@@ -15,6 +15,10 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Hooks;
+use CMS\Services\Content\Translation\HubTranslationService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TermTranslationService;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -38,7 +42,7 @@ final class ContentLocalizationService
      */
     public function getContentLocales(): array
     {
-        $locales = ['en'];
+        $locales = ['en', ...LocaleRegistry::additional()];
 
         $filtered = Hooks::applyFilters('cms_content_supported_locales', $locales);
         if (!is_array($filtered)) {
@@ -96,6 +100,10 @@ final class ContentLocalizationService
             return self::columnPrefix($alias) . 'has_locale_' . $locale . ' = 1';
         }
 
+        if (LocaleRegistry::isTableLocale($locale)) {
+            return TranslationRepository::availabilitySql('post', $alias, $locale);
+        }
+
         return self::postLocaleAvailabilityExpression($locale, $alias);
     }
 
@@ -147,6 +155,32 @@ final class ContentLocalizationService
         }
 
         return $content('_' . $locale);
+    }
+
+    /** SQL-Bedingung „Seite ist in dieser Sprache verfügbar“ (wie buildPostAvailabilitySql() für Beiträge). */
+    public function buildPageAvailabilitySql(string $alias, string $locale): string
+    {
+        $locale = $this->normalizeLocale($locale);
+
+        return LocaleRegistry::isTableLocale($locale)
+            ? TranslationRepository::availabilitySql('page', $alias, $locale)
+            : self::pageLocaleAvailabilityExpression($locale, $alias);
+    }
+
+    /**
+     * Sprachfassungen einer Liste in einer Abfrage laden, bevor localizePost()/localizePage() je Zeile läuft.
+     *
+     * @param array<mixed> $ids
+     */
+    public function primeTranslations(string $type, array $ids, string $locale): void
+    {
+        if (LocaleRegistry::isTableLocale($locale)) {
+            try {
+                TranslationRepository::getInstance()->prime($type, $ids, $locale);
+            } catch (\Throwable) {
+                // Ohne Tabelle (Update läuft noch) gilt die deutsche Fassung.
+            }
+        }
     }
 
     private function hasPostLocaleColumns(): bool
@@ -230,6 +264,17 @@ final class ContentLocalizationService
 
     public function localizePage(array $page, string $locale): array
     {
+        return $this->localizePageRow(TranslationRepository::getInstance()->hydrate('page', $page, $locale), $locale);
+    }
+
+    /** Eintrag eines eigenen Inhaltstyps; Felder und Filter wie bei Seiten, die Sprachfassung gehört zum Eintrag. */
+    public function localizeEntry(array $entry, string $locale): array
+    {
+        return $this->localizePageRow(TranslationRepository::getInstance()->hydrate('content_entry', $entry, $locale), $locale);
+    }
+
+    private function localizePageRow(array $page, string $locale): array
+    {
         $page = $this->localizeArrayPayload($page, ['title', 'content', 'excerpt', 'meta_title', 'meta_description'], $locale, 'page');
         // Basis-Slug (DE) bleibt für hreflang/Canonical erhalten, auch wenn `slug` lokalisiert wird.
         $page['slug_base'] = (string) ($page['slug_base'] ?? $page['slug'] ?? '');
@@ -240,12 +285,13 @@ final class ContentLocalizationService
 
     public function localizePost(array $post, string $locale): array
     {
+        $post = TranslationRepository::getInstance()->hydrate('post', $post, $locale);
         $post = $this->localizeArrayPayload($post, ['title', 'content', 'excerpt', 'meta_title', 'meta_description'], $locale, 'post');
         // Basis-Slug (DE) bleibt für hreflang/Canonical erhalten, auch wenn `slug` lokalisiert wird.
         $post['slug_base'] = (string) ($post['slug_base'] ?? $post['slug'] ?? '');
         $post['slug'] = $this->resolveLocalizedSlug($post, $locale);
 
-        return $post;
+        return TermTranslationService::getInstance()->localizePostCategory($post, $locale);
     }
 
     public function resolveLocalizedSlug(array $payload, string $locale): string
@@ -262,10 +308,14 @@ final class ContentLocalizationService
         return trim((string) ($payload['slug'] ?? ''));
     }
 
+    /** Übersetzbare Einstellungen einer Hub-Site. */
+    private const HUB_FIELDS = ['hub_badge', 'hub_description', 'hub_hero_title', 'hub_hero_text', 'hub_cta_label', 
+        'hub_meta_audience', 'hub_meta_owner', 'hub_meta_update_cycle', 'hub_meta_focus', 'hub_meta_kpi'];
+
     public function localizeHubSettings(array $settings, string $locale, array $context = []): array
     {
         if ($locale !== 'de') {
-            foreach (['hub_badge', 'hub_description', 'hub_hero_title', 'hub_hero_text', 'hub_cta_label', 'hub_meta_audience', 'hub_meta_owner', 'hub_meta_update_cycle', 'hub_meta_focus', 'hub_meta_kpi'] as $key) {
+            foreach (self::HUB_FIELDS as $key) {
                 $localizedKey = $key . '_' . $locale;
                 if (array_key_exists($localizedKey, $settings) && trim((string)($settings[$localizedKey] ?? '')) !== '') {
                     $settings[$key] = (string)$settings[$localizedKey];
@@ -273,6 +323,7 @@ final class ContentLocalizationService
             }
         }
 
+        $settings = HubTranslationService::getInstance()->localize($settings, self::HUB_FIELDS, (int) ($context['table']['id'] ?? 0), $locale);
         $settings['content_locale'] = $locale;
         $settings['content_base_locale'] = 'de';
 
@@ -301,6 +352,14 @@ final class ContentLocalizationService
             }
         }
 
+        if (LocaleRegistry::isTableLocale($locale)) {
+            $translations = HubTranslationService::getInstance();
+            $hubId = (int) ($context['table']['id'] ?? 0);
+            foreach ($cards as $index => $card) {
+                $cards[$index] = is_array($card) ? $translations->localize($card, ['title', 'summary', 'badge', 'meta', 'meta_left', 'meta_right', 'image_alt', 'button_text'], $hubId, $locale) : $card;
+            }
+        }
+
         $cards = Hooks::applyFilters('cms_localized_hub_cards', $cards, $locale, $context);
         $cards = Hooks::applyFilters('cms_localized_content_payload', $cards, 'hub_cards', $locale, $context);
 
@@ -309,6 +368,10 @@ final class ContentLocalizationService
 
     private function localizeArrayPayload(array $payload, array $fields, string $locale, string $type): array
     {
+        // Vor dem Überblenden merken, ob es eine deutsche Fassung gibt (hreflang, 4.4.0); Listen ohne Inhalt lassen es offen.
+        if (!isset($payload['content_has_base']) && array_key_exists('title', $payload) && array_key_exists('content', $payload)) {
+            $payload['content_has_base'] = trim((string) $payload['title']) !== '' || trim((string) $payload['content']) !== '';
+        }
         if ($locale !== 'de') {
             foreach ($fields as $field) {
                 $localizedKey = $field . '_' . $locale;

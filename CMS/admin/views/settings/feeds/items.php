@@ -73,7 +73,7 @@ $fdReturn = FeedAggregatorModule::url($fdQuery + ['page' => (int) ($feedsData['p
                         <th><?= $feedsT('items.col_title') ?></th>
                         <th><?= $feedsT('items.col_source') ?></th>
                         <th><?= $feedsT('items.col_date') ?></th>
-                        <th class="w-1"></th>
+                        <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                     </tr>
                 </thead>
                 <tbody>

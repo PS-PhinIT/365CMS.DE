@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Gruppen
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/groups` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_groups`
 
 ## English (summary)
@@ -21,7 +21,7 @@ Gruppen fassen Benutzer zusammen (z. B. „Kunden Firma X“, „Beta-Tester“)
 | Beschreibung | Freitext |
 | Paket (`plan_id`) | Nur existierende Pakete; leer = kein Paket |
 | Aktiv (`is_active`) | Inaktive Gruppen vergeben keine Paketrechte |
-| Mitglieder | Zuordnung von Benutzern (`cms_user_group_members`) |
+| Mitglieder | Zuordnung von Benutzern (`cms_user_group_members`). Der Dialog lädt sie zu je 50 über `/admin/groups?members=<id>&q=<Suche>&page=<n>` (JSON, seit 4.4.5) |
 
 ### Übersicht
 
@@ -31,7 +31,7 @@ Die Seite zeigt je Gruppe Mitgliederzahl, verknüpftes Paket und Status sowie Ke
 
 | `action` / `bulk_action` | Wirkung |
 |---|---|
-| `save` | Gruppe anlegen oder aktualisieren |
+| `save` | Gruppe anlegen oder aktualisieren. `member_add` und `member_remove` enthalten nur die Änderungen, als Kennungen mit Komma; alle übrigen Mitglieder bleiben (seit 4.4.5) |
 | `delete` | Gruppe löschen (Mitgliedschaften werden entfernt, Benutzer bleiben) |
 | `bulk` → `activate` / `deactivate` | Status setzen |
 | `bulk` → `set_plan` / `clear_plan` | Paket zuweisen bzw. entfernen |

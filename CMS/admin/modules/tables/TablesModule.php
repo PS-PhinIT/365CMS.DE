@@ -18,6 +18,7 @@ use CMS\Logger;
 use CMS\Services\PurifierService;
 use CMS\Services\SiteTable\SiteTableContentSource;
 use CMS\Services\SiteTable\SiteTableDisplaySettings;
+use CMS\Services\SiteTable\SiteTableLayouts;
 
 class TablesModule
 {
@@ -33,6 +34,9 @@ class TablesModule
     private const MAX_ROWS = 250;
     private const MAX_COLUMN_LABEL_LENGTH = 80;
     private const MAX_CELL_LENGTH = 5000;
+    private const MAX_CSV_BYTES = 512 * 1024;
+    /** wie CMS_ADMIN_SITE_TABLES_MAX_ROWS_JSON_LENGTH in admin/site-tables.php */
+    private const MAX_ROWS_JSON_BYTES = 500000;
 
     private Database $db;
     private Logger $logger;
@@ -59,6 +63,9 @@ class TablesModule
         'content_source_mode'    => 'items',
         'content_source_item_keys' => [],
         'content_source_category_id' => 0,
+        // 4.4.0 (V44-12): leer = bisheriges Layout
+        'layout_template'    => '',
+        'source_note'        => '',
     ];
 
     private const SETTINGS_BOOL_FIELDS = [
@@ -147,13 +154,14 @@ class TablesModule
             );
             if ($table) {
                 $table = (array)$table;
-                $normalizedColumns = $this->normalizeColumns(\CMS\Json::decodeArray($table['columns_json'] ?? null, []));
+                $storedSettings = \CMS\Json::decodeArray($table['settings_json'] ?? null, []);
+                $normalizedColumns = $this->normalizeColumns(\CMS\Json::decodeArray($table['columns_json'] ?? null, []), SiteTableLayouts::get($storedSettings['layout_template'] ?? '') !== null);
                 $table['columns'] = $normalizedColumns['columns'];
                 $normalizedRows = $this->normalizeRows(\CMS\Json::decodeArray($table['rows_json'] ?? null, []), $table['columns'], $normalizedColumns['sources']);
                 $table['rows'] = $normalizedRows['rows'];
                 $table['settings'] = array_merge(
                     self::DEFAULT_SETTINGS,
-                    \CMS\Json::decodeArray($table['settings_json'] ?? null, [])
+                    $storedSettings
                 );
 
                 $selectedStyle = (string) ($table['settings']['style_theme'] ?? '');
@@ -187,6 +195,7 @@ class TablesModule
             'styleOptions'     => $styleOptions,
             'editorSummary'    => $this->buildEditorSummary($editorColumns, $editorRows),
             'editorConfigJson' => $this->encodeEditorConfig($editorColumns, $editorRows),
+            'layouts'          => SiteTableLayouts::all(),
             'contentSource'    => SiteTableContentSource::adminOptions($this->db, $this->prefix),
             'editorLimits'     => [
                 'maxColumns' => self::MAX_COLUMNS,
@@ -271,6 +280,9 @@ class TablesModule
         $settings['caption'] = $this->sanitizeText((string) ($settings['caption'] ?? ''), 255);
         $settings['aria_label'] = $this->sanitizeText((string) ($settings['aria_label'] ?? ''), 255);
         $settings['page_size'] = $this->normalizeInteger((int) ($settings['page_size'] ?? 10), 5, 100, 10);
+        $layout = SiteTableLayouts::get($settings['layout_template']);
+        $settings['layout_template'] = $layout !== null ? $settings['layout_template'] : '';
+        $settings['source_note'] = $layout !== null ? $this->sanitizeText($settings['source_note'], 255) : '';
 
         $contentSource = SiteTableContentSource::normalizeSettings(
             isset($post['setting_content_source_enabled']),
@@ -315,7 +327,7 @@ class TablesModule
                 return ['success' => false, 'error' => 'Ungültige Zeilen-Konfiguration. Bitte Editor neu laden und erneut versuchen.'];
             }
 
-            $normalizedColumns = $this->normalizeColumns($columns);
+            $normalizedColumns = $this->normalizeColumns($columns, $layout !== null);
             if ($normalizedColumns['error'] !== '') {
                 return ['success' => false, 'error' => $normalizedColumns['error']];
             }
@@ -377,6 +389,50 @@ class TablesModule
                 'table_name' => $tableName,
             ]);
         }
+    }
+
+    /**
+     * CSV-Datei in den Editor laden (V44-12). Gespeichert wird erst mit dem Formular.
+     *
+     * Die erste Zeile enthält die Spaltennamen. „Anhängen“ ordnet Spalten nach dem Namen zu und ergänzt neue.
+     *
+     * @return array{success: bool, message?: string, error?: string, values?: array<string, mixed>}
+     */
+    public function importCsv(array $post, mixed $file): array
+    {
+        try {
+            [$header, $records] = \CMS\Services\CsvExchange::parseTable(\CMS\Services\CsvExchange::readUploadedFile($file, self::MAX_CSV_BYTES), self::MAX_COLUMNS, self::MAX_ROWS);
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+
+        $append = ($post['csv_mode'] ?? '') === 'append';
+        $columns = $this->decodeEditorArrayPayload($post['columns_json'] ?? null) ?? [];
+        $rows = $append ? ($this->decodeEditorArrayPayload($post['rows_json'] ?? null) ?? []) : [];
+        $types = array_column($columns, 'type', 'label');
+        $imported = $this->normalizeColumns(array_map(static fn (string $label): array => ['label' => $label, 'type' => $types[trim($label)] ?? 'text'], $header), true);
+        $known = $append ? $columns : [];
+        foreach ($imported['columns'] as $column) {
+            if (!in_array($column['label'], array_column($known, 'label'), true)) {
+                $known[] = $column;
+            }
+        }
+        foreach ($records as $record) {
+            $rows[] = array_combine(array_column($imported['columns'], 'label'), $record);
+        }
+        $rowsJson = (string) json_encode($rows, JSON_UNESCAPED_UNICODE);
+        if (strlen($rowsJson) > self::MAX_ROWS_JSON_BYTES) {
+            return ['success' => false, 'error' => 'Die Daten der CSV-Datei sind zu groß für eine Tabelle.'];
+        }
+        if (count($known) > self::MAX_COLUMNS || count($rows) > self::MAX_ROWS) {
+            return ['success' => false, 'error' => 'Mit dem Import hätte die Tabelle mehr als ' . self::MAX_COLUMNS . ' Spalten oder ' . self::MAX_ROWS . ' Zeilen.'];
+        }
+
+        return [
+            'success' => true,
+            'message' => count($records) . ' Zeilen aus der CSV-Datei geladen. Prüfe die Tabelle und speichere sie.',
+            'values' => ['columns_json' => (string) json_encode($known, JSON_UNESCAPED_UNICODE), 'rows_json' => $rowsJson] + $post,
+        ];
     }
 
     /**
@@ -536,7 +592,7 @@ class TablesModule
         $columnSources = [];
         $columns = $this->decodeEditorArrayPayload($formValues['columns_json'] ?? null);
         if (is_array($columns)) {
-            $normalizedColumns = $this->normalizeColumns($columns);
+            $normalizedColumns = $this->normalizeColumns($columns, SiteTableLayouts::get($formValues['setting_layout_template'] ?? '') !== null);
             $columnSources = $normalizedColumns['sources'];
             $table['columns'] = $normalizedColumns['columns'];
         }
@@ -595,9 +651,10 @@ class TablesModule
 
     /**
      * @param array<int, mixed> $columns
+     * @param bool $keepTypes Spaltentypen gibt es nur für Tabellen mit Vorlage
      * @return array{columns:array<int, array{label:string,type:string}>,error:string}
      */
-    private function normalizeColumns(array $columns): array
+    private function normalizeColumns(array $columns, bool $keepTypes = false): array
     {
         if (count($columns) > self::MAX_COLUMNS) {
             return [
@@ -635,7 +692,7 @@ class TablesModule
             $sources[] = (string)($column['label'] ?? '');
             $normalized[] = [
                 'label' => $label,
-                'type' => 'text',
+                'type' => $keepTypes ? SiteTableLayouts::type($column['type'] ?? '') : 'text',
             ];
         }
 
@@ -731,6 +788,9 @@ class TablesModule
             'contentSource' => [
                 'enabled' => false,
             ],
+            'layouts' => SiteTableLayouts::all(),
+            'types' => SiteTableLayouts::TYPES,
+            'typeHints' => SiteTableLayouts::TYPE_HINTS,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     }
 

@@ -113,12 +113,6 @@ final class AiSettingsService
         'mediaText' => 'mediaText',
     ];
 
-    private const PROVIDER_SECRET_KEYS = [
-        'openai_api_key',
-        'mistral_api_key',
-        'azure_openai_api_key',
-        'openrouter_api_key',
-    ];
 
     private static ?self $instance = null;
 
@@ -258,6 +252,22 @@ final class AiSettingsService
         return true;
     }
 
+    /**
+     * Nur die Funktionsschalter; eine Abfrage statt der acht für die ganze Konfiguration.
+     *
+     * @return array<string, bool>
+     */
+    public function getFeatures(): array
+    {
+        return $this->normalizeFeatures($this->settings->getGroup(self::GROUP_FEATURES));
+    }
+
+    /** @return array<string, mixed> */
+    public function getQuotas(): array
+    {
+        return $this->normalizeQuotas($this->settings->getGroup(self::GROUP_QUOTAS));
+    }
+
     /** @return array<string, mixed> */
     public function getConfiguration(): array
     {
@@ -338,7 +348,7 @@ final class AiSettingsService
 
         $payload = [
             'active_provider_id' => $activeProviderId,
-            'fallback_provider_id' => $this->normalizeSelectedProviderId((string) ($meta['fallback_provider_id'] ?? ''), $entryIds, $sanitizedEntries, $activeProviderId),
+            'fallback_provider_id' => $this->normalizeFallbackProviderId((string) ($meta['fallback_provider_id'] ?? ''), $sanitizedEntries, $activeProviderId),
             'entries' => $sanitizedEntries,
         ];
 
@@ -567,9 +577,8 @@ final class AiSettingsService
             $entryIds,
             $entries
         );
-        $fallbackProviderId = $this->normalizeSelectedProviderId(
+        $fallbackProviderId = $this->normalizeFallbackProviderId(
             (string) ($stored['fallback_provider_id'] ?? $stored['fallback_provider'] ?? $defaults['fallback_provider_id']),
-            $entryIds,
             $entries,
             $activeProviderId
         );
@@ -619,6 +628,7 @@ final class AiSettingsService
             'summary_enabled' => (bool) ($stored['summary_enabled'] ?? $defaults['summary_enabled']),
             'seo_meta_enabled' => (bool) ($stored['seo_meta_enabled'] ?? $defaults['seo_meta_enabled']),
             'editorjs_enabled' => (bool) ($stored['editorjs_enabled'] ?? $defaults['editorjs_enabled']),
+            'alt_text_enabled' => (bool) ($stored['alt_text_enabled'] ?? $defaults['alt_text_enabled']),
             'allowed_locales' => $this->normalizeStringList($stored['allowed_locales'] ?? $defaults['allowed_locales'], (array) ($defaults['allowed_locales'] ?? ['de', 'en'])),
             'allowed_internal_hosts' => $this->normalizeStringList($stored['allowed_internal_hosts'] ?? ($defaults['allowed_internal_hosts'] ?? []), (array) ($defaults['allowed_internal_hosts'] ?? [])),
             'beta_only' => (bool) ($stored['beta_only'] ?? $defaults['beta_only']),
@@ -638,6 +648,7 @@ final class AiSettingsService
             'ai_summary_enabled' => (bool) ($stored['ai_summary_enabled'] ?? $defaults['ai_summary_enabled']),
             'ai_seo_meta_enabled' => (bool) ($stored['ai_seo_meta_enabled'] ?? $defaults['ai_seo_meta_enabled']),
             'ai_editorjs_enabled' => (bool) ($stored['ai_editorjs_enabled'] ?? $defaults['ai_editorjs_enabled']),
+            'ai_alt_text_enabled' => (bool) ($stored['ai_alt_text_enabled'] ?? $defaults['ai_alt_text_enabled']),
             'ai_beta_providers_enabled' => (bool) ($stored['ai_beta_providers_enabled'] ?? $defaults['ai_beta_providers_enabled']),
             'ai_external_provider_data_sharing_enabled' => (bool) ($stored['ai_external_provider_data_sharing_enabled'] ?? $defaults['ai_external_provider_data_sharing_enabled']),
         ];
@@ -673,17 +684,10 @@ final class AiSettingsService
     private function normalizeLogging(array $stored): array
     {
         $defaults = $this->defaultLogging();
-        $mode = (string) ($stored['logging_mode'] ?? $defaults['logging_mode']);
-        if (!in_array($mode, ['minimal', 'technical', 'debug-no-content'], true)) {
-            $mode = (string) $defaults['logging_mode'];
-        }
-
         return [
-            'logging_mode' => $mode,
-            'retention_days' => max(1, (int) ($stored['retention_days'] ?? $defaults['retention_days'])),
+            'retention_days' => max(AiRetention::MIN_DAYS, min(AiRetention::MAX_DAYS, (int) ($stored['retention_days'] ?? $defaults['retention_days']))),
             'store_content_hashes' => (bool) ($stored['store_content_hashes'] ?? $defaults['store_content_hashes']),
             'store_request_metrics' => (bool) ($stored['store_request_metrics'] ?? $defaults['store_request_metrics']),
-            'store_error_context' => (bool) ($stored['store_error_context'] ?? $defaults['store_error_context']),
             'store_prompt_preview' => false,
         ];
     }
@@ -702,6 +706,8 @@ final class AiSettingsService
             'daily_chars_per_user' => max(500, (int) ($stored['daily_chars_per_user'] ?? $defaults['daily_chars_per_user'])),
             'daily_provider_calls_per_user' => max(10, (int) ($stored['daily_provider_calls_per_user'] ?? $defaults['daily_provider_calls_per_user'])),
             'monthly_requests_per_provider' => max(10, (int) ($stored['monthly_requests_per_provider'] ?? $defaults['monthly_requests_per_provider'])),
+            // 4.4.3 (F8-8): Tageskontingent je Rolle; ohne Eintrag bleiben KI-Funktionen für die Rolle zu.
+            'roles' => AiRoleAccess::normalizeRoles($stored['roles'] ?? []),
         ];
     }
 
@@ -787,7 +793,6 @@ final class AiSettingsService
                 && $translationReadyProviders > 0,
             'translation_ready_provider_count' => $translationReadyProviders,
             'target_locale_count' => count((array) ($translation['allowed_target_locales'] ?? [])),
-            'logging_mode' => (string) ($logging['logging_mode'] ?? 'minimal'),
             'quota_chars' => (int) ($quotas['max_chars_per_request'] ?? 0),
         ];
     }
@@ -804,6 +809,7 @@ final class AiSettingsService
             'seo_metadata' => (string) ($configuration['translation']['default_source_locale'] ?? ''),
             'content_summary' => (string) ($configuration['translation']['default_source_locale'] ?? ''),
             'content_rewrite' => (string) ($configuration['translation']['default_source_locale'] ?? ''),
+            'alt_text' => (string) ($configuration['translation']['default_source_locale'] ?? ''),
             'health' => '',
         ];
 
@@ -848,6 +854,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => true,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => true,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => false,
@@ -865,6 +872,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => true,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => true,
@@ -882,6 +890,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => true,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => true,
@@ -899,6 +908,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => true,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => true,
@@ -916,6 +926,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => false,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => ['127.0.0.1', 'localhost'],
                 'beta_only' => true,
@@ -933,6 +944,7 @@ final class AiSettingsService
                 'summary_enabled' => true,
                 'seo_meta_enabled' => true,
                 'editorjs_enabled' => true,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => true,
@@ -950,6 +962,7 @@ final class AiSettingsService
                 'summary_enabled' => false,
                 'seo_meta_enabled' => false,
                 'editorjs_enabled' => false,
+                'alt_text_enabled' => false,
                 'allowed_locales' => ['de', 'en'],
                 'allowed_internal_hosts' => [],
                 'beta_only' => true,
@@ -967,6 +980,7 @@ final class AiSettingsService
             'ai_summary_enabled' => false,
             'ai_seo_meta_enabled' => false,
             'ai_editorjs_enabled' => true,
+            'ai_alt_text_enabled' => false,
             'ai_beta_providers_enabled' => false,
             'ai_external_provider_data_sharing_enabled' => false,
         ];
@@ -991,11 +1005,9 @@ final class AiSettingsService
     private function defaultLogging(): array
     {
         return [
-            'logging_mode' => 'technical',
-            'retention_days' => 30,
+            'retention_days' => AiRetention::MIN_DAYS,
             'store_content_hashes' => true,
             'store_request_metrics' => true,
-            'store_error_context' => true,
             'store_prompt_preview' => false,
         ];
     }
@@ -1217,6 +1229,7 @@ final class AiSettingsService
             'summary_enabled',
             'seo_meta_enabled',
             'editorjs_enabled',
+            'alt_text_enabled',
             'allowed_locales',
             'allowed_internal_hosts',
             'beta_only',
@@ -1264,6 +1277,24 @@ final class AiSettingsService
         return '';
     }
 
+    /**
+     * Ersatz-Provider nur, wenn er ausdrücklich gewählt ist (4.4.4). Der Mock-Provider ist nie Ersatz: Sein Platzhaltertext
+     * erschiene bei einem Ausfall des echten Anbieters als Ergebnis. Früher automatisch gesetzte Mock-Werte entfallen beim Lesen.
+     *
+     * @param list<array<string, mixed>> $entries
+     */
+    private function normalizeFallbackProviderId(string $candidate, array $entries, string $activeProviderId): string
+    {
+        $candidate = $this->sanitizeProviderId($candidate);
+        foreach ($entries as $entry) {
+            if ($candidate !== '' && $candidate !== $activeProviderId && $candidate === (string) ($entry['id'] ?? '')) {
+                return (string) ($entry['type'] ?? '') === 'mock' ? '' : $candidate;
+            }
+        }
+
+        return '';
+    }
+
     /** @return array<string, mixed> */
     private function prepareProviderEntryForStorage(array $entry, string $providerType, string $providerId): array
     {
@@ -1284,6 +1315,7 @@ final class AiSettingsService
             'summary_enabled' => (bool) ($entry['summary_enabled'] ?? $defaults['summary_enabled']),
             'seo_meta_enabled' => (bool) ($entry['seo_meta_enabled'] ?? $defaults['seo_meta_enabled']),
             'editorjs_enabled' => (bool) ($entry['editorjs_enabled'] ?? $defaults['editorjs_enabled']),
+            'alt_text_enabled' => (bool) ($entry['alt_text_enabled'] ?? $defaults['alt_text_enabled']),
             'allowed_locales' => $this->normalizeStringList($entry['allowed_locales'] ?? $defaults['allowed_locales'], (array) ($defaults['allowed_locales'] ?? ['de', 'en'])),
             'allowed_internal_hosts' => $this->normalizeStringList($entry['allowed_internal_hosts'] ?? ($defaults['allowed_internal_hosts'] ?? []), (array) ($defaults['allowed_internal_hosts'] ?? [])),
             'beta_only' => (bool) ($entry['beta_only'] ?? $defaults['beta_only']),

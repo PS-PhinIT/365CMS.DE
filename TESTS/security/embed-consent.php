@@ -2,13 +2,14 @@
 /**
  * Audit 4.2.0 AP-17 (INFO-4, entschieden 13.12.2026): Einbettungen mit Einwilligung (Zwei-Klick-Lösung), ohne Browser.
  * Der Renderer gibt für YouTube, Vimeo und Google Maps nur einen Platzhalter aus, nie ein <iframe>; andere Dienste werden ein
- * Link. frame-src der CSP erlaubt genau die drei Hosts. Das Verhalten im Browser prüft TESTS/analytics-consent (embed-browser.cjs).
+ * Link. frame-src der CSP erlaubt genau die Hosts des Katalogs (seit 4.4.0 `EmbedProviders`; weitere Anbieter: TESTS/video). Das Verhalten im Browser prüft TESTS/analytics-consent (embed-browser.cjs).
  * Wird von TESTS/security/run.php eingebunden.
  */
 
 declare(strict_types=1);
 
 use CMS\Services\EditorJs\EmbedConsent;
+use CMS\Services\EditorJs\EmbedProviders;
 
 T::run('Audit 4.2.0 AP-17 INFO-4: Freigabeliste der Einbettungen', static function (): void {
     $resolve = static fn (string $url): ?array => EmbedConsent::resolve($url);
@@ -80,7 +81,7 @@ T::run('Audit 4.2.0 AP-17 INFO-4: frame-src, Skript und Consent-Kategorie', stat
     $method = new ReflectionMethod(\CMS\Security::class, 'getBaseCspDirectives');
     $directives = (array) $method->invoke($security, 'testnonce', false);
     $frame = array_values(array_filter($directives, static fn (string $d): bool => str_starts_with($d, 'frame-src ')));
-    T::same(["frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com"], $frame, 'frame-src genau eigene Website und die drei Anbieter');
+    T::same(["frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com https://geo.dailymotion.com https://player.twitch.tv https://clips.twitch.tv https://fast.wistia.net https://www.loom.com https://www.tiktok.com https://www.facebook.com"], $frame, 'frame-src genau eigene Website und die Anbieter des Katalogs');
     T::check(in_array("default-src 'self'", $directives, true), "default-src bleibt 'self'");
 
     $js = (string) file_get_contents(ABSPATH . 'assets/js/cms-embed-consent.js');
@@ -88,19 +89,19 @@ T::run('Audit 4.2.0 AP-17 INFO-4: frame-src, Skript und Consent-Kategorie', stat
     foreach (['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'srcdoc', 'eval(', 'new Function', 'createContextualFragment'] as $sink) {
         T::check(!str_contains($code, $sink), 'cms-embed-consent.js ohne HTML-/Skript-Senke: ' . $sink);
     }
-    foreach (EmbedConsent::FRAME_SOURCES as $origin) {
-        T::check(str_contains($js, "origin: '" . $origin . "'"), 'Skript prüft dieselbe Freigabeliste: ' . $origin);
-    }
+    T::check(str_contains($js, 'data-cms-embed-allowed') && !str_contains($code, 'youtube') && !str_contains($code, 'vimeo'), 'Skript liest die Freigabeliste vom Server und führt keine eigene');
+    T::same(EmbedProviders::frameSources(), array_column(EmbedProviders::allowedFrames(), 0), 'Freigabeliste und frame-src nennen dieselben Hosts');
     T::check(str_contains($js, "var CATEGORY = 'external_media';") && str_contains($js, "'cms-cookie-consent-change'"), 'Skript folgt der Kategorie external_media und reagiert auf Widerruf');
 
     $bootstrap = (string) file_get_contents(ABSPATH . 'core/Bootstrap.php');
-    T::check(str_contains($bootstrap, "Services\\EditorJs\\EmbedConsent::hasRendered()") && str_contains($bootstrap, "cms_asset_url('js/cms-embed-consent.js')"), 'Bootstrap lädt das Skript nur bei Platzhaltern');
+    T::check(str_contains($bootstrap, "Services\\EditorJs\\EmbedConsent::hasRendered()") && str_contains($bootstrap, 'EmbedConsent::scriptTag()'), 'Bootstrap lädt das Skript nur bei Platzhaltern');
 
     $consent = (string) file_get_contents(ABSPATH . 'core/Services/CookieConsentService.php');
     T::check(str_contains($consent, "'external_media' => ['enabled' => false, 'readOnly' => false, 'services' => []]"), 'Consent-Banner kennt external_media auch ohne Tabellen des Cookie-Managers');
     $manager = (string) file_get_contents(ABSPATH . 'admin/modules/legal/CookieManagerModule.php');
     T::check(str_contains($manager, "'slug' => 'external_media'"), 'Cookie-Manager legt die Kategorie external_media an');
-    foreach (EmbedConsent::PROVIDERS as $provider) {
-        T::check(str_contains($manager, "'" . $provider['service'] . "' => ['name' =>") && str_contains($manager, "'category_slug' => 'external_media'"), 'Dienst im Cookie-Manager vorhanden: ' . $provider['service']);
+    T::check(str_contains($manager, '...EmbedProviders::COOKIE_SERVICES'), 'Cookie-Manager übernimmt die Dienste des Katalogs');
+    foreach (EmbedProviders::CATALOG as $provider) {
+        T::same('external_media', EmbedProviders::COOKIE_SERVICES[$provider['service']]['category_slug'] ?? '', 'Dienst im Cookie-Manager vorhanden: ' . $provider['service']);
     }
 });

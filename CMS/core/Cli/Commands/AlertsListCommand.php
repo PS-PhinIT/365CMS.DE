@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `alerts:list` (4.3.0, W3.6): Alarme wie auf *Monitoring → Alarme*, also offene und entwarnte `error`/`critical`, die
+ * `alerts:list` (4.3.0, W3.6): Alarme wie auf *Website-Zustand → Alarme*, also offene und entwarnte `error`/`critical`, die
  * noch niemand bestätigt hat; mit `--open` nur die offenen. Zeiten in UTC.
  */
 final class AlertsListCommand extends AbstractCommand

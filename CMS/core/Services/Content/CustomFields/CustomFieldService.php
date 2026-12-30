@@ -6,6 +6,8 @@
  * Regeln:
  * - Werte ohne aktive Definition bleiben beim Speichern, in Revisionen und beim Import erhalten, werden aber nie ausgegeben.
  * - Gelesen wird immer über CustomFieldValidator; `publicValues()` und die Suche berücksichtigen nur öffentliche Felder.
+ * - Felder, die durch Ort (CustomFieldLocation) oder Bedingung (FieldConditions) ausgeblendet sind, behalten ihren gespeicherten
+ *   Wert, sind nie Pflicht und werden nicht ausgegeben (V44-09).
  * - Die Werte gelten für alle Sprachfassungen eines Inhalts (Sprachwerte folgen mit dem Übersetzungsmodell, V44-02).
  *
  * @package CMSv2\Core\Services\Content\CustomFields
@@ -14,6 +16,9 @@
 declare(strict_types=1);
 
 namespace CMS\Services\Content\CustomFields;
+
+use CMS\Services\ContentTypes\ImportContext;
+use CMS\Services\FieldConditions;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -25,6 +30,8 @@ final class CustomFieldService
     /** Formularfeld mit den Werten und Kennzeichen „Formular enthält die eigenen Felder“. */
     public const FIELD_VALUES = 'custom_fields';
     public const FIELD_PRESENT = 'custom_fields_present';
+    /** Vorlage des Inhalts, wenn das Formular selbst keine Vorlagenauswahl hat. */
+    public const FIELD_TEMPLATE = 'custom_fields_template';
 
     private static ?self $instance = null;
 
@@ -41,17 +48,20 @@ final class CustomFieldService
     // ── Editor ──────────────────────────────────────────────────────────────
 
     /**
-     * Aktive Gruppen mit aktiven Feldern für einen Inhaltstyp.
+     * Aktive Gruppen mit aktiven Feldern für einen Inhaltstyp, mit `$role` nur die Gruppen für diese Rolle.
      *
-     * @return list<array{id:int, name:string, fields:list<CustomFieldDefinition>}>
+     * @return list<array{id:int, name:string, locations:array{categories:list<string>, templates:list<string>, roles:list<string>}, fields:list<CustomFieldDefinition>}>
      */
-    public function editorGroups(string $contentType): array
+    public function editorGroups(string $contentType, ?string $role = null): array
     {
         $groups = [];
         foreach ($this->repository->groups() as $group) {
+            if (!CustomFieldLocation::matches($group['locations'], ['categories' => null, 'template' => null], $role)) {
+                continue;
+            }
             $fields = array_values(array_filter($group['fields'], static fn (CustomFieldDefinition $field): bool => $field->active && $field->appliesTo($contentType)));
             if ($fields !== []) {
-                $groups[] = ['id' => $group['id'], 'name' => $group['name'], 'fields' => $fields];
+                $groups[] = ['id' => $group['id'], 'name' => $group['name'], 'locations' => $group['locations'], 'fields' => $fields];
             }
         }
 
@@ -67,9 +77,10 @@ final class CustomFieldService
      * @param array<string, mixed> $post
      * @param bool $enforceRequired Pflichtfelder prüfen (Einreichen/Veröffentlichen, nicht im Entwurf)
      * @param bool $lenient         ungültige Eingaben überspringen statt ablehnen (Autosave)
+     * @param ?string $role         Rolle des Kontos; Vorgabe: angemeldetes Konto
      * @return array{json: ?string, error: ?string}
      */
-    public function applyInput(string $contentType, array $post, ?string $storedJson, bool $enforceRequired = false, bool $lenient = false): array
+    public function applyInput(string $contentType, array $post, ?string $storedJson, bool $enforceRequired = false, bool $lenient = false, ?string $role = null): array
     {
         $bag = CustomFieldValueBag::fromJson($storedJson);
         if ((string) (is_scalar($post[self::FIELD_PRESENT] ?? null) ? $post[self::FIELD_PRESENT] : '') !== '1' || !$bag->readable()) {
@@ -77,19 +88,33 @@ final class CustomFieldService
         }
 
         $input = is_array($post[self::FIELD_VALUES] ?? null) ? $post[self::FIELD_VALUES] : [];
-        foreach ($this->editorGroups($contentType) as $group) {
-            foreach ($group['fields'] as $field) {
-                if (array_key_exists($field->key, $input)) {
-                    $result = CustomFieldValidator::normalize($field, $input[$field->key]);
-                    if ($result['error'] === null) {
-                        $bag->set($field->key, $result['value']);
-                    } elseif (!$lenient) {
-                        return ['json' => $storedJson, 'error' => $result['error']];
-                    }
+        $fields = array_merge(...array_column($this->editorGroups($contentType, $role ?? self::currentRole()), 'fields'));
+        $fields = array_values(array_filter($fields, static fn (CustomFieldDefinition $field): bool => CustomFieldTypes::hasValue($field->type)));
+        $before = $bag->all();
+        $errors = [];
+        foreach ($fields as $field) {
+            if (array_key_exists($field->key, $input)) {
+                $result = CustomFieldValidator::normalize($field, $input[$field->key]);
+                if ($result['error'] === null) {
+                    $bag->set($field->key, $result['value']);
+                } else {
+                    $errors[$field->key] = $result['error'];
                 }
-                if ($enforceRequired && $field->required && CustomFieldValidator::normalize($field, $bag->get($field->key))['value'] === null) {
-                    return ['json' => $storedJson, 'error' => sprintf('Bitte das Pflichtfeld „%s“ ausfüllen.', $field->name)];
-                }
+            }
+        }
+
+        // Erst mit allen Eingaben steht fest, welche Felder sichtbar sind.
+        $visible = $this->visibleFields($contentType, CustomFieldLocation::context($contentType, $post + self::templateFallback($contentType, $post)), $bag->all());
+        foreach ($fields as $field) {
+            if (!($visible[$field->key] ?? true)) {
+                $bag->set($field->key, $before[$field->key] ?? null);
+                continue;
+            }
+            if (isset($errors[$field->key]) && !$lenient) {
+                return ['json' => $storedJson, 'error' => $errors[$field->key]];
+            }
+            if ($enforceRequired && $field->required && CustomFieldValidator::normalize($field, $bag->get($field->key), true)['value'] === null) {
+                return ['json' => $storedJson, 'error' => sprintf('Bitte das Pflichtfeld „%s“ ausfüllen.', $field->name)];
             }
         }
 
@@ -98,6 +123,25 @@ final class CustomFieldService
         }
 
         return ['json' => $bag->toJson(), 'error' => null];
+    }
+
+    /**
+     * Name des ersten leeren Pflichtfelds eines gespeicherten Inhalts oder null (4.4.4, Sammel-Veröffentlichen).
+     *
+     * @param array<string, mixed> $row Zeile mit `id`, `category_id`, Vorlage und `custom_fields_json`
+     */
+    public function missingRequired(string $contentType, array $row): ?string
+    {
+        $bag = CustomFieldValueBag::fromJson(isset($row['custom_fields_json']) ? (string) $row['custom_fields_json'] : null);
+        $visible = $this->visibleFields($contentType, CustomFieldLocation::context($contentType, $row), $bag->all());
+        foreach (array_merge(...array_column($this->editorGroups($contentType, self::currentRole()), 'fields')) as $field) {
+            if ($field->required && CustomFieldTypes::hasValue($field->type) && ($visible[$field->key] ?? true)
+                && CustomFieldValidator::normalize($field, $bag->get($field->key), true)['value'] === null) {
+                return $field->name;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -111,6 +155,70 @@ final class CustomFieldService
         return array_replace(CustomFieldValueBag::fromJson($json)->all(), $submitted ?? []);
     }
 
+    /** @return array<string, string> Standardwerte für einen neuen Inhalt */
+    public function defaults(string $contentType): array
+    {
+        $defaults = [];
+        foreach ($this->editorGroups($contentType) as $group) {
+            foreach ($group['fields'] as $field) {
+                if ($field->text('default') !== '') {
+                    $defaults[$field->key] = $field->text('default');
+                }
+            }
+        }
+
+        return $defaults;
+    }
+
+    /**
+     * Welche aktiven Felder eines Inhalts sind nach Ort und Bedingung sichtbar? Ein Feld einer nicht passenden Gruppe zählt für
+     * die Bedingungen anderer Felder als leer.
+     *
+     * @param array{categories: ?list<int>, template: ?string} $context
+     * @param array<string, mixed> $values
+     * @return array<string, bool>
+     */
+    public function visibleFields(?string $contentType, array $context, array $values): array
+    {
+        $visible = [];
+        $conditions = [];
+        $relevant = false;
+        foreach ($this->repository->groups() as $group) {
+            $matches = CustomFieldLocation::matches($group['locations'], $context);
+            foreach ($group['fields'] as $field) {
+                if (!$field->active || ($contentType !== null && !$field->appliesTo($contentType))) {
+                    continue;
+                }
+                if (!$matches) {
+                    $visible[$field->key] = false;
+                    unset($values[$field->key]);
+                    continue;
+                }
+                $conditions[$field->key] = $field->conditions();
+                $relevant = $relevant || $conditions[$field->key] !== null;
+            }
+        }
+
+        return $visible + ($relevant ? FieldConditions::visible($conditions, $values) : array_map(static fn (): bool => true, $conditions));
+    }
+
+    /** @param array<string, mixed> $post @return array<string, mixed> */
+    private static function templateFallback(string $contentType, array $post): array
+    {
+        return is_string($post[self::FIELD_TEMPLATE] ?? null) ? [$contentType . '_template' => $post[self::FIELD_TEMPLATE]] : [];
+    }
+
+    private static function currentRole(): ?string
+    {
+        try {
+            $role = \CMS\Auth::instance()->getCurrentUser()->role ?? null;
+        } catch (\Throwable) {
+            $role = null;
+        }
+
+        return is_string($role) && $role !== '' ? $role : null;
+    }
+
     /** @return list<string> Schlüssel mit Wert, für die es keine Definition an diesem Inhaltstyp gibt (Hinweis im Editor) */
     public function unknownKeys(?string $json, ?string $contentType = null): array
     {
@@ -121,30 +229,42 @@ final class CustomFieldService
 
     // ── Ausgabe ─────────────────────────────────────────────────────────────
 
-    /** Geprüfter Wert eines öffentlichen, aktiven Feldes oder null. Mit `$contentType` nur, wenn die Gruppe für ihn gilt. */
-    public function publicValue(?string $json, string $key, ?string $contentType = null): string|int|float|bool|array|null
+    /**
+     * Geprüfter Wert eines öffentlichen, sichtbaren Feldes oder null. Mit `$contentType` nur, wenn die Gruppe für ihn gilt.
+     *
+     * @param array<string, mixed> $row Zeile des Inhalts mit Kategorie und Vorlage, soweit vorhanden
+     */
+    public function publicValue(?string $json, string $key, ?string $contentType = null, array $row = [], string $locale = 'de'): string|int|float|bool|array|null
     {
-        $field = $this->repository->fields()[$key] ?? null;
+        $entry = $this->publicValues($json, $contentType, $row, $locale, $key)[$key] ?? null;
 
-        return $field !== null && self::isPublic($field, $contentType)
-            ? CustomFieldValidator::stored($field, CustomFieldValueBag::fromJson($json)->get($key))
-            : null;
+        return $entry !== null ? $this->themeValue($entry['field'], $entry['value'], $locale) : null;
     }
 
     /**
-     * Alle öffentlichen Werte in Anzeigereihenfolge.
+     * Alle öffentlichen Werte in Anzeigereihenfolge. Verweise auf nicht öffentliche Ziele fehlen.
      *
+     * @param array<string, mixed> $row Zeile des Inhalts mit Kategorie und Vorlage, soweit vorhanden
+     * @param ?string $only nur dieses Feld prüfen und zurückgeben
      * @return array<string, array{field: CustomFieldDefinition, value: string|int|float|bool|list<string>}>
      */
-    public function publicValues(?string $json, ?string $contentType = null): array
+    public function publicValues(?string $json, ?string $contentType = null, array $row = [], string $locale = 'de', ?string $only = null): array
     {
         $raw = CustomFieldValueBag::fromJson($json)->all();
+        if ($raw === [] || ($only !== null && !isset($raw[$only]))) {
+            return [];
+        }
+        $visible = $this->visibleFields($contentType, CustomFieldLocation::context($contentType, $row), $raw);
         $values = [];
-        foreach ($raw === [] ? [] : $this->repository->fields() as $key => $field) {
-            if (!self::isPublic($field, $contentType) || !isset($raw[$key])) {
+        foreach ($this->repository->fields() as $key => $field) {
+            if (($only !== null && $key !== $only) || !self::isPublic($field, $contentType) || !isset($raw[$key]) || !($visible[$key] ?? true)) {
                 continue;
             }
             $value = CustomFieldValidator::stored($field, $raw[$key]);
+            if ($value !== null && CustomFieldTypes::isReference($field->type)) {
+                $public = array_map('strval', array_keys(CustomFieldReferences::getInstance()->links((array) $value, $locale)));
+                $value = is_array($value) ? ($public !== [] ? $public : null) : ($public[0] ?? null);
+            }
             if ($value !== null) {
                 $values[$key] = ['field' => $field, 'value' => $value];
             }
@@ -159,43 +279,45 @@ final class CustomFieldService
     }
 
     /**
+     * Wert für Themes: beim Seitenlink die Adresse, sonst der gespeicherte Wert.
+     *
+     * @param string|int|float|bool|list<string> $value
+     */
+    public function themeValue(CustomFieldDefinition $field, string|int|float|bool|array $value, string $locale = 'de'): string|int|float|bool|array|null
+    {
+        return $field->type === CustomFieldTypes::PAGE_LINK
+            ? (CustomFieldReferences::getInstance()->links([(string) $value], $locale)[(string) $value]['url'] ?? null)
+            : $value;
+    }
+
+    /**
      * Escaptes HTML eines geprüften Werts.
      *
      * @param string|int|float|bool|list<string> $value
      */
     public function valueHtml(CustomFieldDefinition $field, string|int|float|bool|array $value, string $locale = 'de'): string
     {
-        $e = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-
-        return match ($field->type) {
-            // Durch CustomFieldValidator bereits über den Purifier bereinigt.
-            CustomFieldTypes::RICHTEXT => (string) $value,
-            CustomFieldTypes::TEXTAREA => nl2br($e((string) $value), false),
-            CustomFieldTypes::URL => '<a href="' . $e((string) $value) . '" rel="noopener">' . $e((string) preg_replace('#^https?://#i', '', rtrim((string) $value, '/'))) . '</a>',
-            CustomFieldTypes::EMAIL => '<a href="mailto:' . $e((string) $value) . '">' . $e((string) $value) . '</a>',
-            CustomFieldTypes::IMAGE => '<img src="' . $e((string) $value) . '" alt="" loading="lazy" decoding="async">',
-            default => $e($this->valueText($field, $value, $locale)),
-        };
+        return CustomFieldRenderer::html($field, $value, $locale);
     }
 
     /**
-     * Wert als reiner Text (Anzeige, Suche, Revisionsvergleich).
+     * Wert als reiner Text (Anzeige, Suche).
      *
      * @param string|int|float|bool|list<string> $value
      */
     public function valueText(CustomFieldDefinition $field, string|int|float|bool|array $value, string $locale = 'de'): string
     {
-        $english = $locale === 'en';
+        return CustomFieldRenderer::text($field, $value, $locale);
+    }
 
-        return match ($field->type) {
-            CustomFieldTypes::RICHTEXT => trim(html_entity_decode(strip_tags((string) preg_replace('/<(?:br|\/p|\/li|\/h\d|\/div|\/td)\b[^>]*>/i', '$0 ', (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
-            CustomFieldTypes::BOOLEAN => $value ? ($english ? 'Yes' : 'Ja') : ($english ? 'No' : 'Nein'),
-            CustomFieldTypes::DATE => $english ? (string) $value : date('d.m.Y', (int) strtotime((string) $value)),
-            CustomFieldTypes::NUMBER => $english ? CustomFieldValidator::decimal($value) : str_replace('.', ',', CustomFieldValidator::decimal($value)),
-            CustomFieldTypes::SELECT => $field->options[(string) $value] ?? (string) $value,
-            CustomFieldTypes::MULTISELECT => implode(', ', array_map(static fn (string $entry): string => $field->options[$entry] ?? $entry, (array) $value)),
-            default => (string) $value,
-        };
+    /**
+     * Liste der Gruppen mit „Automatisch unter dem Inhalt“ als HTML.
+     *
+     * @param array<string, array{field: CustomFieldDefinition, value: string|int|float|bool|list<string>}> $values
+     */
+    public function listHtml(array $values, string $locale = 'de'): string
+    {
+        return CustomFieldRenderer::list($values, $this->repository->fields(), $locale);
     }
 
     // ── Suche und Revisionen ────────────────────────────────────────────────
@@ -211,12 +333,12 @@ final class CustomFieldService
         return false;
     }
 
-    /** Text der öffentlichen Felder mit „in der Suche“. */
-    public function searchText(?string $json, string $locale = 'de', ?string $contentType = null): string
+    /** Text der öffentlichen Felder mit „in der Suche“. @param array<string, mixed> $row */
+    public function searchText(?string $json, string $locale = 'de', ?string $contentType = null, array $row = []): string
     {
         $parts = [];
-        foreach ($this->publicValues($json, $contentType) as ['field' => $field, 'value' => $value]) {
-            if ($field->searchable && $field->type !== CustomFieldTypes::BOOLEAN && $field->type !== CustomFieldTypes::IMAGE) {
+        foreach ($this->publicValues($json, $contentType, $row, $locale) as ['field' => $field, 'value' => $value]) {
+            if ($field->searchable && CustomFieldTypes::isSearchable($field->type)) {
                 $parts[] = $this->valueText($field, $value, $locale);
             }
         }
@@ -242,7 +364,7 @@ final class CustomFieldService
             $value = $field !== null ? CustomFieldValidator::stored($field, $raw) : null;
             $described[$key] = [
                 'label' => $field !== null ? $field->name : $key,
-                'text' => $field !== null && $value !== null ? $this->valueText($field, $value) : (is_array($raw) ? implode(', ', $raw) : (string) json_encode($raw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
+                'text' => $field !== null && $value !== null ? CustomFieldRenderer::text($field, $value, 'de', true) : (is_array($raw) ? implode(', ', $raw) : (string) json_encode($raw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)),
             ];
         }
 
@@ -259,6 +381,8 @@ final class CustomFieldService
         foreach (array_keys($bag->all()) as $key) {
             if (!isset($fields[$key]) || !$fields[$key]->exportable) {
                 $bag->set($key, null);
+            } elseif (CustomFieldTypes::isReference($fields[$key]->type)) {
+                $bag->set($key, self::mapReferences($bag->get($key), static fn (string $reference): ?string => CustomFieldReferences::getInstance()->portable($reference)));
             }
         }
 
@@ -267,9 +391,10 @@ final class CustomFieldService
 
     /**
      * Werte aus einem Exportpaket über den Bestand legen. Bekannte Felder werden geprüft (Ungültiges entfällt), Werte ohne
-     * Definition bleiben für eine spätere Definition erhalten, Felder außerhalb des Pakets behalten ihren Wert.
+     * Definition bleiben für eine spätere Definition erhalten, Felder außerhalb des Pakets behalten ihren Wert. Benutzer folgen
+     * der Zuordnung der Autoren; ohne Zuordnung entfällt der Verweis, statt auf ein fremdes Konto zu zeigen.
      */
-    public function importJson(?string $importedJson, ?string $storedJson): ?string
+    public function importJson(?string $importedJson, ?string $storedJson, ?ImportContext $context = null): ?string
     {
         $stored = CustomFieldValueBag::fromJson($storedJson);
         if (!$stored->readable()) {
@@ -278,6 +403,13 @@ final class CustomFieldService
         $fields = $this->repository->fields();
         foreach (CustomFieldValueBag::fromJson($importedJson)->all() as $key => $raw) {
             $field = $fields[$key] ?? null;
+            if ($field?->type === CustomFieldTypes::USER) {
+                $raw = self::mapReferences($raw, static function (string $reference) use ($context): ?string {
+                    $mapped = (int) ($context->authorMap[(int) substr($reference, 5)] ?? 0);
+
+                    return $mapped > 0 ? 'user:' . $mapped : null;
+                });
+            }
             $result = $field !== null ? CustomFieldValidator::normalize($field, $raw) : ['value' => $raw, 'error' => null];
             if ($result['error'] === null && $result['value'] !== null) {
                 $stored->set($key, $result['value']);
@@ -285,5 +417,16 @@ final class CustomFieldService
         }
 
         return $stored->fits() ? $stored->toJson() : $storedJson;
+    }
+
+    /** @param callable(string): ?string $map */
+    private static function mapReferences(mixed $value, callable $map): string|array|null
+    {
+        if (!is_array($value)) {
+            return is_string($value) ? $map($value) : null;
+        }
+        $mapped = array_values(array_filter(array_map(static fn (mixed $entry): ?string => is_string($entry) ? $map($entry) : null, $value)));
+
+        return $mapped !== [] ? $mapped : null;
     }
 }

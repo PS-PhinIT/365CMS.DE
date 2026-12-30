@@ -2013,8 +2013,8 @@ class LegalSitesModule
             $features['legal_profile_has_analytics'] = [
                 'active' => $providers !== [],
                 'source' => $providers !== []
-                    ? 'SEO → Analytics: ' . implode(', ', array_map(static fn (string $provider): string => $names[$provider] ?? $provider, $providers))
-                    : 'SEO → Analytics: kein Anbieter konfiguriert',
+                    ? 'SEO → Analysen: ' . implode(', ', array_map(static fn (string $provider): string => $names[$provider] ?? $provider, $providers))
+                    : 'SEO → Analysen: kein Anbieter konfiguriert',
             ];
         } catch (\Throwable) {
         }

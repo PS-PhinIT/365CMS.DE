@@ -386,9 +386,16 @@ final class NewsletterModule
             return ['success' => false, 'error' => (string) __('newsletter.admin.bulk_nothing'), '__redirect' => self::url(['section' => 'subscribers'])];
         }
 
+        $count = $this->repo->bulkSubscribers($action, $ids);
+        \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_CONTENT, 'newsletter.subscribers.bulk', 'Sammelaktion für Newsletter-Abonnenten', 'newsletter_subscriber', null, [
+            'action' => $action,
+            'count' => $count,
+            'ids' => array_slice(array_values(array_filter(array_map('intval', $ids))), 0, 200),
+        ], $action === 'delete' ? 'warning' : 'info');
+
         return [
             'success' => true,
-            'message' => sprintf((string) __('newsletter.admin.bulk_done'), $this->repo->bulkSubscribers($action, $ids)),
+            'message' => sprintf((string) __('newsletter.admin.bulk_done'), $count),
             '__redirect' => self::url(['section' => 'subscribers']),
         ];
     }

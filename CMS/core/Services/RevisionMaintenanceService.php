@@ -1,6 +1,6 @@
 <?php
 /**
- * Zählt und bereinigt Revisionen von Beiträgen und Seiten (seit 4.3.9, Performance → Datenbank-Wartung).
+ * Zählt und bereinigt Revisionen von Beiträgen und Seiten (seit 4.3.9, Einstellungen → Performance → Datenbank).
  *
  * Beim Speichern bleiben je Beitrag und Seite höchstens 30 Revisionen erhalten (PostRevisionService, PageManager). Dieser
  * Dienst senkt den Bestand auf Wunsch auf weniger Revisionen je Inhalt. Es bleiben immer die neuesten.

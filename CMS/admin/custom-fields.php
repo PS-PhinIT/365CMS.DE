@@ -50,7 +50,7 @@ function cms_admin_custom_fields_request_context(CustomFieldsModule $module): ar
         exit;
     }
 
-    return ['section' => $data['view'], 'data' => $data];
+    return ['section' => $data['view'], 'data' => $data, 'page_assets' => ['js' => [cms_asset_url('js/admin-custom-fields.js')]]];
 }
 
 $sectionPageConfig = [

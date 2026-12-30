@@ -1,14 +1,22 @@
 <?php
 /**
- * Editor-Karte „Eigene Felder“ (4.4.0, V44-01) für Beiträge und Seiten. Ohne aktive Felder für den Inhaltstyp entfällt sie,
- * und das Speichern lässt vorhandene Werte unberührt.
+ * Editor-Karte „Eigene Felder“ (4.4.0, V44-01, V44-09) für Beiträge, Seiten und Einträge eigener Typen. Ohne aktive Felder für
+ * den Inhaltstyp entfällt sie, und das Speichern lässt vorhandene Werte unberührt.
  *
- * Erwartet $customFieldsCard = ['type' => 'post'|'page', 'row' => array mit `custom_fields_json`, optional
- * `custom_fields_form` (Rohwerte nach einem abgelehnten Speichervorgang)].
+ * Erwartet $customFieldsCard = ['type' => 'post'|'page'|Schlüssel des Inhaltstyps, 'row' => array mit `custom_fields_json`,
+ * optional `custom_fields_form` (Rohwerte nach einem abgelehnten Speichervorgang)].
+ *
+ * Bedienelemente je Typ: `custom-fields-control.php`. `js/admin-custom-fields.js` ergänzt Auswahlfenster, Suche, Reiter und die
+ * bedingte Anzeige; ohne Skript sind alle Felder sichtbar und als Text bedienbar. Was gilt, entscheidet der Server.
  */
 
 declare(strict_types=1);
 
+use CMS\Auth;
+use CMS\Security;
+use CMS\Services\Content\CustomFields\CustomFieldDefinition;
+use CMS\Services\Content\CustomFields\CustomFieldLocation;
+use CMS\Services\Content\CustomFields\CustomFieldReferences;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
 use CMS\Services\Content\CustomFields\CustomFieldValidator;
@@ -19,16 +27,55 @@ if (!defined('ABSPATH')) {
 }
 
 $cfService = CustomFieldService::getInstance();
-$cfGroups = $cfService->editorGroups((string) $customFieldsCard['type']);
+$cfType = (string) $customFieldsCard['type'];
+$cfGroups = $cfService->editorGroups($cfType, (string) (Auth::getCurrentUser()->role ?? '') ?: null);
 $cfRow = (array) $customFieldsCard['row'];
 $cfJson = is_string($cfRow[CustomFieldService::COLUMN] ?? null) ? $cfRow[CustomFieldService::COLUMN] : null;
-$cfUnknown = $cfService->unknownKeys($cfJson, (string) $customFieldsCard['type']);
+$cfUnknown = $cfService->unknownKeys($cfJson, $cfType);
 if ($cfGroups === [] && $cfUnknown === []) {
     return;
 }
 $cfReadable = CustomFieldValueBag::fromJson($cfJson)->readable();
-$cfValues = $cfService->formValues($cfJson, is_array($cfRow['custom_fields_form'] ?? null) ? $cfRow['custom_fields_form'] : null);
+$cfSubmitted = is_array($cfRow['custom_fields_form'] ?? null) ? $cfRow['custom_fields_form'] : null;
+$cfValues = $cfService->formValues($cfJson, $cfSubmitted ?? ((int) ($cfRow['id'] ?? 0) === 0 && $cfJson === null ? $cfService->defaults($cfType) : null));
 $cfE = static fn (mixed $value): string => htmlspecialchars(is_float($value) ? CustomFieldValidator::decimal($value) : (is_scalar($value) ? (string) $value : ''), ENT_QUOTES, 'UTF-8');
+
+$cfContext = CustomFieldLocation::context($cfType, $cfRow);
+$cfRendered = [];
+$cfConditions = [];
+$cfLocations = [];
+foreach ($cfGroups as $cfGroup) {
+    $cfLocations[$cfGroup['id']] = [
+        'categories' => $cfGroup['locations']['categories'] === [] ? null : array_map(CustomFieldReferences::getInstance()->id(...), $cfGroup['locations']['categories']),
+        'templates' => $cfGroup['locations']['templates'] ?: null,
+    ];
+    foreach ($cfGroup['fields'] as $cfField) {
+        $cfRendered[$cfField->key] = true;
+        if ($cfField->conditions() !== null) {
+            $cfConditions[$cfField->key] = $cfField->conditions();
+        }
+    }
+}
+// Felder, auf die sich Bedingungen beziehen, die in diesem Editor aber fehlen (andere Rolle): mit ihrem gespeicherten Wert.
+$cfFixed = [];
+foreach ($cfConditions as $cfSet) {
+    foreach ($cfSet['rules'] as $cfRule) {
+        if (!isset($cfRendered[$cfRule['field']])) {
+            $cfFixed[$cfRule['field']] = CustomFieldValueBag::fromJson($cfJson)->get($cfRule['field']);
+        }
+    }
+}
+$cfConfig = [
+    'conditions' => (object) $cfConditions,
+    'fixed' => (object) $cfFixed,
+    'locations' => (object) $cfLocations,
+    'categories' => $cfContext['categories'] ?? [],
+    'template' => $cfContext['template'] ?? 'default',
+    'referencesUrl' => '/api/v1/admin/field-references',
+    'referencesToken' => Security::instance()->generateToken(CustomFieldReferences::TOKEN_ACTION),
+    'mediaUrl' => Auth::instance()->isAdmin() ? '/api/media' : '',
+    'mediaToken' => Auth::instance()->isAdmin() ? Security::instance()->generateToken('editorjs_media') : '',
+];
 ?>
 <details class="card cms-edit-card cms-collapsible-card cms-custom-fields-card" id="customFieldsCard">
     <summary class="card-header cms-collapsible-card__summary">
@@ -41,80 +88,52 @@ $cfE = static fn (mixed $value): string => htmlspecialchars(is_float($value) ? C
         <?php else: ?>
             <?php if ($cfGroups !== []): ?>
                 <input type="hidden" name="<?= CustomFieldService::FIELD_PRESENT ?>" value="1">
+                <?php if ($cfContext['template'] !== null && $cfContext['template'] !== ''): ?>
+                    <input type="hidden" name="<?= CustomFieldService::FIELD_TEMPLATE ?>" value="<?= $cfE($cfContext['template']) ?>">
+                <?php endif; ?>
                 <p class="form-hint mt-0">Die Werte gelten für alle Sprachfassungen. Pflichtfelder prüft das CMS beim Einreichen und Veröffentlichen, nicht im Entwurf.</p>
+                <p class="form-hint" data-cf-none hidden>Für die gewählte Kategorie und Vorlage gibt es keine eigenen Felder.</p>
             <?php endif; ?>
-            <?php foreach ($cfGroups as $cfGroup): ?>
-                <fieldset class="mb-3">
+            <?php foreach ($cfGroups as $cfGroup):
+                // Reiter und Akkordeon beginnen einen Abschnitt, der bis zum nächsten reicht.
+                $cfSections = [[null, []]];
+                foreach ($cfGroup['fields'] as $cfField) {
+                    if (CustomFieldTypes::isSection($cfField->type)) {
+                        $cfSections[] = [$cfField, []];
+                    } else {
+                        $cfSections[array_key_last($cfSections)][1][] = $cfField;
+                    }
+                } ?>
+                <fieldset class="mb-3" data-cf-group="<?= (int) $cfGroup['id'] ?>">
                     <legend class="h4 mb-2"><?= $cfE($cfGroup['name']) ?></legend>
-                    <div class="row g-3">
-                        <?php foreach ($cfGroup['fields'] as $cfField):
-                            $cfId = 'customField_' . $cfField->key;
-                            $cfName = CustomFieldService::FIELD_VALUES . '[' . $cfField->key . ']';
-                            $cfValue = $cfValues[$cfField->key] ?? null;
-                            $cfHintId = $cfField->helpText !== '' ? $cfId . 'Hint' : '';
-                            $cfAttrs = ' id="' . $cfE($cfId) . '" name="' . $cfE($cfName) . '"' . ($cfHintId !== '' ? ' aria-describedby="' . $cfE($cfHintId) . '"' : '');
-                            $cfMax = min(CustomFieldTypes::hardLimit($cfField->type), $cfField->maxLength > 0 ? $cfField->maxLength : PHP_INT_MAX);
-                            $cfWide = in_array($cfField->type, [CustomFieldTypes::TEXTAREA, CustomFieldTypes::RICHTEXT], true);
-                            $cfLabel = $cfE($cfField->name) . ($cfField->required ? ' <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden"> (Pflichtfeld)</span>' : '');
-                            ?>
-                            <div class="<?= $cfWide ? 'col-12' : 'col-md-6' ?>">
-                                <?php if ($cfField->type === CustomFieldTypes::BOOLEAN): ?>
-                                    <input type="hidden" name="<?= $cfE($cfName) ?>" value="0">
-                                    <label class="form-check mb-0">
-                                        <input type="checkbox" class="form-check-input" value="1"<?= $cfAttrs ?><?= in_array($cfValue, [true, 1, '1'], true) ? ' checked' : '' ?>>
-                                        <span class="form-check-label"><?= $cfLabel ?></span>
-                                    </label>
-                                <?php elseif ($cfField->type === CustomFieldTypes::MULTISELECT):
-                                    $cfSelected = array_map(static fn (mixed $entry): string => is_scalar($entry) ? (string) $entry : '', is_array($cfValue) ? $cfValue : []); ?>
-                                    <div role="group" aria-labelledby="<?= $cfE($cfId) ?>Label"<?= $cfHintId !== '' ? ' aria-describedby="' . $cfE($cfHintId) . '"' : '' ?>>
-                                        <div class="form-label" id="<?= $cfE($cfId) ?>Label"><?= $cfLabel ?></div>
-                                        <input type="hidden" name="<?= $cfE($cfName) ?>[]" value="">
-                                        <?php foreach ($cfField->options as $cfOption => $cfOptionLabel): ?>
-                                            <label class="form-check form-check-inline">
-                                                <input type="checkbox" class="form-check-input" name="<?= $cfE($cfName) ?>[]" value="<?= $cfE($cfOption) ?>"<?= in_array((string) $cfOption, $cfSelected, true) ? ' checked' : '' ?>>
-                                                <span class="form-check-label"><?= $cfE($cfOptionLabel) ?></span>
-                                            </label>
-                                        <?php endforeach; ?>
-                                    </div>
-                                <?php else: ?>
-                                    <label class="form-label" for="<?= $cfE($cfId) ?>"><?= $cfLabel ?></label>
-                                    <?php if ($cfField->type === CustomFieldTypes::SELECT):
-                                        $cfCurrent = is_scalar($cfValue) ? (string) $cfValue : ''; ?>
-                                        <select class="form-select"<?= $cfAttrs ?>>
-                                            <option value="">– keine Angabe –</option>
-                                            <?php foreach ($cfField->options as $cfOption => $cfOptionLabel): ?>
-                                                <option value="<?= $cfE($cfOption) ?>"<?= (string) $cfOption === $cfCurrent ? ' selected' : '' ?>><?= $cfE($cfOptionLabel) ?></option>
-                                            <?php endforeach; ?>
-                                            <?php if ($cfCurrent !== '' && !isset($cfField->options[$cfCurrent])): ?>
-                                                <option value="<?= $cfE($cfCurrent) ?>" selected><?= $cfE($cfCurrent) ?> (nicht mehr verfügbar)</option>
-                                            <?php endif; ?>
-                                        </select>
-                                    <?php elseif ($cfWide): ?>
-                                        <textarea class="form-control" rows="<?= $cfField->type === CustomFieldTypes::RICHTEXT ? 6 : 4 ?>"<?= $cfField->type === CustomFieldTypes::TEXTAREA ? ' maxlength="' . $cfMax . '"' : '' ?><?= $cfAttrs ?>><?= $cfE($cfValue) ?></textarea>
-                                        <?php if ($cfField->type === CustomFieldTypes::RICHTEXT): ?><div class="form-hint">HTML ist erlaubt und wird beim Speichern bereinigt.</div><?php endif; ?>
-                                    <?php else:
-                                        $cfInput = match ($cfField->type) {
-                                            CustomFieldTypes::NUMBER => ['text', ' inputmode="decimal"'],
-                                            CustomFieldTypes::DATE => ['date', ''],
-                                            // Kein type="url"/"email": Die Prüfung des Browsers kann in der zugeklappten Karte keinen Hinweis zeigen und
-                                            // würde das Speichern stumm verhindern. Der Server prüft und nennt das Feld.
-                                            CustomFieldTypes::URL => ['text', ' inputmode="url" maxlength="' . $cfMax . '" placeholder="https://"'],
-                                            CustomFieldTypes::EMAIL => ['text', ' inputmode="email" maxlength="' . $cfMax . '"'],
-                                            CustomFieldTypes::IMAGE => ['text', ' maxlength="' . $cfMax . '" placeholder="/uploads/…"'],
-                                            default => ['text', ' maxlength="' . $cfMax . '"'],
-                                        }; ?>
-                                        <input type="<?= $cfInput[0] ?>" class="form-control"<?= $cfInput[1] ?><?= $cfAttrs ?> value="<?= $cfE($cfValue) ?>">
-                                    <?php endif; ?>
-                                <?php endif; ?>
-                                <?php if ($cfHintId !== ''): ?><div class="form-hint" id="<?= $cfE($cfHintId) ?>"><?= $cfE($cfField->helpText) ?></div><?php endif; ?>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
+                    <?php foreach ($cfSections as [$cfSection, $cfSectionFields]):
+                        if ($cfSectionFields === []) {
+                            continue;
+                        }
+                        /** @var ?CustomFieldDefinition $cfSection */
+                        if ($cfSection?->type === CustomFieldTypes::ACCORDION): ?>
+                            <details class="cms-cf-accordion" data-cf-section>
+                                <summary><?= $cfE($cfSection->name) ?></summary>
+                        <?php elseif ($cfSection !== null): ?>
+                            <section class="cms-cf-tab" data-cf-section data-cf-tab="<?= $cfE($cfSection->name) ?>">
+                                <h4 class="cms-cf-tab__title"><?= $cfE($cfSection->name) ?></h4>
+                        <?php endif; ?>
+                        <?php if ($cfSection !== null && $cfSection->helpText !== ''): ?><p class="form-hint mt-0"><?= $cfE($cfSection->helpText) ?></p><?php endif; ?>
+                        <div class="row g-3<?= $cfSection === null ? ' mb-3' : '' ?>">
+                            <?php foreach ($cfSectionFields as $cfField) {
+                                require __DIR__ . '/custom-fields-control.php';
+                            } ?>
+                        </div>
+                        <?= $cfSection === null ? '' : ($cfSection->type === CustomFieldTypes::ACCORDION ? '</details>' : '</section>') ?>
+                    <?php endforeach; ?>
                 </fieldset>
             <?php endforeach; ?>
             <?php if ($cfUnknown !== []): ?>
                 <p class="text-secondary small mb-0">Gespeicherte Werte ohne Felddefinition für diesen Inhaltstyp (bleiben erhalten, werden nicht ausgegeben): <?= $cfE(implode(', ', $cfUnknown)) ?></p>
             <?php endif; ?>
+            <script type="application/json" id="customFieldsConfig"><?= json_encode($cfConfig, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
         <?php endif; ?>
     </div>
 </details>
+<script src="<?= $cfE(cms_asset_url('js/field-conditions.js')) ?>" defer></script>
+<script src="<?= $cfE(cms_asset_url('js/admin-custom-fields.js')) ?>" defer></script>

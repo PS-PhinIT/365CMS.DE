@@ -467,7 +467,7 @@ final class SiteSearchService
         if ($candidateIds !== null) {
             $rows = $this->preselectedRows($source, $selectList, $dateExpression, $likeSql, $sourceParams, $likeParams, $candidateIds);
         } else {
-            $sql = "SELECT {$selectList} FROM {$source['table']} {$alias}"
+            $sql = "SELECT {$selectList} FROM " . ($source['from'] ?? $source['table']) . " {$alias}"
                 . " WHERE ({$source['where']}) AND " . $likeSql
                 . " ORDER BY {$dateExpression} DESC LIMIT " . self::CANDIDATE_LIMIT;
             $rows = $source['content'] !== []
@@ -607,7 +607,7 @@ final class SiteSearchService
     private function preselectedRows(array $source, string $selectList, string $dateExpression, string $likeSql, array $sourceParams, array $likeParams, array $candidateIds): ?array
     {
         $alias = $source['alias'];
-        $from = "SELECT {$selectList}, {$dateExpression} AS _search_order FROM {$source['table']} {$alias} WHERE ({$source['where']}) AND ";
+        $from = "SELECT {$selectList}, {$dateExpression} AS _search_order FROM " . ($source['from'] ?? $source['table']) . " {$alias} WHERE ({$source['where']}) AND ";
         $parts = [];
         $params = [];
         if ($candidateIds !== []) {
@@ -855,7 +855,7 @@ final class SiteSearchService
 
         $ids = array_keys($indexIds);
         $alias = $source['alias'];
-        $sql = "SELECT {$selectList} FROM {$source['table']} {$alias}"
+        $sql = "SELECT {$selectList} FROM " . ($source['from'] ?? $source['table']) . " {$alias}"
             . " WHERE ({$source['where']}) AND {$alias}.id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')';
 
         try {

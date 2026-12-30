@@ -64,7 +64,7 @@ if ($order !== []) {
                         <div class="dashboard-sortable-list d-flex flex-column gap-3" id="pluginWidgetList" data-member-sortable-list="1" data-order-input="plugin_widget_order" aria-live="polite">
                             <?php foreach ($pluginWidgets as $widget):
                                 $pluginSlug = (string)($widget['plugin'] ?? '');
-                                $visible = ($settings['member_dashboard_plugin_' . $pluginSlug] ?? '1') === '1';
+                                $visible = ($data['pluginVisibility']['member_dashboard_plugin_' . $pluginSlug] ?? '1') === '1';
                                 $supportsFrontendWidget = !empty($widget['supports_frontend_widget']);
                             ?>
                                 <div class="dashboard-sortable-item card card-sm border" data-sort-key="<?php echo htmlspecialchars($pluginSlug, ENT_QUOTES); ?>">

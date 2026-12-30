@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: API, AJAX und JSON-Endpunkte
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -19,6 +19,7 @@ Admin screens are classic server-rendered forms (Post/Redirect/Get). Asynchronou
 | `GET /api/v1/admin/posts` | Admin + `edit_all_posts` | Beitragsliste: `page`, `limit` (5–100), `status` (`all`, `published`, `scheduled`, `draft`, `private`, `trash`), `sort` |
 | `GET /api/v1/admin/pages` | Admin + `manage_pages` | Seitenliste: `page`, `limit`, `status`, `sort` |
 | `GET /api/v1/admin/users` | Admin + `manage_users` | Benutzerliste: `page`, `limit`, `search`, `role`, `sort` |
+| `GET /api/v1/admin/field-references` | Anmeldung + CSRF `custom_field_references` | Ziele für Verweisfelder im Editor: `field`, `q` |
 | `GET /api/v1/admin/mail/logs` | Admin + `manage_settings` | Mail-Log: `page`, `limit` (10–200), `search`, `status` |
 | `POST /api/v1/admin/mail/test` | Admin + CSRF `admin_mail_api` | Testmail |
 | `POST /api/v1/admin/graph/test` | Admin + CSRF `admin_mail_api` | Microsoft-Graph-Verbindungstest |
@@ -33,7 +34,11 @@ Fehlerantworten sind JSON (`{"error":"…"}`) mit passendem HTTP-Status (401, 40
 | Pfad | CSRF-Aktion | Zweck |
 |---|---|---|
 | `POST /admin/ai-translate-editorjs` | `admin_ai_editorjs_translation` | KI-Übersetzung von Editor.js-Inhalten (blockweise) |
+| `POST /admin/translation-service` | `admin_translation_service` | Übersetzungsdienst (DeepL, Google Translate) für die englische Ansicht; Antwort wie bei der KI-Übersetzung, gespeichert wird nichts |
+| `POST /admin/link-suggestions` | `admin_link_suggestions` | Vorschläge für interne Links zum Text im Editor (4.4.2); nur mit Bearbeitungsrecht am Inhalt, gespeichert wird nichts |
+| `POST /admin/ai-assist` | `admin_ai_assist` | KI-Hilfe im Editor eigener Inhaltstypen (4.4.3); auch für Rollen mit Recht und Kontingent, gespeichert wird nichts |
 | `POST /admin/ai-generate-seo-metadata` | `admin_ai_seo_metadata` | KI-SEO-Metadaten |
+| `POST /admin/media-edit-api` | `admin_media_edit` | Mediathek: `save` (Alternativtext, Fokuspunkt), `crop`, `replace`, `suggest_alt`; Capability `manage_media` |
 | `POST /admin/error-report` | `admin_error_report` | Fehlerbericht speichern |
 | `POST /admin/monitor-cron-runner` | `admin_system_cron_runner` | Cron direkt/Loopback aus dem Admin |
 
@@ -52,6 +57,7 @@ Diese Endpunkte senden `Cache-Control: private`, `X-Robots-Tag: noindex` und ver
 | `GET /admin/post-editor-api?action=token` | wie oben oder `manage_pages`, nur gleiche Herkunft | frisches Token für `admin_post_editor` |
 | `POST /admin/post-editor-api` `action=autosave` | `edit_all_posts`, `edit_own_posts` oder `posts.edit` + `admin_post_editor` | Autosave ([POSTS.md](pages-posts/POSTS.md#revisionen-und-autosave)) |
 | `POST /admin/post-editor-api` `action=restore` | wie oben | Revision wiederherstellen (legt eine neue Revision an) |
+| `POST /admin/post-editor-api` `action=lock_ping`, `lock_takeover`, `lock_release` | Bearbeiten-Recht für den Beitrag bzw. `manage_pages` + `admin_post_editor` | Bearbeitungssperre verlängern, übernehmen, freigeben ([POSTS.md](pages-posts/POSTS.md#gleichzeitiges-bearbeiten)) |
 | `POST /admin/post-editor-api` `action=block_preview` | Bearbeiten-Capability für Beiträge oder `manage_pages` + `admin_post_editor` | Server-Vorschau eines Core-Blocks aus der `EditorJsBlockRegistry` (Felder `type`, `data` und `tunes` als JSON, höchstens 64 bzw. 8 KB): Der Server bereinigt die Daten mit dem Sanitizer des Blocks und rendert im Kontext `preview`, Antwort `{"success":true,"html":"…"}`. Unbekannter Typ `404`, zu groß `413`, kein gültiges JSON `422`. Im Browser über `window.CMSBlockPreview.render(type, data, tunes)` ([../assets/js/README.md](../assets/js/README.md)) |
 
 Die Plugin-Zuweisung (`/admin/plugin-assignment`, `manage_settings`, CSRF `admin_plugin_assignment`) ist ein klassisches Formular mit PRG, kein JSON-Endpunkt.

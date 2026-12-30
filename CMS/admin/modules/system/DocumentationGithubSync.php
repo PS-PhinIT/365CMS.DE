@@ -526,18 +526,6 @@ final class DocumentationGithubSync
         return $this->sanitizeLogString(($host !== '' ? $host : 'invalid-host') . $path, self::MAX_LOG_VALUE_LENGTH);
     }
 
-    private function sanitizePathForLog(string $path): string
-    {
-        $normalizedPath = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $path);
-        $normalizedRepoRoot = rtrim(str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $this->repoRoot), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-
-        if (str_starts_with($normalizedPath, $normalizedRepoRoot)) {
-            $normalizedPath = substr($normalizedPath, strlen($normalizedRepoRoot)) ?: 'repo-root';
-        }
-
-        return $this->sanitizeLogString($normalizedPath, self::MAX_LOG_VALUE_LENGTH);
-    }
-
     private function sanitizeLogString(string $value, int $maxLength): string
     {
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', trim($value)) ?? '';

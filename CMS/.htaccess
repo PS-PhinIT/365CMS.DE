@@ -226,6 +226,7 @@ AddDefaultCharset UTF-8
     AddType font/otf .otf
     AddType image/avif .avif
     AddType image/webp .webp
+    AddType text/vtt .vtt
 </IfModule>
 
 # Kompression – Brotli (bevorzugt) + Gzip/Deflate als Fallback (M-09)

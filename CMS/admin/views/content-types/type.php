@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\Content\Types\ContentTypeDefinition;
+use CMS\Services\SEO\EntrySchema;
 
 $ctInput = static function (string $name, string $label, string $hint = '', bool $required = false, int $max = 150) use ($ctValues, $ctE): string {
     $id = 'ct' . str_replace('_', '', ucwords($name, '_'));
@@ -32,6 +33,8 @@ $ctFlags = [
 $ctIconNames = ['box' => 'Kiste', 'list-details' => 'Liste', 'photo' => 'Bild', 'calendar' => 'Kalender', 'tags' => 'Etiketten', 'users' => 'Personen', 'star' => 'Stern', 'book' => 'Buch', 'map' => 'Karte', 'building' => 'Gebäude'];
 $ctEntries = (int) ($ctData['entries'] ?? 0);
 $ctGroups = (array) ($ctData['field_groups'] ?? []);
+$ctSchema = (array) ($ctValues['schema'] ?? []);
+$ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
 ?>
 <div class="row g-4">
     <div class="col-lg-8">
@@ -103,6 +106,63 @@ $ctGroups = (array) ($ctData['field_groups'] ?? []);
                     </div>
                 </div>
             </div>
+
+            <?php if ($ctId > 0): ?>
+                <div class="card mb-4 ct-schema" id="schema">
+                    <div class="card-header"><h3 class="card-title">Strukturierte Daten</h3></div>
+                    <div class="card-body">
+                        <label class="form-label" for="ctSchemaType">Art der Einträge</label>
+                        <select class="form-select" id="ctSchemaType" name="schema[type]" aria-describedby="ctSchemaTypeHint">
+                            <option value="">Allgemeine Seite</option>
+                            <?php foreach (EntrySchema::TYPES as $ctKind => [$ctKindLabel]): ?>
+                                <option value="<?= $ctE($ctKind) ?>"<?= ($ctSchema['type'] ?? '') === $ctKind ? ' selected' : '' ?>><?= $ctE($ctKindLabel) ?> (<?= $ctE($ctKind) ?>)</option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-hint" id="ctSchemaTypeHint">Suchmaschinen erkennen damit Standorte, Termine, Stellen und Produkte. Titel, Kurztext und Beitragsbild kommen aus dem Eintrag, alles andere aus eigenen Feldern.</div>
+                        <?php foreach (EntrySchema::TYPES as $ctKind => [$ctKindLabel, $ctProperties]): ?>
+                            <?php $ctActive = ($ctSchema['type'] ?? '') === $ctKind; ?>
+                            <fieldset class="ct-schema__map mt-4" data-schema="<?= $ctE($ctKind) ?>">
+                                <legend class="form-label">Angaben für <?= $ctE($ctKindLabel) ?></legend>
+                                <div class="table-responsive">
+                                    <table class="table table-vcenter mb-2">
+                                        <thead><tr><th scope="col">Angabe</th><th scope="col">Eigenes Feld</th><th scope="col">Fester Wert, wenn das Feld leer ist</th></tr></thead>
+                                        <tbody>
+                                            <?php foreach ($ctProperties as $ctProperty => [$ctPropertyLabel, $ctPropertyKind]): ?>
+                                                <?php
+                                                $ctMapped = $ctActive ? (string) ($ctSchema['map'][$ctProperty] ?? '') : '';
+                                                $ctOptions = array_filter($ctSchemaFields, static fn ($field): bool => EntrySchema::accepts($ctPropertyKind, $field));
+                                                ?>
+                                                <tr>
+                                                    <th scope="row" class="fw-normal"><?= $ctE($ctPropertyLabel) ?><?= in_array($ctProperty, EntrySchema::REQUIRED[$ctKind], true) ? ' <span class="badge bg-blue-lt">Pflicht</span>' : '' ?></th>
+                                                    <td>
+                                                        <select class="form-select" name="schema[map][<?= $ctE($ctKind) ?>][<?= $ctE($ctProperty) ?>]" aria-label="Feld für <?= $ctE($ctPropertyLabel) ?>">
+                                                            <option value="">Kein Feld</option>
+                                                            <?php foreach ($ctOptions as $ctField): ?>
+                                                                <option value="<?= $ctE($ctField->key) ?>"<?= $ctMapped === $ctField->key ? ' selected' : '' ?>><?= $ctE($ctField->name) ?></option>
+                                                            <?php endforeach; ?>
+                                                            <?php if ($ctMapped !== '' && !isset($ctOptions[$ctMapped])): ?>
+                                                                <option value="<?= $ctE($ctMapped) ?>" selected><?= $ctE($ctMapped) ?> (nicht mehr passend)</option>
+                                                            <?php endif; ?>
+                                                        </select>
+                                                    </td>
+                                                    <td>
+                                                        <?php if (EntrySchema::allowsFixed($ctPropertyKind)): ?>
+                                                            <input type="text" class="form-control" maxlength="255" name="schema[fixed][<?= $ctE($ctKind) ?>][<?= $ctE($ctProperty) ?>]" value="<?= $ctE($ctActive ? ($ctSchema['fixed'][$ctProperty] ?? '') : '') ?>" aria-label="Fester Wert für <?= $ctE($ctPropertyLabel) ?>">
+                                                        <?php else: ?>
+                                                            <span class="text-secondary">–</span>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </fieldset>
+                        <?php endforeach; ?>
+                        <p class="form-hint mb-0">Zur Auswahl stehen nur öffentliche Felder dieses Typs mit passender Feldart. Fehlt einem Eintrag eine Pflichtangabe, bleibt es bei der allgemeinen Seite; im Editor des Eintrags steht, was fehlt. Öffnungszeiten je Zeile eintragen, zum Beispiel „Mo–Fr 9:00–12:00, 13:00–17:00“.</p>
+                    </div>
+                </div>
+            <?php endif; ?>
 
             <div class="d-flex gap-2 mb-4">
                 <button type="submit" class="btn btn-primary"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $ctId > 0 ? 'Speichern' : 'Inhaltstyp anlegen' ?></button>

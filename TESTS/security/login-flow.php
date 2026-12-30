@@ -56,7 +56,7 @@ T::run('4.3.0 W4.5: Anmeldung mit Firmenkonto unter derselben Sperre wie der Pas
 
     $record = strpos($ldap, "Security::recordDbRateLimitAttempt(\$clientIp, 'login', \$username);");
     $check = strpos($ldap, "checkDbRateLimit(\$clientIp, 'login', \$maxLoginAttempts + 1, \$loginLockout)");
-    $delay = strpos($ldap, '$this->delayRepeatedAccountFailures($accountKey, $username)');
+    $delay = strpos($ldap, '$this->delayRepeatedAccountFailures($accountKey, $username, $this->loginAccountKey($username))');
     // Audit 4.3 REST-05: Aufruf mit dem Wächter der Sperre je Verzeichniskonto.
     $verify = strpos($ldap, '$authManager->authenticateViaLdap($username, $password, $remember, $guard)');
     T::check($record !== false && $check !== false && $delay !== false && $verify !== false && $record < $check && $check < $delay && $delay < $verify, 'Eintrag im IP-Limit „login“, Limitprüfung und Kontoverzögerung vor der LDAP-Prüfung');

@@ -206,7 +206,7 @@ function time_ago(string|int $datetime, ?string $locale = null): string {
     if (preg_match('/^[a-z]{2}(?:_[a-z]{2})?$/', $locale) !== 1) {
         $locale = 'de';
     }
-    $english = str_starts_with($locale, 'en');
+    $english = !str_starts_with($locale, 'de');
 
     $diff = time() - $timestamp;
     $unit = static function (int $count, string $de, string $dePlural, string $en) use ($english): string {

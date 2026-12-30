@@ -1,6 +1,7 @@
 <?php
 /**
- * Formulare im Betrieb: zu große Absendungen, wirksame Dateigrenze, Platzhalter und Löschen samt wartender Mails.
+ * Formulare im Betrieb: zu große Absendungen, wirksame Dateigrenze, Platzhalter und Löschen samt wartender Mails; dazu
+ * Vorlagen, bedingte Anzeige, Empfängerregeln und die Widerrufs- und Kündigungsfunktion (rules.php, templates.php).
  *
  * Braucht `CMS_TEST_DB_HOST`/`CMS_TEST_DB_USER` (LiveSite); ohne Datenbank läuft nur Teil 1.
  *
@@ -30,6 +31,8 @@ T::run('Platzhalter: unbekannte verschwinden, eingegebener Text bleibt', static 
     T::same('Hallo Ada, : Text mit {name} und {field:x} und {irgendwas}', FormMailer::replace('Hallo {name}, {vorname}{field:alt}: {message}', $vars), 'nur die Vorlage wird bereinigt');
     T::same('{ kein Platzhalter } {1}', FormMailer::replace('{ kein Platzhalter } {1}', $vars), 'andere Klammern bleiben');
 });
+
+require __DIR__ . '/rules.php';
 
 if (!LiveSite::configured()) {
     T::info('Teil 2 ' . LiveSite::skipNotice());
@@ -74,5 +77,7 @@ T::run('Eingang löschen entfernt auch seine Mails', static function () use ($si
     T::same('1ja', trim($output), 'beide Löschwege melden Erfolg');
     T::same(['andere', 'geheim 12'], $pdo->query('SELECT body FROM cms_mail_queue ORDER BY body')->fetchAll(PDO::FETCH_COLUMN), 'fremde Mails bleiben');
 });
+
+require __DIR__ . '/templates.php';
 
 T::finish();

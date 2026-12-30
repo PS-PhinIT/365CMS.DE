@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
 $tags = $data['tags'] ?? [];
 $tagOptions = $data['tagOptions'] ?? [];
 $counts = $data['counts'] ?? [];
+$tagSearch = (string) ($data['search'] ?? '');
+$listUrl = (string) ($listUrl ?? '/admin/post-tags');
 $editTag = $editTag ?? ($data['editTag'] ?? null);
 $formValues = is_array($formValues ?? null) ? $formValues : [];
 $formAlert = is_array($formAlert ?? null) ? $formAlert : null;
@@ -84,7 +86,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
     </div>
 </div>
 
-<div class="page-body" data-taxonomy-panel-root data-taxonomy-list-url="/admin/post-tags">
+<div class="page-body" data-taxonomy-panel-root data-taxonomy-list-url="<?php echo htmlspecialchars($listUrl, ENT_QUOTES); ?>">
     <div class="container-xl">
         <?php if (!empty($alert)): ?>
             <?php $alertData = $alert; $alertMarginClass = 'mb-3'; require __DIR__ . '/../partials/flash-alert.php'; ?>
@@ -123,6 +125,10 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                             <h3 class="card-title content-entity-card-title mb-0">Vorhandene Tags</h3>
                             <p class="content-entity-card-subtitle">Ausgewählte Tags können gesammelt gelöscht werden; bei Beitragsbezug ist ein Ersatztag Pflicht.</p>
                         </div>
+                        <form method="get" action="/admin/post-tags" class="ms-auto d-flex gap-2" role="search">
+                            <input type="search" class="form-control form-control-sm" name="q" value="<?php echo htmlspecialchars($tagSearch, ENT_QUOTES); ?>" maxlength="100" placeholder="Name oder Slug" aria-label="Tags suchen">
+                            <button type="submit" class="btn btn-sm">Suchen</button>
+                        </form>
                     </div>
                     <input type="hidden" form="bulkTagForm" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
                     <input type="hidden" form="bulkTagForm" name="action" value="bulk_delete_tags">
@@ -134,12 +140,12 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                     <th>Name</th>
                                     <th>Slug</th>
                                     <th>Beiträge</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if ($tags === []): ?>
-                                    <tr><td colspan="5" class="text-secondary text-center py-4">Noch keine Tags vorhanden.</td></tr>
+                                    <tr><td colspan="5" class="text-secondary text-center py-4"><?php echo $tagSearch !== '' ? 'Kein Tag gefunden.' : 'Noch keine Tags vorhanden.'; ?></td></tr>
                                 <?php endif; ?>
                                 <?php foreach ($tags as $tag): ?>
                                     <tr class="content-listing-table__row">
@@ -156,7 +162,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                                         <td><?php echo (int) ($tag['post_count'] ?? 0); ?></td>
                                         <td class="table-actions content-listing-table__actions-cell">
                                             <div class="table-row-actions">
-                                                <a href="<?php echo htmlspecialchars('/admin/post-tags?edit=' . (int) ($tag['id'] ?? 0), ENT_QUOTES); ?>" class="btn btn-outline-secondary btn-sm">Bearbeiten</a>
+                                                <a href="<?php echo htmlspecialchars(cms_admin_post_tags_target_url((int) ($tag['id'] ?? 0)), ENT_QUOTES); ?>" class="btn btn-outline-secondary btn-sm">Bearbeiten</a>
                                                 <form method="post" class="js-delete-tag-form"
                                                       data-tag-id="<?php echo (int) ($tag['id'] ?? 0); ?>"
                                                       data-tag-name="<?php echo htmlspecialchars((string) ($tag['name'] ?? ''), ENT_QUOTES); ?>"
@@ -173,6 +179,14 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                             </tbody>
                         </table>
                     </div>
+                    <?php
+                    $listPagination = $data['pagination'] ?? [];
+                    $listPaginationUrl = '/admin/post-tags';
+                    $listPaginationQuery = ['q' => $tagSearch];
+                    $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+                    $listPaginationLabel = 'Tags';
+                    require __DIR__ . '/../partials/list-pagination.php';
+                    ?>
                 </div>
         </div>
     </div>
@@ -180,7 +194,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
 
 <div class="taxonomy-slide-backdrop" data-taxonomy-backdrop></div>
 <aside class="taxonomy-slide-panel" data-taxonomy-panel aria-hidden="true">
-    <form method="post" action="/admin/post-tags" data-taxonomy-form novalidate>
+    <form method="post" action="<?php echo htmlspecialchars($listUrl, ENT_QUOTES); ?>" data-taxonomy-form novalidate>
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
         <input type="hidden" name="action" value="save_tag">
         <input type="hidden" name="tag_id" value="<?php echo $editTagId; ?>" data-taxonomy-field="tag_id">
@@ -248,11 +262,6 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                         <label class="form-label" for="replacementTagId">Neuer Tag für betroffene Beiträge</label>
                         <select class="form-select" id="replacementTagId" name="replacement_tag_id">
                             <option value="0">Bitte auswählen…</option>
-                            <?php foreach ($deleteTagOptions as $tagOption): ?>
-                                <option value="<?php echo (int) ($tagOption['id'] ?? 0); ?>">
-                                    <?php echo htmlspecialchars((string) ($tagOption['name'] ?? ''), ENT_QUOTES); ?>
-                                </option>
-                            <?php endforeach; ?>
                         </select>
                         <div class="form-hint">Beiträge mit diesem Tag werden vor dem Löschen auf den gewählten Ersatztag umgestellt.</div>
                     </div>

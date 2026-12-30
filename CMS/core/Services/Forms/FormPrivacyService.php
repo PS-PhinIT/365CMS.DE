@@ -2,9 +2,9 @@
 /**
  * DSGVO-Anbindung der Formulareingänge: Auskunft (Art. 15/20) und Löschung (Art. 17).
  *
- * - `dsgvo_export_data($userId, $email)` (Admin → DSGVO-Anfragen → „Abschließen & exportieren“) schreibt alle
+ * - `dsgvo_export_data($userId, $email)` (Einstellungen → Auskunft & Löschen → „Abschließen & exportieren“) schreibt alle
  *   Eingänge der Person (Konto-ID oder E-Mail-Adresse) als JSON in die private Ablage
- *   (`private/forms/privacy-exports/`). Die Datei steht unter Inhalte → Formulareingänge → „DSGVO-Exporte“
+ *   (`private/forms/privacy-exports/`). Die Datei steht unter Formulare → Eingänge → „DSGVO-Exporte“
  *   zum Herunterladen bereit und wird nach EXPORT_KEEP_DAYS Tagen automatisch entfernt.
  * - `dsgvo_delete_data($userId, $email)` löscht die Eingänge der Person samt hochgeladener Dateien.
  * - `MemberService::exportUserData()` (Selbstauskunft im Mitgliederbereich) erhält die Eingänge des Kontos.

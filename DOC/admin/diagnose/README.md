@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Diagnose & Protokolle
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -37,7 +37,7 @@ Der alte Link `/admin/cms-logs` leitet auf `/admin/logs` um.
 | Speichernutzung | `/admin/monitor-disk-usage` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md) |
 | Geplante Aufgaben | `/admin/monitor-scheduled-tasks` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md) |
 | Systemprüfung | `/admin/monitor-health-check` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md) |
-| Alarme (bis 4.2 „E-Mail-Benachrichtigungen“) | `/admin/monitor-email-alerts` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md#seite-monitoring--alarme) |
+| Alarme (bis 4.2 „E-Mail-Benachrichtigungen“) | `/admin/monitor-email-alerts` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md#seite-website-zustand--alarme) |
 | Warnungen (Warnzentrale) | `/admin/monitor-warnings` | [../system-settings/MONITORING.md](../system-settings/MONITORING.md) |
 
 ### Kategorien „Sicherheit“, „System“ und „Hilfe“

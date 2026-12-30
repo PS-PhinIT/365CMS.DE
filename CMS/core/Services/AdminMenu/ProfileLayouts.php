@@ -157,7 +157,7 @@ final class ProfileLayouts
                     ...self::legalItems(),
                     ...self::performanceItems(),
                     'ai.settings',
-                    'system.backup-settings', 'system.webhooks',
+                    'system.backup-settings', 'system.webhooks', 'system.api-integrations',
                 ], LayoutValidator::DISPLAY_TILES),
                 self::group('health', 'Website-Zustand', 'heart-rate-monitor', self::reportItems(), LayoutValidator::DISPLAY_TILES),
             ],
@@ -232,7 +232,7 @@ final class ProfileLayouts
                     ...self::performanceItems(),
                     'media.settings',
                     'ai.settings',
-                    'system.backups', 'system.backup-settings', 'system.webhooks', 'system.content-exchange', 'system.search-index',
+                    'system.backups', 'system.backup-settings', 'system.webhooks', 'system.api-integrations', 'system.content-exchange', 'system.search-index',
                 ], LayoutValidator::DISPLAY_TILES),
                 self::group('reports', 'Berichte', 'report-analytics', self::reportItems(), LayoutValidator::DISPLAY_TILES),
             ],
@@ -252,7 +252,7 @@ final class ProfileLayouts
     {
         return [
             'seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social',
-            'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical',
+            'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links', 'seo.internal-links',
         ];
     }
 

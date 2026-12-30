@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-29 | **Aktueller Release:** 4.3.11 (PR 248 offen) | **Aktuelles Schema:** v29 (Entwicklungsstand 4.4: v30)
+> **Stand:** 2026-12-29 | **Letzter Stand auf `main`:** 4.4 in Entwicklung | **Paket:** 4.4.0 (Schema v30), gebaut, noch nicht veröffentlicht
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -21,16 +21,16 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Community P1 | ✅ in 4.2.0 ausgeliefert, Schema v27; Abnahme 42X-01 bis 42X-15 abgeschlossen | Screenreader-Stichprobe (42X-04), Theme-Patch im externen Theme (42X-01) |
 | Community P2/P3 | 🟡 offen | Siehe Community-Roadmap |
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
-| Felder/Typen (Inhaltsplattform B) | 🟡 4.4 Wellen 1 und 2 (eigene Felder, eigene Inhaltstypen) umgesetzt, nicht veröffentlicht | Welle E3: Ausbau auf über 30 Feldtypen |
-| Ergänzungen 4.4.0 vom 29.12.2026 | 🔴 geplant: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | Welle E1: Fehler im Bestand |
+| Felder/Typen (Inhaltsplattform B) | ✅ in 4.4.0: eigene Felder (32 Typen) und eigene Inhaltstypen | Stufe 3 (Wiederholung, Gruppe) in einem eigenen Release |
+| Ergänzungen 4.4.0 vom 29.12.2026 | ✅ in 4.4.0: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | – |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
 | Zwischenaudit je Version | 🟡 läuft für 4.4 ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 |
-| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen am Bestand erscheinen als 4.3.x |
-| Mehrsprachigkeit (Inhaltsplattform C) | 🔴 für 4.4.0 eingeplant | Architektur erst nach B |
-| Live Editor Preview | 🔴 für 4.4.0 eingeplant | CSP-sichere Split-View im Editor |
-| Managed Public API | 🔴 für 4.4.0 eingeplant | Client Credentials/API-Keys, Scopes und OpenAPI |
+| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 bis A9 fertig ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
+| Mehrsprachigkeit (Inhaltsplattform C) | ✅ in 4.4.0 | Formulare, Newsletter und Feeds nur bei Bedarf |
+| Live Editor Preview | ✅ in 4.4.0 | – |
+| Managed Public API | ✅ in 4.4.0, nur lesend | Schreibende Endpunkte nach Bedarf |
 | Link-Eigenschaften im Editor, Kennzeichnung „Anzeige“ | ✅ in 4.3.5 ausgeliefert (27.12.2026, [v4/4.3.5-README.md](v4/4.3.5-README.md), Schema bleibt v28); Entscheidungen D435-01 … D435-22 angenommen | Kennzeichnung für Seiten (Dienst vorbereitet), Bildschirmleser-Stichprobe des Link-Panels |
 | Audit 4.3.x (4.3.6) | ✅ in 4.3.6 ausgeliefert (28.12.2026, [v4/4.3.6-README.md](v4/4.3.6-README.md), Schema v29): alle 179 Befunde aus dem Katalog [v4/4.3.6-AUDIT.md](v4/4.3.6-AUDIT.md) in AP-436-01 … AP-436-23 umgesetzt; Entscheidungen F8-1, F8-3 … F8-13 wie vorgeschlagen | für 4.4 vorgemerkt: Sperre von `cron.php` als root, globale Zeitzone, KI für Redakteure |
 
@@ -99,16 +99,17 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 - [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4/4.3.6-README.md](v4/4.3.6-README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
 - [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4/4.3.6-ADVISORIES.md](v4/4.3.6-ADVISORIES.md)).
-- [ ] Offen über 4.3.6 hinaus: siehe [v4/4.3.6-README.md](v4/4.3.6-README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; für 4.4 vorgemerkt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4), KI-Funktionen für Redakteure (F8-8).
+- [ ] Offen über 4.3.6 hinaus: siehe [v4/4.3.6-README.md](v4/4.3.6-README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; mit 4.4.0 erledigt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4); mit 4.4.3 erledigt: KI-Funktionen für weitere Rollen (F8-8).
 
 ### Inhaltsplattform
 
 - [x] Teil B: Feldgruppen und wiederverwendbare Feldtypen für bestehende Inhaltstypen (Beiträge, Seiten; 29.12.2026, Suite `custom-fields`).
 - [x] Teil B: Eigene Inhaltstypen mit Editor, Routing, Vorlagen, Papierkorb, Suche und Austausch (29.12.2026, Suite `content-entries`).
 - [ ] Teil B: Offene Entscheidungen zu Code-/UI-Definitionen und Kommentaren festlegen.
-- [ ] Teil C: Sprachmodell und Migration von festen `*_en`-Spalten auf beliebige Sprachen.
-- [ ] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
-- [ ] Teil C: Funktionsbereiche Formulare, Downloads, Knowledgebase, Newsletter und Feeds migrieren.
+- [x] Teil C: Sprachmodell und Migration von festen `*_en`-Spalten auf beliebige Sprachen.
+- [x] Teil C: Sprachverwaltung, Routing, Sitemaps, Suche und Übersetzungsstatus je Sprache.
+- [x] Teil C: Downloads und Knowledgebase mehrsprachig und mit eigenen Feldern (29.12.2026, Suite `feature-translations`).
+- [ ] Teil C: Formulare, Newsletter und Feeds nur bei Bedarf migrieren.
 
 Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengeführt.
 
@@ -117,15 +118,20 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] W1: Custom Fields für Beiträge und Seiten, Schema v30 (29.12.2026); Gate geprüft mit den Suiten `custom-fields` und `schema-v30`.
 - [x] W2: Eigene Inhaltstypen mit Custom Fields (29.12.2026); Gate geprüft mit der Suite `content-entries`.
 - [x] Bestandsprüfung für die Ergänzungen vom 29.12.2026: Befunde in [v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung).
-- [ ] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; offen sind 15 und 17.
-- [ ] E2: Backup-Zeitplan (V44-07) umgesetzt; Performance mit kritischem CSS (V44-08) offen.
-- [ ] E3: Feldtypen Stufe 1 und 2, Formularvorlagen und -mails (V44-09, V44-10).
-- [ ] E4: Tabellenvorlagen, Editor-Namen, Video, Broken Link Checker (V44-12 bis V44-15).
-- [ ] N-Sprachen-Modell mit DE/EN-Kompatibilität, SEO je Sprache, Menüs und Übersetzungsdiensten (W3, V44-02, V44-11).
-- [ ] Live-Splitscreen-Vorschau im Redaktionseditor.
-- [ ] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI.
-- [ ] Vorgriffe auf 5.0 in 4.4.0: V50-07, V50-41, V50-64, Widerrufs- und Kündigungsfunktion ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
-- [ ] 4.4.1 Medien, 4.4.2 SEO und Sprachen, 4.4.3 Sicherheit.
+- [x] E1: Fehler aus der Bestandsprüfung beheben (V44-06). Sieben Punkte sind mit 4.3.10 erledigt ([PR 247](https://github.com/PS-PhinIT/365CMS.DE/pull/247)); Nr. 16 ist im 4.4-Zweig behoben, Nr. 14 wandert zu V44-05; 15 ist eingegrenzt (D44-34), 17 behoben (29.12.2026).
+- [x] E2: Backup-Zeitplan (V44-07), Performance mit kritischem CSS (V44-08) und Vorab-Laden (V50-64) (29.12.2026); Gates geprüft mit den Suiten `backup-schedule` und `page-loading` und Bildvergleichen im Browser.
+- [x] E3: Feldtypen Stufe 1 und 2 (V44-09), Formularvorlagen, -mails, Widerruf und Kündigung (V44-10) (29.12.2026); Gates geprüft mit den Suiten `custom-fields` und `forms` und im Browser. Offen für den Betreiber: anwaltliche Prüfung der Rechtstexte.
+- [x] E4: Tabellenvorlagen mit CSV-Import (V44-12, V44-06 Nr. 8) und Editor-Namen (V44-13) erledigt (29.12.2026, Suite `site-tables`); Video (V44-14) erledigt (Suite `video`); Broken Link Checker (V44-15, V44-06 Nr. 9) erledigt (Suite `link-checker`).
+- [x] W3: Sprachmodell mit weiteren Sprachen, SEO je Sprache und Ausgabe erledigt (V44-02, V44-11.1, V44-06 Nr. 4, 29.12.2026; Suite `translations` mit Französisch und Italienisch); Menüs, Begriffe, Hub-Sites und Einträge erledigt (V44-11.2/.3, Suite `translation-texts`); DeepL und Google Translate erledigt (V44-11.4/.5, Suite `translation-service`; echte Anfragen mit gültigem Schlüssel stehen aus); Zeitzone (V44-05, V44-06 Nr. 14) und Datumsformat im Theme erledigt (Suite `site-timezone`); KI-Crawler und `llms.txt` erledigt (V50-41, Suite `ai-crawlers`).
+- [x] Live-Splitscreen-Vorschau im Redaktionseditor (Welle W4, 29.12.2026).
+- [x] Managed Public REST API mit Client Credentials/API-Keys und OpenAPI (Welle W5, 29.12.2026, Suite `public-api`).
+- [x] W6: Downloads und Wissensdatenbank, Abnahme A9 und Paket 4.4.0 (29.12.2026; [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a9)). Veröffentlichung durch den Betreiber.
+- [x] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; Widerrufs- und Kündigungsfunktion mit E3 erledigt; V50-41 erledigt; V50-07 erledigt (29.12.2026, Suite `edit-lock`) ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
+- [x] 4.4.1 Medien: Fokuspunkt und Zuschnitt, Upload in Teilstücken, Datei ersetzen, Alternativtext-Vorschläge (V50-16 bis V50-19, 29.12.2026, Suite `media-editing`). Offen: Vorschläge mit einem echten KI-Anbieter prüfen.
+- [x] 4.4.2 SEO und Sprachen: Google Consent Mode v2, strukturierte Daten aus Feldern, interne Linkvorschläge, Fachglossar und XLIFF (V50-29, V50-39, V50-40, V50-44, 30.12.2026, Suiten `analytics-consent`, `entry-schema`, `internal-links`, `translation-exchange`). Offen: Test für Rich-Suchergebnisse an einer öffentlichen Seite, XLIFF-Rundlauf mit einem Übersetzungsprogramm.
+- [x] 4.4.3 Sicherheit: Fehlerschutz mit abgesichertem Modus, Dateiprüfung, bekannte Geräte und geleakte Passwörter, Stückliste, KI-Hilfe für weitere Rollen, LDAP-Verzögerung (V50-54, V50-55, V50-56, V50-61, F8-8, 30.12.2026, Suiten `plugin-guard`, `file-integrity`, `known-devices`, `sbom`, `ai-role-access`). Offen: Einstufung nach dem Cyber Resilience Act (rechtlich), Abfrage bei Have I Been Pwned an einer echten Installation, LDAP-Anmeldung gegen ein echtes Verzeichnis.
+- [x] 4.4.4 Audit A3 bis A5: Funktionen, Lücken, Verweise (30.12.2026, Suite `release-4.4.4`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a3-bis-a5)).
+- [x] 4.4.5 Audit A6 bis A8: Variablen und Konfiguration, Leistung, Best Practice (30.12.2026, Suite `release-4.4.5`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a6-bis-a8)).
 
 ### Releases 4.5 bis 5.0
 

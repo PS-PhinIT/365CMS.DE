@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -26,7 +26,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 | Fachlogik | `CMS/admin/modules/pages/PagesModule.php` |
 | Listenansicht | `CMS/admin/views/pages/list.php` |
 | Editor | `CMS/admin/views/pages/edit.php` |
-| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php` |
+| Gemeinsame Editor-Partials | `CMS/admin/views/partials/content-*.php`, `featured-image-picker.php`, `edit-guard.php`, `live-preview.php` ([Live-Vorschau](POSTS.md#live-vorschau)) |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/page-editor.js`, `edit-guard.js`, `live-preview.js`, `CMS/assets/css/admin-editor-tools.css` |
 | Request-Shell | `CMS/admin/partials/section-page-shell.php` |
 | Frontend-Ausgabe | `CMS/core/PageManager.php`, `CMS/core/Routing/PublicRouter.php` |
 
@@ -69,6 +70,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 **DE → EN kopieren** (`copy_de_to_en`): Übernimmt Titel und Inhalt der deutschen Fassung in die englischen Felder. Editor.js-Block-IDs werden dabei entfernt, damit es keine doppelten IDs gibt. Die Seite muss vorher gespeichert sein.
 
 **Revisionen:** Bei jedem Speichern entsteht ein Eintrag in `cms_page_revisions`. Der Editor zeigt die letzten Revisionen mit Autor, Zeitpunkt, geänderten Feldern und einer Gegenüberstellung „Aktuell / Revision“ (Text-Diff bzw. Block-Zusammenfassung für Editor.js-Inhalte).
+
+**Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite.
 
 **KI-Helfer (optional):**
 - Übersetzung (`/admin/ai-translate-editorjs`, Token `admin_ai_editorjs_translation`): nur, wenn das Core-Modul `ai_services` aktiv ist.
@@ -115,9 +118,10 @@ Bei `ThemeManager::render('page', …)` löst `PageTemplateService` die gespeich
 - **Statuswechsel:** Jeder Statuswechsel beim Speichern, Freigeben oder per Sammelaktion löst `cms_content_status_changed` (`$type, $id, $from, $to, $userId`) aus; daraus entstehen die Webhook-Ereignisse `content.published` und `content.submitted` ([../system-settings/WEBHOOKS.md](../system-settings/WEBHOOKS.md)).
 - **Links bearbeiten:** Adresse, neuer Tab und Linkbeziehung (`nofollow`, `sponsored`, `ugc` u. a.) über das Panel „Link-Eigenschaften“: Zeiger über den Link halten, **Strg+K** (macOS **⌘+K**) mit dem Cursor im Link oder „Link“ in der Auswahl-Leiste; Button und Link-Karte haben eine eigene „Linkbeziehung“ (seit 4.3.5, Bedienung in [POSTS.md](POSTS.md#links-im-editor-link-eigenschaften)).
 - **Block „Vorlagen“:** Seiten können wiederverwendbare Bausteine einbinden ([BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md)).
+- **Block „Video“:** Videos fremder Anbieter und eigene Dateien mit Untertiteln ([VIDEO.md](VIDEO.md)).
 - **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
 - **Block „Vorfallsanzeige“:** Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters (Cloud, On-Premises, hybrid) mit Zeitraum, Schweregrad, Status, betroffenen Diensten, Ursache laut Hersteller und Behörde, CVE/CVSS, Links und Verlauf; Filter im Frontend ([INCIDENTS.md](INCIDENTS.md)).
-- **Rechtstext-Seiten:** Seiten, die unter *Recht & Datenschutz → Rechtstexte* einem Bereich (Impressum, Datenschutz, AGB, Widerruf) zugeordnet sind, erhalten beim Speichern dieses Bereichs dessen Text als Inhalt (seit 4.2.22; Titel, Adresse und Status bleiben, vorher entsteht eine Revision). Änderungen am Inhalt solcher Seiten deshalb im Rechtstext vornehmen, sonst überschreibt das nächste Speichern sie ([../legal/LEGAL.md](../legal/LEGAL.md)).
+- **Rechtstext-Seiten:** Seiten, die unter *Einstellungen → Rechtstexte* einem Bereich (Impressum, Datenschutz, AGB, Widerruf) zugeordnet sind, erhalten beim Speichern dieses Bereichs dessen Text als Inhalt (seit 4.2.22; Titel, Adresse und Status bleiben, vorher entsteht eine Revision). Änderungen am Inhalt solcher Seiten deshalb im Rechtstext vornehmen, sonst überschreibt das nächste Speichern sie ([../legal/LEGAL.md](../legal/LEGAL.md)).
 
 ### Fehlerbilder
 

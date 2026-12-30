@@ -17,6 +17,8 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Downloads\DownloadRenderer;
 use CMS\Services\Downloads\DownloadSecurity;
 use CMS\Services\Downloads\DownloadService;
@@ -32,6 +34,8 @@ class DownloadsModule
     public const BULK_ACTIONS = ['publish', 'draft', 'archive', 'category', 'access', 'trash', 'restore', 'delete'];
     public const PER_PAGE = 25;
     public const MAX_BULK = 200;
+    private const DRAFT_SESSION_KEY = 'admin_download_draft';
+    private const DRAFT_FIELDS = ['title', 'slug', 'summary', 'description', 'category_id', 'cover_media', 'author_name', 'license', 'requirements', 'is_signed', 'signature_info', 'is_featured', 'sort_order'];
 
     private DownloadService $service;
 
@@ -164,14 +168,22 @@ class DownloadsModule
             $section = 'stats';
         }
 
+        $isTrash = (string) $item['status'] === 'trash';
+        $publicSlug = (string) $item['slug'];
+        $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
+        unset($_SESSION[self::DRAFT_SESSION_KEY]);
+        if ($section === 'general' && is_array($draft) && (int) ($draft['id'] ?? 0) === $id) {
+            $item = array_replace($item, $draft);
+        }
+
         $data = [
             'tab' => 'list',
             'view' => 'edit',
             'section' => $section,
             'item' => $item,
-            'is_trash' => (string) $item['status'] === 'trash',
-            'public_url' => DownloadRenderer::singleUrl((string) $item['slug']),
-            'file_url' => DownloadRenderer::fileUrl((string) $item['slug']),
+            'is_trash' => $isTrash,
+            'public_url' => DownloadRenderer::singleUrl($publicSlug),
+            'file_url' => DownloadRenderer::fileUrl($publicSlug),
             'usage_count' => count(DownloadUsageService::getInstance()->usagesFor($id)),
         ] + $this->common();
 
@@ -423,7 +435,24 @@ class DownloadsModule
             return ['success' => false, 'error' => __('downloads.admin.error_unknown_action'), '__redirect' => $back];
         }
 
-        $result = $this->service->save($this->itemInput($post, $fields), $id, $userId);
+        $input = $this->itemInput($post, $fields);
+        if ($section === 'general' && ($item = $this->service->get($id)) !== null) {
+            $stored = is_string($item[CustomFieldService::COLUMN] ?? null) ? $item[CustomFieldService::COLUMN] : null;
+            $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::DOWNLOAD, $post, $stored, ($input['status'] ?? '') === 'published');
+            if ($custom['error'] !== null) {
+                // Eingaben für das erneut angezeigte Formular aufbewahren.
+                $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id, 'custom_fields_form' => $post[CustomFieldService::FIELD_VALUES] ?? null]
+                    + ['external_links_text' => $input['external_links'] ?? '', 'tags_text' => $input['tags'] ?? '']
+                    + array_intersect_key($input, array_flip(self::DRAFT_FIELDS));
+
+                return ['success' => false, 'error' => $custom['error'], '__redirect' => $back];
+            }
+            if ($custom['json'] !== $stored) {
+                $input[CustomFieldService::COLUMN] = $custom['json'];
+            }
+        }
+
+        $result = $this->service->save($input, $id, $userId);
         if (empty($result['success'])) {
             return [
                 'success' => false,
@@ -698,6 +727,15 @@ class DownloadsModule
         $values['allowed_types'] = is_array($raw['allowed_types'] ?? null) ? array_values(array_map('strval', $raw['allowed_types'])) : [];
         $values['property_fields'] = self::textToPropertyFields(is_scalar($post['property_lines'] ?? null) ? (string) $post['property_lines'] : '');
 
+        // 4.4.4: Eine leere Liste erlaubt alle externen Domains. Ein Tippfehler darf die Beschränkung deshalb nicht aufheben.
+        $rejected = new \CMS\Http\RejectedInput();
+        $domains = (string) ($values['external_allowed_domains'] ?? '');
+        $entries = array_filter(array_map(static fn (string $d): string => trim($d, " .\t\r\n"), preg_split('/[\s,;]+/', strtolower($domains)) ?: []), static fn (string $d): bool => $d !== '');
+        if (array_diff($entries, DownloadSettings::parseDomainList($domains)) !== []) {
+            $rejected->reject((string) __('downloads.admin.set_domains'));
+            $values['external_allowed_domains'] = $this->service->settings()->string('external_allowed_domains');
+        }
+
         $back = self::url(['tab' => 'settings']);
         if (!$this->service->settings()->save($values)) {
             return ['success' => false, 'error' => __('downloads.admin.settings_failed'), '__redirect' => $back];
@@ -707,7 +745,7 @@ class DownloadsModule
             'allowed_types' => $this->service->settings()->allowedExtensions(),
         ]);
 
-        return ['success' => true, 'message' => __('downloads.admin.settings_saved'), '__redirect' => $back];
+        return $rejected->result((string) __('downloads.admin.settings_saved')) + ['__redirect' => $back];
     }
 
     /**

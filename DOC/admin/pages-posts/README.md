@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten & Beiträge
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 
 ## English (summary)
 
@@ -17,6 +17,7 @@ This folder documents the sidebar entry **Pages & Posts** (*Seiten & Beiträge*,
 | EditorJS Block Vorlagen | `/admin/reusable-blocks` | `blocks.reusable` | [BLOCK-TEMPLATES.md](BLOCK-TEMPLATES.md) |
 | Inhaltstypen | `/admin/content-types`, `/admin/content-entries?type=…` | `manage_settings`, je Typ `edit_content_…`/`manage_content_…` | [CONTENT-TYPES.md](CONTENT-TYPES.md) |
 | Eigene Felder | `/admin/custom-fields` | `manage_settings` | [CUSTOM-FIELDS.md](CUSTOM-FIELDS.md) |
+| Editor.js-Block „Video“ | Beitrags- und Seiteneditor | wie der Editor | [VIDEO.md](VIDEO.md) |
 | Editor.js-Block „Zeitleiste“ | Beitrags- und Seiteneditor | wie der Editor | [TIMELINE.md](TIMELINE.md) |
 | Editor.js-Block „Vorfallsanzeige“ | Beitrags- und Seiteneditor | wie der Editor | [INCIDENTS.md](INCIDENTS.md) |
 | Freigabe (Vier-Augen-Prinzip) | `/admin/posts`, `/admin/pages`, `/preview/<token>` | `posts.publish` / `pages.publish` | [REVIEW.md](REVIEW.md) |
@@ -40,7 +41,7 @@ This folder documents the sidebar entry **Pages & Posts** (*Seiten & Beiträge*,
 - **Request-Shell:** `CMS/admin/partials/section-page-shell.php` lädt Modul und View, prüft das CSRF-Token (`csrf_action` je Seite), speichert Meldungen als Flash in der Session und leitet nach erfolgreichem POST weiter (PRG). Bei Validierungsfehlern wird der Editor inline mit den Eingaben erneut gerendert.
 - **Mehrsprachigkeit:** Seiten, Beiträge, Kategorien und Tags führen deutsche und englische Felder (`*_en`). Der Editor wechselt über `?lang=en` bzw. den DE/EN-Schalter.
 - **Editor:** Editor.js (lokal unter `CMS/assets/editorjs/`), alternativ SunEditor (siehe [SETTINGS.md](SETTINGS.md)).
-- **Editor.js-Blöcke:** Gespeichert werden die Blocktypen aus `EditorJsSanitizer::ALLOWED_TYPES` (u. a. Absatz, Überschrift, Liste, Zitat, Hinweis, Tabelle, Bild, Galerie, Karussell, Bild + Text, Embed, Spalten, Akkordeon, Abstand, Button, Code, HTML) und die über `EditorJsBlockRegistry` angemeldeten Core-Blöcke „Download“ (`download`), „Formular“ (`form`), „Vorlagen“ (`reusableBlock`), „Zeitleiste“ (`timeline`) und „Vorfallsanzeige“ (`incidents`). Andere Typen verwirft der Server beim Speichern. Die Schnellleiste gruppiert die Blöcke in *Text*, *Medien* und *Layout & Spezial*; Rechtstexte unter *Recht & Datenschutz → Rechtstexte* nutzen dieselben Blöcke ([../legal/LEGAL.md](../legal/LEGAL.md)).
+- **Editor.js-Blöcke:** Gespeichert werden die Blocktypen aus `EditorJsSanitizer::ALLOWED_TYPES` (u. a. Absatz, Überschrift, Liste, Zitat, Hinweis, Tabelle, Bild, Galerie, Karussell, Bild + Text, Embed, Spalten, Akkordeon, Abstand, Button, Code, HTML) und die über `EditorJsBlockRegistry` angemeldeten Core-Blöcke „Download“ (`download`), „Formular“ (`form`), „Vorlagen“ (`reusableBlock`), „Zeitleiste“ (`timeline`) und „Vorfallsanzeige“ (`incidents`). Andere Typen verwirft der Server beim Speichern. Die Schnellleiste gruppiert die Blöcke in *Text*, *Medien* und *Layout & Spezial*; Rechtstexte unter *Einstellungen → Rechtstexte* nutzen dieselben Blöcke ([../legal/LEGAL.md](../legal/LEGAL.md)).
 - **Beitragseditor:** Kopfleiste mit Autosave-Status, Schreibbereich und Einstellungsspalte, Veröffentlichungs-Checkliste, Fokusmodus und Revisionen mit Vergleich/Wiederherstellen, siehe [POSTS.md](POSTS.md#editor-layout).
 - **Shortcodes im Inhalt:** `[site-table id="…"]`, `[table id="…"]`, `[hub-site id="…"]`.
 - **Audit:** Speichern, Löschen und Sammelaktionen werden über `AuditLogger` bzw. den Logger-Kanal des Moduls protokolliert.

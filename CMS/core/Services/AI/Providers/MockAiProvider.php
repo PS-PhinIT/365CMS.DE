@@ -50,6 +50,9 @@ final class MockAiProvider implements AiProviderInterface
     {
         $lastUserMessage = '';
         foreach ($messages as $message) {
+            if (!empty($message['images'])) {
+                return '[MOCK AI] Beispieltext für dieses Bild';
+            }
             if (($message['role'] ?? '') === 'user') {
                 $lastUserMessage = trim((string) ($message['content'] ?? ''));
             }

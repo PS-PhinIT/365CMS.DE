@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `backup:verify <name>` (4.3.0): Prüfung wie *System → Backups → Prüfen* (`BackupService::validateBackup()`):
+ * `backup:verify <name>` (4.3.0): Prüfung wie *Werkzeuge → Backups → Prüfen* (`BackupService::validateBackup()`):
  * Manifest, SHA-256, Entschlüsselbarkeit, Tabellen und eine Probe-Wiederherstellung in eine temporäre Datenbank.
  * Eine sperrende Prüfung ergibt Exit 1 (`backup_invalid`).
  */

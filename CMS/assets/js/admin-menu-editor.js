@@ -91,6 +91,8 @@
         var editMenuLocation = document.getElementById('editMenuLocation');
         var menuModalForm = menuModal ? menuModal.querySelector('form') : null;
         var tempIdCounter = 0;
+        var locales = Array.isArray(config.locales) ? config.locales : [];
+        var openTranslations = {};
 
         function nextTempId() {
             tempIdCounter += 1;
@@ -527,6 +529,51 @@
             return button;
         }
 
+        function translationOf(item, locale) {
+            return item.i18n && item.i18n[locale] ? item.i18n[locale] : {};
+        }
+
+        function createTranslationsNode(item, idx, fieldIdPrefix) {
+            var details = document.createElement('details');
+            var summary = document.createElement('summary');
+            var filled = locales.filter(function (entry) {
+                var values = translationOf(item, entry.locale);
+                return Boolean(values.label || values.url);
+            });
+
+            details.className = 'mt-2';
+            details.open = openTranslations[String(item.id)] === true;
+            details.addEventListener('toggle', function () {
+                openTranslations[String(item.id)] = details.open;
+            });
+            summary.className = 'small text-secondary';
+            summary.textContent = 'Weitere Sprachen' + (filled.length > 0 ? ': ' + filled.map(function (entry) { return entry.label; }).join(', ') : '');
+            details.appendChild(summary);
+
+            locales.forEach(function (entry) {
+                var values = translationOf(item, entry.locale);
+                var row = document.createElement('div');
+                [['label', 'Text', '', 'col-md-5'], ['url', 'URL', 'automatisch', 'col-md-7']].forEach(function (field) {
+                    var column = createColumn(field[3]);
+                    var id = fieldIdPrefix + '-' + entry.locale + '-' + field[0];
+                    var input = createTextInput('form-control form-control-sm item-i18n', idx, values[field[0]], field[2] || String(item.title || ''), id);
+                    input.dataset.locale = entry.locale;
+                    input.dataset.field = field[0];
+                    if (field[0] === 'label') {
+                        input.maxLength = 255;
+                        input.lang = entry.lang;
+                    }
+                    column.appendChild(createFieldLabel(field[1] + ' (' + entry.label + ')', id));
+                    column.appendChild(input);
+                    row.appendChild(column);
+                });
+                row.className = 'row g-2 mt-1';
+                details.appendChild(row);
+            });
+
+            return details;
+        }
+
         function createMenuItemNode(item, idx) {
             var depth = getItemDepth(item);
             var prefix = depth > 0 ? Array(depth + 1).join('↳ ') : '';
@@ -584,6 +631,9 @@
 
             content.appendChild(row);
             content.appendChild(parentWrap);
+            if (locales.length > 0) {
+                content.appendChild(createTranslationsNode(item, idx, fieldIdPrefix));
+            }
 
             actions.className = 'd-flex flex-column gap-2';
             actions.appendChild(createActionButton('btn btn-sm btn-outline-secondary move-item-up', idx, '↑', 'Item nach oben verschieben'));
@@ -740,6 +790,18 @@
             });
 
             listElement.addEventListener('input', function (event) {
+                var translationInput = event.target.closest('.item-i18n');
+                if (translationInput) {
+                    var translatedItem = menuItems[parseInt(translationInput.dataset.index || '', 10)];
+                    if (translatedItem) {
+                        translatedItem.i18n = translatedItem.i18n || {};
+                        translatedItem.i18n[translationInput.dataset.locale] = translatedItem.i18n[translationInput.dataset.locale] || {};
+                        translatedItem.i18n[translationInput.dataset.locale][translationInput.dataset.field] = translationInput.value.trim();
+                        syncJsonInput();
+                    }
+                    return;
+                }
+
                 var titleInput = event.target.closest('.item-title');
                 if (titleInput) {
                     var titleIndex = parseInt(titleInput.dataset.index || '', 10);

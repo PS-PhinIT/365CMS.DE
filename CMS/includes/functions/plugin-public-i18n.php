@@ -68,17 +68,39 @@ if (!function_exists('cms_plugin_public_strip_site_prefix')) {
     }
 }
 
+if (!function_exists('cms_plugin_public_additional_locale')) {
+    /** Weitere Inhaltssprache am Anfang des Pfads (`fr` in `fr/kb`), sonst '' (4.4.0). */
+    function cms_plugin_public_additional_locale(string $path): string
+    {
+        $segment = explode('/', $path, 2)[0];
+
+        return class_exists('\\CMS\\Services\\Content\\Translation\\LocaleRegistry')
+            && \CMS\Services\Content\Translation\LocaleRegistry::isTableLocale($segment) ? $segment : '';
+    }
+}
+
 if (!function_exists('cms_plugin_public_language')) {
+    /** Sprache der Funktionsbereiche und Plugins: Sie haben deutsche und englische Texte, weitere Sprachen zeigen die englischen. */
     function cms_plugin_public_language(?string $normalizedPath = null): string
     {
         $path = $normalizedPath ?? cms_plugin_public_request_path();
         $withoutSitePrefix = cms_plugin_public_strip_site_prefix($path);
 
-        if ($withoutSitePrefix === 'en' || str_starts_with($withoutSitePrefix, 'en/')) {
+        if ($withoutSitePrefix === 'en' || str_starts_with($withoutSitePrefix, 'en/') || cms_plugin_public_additional_locale($withoutSitePrefix) !== '') {
             return 'en';
         }
 
         return 'de';
+    }
+}
+
+if (!function_exists('cms_plugin_public_content_locale')) {
+    /** Sprache der Inhalte: anders als `cms_plugin_public_language()` auch eine eingeschaltete weitere Sprache (4.4.0). */
+    function cms_plugin_public_content_locale(?string $normalizedPath = null): string
+    {
+        $path = $normalizedPath ?? cms_plugin_public_request_path();
+
+        return cms_plugin_public_additional_locale(cms_plugin_public_strip_site_prefix($path)) ?: cms_plugin_public_language($path);
     }
 }
 
@@ -96,6 +118,11 @@ if (!function_exists('cms_plugin_public_path_without_lang')) {
             return substr($withoutSitePrefix, 3) ?: '';
         }
 
+        $additional = cms_plugin_public_additional_locale($withoutSitePrefix);
+        if ($additional !== '') {
+            return ltrim(substr($withoutSitePrefix, strlen($additional)), '/');
+        }
+
         return $withoutSitePrefix;
     }
 }
@@ -111,8 +138,8 @@ if (!function_exists('cms_plugin_public_localized_path')) {
             $parts[] = $prefix;
         }
 
-        if ($lang === 'en') {
-            $parts[] = 'en';
+        if ($lang === 'en' || cms_plugin_public_additional_locale($lang) !== '') {
+            $parts[] = $lang;
         }
 
         if ($path !== '') {

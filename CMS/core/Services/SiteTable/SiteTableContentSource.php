@@ -819,7 +819,7 @@ final class SiteTableContentSource
         $context = ContentLocalizationService::getInstance()->resolveRequestContext(is_string($path) ? $path : '/');
         $locale = (string) ($context['locale'] ?? 'de');
 
-        return in_array($locale, ['de', 'en'], true) ? $locale : 'de';
+        return ContentLocalizationService::getInstance()->normalizeLocale($locale) ?: 'de';
     }
 
     /** @return array<string,mixed> */

@@ -16,6 +16,8 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Logger;
 use CMS\Services\Knowledgebase\KnowledgebaseContentProvider;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
@@ -231,9 +233,17 @@ final class KnowledgebaseModule
     {
         $id = (int) ($post['entry_id'] ?? 0);
         // Ablauf- und Prüfdaten (4.1.0, 3c): vor dem Speichern prüfen, danach übernehmen.
-        $expiryError = \CMS\Services\FeatureHooks\ContentExpiryHooks::validate($post);
-        $result = $expiryError !== null
-            ? ['success' => false, 'error' => $expiryError]
+        $inputError = \CMS\Services\FeatureHooks\ContentExpiryHooks::validate($post);
+        // Eigene Felder (4.4.0): Das JSON kommt nur aus der geprüften Eingabe, nie direkt aus der Anfrage.
+        unset($post[CustomFieldService::COLUMN]);
+        $stored = $id > 0 ? ($this->repository->getEntry($id)[CustomFieldService::COLUMN] ?? null) : null;
+        $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::KB_ENTRY, $post, is_string($stored) ? $stored : null, !empty($post['is_active']));
+        $inputError ??= $custom['error'];
+        if ($inputError === null && $custom['json'] !== $stored) {
+            $post[CustomFieldService::COLUMN] = $custom['json'];
+        }
+        $result = $inputError !== null
+            ? ['success' => false, 'error' => $inputError]
             : $this->repository->saveEntry($post, false);
         $savedId = (int) ($result['id'] ?? $id);
         if (!empty($result['success']) && $savedId > 0) {
@@ -243,8 +253,8 @@ final class KnowledgebaseModule
             // Eingaben für das erneut angezeigte Formular aufbewahren (nur skalare Formularfelder).
             $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id] + array_map(
                 'strval',
-                array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action'], true), ARRAY_FILTER_USE_BOTH)
-            );
+                array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action', CustomFieldService::COLUMN], true), ARRAY_FILTER_USE_BOTH)
+            ) + (is_array($post[CustomFieldService::FIELD_VALUES] ?? null) ? ['custom_fields_form' => $post[CustomFieldService::FIELD_VALUES]] : []);
         }
         $result['__redirect'] = self::url(['section' => 'edit', 'id' => $savedId]);
 

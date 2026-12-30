@@ -1,6 +1,6 @@
 <?php
 /**
- * Übersetzungsstatus von Beiträgen und Seiten (Inhalte → Übersetzungen).
+ * Übersetzungsstatus von Beiträgen und Seiten (Werkzeuge → Übersetzungen).
  *
  * Quelle ist die deutsche Fassung (`title`, `content`, `excerpt`), Ziel die Spalten der Inhaltssprache
  * (`title_en`, `content_en`, `excerpt_en`). Der Status je Inhalt und Sprache:
@@ -23,6 +23,9 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -30,7 +33,7 @@ if (!defined('ABSPATH')) {
 
 final class TranslationStatusService
 {
-    public const TYPES = ['post' => 'posts', 'page' => 'pages'];
+    public const TYPES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', 'download' => 'downloads_items', 'kb_entry' => 'kb_entries'];
     public const STATUSES = ['missing', 'current', 'outdated'];
     public const PER_PAGE = 50;
 
@@ -61,7 +64,7 @@ final class TranslationStatusService
         }
     }
 
-    /** Sprachen der Matrix: konfigurierte Inhaltssprachen, für die Spalten existieren. */
+    /** Sprachen der Matrix: Englisch und die eingeschalteten weiteren Sprachen (4.4.0). */
     public function locales(): array
     {
         try {
@@ -70,13 +73,13 @@ final class TranslationStatusService
             $configured = ['en'];
         }
 
-        return array_values(array_intersect(self::COLUMN_LOCALES, $configured)) ?: ['en'];
+        return array_values(array_intersect([...self::COLUMN_LOCALES, ...LocaleRegistry::additional()], $configured)) ?: ['en'];
     }
 
     /** Hooks: Abgleich nach dem Speichern und nach „DE → EN kopieren“. */
     public static function register(): void
     {
-        foreach (['cms_after_post_save' => 'post', 'cms_after_page_save' => 'page'] as $hook => $type) {
+        foreach (['cms_after_post_save' => 'post', 'cms_after_page_save' => 'page', 'cms_after_content_entry_save' => 'content_entry'] as $hook => $type) {
             Hooks::addAction($hook, static function (mixed $id = 0) use ($type): void {
                 self::getInstance()->syncIfTranslationChanged($type, (int) $id);
             }, 80);
@@ -89,7 +92,7 @@ final class TranslationStatusService
     }
 
     /**
-     * @param array{types?:list<string>,type?:string,locale?:string,status?:string,search?:string} $filters
+     * @param array{types?:list<string>,entry_types?:list<int>,type?:string,locale?:string,status?:string,search?:string} $filters
      * @return array{items:list<array<string,mixed>>,counts:array<string,int>,total:int,page:int,pages:int}
      */
     public function matrix(array $filters, int $page = 1, int $perPage = self::PER_PAGE): array
@@ -106,7 +109,7 @@ final class TranslationStatusService
 
         $rows = [];
         foreach ($types as $type) {
-            $rows = array_merge($rows, $this->loadRows($type, (string) ($filters['search'] ?? '')));
+            $rows = array_merge($rows, $this->loadRows($type, (string) ($filters['search'] ?? ''), $filters['entry_types'] ?? null));
         }
 
         $this->baselineUntracked($rows, $locales);
@@ -126,6 +129,7 @@ final class TranslationStatusService
                     'status' => $status,
                     'synced_at' => $record['synced_at'] ?? '',
                     'method' => $record['method'] ?? '',
+                    'publication' => $record['publication'] ?? '',
                 ];
                 if ($localeFilter === '' || $localeFilter === $locale) {
                     $counts[$status]++;
@@ -176,18 +180,34 @@ final class TranslationStatusService
     public function markCurrent(string $type, int $id, string $locale, int $userId, string $method = 'manual'): bool
     {
         $row = $this->loadRow($type, $id);
-        if ($row === null || !in_array($locale, self::COLUMN_LOCALES, true) || !$this->hasTranslation($row, $locale)) {
+        if ($row === null) {
             return false;
         }
-        $ok = $this->store($type, $id, $locale, $row, $userId, $method);
+        if (TranslationRepository::storesLocale($type, $locale)) {
+            $ok = TranslationRepository::getInstance()->markSource($type, $id, $locale, self::sourceHash($row));
+        } elseif (!in_array($locale, self::COLUMN_LOCALES, true) || !$this->hasTranslation($row, $locale)) {
+            return false;
+        } else {
+            $ok = $this->store($type, $id, $locale, $row, $userId, $method);
+        }
         if ($ok && $method === 'manual') {
             try {
-                AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.marked_current', sprintf('Übersetzung (%s) als aktuell markiert.', strtoupper($locale)), $type === 'post' ? 'posts' : 'pages', $id, ['user_id' => $userId]);
+                AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.marked_current', sprintf('Übersetzung (%s) als aktuell markiert.', strtoupper($locale)), self::TYPES[$type], $id, ['user_id' => $userId]);
             } catch (\Throwable) {
             }
         }
 
         return $ok;
+    }
+
+    /** Übersetzung bleibt veraltet, obwohl sie gerade gespeichert wurde: Teile gehören zu einem früheren deutschen Text (4.4.2). */
+    public function markOutdated(string $type, int $id, string $locale): void
+    {
+        $unknown = str_repeat('0', 40);
+        if (!TranslationRepository::storesLocale($type, $locale)) {
+            $this->db->execute("UPDATE {$this->prefix}translation_sync SET source_hash = ? WHERE content_type = ? AND content_id = ? AND locale = ?", [$unknown, $type, $id, $locale]);
+        }
+        TranslationRepository::getInstance()->markSource($type, $id, $locale, $unknown);
     }
 
     /**
@@ -221,24 +241,34 @@ final class TranslationStatusService
 
     // ── Intern ──────────────────────────────────────────────────────────────
 
-    /** @return list<array<string, mixed>> */
-    private function loadRows(string $type, string $search): array
+    /**
+     * @param list<int>|null $entryTypes erlaubte Inhaltstypen bei Einträgen, null = alle
+     * @return list<array<string, mixed>>
+     */
+    private function loadRows(string $type, string $search, ?array $entryTypes = null): array
     {
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type === 'post' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
-        $sql = "SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at
+        $sql = 'SELECT ' . self::columns($type) . "
                 FROM {$table}
                 WHERE trashed_at IS NULL";
         $params = [];
+        if ($type === 'content_entry' && $entryTypes !== null) {
+            if ($entryTypes === []) {
+                return [];
+            }
+            $sql .= ' AND content_type_id IN (' . implode(',', array_fill(0, count($entryTypes), '?')) . ')';
+            $params = array_values($entryTypes);
+        }
         $search = trim($search);
         if ($search !== '') {
-            $sql .= ' AND (title LIKE ? OR title_en LIKE ?)';
             $like = '%' . addcslashes(mb_substr($search, 0, 100), '\\%_') . '%';
-            $params = [$like, $like];
+            $columns = TranslationRepository::isTableOnly($type) ? ['title'] : ['title', 'title_en'];
+            $sql .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE ?", $columns)) . ')';
+            array_push($params, ...array_fill(0, count($columns), $like));
         }
         $sql .= ' ORDER BY updated_at DESC LIMIT 2000';
 
-        return array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + $row, $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_ASSOC));
+        return array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row), $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /** @return array<string, mixed>|null */
@@ -248,10 +278,18 @@ final class TranslationStatusService
             return null;
         }
         $table = $this->prefix . self::TYPES[$type];
-        $excerpt = $type === 'post' ? 'excerpt, excerpt_en' : "excerpt, '' AS excerpt_en";
-        $row = $this->db->execute("SELECT id, title, content, {$excerpt}, title_en, content_en, status, updated_at FROM {$table} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
+        $row = $this->db->execute('SELECT ' . self::columns($type) . " FROM {$table} WHERE id = ?", [$id])->fetch(\PDO::FETCH_ASSOC);
 
-        return is_array($row) ? ['type' => $type, 'id' => (int) $row['id']] + $row : null;
+        return is_array($row) ? ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row) : null;
+    }
+
+    private static function columns(string $type): string
+    {
+        return match (true) {
+            TranslationRepository::isTableOnly($type) => implode(', ', FeatureTranslation::sourceColumns($type)),
+            $type === 'page' => "id, title, content, excerpt, '' AS excerpt_en, title_en, content_en, status, updated_at",
+            default => 'id, title, content, excerpt, excerpt_en, title_en, content_en, status, updated_at',
+        };
     }
 
     /**
@@ -277,6 +315,22 @@ final class TranslationStatusService
             }
         }
 
+        // Weitere Sprachen führen Quelle und Stand in content_translations selbst.
+        $ids = [];
+        foreach ($rows as $row) {
+            $ids[(string) $row['type']][] = (int) $row['id'];
+        }
+        foreach ($ids as $type => $typeIds) {
+            foreach (TranslationRepository::getInstance()->states($type, $typeIds) as $state) {
+                $records[$type . ':' . (int) $state['entity_id'] . ':' . $state['locale']] = [
+                    'source_hash' => (string) $state['source_version'],
+                    'synced_at' => (string) $state['updated_at'],
+                    'method' => (string) $state['method'],
+                    'publication' => (string) $state['status'],
+                ];
+            }
+        }
+
         return $records;
     }
 
@@ -290,7 +344,7 @@ final class TranslationStatusService
     {
         $records = $this->syncRecords($rows);
         foreach ($rows as $row) {
-            foreach ($locales as $locale) {
+            foreach (array_intersect($locales, self::COLUMN_LOCALES) as $locale) {
                 if ($this->hasTranslation($row, $locale) && !isset($records[$row['type'] . ':' . $row['id'] . ':' . $locale])) {
                     $this->store((string) $row['type'], (int) $row['id'], $locale, $row, null, 'baseline');
                 }
@@ -304,7 +358,7 @@ final class TranslationStatusService
      */
     private function statusFor(array $row, string $locale, ?array $record): string
     {
-        if (!$this->hasTranslation($row, $locale)) {
+        if (TranslationRepository::storesLocale((string) $row['type'], $locale) ? $record === null : !$this->hasTranslation($row, $locale)) {
             return 'missing';
         }
         if ($record === null) {
@@ -324,7 +378,7 @@ final class TranslationStatusService
         return trim((string) ($row['title_en'] ?? '')) !== '' || self::hasBody((string) ($row['content_en'] ?? ''));
     }
 
-    private static function hasBody(string $content): bool
+    public static function hasBody(string $content): bool
     {
         $content = trim($content);
         if ($content === '') {

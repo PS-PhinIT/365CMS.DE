@@ -54,7 +54,7 @@ function cms_admin_mail_settings_allowed_actions_by_tab(): array
         'azure' => ['save_azure', 'clear_azure_cache'],
         'graph' => ['save_graph', 'test_graph_connection', 'clear_graph_cache'],
         'logs' => ['clear_logs'],
-        'queue' => ['save_queue', 'run_queue_now', 'release_queue_stale', 'enqueue_queue_test'],
+        'queue' => ['save_queue', 'run_queue_now', 'release_queue_stale', 'enqueue_queue_test', 'retry_failed', 'delete_failed'],
     ];
 }
 
@@ -121,6 +121,8 @@ function cms_admin_mail_settings_handle_action(MailSettingsModule $module, array
         'send_test_email' => $module->sendTestEmail($payload['post']),
         'run_queue_now' => $module->runQueueNow($payload['post']),
         'release_queue_stale' => $module->releaseQueueStale(),
+        'retry_failed' => $module->handleFailed($payload['post'], false),
+        'delete_failed' => $module->handleFailed($payload['post'], true),
         'enqueue_queue_test' => $module->enqueueQueueTestEmail($payload['post']),
         'test_graph_connection' => $module->testGraphConnection(),
         'clear_logs' => $module->clearLogs(),

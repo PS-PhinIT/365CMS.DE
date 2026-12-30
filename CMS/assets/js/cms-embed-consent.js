@@ -1,24 +1,35 @@
 /*!
  * 365CMS Einbettungen mit Einwilligung (Zwei-Klick-Lösung)
  *
- * Audit 4.2.0 (AP-17, INFO-4): Der Server gibt für YouTube, Vimeo und Google Maps nur einen Platzhalter aus
- * (Services\EditorJs\EmbedConsent). Dieses Skript setzt das <iframe> erst
+ * Audit 4.2.0 (AP-17, INFO-4): Der Server gibt für Einbettungen nur einen Platzhalter aus (Services\EditorJs\EmbedConsent). Dieses Skript setzt das <iframe> erst
  *  - nach einem Klick auf „… laden“ (nur diese eine Einbettung) oder
  *  - wenn im Cookie-Banner die Kategorie „external_media“ bzw. der Dienst gewählt ist (alle Einbettungen).
  * Ein Widerruf im Banner entfernt per Einwilligung geladene iframes wieder.
  *
  * Trusted Types: keine HTML-Senke (kein innerHTML, insertAdjacentHTML, outerHTML, document.write), nur createElement,
- * setAttribute und textContent. Die Adresse wird vor dem Setzen erneut gegen die Freigabeliste geprüft.
+ * setAttribute und textContent. Die Adresse wird vor dem Setzen erneut gegen die Freigabeliste geprüft; sie steht im Attribut
+ * data-cms-embed-allowed dieses Skripts (EmbedProviders::allowedFrames(): Origin und Pfadmuster).
  */
 (function () {
     'use strict';
 
-    var ALLOWED = [
-        { origin: 'https://www.youtube-nocookie.com', path: /^\/embed\/[A-Za-z0-9_-]{6,20}$/ },
-        { origin: 'https://player.vimeo.com', path: /^\/video\/\d{1,12}$/ },
-        { origin: 'https://www.google.com', path: /^\/maps\/embed(?:\/v1\/(?:place|view|directions|search|streetview))?$/ }
-    ];
+    var ALLOWED = readAllowed();
     var CATEGORY = 'external_media';
+
+    function readAllowed() {
+        var script = document.currentScript || document.querySelector('script[data-cms-embed-allowed]');
+        var list;
+        try {
+            list = JSON.parse((script && script.getAttribute('data-cms-embed-allowed')) || '[]');
+        } catch (error) {
+            list = [];
+        }
+        return (Array.isArray(list) ? list : []).filter(function (entry) {
+            return Array.isArray(entry) && /^https:\/\/[a-z0-9.-]+$/.test(entry[0]) && /^\^.*\$$/.test(entry[1]);
+        }).map(function (entry) {
+            return { origin: entry[0], path: new RegExp(entry[1]) };
+        });
+    }
 
     function allowedSrc(value) {
         var url;
@@ -124,7 +135,7 @@
         input.type = 'checkbox';
         input.setAttribute('data-cms-embed-remember', '');
         label.appendChild(input);
-        label.appendChild(document.createTextNode(' Externe Medien künftig ohne Rückfrage laden'));
+        label.appendChild(document.createTextNode(' ' + (box.getAttribute('data-cms-embed-remember-label') || 'Externe Medien künftig ohne Rückfrage laden')));
         var button = box.querySelector('[data-cms-embed-load]');
         box.insertBefore(label, button ? button.nextSibling : null);
     }

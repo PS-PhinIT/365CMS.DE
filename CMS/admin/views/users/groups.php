@@ -12,7 +12,6 @@ if (!defined('ABSPATH')) {
  */
 
 $groups  = $data['groups'] ?? [];
-$userOptions = $data['userOptions'] ?? [];
 $planOptions = $data['planOptions'] ?? [];
 
 /** @param object|array<string,mixed> $group */
@@ -37,7 +36,6 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                 <h2 class="page-title mb-1">Gruppen</h2>
                 <div class="content-listing-header__meta">
                     <span><?php echo count($groups); ?> Gruppen</span>
-                    <span><?php echo count($userOptions); ?> verfügbare Benutzer</span>
                     <span><?php echo count($planOptions); ?> Paketoptionen</span>
                 </div>
             </div>
@@ -148,7 +146,6 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                     $groupPlanId = (int) $groupField($group, 'plan_id', 0);
                     $groupPlanName = (string) $groupField($group, 'plan_name', '');
                     $groupMembers = $groupField($group, 'members', []);
-                    $groupMemberIds = $groupField($group, 'member_ids', []);
                     $supportContext = $groupField($group, 'support_context', []);
                     $supportContext = is_array($supportContext) ? $supportContext : [];
                     $planModules = is_array($supportContext['plan_modules'] ?? null) ? $supportContext['plan_modules'] : [];
@@ -234,8 +231,8 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                                             ?>
                                             <span class="badge bg-blue-lt text-blue"><?php echo htmlspecialchars($memberName !== '' ? $memberName : 'Benutzer'); ?></span>
                                         <?php endforeach; ?>
-                                        <?php if (count($groupMembers) > 4): ?>
-                                            <span class="badge bg-secondary-lt text-secondary">+<?php echo count($groupMembers) - 4; ?> weitere</span>
+                                        <?php if ($groupMemberCount > 4): ?>
+                                            <span class="badge bg-secondary-lt text-secondary">+<?php echo $groupMemberCount - 4; ?> weitere</span>
                                         <?php endif; ?>
                                     </div>
                                 <?php else: ?>
@@ -259,7 +256,6 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                                             data-group-description="<?php echo htmlspecialchars($groupDescription, ENT_QUOTES); ?>"
                                             data-group-plan-id="<?php echo $groupPlanId; ?>"
                                             data-group-is-active="<?php echo $groupIsActive ? '1' : '0'; ?>"
-                                            data-group-member-ids="<?php echo htmlspecialchars((string)json_encode($groupMemberIds, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES); ?>"
                                             data-group-modal-title="Gruppe bearbeiten">
                                         Bearbeiten
                                     </button>
@@ -297,7 +293,7 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="groupSlug">Slug</label>
-                    <input type="text" class="form-control" id="groupSlug" name="slug" maxlength="100" pattern="[a-z0-9-]*" autocomplete="off">
+                    <input type="text" class="form-control" id="groupSlug" name="slug" maxlength="100" pattern="[a-z0-9\-]*" autocomplete="off">
                     <div class="form-hint">Leer lassen, um aus dem Namen automatisch einen eindeutigen Slug zu erzeugen.</div>
                 </div>
                 <div class="mb-3">
@@ -328,33 +324,16 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                     </label>
                 </div>
                 <div>
-                    <label class="form-label">Mitglieder</label>
-                    <div class="border rounded p-3" style="max-height: 18rem; overflow:auto;">
-                        <?php if (empty($userOptions)): ?>
-                            <p class="text-secondary mb-0 small">Es stehen aktuell keine Benutzer zur Auswahl.</p>
-                        <?php else: ?>
-                            <div class="d-flex flex-column gap-2">
-                                <?php foreach ($userOptions as $userOption): ?>
-                                    <?php
-                                    $optionId = (int)($userOption['id'] ?? 0);
-                                    $optionUsername = trim((string)($userOption['username'] ?? ''));
-                                    $optionDisplayName = trim((string)($userOption['display_name'] ?? ''));
-                                    $optionEmail = trim((string)($userOption['email'] ?? ''));
-                                    $optionStatus = trim((string)($userOption['status'] ?? 'inactive'));
-                                    $optionLabel = $optionDisplayName !== '' ? $optionDisplayName : $optionUsername;
-                                    ?>
-                                    <label class="form-check mb-0 js-group-member-option" data-member-id="<?php echo $optionId; ?>">
-                                        <input class="form-check-input" type="checkbox" name="member_ids[]" value="<?php echo $optionId; ?>">
-                                        <span class="form-check-label d-flex flex-column">
-                                            <span><?php echo htmlspecialchars($optionLabel !== '' ? $optionLabel : 'Benutzer'); ?></span>
-                                            <span class="text-secondary small"><?php echo htmlspecialchars($optionEmail !== '' ? $optionEmail : $optionUsername); ?> · <?php echo htmlspecialchars($optionStatus); ?></span>
-                                        </span>
-                                    </label>
-                                <?php endforeach; ?>
-                            </div>
-                        <?php endif; ?>
+                    <label class="form-label" for="groupMemberSearch">Mitglieder</label>
+                    <input type="hidden" name="member_add" id="groupMemberAdd" value="">
+                    <input type="hidden" name="member_remove" id="groupMemberRemove" value="">
+                    <input type="search" class="form-control mb-2" id="groupMemberSearch" maxlength="100" autocomplete="off" placeholder="Benutzer suchen: Name oder E-Mail" aria-describedby="groupMemberHint">
+                    <div class="border rounded p-3 cms-group-members" id="groupMemberList" data-url="/admin/groups" tabindex="0" role="group" aria-label="Benutzer"></div>
+                    <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+                        <span class="text-secondary small" id="groupMemberStatus" role="status"></span>
+                        <button type="button" class="btn btn-sm" id="groupMemberMore" hidden>Weitere laden</button>
                     </div>
-                    <div class="form-hint">Mitglieder werden direkt mit der Gruppe synchronisiert. Nicht markierte Benutzer werden aus dieser Gruppe entfernt.</div>
+                    <div class="form-hint" id="groupMemberHint">Ohne Suche stehen hier die Mitglieder der Gruppe. Über die Suche fügst Du weitere Benutzer hinzu. Übernommen wird erst beim Speichern.</div>
                 </div>
             </div>
             <div class="modal-footer">

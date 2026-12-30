@@ -17,6 +17,8 @@
  *   PUBLIC/core/365cms/manifest.json, update.json       vom Core über MarketplaceEndpoints::CORE_UPDATE_URL gelesen
  *   PUBLIC/core/365cms/365CMS-<version>-update.zip      Update-Paket
  *   PUBLIC/core/365cms/365CMS-<version>-full.zip        Vollpaket für Neuinstallationen
+ *   PUBLIC/core/365cms/checksums/<version>.txt          SHA-256 der Prüfsummenliste im Paket (ab 4.4.3)
+ *   PUBLIC/core/365cms/sbom/365CMS-<version>-sbom.cdx.json  Stückliste, CycloneDX 1.6 (ab 4.4.3)
  *   PUBLIC/SHA256SUMS                                   Prüfsummen aller Dateien unter PUBLIC
  *
  * Aufruf (nur CLI, aus dem Repository-Root):
@@ -274,6 +276,22 @@ foreach ((array) ($catalog['items'] ?? []) as $item) {
     }
 }
 $release = readJson($releaseDir . '/365CMS-' . $coreVersion . '-update.json');
+// 4.4.3 (V50-54): core/365cms/checksums/<version>.txt nennt je Version die SHA-256 der Prüfsummenliste im Paket. Ältere Werte bleiben.
+$checksumValues = [];
+foreach (glob($finalOutDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums/*.txt') ?: [] as $file) {
+    $checksumValues[basename($file)] = (string) file_get_contents($file);
+}
+$sbomFiles = [];
+foreach (glob($finalOutDir . '/core/' . PUBLIC_CMS_SLUG . '/sbom/*.json') ?: [] as $file) {
+    $sbomFiles[basename($file)] = (string) file_get_contents($file);
+}
+defined('ABSPATH') || define('ABSPATH', dirname(__DIR__, 2) . '/CMS/');
+require_once ABSPATH . 'core/Version.php';
+require_once ABSPATH . 'core/AssetInventory.php';
+require_once ABSPATH . 'core/Services/Security/SbomService.php';
+if (CMS\Version::CURRENT === $coreVersion && version_compare($coreVersion, '4.4.3', '>=')) {
+    $sbomFiles[CMS\Services\Security\SbomService::fileName()] = CMS\Services\Security\SbomService::json();
+}
 $updateSource = $releaseDir . '/365CMS-' . $coreVersion . '-update.zip';
 $fullSource = $releaseDir . '/365CMS-' . $coreVersion . '-full.zip';
 if (!is_file($updateSource)) {
@@ -440,6 +458,21 @@ writeJson($outDir . '/index.json', [
         'themes' => array_values($collections['theme']),
     ],
 ]);
+
+$packageZip = new ZipArchive();
+$checksumList = $packageZip->open($updateSource) === true ? $packageZip->getFromName('CMS/core/checksums.sha256') : false;
+if (is_string($checksumList)) {
+    $checksumValues[$coreVersion . '.txt'] = hash('sha256', $checksumList) . "\n";
+}
+// 4.4.3 (V50-61): core/365cms/sbom/365CMS-<version>-sbom.cdx.json, je Version eine Stückliste. Ältere bleiben.
+foreach ($sbomFiles as $name => $content) {
+    @mkdir($outDir . '/core/' . PUBLIC_CMS_SLUG . '/sbom', 0775, true);
+    file_put_contents($outDir . '/core/' . PUBLIC_CMS_SLUG . '/sbom/' . $name, $content);
+}
+foreach ($checksumValues as $name => $value) {
+    @mkdir($outDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums', 0775, true);
+    file_put_contents($outDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums/' . $name, $value);
+}
 
 // Prüfsummen aller erzeugten Dateien
 $files = [];

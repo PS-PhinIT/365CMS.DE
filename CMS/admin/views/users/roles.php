@@ -21,6 +21,7 @@ $customRoles  = $data['customRoles'] ?? [];
 $customCapabilities = $data['customCapabilities'] ?? [];
 $roleComparison = is_array($data['roleComparison'] ?? null) ? $data['roleComparison'] : [];
 $adminOnlyCapabilities = array_fill_keys(array_map('strval', (array) ($data['adminOnlyCapabilities'] ?? [])), true);
+$quotaCapabilities = array_fill_keys(array_map('strval', (array) ($data['quotaCapabilities'] ?? [])), true);
 
 $groupLabels = [
     'pages'    => 'Seiten',
@@ -145,7 +146,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                 <tr>
                                     <th>Rolle</th>
                                     <th>Benutzer</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -190,7 +191,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                 <tr>
                                     <th>Bereich</th>
                                     <th>Recht</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -356,7 +357,9 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                             <span class="text-muted me-1"><?php echo htmlspecialchars($groupLabels[$group] ?? $formatLabel($group)); ?> →</span>
                                             <?php echo htmlspecialchars($capLabels[$shortCap] ?? $formatLabel($shortCap)); ?>
                                             <?php if (isset($adminOnlyCapabilities[$cap])): ?>
-                                                <span class="badge bg-yellow-lt text-yellow ms-1" title="Die KI-Funktionen verlangen derzeit die Rolle Admin; das Recht wirkt für andere Rollen noch nicht.">derzeit nur Admin</span>
+                                                <span class="badge bg-yellow-lt text-yellow ms-1" title="Diese KI-Funktion steht nur in Editoren bereit, die Administratoren öffnen können; das Recht wirkt für andere Rollen noch nicht.">derzeit nur Admin</span>
+                                            <?php elseif (isset($quotaCapabilities[$cap])): ?>
+                                                <span class="badge bg-blue-lt text-blue ms-1" title="Wirkt, sobald die Rolle in den KI-Einstellungen ein Kontingent hat.">braucht KI-Kontingent</span>
                                             <?php endif; ?>
                                             <div class="small text-muted"><?php echo htmlspecialchars($cap); ?></div>
                                         </td>

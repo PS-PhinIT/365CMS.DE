@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `backup:restore` (4.3.0, W2.4, D43-08): Sicherung einspielen wie *System → Backups → Wiederherstellen*, als
+ * `backup:restore` (4.3.0, W2.4, D43-08): Sicherung einspielen wie *Werkzeuge → Backups → Wiederherstellen*, als
  * Notfallweg, wenn das Web nicht mehr läuft.
  *
  * Ablauf: Sperren `backup` und `schema` prüfen (belegt: Exit 75, Wartungsmodus unberührt; seit 4.3.2, `schema` seit

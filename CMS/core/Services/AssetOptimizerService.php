@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace CMS\Services;
 
-use CMS\Database;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -46,7 +45,7 @@ final class AssetOptimizerService
                 return $this->appendVersion($publicUrl, $this->resolveVersion($absolutePath, $fallbackVersion));
             }
             $minified = $type === 'css'
-                ? AdminAssetMinifier::minifyCss($this->rebaseCssUrls($source, $publicUrl))
+                ? AdminAssetMinifier::minifyCss(self::rebaseCssUrls($source, $publicUrl))
                 : AdminAssetMinifier::minifyJs($source);
             if (trim($minified) === '') {
                 return $this->appendVersion($publicUrl, $this->resolveVersion($absolutePath, $fallbackVersion));
@@ -113,7 +112,7 @@ final class AssetOptimizerService
      * Die minimierte Datei liegt in einem anderen Ordner: Relative Verweise bekommen den Pfad der Quelle, sonst fehlten Schriften
      * und Bilder. Nur vor dem Minimieren aufrufen (Kommentare stören nicht, sie fallen danach weg).
      */
-    private function rebaseCssUrls(string $css, string $publicUrl): string
+    public static function rebaseCssUrls(string $css, string $publicUrl): string
     {
         $path = (string) (parse_url($publicUrl, PHP_URL_PATH) ?: '/');
         $base = rtrim(str_replace('\\', '/', dirname($path)), '/') . '/';

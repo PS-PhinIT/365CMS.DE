@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Schema:** v29 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Schema:** v30 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.3.11'`, `RELEASE_DATE = '2026-12-29'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.4.5'`, `RELEASE_DATE = '2026-12-30'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -48,6 +48,17 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Auth\SSO\IdentityLinker` (`IdentityStoreInterface`, `DatabaseIdentityStore`) | `core/Auth/SSO/` | Kontozuordnung über `tid`+`oid` (`user_identities`), bedingte automatische Verknüpfung, Provisioning, Rollen-Mapping |
 | `Auth\SSO\OidcFlowState` | `core/Auth/SSO/` | `state`/`nonce`/PKCE-Verifier in der Sitzung, einmalig, 10 Minuten |
 | `Services\Security\PasswordPolicyService` | `core/Services/Security/` | konfigurierbare Passwort-Richtlinie: Länge, Unicode-Zeichenklassen, Historie (`password_history`), Höchstalter (`users.password_changed_at`); Hook `cms_password_changed`, Filter `cms_password_policy` |
+| `Http\RejectedInput` | `core/Http/RejectedInput.php` | 4.4.4: ungültige Eingaben behalten den gespeicherten Wert: `keep()`, `reject()`, `result()` |
+| `Services\FixedTextTranslator` | `core/Services/FixedTextTranslator.php` | 4.4.4: feste deutsche Texte auf englischen Anmelde- und Mitgliederseiten |
+| `Services\Retention\PrivacyRequestRetention` | `core/Services/Retention/` | 4.4.4: erledigte DSGVO-Anträge ohne Angaben zur Person behalten |
+| `Services\AI\AiRetention` | `core/Services/AI/` | 4.4.4: tägliche Aufbewahrung für KI-Protokoll und Kontingentzähler |
+| `PluginGuard` | `core/PluginGuard.php` | 4.4.3: Fehlerschutz: Abstürze einem Plugin zuordnen und es pausieren (`paused()`, `incidents()`) |
+| `Services\Security\EmergencyAccessService`, `EmergencyAccessPage` | `core/Services/Security/` | 4.4.3: abgesicherter Modus ohne Plugins und Einmal-Link per Mail (`/cms-emergency`) |
+| `Services\Security\FileIntegrityService` | `core/Services/Security/` | 4.4.3: Dateien gegen `core/checksums.sha256` prüfen: `scan()`, `run()`, `accept()`, `verifyList()` |
+| `Services\Security\LeakedPasswordService` | `core/Services/Security/` | 4.4.3: Vergleich mit bekannten Datenlecks (nur die ersten fünf Zeichen des Hashes verlassen den Server) |
+| `Services\Security\KnownDeviceService` | `core/Services/Security/` | 4.4.3: bekannte Geräte je Konto und Mail bei neuer Anmeldung |
+| `Services\Security\SbomService` | `core/Services/Security/` | 4.4.3: Stückliste der mitgelieferten Bibliotheken, CycloneDX 1.6: `document()`, `json()` |
+| `Services\AI\AiRoleAccess` | `core/Services/AI/` | 4.4.3: KI-Funktionen für Rollen ohne Admin-Status nach Recht und Kontingent: `allows()`, `tasks()`, `applyTo()` |
 | `Services\Security\MfaEnforcementService` | `core/Services/Security/` | rollenbasierter MFA-Zwang: `isRequiredFor()`, `hasRecognisedFactor()`, `decide()` für die Konto-Weiche `Router::enforceAccountGates()`; Filter `cms_mfa_enforcement_required` |
 | `Totp` | `core/Totp.php` | RFC-6238-TOTP: Secret, Code, `otpauth://`-URI, QR-Code |
 
@@ -96,6 +107,9 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 |---|---|
 | `Http\Client` | ausgehende HTTP-Anfragen (cURL) mit Host-Prüfung, Timeouts, Größenlimits |
 | `Http\Request` | Request-Hilfen |
+| `Http\PublicPageOptimizer` | 4.4.0: Ladeverhalten der fertigen öffentlichen Seite (kritisches CSS, Skripte verzögern, Lazy Loading, Vorab-Laden) |
+| `Http\MediaOutputRewriter` | 4.4.1: Fokuspunkt und `?v=` nach dem Ersetzen in der fertigen öffentlichen Seite |
+| `Http\PrefetchRequest` | 4.4.0: Vorabrufe erkennen, erlaubte Adressen |
 | `Http\InlineStyleRewriter` | wandelt `style`-Attribute in nonce-geschützte Klassen (CSP) |
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |
 | `Contracts\CacheInterface`, `DatabaseInterface`, `LoggerInterface` | Schnittstellen für Cache, Datenbank, Logger |

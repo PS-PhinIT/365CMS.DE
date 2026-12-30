@@ -2,7 +2,7 @@
 /**
  * Meridian CMS Default – Kontaktseite
  *
- * Das Formular stellt der Core bereit (Inhalte → Formulare, FormService): Prüfung, Antispam, Einwilligung,
+ * Das Formular stellt der Core bereit (Formulare → Formulare, FormService): Prüfung, Antispam, Einwilligung,
  * Speicherung und Mails laufen dort. Diese Vorlage ordnet nur Überschrift, Formular und Kontaktdaten an.
  *
  * Vom Router bereitgestellte Variablen:
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 $contactForm = isset($contactForm) && is_array($contactForm) ? $contactForm : null;
 $contactFormHtml = isset($contactFormHtml) ? (string) $contactFormHtml : '';
 $isContactPage = !isset($isContactPage) || (bool) $isContactPage;
-$isEnglish = (string) ($contentLocale ?? 'de') === 'en';
+$isEnglish = !in_array((string) ($contentLocale ?? 'de'), ['', 'de'], true);
 
 $contactHeading = $isContactPage
     ? ($isEnglish ? 'Get in touch' : 'Kontakt aufnehmen')

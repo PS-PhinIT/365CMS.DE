@@ -248,9 +248,35 @@ $renderStaticFatalPage = static function () use ($isApiRequestPath): void {
 // Echte Fatal Errors (Speicher-/Zeitlimit) sind kein Throwable: ohne diesen Handler bliebe die 500-Antwort leer.
 // Die Reserve wird im Handler freigegeben, damit nach einer Speichererschöpfung noch Platz für die Antwort bleibt.
 $cmsFatalReserve = str_repeat(' ', 262144);
-register_shutdown_function(static function () use (&$cmsFatalReserve, $renderStaticFatalPage): void {
+// 4.4.3 (V50-56): Verursacht ein Plugin den Abbruch, sieht ein angemeldeter Admin Plugin, Grund und Weg in den abgesicherten Modus.
+$renderPluginFaultPage = static function (?array $fault) use ($isApiRequestPath): bool {
+    try {
+        if ($fault === null || $isApiRequestPath() || !CMS\PluginGuard::viewerIsAdmin()) {
+            return false;
+        }
+        $html = CMS\Services\Security\EmergencyAccessPage::adminFaultHtml($fault);
+    } catch (Throwable) {
+        return false;
+    }
+    if (!headers_sent()) {
+        http_response_code(500);
+        header_remove('Content-Length');
+        header_remove('Content-Encoding');
+        header('Cache-Control: private, no-store');
+        header('Content-Type: text/html; charset=utf-8');
+    }
+    echo $html;
+
+    return true;
+};
+register_shutdown_function(static function () use (&$cmsFatalReserve, $renderStaticFatalPage, $renderPluginFaultPage): void {
     $cmsFatalReserve = null;
     $lastError = error_get_last();
+    $pluginFault = null;
+    try {
+        $pluginFault = class_exists('CMS\\PluginGuard', false) ? CMS\PluginGuard::reportFatal($lastError) : null;
+    } catch (Throwable) {
+    }
     if ($lastError === null || ($lastError['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) === 0 || headers_sent()) {
         return;
     }
@@ -259,7 +285,9 @@ register_shutdown_function(static function () use (&$cmsFatalReserve, $renderSta
     while (ob_get_level() > 0) {
         @ob_end_clean();
     }
-    $renderStaticFatalPage();
+    if (!$renderPluginFaultPage($pluginFault)) {
+        $renderStaticFatalPage();
+    }
 });
 
 // Start session with secure settings
@@ -313,7 +341,7 @@ $requiresImmediateSession = static function (): bool {
     $path = preg_replace('#^/[a-z]{2}(?:-[a-z]{2})?(?=/|$)#i', '', $path) ?: '/';
 
     return preg_match(
-        '#^/(?:admin|member|api|install|orders\.php|order|checkout|cms-login|login|cms-register|register|cms-password-forgot|forgot-password|cms-verify-email|cms-confirm-email-change|logout|mfa-[a-z-]+)(?:/|$)#i',
+        '#^/(?:admin|member|api|install|orders\.php|order|checkout|cms-login|login|cms-register|register|cms-password-forgot|forgot-password|cms-verify-email|cms-confirm-email-change|cms-emergency|logout|mfa-[a-z-]+)(?:/|$)#i',
         $path
     ) === 1;
 };
@@ -391,6 +419,11 @@ try {
     // Log error and show friendly message
     error_log('CMS Fatal Error: ' . $sanitizeFatalLog($e->getMessage(), 800));
     error_log('Stack trace: ' . $sanitizeFatalLog($e->getTraceAsString(), 4000));
+    $pluginFault = null;
+    try {
+        $pluginFault = class_exists('CMS\\PluginGuard', false) ? CMS\PluginGuard::reportThrowable($e) : null;
+    } catch (Throwable) {
+    }
 
     // Offene Puffer (Lazy-Session, InlineStyleRewriter) verwerfen, sonst hängt die Fehlerseite an einer halb gerenderten Seite.
     while (ob_get_level() > 0) {
@@ -399,6 +432,10 @@ try {
 
     if ($isApiRequestPath()) {
         $renderStaticFatalPage();
+        exit;
+    }
+
+    if ($renderPluginFaultPage($pluginFault)) {
         exit;
     }
 

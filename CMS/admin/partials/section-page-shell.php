@@ -134,6 +134,25 @@ function cms_admin_section_shell_resolve_redirect_target(mixed $resolver, string
     return $query !== '' ? $path . '?' . $query : $path;
 }
 
+/**
+ * Filter, Suche und Seite einer Liste nach einer Aktion behalten (4.4.4). admin.js legt die Abfrage der Liste als `list_query`
+ * in jedes POST-Formular; übernommen wird sie nur für den Rücksprung zur selben Adresse, nie zu einem Editor.
+ */
+function cms_admin_section_shell_keep_list_query(string $target, string $routePath, mixed $listQuery): string
+{
+    $path = (string) parse_url($target, PHP_URL_PATH);
+    parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
+    if (!is_string($listQuery) || $listQuery === '' || strlen($listQuery) > 1000 || $path !== (string) parse_url($routePath, PHP_URL_PATH)
+        || array_intersect_key($query, ['action' => 1, 'edit' => 1, 'id' => 1]) !== []) {
+        return $target;
+    }
+    parse_str(ltrim($listQuery, '?'), $kept);
+    $kept = array_filter($kept, static fn (mixed $value, mixed $key): bool => is_string($value) && $value !== '' && !in_array($key, ['action', 'edit', 'id'], true), ARRAY_FILTER_USE_BOTH);
+    $merged = $query + $kept;
+
+    return $path . ($merged !== [] ? '?' . http_build_query($merged) : '');
+}
+
 function cms_admin_section_shell_require_view_file(mixed $viewFile): string
 {
     $resolvedViewFile = (string) $viewFile;
@@ -452,7 +471,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = ['success' => false, 'error' => 'Die Aktion konnte nicht ausgeführt werden. Bitte Logs prüfen.'];
     }
 
-    $redirectTarget = cms_admin_section_shell_resolve_redirect_target($redirectPathResolver, $routePath, $module, $section, $result);
+    $redirectTarget = cms_admin_section_shell_keep_list_query(
+        cms_admin_section_shell_resolve_redirect_target($redirectPathResolver, $routePath, $module, $section, $result),
+        $routePath,
+        $_POST['list_query'] ?? null
+    );
 
     if (!empty($result['render_inline'])) {
         $alert = [

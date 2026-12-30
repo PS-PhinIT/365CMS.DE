@@ -1,6 +1,6 @@
 # Editor.js
 
-> **Stand:** 2026-12-29 | **Version:** 4.3.11 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
 > **English summary:** Editor.js is the block editor for content editing in 365CMS, including the custom block tools. Details in German below.
 
 ## Kurzbeschreibung
@@ -16,7 +16,7 @@
 
 - Asset-Management in `CMS/core/Services/EditorJsService.php` und `CMS/core/Services/EditorJs/EditorJsAssetService.php`
 - Rendering in `CMS/core/Services/EditorJsRenderer.php`
-- Editoren: Seiten, Beiträge, Hub-Sites, Wissensdatenbank, EditorJS Block Vorlagen und seit 4.2.17 die Rechtstexte unter *Rechtliches → Rechtstexte* (seit 4.2.22 mit denselben Blöcken wie Seiten)
+- Editoren: Seiten, Beiträge, Hub-Sites, Wissensdatenbank, EditorJS Block Vorlagen und seit 4.2.17 die Rechtstexte unter *Einstellungen → Rechtstexte* (seit 4.2.22 mit denselben Blöcken wie Seiten)
 - Ausgabe über Theme-/Frontend-Integration
 
 ## Verfügbare Tools
@@ -43,6 +43,7 @@ Neben den Upstream-Tools bringt der Core eigene Blöcke mit. Jeder Block registr
 | `download` | Download | `Downloads\DownloadRenderer` (`DownloadHooks`) | `download-block.js` | `css/downloads.css` |
 | `form` | Formular | `Forms\FormBlock` (`FormHooks`) | `form-block.js` | `css/forms-public.css`, `js/forms-public.js` |
 | `reusableBlock` | Vorlagen | `ReusableBlocks\ReusableBlock` (`ReusableBlockHooks`) | `reusable-block.js` | Blöcke der Vorlage |
+| `video` | Video (seit 4.4.0) | `Video\VideoBlock` (`VideoHooks`) | `video-block.js` | `css/editorjs-content.css`, `js/cms-embed-consent.js` |
 | `timeline` | Zeitleiste (seit 4.2.21) | `Timeline\TimelineBlock` (`TimelineHooks`) | `timeline-block.js`, lädt `css/timeline-editor.css` | `css/timeline.css`, `js/timeline.js` |
 | `incidents` | Vorfallsanzeige (seit 4.2.23) | `Incident\IncidentBlock` (`IncidentHooks`) | `incident-block.js`, lädt `css/incidents-editor.css` | `css/incidents.css`, `js/incidents.js` |
 

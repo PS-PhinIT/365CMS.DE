@@ -69,7 +69,7 @@ $mobileLogoLoadingAttributes = function_exists('meridian_image_loading_attribute
 
 ?>
 <!DOCTYPE html>
-<html lang="<?php echo htmlspecialchars($currentLocale, ENT_QUOTES, 'UTF-8'); ?>">
+<html lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($currentLocale), ENT_QUOTES, 'UTF-8'); ?>"<?php echo \CMS\Services\Content\Translation\LocaleRegistry::direction($currentLocale) === 'rtl' ? ' dir="rtl"' : ''; ?>>
 <head>
     <meta charset="UTF-8">
     <?php // Release-Prüfung 4.1.0 (PERF, cwv:0): DOMPurify per defer, Runtime inline, also nicht render-blockierend. Das Theme weist HTML erst per defer oder in Event-Handlern zu. ?>

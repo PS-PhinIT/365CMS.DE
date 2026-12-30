@@ -43,64 +43,6 @@ class MemberDashboardModule
      */
     private ?array $validProfileFieldKeys = null;
 
-    private const SETTINGS_KEYS = [
-        'member_dashboard_enabled',
-        'member_registration_enabled',
-        'member_email_verification',
-        'member_welcome_message',
-        'member_default_role',
-        'member_dashboard_widgets',
-        'member_profile_fields',
-        'member_required_profile_fields',
-        'member_custom_profile_fields',
-        'member_subscription_visible',
-        'member_dashboard_columns',
-        'member_dashboard_section_order',
-        'member_dashboard_custom_widget_order',
-        'member_dashboard_logo',
-        'member_dashboard_greeting',
-        'member_dashboard_welcome_text',
-        'member_dashboard_footer_text',
-        'member_dashboard_show_welcome',
-        'member_widget_1_title',
-        'member_widget_1_content',
-        'member_widget_1_icon',
-        'member_widget_2_title',
-        'member_widget_2_content',
-        'member_widget_2_icon',
-        'member_widget_3_title',
-        'member_widget_3_content',
-        'member_widget_3_icon',
-        'member_widget_4_title',
-        'member_widget_4_content',
-        'member_widget_4_icon',
-        'member_dashboard_color_primary',
-        'member_dashboard_color_accent',
-        'member_dashboard_color_bg',
-        'member_dashboard_color_card_bg',
-        'member_dashboard_color_text',
-        'member_dashboard_color_border',
-        'member_dashboard_show_quickstart',
-        'member_dashboard_show_stats',
-        'member_dashboard_show_custom_widgets',
-        'member_dashboard_show_plugin_widgets',
-        'member_dashboard_show_notifications_panel',
-        'member_dashboard_show_onboarding_panel',
-        'member_dashboard_notification_center_enabled',
-        'member_dashboard_notification_email_enabled',
-        'member_dashboard_notification_digest_frequency',
-        'member_dashboard_notification_sender_name',
-        'member_dashboard_notification_empty_text',
-        'member_dashboard_notification_types',
-        'member_dashboard_onboarding_enabled',
-        'member_dashboard_onboarding_title',
-        'member_dashboard_onboarding_intro',
-        'member_dashboard_onboarding_steps',
-        'member_dashboard_onboarding_cta_label',
-        'member_dashboard_onboarding_cta_url',
-        'member_dashboard_onboarding_require_profile_completion',
-        'member_dashboard_plugin_order',
-    ];
 
     private const SECTION_ORDER_OPTIONS = [
         'stats,widgets,plugins' => 'Statistiken → Widgets → Plugins',
@@ -321,6 +263,8 @@ class MemberDashboardModule
             ],
             'plugin-widgets' => [
                 'settings' => $settings,
+                // 4.4.4: ohne die Sichtbarkeit war „Im Frontend anzeigen“ nach jedem Laden wieder angehakt.
+                'pluginVisibility' => $this->loadSettingsMap(array_map(static fn (array $widget): string => 'member_dashboard_plugin_' . (string) $widget['plugin'], $pluginWidgets)),
                 'pluginWidgets' => $pluginWidgets,
             ],
             default => $this->getData(),
@@ -376,7 +320,6 @@ class MemberDashboardModule
         try {
             $values = [
                 'member_dashboard_enabled'    => !empty($post['dashboard_enabled']) ? '1' : '0',
-                'member_welcome_message'      => strip_tags($post['welcome_message'] ?? '', '<p><a><strong><em><br>'),
                 'member_dashboard_greeting'   => $this->sanitizeTextSetting((string)($post['dashboard_greeting'] ?? 'Guten Tag, {name}!'), 120),
                 'member_dashboard_welcome_text' => strip_tags((string)($post['dashboard_welcome_text'] ?? ''), '<p><a><strong><em><br><ul><ol><li>'),
                 'member_dashboard_show_welcome' => !empty($post['show_welcome']) ? '1' : '0',
@@ -384,9 +327,16 @@ class MemberDashboardModule
                 'member_dashboard_footer_text' => $this->sanitizeTextSetting((string)($post['dashboard_footer_text'] ?? ''), 200),
             ];
 
+            $rejected = new \CMS\Http\RejectedInput();
+            $values['member_dashboard_logo'] = $rejected->keep(
+                'Logo',
+                $post['dashboard_logo'] ?? '',
+                $values['member_dashboard_logo'],
+                (string) ($this->loadSettingsMap(['member_dashboard_logo'])['member_dashboard_logo'] ?? '')
+            );
             $this->persistSettings($values);
 
-            return ['success' => true, 'message' => 'Allgemeine Member-Dashboard-Einstellungen gespeichert.'];
+            return $rejected->result('Allgemeine Member-Dashboard-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('member.dashboard.general.save_failed', 'Allgemeine Member-Dashboard-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -665,7 +615,6 @@ class MemberDashboardModule
             'dashboard_enabled'    => ($settings['member_dashboard_enabled'] ?? '1') === '1',
             'registration_enabled' => ($settings['member_registration_enabled'] ?? '1') === '1',
             'email_verification'   => ($settings['member_email_verification'] ?? '0') === '1',
-            'welcome_message'      => $settings['member_welcome_message'] ?? '',
             'default_role'         => $settings['member_default_role'] ?? 'member',
             // Nie gespeichert = alle Kern-Widgets sichtbar (Stand vor 4.0.0); danach gilt die gespeicherte Allowlist.
             'widgets'              => array_key_exists('member_dashboard_widgets', $settings)
@@ -720,7 +669,7 @@ class MemberDashboardModule
             'onboarding'           => [
                 'enabled' => ($settings['member_dashboard_onboarding_enabled'] ?? '1') === '1',
                 'title' => $settings['member_dashboard_onboarding_title'] ?? 'So startest du optimal',
-                'intro' => $settings['member_dashboard_onboarding_intro'] ?? 'Begleite neue Mitglieder mit einer klaren Checkliste und gezielten nächsten Schritten.',
+                'intro' => $settings['member_dashboard_onboarding_intro'] ?? 'Konfiguriere dein Profil, sichere deinen Zugang und entdecke die wichtigsten Bereiche.',
                 'steps' => \CMS\Json::decodeArray($settings['member_dashboard_onboarding_steps'] ?? null, [
                     'Profil vervollständigen',
                     'Profilbild hochladen',

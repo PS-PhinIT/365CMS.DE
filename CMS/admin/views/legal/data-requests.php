@@ -100,9 +100,41 @@ $dataRequestsConfig = [
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="pending">Eingegangen</button>
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="processing">In Bearbeitung</button>
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="completed">Erledigt</button>
-                <a href="#" class="small js-request-status-reset">Alle anzeigen</a>
+                <button type="button" class="btn btn-sm btn-link js-request-status-reset">Alle anzeigen</button>
             </div>
         </div>
+
+        <details class="card mb-4">
+            <summary class="card-header"><span class="card-title">Anfrage erfassen</span></summary>
+            <form method="post" class="card-body">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
+                <input type="hidden" name="scope" value="privacy">
+                <input type="hidden" name="action" value="create">
+                <p class="text-secondary">Für Anfragen, die per E-Mail, Post oder Telefon kamen. Prüfe zuerst, ob die Person die ist, für die sie sich ausgibt.</p>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label" for="dataRequestType">Art</label>
+                        <select class="form-select" id="dataRequestType" name="request_type">
+                            <option value="export">Auskunft (Art. 15)</option>
+                            <option value="deletion">Löschung (Art. 17)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="dataRequestEmail">E-Mail-Adresse</label>
+                        <input class="form-control" id="dataRequestEmail" type="email" name="email" maxlength="255" autocomplete="off" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="dataRequestName">Name</label>
+                        <input class="form-control" id="dataRequestName" type="text" name="name" maxlength="200" autocomplete="off">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="dataRequestReceived">Eingegangen am</label>
+                        <input class="form-control" id="dataRequestReceived" type="date" name="received_at" max="<?php echo date('Y-m-d'); ?>" value="<?php echo date('Y-m-d'); ?>" required>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary mt-3">Anfrage erfassen</button>
+            </form>
+        </details>
 
         <div class="row row-cards">
             <div class="col-12 col-xl-6">
@@ -122,7 +154,7 @@ $dataRequestsConfig = [
                                     <th>Status</th>
                                     <th>Frist</th>
                                     <th>Erstellt</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -140,7 +172,7 @@ $dataRequestsConfig = [
                                         <tr class="js-request-filter-row" data-request-status="<?php echo htmlspecialchars((string)($row['status'] ?? '')); ?>">
                                             <td><?php echo (int)($row['id'] ?? 0); ?></td>
                                             <td>
-                                                <div><?php echo htmlspecialchars((string)($row['name'] ?? '-')); ?></div>
+                                                <div><?php echo htmlspecialchars((string)($row['name'] ?? '') !== '' ? (string)$row['name'] : (((string)($row['email'] ?? '')) === '' ? 'Angaben zur Person entfernt' : '-')); ?></div>
                                                 <div class="text-secondary small"><?php echo htmlspecialchars((string)($row['email'] ?? '')); ?></div>
                                                 <?php if (!empty($row['email_unverified'])): ?>
                                                     <div class="text-warning small">Adresse des Kontos nicht bestätigt – Daten ohne Kontobezug (Newsletter, anonyme Formulareingänge) nur mit der Aktion „… inkl. Daten zur Adresse“ nach eigener Prüfung.</div>
@@ -237,7 +269,7 @@ $dataRequestsConfig = [
                                     <th>Status</th>
                                     <th>Frist</th>
                                     <th>Erstellt</th>
-                                    <th class="w-1"></th>
+                                    <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -255,7 +287,7 @@ $dataRequestsConfig = [
                                         <tr class="js-request-filter-row" data-request-status="<?php echo htmlspecialchars((string)($row['status'] ?? '')); ?>">
                                             <td><?php echo (int)($row['id'] ?? 0); ?></td>
                                             <td>
-                                                <div><?php echo htmlspecialchars((string)($row['name'] ?? '-')); ?></div>
+                                                <div><?php echo htmlspecialchars((string)($row['name'] ?? '') !== '' ? (string)$row['name'] : (((string)($row['email'] ?? '')) === '' ? 'Angaben zur Person entfernt' : '-')); ?></div>
                                                 <div class="text-secondary small"><?php echo htmlspecialchars((string)($row['email'] ?? '')); ?></div>
                                                 <?php if (!empty($row['email_unverified'])): ?>
                                                     <div class="text-warning small">Adresse des Kontos nicht bestätigt – Daten ohne Kontobezug (Newsletter, anonyme Formulareingänge) nur mit der Aktion „… inkl. Daten zur Adresse“ nach eigener Prüfung.</div>

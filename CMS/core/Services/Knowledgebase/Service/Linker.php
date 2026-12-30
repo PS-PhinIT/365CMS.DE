@@ -8,6 +8,7 @@ use DOMDocument;
 use DOMElement;
 use DOMNode;
 use DOMXPath;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 use CMS\Services\Knowledgebase\Support\RequestInspector;
 use CMS\Services\Knowledgebase\Support\LoggerFactory;
@@ -31,6 +32,8 @@ final class Linker
     private static ?self $instance = null;
 
     private bool $bufferStarted = false;
+
+    private bool $tooltipsAttached = false;
 
     private $logger;
 
@@ -96,12 +99,19 @@ final class Linker
         $this->logger->debug('Knowledgebase Output-Buffer-Fallback aktiviert.');
     }
 
+    /** Hat diese Seite Links mit Erklärung? Nur dann lädt der Seitenfuß Skript und Stylesheet dafür. */
+    public function hasTooltips(): bool
+    {
+        return $this->tooltipsAttached;
+    }
+
     private function linkHtml(string $html): string
     {
         $entries = $this->candidateEntries(EntryRepository::instance()->getActiveEntriesForLinking(), $html);
         if ($entries === []) {
             return $html;
         }
+        $entries = $this->localizeEntries($entries);
 
         $settings = EntryRepository::instance()->getSettings();
         $maxGlobal = max(1, min(40, (int) ($settings['max_links_per_page'] ?? 6)));
@@ -136,6 +146,25 @@ final class Linker
         }
 
         return $output;
+    }
+
+    /**
+     * 4.4.0: Titel, Tooltip und Adresse in der Sprache der Seite, soweit es die Fassung gibt. Die Begriffe bleiben dieselben.
+     *
+     * @param list<array<string, mixed>> $entries
+     * @return list<array<string, mixed>>
+     */
+    private function localizeEntries(array $entries): array
+    {
+        $locale = FeatureTranslation::requestLocale();
+
+        return array_map(static function (array $entry): array {
+            if (isset($entry['translated_locale'])) {
+                $entry['url'] = rtrim((string) SITE_URL, '/') . FeatureTranslation::path(FeatureTranslation::KB_ENTRY, (string) $entry['localized_slug'], (string) $entry['translated_locale']);
+            }
+
+            return $entry;
+        }, FeatureTranslation::localizeMany(FeatureTranslation::KB_ENTRY, $entries, $locale));
     }
 
     /**
@@ -276,8 +305,8 @@ final class Linker
         $tooltipAttributes = '';
         if (($settings['enable_tooltips'] ?? '0') === '1'
             && $tooltipBody !== ''
-            && RequestInspector::shouldAttachTooltipAttributes()
         ) {
+            $this->tooltipsAttached = true;
             $tooltipAttributes = ' data-kb-tooltip-title="' . $tooltipTitle . '" data-kb-tooltip-body="' . $tooltipBody . '"';
         }
 
