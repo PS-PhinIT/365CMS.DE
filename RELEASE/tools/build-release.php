@@ -258,7 +258,10 @@ function releaseBuild(string $root, string $ref, string $out): string
     $files = releaseTree($root, $ref);
     $state = releaseValidate($files, $root, $out);
     $version = $state['version'];
-    $mtime = (int) strtotime($state['released'] . ' 00:00:00');
+    // Uhrzeit aus der Version (4.4.5 = 04:05): Zwei Releases am selben Tag hätten sonst gleiche Zeiten, und `rsync` oder FTP
+    // („nur neuere“) überspringen gleich große Dateien wie core/Version.php.
+    [, $minor, $patch] = array_map(intval(...), explode('.', $version));
+    $mtime = (int) strtotime($state['released'] . ' 00:00:00') + ($minor * 60 + $patch) * 60;
     $base = $out . '/365CMS-' . $version;
 
     $entries = releaseEntries($files, $version, '', '');

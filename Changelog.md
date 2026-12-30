@@ -22,6 +22,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 ### Behoben
 - Benutzergruppen mit sehr vielen Mitgliedern: Beim Speichern gingen Mitglieder verloren, wenn das Formular mehr Felder enthielt als PHP annimmt (`max_input_vars`, meist 1.000).
 - *Analyse*: Die Absprungrate lag unabhängig von den Besuchen nahe null.
+- Pakete tragen je Version einen eigenen Zeitstempel. Beim Hochladen per `rsync` oder FTP blieben sonst Dateien der Vorversion liegen, wenn beide Releases vom selben Tag stammten.
 - Slug-Felder bei Gruppen, Feed-Kategorien und Newsletter prüften Eingaben im Browser nicht, weil aktuelle Browser das Muster als ungültig verwarfen.
 - Barrierefreiheit im Adminbereich: Tabellenspalten für Auswahl und Aktionen haben eine Bezeichnung für Screenreader. Warnhinweise und Uhrzeiten im Redaktionskalender sind besser lesbar.
 
