@@ -4,6 +4,48 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.4.4] - 2026-12-30
+
+### Hinzugefügt
+- *Recht → Auskunft & Löschen → Anfrage erfassen*: DSGVO-Anfragen eintragen, die per E-Mail, Post oder Telefon kamen. Die Frist zählt ab dem Eingang.
+- *Bestellungen → Aktive Zuweisungen → Abo beenden*: beendet ein Abo sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Action `cms_subscription_ended`.
+- *E-Mail → Warteschlange*: endgültig fehlgeschlagene Mails einzeln oder alle erneut senden oder löschen.
+- *Startseite → Inhalte*: vorhandene Kacheln bearbeiten statt nur löschen und neu anlegen.
+- Mitgliederbereich unter `/en/member/…`, bisher eine Fehlerseite. Links und Formulare behalten die Sprache.
+
+### Geändert
+- Mailversand: Lehnt der Server die Zugangsdaten ab, stoppt der Lauf und alle Mails bleiben ohne gezählten Versuch in der Warteschlange. Vorübergehende Ablehnungen (Greylisting) werden später erneut versucht.
+- KI-Einstellungen: Fehlermeldungen nennen die Ursache, etwa einen falschen Schlüssel oder ein erreichtes Limit. Die *Aufbewahrung* gilt jetzt täglich über den Cron, mindestens 31 Tage.
+- `update:check` endet mit Exit 1 und `update_source_unreachable`, wenn keine Update-Quelle antwortet. Bisher meldete der Befehl „aktuell“.
+- Ausgeführte Löschanträge bleiben als Nachweis ohne Angaben zur Person stehen. Alle erledigten DSGVO-Anträge verlieren diese Angaben nach drei Jahren.
+- Selbstauskunft: zusätzlich Anzeigename und letzte Anmeldung.
+- Pakete mit Bestellungen und Bestellungen mit gültiger Rechnung lassen sich nicht mehr löschen.
+- Kommentare: Sammelaktionen bis 200 Einträge. Darüber lehnt das CMS ab, statt still zu kürzen.
+
+### Entfernt
+- Schalter ohne Wirkung: *Logging-Modus* und *Fehlerkontext speichern* (KI), *Interne Willkommensnachricht* (Mitglieder-Dashboard) und der abgeschaltete Sitemap-Ping an Google und Bing.
+
+### Behoben
+- Ungültige Eingaben in Einstellungen löschten den bisherigen gültigen Wert, und die Seite meldete „gespeichert“. Jetzt bleibt der alte Wert, und die Meldung nennt das Feld. Betroffen waren Einstellungen, E-Mail, SSO, Downloads, Cookies, Formulare, Startseite und Mitglieder-Dashboard.
+- Anmeldung, Zwei-Faktor-Seiten, Downloads und Kommentarmeldungen zeigten unter `/en` deutsche Texte.
+- Anmeldeseite: Der Hinweis zu Passwörtern nennt die eingestellte Richtlinie statt eines festen Texts.
+- Mediathek: Verschieben überschrieb eine gleichnamige Datei im Ziel und verlor Alternativtexte. Große Auswahlen verarbeitet die Sammelaktion jetzt vollständig.
+- Beiträge und Seiten: Die Sammelaktion *Veröffentlichen* überging Pflichtfelder. Suche und Seitenzahl bleiben nach Sammelaktionen erhalten.
+- Unbekannte Platzhalter in der Beitrags-URL-Struktur wurden still zu festem Text. Jetzt meldet das CMS sie.
+- *Mitglieder-Dashboard → Plugin-Widgets*: „Im Frontend anzeigen“ war nach jedem Laden wieder eingeschaltet.
+- Neue Webhook-Empfänger mit ungültiger Adresse: Die Eingaben bleiben im Formular.
+- Der Hinweis bei abgeschalteter Aboverwaltung wurde gespeichert, aber nie angezeigt.
+- Marketplace-Adressen ließen sich nicht auf den Standard zurücksetzen.
+- Forum: Der Name gesperrter Konten führte auf eine Fehlerseite.
+
+### Sicherheit
+- Ein Tippfehler in *Erlaubte externe Domains* (Downloads) oder *Erlaubte Domains* (SSO) leerte die Liste und hob damit die Beschränkung auf. Die bisherige Liste bleibt jetzt bestehen.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v30). Beim Update von 4.3.x gelten die Hinweise zu 4.4.0.
+- *Erlaubte externe Domains* und *Erlaubte Domains* einmal prüfen. Eine leere Liste erlaubt alle Domains.
+- Wer `update:check` in eigenen Skripten auswertet, berücksichtigt den Exit-Code 1.
+
 ## [4.4.3] - 2026-12-30
 
 ### Hinzugefügt

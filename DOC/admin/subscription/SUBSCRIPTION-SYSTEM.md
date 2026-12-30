@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-System & Einstellungen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/subscription-settings` (Alt-Route `/admin/subscriptions` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_sub_settings`
 
 ## English (summary)
@@ -33,7 +33,7 @@ Resolution order of a user's plan: active direct subscription → plan of an act
 | Bestellungen & Upgrades | `subscription_ordering_enabled` | an | Checkout `/orders.php` erlaubt |
 | Öffentliche Preise | `subscription_public_pricing_enabled` | an | Paketübersicht für Besucher |
 | Standardpaket | `subscription_default_plan_id` | 0 (keins) | Wird neuen Benutzern zugewiesen (`assignConfiguredDefaultPlan()`) |
-| Hinweis bei deaktivierter Aboverwaltung | `subscription_disabled_notice` | „Die Aboverwaltung ist derzeit deaktiviert. Es gelten aktuell keine Limits.“ | Text im Member-Bereich |
+| Hinweis bei deaktivierter Aboverwaltung | `subscription_disabled_notice` | „Die Aboverwaltung ist derzeit deaktiviert. Es gelten aktuell keine Limits.“ | erscheint, wenn ein Mitglied bei abgeschalteter Aboverwaltung `/member/subscription` öffnet |
 
 Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Modul-Manager (`/admin/modules`) zeigt denselben Zustand; ein Modul ist nur aktiv, wenn auch seine Abhängigkeit `subscriptions` aktiv ist.
 

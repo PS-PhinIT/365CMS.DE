@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Löschanträge (Art. 17 DSGVO)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/data-requests` (Bereich „Löschung“; `/admin/deletion-requests` leitet um) | **Capability:** `manage_settings` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -18,7 +18,7 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
    - zuerst wird der Hook `dsgvo_delete_data` (`$userId`, `$email`) ausgelöst, damit Plugins ihre Daten entfernen,
    - Kommentare werden anonymisiert: die des Kontos und Gast-Kommentare mit der geprüften Adresse,
    - Benutzerkonto wird endgültig gelöscht (`UserService::deleteUser(..., true)`), Metadaten per Fremdschlüssel, die übrigen Tabellen mit Kontobezug über `UserDataEraser`,
-   - Antrag erhält Status `completed` und `completed_at`,
+   - Antrag erhält Status `completed` und `completed_at` und bleibt als Nachweis stehen; Name, E-Mail und Kontobezug werden entfernt (seit 4.4.4),
    - Aktion wird im Audit-Log protokolliert.
 5. **Ablehnung (`reject`):** mit Begründung, z. B. wenn gesetzliche Aufbewahrungspflichten entgegenstehen.
 6. **Eskalation (`escalate`):** E-Mail an die Admin-Adresse (Mail-Queue, Header `X-365CMS-Source: legal-data-request-escalation`).

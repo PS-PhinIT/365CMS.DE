@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: CMS-Loginseite
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/cms-loginpage` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cms_loginpage`
 
 ## English (summary)

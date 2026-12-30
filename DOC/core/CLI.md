@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Konsole (`cli.php`)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 
 ## English (summary)
 
@@ -183,7 +183,7 @@ Die Konsole hat einen eigenen OPcache. `opcache_reset()` auf der Konsole leerte 
 |---|---|---|---|
 | `schema:status` | L | `--exit-on=warning\|error` | installierte und Ziel-Version von Core und Schema, ob ein Datenbank-Update aussteht, fehlende Tabellen, Spalten und Indizes (`data.schema`). Die Meldung nennt, was offen ist: den Schema-Stand (`v27 → v28`), ein unvollständiges Schema (`Schema v28 unvollständig`) oder nur den Versionsstand (`Version 4.2.0 → 4.3.0, Schema v28`). Ein ausstehendes Update ist eine Warnung, ein Downgrade (Datenbank neuer als der Core) ein Fehler der Ampel. Bei einem Downgrade mit gleichem Schema nennt die Meldung die Version (`Version 4.3.2 > 4.3.1, Schema v28`) |
 | `schema:update` | S | `--backup` | Datenbank-Update wie *Updates → Datenbank-Update*, unter der Sperre `schema` (seit 4.3.3 auch von Wiederherstellung, Start-Migration und Diagnose-Reparatur genutzt) und mit der Vorprüfung `schema` (Speicher, Schreibrechte, Update-Sperre, Hinweis ohne frische Sicherung). `--backup` legt vorher eine Datenbanksicherung an; scheitert sie, bleibt das Schema unverändert (`backup_failed`). `data` enthält den Stand vorher und nachher und den Namen der Sicherung |
-| `update:check` | L | `--refresh` | sucht nach einem Core-Update (Marketplace, sonst GitHub) wie *Updates*: installierte und neueste Version, `critical`, Erscheinungsdatum, ob die automatische Installation möglich ist, Anforderungen an PHP und Core. `--refresh` übergeht den Zwischenspeicher. Ein kritisches Update erscheint als Warnung. Seit 4.3.2 muss die gemeldete Version die Form `x.y.z` haben (ein vorangestelltes `v` fällt weg); sonst endet der Befehl bei verfügbarem Update mit Exit 1 (`update_version_invalid`) und `latest_version` ist `null` |
+| `update:check` | L | `--refresh` | sucht nach einem Core-Update (Marketplace, sonst GitHub) wie *Updates*: installierte und neueste Version, `critical`, Erscheinungsdatum, ob die automatische Installation möglich ist, Anforderungen an PHP und Core. `--refresh` übergeht den Zwischenspeicher. Ein kritisches Update erscheint als Warnung. Seit 4.3.2 muss die gemeldete Version die Form `x.y.z` haben (ein vorangestelltes `v` fällt weg); sonst endet der Befehl bei verfügbarem Update mit Exit 1 (`update_version_invalid`) und `latest_version` ist `null` Antwortet keine Update-Quelle, endet der Befehl seit 4.4.4 mit Exit 1 und `update_source_unreachable` |
 | `update:preflight` | L | `--exit-on=warning\|error` | dieselbe Vorprüfung wie die Update-Seite: Profil `update` und die Paketprüfung des Core (Signatur, Zielverzeichnisse, Anforderungen, letzte Sicherung). Die Zeilen des Pakets beginnen mit `core.`, die Signaturzeile heißt `signing`. Sperrt eine Zeile, endet der Befehl mit Exit 3 und deren Code |
 
 Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4/4.3-DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)); das bleibt der Update-Seite vorbehalten.

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Login & Sperren
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 
 ## English (summary)
 

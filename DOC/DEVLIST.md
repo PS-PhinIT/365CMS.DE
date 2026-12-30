@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | DEVLIST
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -727,6 +727,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.4.1** (schema `v30`; released 2026-12-29): media library with focal point, cropping, file replacement and chunked upload, AI suggestions for alternative texts.
 - **4.4.2** (schema `v30`; released 2026-12-30): consent mode, structured data from fields, internal link suggestions, translation glossary and XLIFF.
 - **4.4.3** (schema `v30`; released 2026-12-30): plugin crash protection with safe mode, file integrity check, known devices and leaked passwords, SBOM and AI assistance for more roles.
+- **4.4.4** (schema `v30`; released 2026-12-30): audit fixes: settings, mail delivery, bulk actions, GDPR requests and English member pages.
 - **4.3.9** (schema `v29`; released 2026-12-28): Performance → Database counts and prunes revisions of posts and pages, optimises only tables with reclaimable space; server load is shown, not rated; rate-limit counter rows are kept for 2 hours.
 - **4.3.11** (schema `v29`; released 2026-12-29): `/media-file` serves the existing format of a replaced image, `media:repair-references` and an admin action fix the references, identical log warnings are written once per hour.
 - **4.3.10** (schema `v29`; released 2026-12-29): fixes for tables, forms, redirects and asset minifying, faster category and tag archives, limits for public search and confirmation mails, two libraries with security fixes.
@@ -747,6 +748,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.4.1** (Schema `v30`; veröffentlicht 2026-12-29): Mediathek mit Fokuspunkt, Zuschnitt, Ersetzen und Upload in Teilstücken, Alternativtext-Vorschläge per KI.
 - **4.4.2** (Schema `v30`; veröffentlicht 2026-12-30): Consent Mode, strukturierte Daten aus Feldern, interne Linkvorschläge, Fachglossar und XLIFF.
 - **4.4.3** (Schema `v30`; veröffentlicht 2026-12-30): Fehlerschutz für Plugins mit abgesichertem Modus, Dateiprüfung, bekannte Geräte und geleakte Passwörter, Stückliste und KI-Hilfe für weitere Rollen.
+- **4.4.4** (Schema `v30`; veröffentlicht 2026-12-30): Korrekturen aus den Audit-Läufen: Einstellungen, Mailversand, Sammelaktionen, DSGVO-Anträge und englische Mitgliederseiten.
 - **4.3.9** (Schema `v29`; veröffentlicht 2026-12-28): Performance → Datenbank-Wartung zählt und bereinigt Revisionen von Beiträgen und Seiten, optimiert nur Tabellen mit rückgewinnbarem Platz; Serverlast wird angezeigt, nicht bewertet; Zählzeilen des Rate-Limits bleiben 2 Stunden.
 - **4.3.11** (Schema `v29`; veröffentlicht 2026-12-29): `/media-file` liefert die vorhandene Fassung eines ersetzten Bildes, `media:repair-references` und eine Aktion im Admin stellen die Verweise um, gleiche Warnungen stehen nur einmal je Stunde im Protokoll.
 - **4.3.10** (Schema `v29`; veröffentlicht 2026-12-29): Korrekturen an Tabellen, Formularen, Weiterleitungen und Minimierung, schnellere Kategorie- und Schlagwortarchive, Grenzen für öffentliche Suche und Bestätigungsmails, zwei Bibliotheken mit Sicherheitskorrekturen.

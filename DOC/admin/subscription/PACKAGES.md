@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-Pakete
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/packages` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_packages`
 
 ## English (summary)
@@ -17,7 +17,7 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 |---|---|
 | `save` | Paket anlegen/ändern (Name Pflicht, Slug eindeutig) |
 | `toggle` | Aktiv/inaktiv umschalten |
-| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind |
+| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren) |
 | `seed_defaults` | Legt die sechs Standardpakete an bzw. ergänzt fehlende; „Professional“ wird als empfohlen markiert |
 | `save_package_settings` | Abrechnungseinstellungen speichern (siehe unten) |
 

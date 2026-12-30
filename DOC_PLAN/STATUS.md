@@ -27,7 +27,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
 | Zwischenaudit je Version | 🟡 läuft für 4.4 ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 |
-| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 und A2 begonnen ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
+| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 bis A5 fertig, A6 bis A8 folgen mit 4.4.5 ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
 | Mehrsprachigkeit (Inhaltsplattform C) | ✅ in 4.4.0 | Formulare, Newsletter und Feeds nur bei Bedarf |
 | Live Editor Preview | ✅ in 4.4.0 | – |
 | Managed Public API | ✅ in 4.4.0, nur lesend | Schreibende Endpunkte nach Bedarf |
@@ -130,6 +130,8 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] 4.4.1 Medien: Fokuspunkt und Zuschnitt, Upload in Teilstücken, Datei ersetzen, Alternativtext-Vorschläge (V50-16 bis V50-19, 29.12.2026, Suite `media-editing`). Offen: Vorschläge mit einem echten KI-Anbieter prüfen.
 - [x] 4.4.2 SEO und Sprachen: Google Consent Mode v2, strukturierte Daten aus Feldern, interne Linkvorschläge, Fachglossar und XLIFF (V50-29, V50-39, V50-40, V50-44, 30.12.2026, Suiten `analytics-consent`, `entry-schema`, `internal-links`, `translation-exchange`). Offen: Test für Rich-Suchergebnisse an einer öffentlichen Seite, XLIFF-Rundlauf mit einem Übersetzungsprogramm.
 - [x] 4.4.3 Sicherheit: Fehlerschutz mit abgesichertem Modus, Dateiprüfung, bekannte Geräte und geleakte Passwörter, Stückliste, KI-Hilfe für weitere Rollen, LDAP-Verzögerung (V50-54, V50-55, V50-56, V50-61, F8-8, 30.12.2026, Suiten `plugin-guard`, `file-integrity`, `known-devices`, `sbom`, `ai-role-access`). Offen: Einstufung nach dem Cyber Resilience Act (rechtlich), Abfrage bei Have I Been Pwned an einer echten Installation, LDAP-Anmeldung gegen ein echtes Verzeichnis.
+- [x] 4.4.4 Audit A3 bis A5: Funktionen, Lücken, Verweise (30.12.2026, Suite `release-4.4.4`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a3-bis-a5)).
+- [ ] 4.4.5 Audit A6 bis A8: Variablen und Konfiguration, Leistung, Best Practice.
 
 ### Releases 4.5 bis 5.0
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Schema:** `v30` | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Schema:** `v30` | **Status:** Stable
 
 ## English (summary)
 
@@ -125,8 +125,8 @@ Die Spalten stehen in der Reihenfolge der Definition. Typen, Standardwerte und I
 | `password_history` | id, user_id, password_hash, created_at | Frühere bcrypt-Hashes für die Wiederverwendungssperre der Passwort-Richtlinie | v26 |
 | `user_identities` | id, user_id, provider, tenant_id, subject, email_at_link, provisioned, linked_at, last_login_at | SSO-Bindungen (Entra ID): eindeutig über `provider`, `tenant_id` und `subject` (`oid`), nie über Benutzername oder E-Mail; keine Tokens | v26 |
 | `login_attempts` | id, username, ip_address, action, attempted_at | Versuche für die Rate-Limits (Anmeldung, Verzögerung je Konto, Registrierung, E-Mail-Änderung). Längere Aktionen und Kennungen werden gekürzt bzw. gehasht | Basis |
-| `failed_logins` | id, username, ip_address, attempted_at, user_agent | Fehlgeschlagene Anmeldungen für die Sicherheitsalarme | Basis |
-| `blocked_ips` | id, ip_address, reason, expires_at, permanent, created_at, updated_at | Gesperrte IP-Adressen, befristet (`expires_at`) oder dauerhaft (`permanent`) | Basis |
+| `failed_logins` | id, username, ip_address, attempted_at, user_agent | Derzeit ungenutzt; Fehlversuche stehen in `login_attempts`, Alarme lesen das Audit-Log | Basis |
+| `blocked_ips` | id, ip_address, reason, expires_at, permanent, created_at, updated_at | Derzeit ungenutzt; Sperren stehen in den Firewall-Regeln | Basis |
 | `user_groups` | id, name, slug, description, role_id, plan_id, is_active, created_at, updated_at | Benutzergruppen mit zugeordneter Rolle und zugeordnetem Paket | Basis |
 | `user_group_members` | id, user_id, group_id, joined_at | Gruppenmitgliedschaften, eindeutig je Konto und Gruppe | Basis |
 

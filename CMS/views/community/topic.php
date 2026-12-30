@@ -63,7 +63,7 @@ $pageUrl = static fn (int $n): string => Urls::topic((int) $topic['id'], (string
         <article class="cms-community-post" id="post-<?= $postId ?>" aria-labelledby="post-<?= $postId ?>-author">
             <header class="cms-community-post__head">
                 <?php $authorId = (int) ($post['user_id'] ?? 0); ?>
-                <strong id="post-<?= $postId ?>-author"><?php if (isset($accounts[$authorId])): ?><a href="<?= $e(Urls::member($authorId, $locale)) ?>"><?= $e($name($accounts[$authorId])) ?></a><?php else: ?><?= $e($name(null)) ?><?php endif; ?></strong>
+                <strong id="post-<?= $postId ?>-author"><?php if (($accounts[$authorId]['status'] ?? '') === 'active'): ?><a href="<?= $e(Urls::member($authorId, $locale)) ?>"><?= $e($name($accounts[$authorId])) ?></a><?php else: ?><?= $e($name($accounts[$authorId] ?? null)) ?><?php endif; ?></strong>
                 <a class="cms-community-post__date" href="<?= $e(Urls::post($postId, $locale)) ?>"><time datetime="<?= $e(str_replace(' ', 'T', (string) $post['created_at'])) ?>Z"><?= $e(I18n::date((string) $post['created_at'], 'd.m.Y H:i')) ?></time></a>
                 <?php if (!empty($post['edited_at'])): ?><span class="cms-community-post__edited"><?= $e(I18n::t('community.view.edited')) ?></span><?php endif; ?>
                 <?php if (($post['status'] ?? '') === 'pending'): ?><span class="cms-community-badge"><?= $e(I18n::t('community.view.pending')) ?></span><?php endif; ?>

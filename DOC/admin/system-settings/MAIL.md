@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Mail & Azure OAuth2
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/mail-settings` (Tabs `transport`, `azure`, `graph`, `logs`, `queue`) | **Capability:** lesen `manage_settings` oder `manage_system`, schreiben `manage_settings` | **CSRF-Aktion:** `admin_mail_settings`
 
 ## English (summary)
@@ -69,6 +69,8 @@ Eigene App-Registrierung (Client-Credentials) für Graph-Zugriffe, z. B. durch M
 - **Verarbeitung:** `cron.php --task=mail-queue` (CLI) oder Web-Cron mit Token. Die Seite zeigt die fertige CLI-Zeile und die Web-Cron-URL; als Token-Header wird `X-CMS-Cron-Token` empfohlen. Die Option `regenerate_queue_cron_token` erzeugt beim Speichern (`save_queue`) einen neuen Token.
 - `run_queue_now` verarbeitet fällige Jobs sofort, `release_queue_stale` gibt hängende Jobs (älter als Lock-Timeout) frei; Jobs, die ihre Versuche bereits aufgebraucht haben (der Versand hat den Worker wiederholt abgebrochen), werden dabei endgültig als fehlgeschlagen markiert (`error_category = stale_lock`). Dasselbe geschieht seit 4.2.20 automatisch zu Beginn jedes Queue-Laufs. `enqueue_queue_test` legt eine Test-Mail in die Queue. Seit 4.3.0 nimmt `run_queue_now` dieselbe Sperre wie der Cron-Worker (`mail-queue`); läuft der Worker gerade, meldet die Seite „Die Mail-Queue-Verarbeitung läuft bereits seit …“. Bis 4.2 startete der Knopf einen zweiten Durchgang neben einem laufenden Worker (jeder Job wurde dabei nur einmal übernommen).
 - Fehlgeschlagene Jobs werden mit Fehlerkategorie erneut eingeplant, bis `queue_max_attempts` erreicht ist. Die Wartezeit verdoppelt sich seit 4.2.12 je Versuch, ausgehend von `queue_retry_delay_seconds` (Standard: 300, 600, 1.200, 2.400 s), höchstens ein Tag; eine vom Mailer empfohlene Wartezeit hat Vorrang, die Drosselung des Anbieters wartet fest `throttle_delay_seconds` und pausiert den Batch.
+- Seit 4.4.4 entscheidet der SMTP-Antwortcode: 4xx (etwa Greylisting) wird später erneut versucht, 5xx zum Empfänger ist endgültig. Lehnt der Server Anmeldung oder Absender ab, stoppt der Lauf; die Mails bleiben ohne gezählten Versuch in der Warteschlange.
+- Endgültig fehlgeschlagene Mails lassen sich im Reiter *Warteschlange* einzeln oder alle erneut senden (`retry_failed`) oder löschen (`delete_failed`).
 - **Mail-Server nicht erreichbar (seit 4.2.12):** Scheitert ein Job an Zeitüberschreitung oder abgelehnter Verbindung (Kategorie `network`), bricht der Batch nach diesem Job ab; die übrigen Jobs bleiben ohne gezählten Versuch fällig und laufen im nächsten Durchgang.
 - **Reihenfolge (seit 4.1.0):** Fällige Jobs aus dem Massenversand (Quellen `newsletter`, `cms-feed-digest` und seit 4.2.11 `community`, `MailQueueService::BULK_SOURCES`) werden erst nach allen anderen fälligen Jobs versendet. Passwort-Reset, Registrierung, E-Mail-Änderung und MFA-Hinweise warten so nicht hinter einer laufenden Kampagne; innerhalb jeder Gruppe gilt weiter die Reihenfolge nach Fälligkeit.
 - **Aufbewahrung (seit 4.1.0):** Versendete und endgültig fehlgeschlagene Jobs werden nach 30 Tagen gelöscht (Regel `mail_queue`), Einträge des Mail-Protokolls nach 90 Tagen (Regel `mail_log`); offene Jobs bleiben. Fristen über den Filter `cms_mail_retention_days`, Übersicht unter Einstellungen → Löschfristen.

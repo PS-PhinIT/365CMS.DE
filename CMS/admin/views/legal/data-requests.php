@@ -100,7 +100,7 @@ $dataRequestsConfig = [
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="pending">Eingegangen</button>
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="processing">In Bearbeitung</button>
                 <button type="button" class="btn btn-sm btn-outline-primary js-request-status-chip" data-request-status="completed">Erledigt</button>
-                <a href="#" class="small js-request-status-reset">Alle anzeigen</a>
+                <button type="button" class="btn btn-sm btn-link js-request-status-reset">Alle anzeigen</button>
             </div>
         </div>
 

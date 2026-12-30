@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 
 ## English (summary)
 
@@ -308,6 +308,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_payment_refunded` | Action | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
 | `cms_subscription_renewal_unbilled` | Action | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |
 | `cms_subscription_cancelled_by_member` | Action | `int $subscriptionRowId, int $userId`; Mitglied hat gekündigt, Zugang bis Periodenende (seit 4.1.7) |
+| `cms_subscription_ended` | Action | `int $subscriptionRowId, int $userId`; Admin hat das Abo unter *Bestellungen* sofort beendet (seit 4.4.4) |
 | `cms_invoice_created` | Action | `int $invoiceId, string $type, int $orderId, int $userId`; nach dem Erstellen einer Rechnung (`invoice`) bzw. Storno-Rechnung (`cancellation`), PDF liegt vor |
 | `cms_user_deleted` | Action | `int $userId`; nach dem endgültigen Löschen eines Kontos (`UserService::deleteUser(…, true)`), z. B. Sperrvermerk für Rechnungen |
 | `cms_webhook_endpoint_disabled` | Action | `int $endpointId, string $reason`; Empfänger automatisch deaktiviert (410 oder 20 Fehlschläge) |

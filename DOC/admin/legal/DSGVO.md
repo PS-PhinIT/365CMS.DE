@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.4 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -20,7 +20,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 |---|---|
 | Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte), Sitzungen (IP, Browser, Zeitpunkte) und KI-Nutzung (Kontingent-Zähler je Zeitraum), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
 | Mitglied → `/member/privacy` → „Konto löschen“ (`privacy_delete_request`) | Datensatz in `cms_privacy_requests` (`type = deletion`, `execute_after = jetzt + 30 Tage`) |
-| Anfrage per E-Mail/Post | Bearbeitung und Dokumentation über diese Seite (Exportanfrage `type = export`) |
+| Anfrage per E-Mail, Post oder Telefon | *Anfrage erfassen* (seit 4.4.4): Art, E-Mail-Adresse, Name und Eingangsdatum. Die Frist zählt ab dem Eingang. Gehört die Adresse zu einem Konto, wird der Antrag damit verknüpft |
 
 ### Oberfläche
 
@@ -35,6 +35,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 | Aktion | Wirkung |
 |---|---|
+| `create` | Anfrage erfassen (`request_type` `export` oder `deletion`) |
 | `process` | Status `processing`, Zeitpunkt `processed_at` |
 | `complete` | Status `completed`; schreibt die Kern-Datei mit den Kontodaten (`AccountPrivacyExport`, siehe unten) und löst den Hook `dsgvo_export_data` (`$userId`, `$email`) aus, über den Funktionsbereiche und Plugins ihre eigenen Dateien beisteuern |
 | `reject` | Status `rejected` mit Begründung (`reject_reason`) |
