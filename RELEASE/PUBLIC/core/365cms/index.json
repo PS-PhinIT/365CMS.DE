@@ -24,8 +24,8 @@
             "price": "",
             "contact_form_slug": "",
             "purchase_type": "download",
-            "sha256": "d491cf7be45f3c0a92e0cf2ef6804fe61511abf17a8ec09ea1f49dc5a63c692c",
-            "checksum_sha256": "d491cf7be45f3c0a92e0cf2ef6804fe61511abf17a8ec09ea1f49dc5a63c692c",
+            "sha256": "5d2a0098bb924a7829890c388fb821269a0436148be5541a355ae8debd5de116",
+            "checksum_sha256": "5d2a0098bb924a7829890c388fb821269a0436148be5541a355ae8debd5de116",
             "package_size": 15672329,
             "homepage_url": "https://365cms.de",
             "docs_url": "https://github.com/PS-PhinIT/365CMS.DE/tree/main/DOC",
@@ -43,8 +43,8 @@
             "critical": true,
             "schema_version": "v30",
             "full_package_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.4.5-full.zip",
-            "full_package_sha256": "71ff5a913b62242ae61fef19f9ffcf02556e29a67aa872db48ba23f788c15687",
-            "full_package_size": 15966390
+            "full_package_sha256": "35b934bd3a5dc1342577b132092ea23e6ca254566fd12652c5a98965cac16cce",
+            "full_package_size": 15966462
         }
     ]
 }
