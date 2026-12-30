@@ -73,7 +73,8 @@
 .hub-template-switcher__btn.is-active {
     border-color: var(--hub-preview-accent, #2563eb);
     background: color-mix(in srgb, var(--hub-preview-accent, #2563eb) 12%, white);
-    color: var(--hub-preview-accent, #2563eb);
+    /* Abgedunkelt: Die Akzentfarbe selbst hat auf ihrer aufgehellten Fläche zu wenig Kontrast. */
+    color: color-mix(in srgb, var(--hub-preview-accent, #2563eb) 65%, #0f172a);
     box-shadow: 0 10px 24px rgba(37, 99, 235, .12);
 }
 

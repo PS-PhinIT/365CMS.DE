@@ -5381,7 +5381,7 @@ summary.cms-summary-plain {
 
 .featured-picker__path {
     font-size: 0.72rem;
-    color: #94a3b8;
+    color: #64748b;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -5976,6 +5976,7 @@ summary.cms-summary-plain {
 
 .content-listing-author__avatar {
     display: inline-flex;
+    flex: 0 0 auto;
     width: 24px;
     height: 24px;
     align-items: center;

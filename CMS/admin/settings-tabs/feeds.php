@@ -47,10 +47,7 @@ $feedsAlert = $_SESSION['admin_alert'] ?? null;
 unset($_SESSION['admin_alert']);
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    $validToken = Security::instance()->verifyToken(
-        (string) ($_POST['csrf_token'] ?? ''),
-        CMS_ADMIN_FEEDS_CSRF_ACTION
-    );
+    $validToken = \CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_FEEDS_CSRF_ACTION);
     $feedsRedirect = '/admin/settings?tab=feeds&section=rss';
 
     if (!$validToken) {

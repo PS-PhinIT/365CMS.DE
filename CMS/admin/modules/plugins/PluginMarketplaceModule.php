@@ -186,6 +186,12 @@ class PluginMarketplaceModule
             return $this->buildInstallFailureResult('Ungültiger Plugin-Slug.', 'plugin_marketplace_invalid_slug');
         }
 
+        // Leeren Ordner einer früher gescheiterten Installation entfernen; rmdir() lässt jeden anderen stehen (4.4.6).
+        $pluginsDir = $this->resolvePluginsDir();
+        if ($pluginsDir !== '' && is_dir($pluginsDir . $slug) && !is_link($pluginsDir . $slug)) {
+            @rmdir($pluginsDir . $slug);
+        }
+
         $found = $this->findCatalogPlugin($slug);
 
         if (!$found) {
@@ -557,6 +563,8 @@ class PluginMarketplaceModule
         if (is_dir($pluginsDir)) {
             foreach (new \DirectoryIterator($pluginsDir) as $item) {
                 if ($item->isDot() || !$item->isDir()) continue;
+                // Leerer Rest einer gescheiterten Installation (4.4.6): als installierbar zeigen, installPlugin() räumt ihn weg.
+                if (@scandir($item->getPathname()) === ['.', '..']) continue;
 
                 $slug = $this->normalizePluginSlug($item->getFilename());
                 if ($slug !== '') {

@@ -144,6 +144,10 @@ final class RedirectService
         $bestMatch = null;
         $bestScore = -1;
         foreach ($candidates as $candidate) {
+            // Die Datenbank vergleicht ohne Groß-/Kleinschreibung und Akzente: /Kontakt → /kontakt träfe sonst auch /kontakt selbst (4.4.6).
+            if ($this->pointsToItself((string) $candidate->target_url, $normalized, $requestHost)) {
+                continue;
+            }
             $score = $this->getRedirectSiteScore((array)$candidate, $normalized, $requestHost);
             if ($score > $bestScore) {
                 $bestScore = $score;
@@ -746,16 +750,43 @@ final class RedirectService
         return rtrim((string) (defined('SITE_URL') ? SITE_URL : ''), '/') . $path;
     }
 
+    /** Führt das Ziel auf genau die angefragte Adresse? Ein Ziel auf einem anderen Host (z. B. Hub-Domain → Hauptdomain) nicht. */
+    private function pointsToItself(string $target, string $path, string $requestHost = ''): bool
+    {
+        $targetPath = $this->internalTargetPath($target);
+        if ($targetPath === '' || rawurldecode($targetPath) !== rawurldecode($path)) {
+            return false;
+        }
+
+        return $requestHost === '' || preg_match('#^https?://#i', trim($target)) !== 1
+            || $this->normalizeHost((string) (parse_url(trim($target), PHP_URL_HOST) ?? '')) === $requestHost;
+    }
+
+    /** Gleich für die Datenbank (Kollation der Spalte `source_path`), auch wenn sich Schreibweise oder Akzente unterscheiden? */
+    private function samePathForDatabase(string $left, string $right): bool
+    {
+        $paths = [rawurldecode($left), rawurldecode($right)];
+        if (preg_match('//u', implode('', $paths)) !== 1) {
+            return $paths[0] === $paths[1];
+        }
+
+        return (int) $this->db->get_var(
+            'SELECT CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci = CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci',
+            $paths
+        ) === 1;
+    }
+
     /**
      * Audit 4.3.6 (CORE-03): Folgt den aktiven Regeln ab dem Ziel. Führt der Weg (höchstens 20 Schritte) zurück zur Quelle,
-     * entstünde eine Schleife.
+     * entstünde eine Schleife. Seit 4.4.6 im Vergleich der Datenbank; eine Regel, die auf die gerade erreichte Adresse zeigt
+     * (/café → /cafe), greift dort nicht und zählt deshalb nicht als Schleife.
      */
     private function wouldCreateLoop(string $source, string $target, string $siteScope, int $ignoreId = 0): bool
     {
-        $current = $this->internalTargetPath($target);
+        $first = $current = $this->internalTargetPath($target);
         $seen = [];
         for ($hop = 0; $hop < 20 && $current !== ''; $hop++) {
-            if ($current === $source) {
+            if ($current === $source || ($current !== $first && $this->samePathForDatabase($current, $source))) {
                 return true;
             }
             if (isset($seen[$current])) {
@@ -763,13 +794,16 @@ final class RedirectService
             }
             $seen[$current] = true;
 
-            $next = $this->db->get_row(
+            // Ungültige Kodierung (/%FF) nicht an die Datenbank geben.
+            $decoded = rawurldecode($current);
+            $rules = $this->db->get_results(
                 "SELECT id, target_url FROM {$this->prefix}redirect_rules
-                 WHERE source_path = ? AND is_active = 1 AND site_scope IN ('', ?) AND id <> ?
-                 ORDER BY (site_scope = ?) DESC LIMIT 1",
-                [$current, $siteScope, $ignoreId, $siteScope]
-            );
-            if (!$next) {
+                 WHERE source_path IN (?, ?) AND is_active = 1 AND site_scope IN ('', ?) AND id <> ?
+                 ORDER BY (site_scope = ?) DESC",
+                [$current, preg_match('//u', $decoded) === 1 ? $decoded : $current, $siteScope, $ignoreId, $siteScope]
+            ) ?: [];
+            $next = array_find($rules, fn (object $rule): bool => !$this->pointsToItself((string) $rule->target_url, $current));
+            if ($next === null) {
                 return false;
             }
             $current = $this->internalTargetPath((string) $next->target_url);

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -44,7 +44,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 ### Export-Datei mit den Kontodaten
 
-Beim Abschließen einer Auskunft legt `AccountPrivacyExport` eine JSON-Datei `account-<Datum>-<Zeit>-<Kennung>.json` im privaten Speicher (`privacy/account-exports/`) ab. Sie enthält dieselben Kerndaten wie die Selbstauskunft unter `/member/privacy`: Konto, Profilfelder, Datenschutz- und Benachrichtigungs-Einstellungen sowie die Abschnitte aus `UserDataExporter` (Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen, KI-Nutzung). Passwort-Hashes, Sitzungsinhalte, Passkey-Schlüssel und Anbieter-Kennungen sind nicht enthalten.
+Beim Abschließen einer Auskunft legt `AccountPrivacyExport` eine JSON-Datei `account-<Datum>-<Zeit>-<Kennung>.json` im privaten Speicher (`privacy/account-exports/`) ab. Sie enthält dieselben Kerndaten wie die Selbstauskunft unter `/member/privacy`: Konto, Profilfelder, Datenschutz- und Benachrichtigungs-Einstellungen sowie die Abschnitte aus `UserDataExporter` (Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys, Sitzungen, KI-Nutzung, seit 4.4.6 Audit- und Sicherheitsprotokoll zum Konto). Passwort-Hashes, Sitzungsinhalte, Passkey-Schlüssel und Anbieter-Kennungen sind nicht enthalten.
 
 - **Ohne Konto** (Anfrage per Post oder E-Mail): Die Datei enthält nur die Abschnitte mit Adressbezug, also Gast-Kommentare und Gast-Bestellungen. Liefert die Adresse nichts, wird keine Datei angelegt; die Erfolgsmeldung nennt dann keinen Dateinamen.
 - **Download:** Die Liste „Export-Dateien: Kontodaten“ unter der Auskunftstabelle zeigt die letzten 20 Dateien. Der Download prüft den Dateinamen gegen ein festes Muster und sendet die Datei mit `Cache-Control: no-store`.

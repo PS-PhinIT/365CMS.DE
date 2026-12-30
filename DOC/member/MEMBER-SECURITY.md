@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Sicherheit
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Sicherheitsreferenz für Authentifizierung, CSRF, Capabilities, privates Caching, benutzerbezogene Medien, sichere Ausgabe und die Trennung von Member- und Admin-Bereich. Sie entspricht der Implementierung von Version 4.3.2.
 
 # 365CMS Member Security
@@ -64,6 +64,8 @@ Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Pas
 - **Zwei-Faktor (TOTP):** `totp_start` verlangt das aktuelle Passwort und zeigt Secret und QR-Code (`otpauth://`-URI), `totp_confirm` aktiviert nur das in dieser Sitzung erzeugte Secret nach gültigem Code und zeigt die Backup-Codes **einmalig** an; `totp_disable` schaltet ab. Ist TOTP bereits aktiv, wird eine Neueinrichtung abgelehnt (erst deaktivieren). `/mfa-setup` verlangt ebenfalls das aktuelle Passwort.
 - **Backup-Codes:** Anzahl verbleibender Codes wird angezeigt; `backup_generate` erzeugt einen neuen Satz.
 - **Passkeys:** Registrierung über WebAuthn im Browser (`passkey_register`), Entfernen einzelner Schlüssel (`passkey_delete`, mit aktuellem Passwort). Die Registrierungsanfrage gilt 5 Minuten; danach Seite neu laden. Erfolg wird nur gemeldet, wenn der Passkey gespeichert wurde; sonst erscheint „Der Passkey konnte nicht geprüft werden.“ bzw. „Der Passkey konnte nicht gespeichert werden.“ (jeweils „Bitte erneut versuchen.“). Fehler im Browser erscheinen als Meldung im Formular (`role="alert"`). Voraussetzung: HTTPS und korrekte `SITE_URL`.
+- **2FA einrichten (seit 4.4.6):** Nach einem falschen Passwort oder Code unter `/mfa-setup` bleibt derselbe QR-Code zehn Minuten gültig. `/mfa-challenge` hat für Backup-Codes ein eigenes Feld („Kein Zugriff auf die App?“).
+- **Firmenkonto (seit 4.4.6):** Passwortabfragen verlangen das Passwort des Firmenkontos; das Formular zum Ändern entfällt, außer bei Admins ([AUTH-SETTINGS.md](../admin/users-groups/AUTH-SETTINGS.md)).
 - **Passkey als zweiter Faktor:** Ein Passkey mit Gerätesperre (PIN, Fingerabdruck, Gesichtserkennung; User Verification) zählt als zweiter Faktor. Wer ihn hat, bestätigt nach dem Passwort (auch LDAP oder Microsoft ohne MFA-Nachweis) unter `/mfa-challenge` mit dem Passkey oder, falls eingerichtet, mit dem Code der Authenticator-App bzw. einem Backup-Code.
 - **Microsoft-Konto:** Verknüpfen (`sso_link`) und Trennen (`sso_unlink`) mit aktuellem Passwort, sofern Entra-ID-SSO eingerichtet ist.
 - **Aktive Sitzungen:** Liste der eigenen Sessions (Gerät, IP, letzte Aktivität).

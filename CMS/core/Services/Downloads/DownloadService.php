@@ -23,6 +23,8 @@ use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\MediaService;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\PurifierService;
@@ -594,8 +596,13 @@ final class DownloadService
         if ($access === 'roles' && $roles === []) {
             return 0;
         }
-        $plans = $access === 'member' ? $this->validPlans($plans) : [];
-        $ids = array_keys(array_filter($this->repo->findItemsByIds($ids), static fn (array $row): bool => (string) $row['status'] !== 'trash'
+        $rows = $this->repo->findItemsByIds($ids);
+        $requestedPlans = $access === 'member' ? $plans : [];
+        $plans = $this->validPlans($requestedPlans, array_merge([], ...array_values(array_map(static fn (array $row): array => self::listInput($row['access_plans'] ?? []), $rows))));
+        if ($requestedPlans !== [] && $plans === []) {
+            return 0;
+        }
+        $ids = array_keys(array_filter($rows, static fn (array $row): bool => (string) $row['status'] !== 'trash'
             // 4.4.4: Schon auf Mitglieder begrenzt und keine Pakete angegeben: eine Beschränkung auf Pakete bleibt bestehen.
             && !($access === 'member' && $plans === [] && (string) ($row['access_level'] ?? '') === 'member')));
         $count = $this->repo->updateItems($ids, [
@@ -938,6 +945,34 @@ final class DownloadService
                 }
             }
         } catch (\Throwable) {
+        }
+
+        return $plans;
+    }
+
+    /**
+     * Auswahl im Editor: aktive Pakete und die am Download gespeicherten, auch wenn sie deaktiviert oder gelöscht sind (4.4.6).
+     *
+     * @param array<mixed> $stored gespeicherte Paket-IDs
+     * @return array<int,string> id => Name
+     */
+    public function planChoices(array $stored): array
+    {
+        $plans = $this->availablePlans();
+        $missing = array_values(array_diff(DownloadRepository::intList($stored), array_keys($plans)));
+        if ($missing === []) {
+            return $plans;
+        }
+        $names = [];
+        try {
+            $db = $this->repo->db();
+            foreach ($db->get_results('SELECT id, name FROM ' . $db->getPrefix() . 'subscription_plans WHERE id IN (' . implode(', ', $missing) . ')') ?: [] as $plan) {
+                $names[(int) $plan->id] = (string) $plan->name;
+            }
+        } catch (\Throwable) {
+        }
+        foreach ($missing as $id) {
+            $plans[$id] = isset($names[$id]) ? sprintf(__('downloads.admin.plan_inactive'), $names[$id]) : sprintf(__('downloads.admin.plan_missing'), $id);
         }
 
         return $plans;
@@ -1369,7 +1404,7 @@ final class DownloadService
         } elseif ($explicitSlug && (!DownloadSecurity::isValidSlug($slug) || in_array($slug, self::RESERVED_SLUGS, true))) {
             $errors['slug'] = __('downloads.error.slug_invalid');
         } elseif ($explicitSlug && $this->repo->slugExists($slug, $id)) {
-            $errors['slug'] = __('downloads.error.slug_taken');
+            $errors['slug'] = __('downloads.error.slug_taken') . TranslationRepository::getInstance()->trashNote(FeatureTranslation::DOWNLOAD, $slug, $id);
         }
 
         $categoryId = (int) $value('category_id', 0);
@@ -1390,7 +1425,11 @@ final class DownloadService
         if ($access === 'roles' && $roles === []) {
             $errors['access_roles'] = __('downloads.error.roles_required');
         }
-        $plans = $access === 'member' ? $this->validPlans(self::listInput($value('access_plans', []))) : [];
+        $requestedPlans = $access === 'member' ? self::listInput($value('access_plans', [])) : [];
+        $plans = $this->validPlans($requestedPlans, self::listInput($current['access_plans'] ?? []));
+        if ($requestedPlans !== [] && $plans === []) {
+            $errors['access_plans'] = __('downloads.error.plans_invalid');
+        }
 
         $links = self::normalizeLinks($value('external_links', []));
         if ($links === null) {
@@ -1563,9 +1602,12 @@ final class DownloadService
      * @param list<int|string> $plans
      * @return list<int>
      */
-    private function validPlans(array $plans): array
+    private function validPlans(array $plans, array $stored = []): array
     {
-        $available = $this->availablePlans();
+        if ($plans === []) {
+            return [];
+        }
+        $available = $this->availablePlans() + array_flip(DownloadRepository::intList($stored));
 
         return array_values(array_filter(DownloadRepository::intList($plans), static fn (int $id): bool => isset($available[$id])));
     }

@@ -1,6 +1,6 @@
 # LdapRecord
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **English summary:** LdapRecord provides the LDAP / Active Directory connection for external directories. Details in German below.
 
 ## Kurzbeschreibung

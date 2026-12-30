@@ -858,6 +858,67 @@ T::run('Audit 4.3 REST-03b: verschobener DN und wiederverwendeter DN (OpenLDAP)'
     $resetLimits();
 });
 
+T::run('4.4.6: Passwortabfragen fragen das Verzeichnis, Reset und Passwortänderung bleiben dort', static function () use ($ldap, $pdo, $resetLimits, $ldapHost, $ldapPort, $baseDn, $adminDn, $adminPass): void {
+    $resetLimits();
+    $jar = jar();
+    ldapPost($ldap, $jar, 'gina', LDAP_TEST_PASSWORDS['gina']);
+    $id = (int) $pdo->query("SELECT id FROM cms_users WHERE email = 'gina@example.test'")->fetchColumn();
+    T::check($id > 0, 'gina angemeldet');
+    // Der lokale Name darf vom Namen im Verzeichnis abweichen; die Zuordnung zählt.
+    $pdo->exec("UPDATE cms_users SET username = 'gina-lokal' WHERE id = {$id}");
+    $confirm = static function (string $base, string $password) use ($jar): string {
+        $page = http($base, '/member/security', $jar)['body'];
+        $token = preg_match('/value="sessions_revoke_all">\s*<input type="hidden" name="csrf_token" value="([^"]+)"/', $page, $m) === 1 ? $m[1] : '';
+        http($base, '/member/security', $jar, ['csrf_token' => $token, 'action' => 'sessions_revoke_all', 'current_password' => $password]);
+
+        return html_entity_decode(strip_tags(http($base, '/member/security', $jar)['body']));
+    };
+    $wrong = 'Das Passwort ist nicht korrekt. Gib das Passwort deines Firmenkontos ein.';
+    $attempts = static fn (string $action): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_login_attempts WHERE action = '{$action}'")->fetchColumn();
+    $done = 'Alle anderen Sitzungen und API-Tokens wurden abgemeldet.';
+
+    T::check(str_contains($confirm($ldap, 'falsch'), $wrong), 'falsches Passwort: Meldung nennt das Firmenkonto');
+    T::same([1, 1], [$attempts('reauth'), $attempts('ldap_account')], 'zählt bei der Abfrage und in der Sperre je Verzeichniskonto');
+    $page = $confirm($ldap, LDAP_TEST_PASSWORDS['gina']);
+    T::check(str_contains($page, $done), 'Verzeichnispasswort bestätigt');
+    T::same(0, $attempts('ldap_account'), 'Erfolg hebt die Fehlversuche auf');
+    T::same(200, http($ldap, '/member/dashboard', $jar)['status'], 'eigene Sitzung bleibt');
+    T::check(str_contains($page, 'Das Passwort dieses Kontos verwaltet dein Unternehmen.'), 'kein Formular für ein lokales Passwort');
+
+    // Wechselt das Kennungsattribut (LDAP_UID_ATTRIBUTE), ordnet die Anmeldung über den DN zu; die Passwortabfrage ebenso.
+    $stored = (string) $pdo->query("SELECT meta_value FROM cms_user_meta WHERE meta_key = 'ldap_guid' AND user_id = {$id}")->fetchColumn();
+    $pdo->exec("UPDATE cms_user_meta SET meta_value = 'nsuniqueid:abc-1' WHERE meta_key = 'ldap_guid' AND user_id = {$id}");
+    T::check(str_contains($confirm($ldap, LDAP_TEST_PASSWORDS['gina']), $done), 'anderes Kennungsattribut: über den DN bestätigt');
+    $pdo->prepare("UPDATE cms_user_meta SET meta_value = ? WHERE meta_key = 'ldap_guid' AND user_id = ?")->execute([$stored, $id]);
+
+    // Drei Fehlversuche sperren auch hier; danach fragt das CMS das Verzeichnis nicht mehr.
+    $resetLimits();
+    for ($i = 0; $i < 3; $i++) {
+        $confirm($ldap, 'falsch-' . $i);
+    }
+    $pdo->exec("DELETE FROM cms_login_attempts WHERE action = 'reauth'");
+    $page = $confirm($ldap, LDAP_TEST_PASSWORDS['gina']);
+    T::check(str_contains($page, 'Zu viele fehlgeschlagene Anmeldeversuche mit diesem Firmenkonto.') && $attempts('ldap_account') === 3, 'gesperrt: auch das richtige Passwort wird nicht geprüft');
+    $resetLimits();
+
+    // Verschoben: über die Verzeichniskennung gefunden. Ersetzt: neuer Eintrag unter demselben DN gehört nicht zum Konto.
+    $conn = ldapAdmin($ldapHost, $ldapPort, $adminDn, $adminPass);
+    $people = 'ou=people,' . $baseDn;
+    @ldap_delete($conn, 'uid=gina,ou=moved,' . $baseDn);
+    ldap_rename($conn, 'uid=gina,' . $people, 'uid=gina', 'ou=moved,' . $baseDn, true);
+    T::check(str_contains($confirm($ldap, LDAP_TEST_PASSWORDS['gina']), $done), 'verschobener Eintrag: bestätigt');
+    ldap_delete($conn, 'uid=gina,ou=moved,' . $baseDn);
+    ldap_add($conn, 'uid=gina,' . $people, ['objectClass' => ['inetOrgPerson'], 'uid' => 'gina', 'cn' => 'Andere Gina', 'sn' => 'B', 'mail' => 'andere-gina@example.test', 'userPassword' => 'Andere-Gina-2026!']);
+    T::check(str_contains($confirm($ldap, 'Andere-Gina-2026!'), $wrong), 'andere Person unter demselben DN: abgewiesen');
+    $resetLimits();
+
+    $jarReset = jar();
+    $form = http($ldap, '/cms-password-forgot', $jarReset)['body'];
+    preg_match('/name="csrf_token" value="([^"]+)"/', $form, $m);
+    http($ldap, '/cms-password-forgot', $jarReset, ['csrf_token' => $m[1] ?? '', 'email' => 'gina@example.test']);
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_password_resets WHERE email = 'gina@example.test'")->fetchColumn(), 'kein Reset-Link: Das im Verzeichnis gesperrte Konto kommt so nicht zurück');
+});
+
 T::run('Admin: Einstellung „Im öffentlichen Login anzeigen“ speichern', static function () use ($ldap, $pdo, $resetLimits): void {
     $resetLimits();
     $jar = jar();

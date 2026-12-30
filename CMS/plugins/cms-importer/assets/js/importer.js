@@ -113,8 +113,9 @@
                 return;
             }
 
-            if (file.size > 52428800) {
-                showNotice('Datei zu groß (max. 50 MB). Gewählt: ' + fmtBytes(file.size), 'error');
+            var maxBytes = Number(form.getAttribute('data-max-upload-bytes')) || 52428800;
+            if (file.size > maxBytes) {
+                showNotice('Datei zu groß (Upload höchstens ' + fmtBytes(maxBytes) + '). Gewählt: ' + fmtBytes(file.size) + '. Lege sie per FTP in den Import-Ordner und starte den Import dort.', 'error');
                 return;
             }
 
@@ -143,7 +144,7 @@
                 if (xhr.status !== 200) {
                     btnUpload.disabled = false;
                     resetUploadStatus();
-                    showNotice('Server-Fehler: HTTP ' + xhr.status, 'error');
+                    showNotice(httpErrorMessage(xhr), 'error');
                     return;
                 }
 
@@ -273,7 +274,7 @@
             hideProgress();
 
             if (xhr.status !== 200) {
-                showScopedNotice(noticeTarget, 'Server-Fehler: HTTP ' + xhr.status, 'error');
+                showScopedNotice(noticeTarget, httpErrorMessage(xhr), 'error');
                 if (mode === 'import') { setPrimaryBusy(mode, false); }
                 if (typeof onDone === 'function') { onDone(); }
                 return;
@@ -314,9 +315,7 @@
                 if (result.total !== undefined) {
                     updateStats(result);
                 }
-                setTimeout(function () {
-                    window.location.reload();
-                }, 1800);
+                reloadUnlessNotices(result);
             }
 
             if (mode === 'import') {
@@ -397,9 +396,7 @@
             if (result.total !== undefined) {
                 updateStats(result);
             }
-            setTimeout(function () {
-                window.location.reload();
-            }, 1800);
+            reloadUnlessNotices(result);
             setPrimaryBusy('import', false);
             if (typeof onDone === 'function') { onDone(); }
         });
@@ -407,6 +404,28 @@
             retry('Netzwerkfehler');
         });
         xhr.send(fd);
+    }
+
+    /** Fehlertext der Server-Antwort; ein 413 des Webservers kommt ohne JSON. */
+    function httpErrorMessage(xhr) {
+        var response = parseJson(xhr.responseText);
+        if (response && response.error) {
+            return String(response.error);
+        }
+        if (xhr.status === 413) {
+            return 'Die Datei ist zu groß für einen Upload auf diesen Server. Lege sie per FTP in den Import-Ordner und starte den Import dort.';
+        }
+        return 'Server-Fehler: HTTP ' + xhr.status;
+    }
+
+    /** Mit Hinweisen (etwa Passwortschutz) bleibt die Meldung stehen, statt nach dem Neuladen zu verschwinden. */
+    function reloadUnlessNotices(result) {
+        if (Object.keys(result.notices || {}).length > 0) {
+            return;
+        }
+        setTimeout(function () {
+            window.location.reload();
+        }, 1800);
     }
 
     function appendCheckedOptions(targetFormData, sourceForm) {
@@ -520,7 +539,7 @@
         }
         var safeType = normalizeNoticeType(type);
         noticeEl.className = 'ci-notice ci-notice--' + safeType;
-        renderNoticeContent(noticeEl, getSafeNoticeMessage(safeType));
+        renderNoticeContent(noticeEl, msg || getSafeNoticeMessage(safeType), reportUrl);
         logNoticeDebug(msg, safeType, reportUrl, markdownUrl);
         noticeEl.hidden = false;
         noticeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -532,7 +551,7 @@
         }
         var safeType = normalizeNoticeType(type);
         element.className = 'ci-notice ci-notice--' + safeType;
-        renderNoticeContent(element, getSafeNoticeMessage(safeType));
+        renderNoticeContent(element, msg || getSafeNoticeMessage(safeType), reportUrl);
         logNoticeDebug(msg, safeType, reportUrl, markdownUrl);
         element.hidden = false;
     }
@@ -546,13 +565,19 @@
         showFolderNotice(msg, type, target, reportUrl, markdownUrl);
     }
 
-    function renderNoticeContent(element, msg) {
+    function renderNoticeContent(element, msg, reportUrl) {
         if (!element) {
             return;
         }
 
         element.replaceChildren();
         element.appendChild(document.createTextNode(String(msg || '')));
+        if (String(reportUrl || '').indexOf('/admin/') === 0) {
+            var link = createTextElement('a', 'ci-notice__link', 'Bericht öffnen');
+            link.href = reportUrl;
+            element.appendChild(document.createTextNode(' '));
+            element.appendChild(link);
+        }
     }
 
     function getSafeNoticeMessage(type) {
@@ -603,7 +628,7 @@
         }
 
         box.hidden = false;
-        var values = box.querySelectorAll('.ci-stat__val');
+        var values = box.querySelectorAll('.stat-number');
         var data = [
             result.total || 0,
             result.imported || 0,
@@ -639,7 +664,9 @@
         renderPreviewReasons(result.skip_reasons || {});
         renderPreviewItems(result.items || []);
 
-        var notes = [];
+        var notes = Object.keys(result.notices || {}).map(function (notice) {
+            return notice + ': ' + result.notices[notice];
+        });
         if ((result.comments_detected || 0) > 0) {
             notes.push((result.comments_would_import || 0) + ' Kommentare würden übernommen, ' + (result.comments_would_skip || 0) + ' übersprungen');
         }
@@ -715,7 +742,7 @@
             var targetInfoText = hideTargetForLocaleSkip
                 ? (item.target_hint || 'Kein Importziel – vom /en/-Filter ausgeschlossen')
                 : (item.target_url || item.target_hint || '');
-            var details = [];
+            var details = Array.isArray(item.notices) ? item.notices.slice() : [];
             if (item.category) { details.push('Kategorie: ' + item.category); }
             if (tagText) { details.push('Tags: ' + tagText); }
             if (item.author_label) { details.push('365CMS-Autor: ' + item.author_label); }

@@ -3,7 +3,8 @@
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
  * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
- * Sitzungen und KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
+ * Sitzungen, Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und KI-Nutzung (Zähler je Zeitraum und Anbieter, keine
+ * Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
  * -Inhalt, Passkey-Schlüssel, Kennungen beim Zahlungsanbieter). Je Abschnitt höchstens MAX_ROWS Zeilen, neueste zuerst;
@@ -43,6 +44,10 @@ final class UserDataExporter
         'passkeys' => ['passkey_credentials', ['name', 'aaguid', 'user_verified', 'created_at', 'last_used_at'], 'user_id = ?', null, 'id'],
         'sessions' => ['sessions', ['ip_address', 'user_agent', 'created_at', 'last_activity', 'expires_at'], 'user_id = ?', null, 'last_activity'],
         'ai_usage' => ['ai_quota_usage', ['scope_name', 'period_key', 'provider_id', 'request_count', 'character_count', 'created_at', 'updated_at'], 'user_id = ?', null, 'id'],
+        // 4.4.6: Protokolle zum eigenen Konto. Beschreibungen nur bei Anmeldeereignissen; die übrigen nennen bei Redaktion und
+        // Verwaltung andere Personen.
+        'activity_log' => ['audit_log', ['category', 'action', 'description', 'ip_address', 'user_agent', 'created_at'], 'user_id = ?', null, 'id'],
+        'security_log' => ['security_log', ['action', 'request_uri', 'ip_address', 'user_agent', 'created_at'], 'user_id = ?', null, 'id'],
         // 4.4.0 (V44-04): Integrationen der API, die das Konto angelegt hat, ohne Geheimnis.
         'api_integrations' => ['api_clients', ['name', 'description', 'kind', 'status', 'created_at'], 'created_by = ?', null, 'id'],
     ];
@@ -94,6 +99,9 @@ final class UserDataExporter
             if (count($rows) > $maxRows) {
                 $rows = array_slice($rows, 0, $maxRows);
                 $truncated[] = $section;
+            }
+            if ($section === 'activity_log') {
+                $rows = array_map(static fn (array $row): array => $row['category'] === 'auth' ? $row : ['description' => null] + $row, $rows);
             }
             if ($section === 'api_integrations') {
                 // Die Tabelle speichert Unix-Zeiten; in der Auskunft steht ein lesbares Datum.

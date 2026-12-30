@@ -240,20 +240,20 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
 
                             <div class="mb-3">
                                 <label for="fld-firewall_rate_limit" class="form-label">Rate Limit (Anfragen)</label>
-                                <input id="fld-firewall_rate_limit" type="number" name="firewall_rate_limit" class="form-control" min="10" max="1000" value="<?php echo (int)($settings['firewall_rate_limit'] ?? 60); ?>" data-firewall-rate-limit>
+                                <input id="fld-firewall_rate_limit" type="number" required name="firewall_rate_limit" class="form-control" min="10" max="1000" value="<?php echo (int)($settings['firewall_rate_limit'] ?? 60); ?>" data-firewall-rate-limit>
                                 <small class="form-hint">Max. Anfragen je IP pro Zeitfenster. Nicht gezählt werden IPs mit Regel „IP erlauben“ und angemeldete Administratoren.</small>
                                 <div class="firewall-seconds-hint" data-firewall-rate-limit-hint></div>
                             </div>
 
                             <div class="mb-3">
                                 <label for="fld-firewall_rate_window" class="form-label">Zeitfenster (Sekunden)</label>
-                                <input id="fld-firewall_rate_window" type="number" name="firewall_rate_window" class="form-control" min="60" max="3600" value="<?php echo (int)($settings['firewall_rate_window'] ?? 60); ?>" data-firewall-seconds>
+                                <input id="fld-firewall_rate_window" type="number" required name="firewall_rate_window" class="form-control" min="60" max="3600" value="<?php echo (int)($settings['firewall_rate_window'] ?? 60); ?>" data-firewall-seconds>
                                 <div class="firewall-seconds-hint" data-firewall-seconds-hint-for="firewall_rate_window"></div>
                             </div>
 
                             <div class="mb-3">
                                 <label for="fld-firewall_block_duration" class="form-label">Sperrdauer (Sekunden)</label>
-                                <input id="fld-firewall_block_duration" type="number" name="firewall_block_duration" class="form-control" min="60" max="86400" value="<?php echo (int)($settings['firewall_block_duration'] ?? 3600); ?>" data-firewall-seconds>
+                                <input id="fld-firewall_block_duration" type="number" required name="firewall_block_duration" class="form-control" min="60" max="86400" value="<?php echo (int)($settings['firewall_block_duration'] ?? 3600); ?>" data-firewall-seconds>
                                 <div class="firewall-seconds-hint" data-firewall-seconds-hint-for="firewall_block_duration"></div>
                             </div>
 
@@ -264,7 +264,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
 
                             <div class="mb-3">
                                 <label for="fld-firewall_simulation_preview_hours" class="form-label">Vorschaufenster für Simulation (Stunden)</label>
-                                <input id="fld-firewall_simulation_preview_hours" type="number" name="firewall_simulation_preview_hours" class="form-control" min="1" max="168" value="<?php echo (int)($settings['firewall_simulation_preview_hours'] ?? 24); ?>">
+                                <input id="fld-firewall_simulation_preview_hours" type="number" required name="firewall_simulation_preview_hours" class="form-control" min="1" max="168" value="<?php echo (int)($settings['firewall_simulation_preview_hours'] ?? 24); ?>">
                                 <small class="form-hint">Read-only Auswertung der simulierten Treffer vor dem Scharfschalten.</small>
                             </div>
 

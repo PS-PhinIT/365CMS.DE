@@ -273,6 +273,6 @@ final class MediaPathNormalizer
             return '';
         }
 
-        return preg_match('#^[A-Za-z0-9._\-/ ]+$#', $path) === 1 ? $path : '';
+        return ManagedPath::normalize($path);
     }
 }

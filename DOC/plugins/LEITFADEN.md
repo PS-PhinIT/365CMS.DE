@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -38,7 +38,7 @@ Kopfkommentar der Startdatei (der Core liest diese Felder):
  */
 ```
 
-`Requires Plugins` (kommagetrennte Slugs) und `Requires CMS` sind optional. Fehlt ein benötigtes Plugin, lässt sich das Plugin nicht aktivieren.
+`Requires Plugins` (kommagetrennte Slugs) und `Requires CMS` sind optional. Fehlt ein benötigtes Plugin, lässt sich das Plugin nicht aktivieren. Das benötigte Plugin lässt sich seit 4.4.6 erst nach dem abhängigen deaktivieren.
 
 ### 3. Wann passiert was?
 
@@ -329,7 +329,7 @@ Alle Hooks mit Argumenten: [../core/HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.
 
 ### 6. Regeln, die der Core durchsetzt
 
-- **Sicherheitsscan beim Aktivieren:** Jede PHP-Datei des Plugins muss fehlerfrei sein und darf die Funktionen `eval`, `exec`, `shell_exec`, `system`, `passthru`, `popen`, `proc_open` und `pcntl_exec` nicht aufrufen. Methodenaufrufe wie `$pdo->exec()` sind erlaubt. Ein Treffer bricht die Aktivierung mit Datei und Funktionsname ab.
+- **Sicherheitsscan beim Aktivieren:** Jede PHP-Datei des Plugins muss fehlerfrei sein und darf die Funktionen `eval`, `exec`, `shell_exec`, `system`, `passthru`, `popen`, `proc_open` und `pcntl_exec` nicht aufrufen. Der Backtick-Operator zählt seit 4.4.6 ebenfalls. Methodenaufrufe wie `$pdo->exec()`, eigene Methoden dieses Namens, Kommentare und JavaScript sind erlaubt. Ein Treffer bricht die Aktivierung mit Datei und Funktionsname ab.
 - **Absturzschutz:** Wirft die Startdatei beim Laden einen Fehler, deaktiviert der Core das Plugin und protokolliert den Grund.
 - **Rechte:** Admin-Seiten nur für Administratoren; jede schreibende Aktion prüft Capability **und** CSRF-Token auf dem Server.
 - **CSP:** wie bei Themes: Skripte in Dateien, Nonce für unvermeidbare Inline-Blöcke (`Security::instance()->nonceAttr()`), keine `style`-Attribute ([../theme/THEME-DEVELOPMENT.md §5](../theme/THEME-DEVELOPMENT.md#5-sicherheit--csp)).

@@ -79,6 +79,7 @@ $encodeTableJson = static function (mixed $value): string {
             <input type="hidden" name="action" value="save">
             <?php if (!$isNew): ?>
                 <input type="hidden" name="id" value="<?php echo (int)$table['id']; ?>">
+                <?php echo \CMS\Services\Content\EditVersionGuard::fields((string) ($data['editVersion'] ?? ''), (array) ($data['editForm'] ?? []), $siteTablesBaseUrl . '?action=edit&id=' . (int) $table['id']); ?>
             <?php endif; ?>
 
             <div class="row">

@@ -469,6 +469,10 @@ button.cms-site-switcher__toggle[aria-expanded="true"] {
     line-height: 1;
 }
 
+.cms-nav__icon[class*="cms-tone-"] {
+    color: var(--cms-tone);
+}
+
 .cms-nav__link[aria-current="page"] .cms-nav__icon,
 .cms-nav__item--parent.is-active > .cms-nav__toggle .cms-nav__icon {
     color: var(--cms-accent);

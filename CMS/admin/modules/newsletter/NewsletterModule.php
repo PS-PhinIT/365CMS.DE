@@ -27,6 +27,7 @@ final class NewsletterModule
     public const PER_PAGE = 50;
     /** Höchstzahl der Datenzeilen eines Empfänger-Imports (ohne Kopfzeile). */
     public const IMPORT_MAX_ROWS = 20000;
+    private const IMPORT_BLOCK = 500;
     /** Spalten des Exports (Kopfzeile, Reihenfolge der Zellen in exportSubscribers()). */
     public const EXPORT_COLUMNS = ['email', 'first_name', 'last_name', 'status', 'segment', 'language', 'source', 'subscribed_at', 'consent_at', 'confirmed_at', 'unsubscribed_at', 'user_id'];
     /** Import mit Kopfzeile (CSV-01): Feld => erlaubte Spaltennamen (klein, Leer-/Bindestriche als _). */
@@ -465,38 +466,70 @@ final class NewsletterModule
         $segmentDefault = NewsletterSettings::slug((string) ($post['segment'] ?? '')) ?: NewsletterSettings::get('default_segment');
         $segments = NewsletterSettings::segments();
         $created = $skipped = $invalid = 0;
-        foreach ($lines as $line) {
-            $delimiter = substr_count($line, ';') >= substr_count($line, ',') ? ';' : ',';
-            $cells = array_map('trim', str_getcsv($line, $delimiter, '"', ''));
-            $cols = [];
-            foreach ($columns as $index => $field) {
-                $cols[$field] = (string) ($cells[$index] ?? '');
+        // 4.4.6: je 500 Zeilen eine Bestandsabfrage und eine Transaktion statt je Zeile; 20.000 Zeilen liefen sonst in die Zeitgrenze.
+        $pdo = \CMS\Database::instance()->getPdo();
+        foreach (array_chunk($lines, self::IMPORT_BLOCK) as $block) {
+            if (function_exists('set_time_limit')) {
+                @set_time_limit(120);
             }
-            $email = NewsletterRepository::normalizeEmail($cols['email'] ?? '');
-            if ($email === '') {
-                $invalid++;
-                continue;
+            $rows = [];
+            foreach ($block as $line) {
+                $delimiter = substr_count($line, ';') >= substr_count($line, ',') ? ';' : ',';
+                $cells = array_map('trim', str_getcsv($line, $delimiter, '"', ''));
+                $cols = [];
+                foreach ($columns as $index => $field) {
+                    $cols[$field] = (string) ($cells[$index] ?? '');
+                }
+                $email = NewsletterRepository::normalizeEmail($cols['email'] ?? '');
+                if ($email === '') {
+                    $invalid++;
+                    continue;
+                }
+                $rows[] = ['email' => $email] + $cols;
             }
-            if ($this->repo->subscriberByEmail($email) !== null) {
-                $skipped++;
-                continue;
+            $known = $this->repo->existingEmails(array_column($rows, 'email'));
+            $pending = [];
+            $pdo->beginTransaction();
+            try {
+                foreach ($rows as $cols) {
+                    // Auch doppelte Zeilen derselben Datei.
+                    if (isset($known[$cols['email']])) {
+                        $skipped++;
+                        continue;
+                    }
+                    // Nur definierte Themen übernehmen (wie bei der öffentlichen Anmeldung), sonst das gewählte Standardthema.
+                    $segment = NewsletterSettings::slug($cols['segment'] ?? '');
+                    $status = self::importStatus(strtolower($cols['status'] ?? ''), $mode);
+                    $result = $this->repo->saveSubscriber([
+                        'email' => $cols['email'],
+                        'first_name' => $cols['first_name'] ?? '',
+                        'last_name' => $cols['last_name'] ?? '',
+                        'segment_slug' => $segment !== '' && isset($segments[$segment]) ? $segment : $segmentDefault,
+                        'locale' => strtolower($cols['language'] ?? '') === 'en' ? 'en' : 'de',
+                        'status' => $status,
+                        'source' => 'import',
+                        'consent_text' => (string) __('newsletter.admin.import_consent_note'),
+                    ]);
+                    if (!empty($result['success'])) {
+                        $created++;
+                        $known[$cols['email']] = true;
+                        if ($status === 'pending') {
+                            $pending[] = (int) $result['id'];
+                        }
+                    }
+                }
+                if ($pdo->inTransaction()) {
+                    $pdo->commit();
+                }
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
             }
-            // Nur definierte Themen übernehmen (wie bei der öffentlichen Anmeldung), sonst das gewählte Standardthema.
-            $segment = NewsletterSettings::slug($cols['segment'] ?? '');
-            $status = self::importStatus(strtolower($cols['status'] ?? ''), $mode);
-            $result = $this->repo->saveSubscriber([
-                'email' => $email,
-                'first_name' => $cols['first_name'] ?? '',
-                'last_name' => $cols['last_name'] ?? '',
-                'segment_slug' => $segment !== '' && isset($segments[$segment]) ? $segment : $segmentDefault,
-                'locale' => strtolower($cols['language'] ?? '') === 'en' ? 'en' : 'de',
-                'status' => $status,
-                'source' => 'import',
-                'consent_text' => (string) __('newsletter.admin.import_consent_note'),
-            ]);
-            if (!empty($result['success'])) {
-                $created++;
-                if ($status === 'pending' && ($row = $this->repo->subscriber((int) $result['id'])) !== null) {
+            // Erst nach dem Speichern: keine Bestätigungsmail zu einer zurückgenommenen Zeile.
+            foreach ($pending as $id) {
+                if (($row = $this->repo->subscriber($id)) !== null) {
                     NewsletterMailer::sendConfirmation($row, true);
                 }
             }
@@ -650,12 +683,17 @@ final class NewsletterModule
 
             return ['success' => false, 'error' => implode(', ', $labels) . ': ' . __('newsletter.error.email_invalid')] + $redirect;
         }
+        $rejected = new \CMS\Http\RejectedInput();
+        $post = $rejected->numbers($post, ['confirm_expiry_days' => NewsletterSettings::int('confirm_expiry_days'), 'batch_size' => NewsletterSettings::int('batch_size')], [
+            'confirm_expiry_days' => (string) __('newsletter.admin.set_expiry'),
+            'batch_size' => (string) __('newsletter.admin.set_batch_size'),
+        ]);
         NewsletterSettings::save($post, self::TAB_KEYS[$tab]);
         if ($tab === 'general') {
             CacheManager::instance()->delete('newsletter_dns_' . md5(NewsletterSettings::senderEmail()));
         }
 
-        return ['success' => true, 'message' => (string) __('newsletter.admin.settings_saved')] + $redirect;
+        return $rejected->result((string) __('newsletter.admin.settings_saved')) + $redirect;
     }
 
     /**

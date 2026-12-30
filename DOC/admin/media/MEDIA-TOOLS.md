@@ -1,6 +1,6 @@
 # 365CMS: Admin: Medien-Werkzeuge und Urheberangaben
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/media-tools` | **Capability:** `manage_media`
 
 ## English (summary)
@@ -38,7 +38,9 @@ JSON-Endpunkt: `/admin/media-tools-api` (POST, Token `admin_media_tools_api`): `
 
 Karte „Verwendungsindex“: baut den dauerhaften Index (`media_usage`) über alle Inhaltsarten neu auf. Auftrag
 `media_usage`, je Schritt 50 Inhalte, Abbruch, Fortsetzung im stündlichen Cron. Am Ende entfernt der Lauf Einträge von
-Inhalten, die es nicht mehr gibt, und setzt den Merker `media_usage_index_built_at`. Erst danach nutzen Mediathek und
+Inhalten, die es nicht mehr gibt, und setzt den Merker `media_usage_index_built_at`. Kommen mit
+einem Update neue Fundorte dazu (Merker `media_usage_index_scope`), trägt das CMS sie beim ersten Zugriff nach; ein neuer
+Aufbau ist nicht nötig. Erst nach dem ersten Aufbau nutzen Mediathek und
 Papierkorb den Index (siehe [MEDIA.md](MEDIA.md)). API: `start`/`status` mit `job=usage`.
 
 ### AVIF-Fassungen

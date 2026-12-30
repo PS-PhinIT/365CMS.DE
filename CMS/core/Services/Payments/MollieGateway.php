@@ -28,6 +28,9 @@ final class MollieGateway extends AbstractGateway
     private const PAYMENT_ID = '/^tr_[A-Za-z0-9]{4,40}$/';
     private const CUSTOMER_ID = '/^cst_[A-Za-z0-9]{4,40}$/';
 
+    /** Kunde je Zahlung (4.4.6), damit mehrere Abos eines Kontos dieselben Zahlungen nicht erneut abrufen. @var array<string, string> */
+    private array $paymentCustomers = [];
+
     public function id(): string
     {
         return 'mollie';
@@ -195,8 +198,12 @@ final class MollieGateway extends AbstractGateway
      * Release-Prüfung 4.1.0 (FUN-410-21): Mollie-Abo beenden. Mollie kennt nur sofortiges Beenden; die bezahlte
      * Periode bleibt im CMS über `end_date` erhalten. Die Kunden-ID kommt aus dem Kontext oder aus einer Zahlung.
      *
-     * @param array<string, mixed> $context customer_id oder payment_id
-     * @return array{success: bool, error?: string}
+     * 4.4.6: Jeder Abo-Checkout legt einen eigenen Mollie-Kunden an, das Abo hängt an genau einem davon. Deshalb werden die
+     * Kunden aller übergebenen Zahlungen probiert, bis einer das Abo kennt. Kennt es keiner, trägt das Ergebnis `not_found`:
+     * Das Abo kann schon beendet sein, sicher ist das nicht.
+     *
+     * @param array<string, mixed> $context customer_id, payment_id oder payment_ids (Liste, wahrscheinlichste zuerst)
+     * @return array{success: bool, error?: string, not_found?: bool}
      */
     public function cancelRecurring(string $subscriptionId, array $context = []): array
     {
@@ -204,20 +211,62 @@ final class MollieGateway extends AbstractGateway
             return ['success' => false, 'error' => 'Unbekannte Mollie-Abo-ID.'];
         }
         $customerId = (string) ($context['customer_id'] ?? '');
-        $paymentId = (string) ($context['payment_id'] ?? '');
-        if (preg_match(self::CUSTOMER_ID, $customerId) !== 1 && preg_match(self::PAYMENT_ID, $paymentId) === 1) {
-            $payment = $this->call('GET', self::API . 'payments/' . rawurlencode($paymentId), '', $this->headers());
-            $customerId = is_string($payment['data']['customerId'] ?? null) ? $payment['data']['customerId'] : '';
+        if (preg_match(self::CUSTOMER_ID, $customerId) === 1) {
+            return array_diff_key($this->deleteSubscription($customerId, $subscriptionId), ['gone' => true]);
         }
-        if (preg_match(self::CUSTOMER_ID, $customerId) !== 1) {
-            return ['success' => false, 'error' => 'Mollie-Kunde zum Abo nicht gefunden.'];
+        $paymentIds = is_array($context['payment_ids'] ?? null) ? $context['payment_ids'] : [$context['payment_id'] ?? ''];
+        $tried = [];
+        $gone = false;
+        foreach ($paymentIds as $paymentId) {
+            if (!is_string($paymentId) || preg_match(self::PAYMENT_ID, $paymentId) !== 1) {
+                continue;
+            }
+            if (!isset($this->paymentCustomers[$paymentId])) {
+                $payment = $this->call('GET', self::API . 'payments/' . rawurlencode($paymentId), '', $this->headers());
+                if ($payment['error'] !== '' && !in_array($payment['status'], [404, 410], true)) {
+                    // Anbieter gestört oder Schlüssel abgelehnt: Die übrigen Abrufe scheitern ebenso.
+                    return ['success' => false, 'error' => $payment['error']];
+                }
+                $this->paymentCustomers[$paymentId] = is_string($payment['data']['customerId'] ?? null) ? $payment['data']['customerId'] : '';
+            }
+            $customerId = $this->paymentCustomers[$paymentId];
+            if (preg_match(self::CUSTOMER_ID, $customerId) !== 1 || isset($tried[$customerId])) {
+                continue;
+            }
+            $tried[$customerId] = true;
+            $result = $this->deleteSubscription($customerId, $subscriptionId);
+            if (empty($result['not_found']) && empty($result['gone'])) {
+                return $result;
+            }
+            $gone = $gone || !empty($result['gone']);
         }
-        $result = $this->call('DELETE', self::API . 'customers/' . rawurlencode($customerId) . '/subscriptions/' . rawurlencode($subscriptionId), '', $this->headers());
-        if (in_array($result['status'], [404, 410, 422], true)) {
+        if ($gone) {
+            // Kein anderer Kunde kennt das Abo: Es endete mit dem bei Mollie gelöschten Kunden.
             return ['success' => true];
         }
 
-        return $result['error'] === '' ? ['success' => true] : ['success' => false, 'error' => $result['error']];
+        return $tried === []
+            ? ['success' => false, 'error' => 'Mollie-Kunde zum Abo nicht gefunden.']
+            : ['success' => true, 'not_found' => true];
+    }
+
+    /**
+     * @return array{success: bool, error?: string, not_found?: bool, gone?: bool}
+     */
+    private function deleteSubscription(string $customerId, string $subscriptionId): array
+    {
+        $result = $this->call('DELETE', self::API . 'customers/' . rawurlencode($customerId) . '/subscriptions/' . rawurlencode($subscriptionId), '', $this->headers());
+        if ($result['status'] === 404) {
+            return ['success' => true, 'not_found' => true];
+        }
+        if ($result['status'] === 410) {
+            // Der Kunde selbst ist bei Mollie gelöscht. Ob das Abo seines war, sagt die Antwort nicht.
+            return ['success' => true, 'gone' => true];
+        }
+        // 422: Dieser Kunde kennt das Abo, es ist schon beendet.
+        return $result['error'] === '' || $result['status'] === 422
+            ? ['success' => true]
+            : ['success' => false, 'error' => $result['error']];
     }
 
     protected function errorMessage(array $data): string

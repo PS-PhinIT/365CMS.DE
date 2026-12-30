@@ -25,6 +25,8 @@ use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
 use CMS\Services\Media\MediaLicenseService;
+use CMS\Services\Media\AvifDerivativeService;
+use CMS\Services\Media\ManagedPath;
 use CMS\Services\Media\MediaPresentation;
 use CMS\Services\MediaService;
 
@@ -35,7 +37,6 @@ if (!defined('ABSPATH')) {
 final class MediaExchangeProvider implements ExchangeProvider
 {
     public const TYPE = 'media';
-    private const DERIVATIVE_PATTERN = '/-(small|medium|large|banner)\.[a-z0-9]+$/i';
     private const BLOCKED_EXTENSIONS = ['php', 'phtml', 'phar', 'php3', 'php4', 'php5', 'php7', 'php8', 'pht', 'cgi', 'pl', 'py', 'sh', 'exe', 'htaccess', 'html', 'htm', 'svg', 'js'];
 
     /** @var list<array<string, mixed>>|null */
@@ -222,25 +223,14 @@ final class MediaExchangeProvider implements ExchangeProvider
             return $this->inventory;
         }
         $items = [];
-        try {
-            foreach ($this->mediaService()->collectManagedFileInventory(10000) as $item) {
-                $path = (string) ($item['path'] ?? '');
-                if ($path === '' || !empty($item['is_system']) || preg_match(self::DERIVATIVE_PATTERN, $path) === 1 || !self::allowedExtension($path) || !$this->allowedTarget($path)) {
-                    continue;
-                }
-                // WebP-Begleitdatei eines Rasterbilds (`bild.webp` neben `bild.jpg`) wird neu erzeugt.
-                if (str_ends_with(strtolower($path), '.webp')) {
-                    $base = substr($path, 0, -5);
-                    foreach (['.jpg', '.jpeg', '.png', '.gif'] as $extension) {
-                        if (is_file(rtrim((string) UPLOAD_PATH, '/\\') . DIRECTORY_SEPARATOR . $base . $extension)) {
-                            continue 2;
-                        }
-                    }
-                }
-                $items[] = $item;
+        // Fehler beim Lesen laufen durch: Ein Export ohne Medien soll nicht als vollständig gelten.
+        foreach ($this->mediaService()->iterateOriginalFiles() as $item) {
+            $path = (string) $item['path'];
+            if (!empty($item['is_system']) || !self::allowedExtension($path) || !$this->allowedTarget($path)) {
+                continue;
             }
-        } catch (\Throwable) {
-            $items = [];
+            // Nur was der Datensatz braucht: Die Liste liegt bei großen Mediatheken in jedem Schritt vollständig im Speicher.
+            $items[] = ['path' => $path, 'size' => $item['size'], 'category' => $item['category'], 'tags' => $item['tags']];
         }
         usort($items, static fn (array $a, array $b): int => strcmp((string) $a['path'], (string) $b['path']));
 
@@ -292,6 +282,10 @@ final class MediaExchangeProvider implements ExchangeProvider
     private function afterImport(string $path, array $record, int $userId): void
     {
         $db = Database::instance();
+        // Name wie eine erzeugte Fassung: als Original merken, auch falls das zugehörige Bild erst später kommt.
+        if (AvifDerivativeService::isSizeVariant($path) || in_array(strtolower((string) pathinfo($path, PATHINFO_EXTENSION)), ['webp', 'avif'], true)) {
+            $this->mediaService()->markAsUploaded($path);
+        }
         try {
             $existing = $db->get_var('SELECT id FROM ' . $db->getPrefix() . 'media WHERE filepath = ? LIMIT 1', [$path]);
             $values = [
@@ -364,7 +358,7 @@ final class MediaExchangeProvider implements ExchangeProvider
             return '';
         }
 
-        return preg_match('#^[A-Za-z0-9._\-/ ]{1,400}$#u', $path) === 1 ? $path : '';
+        return strlen($path) <= 400 ? ManagedPath::normalize($path) : '';
     }
 
     private static function allowedExtension(string $path): bool

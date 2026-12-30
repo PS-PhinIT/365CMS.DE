@@ -835,7 +835,7 @@ T::run('erster raise(): Zustellung, Zeile, Audit, Hook', static function (): voi
     T::same(1, count($f->audit), 'ein Audit-Eintrag');
     [$action, $description, $metadata, $severity] = $f->audit[0];
     T::same(['alerts.raised', 'Alarm zugestellt: Cron-Lauf fehlgeschlagen', 'warning'], [$action, $description, $severity], 'Audit alerts.raised, ab error Schwere warning');
-    T::same(['alert_key' => 'cron.failed:daily', 'alert_source' => 'cron', 'alert_severity' => 'error', 'channels' => ['admin_notice', 'webhook', 'mail'], 'suppressed_since_last' => 0], $metadata, 'Audit-Metadaten');
+    T::same(['alert' => 'cron.failed:daily', 'alert_source' => 'cron', 'alert_severity' => 'error', 'channels' => ['admin_notice', 'webhook', 'mail'], 'suppressed_since_last' => 0], $metadata, 'Audit-Metadaten');
 
     T::same(AlertOutcome::Delivered, $f->raise('disk.low', 'info', 'system'), 'info: zugestellt (Kanäle entscheiden)');
     T::same([1, 1, 1], [count($f->notice->deliveries), count($f->webhook->deliveries), count($f->mail->deliveries)], 'info unter der Schwelle aller Kanäle');
@@ -973,8 +973,8 @@ T::run('acknowledge(), openAlerts()', static function (): void {
     T::check($f->service->acknowledge('cron.stale', null), 'ohne Konto (Konsole)');
     T::same(null, $f->row('cron.stale')->acknowledged_by, 'acknowledged_by leer');
     $ack = array_values(array_filter($f->audit, static fn (array $a): bool => $a[0] === 'alerts.acknowledged'));
-    T::same(['disk.low', 'offsite.failed', 'cron.stale'], array_map(static fn (array $a): string => $a[2]['alert_key'], $ack), 'Audit je Bestätigung');
-    T::same(['alerts.acknowledged', 'Alarm bestätigt: disk.low', ['alert_key' => 'disk.low'], 'info'], $ack[0], 'Audit-Eintrag');
+    T::same(['disk.low', 'offsite.failed', 'cron.stale'], array_map(static fn (array $a): string => $a[2]['alert'], $ack), 'Audit je Bestätigung');
+    T::same(['alerts.acknowledged', 'Alarm bestätigt: disk.low', ['alert' => 'disk.low'], 'info'], $ack[0], 'Audit-Eintrag');
     $f->minutes(1);
     $f->raise('disk.low', 'critical', 'system');
     T::check($f->row('disk.low')->acknowledged_at !== null, 'Wiederholung in der Phase lässt die Bestätigung stehen');
@@ -1097,7 +1097,7 @@ T::run('Kanalfehler stoppen die anderen nicht', static function (): void {
     $service = $f->service([$f->mail, $f->notice, $f->webhook]);
     T::same(AlertOutcome::Delivered, $service->raise(new Alert('backup.failed:database', 'backup', 'error', 'Datenbanksicherung fehlgeschlagen', 'Abbruch.')), 'Delivered trotz werfendem Mail-Kanal');
     T::same([0, 1, 1], [count($f->mail->deliveries), count($f->notice->deliveries), count($f->webhook->deliveries)], 'Webhook und Admin-Hinweis trotzdem');
-    T::same('webhook', $f->row('backup.failed:database')->last_channels, 'nur erfolgreiche Kanäle');
+    T::same('webhook', $f->service->state('backup.failed:database')['last_channels'], 'nur erfolgreiche Kanäle');
     T::same(['webhook'], $f->audit[0][2]['channels'], 'Audit nennt nur erfolgreiche Kanäle');
     $log = (string) @file_get_contents(LOG_PATH . 'cms-' . date('Y-m-d') . '.log');
     T::check(!str_contains($log, 'hunter2'), 'Ausnahmemeldung des Kanals nicht im Log');
@@ -1550,7 +1550,7 @@ T::run('Quellen Ende zu Ende: Webhook-Empfänger abgeschaltet und wieder aktiv',
     $db->execute($queries['webhook_endpoints']);
     $db->execute($queries['webhook_deliveries']);
     $db->execute("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, consecutive_failures, created_by, created_at, updated_at)
-                  VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW())", [json_encode(['user.registered']), WebhookService::MAX_CONSECUTIVE_FAILURES - 1]);
+                  VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW() - INTERVAL 2 DAY)", [json_encode(['user.registered']), WebhookService::MAX_CONSECUTIVE_FAILURES - 1]);
     $webhooks = new WebhookService($db, static fn (string $p): string => $p, static fn (string $v): string => $v, static fn (string $url, array $headers, string $body): array => ['success' => false, 'status' => 500, 'error' => 'HTTP 500']);
     $f = new AlertFixture($db);
     $instance = new ReflectionProperty(AlertService::class, 'instance');
@@ -1588,7 +1588,7 @@ T::run('Audit 4.3 ALERT-03: sofortige Webhook-Zustellung schaltet Empfänger ab,
     $db->execute($queries['webhook_deliveries']);
     $endpoint = static function (int $failures) use ($db): int {
         $db->execute("INSERT INTO cms_webhook_endpoints (name, url, events_json, secret_encrypted, is_active, consecutive_failures, created_by, created_at, updated_at)
-                      VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW())", [json_encode(['alert.raised']), $failures]);
+                      VALUES ('Chat', 'https://hooks.example.org/in', ?, 'geheim', 1, ?, 1, NOW(), NOW() - INTERVAL 2 DAY)", [json_encode(['alert.raised']), $failures]);
 
         return (int) $db->get_var('SELECT MAX(id) FROM cms_webhook_endpoints');
     };
@@ -2330,7 +2330,7 @@ T::run('Audit 4.3 ALERT-08: Obergrenze von alert_state', static function (): voi
     T::same(1000, $rows(), 'genau 1 000 Zeilen erlaubt');
     T::same(AlertOutcome::Rejected, $plugin('plugin:shop:sync:voll'), 'bei 1 000 Zeilen: neuer Plugin-Schlüssel abgelehnt');
     T::same([null, 1000], [$f->row('plugin:shop:sync:voll'), $rows()], 'keine Zeile angelegt');
-    T::same([['alerts.state_full', 'Alarmtabelle voll: neuer Plugin-Alarm verworfen (plugin:shop:sync:voll)', ['alert_key' => 'plugin:shop:sync:voll', 'alert_source' => 'plugin:shop', 'rows' => 1000, 'limit' => 1000], 'warning']], $stateFull(), 'Audit alerts.state_full');
+    T::same([['alerts.state_full', 'Alarmtabelle voll: neuer Plugin-Alarm verworfen (plugin:shop:sync:voll)', ['alert' => 'plugin:shop:sync:voll', 'alert_source' => 'plugin:shop', 'rows' => 1000, 'limit' => 1000], 'warning']], $stateFull(), 'Audit alerts.state_full');
     T::same(AlertOutcome::Rejected, $plugin('plugin:shop:sync:voll2'), 'zweiter neuer Schlüssel in derselben Stunde: abgelehnt');
     T::same(1, count($stateFull()), 'Audit höchstens einmal je Stunde');
     T::same(gmdate('Y-m-d H', $f->time) . '|1', $f->db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'alerts.state_full'"), 'Stundenzähler');
@@ -2411,7 +2411,7 @@ T::run('W4.3: Alarm payment.after_cancel, Bestätigen entwarnt', static function
     $f->raise('cron.stale', 'warning');
     $f->service->acknowledge('cron.stale', 3);
     T::same(null, $f->row('cron.stale')->resolved_at, 'andere Schlüssel bleiben nach dem Bestätigen offen');
-    T::same(['payment.after_cancel', 'payment.unexpected_renewal'], AlertService::RESOLVE_ON_ACK, 'nur payment.after_cancel und (4.3.1) payment.unexpected_renewal');
+    T::same(['payment.after_cancel', 'payment.unexpected_renewal', 'payment.recurring_open', 'payment.refund_unmatched'], AlertService::RESOLVE_ON_ACK, 'nur die Alarme zu offenen Fällen beim Zahlungsanbieter');
 
     $none = new AlertFixture(MariaDbTestDatabase::create('+00:00'));
     T::same(AlertOutcome::Rejected, CMS\Services\Payments\PaymentService::raiseAfterCancel($payment, $none->service), 'vor v28: kein Alarm, keine Ausnahme');
@@ -2530,7 +2530,7 @@ T::run('Audit 4.3 ALERT-05: Entwarnen von Hand (alerts:resolve, Monitoring → A
         T::same(['resolved:plugin:shop:sync', AlertService::MANUAL_RESOLVE_MESSAGES['admin']], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail mit dem Text „Von Hand entwarnt …“');
         T::same([], array_values(array_filter($f->webhook->keys(), static fn (string $key): bool => str_starts_with($key, 'resolved:'))), 'Webhook ohne Entwarnung');
         T::same(['plugin:shop:sync'], $resolvedKeys, 'Hook cms_alert_resolved');
-        T::same(['alerts.resolved_manually', 'Alarm von Hand entwarnt: plugin:shop:sync', ['alert_key' => 'plugin:shop:sync', 'origin' => 'admin'], 'warning'], $f->audit[count($f->audit) - 1], 'Audit alerts.resolved_manually');
+        T::same(['alerts.resolved_manually', 'Alarm von Hand entwarnt: plugin:shop:sync', ['alert' => 'plugin:shop:sync', 'origin' => 'admin'], 'warning'], $f->audit[count($f->audit) - 1], 'Audit alerts.resolved_manually');
         T::check(!in_array('plugin:shop:sync', array_column($f->service->pendingAlerts(100), 'alert_key'), true), 'nicht mehr unter den offenen Alarmen');
         T::same([false, false, false, false], [
             $f->service->resolveManually('plugin:shop:sync', 7, 'admin'),

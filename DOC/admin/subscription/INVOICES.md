@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rechnungen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** veröffentlicht
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** veröffentlicht
 > **Route:** `/admin/invoices` | **Capability:** `invoices.view` (Seite, lesend), `invoices.manage` (Erstellen, Storno, Mail), `manage_settings` (Einstellungen) | **CSRF-Aktion:** `admin_invoices`
 
 ## English (summary)
@@ -20,6 +20,7 @@ Legally compliant invoices for German VAT law (§ 14 UStG). An invoice is create
 - Nur für **bezahlte** Bestellungen (`paid`, `confirmed`, `completed`).
 - **Idempotent:** Hat eine Bestellung schon eine nicht stornierte Rechnung, entsteht keine zweite, auch nicht bei doppelt zugestellten Zahlungsereignissen oder zwei gleichzeitigen Anfragen (Prüfung nach der Sperre des Nummernkreises).
 - Beträge stammen aus der eigenen Bestellung (`amount` = netto, `tax_amount`, `total_amount`, `currency`), nie aus dem Zahlungsereignis. Netto + Steuer ≠ Brutto → keine Rechnung.
+- **Steuersatz auf der Rechnung:** der unter *Pakete* eingestellte Satz, wenn die berechnete Steuer dazu passt (Abweichung nur durch Rundung auf Cent), sonst der nächste passende ganze Satz, sonst der aus den Beträgen errechnete (`InvoiceService::taxRate()`). Bis 4.4.5 wurde immer zurückgerechnet; bei kleinen Beträgen stand dann etwa 19,07 % auf der Rechnung. Bereits erstellte Rechnungen bleiben unverändert.
 - Schalter *Automatik* in den Einstellungen: aus = nur manuell.
 - **Testmodus der Zahlungen:** Zahlungen und Verlängerungen, die im Testmodus eingehen, erzeugen keine automatische Rechnung (Eintrag im Kanal `invoices`). Testkäufe verbrauchen so keine Nummer im fortlaufenden Kreis. Eine Rechnung für eine Testbestellung lässt sich bei Bedarf manuell erstellen.
 
@@ -48,7 +49,8 @@ Vor der Vergabe prüft `InvoiceService::missingMandatoryFields()`; fehlt etwas, 
 | Entgelt nach Steuersätzen, Steuersatz, Steuerbetrag | Bestellung |
 | Hinweis bei Steuerbefreiung | *Kleinunternehmer:* fester Text „Gemäß § 19 UStG wird keine Umsatzsteuer berechnet …“; *Reverse Charge:* „Steuerschuldnerschaft des Leistungsempfängers …“ + USt-IdNr. des Empfängers (Pflicht); *Regelbesteuerung mit 0 %:* Einstellung *Hinweis bei 0 %* (Pflicht) |
 
-- **Steuermodus** (Einstellung): Regelbesteuerung, Kleinunternehmer (§ 19 UStG: Brutto = Entgelt, keine Steuer ausgewiesen) oder Reverse Charge. Reverse Charge wird außerdem automatisch gewählt, wenn die Bestellung keine Umsatzsteuer enthält und der Kunde im EU-Ausland mit USt-IdNr. sitzt (USt-IdNr. aus `contact_data` `vat_id`/`ust_id`, im Admin-Formular auch direkt). Reverse Charge mit berechneter Steuer wird abgelehnt.
+- **Steuermodus** (Einstellung): Regelbesteuerung, Kleinunternehmer (§ 19 UStG: Brutto = Entgelt, keine Steuer ausgewiesen; seit 4.4.6 rechnet auch die Kasse ohne Mehrwertsteuer und nennt § 19 UStG) oder Reverse Charge. Reverse Charge wird außerdem automatisch gewählt, wenn die Bestellung keine Umsatzsteuer enthält und der Kunde im EU-Ausland mit USt-IdNr. sitzt (USt-IdNr. aus `contact_data` `vat_id`/`ust_id`, im Admin-Formular auch direkt). Reverse Charge mit berechneter Steuer wird abgelehnt.
+- **Wechsel des Steuermodus bei laufenden Abos (seit 4.4.6):** Der abgebuchte Gesamtbetrag bleibt gleich. Als Kleinunternehmer enthält die Bestellung zur Verlängerung keine Steuer mehr; nach dem Wechsel zur Regelbesteuerung wird die Steuer mit dem eingestellten Satz aus dem Gesamtbetrag herausgerechnet, wenn die vorige Zahlung als Kleinunternehmer abgerechnet wurde.
 - **Kleinbetragsrechnung** (§ 33 UStDV): bis 250 € brutto ohne vollständige Empfängeranschrift erlaubt (dann auch ohne Steuernummer); das PDF trägt den Hinweis. Darüber ist die Anschrift Pflicht.
 - Im Fuß zusätzlich Kontakt, Geschäftsführung, Registergericht/-nummer (Rechtstexte-Profil), Bankverbindung und eine optionale Fußzeile.
 
@@ -80,6 +82,7 @@ Nach dem Erstellen geht eine Mail mit dem PDF als Anhang an die E-Mail der Beste
 
 - Rechnungen werden **nie gelöscht**: weder vom Dienst noch durch die Datenaufbewahrung (Regel `invoices.archive`, Frist 0 = keine automatische Löschung; Aufbewahrung 10 Jahre ab Ende des Ausstellungsjahres, § 147 AO, § 14b UStG).
 - **DSGVO-Löschantrag** (`dsgvo_delete_data`) und **Löschen eines Kontos** (`cms_user_deleted`): Rechnungen und PDFs bleiben, erhalten aber einen **Sperrvermerk** (`restricted_at`, Art. 18 i. V. m. Art. 17 Abs. 3 lit. b DSGVO). Gesperrte Rechnungen erscheinen nicht mehr im Mitgliederbereich, nur noch für Admins mit `invoices.view` (Kennzeichnung *Gesperrt*). Die Tabellen haben keinen Fremdschlüssel auf `users`, nichts wird kaskadierend gelöscht.
+- **Käufe ohne Konto (seit 4.4.6):** Ein Löschantrag sperrt auch Rechnungen ohne Konto, deren Bestellung die geprüfte E-Mail-Adresse des Antrags trägt, wie sie die Auskunft zuordnet. Rechnungen eines anderen Kontos bleiben unberührt.
 - **DSGVO-Auskunft** (`dsgvo_export_data`, *Einstellungen → Auskunft & Löschen* → abschließen): alle Rechnungen der Person, auch gesperrte, zugeordnet über das Konto oder die E-Mail der Bestellung, als JSON mit Rechnungsdaten (`InvoicePrivacy`, privater Speicher `invoices/privacy-exports/`, Download unter *Abos → Rechnungen*, Löschung nach 30 Tagen). Die Selbstauskunft im Mitgliederbereich enthält den Schlüssel `invoices`.
 - **Datenschutzerklärung:** Die Vorlage unter *Rechtstexte* nennt im Abschnitt „Vertrags- und Zahlungsabwicklung“ die zehnjährige Aufbewahrung (§ 147 AO, § 14b UStG, § 257 HGB) und die Sperrung statt Löschung; bestehende Texte neu erzeugen.
 - **Webhook** `invoice.created` (`invoice_id`, `type`, `order_id`) für ausgehende Webhooks (*Einstellungen → Webhooks*).
@@ -88,7 +91,9 @@ Nach dem Erstellen geht eine Mail mit dem PDF als Anhang an die E-Mail der Beste
 
 `number_format`, `cancellation_format`, `start_number`, `tax_mode` (`standard` | `small_business` | `reverse_charge`), `exempt_note`, `auto_create`, `send_mail`, Absender `sender_name`, `sender_street`, `sender_zip`, `sender_city`, `sender_country`, `sender_email`, `tax_number`, `vat_id`, `bank_name`, `iban`, `bic`, `footer_note`. Leere Absenderfelder übernehmen das Rechtstexte-Profil (*Einstellungen → Rechtstexte*); die Seite zeigt je Feld den wirksamen Wert und warnt bei fehlenden Pflichtangaben.
 
-> Die älteren Felder *Rechnungspräfix* und *Nächste Rechnungsnummer* unter `/admin/packages` werden von `InvoiceService` nicht verwendet.
+### Liste
+
+Die Rechnungsliste blättert auf dem Server: 50 je Seite (`?per_page=100` oder `200`), neueste zuerst, `?page=<n>`; die Suche nach der Nummer bleibt beim Blättern und nach einer Aktion erhalten. Bis 4.4.5 zeigte sie fest die neuesten 200. *Rechnung für Bestellung erstellen* bietet die neuesten 200 bezahlten Bestellungen ohne gültige Rechnung an.
 
 ### Technik
 

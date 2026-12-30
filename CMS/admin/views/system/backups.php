@@ -130,7 +130,10 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                             <div class="text-secondary small mt-1">Die PHP-Erweiterung <code>sodium</code> fehlt; Backups können nicht verschlüsselt werden.</div>
                         <?php else: ?>
                             <div class="fw-semibold"><?php echo $storageEncryptionEnabled ? 'Aktiv – XChaCha20-Poly1305, Schlüssel-ID ' . htmlspecialchars((string) ($storage['key_id'] ?? '')) : 'Aus'; ?></div>
-                            <div class="text-secondary small mt-1">Datenbank-Dump und Datei-Archiv werden als <code>*.enc</code> gespeichert; Prüfen, Dry-Run und Restore entschlüsseln automatisch. Downloads bleiben verschlüsselt.</div>
+                            <?php if (!$storageEncryptionEnabled): ?>
+                                <div class="text-warning small mt-1">Ein vollständiges Backup enthält auch private Dateien (Rechnungen, geschützte Downloads, Anhänge aus Formularen und Forum). Ohne Verschlüsselung liegen sie lesbar im Backup-Verzeichnis.</div>
+                            <?php endif; ?>
+                            <div class="text-secondary small mt-1">Datenbank-Dump und Archive werden als <code>*.enc</code> gespeichert; Prüfen, Dry-Run und Restore entschlüsseln automatisch. Downloads bleiben verschlüsselt.</div>
                             <?php if ($storageEncryptionEnabled && (int) ($storage['unencrypted_backups'] ?? 0) > 0): ?>
                                 <div class="text-warning small mt-1"><?php echo (int) $storage['unencrypted_backups']; ?> ältere(s) Backup(s) sind noch unverschlüsselt – nach einem neuen verschlüsselten Backup löschen.</div>
                             <?php endif; ?>
@@ -309,7 +312,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                         </tr>
                         <tr class="backup-actions-subheader">
                             <td colspan="3"></td>
-                            <th class="w-1 text-end">DB | Dateien | Prüfen | Dry-Run | Restore | Löschen</th>
+                            <th class="w-1 text-end">DB | Dateien | Privat | Prüfen | Dry-Run | Restore | Löschen</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -327,6 +330,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                 : 'Keine Fehlerdetails vorhanden.';
                             $canDownloadDatabase = !empty($backup['can_download_database']);
                             $canDownloadFiles = !empty($backup['can_download_files']);
+                            $canDownloadPrivate = !empty($backup['can_download_private']);
                             $canRestore = !empty($backup['can_restore']);
                             if ($isFailedBackup || $isPendingBackup) {
                                 $canRestore = false;
@@ -336,6 +340,9 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                 : '';
                             $downloadFilesToken = $canDownloadFiles && function_exists('cms_admin_backups_create_download_token')
                                 ? cms_admin_backups_create_download_token((string) $name, 'files')
+                                : '';
+                            $downloadPrivateToken = $canDownloadPrivate && function_exists('cms_admin_backups_create_download_token')
+                                ? cms_admin_backups_create_download_token((string) $name, 'private')
                                 : '';
                             if (is_numeric($size)) {
                                 $size = round($size / 1024 / 1024, 2) . ' MB';
@@ -347,6 +354,9 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                     <?php echo htmlspecialchars($name); ?>
                                     <?php if (!empty($backup['encrypted'])): ?>
                                         <span class="badge bg-success-lt text-success" title="Verschlüsselt (XChaCha20-Poly1305)">Verschlüsselt</span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($backup['private_missing'])): ?>
+                                        <span class="badge bg-warning-lt text-warning" title="Sicherung aus einer Version vor 4.4.6: geschützte Downloads, Rechnungen, Anhänge und Medien-Papierkorb fehlen">Ohne private Dateien</span>
                                     <?php endif; ?>
                                     <?php if ($isFailedBackup): ?>
                                         <i class="ti ti-alert-triangle backup-failed-icon" title="Fehlerhafter Backup-Stand" aria-hidden="true"></i>
@@ -380,18 +390,26 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                                 <button type="submit" class="btn btn-sm btn-outline-primary">Dateien</button>
                                             </form>
                                         <?php endif; ?>
+                                        <?php if ($downloadPrivateToken !== ''): ?>
+                                            <form method="post" class="d-inline">
+                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
+                                                <input type="hidden" name="action" value="download">
+                                                <input type="hidden" name="download_token" value="<?php echo htmlspecialchars($downloadPrivateToken); ?>">
+                                                <button type="submit" class="btn btn-sm btn-outline-primary" title="Geschützte Downloads, Rechnungen, Anhänge, Medien-Papierkorb">Privat</button>
+                                            </form>
+                                        <?php endif; ?>
                                         <form method="post" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                                             <input type="hidden" name="action" value="validate">
                                             <input type="hidden" name="backup_name" value="<?php echo htmlspecialchars($name); ?>">
-                                            <button type="submit" class="btn btn-sm btn-outline-secondary">Prüfen</button>
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="Prüfen: Sicherung <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>">Prüfen</button>
                                         </form>
                                         <form method="post" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                                             <input type="hidden" name="action" value="validate">
                                             <input type="hidden" name="backup_name" value="<?php echo htmlspecialchars($name); ?>">
                                             <input type="hidden" name="include_restore_dry_run" value="1">
-                                                <button type="button" class="btn btn-sm btn-outline-warning"
+                                                <button type="button" class="btn btn-sm btn-outline-warning" aria-label="Dry-Run: Sicherung <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>"
                                                     data-cms-call="cmsAdminBackupsConfirmSubmit" data-cms-call-context="element" data-cms-call-args="<?php echo htmlspecialchars((string) json_encode(['dry_run', (string) $name], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>">
                                                 Dry-Run
                                             </button>
@@ -403,6 +421,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                                 <input type="hidden" name="backup_name" value="<?php echo htmlspecialchars($name); ?>">
                                                 <button
                                                     type="button"
+                                                    aria-label="Restore: Sicherung <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?>"
                                                     class="btn btn-sm btn-warning <?php echo $canRestore ? '' : 'backup-restore-disabled'; ?>"
                                                     title="<?php echo $canRestore ? '' : 'Backup fehlerhaft — Wiederherstellung nicht möglich'; ?>"
                                                     data-cms-call="cmsAdminBackupsConfirmSubmit" data-cms-call-context="element" data-cms-call-args="<?php echo htmlspecialchars((string) json_encode(['restore', (string) $name, (string) $size, (string) $date], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>"
@@ -415,9 +434,9 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                                             <input type="hidden" name="action" value="delete">
                                             <input type="hidden" name="backup_name" value="<?php echo htmlspecialchars($name); ?>">
-                                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                                <button type="button" class="btn btn-sm btn-outline-danger" title="Sicherung löschen" aria-label="Sicherung <?php echo htmlspecialchars($name, ENT_QUOTES, 'UTF-8'); ?> löschen"
                                                     data-cms-call="cmsAdminBackupsConfirmSubmit" data-cms-call-context="element" data-cms-call-args="<?php echo htmlspecialchars((string) json_encode(['delete', (string) $name], JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8'); ?>">
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>
+                                                <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>
                                             </button>
                                         </form>
                                     </div>

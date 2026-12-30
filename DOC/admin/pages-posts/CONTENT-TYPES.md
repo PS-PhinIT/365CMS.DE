@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhaltstypen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Routen:** `/admin/content-types` (Recht `manage_settings`, nur Administratoren), `/admin/content-entries?type=<schlüssel>` (Rechte je Typ) | **CSRF-Aktionen:** `admin_content_types`, `admin_content_entries`
 
 ## English (summary)
@@ -41,6 +41,7 @@ Beide stehen unter *Benutzer → Rollen & Rechte*. Administratoren haben sie imm
 - **Liste** mit Status, Suche nach Titel und Slug, Mehrfachaktionen für den Papierkorb.
 - **Editor** mit deutscher und englischer Fassung, Block-Editor, Beitragsbild, Status und Datum, Karte *Eigene Felder*, Freigabe mit Kommentar und Vorschau-Link ([REVIEW.md](REVIEW.md)). Vorschau-Links gelten bis zum Ablauf oder Widerruf, auch wenn der Typ abgeschaltet oder dem Ersteller das Recht entzogen wird.
 - **Fassungen:** Jedes Speichern mit Änderungen legt den vorherigen Stand ab, höchstens 50 je Eintrag. Wiederherstellen setzt Texte, Slugs, Bild und eigene Felder zurück; Status und Datum bleiben.
+- **Fremde Änderungen:** Hat jemand den Eintrag inzwischen gespeichert, fragt der Editor nach, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Mehrfachaktionen nennen, wie viele Einträge mangels Berechtigung übergangen wurden.
 - **Slugwechsel** eines veröffentlichten Eintrags legt eine Weiterleitung an. Ein geänderter *Adressanfang* des Typs leitet alte Adressen nicht weiter. Wird eine frühere Adresse neu vergeben, schaltet das CMS die automatische Weiterleitung ab, sobald der neue Eintrag veröffentlicht ist. Eine von Hand eingerichtete Weiterleitung bleibt: Der Editor lehnt den Slug dann ab.
 - **Slugs** gelten für beide Sprachen zusammen; der deutsche Slug eines Eintrags kann nicht der englische eines anderen sein.
 - **Geplant:** Ein Datum in der Zukunft hält den Eintrag bis dahin zurück.

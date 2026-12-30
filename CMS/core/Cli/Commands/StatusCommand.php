@@ -13,6 +13,7 @@ use CMS\Ops\Preflight;
 use CMS\Ops\RunResult;
 use CMS\Services\AdminToolbarService;
 use CMS\Services\Backup\OffsiteBackupService;
+use CMS\Services\Backup\RestoreJournal;
 use CMS\Services\BackupService;
 use CMS\Services\Community\Support\CommunityModule;
 use CMS\Services\Community\Support\RecountHint;
@@ -58,7 +59,10 @@ final class StatusCommand extends AbstractCommand
             $this->warnings[] = 'Der Wartungsmodus ist an.';
         }
         $data['update_lock'] = Preflight::updateLockUntil() > time();
-        if ($data['update_lock']) {
+        $data['restore_interrupted'] = RestoreJournal::read();
+        if ($data['restore_interrupted'] !== null) {
+            $this->errors[] = RestoreJournal::describe();
+        } elseif ($data['update_lock']) {
             $this->errors[] = 'Ein Core-Update läuft.';
         }
         $data['update_leftovers'] = $this->section(fn (): array => $this->updateLeftovers());

@@ -26,7 +26,7 @@ final class DigestMailer
     /** Kulanzfenster für Mitglieder-Abos: Versand bis zu drei Stunden nach dem geplanten Zeitpunkt. */
     public const SUBSCRIPTION_GRACE_SECONDS = 10800;
 
-    private const MAIL_SOURCE = 'cms-feed-digest';
+    public const MAIL_SOURCE = 'cms-feed-digest';
 
     public function __construct(private readonly AggregatorRepository $repository)
     {
@@ -74,7 +74,11 @@ final class DigestMailer
         }
         $hours = self::DIGEST_INTERVAL_HOURS[LegacyNormalizer::digestFrequency($digest['frequency'] ?? 1)] ?? 24;
 
-        return $lastSent <= $now - $hours * 3600;
+        // Fällig ab Beginn der vollen Stunde (4.4.6): Startet der Cron Sekunden früher als am Vortag, verschob sich der Versand
+        // sonst jedes Mal um eine Stunde.
+        $due = $lastSent + $hours * 3600;
+
+        return $now >= $due - ((int) date('i', $due) * 60 + (int) date('s', $due));
     }
 
     /**
@@ -130,8 +134,12 @@ final class DigestMailer
         $lastSent = !$test && !empty($digest['last_sent_at']) ? strtotime((string) $digest['last_sent_at']) : false;
         $since = date('Y-m-d H:i:s', $lastSent !== false ? $lastSent : $now - 86400);
         $sentAt = date('Y-m-d H:i:s', $now);
-        // Halboffenes Intervall [letzter Versand, jetzt) nach Abrufzeitpunkt: jeder Artikel genau einmal.
-        $items = $this->repository->recentItems([], LegacyNormalizer::idList($digest['category_ids'] ?? '[]'), $since, (int) $settings['digest_max_items'], $test ? null : $sentAt);
+        // Halboffenes Intervall [letzter Versand, jetzt) nach Abrufzeitpunkt: kein Artikel doppelt. Was über der Höchstzahl liegt,
+        // steht nicht in der E-Mail; sie nennt dann beide Zahlen und verweist auf die Übersicht.
+        $categoryIds = LegacyNormalizer::idList($digest['category_ids'] ?? '[]');
+        $until = $test ? null : $sentAt;
+        $items = $this->repository->recentItems([], $categoryIds, $since, (int) $settings['digest_max_items'], $until);
+        $total = count($items) < (int) $settings['digest_max_items'] ? count($items) : $this->repository->countRecentItems([], $categoryIds, $since, $until);
 
         if ($items === [] && !$test) {
             $this->repository->markDigestSent((int) $digest['id'], $sentAt);
@@ -148,13 +156,14 @@ final class DigestMailer
         $frequencyLabel = FeedI18n::text('feeds.digest.frequency.' . LegacyNormalizer::digestFrequency($digest['frequency'] ?? 1), $locale);
         $html = $this->renderMail(
             FeedI18n::text('feeds.mail.digest_heading', $locale, (string) $digest['name']),
-            FeedI18n::text('feeds.mail.new_items', $locale, FeedI18n::formatDate($sentAt, $locale), count($items)),
+            self::itemCountText(FeedI18n::formatDate($sentAt, $locale), count($items), $total, $locale),
             $items,
             $locale,
             FeedI18n::text('feeds.mail.digest_footer', $locale, $this->siteName(), $frequencyLabel),
             $settings,
             200,
-            false
+            false,
+            $total > count($items) && $this->allPublic($categoryIds) ? $this->overviewUrl($locale) : ''
         );
 
         if (!$this->send((string) $digest['email'], $subject, $html, $test)) {
@@ -182,7 +191,10 @@ final class DigestMailer
         // Tatsächlichen Auswahlzeitpunkt speichern (nicht den Fensterbeginn), sonst doppelte Artikel im nächsten Abo-Versand.
         // Wegen $now >= $windowStart bleibt das Abo im laufenden Fenster trotzdem nicht erneut fällig.
         $markAt = date('Y-m-d H:i:s', $now);
-        $items = $this->repository->recentItems(LegacyNormalizer::idList($subscription['source_ids'] ?? '[]'), [], $since, (int) $settings['digest_max_items'], $markAt);
+        $sourceIds = LegacyNormalizer::idList($subscription['source_ids'] ?? '[]');
+        // Nur öffentliche Bereiche, wie im Formular: Ein Bereich kann nach dem Abonnieren auf nicht öffentlich gestellt werden (4.4.6).
+        $items = $this->repository->recentItems($sourceIds, [], $since, (int) $settings['digest_max_items'], $markAt, true);
+        $total = count($items) < (int) $settings['digest_max_items'] ? count($items) : $this->repository->countRecentItems($sourceIds, [], $since, $markAt, true);
 
         if ($items === []) {
             $this->repository->markSubscriptionSent((int) $subscription['id'], $markAt);
@@ -193,21 +205,40 @@ final class DigestMailer
         $date = FeedI18n::formatDate(date('Y-m-d H:i:s', $now), $locale);
         $html = $this->renderMail(
             FeedI18n::text('feeds.mail.subscription_heading', $locale),
-            FeedI18n::text('feeds.mail.new_items', $locale, self::planLabel($subscription, $locale), count($items)),
+            self::itemCountText(self::planLabel($subscription, $locale), count($items), $total, $locale),
             $items,
             $locale,
             FeedI18n::text('feeds.mail.subscription_footer', $locale, $this->siteUrl() . '/member/plugin/feeds'),
             $settings,
             220,
-            true
+            true,
+            $total > count($items) ? $this->overviewUrl($locale) : ''
         );
 
-        if (!$this->send((string) $subscription['email'], FeedI18n::text('feeds.mail.subscription_subject', $locale, $date), $html, false)) {
+        if (!$this->send((string) $subscription['email'], FeedI18n::text('feeds.mail.subscription_subject', $locale, $date), $html, false, self::subscriptionSource((int) ($subscription['user_id'] ?? 0)))) {
             return 'failed';
         }
         $this->repository->markSubscriptionSent((int) $subscription['id'], $markAt);
 
         return 'sent';
+    }
+
+    private static function itemCountText(string $label, int $shown, int $total, string $locale): string
+    {
+        return $total > $shown
+            ? FeedI18n::text('feeds.mail.new_items_capped', $locale, $label, $shown, $total)
+            : FeedI18n::text('feeds.mail.new_items', $locale, $label, $shown);
+    }
+
+    /** @param list<int> $categoryIds */
+    private function allPublic(array $categoryIds): bool
+    {
+        return array_diff($categoryIds, array_map('intval', array_column($this->repository->categories(true), 'id'))) === [];
+    }
+
+    private function overviewUrl(string $locale): string
+    {
+        return AggregatorSettings::isEnabled() ? $this->siteUrl() . AggregatorFrontendController::archivePath($locale) : '';
     }
 
     /** @param array<string, mixed> $subscription */
@@ -230,8 +261,9 @@ final class DigestMailer
     /**
      * @param list<array<string, mixed>> $items
      * @param array<string, bool|int|string> $settings
+     * @param string $moreUrl Übersicht für Artikel über der Höchstzahl; leer = kein Verweis
      */
-    public function renderMail(string $heading, string $intro, array $items, string $locale, string $footer, array $settings, int $excerptLength, bool $withCategory): string
+    public function renderMail(string $heading, string $intro, array $items, string $locale, string $footer, array $settings, int $excerptLength, bool $withCategory, string $moreUrl = ''): string
     {
         $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
         $primary = preg_match('/^#[0-9a-f]{3,8}$/i', (string) $settings['color_primary']) === 1 ? (string) $settings['color_primary'] : '#0891b2';
@@ -261,6 +293,11 @@ final class DigestMailer
             $rows = '<tr><td style="padding:18px 24px;color:#64748b;">' . $e(FeedI18n::text('feeds.mail.no_items', $locale)) . '</td></tr>';
         }
 
+        if ($moreUrl !== '') {
+            $rows .= '<tr><td style="padding:14px 24px;"><a href="' . $e($moreUrl) . '" style="color:' . $e($primary) . ';font-weight:600;">'
+                . $e(FeedI18n::text('feeds.mail.more_items', $locale)) . '</a></td></tr>';
+        }
+
         return '<!DOCTYPE html><html lang="' . $e($locale) . '"><head><meta charset="UTF-8"><title>' . $e($heading) . '</title></head>'
             . '<body style="margin:0;padding:24px;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">'
             . '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;">'
@@ -272,7 +309,13 @@ final class DigestMailer
             . '</table></body></html>';
     }
 
-    private function send(string $to, string $subject, string $html, bool $test): bool
+    /** Herkunft einer Abo-Mail in der Mail-Warteschlange; mit Konto-ID, damit das Abbestellen sie dort findet (4.4.6). */
+    public static function subscriptionSource(int $userId): string
+    {
+        return $userId > 0 ? self::MAIL_SOURCE . ':' . $userId : self::MAIL_SOURCE;
+    }
+
+    private function send(string $to, string $subject, string $html, bool $test, string $source = self::MAIL_SOURCE): bool
     {
         if (filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
             return false;
@@ -291,7 +334,7 @@ final class DigestMailer
         try {
             $queue = MailQueueService::getInstance();
             if ($queue->shouldQueue($headers)) {
-                return !empty($queue->enqueue($to, $subject, $html, $headers, null, self::MAIL_SOURCE)['success']);
+                return !empty($queue->enqueue($to, $subject, $html, $headers, null, $source)['success']);
             }
 
             return MailService::getInstance()->send($to, $subject, $html, $headers);

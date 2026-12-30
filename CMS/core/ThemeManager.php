@@ -726,6 +726,25 @@ class ThemeManager
     }
     
     /**
+     * 4.4.6: Verlangte CMS-Version aus theme.json bzw. update.json (`requires_cms`, `min_cms_version`), wie bei Plugins. Angaben
+     * ohne lesbare Versionsnummer zählen nicht; `requires_php` prüft das CMS hier ebenso wenig wie bei Plugins.
+     */
+    private function requiredCmsVersion(string $themeDirectory): ?string
+    {
+        foreach (['theme.json', 'update.json'] as $file) {
+            $raw = is_file($themeDirectory . '/' . $file) ? file_get_contents($themeDirectory . '/' . $file) : false;
+            $data = is_string($raw) && $raw !== '' ? Json::decodeArray($raw, []) : [];
+            foreach (['requires_cms', 'min_cms_version'] as $key) {
+                if (is_scalar($data[$key] ?? null) && preg_match('/\d+(?:\.\d+)+/', (string) $data[$key], $matches) === 1) {
+                    return $matches[0];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Switch theme
      *
      * C-15: Audit-Log für Theme-Wechsel
@@ -757,6 +776,11 @@ class ThemeManager
                     'health_result' => $healthResult,
                 ]);
                 return 'Theme-Gesundheitscheck fehlgeschlagen: ' . $healthResult;
+            }
+
+            $cmsRequirement = $this->requiredCmsVersion($resolvedThemeDirectory);
+            if ($cmsRequirement !== null && defined('CMS_VERSION') && version_compare(CMS_VERSION, $cmsRequirement, '<')) {
+                return sprintf('Benötigt 365CMS %s oder höher. Aktuell installiert: %s.', $cmsRequirement, CMS_VERSION);
             }
 
             $db = Database::instance();

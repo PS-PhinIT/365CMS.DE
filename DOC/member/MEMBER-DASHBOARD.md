@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Mitglieder-Dashboard
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Referenz für Dashboard-Runtime, Bereiche, Widgets, Reihenfolge, Plugin-Integration, Benachrichtigungen, Favoriten und Sprachtexte des Core-Mitgliederbereichs (Code-Stand 4.3.2).
 
 # 365CMS Member Dashboard
@@ -35,7 +35,7 @@ Plugin widgets come from `PluginDashboardRegistry::getDashboardWidgets()`. `Memb
 
 Das Dashboard zeigt Begrüßung, Schnellzugriff, Kennzahlen, eigene Info-Widgets, Plugin-Widgets, Onboarding und die Kern-Widgets Profil-Fortschritt, Sicherheitsstatus (2FA, letzte Passwortänderung), Kontostatus, Benachrichtigungen, Favoriten, Nachrichten und letzte Aktivität. Im Admin unter *Mitgliederbereich → Dashboard-Widgets* legen Administratoren fest, welche Kern-Widgets erscheinen, in welcher Reihenfolge die vier Hauptbereiche stehen und wie viele Spalten die Widget-Raster haben.
 
-Unter `/en/member/…` erscheint der Mitgliederbereich auf Englisch (seit 4.4.4), auch auf Websites mit weiteren Sprachen, für die es keinen eigenen Katalog gibt. Links und Formulare behalten das Sprachpräfix; eigene Texte der Verwaltung bleiben, wie sie eingegeben sind.
+Unter `/en/member/…` erscheint der Mitgliederbereich auf Englisch (seit 4.4.4), auch auf Websites mit weiteren Sprachen, für die es keinen eigenen Katalog gibt. Links und Formulare behalten das Sprachpräfix; seit 4.4.6 führt auch die Anmeldung unter `/en/cms-login` (Passwort, zweiter Faktor, Microsoft) in den englischen Bereich. Eigene Texte der Verwaltung bleiben, wie sie eingegeben sind.
 
 Ist das Dashboard abgeschaltet, führen `/member` und `/member/dashboard` mit einer einzigen Weiterleitung zum Profil. Die Oberflächentexte stehen in `lang/de.yaml` und `lang/en.yaml` (Schlüssel `member.*`) und erscheinen in der Sprache der Anfrage (`/en/member/…` → Englisch).
 

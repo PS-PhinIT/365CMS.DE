@@ -140,6 +140,14 @@ $invSenderFields = [
                             </table>
                         </div>
                     <?php endif; ?>
+                    <?php
+                    $listPagination = $invData['pagination'] ?? \CMS\Http\ListPagination::resolve(count($invList), 1, \CMS\Http\ListPagination::PAGE_SIZES[0]);
+                    $listPaginationUrl = '/admin/invoices';
+                    $listPaginationQuery = ['q' => $invQuery];
+                    $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
+                    $listPaginationLabel = 'Rechnungen';
+                    require __DIR__ . '/../partials/list-pagination.php';
+                    ?>
                     <div class="card-footer small text-secondary">Rechnungen sind unveränderlich (PDF und Daten festgeschrieben, SHA-256 geprüft). Korrekturen nur per Storno-Rechnung und neuer Rechnung. Aufbewahrung 10 Jahre; DSGVO-Löschungen setzen einen Sperrvermerk.</div>
                 </div>
             </div>
@@ -167,6 +175,9 @@ $invSenderFields = [
                                         <option value="<?= (int) $invOrder['id'] ?>"><?= $invE($invOrder['order_number'] . ' · ' . $invOrder['customer'] . ' · ' . $invMoney((float) $invOrder['total'], (string) $invOrder['currency'])) ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                                <?php if (count($invOrders) >= CMS_ADMIN_INVOICES_ORDER_LIMIT): ?>
+                                    <div class="form-hint">Die neuesten <?= CMS_ADMIN_INVOICES_ORDER_LIMIT ?> Bestellungen ohne Rechnung. Ältere erscheinen, sobald diese eine Rechnung haben.</div>
+                                <?php endif; ?>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="invTaxMode">Steuermodus</label>
@@ -219,7 +230,7 @@ $invSenderFields = [
                             </select>
                             <label class="form-label" for="invExempt">Hinweis bei 0 % Umsatzsteuer (Regelbesteuerung)</label>
                             <input type="text" class="form-control" id="invExempt" name="exempt_note" maxlength="300" value="<?= $invE($invSettings['exempt_note']) ?>" placeholder="z. B. Steuerfreie Leistung nach § 4 Nr. … UStG">
-                            <div class="form-hint">Reverse Charge wird bei EU-Kunden mit USt-IdNr. und 0 % Steuer automatisch gewählt.</div>
+                            <div class="form-hint">Reverse Charge wird bei EU-Kunden mit USt-IdNr. und 0 % Steuer automatisch gewählt. „Kleinunternehmer“ gilt auch für die Kasse: Sie rechnet dann ohne Mehrwertsteuer und nennt § 19 UStG.</div>
                         </fieldset>
                         <fieldset class="mb-3">
                             <legend class="form-label">Absender</legend>

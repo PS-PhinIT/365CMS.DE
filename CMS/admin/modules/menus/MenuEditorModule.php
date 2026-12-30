@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\ThemeManager;
 
@@ -23,6 +24,7 @@ class MenuEditorModule
     private const MAX_MENU_NAME_LENGTH = 255;
     private const MAX_ITEM_TITLE_LENGTH = 255;
     private const MAX_ITEM_ICON_LENGTH = 100;
+    private const DRAFT_SESSION_KEY = 'admin_menu_editor_draft';
     private const HOMEPAGE_TITLES = ['startseite', 'home', 'homepage'];
 
     private Database $db;
@@ -52,6 +54,11 @@ class MenuEditorModule
         $currentMenu = $currentMenuId > 0 ? $this->findMenuById($menus, $currentMenuId) : null;
         $menuItems = $currentMenu ? $this->getMenuItems($currentMenuId) : [];
         $editorConfig = $this->buildEditorConfig($menuItems);
+        $draft = $currentMenu && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' ? $this->pullDraft($currentMenuId) : [];
+        $draftItems = Json::decode($draft['items'] ?? null, true, null);
+        if (is_array($draftItems)) {
+            $editorConfig['items'] = array_values(array_filter($draftItems, 'is_array'));
+        }
 
         return [
             'menus'       => $menus,
@@ -61,6 +68,8 @@ class MenuEditorModule
             'locationOverview' => $locationOverview,
             'pagePickerOptions' => $this->buildPagePickerOptions($pages),
             'editorConfigJson' => $this->encodeEditorConfig($editorConfig),
+            'editVersion' => $currentMenu ? self::version($menuItems) : '',
+            'editForm' => $draft,
         ];
     }
 
@@ -191,13 +200,56 @@ class MenuEditorModule
     }
 
     /**
-     * Menü-Items speichern (JSON)
+     * Stand aller Einträge eines Menüs. Ohne Zeilen-IDs: Der Spiegel des Theme-Menüs vergibt sie beim Neuaufbau neu.
+     *
+     * @param array<int, object> $menuItems nach Position sortiert
      */
-    public function saveItems(int $menuId, string $itemsJson): array
+    private static function version(array $menuItems): string
+    {
+        $indexById = [];
+        foreach (array_values($menuItems) as $index => $item) {
+            $indexById[(int) ($item->id ?? 0)] = $index + 1;
+        }
+
+        return EditVersionGuard::fingerprint(array_map(static fn (object $item): array => [
+            $indexById[(int) ($item->parent_id ?? 0)] ?? 0,
+            $item->title ?? '',
+            $item->url ?? '',
+            $item->target ?? '',
+            $item->icon ?? '',
+            $item->i18n_json ?? '',
+        ], array_values($menuItems)));
+    }
+
+    /** Abgelehnte Einträge für das erneut gezeigte Menü; der allgemeine Weg der Adminseiten füllt keine versteckten Felder. */
+    private function pullDraft(int $menuId): array
+    {
+        $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
+        unset($_SESSION[self::DRAFT_SESSION_KEY]);
+
+        return is_array($draft) && ($draft['menu_id'] ?? 0) === $menuId ? $draft : [];
+    }
+
+    /**
+     * Menü-Items speichern (JSON)
+     *
+     * @param array<string, mixed> $post Formulardaten für die Konfliktprüfung; ohne sie wird wie bisher gespeichert
+     */
+    public function saveItems(int $menuId, string $itemsJson, array $post = []): array
     {
         $this->ensureBootstrapped();
-
         $menuId = $this->normalizePositiveInt($menuId);
+
+        $result = EditVersionGuard::guardedSave('menu:' . $menuId, $post, fn (): string => $this->getMenuById($menuId) !== null ? self::version($this->getMenuItems($menuId)) : '', fn (): array => $this->persistItems($menuId, $itemsJson));
+        if (empty($result['success']) && $post !== []) {
+            $_SESSION[self::DRAFT_SESSION_KEY] = ['menu_id' => $menuId, 'items' => $itemsJson] + array_filter(EditVersionGuard::rejectedForm($post, $result), 'is_string');
+        }
+
+        return $result;
+    }
+
+    private function persistItems(int $menuId, string $itemsJson): array
+    {
 
         if ($menuId <= 0) {
             return ['success' => false, 'error' => 'Ungültige Menü-ID.'];
@@ -495,7 +547,8 @@ class MenuEditorModule
             }
 
             $currentName = trim((string) ($menu->name ?? ''));
-            if ($currentName === '' || $currentName === (string) $slug || $currentName !== (string) $label) {
+            // Einen selbst vergebenen Namen behalten (4.4.6).
+            if ($currentName === '' || $currentName === (string) $slug) {
                 $this->db->execute(
                     "UPDATE {$this->prefix}menus SET name = ? WHERE id = ?",
                     [$label, (int) $menu->id]

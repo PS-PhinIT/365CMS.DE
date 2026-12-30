@@ -197,7 +197,8 @@ final class MediaTrashProvider implements TrashProvider
         foreach (self::companionSuffixes($filename) as $companionSuffix) {
             $companionName = $base . $companionSuffix;
             $companionPath = $directory . DIRECTORY_SEPARATOR . $companionName;
-            if ($companionName !== $filename && is_file($companionPath) && !is_link($companionPath)) {
+            if ($companionName !== $filename && is_file($companionPath) && !is_link($companionPath)
+                && $this->repository()->isCompanionOf(self::joinPath(self::parentPath($path), $companionName), $path)) {
                 $files[] = ['name' => $companionName, 'suffix' => $companionSuffix, 'role' => 'derivative'];
             }
         }
@@ -489,15 +490,7 @@ final class MediaTrashProvider implements TrashProvider
      */
     public static function normalizeRelativePath(string $path): string
     {
-        $path = trim(str_replace('\\', '/', $path));
-        $path = preg_replace('#/+#', '/', $path) ?? '';
-        $path = trim($path, '/');
-
-        if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
-            return '';
-        }
-
-        return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
+        return \CMS\Services\Media\ManagedPath::normalize($path);
     }
 
     /**

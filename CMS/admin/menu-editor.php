@@ -112,7 +112,7 @@ function cms_admin_menu_editor_handle_action(MenuEditorModule $module, array $pa
     return match ($payload['action']) {
         'save_menu' => $module->saveMenu($payload['post']),
         'delete_menu' => $module->deleteMenu($payload['menu_id']),
-        'save_items' => $module->saveItems($payload['menu_id'], $payload['items_json']),
+        'save_items' => $module->saveItems($payload['menu_id'], $payload['items_json'], $payload['post']),
         default => [
             'success' => false,
             'error' => 'Unbekannte Aktion.',

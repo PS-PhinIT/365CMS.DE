@@ -245,6 +245,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'author_id' => $pageWorkflowAuthorId,
                 'is_public' => $pageStoredStatus === 'published',
                 'form_id' => 'pageWorkflowForm',
+                'version' => (string) ($editGuard['version'] ?? ''),
                 'editor_form_id' => 'pageForm',
                 'editor_locale' => $editorLocale,
                 'variant' => 'section',
@@ -508,7 +509,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
                                 <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>
-                                    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=page&id=' . (int) ($page['id'] ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
+                                    <a class="btn btn-outline-primary" href="<?php echo htmlspecialchars('/admin/translations?action=edit&type=page&id=' . (int) ($page->id ?? 0) . '&locale=' . $extraLocale); ?>" lang="<?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::languageTag($extraLocale)); ?>"><?php echo htmlspecialchars(\CMS\Services\Content\Translation\LocaleRegistry::nativeLabel($extraLocale)); ?></a>
                                 <?php endforeach; ?>
                             </div>
                         </div>

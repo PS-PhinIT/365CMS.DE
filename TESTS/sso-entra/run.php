@@ -895,7 +895,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     T::check(str_contains($settingsPhp, "'sso' => 'sso.php'"), 'Admin: Tab ?tab=sso registriert');
     $tab = $read('admin/settings-tabs/sso.php');
     T::check(str_contains($tab, "CMS_ADMIN_SSO_CAPABILITY = 'security.sso'") && str_contains($tab, 'hasCapability(CMS_ADMIN_SSO_CAPABILITY)'), 'Admin: Capability security.sso');
-    T::check(str_contains($tab, 'verifyToken((string) ($_POST[\'csrf_token\'] ?? \'\'), CMS_ADMIN_SSO_CSRF_ACTION)') && str_contains($tab, 'CMS_ADMIN_SSO_TEST_CSRF_ACTION)'), 'Admin: CSRF je Formular');
+    T::check(str_contains($tab, 'AdminFormGuard::verify(CMS_ADMIN_SSO_CSRF_ACTION)') && str_contains($tab, 'CMS_ADMIN_SSO_TEST_CSRF_ACTION)'), 'Admin: CSRF je Formular');
     $settingsClass = $read('core/Auth/SSO/EntraSettings.php');
     T::check(str_contains($settingsClass, "->set(self::GROUP, 'client_secret', \$secret, true)"), 'Client-Secret verschlüsselt gespeichert');
     $view = $read('admin/views/settings/sso.php');

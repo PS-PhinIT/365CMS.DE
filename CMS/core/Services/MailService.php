@@ -256,9 +256,10 @@ class MailService
         if (!file_exists($attachmentPath) || !is_readable($attachmentPath)) {
             return [
                 'success' => false,
+                // 4.4.6: betrifft nur diese Mail; „configuration“ hielte die ganze Warteschlange an.
                 'error' => 'Anhang ist nicht lesbar.',
                 'retryable' => false,
-                'error_category' => 'configuration',
+                'error_category' => 'attachment',
                 'recommended_delay' => 0,
             ];
         }
@@ -428,6 +429,7 @@ class MailService
                 'retryable' => !empty($result['retryable']),
                 'error_category' => (string) ($result['error_category'] ?? 'temporary'),
                 'recommended_delay' => (int) ($result['recommended_delay'] ?? 300),
+                'sender_refused' => !empty($result['sender_refused']),
             ];
         }
 
@@ -491,6 +493,7 @@ class MailService
                 'retryable' => (bool) ($classification['retryable'] ?? false),
                 'error_category' => (string) ($classification['category'] ?? 'temporary'),
                 'recommended_delay' => (int) ($classification['recommended_delay'] ?? 300),
+                'sender_refused' => $classification['sender_refused'],
             ];
         } finally {
             try {
@@ -901,7 +904,7 @@ class MailService
 
     /**
      * @param array<string, mixed> $config
-     * @return array{retryable:bool,category:string,recommended_delay:int,clear_token_cache:bool}
+     * @return array{retryable:bool,category:string,recommended_delay:int,clear_token_cache:bool,sender_refused:bool}
      */
     private function classifyDeliveryFailure(string $error, array $config): array
     {
@@ -909,6 +912,7 @@ class MailService
         $category = 'temporary';
         $retryable = true;
         $clearTokenCache = false;
+        $senderRefused = false;
 
         $containsAny = static function (string $haystack, array $needles): bool {
             foreach ($needles as $needle) {
@@ -928,6 +932,10 @@ class MailService
         if (in_array($code, [530, 534, 535, 538], true)) {
             $category = 'configuration';
             $retryable = false;
+        } elseif ($code >= 500 && $code < 600 && $this->refusesSender($message)) {
+            $category = 'configuration';
+            $retryable = false;
+            $senderRefused = true;
         } elseif ($code === 421) {
             $category = 'network';
         } elseif ($code >= 400 && $code < 500 && ($code !== 429)) {
@@ -979,7 +987,28 @@ class MailService
             'category' => $category,
             'recommended_delay' => $this->resolveRetryDelayForCategory($category),
             'clear_token_cache' => $clearTokenCache,
+            'sender_refused' => $senderRefused,
         ];
+    }
+
+    /**
+     * Betrifft eine 5xx-Antwort den Absender, den Server oder das Konto statt den Empfänger? Sie trifft dann jede Mail gleich (4.4.6);
+     * vorher galt sie als Fehler des Empfängers, und die ganze Warteschlange war nach einem Lauf aufgegeben.
+     */
+    private function refusesSender(string $message): bool
+    {
+        if (preg_match('/\b5\.1\.1\b|user unknown|no such user|unknown user/', $message) === 1) {
+            return false;
+        }
+
+        // Adressen zählen nicht mit: `info@tenant.example` oder `send.as@…` sagt nichts über den Grund.
+        $message = (string) preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '', $message);
+
+        // 5.7.60 kein „Senden als“, 5.7.501 und 5.7.7xx gesperrter Mandant (Microsoft 365).
+        return preg_match(
+            '/\b5\.7\.(?:60|501|7\d\d)\b|send as|sender address rejected|not owned by|client host|blocked using|relay access denied|\btenant\b/',
+            $message
+        ) === 1;
     }
 
     private function resolveRetryDelayForCategory(string $category): int

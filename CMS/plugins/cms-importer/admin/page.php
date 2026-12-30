@@ -15,6 +15,7 @@
  * @var array       $available_authors Verfügbare 365CMS-Autoren
  * @var int         $selected_author_id Vorausgewählter Zielautor
  * @var string      $selected_author_display_name Optionaler Autoren-Anzeigename
+ * @var int         $max_upload_bytes Wirksame Upload-Grenze in Byte
  */
 
 if (!defined('ABSPATH')) {
@@ -44,7 +45,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             <div>
                 <div class="ci-card__eyebrow ci-card__eyebrow--danger">Vorbereitung</div>
                 <h2 class="ci-card__title ci-card__title--danger">Importer-Bereinigung gezielt ausf&uuml;hren</h2>
-                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>importierte Tabellen</strong> bereinigen. Beitr&auml;ge, Seiten und SEO-Daten l&ouml;scht der Importer absichtlich global; bei Tabellen nur die importierten, Hub-Sites bleiben erhalten. W&auml;hrend ein Importschritt l&auml;uft, ist die Bereinigung gesperrt. Offene Imports (unterbrochen oder zwischen zwei Schritten) beendet die Bereinigung; sie m&uuml;ssen danach neu gestartet werden.</p>
+                <p class="ci-muted">Du kannst jetzt gezielt nur <strong>Beitr&auml;ge</strong>, nur <strong>Seiten</strong>, nur <strong>SEO-Daten</strong> oder nur <strong>importierte Tabellen</strong> bereinigen. Beitr&auml;ge und Seiten l&ouml;scht der Importer absichtlich global; bei SEO-Daten und Tabellen nur die importierten, Hub-Sites und von Hand gesetzte SEO-Einstellungen bleiben erhalten. W&auml;hrend ein Importschritt l&auml;uft, ist die Bereinigung gesperrt. Offene Imports (unterbrochen oder zwischen zwei Schritten) beendet die Bereinigung; sie m&uuml;ssen danach neu gestartet werden.</p>
             </div>
             <div class="ci-inline-actions ci-inline-actions--wrap">
                 <button type="button"
@@ -65,7 +66,11 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                         class="ci-btn ci-btn--danger js-cleanup-trigger"
                         data-cleanup-action="cleanup_seo"
                         data-cleanup-title="SEO-Daten bereinigen"
-                        data-cleanup-body="Es werden die globalen 365CMS-SEO-Settings aus Importen sowie alle gespeicherten SEO-Metadaten entfernt. Redirect-Regeln bleiben erhalten. Diese Aktion ist destruktiv und kann nicht r&uuml;ckg&auml;ngig gemacht werden.">
+                        data-cleanup-body="<?php echo htmlspecialchars(sprintf(
+                            '%d SEO-Einstellungen aus einem Rank-Math-Import werden auf den Wert vor dem Import zurückgesetzt; gab es keinen oder ist er nicht bekannt (Importe vor Version 3.2.4), werden sie gelöscht. Zusätzlich werden die SEO-Metadaten von %d importierten Beiträgen und Seiten gelöscht, auch wenn du sie danach bearbeitet hast. Nach dem Import geänderte Einstellungen, SEO-Metadaten anderer Inhalte und Redirect-Regeln bleiben erhalten. Diese Aktion ist destruktiv und kann nicht rückgängig gemacht werden.',
+                            (int) ($cleanup_stats['seo_settings'] ?? 0),
+                            (int) ($cleanup_stats['seo_meta'] ?? 0)
+                        ), ENT_QUOTES); ?>">
                     🧹 Nur SEO bereinigen
                 </button>
                 <button type="button"
@@ -104,7 +109,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['seo_total'] ?? 0); ?></span>
-                <span class="ci-cleanup-stat__label">SEO-Datens&auml;tze</span>
+                <span class="ci-cleanup-stat__label">SEO-Datens&auml;tze importiert</span>
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['logs'] ?? 0); ?></span>
@@ -112,7 +117,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['seo_settings'] ?? 0); ?></span>
-                <span class="ci-cleanup-stat__label">SEO-Settings</span>
+                <span class="ci-cleanup-stat__label">SEO-Settings importiert</span>
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['mappings'] ?? 0); ?></span>
@@ -124,7 +129,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['seo_meta'] ?? 0); ?></span>
-                <span class="ci-cleanup-stat__label">SEO-Meta</span>
+                <span class="ci-cleanup-stat__label">SEO-Meta importiert</span>
             </div>
             <div class="ci-cleanup-stat">
                 <span class="ci-cleanup-stat__value"><?php echo (int) ($cleanup_stats['reports'] ?? 0); ?></span>
@@ -235,7 +240,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                 <div class="ci-card__eyebrow">Direktimport</div>
                 <h2 class="ci-card__title">WordPress-Exportdatei hochladen</h2>
 
-                <form id="js-import-form" method="POST" enctype="multipart/form-data">
+                <form id="js-import-form" method="POST" enctype="multipart/form-data" data-max-upload-bytes="<?php echo (int) ($max_upload_bytes ?? 0); ?>">
                     <input type="hidden" name="_nonce"     value="<?php echo $esc_nonce; ?>">
                     <input type="hidden" name="cms_action" value="cms_importer_upload_only">
                     <input type="hidden" id="js-uploaded-file" name="import_file" value="">
@@ -321,7 +326,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
                             </label>
                             <label class="ci-option">
                                 <input type="checkbox" name="import_custom_types" value="1" checked>
-                                <span>Benutzerdefinierte Post-Types importieren</span>
+                                <span>Benutzerdefinierte Post-Types importieren (nur als Entwurf)</span>
                             </label>
                             <label class="ci-option">
                                 <input type="checkbox" name="import_only_en" value="1" data-shared-en-filter-source>
@@ -534,7 +539,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             <ul>
                         <li>Beitr&auml;ge (<code>post</code>) &amp; Seiten (<code>page</code>)</li>
                 <li>Kommentare aus WordPress-Beitr&auml;gen &rarr; <code>cms_comments</code></li>
-                <li>Benutzerdefinierte Post-Types (optional)</li>
+                <li>Benutzerdefinierte Post-Types (optional, nur als Entwurf)</li>
                 <li>TablePress-Tabellen &rarr; <code>cms_site_tables</code></li>
                 <li>Kategorien, Tags und SEO-Meta (Yoast, Rank Math, SEOPress)</li>
                 <li>Bilder &rarr; lokale Import-Pfade inkl. Featured-Image-Zuordnung</li>
@@ -546,6 +551,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
             <ul>
                 <li>Kommentare an WordPress-Seiten (365CMS-Kommentare sind beitragsbasiert)</li>
                 <li>Benutzerkonten</li>
+                <li>Formulareing&auml;nge, Bestellungen, Vorlagen und andere interne WordPress-Daten</li>
                 <li>Men&uuml;s &amp; Navigation</li>
                 <li>Rank-Math-Bereiche ohne 365CMS-Ziel, z. B. Analytics-, Role-Manager- oder geheime App-Credentials</li>
                 <li>Exotische Plugin-Daten ohne Mapping (werden dokumentiert)</li>

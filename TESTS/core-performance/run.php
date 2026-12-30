@@ -1634,7 +1634,7 @@ function seedMediaUsage(\PDO $pdo, array $sizes): void
         $pdo->prepare('INSERT IGNORE INTO cms_media_usage (media_path, content_type, content_id, context, updated_at) VALUES ' . implode(', ', array_fill(0, count($chunk), '(?, ?, ?, ?, ?)')))
             ->execute(array_merge(...$chunk));
     }
-    $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('media_usage_index_built_at', ?, 1)")->execute([$now]);
+    $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('media_usage_index_built_at', ?, 1), ('media_usage_index_scope', ?, 1)")->execute([$now, \CMS\Services\Media\MediaUsageIndex::SCOPE]);
 }
 
 /**

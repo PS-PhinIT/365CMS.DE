@@ -69,22 +69,48 @@ final class PublicController
         if (!method_exists($router, 'addRoute')) {
             return;
         }
-        foreach (['de', 'en'] as $locale) {
-            $p = Urls::routePatterns($locale);
+        foreach (['de', 'en'] as $language) {
+            $p = Urls::routePatterns($language);
             // Feste Adressen zuerst: `/thema/12/ungelesen` und `/forum/suche` passten sonst auf `topic_page` bzw. `forum`.
             $router->addRoute('GET', $p['unread'], fn (string $id) => $this->unread((int) $id));
-            $router->addRoute('GET', $p['search'], fn () => $this->search());
+            $router->addRoute('GET', $p['search'], fn () => $this->inLanguage($language, Urls::search(...), $this->search(...)));
             foreach (Urls::LISTINGS as $kind) {
-                $router->addRoute('GET', $p['list_' . $kind], fn () => $this->listing($kind));
+                $router->addRoute('GET', $p['list_' . $kind], fn () => $this->inLanguage($language, static fn (string $to): string => Urls::listing($kind, $to), fn () => $this->listing($kind)));
             }
-            $router->addRoute('GET', $p['member'], fn (string $id) => $this->member($id));
-            $router->addRoute('GET', $p['topic'], fn (string $ref) => $this->topic($ref, null));
-            $router->addRoute('GET', $p['topic_page'], fn (string $ref, string $page) => $this->topic($ref, $page));
+            $router->addRoute('GET', $p['member'], fn (string $id) => $this->inLanguage($language, static fn (string $to): string => preg_match('/^[1-9]\d{0,9}$/D', $id) === 1 ? Urls::member((int) $id, $to) : '', fn () => $this->member($id)));
+            $router->addRoute('GET', $p['topic'], fn (string $ref) => $this->inLanguage($language, static fn (string $to): string => self::topicUrl($ref, null, $language, $to), fn () => $this->topic($ref, null)));
+            $router->addRoute('GET', $p['topic_page'], fn (string $ref, string $page) => $this->inLanguage($language, static fn (string $to): string => self::topicUrl($ref, $page, $language, $to), fn () => $this->topic($ref, $page)));
             $router->addRoute('GET', $p['post'], fn (string $id) => $this->post($id));
-            $router->addRoute('GET', $p['index'], fn () => $this->index());
-            $router->addRoute('GET', $p['forum'], fn (string $slug) => $this->forum($slug, null));
-            $router->addRoute('GET', $p['forum_page'], fn (string $slug, string $page) => $this->forum($slug, $page));
         }
+        // Erst nach den festen Adressen beider Sprachen, sonst wäre `/forum/topic/12` das Forum „topic“.
+        $router->addRoute('GET', $p['index'], fn () => $this->index());
+        $router->addRoute('GET', $p['forum'], fn (string $slug) => $this->forum($slug, null));
+        $router->addRoute('GET', $p['forum_page'], fn (string $slug, string $page) => $this->forum($slug, $page));
+    }
+
+    /**
+     * Seite anzeigen; ein Pfadsegment der anderen Sprache (`/forum/new`, `/en/forum/neu`) leitet auf die Adresse dieser Sprache.
+     *
+     * @param \Closure(string): string $address Adresse in der gewünschten Sprache; '' = nicht umleiten, die Seite antwortet selbst
+     */
+    private function inLanguage(string $language, \Closure $address, \Closure $show): void
+    {
+        $locale = I18n::requestLocale();
+        $target = $language !== $locale ? $address($locale) : '';
+        if ($target !== '') {
+            $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+            $this->redirect($target . ($query !== '' ? '?' . $query : ''), 301);
+        }
+        $show();
+    }
+
+    /** Themenadresse in einer anderen Sprache; '' bei ungültigen Angaben (dann antwortet die Seite selbst). */
+    private static function topicUrl(string $ref, ?string $pageSegment, string $from, string $to): string
+    {
+        $topic = Urls::parseSegment($ref);
+        $page = $pageSegment !== null ? Urls::parsePageSegment($pageSegment, $from) : 1;
+
+        return $topic !== null && $page !== null ? Urls::topic($topic['id'], $topic['slug'], $to, $page) : '';
     }
 
     // ── Seiten ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -314,12 +340,12 @@ final class PublicController
         }
         $items = (array) $result['items'];
         $forums = (new ForumRepository())->tree();
-        $titles = ['new' => 'Neue Themen', 'active' => 'Aktive Themen', 'unanswered' => 'Unbeantwortete Themen'];
+        $heading = I18n::t('community.view.listing.' . $kind);
         $canonical = Urls::listing($kind, $locale);
         // Listen sind ein Überblick, kein eigener Inhalt: nicht indizieren.
-        $this->meta = ['title' => $titles[$kind] . ' – Community', 'canonical' => $canonical, 'noindex' => true];
+        $this->meta = ['title' => $heading . ' – Community', 'canonical' => $canonical, 'noindex' => true];
         $this->render('listing', [
-            'kind' => $kind, 'heading' => $titles[$kind], 'topics' => $items, 'forums' => $forums,
+            'kind' => $kind, 'heading' => $heading, 'topics' => $items, 'forums' => $forums,
             'accounts' => $this->accounts(array_map(static fn (array $t): int => (int) ($t['user_id'] ?? 0), $items)),
             'next' => $result['next'] ?? null, 'locale' => $locale, 'viewer' => $viewer, 'canonical' => $canonical,
         ]);
@@ -345,7 +371,7 @@ final class PublicController
             $result = \CMS\Services\Community\Service\CommunitySearch::instance()->search($viewer, $query, $filters, $page);
         }
         // Suchergebnisse gehören nicht in einen Suchindex (Gleichheit mit den Listen).
-        $this->meta = ['title' => 'Suche – Community', 'canonical' => Urls::search($locale), 'noindex' => true];
+        $this->meta = ['title' => I18n::t('community.view.search.heading') . ' – Community', 'canonical' => Urls::search($locale), 'noindex' => true];
         $forums = [];
         $access = CommunityAccess::instance();
         $readable = array_flip($access->readableForumIds($viewer));
@@ -608,7 +634,7 @@ final class PublicController
     private function notFound(): void
     {
         http_response_code(404);
-        $this->meta = ['title' => 'Nicht gefunden', 'noindex' => true];
+        $this->meta = ['title' => I18n::t('community.view.not_found.heading'), 'noindex' => true];
         $this->render('not-found', [], 404);
     }
 

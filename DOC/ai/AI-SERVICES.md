@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | KI-Dienste
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete user and technical documentation for the protected 365CMS AI Services, including administration, translation, content drafts, SEO metadata, provider policies, quotas, security, and integration assets.
 
 # 365CMS AI Services
@@ -112,6 +112,8 @@ These limits reduce provider timeouts and costs and make partial failures easier
 The editor's “Mit AI nach EN übersetzen” button sends one HTTP request per unit: first title/excerpt (if present), then exactly one Editor.js block per request. Each translated block is applied to the EN editor before the next block is requested. A failed block is retried once; afterwards the run stops, already applied blocks remain, and clicking again resumes at the failed block. If the EN version already has content, the editor asks whether to apply block by block or to collect everything and show a preview; `preview_required` / result mode `preview` always forces the preview.
 
 The first request of a run (`chunk_total`) counts as one user request and opens a server-side session in `$_SESSION` (30 minutes, bound to user, content type and target locale; budget = requests of the run, max. 121, plus up to 10 retries). Continuation requests (`chunk_session`) do not count another daily request but still reserve characters and every provider call; they may contain at most one block and no title/excerpt. Invalid or expired sessions return `error_code = chunk_session_invalid`, and the editor then starts a new session automatically.
+
+Since 4.4.6 the editor of custom content types works the same way: one retry per block, a new session for long texts, and after a failure the next click continues with the unfinished blocks. It inserts the result only when every block is done.
 
 #### 5.4 Translation result
 
@@ -719,6 +721,8 @@ Der Button „Mit AI nach EN übersetzen“ sendet nicht mehr das komplette Doku
 
 Quota: Der erste Request eines Laufs (`chunk_total`) zählt als ein Benutzer-Request und legt eine serverseitige Sitzung in `$_SESSION` an (30 Minuten gültig, benutzer-, inhaltstyp- und zielsprachengebunden, Budget = Anzahl Requests des Laufs (max. 121) plus max. 10 Wiederholungen; Folge-Requests dürfen höchstens einen Block und keine Titel-/Kurzfassungsdaten enthalten). Folge-Requests (`chunk_session`) zählen keinen weiteren Tages-Request, reservieren aber weiterhin Zeichen und jeden Provider-Aufruf. Ungültige oder abgelaufene Sitzungen liefern `error_code = chunk_session_invalid`; der Editor startet dann automatisch eine neue Sitzung.
 
+Seit 4.4.6 arbeitet der Editor eigener Inhaltstypen ebenso: Jeder Block wird einmal wiederholt, lange Texte (über rund 130 Blöcke) laufen in einer neuen Sitzung weiter, die als weitere Tagesanfrage zählt, und nach einem Abbruch setzt der nächste Klick bei den fehlenden Blöcken fort, solange die Seite offen und der jeweilige Block unverändert ist. Eingesetzt wird das Ergebnis erst, wenn alle Blöcke fertig sind.
+
 #### 5.4 Ergebnis
 
 Eine erfolgreiche Antwort kann enthalten:
@@ -1018,7 +1022,7 @@ Cloud-Endpoints benötigen HTTPS. Private Ollama-Endpoints werden nur bei exakte
 
 Die Pipeline verarbeitet Editor-Daten mit optionalem Titel, Excerpt, Slug, Contenttyp sowie Quell- und Zielsprache. Sie klassifiziert Blöcke, erhält oder verwirft nicht unterstützte Blöcke nach Konfiguration, extrahiert Textpfade, batcht mit 2.400 Zeichen/40 Segmenten und prüft die Aufrufgrenze (Abschnitt 5.3), verlangt vollständige Antworten, schreibt in verschachtelte Originalpfade zurück, erzeugt einen lokalen Slug und liefert Statistiken.
 
-Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen ist ein Fehler. Leere Providertexte fallen auf den Ausgangstext zurück, damit keine leeren Blöcke entstehen.
+Blöcke werden nicht still umsortiert. Eine falsche Anzahl von Übersetzungen ist ein Fehler. Leere Providertexte fallen auf den Ausgangstext zurück, damit keine leeren Blöcke entstehen; seit 4.4.6 nennt eine Warnung die Zahl der betroffenen Stellen. Beim Block `mediaText` werden seit 4.4.6 auch Überschrift und Alternativtext übersetzt.
 
 `AiService` bereinigt das Ergebnis serverseitig erneut: die Editor.js-Daten über `EditorJsSanitizer`, seit 4.3.4 auch Titel (höchstens 255 Zeichen) und Kurzfassung (höchstens 2.000 Zeichen) als reinen Text (Tags entfernt, Entitäten dekodiert, dabei entstandene Tags erneut entfernt, Steuerzeichen entfernt). Anbieter-Antworten gelten nur als Daten: Werkzeugaufrufe (`tool_calls`) werden ignoriert, nichts wird automatisch gespeichert oder veröffentlicht.
 

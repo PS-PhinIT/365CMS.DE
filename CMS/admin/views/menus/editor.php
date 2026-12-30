@@ -219,6 +219,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                     <input type="hidden" name="action" value="save_items">
                     <input type="hidden" name="menu_id" value="<?php echo (int)$currentMenu->id; ?>">
                     <input type="hidden" name="items" id="menuItemsJson" value="">
+                    <?php echo \CMS\Services\Content\EditVersionGuard::fields((string) ($data['editVersion'] ?? ''), (array) ($data['editForm'] ?? []), $menuEditorBaseUrl . '?menu=' . (int) $currentMenu->id); ?>
 
                     <div class="card">
                         <div class="card-header d-flex align-items-center justify-content-between">

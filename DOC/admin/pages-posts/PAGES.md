@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -70,6 +70,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 **DE → EN kopieren** (`copy_de_to_en`): Übernimmt Titel und Inhalt der deutschen Fassung in die englischen Felder. Editor.js-Block-IDs werden dabei entfernt, damit es keine doppelten IDs gibt. Die Seite muss vorher gespeichert sein.
 
 **Revisionen:** Bei jedem Speichern entsteht ein Eintrag in `cms_page_revisions`. Der Editor zeigt die letzten Revisionen mit Autor, Zeitpunkt, geänderten Feldern und einer Gegenüberstellung „Aktuell / Revision“ (Text-Diff bzw. Block-Zusammenfassung für Editor.js-Inhalte).
+
+**Weiterleitung nach Slug-Änderung:** Seit 4.4.6 entsteht sie nur, wenn die Seite vorher veröffentlicht war. Entwürfe belegen ihre alte Adresse nicht mehr.
 
 **Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite.
 

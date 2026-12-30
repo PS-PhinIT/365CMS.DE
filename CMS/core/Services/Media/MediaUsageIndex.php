@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Media;
 
+use CMS\Database;
 use CMS\Hooks;
 
 if (!defined('ABSPATH')) {
@@ -29,6 +30,9 @@ final class MediaUsageIndex
 {
     public const REGISTER_ACTION = 'cms_register_media_reference_extractors';
     public const OPTION_BUILT_AT = 'media_usage_index_built_at';
+    /** Umfang des Index: Fehlen einem älteren Index Fundorte, trägt completeScope() sie nach. */
+    public const OPTION_SCOPE = 'media_usage_index_scope';
+    public const SCOPE = '2';
     public const CONTEXTS = ['content', 'content_en', 'featured', 'gallery', 'attachment', 'setting'];
 
     /** Editor.js-Blocktypen mit eigenem Kontext. */
@@ -62,6 +66,7 @@ final class MediaUsageIndex
     /** @var \Closure(string): void */
     private \Closure $builtWriter;
     private bool $registerCore;
+    private bool $completing = false;
 
     public static function getInstance(): self
     {
@@ -76,16 +81,24 @@ final class MediaUsageIndex
         $this->store = $deps['store'] ?? new DatabaseMediaUsageStore();
         $this->normalizer = $deps['normalizer'] ?? MediaPathNormalizer::forSite();
         $this->clock = $deps['clock'] ?? static fn (): int => time();
-        $this->builtReader = $deps['builtGet'] ?? static function (): string {
+        $this->builtReader = $deps['builtGet'] ?? function (): string {
             try {
-                return (string) (\CMS\Services\OptionStore::getInstance()->get(self::OPTION_BUILT_AT) ?? '');
+                $options = \CMS\Services\OptionStore::getInstance();
+                $built = (string) ($options->get(self::OPTION_BUILT_AT) ?? '');
+                if ($built !== '' && $options->get(self::OPTION_SCOPE) !== self::SCOPE) {
+                    $this->completeScope();
+                }
+
+                return $built;
             } catch (\Throwable) {
                 return '';
             }
         };
-        $this->builtWriter = $deps['builtSet'] ?? static function (string $value): void {
+        $this->builtWriter = $deps['builtSet'] ?? function (string $value): void {
             if (function_exists('update_option')) {
                 \update_option(self::OPTION_BUILT_AT, $value);
+                $this->completeScope();
+                \CMS\Services\PublicApi\ApiMediaReader::forgetPaths();
             }
         };
         $this->registerCore = $deps['registerCore'] ?? true;
@@ -118,6 +131,8 @@ final class MediaUsageIndex
                     new Usage\ThemeReferenceExtractor(),
                     // Release-Prüfung 4.1.0 (FUN-410-19): Wissensdatenbank-Einträge.
                     new Usage\KnowledgebaseReferenceExtractor(),
+                    new Usage\SiteReferenceExtractor(Usage\SiteReferenceExtractor::LANDING),
+                    new Usage\SiteReferenceExtractor(Usage\SiteReferenceExtractor::SETTINGS),
                 ] as $core) {
                     $this->extractors[$core->contentType()] ??= $core;
                 }
@@ -253,6 +268,54 @@ final class MediaUsageIndex
     public function isBuilt(): bool
     {
         return trim(($this->builtReader)()) !== '';
+    }
+
+    /**
+     * Fundorte aus 4.4.6 in einem Index nachtragen, der noch von einer früheren Version stammt oder dessen Aufbau vor dem
+     * Update begann. Der übrige Index bleibt gültig, ein neuer Aufbau ist nicht nötig. Mehrfaches Ausführen schadet nicht.
+     */
+    private function completeScope(): void
+    {
+        if ($this->completing) {
+            return;
+        }
+        $this->completing = true;
+        try {
+            $this->reindexContent(Usage\SiteReferenceExtractor::LANDING, 0);
+            $this->reindexContent(Usage\SiteReferenceExtractor::SETTINGS, 0);
+            $db = Database::instance();
+            $prefix = $db->getPrefix();
+            $after = 0;
+            do {
+                $rows = $db->execute(
+                    "SELECT id, content_type, content_id, og_image, twitter_image FROM {$prefix}seo_meta s
+                     WHERE id > ? AND (COALESCE(og_image, '') <> '' OR COALESCE(twitter_image, '') <> '')
+                       AND ((content_type = 'post' AND EXISTS (SELECT 1 FROM {$prefix}posts p WHERE p.id = s.content_id))
+                         OR (content_type = 'page' AND EXISTS (SELECT 1 FROM {$prefix}pages p WHERE p.id = s.content_id)))
+                     ORDER BY id LIMIT 500",
+                    [$after]
+                )->fetchAll(\PDO::FETCH_ASSOC);
+                $params = [];
+                foreach ($rows as $row) {
+                    $after = (int) $row['id'];
+                    foreach ($this->referencesFrom([['context' => 'setting', 'value' => (string) $row['og_image']], ['context' => 'setting', 'value' => (string) $row['twitter_image']]]) as $reference) {
+                        array_push($params, $reference['path'], (string) $row['content_type'], (int) $row['content_id'], 'setting', $this->now());
+                    }
+                }
+                if ($params !== []) {
+                    $db->execute(
+                        "INSERT IGNORE INTO {$prefix}media_usage (media_path, content_type, content_id, context, updated_at) VALUES "
+                            . implode(', ', array_fill(0, intdiv(count($params), 5), '(?, ?, ?, ?, ?)')),
+                        $params
+                    );
+                }
+            } while (count($rows) === 500);
+            \update_option(self::OPTION_SCOPE, self::SCOPE);
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('media')->warning('Verwendungsindex der Medien konnte nicht ergänzt werden.', ['exception' => $e->getMessage()]);
+        } finally {
+            $this->completing = false;
+        }
     }
 
     public function builtAt(): string

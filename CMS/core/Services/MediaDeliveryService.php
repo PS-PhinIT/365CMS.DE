@@ -171,8 +171,8 @@ final class MediaDeliveryService
 
     public function handleRequest(): void
     {
-        $path = (string) ($_GET['path'] ?? '');
-        $disposition = strtolower(trim((string) ($_GET['disposition'] ?? 'attachment')));
+        $path = \CMS\Http\Request::stringFromGet('path');
+        $disposition = strtolower(trim(\CMS\Http\Request::stringFromGet('disposition', 'attachment')));
         $requestedInline = $disposition === 'inline';
 
         if (trim($path) === '') {
@@ -841,7 +841,7 @@ final class MediaDeliveryService
             Logger::instance()->withChannel('media.delivery')->warning('Medienauslieferung abgelehnt.', [
                 'status' => $status,
                 'message' => $message,
-                'path' => (string) ($_GET['path'] ?? ''),
+                'path' => \CMS\Http\Request::stringFromGet('path'),
             ]);
         }
 

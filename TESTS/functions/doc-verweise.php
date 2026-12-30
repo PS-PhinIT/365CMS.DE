@@ -610,7 +610,7 @@ T::run('AP-436-22 / REFS-07: Kopfzeilen der Admin-Dokumente (Route, Capability, 
     T::same([1, ['Route /admin/gibt-es-nicht']], docVerweiseHeaderMismatches('> **Route:** `/admin/gibt-es-nicht`', $code), 'Gegenprobe: unbekannte Route wird gemeldet');
 
     $entry = docVerweiseRead('CMS/admin/site-tables.php');
-    T::check(str_contains($entry, "verifyToken(\$postToken, 'admin_tables')") && str_contains($entry, "generateToken('admin_tables')"), 'site-tables.php prüft und erzeugt das Token admin_tables');
+    T::check(str_contains($entry, "AdminFormGuard::verify('admin_tables')") && str_contains($entry, "generateToken('admin_tables')"), 'site-tables.php prüft und erzeugt das Token admin_tables');
     T::check(str_contains(docVerweiseRead('DOC/admin/pages-posts/TABLES.md'), '**CSRF-Aktion:** `admin_tables`'), 'TABLES.md nennt die CSRF-Aktion admin_tables');
 });
 

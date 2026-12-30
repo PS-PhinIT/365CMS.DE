@@ -259,27 +259,14 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                         <span class="form-check-label">Aboverwaltung sichtbar/aktiv</span>
                                     </label>
                                     <label class="form-check form-switch mb-3">
-                                        <input type="checkbox" name="trial_enabled" class="form-check-input" <?= ($settings['trial_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
-                                        <span class="form-check-label">Testphase aktivieren</span>
-                                        <span class="form-check-description">Testphase und Kündigungsfrist werden gespeichert, aber noch nicht ausgewertet.</span>
-                                    </label>
-                                    <label class="form-check form-switch mb-3">
                                         <input type="checkbox" name="auto_renewal" class="form-check-input" <?= ($settings['auto_renewal'] ?? '0') === '1' ? 'checked' : '' ?>>
                                         <span class="form-check-label">Automatische Verlängerung</span>
                                     </label>
                                 </div>
                                 <div class="col-md-6">
                                     <div class="mb-3">
-                                        <label for="fld-trial_days" class="form-label">Testphase (Tage)</label>
-                                        <input id="fld-trial_days" type="number" name="trial_days" class="form-control" min="1" value="<?= (int)($settings['trial_days'] ?? 14) ?>">
-                                    </div>
-                                    <div class="mb-3">
                                         <label for="fld-grace_period_days" class="form-label">Kulanzzeit (Tage)</label>
-                                        <input id="fld-grace_period_days" type="number" name="grace_period_days" class="form-control" min="0" value="<?= (int)($settings['grace_period_days'] ?? 3) ?>">
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="fld-cancellation_period_days" class="form-label">Kündigungsfrist (Tage)</label>
-                                        <input id="fld-cancellation_period_days" type="number" name="cancellation_period_days" class="form-control" min="0" value="<?= (int)($settings['cancellation_period_days'] ?? 0) ?>">
+                                        <input id="fld-grace_period_days" type="number" name="grace_period_days" class="form-control" required min="0" value="<?= (int)($settings['grace_period_days'] ?? 3) ?>">
                                     </div>
                                 </div>
 
@@ -291,18 +278,16 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="col-md-4">
-                                    <label for="fld-invoice_prefix" class="form-label">Rechnungspräfix</label>
-                                    <input id="fld-invoice_prefix" type="text" name="invoice_prefix" class="form-control" value="<?= htmlspecialchars($settings['invoice_prefix'] ?? 'INV-') ?>">
-                                </div>
-                                <div class="col-md-4">
-                                    <label for="fld-invoice_next_number" class="form-label">Nächste Rechnungsnummer</label>
-                                    <input id="fld-invoice_next_number" type="number" name="invoice_next_number" class="form-control" min="1" value="<?= (int)($settings['invoice_next_number'] ?? 1001) ?>">
+                                <div class="col-md-8">
+                                    <label for="fld-order_unpaid_retention_days" class="form-label">Nie bezahlte Bestellungen löschen (Tage)</label>
+                                    <input id="fld-order_unpaid_retention_days" type="number" name="order_unpaid_retention_days" class="form-control" min="0" max="3650" required value="<?= (int)($settings['order_unpaid_retention_days'] ?? 0) ?>" aria-describedby="hint-order_unpaid_retention_days">
+                                    <div id="hint-order_unpaid_retention_days" class="form-hint">Stornierte, fehlgeschlagene und abgebrochene Online-Bestellungen ohne Zahlung und Rechnung. 0 = nie, sonst mindestens 14 Tage.</div>
                                 </div>
 
                                 <div class="col-md-4">
                                     <label for="fld-tax_rate" class="form-label">Steuersatz (%)</label>
-                                    <input id="fld-tax_rate" type="number" name="tax_rate" class="form-control" min="0" max="100" value="<?= (int)($settings['tax_rate'] ?? 19) ?>">
+                                    <input id="fld-tax_rate" type="number" name="tax_rate" class="form-control" required min="0" max="100" value="<?= (int)($settings['tax_rate'] ?? 19) ?>" aria-describedby="hint-tax_rate">
+                                    <div id="hint-tax_rate" class="form-hint">Gilt nicht, solange unter <a href="/admin/invoices">Rechnungen</a> „Kleinunternehmer“ eingestellt ist. Dort steht auch der Nummernkreis.</div>
                                 </div>
                                 <div class="col-md-4 d-flex align-items-end">
                                     <label class="form-check form-switch mb-3">
@@ -312,7 +297,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                 </div>
                                 <div class="col-md-4">
                                     <label for="fld-notification_before_expiry" class="form-label">Ablaufhinweis (Tage vorher)</label>
-                                    <input id="fld-notification_before_expiry" type="number" name="notification_before_expiry" class="form-control" min="0" value="<?= (int)($settings['notification_before_expiry'] ?? 7) ?>">
+                                    <input id="fld-notification_before_expiry" type="number" name="notification_before_expiry" class="form-control" required min="0" value="<?= (int)($settings['notification_before_expiry'] ?? 7) ?>">
                                 </div>
 
                                 <div class="col-md-6">
@@ -396,11 +381,11 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                         </div>
                         <div class="col-md-4">
                             <label for="pkg-price_yearly" class="form-label">Preis / Jahr</label>
-                            <input type="number" name="price_yearly" id="pkg-price_yearly" class="form-control" step="0.01" min="0" value="0">
+                            <input type="number" name="price_yearly" id="pkg-price_yearly" class="form-control" step="0.01" min="0" value="0" required>
                         </div>
                         <div class="col-md-4">
                             <label for="pkg-sort_order" class="form-label">Sortierung</label>
-                            <input type="number" name="sort_order" id="pkg-sort_order" class="form-control" min="0" value="0">
+                            <input type="number" name="sort_order" id="pkg-sort_order" class="form-control" min="0" value="0" required>
                         </div>
                         <div class="col-12">
                             <label for="pkg-description" class="form-label">Beschreibung</label>
@@ -409,23 +394,23 @@ $packageHistorySeverityMeta = static function (string $severity): array {
 
                         <div class="col-md-4">
                             <label for="pkg-limit_experts" class="form-label">Experts-Limit</label>
-                            <input type="number" name="limit_experts" id="pkg-limit_experts" class="form-control" value="-1">
+                            <input type="number" name="limit_experts" id="pkg-limit_experts" class="form-control" value="-1" required>
                         </div>
                         <div class="col-md-4">
                             <label for="pkg-limit_companies" class="form-label">Firmen-Limit</label>
-                            <input type="number" name="limit_companies" id="pkg-limit_companies" class="form-control" value="-1">
+                            <input type="number" name="limit_companies" id="pkg-limit_companies" class="form-control" value="-1" required>
                         </div>
                         <div class="col-md-4">
                             <label for="pkg-limit_events" class="form-label">Events-Limit</label>
-                            <input type="number" name="limit_events" id="pkg-limit_events" class="form-control" value="-1">
+                            <input type="number" name="limit_events" id="pkg-limit_events" class="form-control" value="-1" required>
                         </div>
                         <div class="col-md-6">
                             <label for="pkg-limit_speakers" class="form-label">Speaker-Limit</label>
-                            <input type="number" name="limit_speakers" id="pkg-limit_speakers" class="form-control" value="-1">
+                            <input type="number" name="limit_speakers" id="pkg-limit_speakers" class="form-control" value="-1" required>
                         </div>
                         <div class="col-md-6">
                             <label for="pkg-limit_storage_mb" class="form-label">Speicher (MB)</label>
-                            <input type="number" name="limit_storage_mb" id="pkg-limit_storage_mb" class="form-control" value="1000" min="0">
+                            <input type="number" name="limit_storage_mb" id="pkg-limit_storage_mb" class="form-control" value="1000" min="0" required>
                         </div>
 
                         <div class="col-md-6">

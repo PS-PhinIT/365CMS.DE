@@ -340,30 +340,8 @@ class EditorService
             return EditorJsService::getInstance()->sanitize($content);
         }
 
-        // SunEditor: HTML sanitieren
-        // Allow safe HTML tags
-        $allowedTags = [
-            'p', 'br', 'strong', 'em', 'u', 's', 'del', 'b', 'i',
-            'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-            'ul', 'ol', 'li',
-            'blockquote', 'pre', 'code',
-            'a', 'img',
-            'table', 'thead', 'tbody', 'tr', 'th', 'td',
-            'div', 'span', 'hr',
-            'sub', 'sup'
-        ];
-        
-        // Build allowed tags string
-        $allowedTagsString = '<' . implode('><', $allowedTags) . '>';
-        
-        // Strip dangerous tags
-        $sanitized = strip_tags($content, $allowedTagsString);
-        
-        // Remove dangerous attributes (event handlers, javascript:)
-        $sanitized = preg_replace('/(<[^>]+)\s+on\w+\s*=\s*["\'][^"\']*["\']/i', '$1', $sanitized ?? '');
-        $sanitized = preg_replace('/(<[^>]+)\s+href\s*=\s*["\']javascript:[^"\']*["\']/i', '$1', $sanitized ?? '');
-        
-        return $sanitized ?? '';
+        // Klassischer Editor: eigenes Profil mit den Elementen und Formatierungen der Werkzeugleiste; <s> kennt es nicht (4.4.6).
+        return PurifierService::getInstance()->purify((string) preg_replace('#<(/?)s(?=[\s>])#i', '<$1del', $content), 'classic');
     }
 
     /**

@@ -53,7 +53,7 @@ if (!defined('ABSPATH')) {
         <div class="error-box"><?php echo implode('<br>', array_map($escape, $errors)); ?></div>
         <?php endif; ?>
 
-        <?php if ($isReinstall): ?>
+        <?php if ($isReinstall && $tablesToDelete === []): ?>
         <div class="error-box" style="background:#fef3c7;border-left-color:#f59e0b;color:#7c2d12;">
             Neuinstallation erkannt: Nach erfolgreicher Verbindungsprüfung werden bestehende Tabellen mit diesem Präfix gelöscht.
         </div>
@@ -89,6 +89,20 @@ if (!defined('ABSPATH')) {
                 <input type="text" id="db_prefix" name="db_prefix" value="<?php echo $escape($defaultValues['db_prefix'] ?? 'cms_'); ?>" required>
                 <div class="help-text">Nur Buchstaben, Zahlen und <code>_</code>; das Präfix muss mit <code>_</code> enden.</div>
             </div>
+
+            <?php if ($tablesToDelete !== []): ?>
+            <div class="error-box" role="alert">
+                <strong>In dieser Datenbank liegen bereits <?php echo count($tablesToDelete); ?> Tabellen mit dem Präfix <?php echo $escape($defaultValues['db_prefix'] ?? ''); ?></strong><br>
+                <?php echo $escape(implode(', ', array_slice($tablesToDelete, 0, 12)) . (count($tablesToDelete) > 12 ? ', …' : '')); ?><br><br>
+                Die Installation löscht sie endgültig, auch Tabellen anderer Anwendungen, deren Name so beginnt.<br><br>
+                <strong>Umzug einer bestehenden Website?</strong> Dann hier abbrechen und die bisherige <code>config/app.php</code> mit dem <code>CMS_ENCRYPTION_KEY</code> auf diesen Server kopieren. Eine Neuinstallation ist dafür nicht nötig.<br><br>
+                <strong>Daneben installieren?</strong> Dann oben ein anderes Präfix eintragen.<br><br>
+                <label for="confirm_delete" style="display:flex;gap:.5rem;align-items:flex-start;margin:0;color:inherit;">
+                    <input type="checkbox" id="confirm_delete" name="confirm_delete" value="1" style="width:auto;margin-top:.2rem;">
+                    <span>Diese Tabellen und alle Daten darin löschen</span>
+                </label>
+            </div>
+            <?php endif; ?>
 
             <div class="btn-group">
                 <a href="?step=1" class="btn btn-secondary">← Zurück</a>

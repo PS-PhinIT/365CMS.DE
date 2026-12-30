@@ -406,6 +406,12 @@ class LegalSitesModule
                 $sanitized[$key] = $this->sanitizeProfileValue($key, $post[$key] ?? self::PROFILE_DEFAULTS[$key]);
             }
 
+            // 4.4.6: Eine ungültige Adresse löscht den gespeicherten Wert nicht mehr. Die E-Mail ist Pflicht und bleibt ein Fehler (validateProfile).
+            $rejected = new \CMS\Http\RejectedInput();
+            foreach (['legal_profile_website' => 'Website', 'legal_profile_privacy_contact_email' => 'Datenschutz-E-Mail'] as $key => $label) {
+                $sanitized[$key] = $rejected->keep($label, $post[$key] ?? '', $sanitized[$key], (string) ($originalSettings[$key] ?? ''));
+            }
+
             $errors = $this->validateProfile($sanitized);
             if ($errors !== []) {
                 $result = $this->buildLegalFailureResult(
@@ -436,8 +442,7 @@ class LegalSitesModule
             );
 
             return [
-                'success' => true,
-                'message' => 'Standardwerte für Legal Sites gespeichert.',
+                ...$rejected->result('Standardwerte für Legal Sites gespeichert.'),
                 'details' => [
                     'Profiltyp: ' . (string) ($sanitized['legal_profile_entity_type'] ?? 'company'),
                     'Aktive Website-Funktionen: ' . count(array_filter($sanitized, static fn (string $value, string $key): bool => str_starts_with($key, 'legal_profile_has_') && $value === '1', ARRAY_FILTER_USE_BOTH)),
@@ -1106,8 +1111,12 @@ class LegalSitesModule
                 return '';
             }
 
+            // Leerraum und spitze Klammern sind ein Tippfehler, keine Adresse; asciiUrl() würde sie nur kodieren.
+            if (preg_match('/[\s<>"]/u', $website) === 1) {
+                return '';
+            }
             $normalized = preg_match('#^https?://#i', $website) === 1 ? $website : 'https://' . ltrim($website, '/');
-            $validated = filter_var($normalized, FILTER_VALIDATE_URL);
+            $validated = filter_var(\CMS\Http\Client::asciiUrl($normalized), FILTER_VALIDATE_URL);
 
             return $validated !== false ? (string)$validated : '';
         }

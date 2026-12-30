@@ -62,6 +62,7 @@ final class TranslationMirror
             $title = (string) ($row['title' . $suffix] ?? '');
             $content = (string) ($row['content' . $suffix] ?? '');
             if (trim($title) === '' && trim($content) === '') {
+                $this->keepMeta($type, $id, $locale);
                 $this->repository->delete($type, $id, $locale);
                 continue;
             }
@@ -77,8 +78,27 @@ final class TranslationMirror
                 'method' => 'mirror',
                 'updated_at' => (string) $row['updated_at'],
             ];
+            if ($suffix !== '' && $this->repository->find($type, $id, $locale) === null) {
+                $kept = $this->repository->latestRevision($type, $id, $locale)['meta'] ?? null;
+                if (is_array($kept) && $kept !== []) {
+                    $values['meta'] = array_filter($kept, 'is_string');
+                }
+            }
             $this->releaseSlug($type, $id, $locale, $values['scope_id'], (string) $values['slug']);
             $this->repository->save($type, $id, $locale, $values);
+        }
+    }
+
+    /**
+     * Die SEO-Angaben der englischen Fassung stehen nur in der Spiegelzeile (4.4.6). Leert jemand Titel und Text für kurze Zeit,
+     * sichert eine Version sie; `sync()` übernimmt sie, sobald es wieder eine englische Fassung gibt.
+     */
+    private function keepMeta(string $type, int $id, string $locale): void
+    {
+        $row = $locale !== LocaleRegistry::SOURCE ? $this->repository->find($type, $id, $locale) : null;
+        // Auch leere Angaben sichern, wenn es ältere gibt: Sonst kämen bewusst entfernte zurück.
+        if ($row !== null && ($row['meta'] !== [] || $this->repository->latestRevision($type, $id, $locale) !== null)) {
+            $this->repository->addRevision($type, $id, $locale, TranslationEditorService::snapshot($row), 0);
         }
     }
 

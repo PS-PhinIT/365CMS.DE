@@ -702,21 +702,29 @@ final class CommunityAdminModule
         if ($repo->find($forumId) === null) {
             return ['success' => false, 'error' => self::errorText('forum_not_found')];
         }
-        $rows = [];
-        $matrix = is_array($post['perm'] ?? null) ? $post['perm'] : [];
-        foreach ($matrix as $subject => $cells) {
-            if (!is_string($subject) || !is_array($cells) || !str_contains($subject, ':')) {
+        // 4.4.6: nur die gesendeten Zellen ändern, alles andere aus dem Bestand übernehmen (siehe MatrixForm).
+        $cells = \CMS\Http\MatrixForm::cells($post, 'perm');
+        if ($cells === null) {
+            return ['success' => false, 'error' => \CMS\Http\MatrixForm::incompleteMessage()];
+        }
+        $matrix = [];
+        foreach ($repo->permissionRowsOf($forumId) as $row) {
+            $matrix[$row['subject_type'] . ':' . $row['subject_key']] = $row['permissions'];
+        }
+        foreach ($cells as [$subject, $permission, $value]) {
+            if (!str_contains($subject, ':') || !in_array($permission, Settings::PERMISSION_KEYS, true)) {
                 continue;
             }
-            [$type, $key] = explode(':', $subject, 2);
-            $permissions = [];
-            foreach (Settings::PERMISSION_KEYS as $permission) {
-                $value = $cells[$permission] ?? '';
-                if ($value === '1' || $value === '0') {
-                    $permissions[$permission] = (int) $value;
-                }
+            if ($value === '1' || $value === '0') {
+                $matrix[$subject][$permission] = (int) $value;
+            } else {
+                unset($matrix[$subject][$permission]);
             }
+        }
+        $rows = [];
+        foreach ($matrix as $subject => $permissions) {
             if ($permissions !== []) {
+                [$type, $key] = explode(':', (string) $subject, 2);
                 $rows[] = ['subject_type' => $type, 'subject_key' => $key, 'permissions' => $permissions];
             }
         }
@@ -771,6 +779,8 @@ final class CommunityAdminModule
     private function saveSettings(array $post): array
     {
         $values = [];
+        $current = Settings::getInstance();
+        $rejected = new \CMS\Http\RejectedInput();
         foreach (Settings::DEFINITIONS as $key => $definition) {
             $type = $definition['type'];
             $field = 's_' . $key;
@@ -778,7 +788,9 @@ final class CommunityAdminModule
                 $values[$key] = isset($post[$field]) && $post[$field] === '1';
             } elseif ($type === 'int' || $type === 'slug' || $type === 'enum') {
                 if (isset($post[$field]) && is_scalar($post[$field])) {
-                    $values[$key] = $type === 'int' ? (int) $post[$field] : trim((string) $post[$field]);
+                    $values[$key] = $type === 'int'
+                        ? $rejected->number(I18n::t('community.admin.settings.label.' . $key), $post[$field], (int) $definition['min'], (int) $definition['max'], $current->int($key))
+                        : trim((string) $post[$field]);
                 }
             }
         }
@@ -787,7 +799,13 @@ final class CommunityAdminModule
         $limits = [];
         foreach (Settings::TRUST_LEVELS as $level) {
             foreach (Settings::LIMIT_FIELDS as $limitField) {
-                $limits[$level][$limitField] = (int) ($post['limit'][$level][$limitField] ?? 0);
+                $limits[$level][$limitField] = $rejected->number(
+                    I18n::t('community.admin.settings.limit.' . $limitField),
+                    $post['limit'][$level][$limitField] ?? null,
+                    -1,
+                    Settings::LIMIT_MAX,
+                    (int) ($current->get('trust_limits')[$level][$limitField] ?? 0)
+                );
             }
         }
         $values['trust_limits'] = $limits;
@@ -817,7 +835,7 @@ final class CommunityAdminModule
         $values['word_filter'] = $filter;
 
         return Settings::getInstance()->save($values)
-            ? ['success' => true, 'message' => I18n::t('community.admin.msg.settings_saved')]
+            ? $rejected->result(I18n::t('community.admin.msg.settings_saved'))
             : ['success' => false, 'error' => I18n::t('community.admin.msg.settings_failed')];
     }
 }

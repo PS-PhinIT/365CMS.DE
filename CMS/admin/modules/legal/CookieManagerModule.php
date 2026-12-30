@@ -249,6 +249,10 @@ class CookieManagerModule
             'cookie_accept_text',
             'cookie_reject_text',
             'cookie_essential_text',
+            'cookie_banner_text_en',
+            'cookie_accept_text_en',
+            'cookie_reject_text_en',
+            'cookie_essential_text_en',
             'cookie_matomo_self_hosted_url',
             'cookie_matomo_site_id',
             'cookie_matomo_hosting_region',
@@ -292,6 +296,11 @@ class CookieManagerModule
         $consentEnabled = isset($post['cookie_banner_enabled'])
             || (isset($post['cookie_consent_enabled']) && (string)$post['cookie_consent_enabled'] === '1');
 
+        $rejected = new \CMS\Http\RejectedInput();
+        $current = $this->getSettingsMap(
+            ['cookie_policy_url', 'cookie_primary_color', 'cookie_lifetime_days', 'cookie_matomo_site_id', 'cookie_matomo_log_retention_days'],
+            ['cookie_primary_color' => \CMS\Services\CookieConsentService::DEFAULT_PRIMARY_COLOR, 'cookie_lifetime_days' => '182', 'cookie_matomo_site_id' => '1', 'cookie_matomo_log_retention_days' => '180']
+        );
         $keys = [
             'cookie_banner_enabled'  => $consentEnabled ? '1' : '0',
             'cookie_consent_enabled' => $consentEnabled ? '1' : '0',
@@ -299,29 +308,31 @@ class CookieManagerModule
                 ? $post['cookie_banner_position'] : 'bottom',
             'cookie_banner_text'     => $this->sanitizeLimitedHtml((string)($post['cookie_banner_text'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br>'),
             'cookie_banner_theme'    => ($post['cookie_banner_theme'] ?? '') === 'dark' ? 'dark' : 'light',
-            'cookie_primary_color'   => preg_match('/^#[a-f0-9]{6}$/i', (string)($post['cookie_primary_color'] ?? '')) === 1
-                ? strtolower((string)$post['cookie_primary_color']) : '#3b82f6',
-            'cookie_lifetime_days'   => (string)max(1, min(365, (int)($post['cookie_lifetime_days'] ?? 182))),
+            'cookie_primary_color'   => $rejected->color('Primärfarbe', $post['cookie_primary_color'] ?? null, (string)$current['cookie_primary_color']),
+            'cookie_lifetime_days'   => (string)$rejected->number('Cookie-Laufzeit', $post['cookie_lifetime_days'] ?? null, 1, 365, (int)$current['cookie_lifetime_days']),
             'cookie_policy_url'      => $this->normalizePolicyUrl((string)($post['cookie_policy_url'] ?? '')),
             'cookie_accept_text'     => $this->sanitizeText((string)($post['cookie_accept_text'] ?? 'Akzeptieren'), 80, 'Akzeptieren'),
             'cookie_reject_text'     => $this->sanitizeText((string)($post['cookie_reject_text'] ?? 'Ablehnen'), 80, 'Ablehnen'),
             'cookie_essential_text'  => $this->sanitizeText((string)($post['cookie_essential_text'] ?? 'Nur Essenzielle'), 80, 'Nur Essenzielle'),
+            'cookie_banner_text_en'  => $this->sanitizeLimitedHtml((string)($post['cookie_banner_text_en'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br>'),
+            'cookie_accept_text_en'  => $this->sanitizeText((string)($post['cookie_accept_text_en'] ?? ''), 80),
+            'cookie_reject_text_en'  => $this->sanitizeText((string)($post['cookie_reject_text_en'] ?? ''), 80),
+            'cookie_essential_text_en' => $this->sanitizeText((string)($post['cookie_essential_text_en'] ?? ''), 80),
             'cookie_matomo_self_hosted_url' => $matomoSelfHostedUrl,
-            'cookie_matomo_site_id' => (string)max(1, min(999999, (int)($post['cookie_matomo_site_id'] ?? 1))),
+            'cookie_matomo_site_id' => (string)$rejected->number('Matomo Site-ID', $post['cookie_matomo_site_id'] ?? null, 1, 999999, (int)$current['cookie_matomo_site_id']),
             'cookie_matomo_hosting_region' => $this->sanitizeText((string)($post['cookie_matomo_hosting_region'] ?? 'Deutschland / EU'), 120, 'Deutschland / EU'),
             'cookie_matomo_ip_anonymization' => isset($post['cookie_matomo_ip_anonymization']) ? '1' : '0',
             'cookie_matomo_respect_dnt' => isset($post['cookie_matomo_respect_dnt']) ? '1' : '0',
             'cookie_matomo_disable_cookies' => isset($post['cookie_matomo_disable_cookies']) ? '1' : '0',
-            'cookie_matomo_log_retention_days' => (string)max(1, min(3650, (int)($post['cookie_matomo_log_retention_days'] ?? 180))),
+            'cookie_matomo_log_retention_days' => (string)$rejected->number('Log-Aufbewahrung', $post['cookie_matomo_log_retention_days'] ?? null, 1, 3650, (int)$current['cookie_matomo_log_retention_days']),
             'cookie_matomo_dsgvo_note' => $this->sanitizeLimitedHtml((string)($post['cookie_matomo_dsgvo_note'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br><ul><ol><li>'),
         ];
 
-        $rejected = new \CMS\Http\RejectedInput();
         $keys['cookie_policy_url'] = $rejected->keep(
             'Datenschutz-URL',
             $post['cookie_policy_url'] ?? '',
             $keys['cookie_policy_url'],
-            (string) ($this->getSettingsMap(['cookie_policy_url'])['cookie_policy_url'] ?? '')
+            (string) ($current['cookie_policy_url'] ?? '')
         );
 
         try {

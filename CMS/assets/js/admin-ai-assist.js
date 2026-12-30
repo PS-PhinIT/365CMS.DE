@@ -42,15 +42,14 @@
         return fetch('/admin/ai-assist', { method: 'POST', body: body, credentials: 'same-origin', headers: { Accept: 'application/json' } })
             .then(function (response) {
                 return response.json().catch(function () {
-                    throw new Error('Der KI-Dienst hat nicht geantwortet. Bitte später noch einmal versuchen.');
-                });
-            })
-            .then(function (data) {
-                if (!data.success) {
-                    throw new Error(data.error);
-                }
+                    return { error: 'Der KI-Dienst hat nicht geantwortet. Bitte später noch einmal versuchen.' };
+                }).then(function (data) {
+                    if (!data.success) {
+                        throw Object.assign(new Error(data.error), { code: data.error_code || '', status: response.status });
+                    }
 
-                return data;
+                    return data;
+                });
             });
     }
 
@@ -61,48 +60,116 @@
         }
     }
 
-    /** Titel und Kurztext zuerst, dann Block für Block: So bleibt jede Anfrage klein und zählt zusammen nur einmal. */
+    /** Beginnt ein Hinweis mit einer Zahl („3 Textstelle(n) …“), zählen gleiche Hinweise mehrerer Blöcke zusammen. */
+    function collectWarnings(answers) {
+        var counts = {};
+        var texts = [];
+        var skipped = [];
+
+        answers.forEach(function (data) {
+            var stats = data.stats || {};
+            (stats.skipped_block_types || []).forEach(function (type) {
+                if (['delimiter', 'spacer', 'code', 'drawingTool'].indexOf(type) === -1 && skipped.indexOf(type) === -1) {
+                    skipped.push(type);
+                }
+            });
+            // „Keine Textsegmente“ gilt nur für diesen einen Block, etwa ein Bild oder einen Trenner: kein Mangel der ganzen Übersetzung.
+            if (!stats.translated_segments) {
+                return;
+            }
+            (data.warnings || []).forEach(function (warning) {
+                var parts = /^(\d+) ([^]*)$/.exec(String(warning)) || ['', '', String(warning)];
+                if (!Object.prototype.hasOwnProperty.call(counts, parts[2])) {
+                    counts[parts[2]] = 0;
+                    texts.push(parts[2]);
+                }
+                counts[parts[2]] += Number(parts[1]);
+            });
+        });
+
+        return texts.map(function (text) { return (counts[text] ? counts[text] + ' ' : '') + text; })
+            .concat(skipped.length ? ['Nicht übersetzt wurden Blöcke der Art: ' + skipped.join(', ') + '.'] : []);
+    }
+
+    /** Fertige Teile eines abgebrochenen Laufs, Schlüssel ist der deutsche Text samt Block: Nach einer Änderung gilt ein Teil nicht mehr. */
+    var finished = {};
+
+    /**
+     * Titel und Kurztext zuerst, dann Block für Block: So bleibt jede Anfrage klein und zählt zusammen nur einmal. Ein gescheiterter
+     * Teil wird einmal wiederholt. Ist die Sitzung verbraucht (sie fasst rund 130 Teile), beginnt für den Rest eine neue.
+     */
     function translate(status) {
         var target = editor('_en');
 
         return content('').then(function (source) {
             var steps = source.blocks.map(function (block) { return [block]; });
-            var blocks = [];
             var session = '';
             var meta = { title: field('title', '').value, excerpt: (field('excerpt', '') || {}).value || '' };
-            var texts = null;
             var chain = Promise.resolve();
+            var keys;
 
             if (meta.title.trim() === '' && !steps.length) {
                 throw new Error('Der deutsche Text ist noch leer.');
             }
             steps.unshift([]);
-            steps.forEach(function (step, index) {
-                chain = chain.then(function () {
-                    var values = { task: 'translate', editor_data: JSON.stringify({ blocks: step }) };
-                    status.textContent = 'Übersetzung läuft … ' + (index + 1) + ' von ' + steps.length;
-                    if (index === 0) {
-                        Object.assign(values, meta, { chunk_total: steps.length });
-                    } else {
-                        values.chunk_session = session;
+            keys = steps.map(function (step, index) { return JSON.stringify(index === 0 ? meta : step); });
+
+            function open(from) {
+                return keys.slice(from).filter(function (key) { return !finished[key]; }).length;
+            }
+
+            function send(index, repeated) {
+                var values = Object.assign({ task: 'translate', editor_data: JSON.stringify({ blocks: steps[index] }) }, index === 0 ? meta : {});
+
+                if (session === '') {
+                    values.chunk_total = open(index);
+                } else {
+                    values.chunk_session = session;
+                }
+
+                return request(values).catch(function (error) {
+                    if (error.code === 'chunk_session_invalid' && session !== '') {
+                        session = '';
+
+                        return send(index, repeated);
+                    }
+                    if (repeated || error.code === 'not_retryable' || error.status === 401 || error.status === 403) {
+                        throw error;
                     }
 
-                    return request(values).then(function (data) {
-                        session = data.chunk ? data.chunk.session : session;
-                        if (index === 0) {
-                            texts = data.translation;
-                        } else {
-                            blocks = blocks.concat(data.translation.content_data.blocks);
-                        }
+                    return new Promise(function (resolve) { window.setTimeout(resolve, 1500); }).then(function () { return send(index, true); });
+                });
+            }
+
+            steps.forEach(function (step, index) {
+                chain = chain.then(function () {
+                    if (finished[keys[index]]) {
+                        return null;
+                    }
+                    status.textContent = 'Übersetzung läuft … ' + (index + 1) + ' von ' + steps.length;
+
+                    return send(index, false).then(function (data) {
+                        session = data.chunk && data.chunk.remaining > 0 ? data.chunk.session : '';
+                        finished[keys[index]] = data;
                     });
                 });
             });
 
-            return chain.then(function () {
-                return target && blocks.length ? target.render({ blocks: blocks }) : null;
+            return chain.catch(function (error) {
+                var done = steps.length - open(0);
+
+                throw done ? new Error(error.message + ' ' + done + ' von ' + steps.length + ' Teilen sind fertig, ein neuer Versuch setzt dort fort.') : error;
             }).then(function () {
-                setField(field('title', '_en'), texts.title);
-                setField(field('excerpt', '_en'), texts.excerpt);
+                var answers = keys.map(function (key) { return finished[key]; });
+                var blocks = answers.slice(1).reduce(function (all, data) { return all.concat(data.translation.content_data.blocks); }, []);
+
+                return Promise.resolve(target && blocks.length ? target.render({ blocks: blocks }) : null).then(function () {
+                    setField(field('title', '_en'), answers[0].translation.title);
+                    setField(field('excerpt', '_en'), answers[0].translation.excerpt);
+                    finished = {};
+
+                    return collectWarnings(answers);
+                });
             });
         });
     }
@@ -159,8 +226,10 @@
                     });
                 }).then(function (data) {
                     setField(field('excerpt', suffix), data.text);
-                })).then(function () {
-                    status.textContent = 'Vorschlag eingesetzt. Bitte prüfen, gespeichert wird erst mit „Speichern“.';
+
+                    return [];
+                })).then(function (warnings) {
+                    status.textContent = ['Vorschlag eingesetzt. Bitte prüfen, gespeichert wird erst mit „Speichern“.'].concat(warnings).join(' ');
                     undo.hidden = false;
                     undo.onclick = function () {
                         Promise.resolve(before.restore(task === 'translate')).then(function () {

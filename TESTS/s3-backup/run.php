@@ -119,7 +119,7 @@ final class FakeS3
                 $page = array_slice($keys, $offset, $this->pageSize);
                 $xml = '<ListBucketResult>';
                 foreach ($page as $key) {
-                    $xml .= '<Contents><Key>' . htmlspecialchars($key, ENT_XML1) . '</Key><Size>1</Size><LastModified>' . ($this->modified[$key] ?? '2026-11-15T10:00:00.000Z') . '</LastModified></Contents>';
+                    $xml .= '<Contents><Key>' . htmlspecialchars($key, ENT_XML1) . '</Key><Size>' . strlen($this->objects[$bucketPath . $key]) . '</Size><LastModified>' . ($this->modified[$key] ?? '2026-11-15T10:00:00.000Z') . '</LastModified></Contents>';
                 }
                 $more = $offset + $this->pageSize < count($keys);
                 $xml .= '<IsTruncated>' . ($more ? 'true' : 'false') . '</IsTruncated>' . ($more ? '<NextContinuationToken>' . ($offset + $this->pageSize) . '</NextContinuationToken>' : '') . '</ListBucketResult>';

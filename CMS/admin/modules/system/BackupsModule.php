@@ -177,8 +177,10 @@ class BackupsModule
                 if ($backupName !== '') {
                     $message .= ' ' . $backupName;
                 }
+                // 4.4.6: Hinweise (ausgelassene Links, hier nicht einspielbares Archiv) sofort zeigen, nicht erst im Notfall.
+                $warnings = array_map(fn (mixed $warning): string => $this->sanitizeText((string) $warning, 1000), array_values((array) ($result['warnings'] ?? [])));
 
-                return ['success' => true, 'message' => $message];
+                return ['success' => true, 'message' => $message] + ($warnings !== [] ? ['type' => 'warning', 'details' => $warnings] : []);
             }
 
             return [
@@ -283,6 +285,7 @@ class BackupsModule
                 'name' => $normalizedName,
                 'restored_database' => !empty($result['restored_database']),
                 'restored_files' => !empty($result['restored_files']),
+                'restored_private' => !empty($result['restored_private']),
                 'rollback_backup' => (string) ($result['rollback_backup'] ?? ''),
             ]);
 
@@ -296,8 +299,9 @@ class BackupsModule
                 $message .= ' · ' . count($skipped) . ' Tabelle(n) ohne das Präfix dieser Installation bzw. fremde Anweisung(en) nicht eingespielt: '
                     . implode(', ', array_slice($skipped, 0, 10)) . (count($skipped) > 10 ? ', …' : '');
             }
+            $warnings = array_map(fn (mixed $warning): string => $this->sanitizeText((string) $warning, 1000), array_values((array) ($result['warnings'] ?? [])));
 
-            return ['success' => true, 'message' => $message];
+            return ['success' => true, 'message' => $message] + ($warnings !== [] ? ['type' => 'warning', 'details' => $warnings] : []);
         } catch (\Throwable $e) {
             return $this->failResult('backup.restore_failed', 'Backup konnte nicht wiederhergestellt werden.', $e);
         }
@@ -493,6 +497,9 @@ class BackupsModule
                 'size_formatted' => $size > 0 ? $this->formatBytes($size) : '-',
                 'database' => $this->normalizeBackupFileName((string)($backup['database'] ?? ''), self::DATABASE_FILE_EXTENSIONS),
                 'files' => $this->normalizeBackupFileName((string)($backup['files'] ?? ''), self::FILES_ARCHIVE_EXTENSIONS),
+                'private' => $this->normalizeBackupFileName((string)($backup['private'] ?? ''), self::FILES_ARCHIVE_EXTENSIONS),
+                // Sicherungen vor 4.4.6 haben keinen privaten Teil.
+                'private_missing' => $type === 'full' && !array_key_exists('private', $backup) && $status === 'ok',
                 'status' => $status,
                 'error' => $status === 'ok' ? '' : $this->sanitizeText((string) ($backup['error'] ?? ''), 240),
                 'encrypted' => is_array($backup['encryption'] ?? null),
@@ -501,6 +508,7 @@ class BackupsModule
             // Vorhandene Teile bleiben auch bei unvollständigen Backups herunterladbar; Restore nur bei vollständigen.
             $entry['can_download_database'] = $entry['database'] !== '' && ($backup['database_available'] ?? true) !== false;
             $entry['can_download_files'] = $entry['files'] !== '' && ($backup['files_available'] ?? true) !== false;
+            $entry['can_download_private'] = $entry['private'] !== '' && !empty($backup['private_available']);
             $entry['can_restore'] = $status === 'ok' && ($entry['can_download_database'] || $entry['can_download_files']);
 
             $sanitized[] = $entry;

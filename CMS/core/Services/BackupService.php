@@ -20,6 +20,8 @@ use CMS\Json;
 use CMS\Logger;
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
+use CMS\Services\Backup\PrivateBackupAreas;
+use CMS\Services\Backup\RestoreJournal;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -99,7 +101,7 @@ class BackupService
     private const RESTORE_SKIPPED_LEGACY_DIRECTORIES = ['assets'];
     /** Update-Sperre, die `index.php`, `cron.php` und `cli.php` vor jedem Datenbankzugriff auswerten (Audit 4.3 CLI-01). */
     private const RESTORE_UPDATE_LOCK = 'cache/.update.lock';
-    private const ALLOWED_DOWNLOAD_PARTS = ['database', 'files'];
+    private const ALLOWED_DOWNLOAD_PARTS = ['database', 'files', 'private'];
     private const BACKUP_HASH_ALGORITHM = 'sha256';
     private const VALIDATION_CRITICAL_TABLE_SUFFIXES = ['users', 'settings', 'pages', 'posts'];
     private const VALIDATION_MAX_CRITICAL_TABLES = 6;
@@ -108,6 +110,11 @@ class BackupService
     private const RESTORE_MAX_ARCHIVE_FILE_BYTES = 4294967296;
     private const RESTORE_MAX_ARCHIVE_UNCOMPRESSED_BYTES = 34359738368;
     private const RESTORE_FREE_SPACE_FACTOR = 1.1;
+    /** So viele ausgelassene Links nennt das Manifest mit Pfad (Größengrenze MANIFEST_MAX_BYTES), der Rest zählt nur. */
+    private const MAX_LISTED_LINKS = 20;
+
+    /** @var array<string, array{case: bool, unicode: bool}> Ergebnis von nameFolding() je Verzeichnis */
+    private array $nameFolding = [];
     
     /**
      * Singleton instance
@@ -173,7 +180,23 @@ class BackupService
      */
     public function createFullBackup(): array
     {
+        self::runWithoutTimeLimit();
+
         return $this->reportBackupFailure('full', $this->withBackupLock('create-full', fn (): array => $this->buildFullBackup()));
+    }
+
+    /** 4.4.6: Ein kurzes Zeitlimit oder ein geschlossener Browser beendete Sicherung bzw. Import mittendrin. */
+    private static function runWithoutTimeLimit(): void
+    {
+        if (PHP_SAPI === 'cli') {
+            return;
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+        if (function_exists('ignore_user_abort')) {
+            @ignore_user_abort(true);
+        }
     }
 
     /**
@@ -196,12 +219,27 @@ class BackupService
             $dbFile = $this->createDatabaseBackup($backupPath);
             
             // 2. Files backup
-            $filesZip = $this->createFilesBackup($backupPath);
+            $skippedLinks = [];
+            $filesZip = $this->createFilesBackup($backupPath, $skippedLinks);
+            // 4.4.6: privater Speicher als eigener Teil. Als weiterer Ordner im Datei-Archiv lehnten ältere Versionen die
+            // ganze Sicherung ab.
+            $privateAreas = [];
+            $privateZip = $this->createPrivateBackup($backupPath, $skippedLinks, $privateAreas);
+            $warnings = $this->describeArchiveProblems($backupPath, $filesZip, $privateZip, $privateAreas);
+            $uncovered = PrivateBackupAreas::uncovered($this->db);
+            if ($uncovered !== []) {
+                $warnings[] = 'Geschützte Downloads nicht gesichert: Der Speicherordner ' . implode(', ', $uncovered)
+                    . ' ist für Arbeitsdateien reserviert. Bitte in den Download-Einstellungen einen anderen Speicherordner wählen und diese Dateien getrennt sichern.';
+            }
+            if ($skippedLinks !== []) {
+                $warnings[] = $this->describeSkippedLinks(['count' => count($skippedLinks), 'paths' => $skippedLinks]);
+            }
 
             // 3. Optional verschlüsseln; Prüfsummen beziehen sich auf die gespeicherten (verschlüsselten) Dateien.
             if ($encryption !== null) {
                 $dbFile = $this->encryptBackupPart($backupPath, $dbFile);
                 $filesZip = $this->encryptBackupPart($backupPath, $filesZip);
+                $privateZip = $this->encryptBackupPart($backupPath, $privateZip);
             }
             
             // 4. Create manifest
@@ -211,10 +249,18 @@ class BackupService
                 'type' => 'full',
                 'database' => $dbFile,
                 'files' => $filesZip,
+                'private' => $privateZip,
+                'private_areas' => $privateAreas,
                 'size' => $this->getDirectorySize($backupPath),
                 'cms_version' => $this->getCmsVersion(),
-                'checksums' => $this->buildBackupChecksums($backupPath, $dbFile, $filesZip),
+                'checksums' => $this->buildBackupChecksums($backupPath, $dbFile, $filesZip, $privateZip),
             ];
+            if ($skippedLinks !== []) {
+                $manifest['skipped_links'] = [
+                    'count' => count($skippedLinks),
+                    'paths' => array_map(static fn (string $path): string => mb_substr(mb_scrub($path, 'UTF-8'), 0, 200), array_slice($skippedLinks, 0, self::MAX_LISTED_LINKS)),
+                ];
+            }
             if ($rollbackFor !== '') {
                 $manifest['rollback_for'] = $rollbackFor;
             }
@@ -232,6 +278,9 @@ class BackupService
             
             // Log backup
             $this->logBackup('full', $backupName, $manifest['size']);
+            if ($warnings !== []) {
+                Logger::instance()->withChannel('backup')->warning('Vollsicherung mit Hinweisen erstellt.', ['backup' => $backupName, 'warnings' => $warnings]);
+            }
             if ($rollbackFor === '') {
                 $this->notifyBackupCreated($backupName, 'full');
             }
@@ -241,6 +290,7 @@ class BackupService
                 'path' => $backupPath,
                 'name' => $backupName,
                 'manifest' => $manifest,
+                'warnings' => $warnings,
             ];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('backup')->error('Full backup could not be created.', [
@@ -603,8 +653,10 @@ class BackupService
     
     /**
      * Create files backup (uploads, themes, plugins)
+     *
+     * @param list<string> $skippedLinks wird um ausgelassene symbolische Links ergänzt
      */
-    private function createFilesBackup(string $targetDir): string
+    private function createFilesBackup(string $targetDir, array &$skippedLinks = []): string
     {
         $timestamp = date('Y-m-d_H-i-s');
         $filename = "files_{$timestamp}.zip";
@@ -624,7 +676,7 @@ class BackupService
         foreach (self::FILE_BACKUP_DIRECTORIES as $dir) {
             $fullPath = ABSPATH . $dir;
             if (is_dir($fullPath)) {
-                $this->addDirectoryToZip($zip, $fullPath, $dir);
+                $this->addDirectoryToZip($zip, $fullPath, $dir, $skippedLinks);
             }
         }
         
@@ -642,9 +694,82 @@ class BackupService
     }
     
     /**
-     * Add directory to ZIP recursively
+     * Archiv der Nutzdaten im privaten Speicher (4.4.6): geschützte Downloads, Anhänge aus Forum und Formularen, Rechnungen,
+     * Medien-Papierkorb. Leere Zeichenkette, wenn es keinen dieser Bereiche gibt.
+     *
+     * @param list<string> $skippedLinks
+     * @param list<string> $areas enthaltene Bereiche
      */
-    private function addDirectoryToZip(\ZipArchive $zip, string $path, string $basePath): void
+    private function createPrivateBackup(string $targetDir, array &$skippedLinks, array &$areas): string
+    {
+        $root = PrivateStorageService::getInstance()->root();
+        $areas = array_values(array_filter(PrivateBackupAreas::all($this->db), static fn (string $area): bool => is_dir($root . $area)));
+        if ($areas === []) {
+            return '';
+        }
+
+        $filename = 'private_' . date('Y-m-d_H-i-s') . '.zip';
+        $zip = new \ZipArchive();
+        if ($zip->open($targetDir . $filename, \ZipArchive::CREATE) !== true) {
+            throw new \RuntimeException('Archiv der privaten Dateien konnte nicht angelegt werden.');
+        }
+        foreach ($areas as $area) {
+            // Der Ordnereintrag hält auch einen leeren Bereich fest: Die Wiederherstellung stellt ihn dann leer wieder her.
+            $zip->addEmptyDir($area);
+            $this->addDirectoryToZip($zip, $root . $area, $area, $skippedLinks, PrivateBackupAreas::EXCLUDED_CHILDREN);
+        }
+        if (!$zip->close() || !is_file($targetDir . $filename)) {
+            throw new \RuntimeException('Archiv der privaten Dateien konnte nicht vollständig geschrieben werden.');
+        }
+
+        return $filename;
+    }
+
+    /**
+     * Prüft die frisch geschriebenen Archive wie vor einer Wiederherstellung (4.4.6): Der Betreiber erfährt sofort, dass eine
+     * Sicherung hier nicht einspielbar wäre, nicht erst im Notfall.
+     *
+     * @param list<string> $privateAreas
+     * @return list<string>
+     */
+    private function describeArchiveProblems(string $backupPath, string $filesZip, string $privateZip, array $privateAreas): array
+    {
+        $warnings = [];
+        foreach ([['Datei-Archiv', $filesZip, null], ['Private Dateien', $privateZip, $privateAreas]] as [$label, $file, $areas]) {
+            if ($file === '') {
+                continue;
+            }
+            $zip = new \ZipArchive();
+            if ($zip->open($backupPath . $file) !== true) {
+                throw new \RuntimeException($label . ': Archiv ist nach dem Schreiben nicht lesbar.');
+            }
+            $inspection = $this->inspectRestoreArchive($zip, $areas);
+            $zip->close();
+            if (!$inspection['valid']) {
+                $warnings[] = $label . ': auf diesem Server so nicht wiederherstellbar. ' . $inspection['reason'];
+            }
+        }
+
+        return $warnings;
+    }
+
+    /** @param array{count?: mixed, paths?: mixed} $links */
+    private function describeSkippedLinks(array $links): string
+    {
+        $count = (int) ($links['count'] ?? 0);
+        $paths = array_slice(array_values(array_filter((array) ($links['paths'] ?? []), 'is_string')), 0, 10);
+
+        return $count . ' symbolische(r) Link(s) nicht gesichert, der Inhalt dahinter fehlt: ' . implode(', ', $paths) . ($count > count($paths) ? ', …' : '')
+            . '. Die Linkziele bitte getrennt sichern.';
+    }
+
+    /**
+     * Add directory to ZIP recursively
+     *
+     * @param list<string> $skippedLinks wird um die Archivpfade ausgelassener symbolischer Links ergänzt
+     * @param list<string> $excludedChildren Einträge direkt unter `$path`, die nicht ins Archiv gehören
+     */
+    private function addDirectoryToZip(\ZipArchive $zip, string $path, string $basePath, array &$skippedLinks = [], array $excludedChildren = []): void
     {
         $files = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
@@ -652,7 +777,14 @@ class BackupService
         );
         
         foreach ($files as $file) {
-            if ($file->isLink() || !$file->isFile()) {
+            if ($excludedChildren !== [] && in_array(explode('/', str_replace('\\', '/', $files->getSubPathname()), 2)[0], $excludedChildren, true)) {
+                continue;
+            }
+            if ($file->isLink()) {
+                $skippedLinks[] = $basePath . '/' . str_replace('\\', '/', $files->getSubPathname());
+                continue;
+            }
+            if (!$file->isFile()) {
                 continue;
             }
 
@@ -1060,6 +1192,10 @@ class BackupService
         $filesLinked = $filesArchive !== '' && $this->isLinkedBackupPart($path . DIRECTORY_SEPARATOR . $filesArchive);
         $databaseAvailable = $databaseFile !== '' && !$databaseLinked && is_file($path . DIRECTORY_SEPARATOR . $databaseFile);
         $filesAvailable = $filesArchive !== '' && !$filesLinked && is_file($path . DIRECTORY_SEPARATOR . $filesArchive);
+        $privateArchive = trim(basename(is_string($manifest['private'] ?? null) ? $manifest['private'] : ''));
+        $privatePath = $path . DIRECTORY_SEPARATOR . $privateArchive;
+        $privateLinked = $privateArchive !== '' && $this->isLinkedBackupPart($privatePath);
+        $privateAvailable = $privateArchive !== '' && !$privateLinked && is_file($privatePath);
         if ($databaseFile === '' && $filesArchive === '') {
             $issues[] = 'Manifest verweist auf keine Sicherungsdateien';
         }
@@ -1073,12 +1209,16 @@ class BackupService
         } elseif ($filesArchive !== '' && !$filesAvailable) {
             $issues[] = 'Datei-Archiv fehlt (' . $filesArchive . ')';
         }
+        if ($privateArchive !== '' && !$privateAvailable) {
+            $issues[] = ($privateLinked ? 'Archiv der privaten Dateien ist ein symbolischer Link (' : 'Archiv der privaten Dateien fehlt (') . $privateArchive . ')';
+        }
 
         $manifest['name'] = $item;
         $manifest['path'] = $path;
         $manifest['timestamp'] = $timestamp;
         $manifest['database_available'] = $databaseAvailable;
         $manifest['files_available'] = $filesAvailable;
+        $manifest['private_available'] = $privateAvailable;
         $manifest['status'] = $issues === [] ? 'ok' : 'incomplete';
         $manifest['error'] = $issues === [] ? '' : 'Backup ist unvollständig: ' . implode('; ', $issues) . '.';
 
@@ -1126,9 +1266,11 @@ class BackupService
         }
 
         $part = $this->normalizeDownloadPart($part);
-        $path = $part === 'files'
-            ? $this->resolveBackupFilesArchivePath($record)
-            : $this->resolveBackupDatabasePath($record);
+        $path = match ($part) {
+            'files' => $this->resolveBackupFilesArchivePath($record),
+            'private' => $this->resolveBackupFilesArchivePath($record, 'private'),
+            default => $this->resolveBackupDatabasePath($record),
+        };
 
         if ($path === '' || !is_file($path) || !is_readable($path) || !$this->isWithinBackupRoot($path)) {
             return null;
@@ -1148,10 +1290,11 @@ class BackupService
      * anlegbar wirft eine `RuntimeException` wie die übrigen Abbruchgründe; ihr Code sagt, wie weit der Lauf kam
      * (`RESTORE_*`, sonst 0).
      *
-     * @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string}
+     * @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string, restored_private?:bool, skipped_tables?:list<string>, warnings?:list<string>}
      */
     public function restoreBackup(string $backupName): array
     {
+        self::runWithoutTimeLimit();
         $lock = $this->acquireBackupLock('restore');
         if (!$lock instanceof JobLock) {
             throw new \RuntimeException((string) $lock['error'], ($lock['error_code'] ?? '') === 'lock_active' ? self::RESTORE_LOCK_ACTIVE : self::RESTORE_LOCK_UNAVAILABLE);
@@ -1163,7 +1306,7 @@ class BackupService
             $schemaLock = $this->acquireRestoreSchemaLock();
             try {
                 // Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen unter der Sperre aufräumen (auch freier Speicher).
-                $this->cleanupStaleRestoreDirectories((string) ABSPATH);
+                $this->cleanupAllRestoreDirectories();
 
                 return $this->restoreBackupLocked($backupName);
             } finally {
@@ -1226,13 +1369,14 @@ class BackupService
      * Seit 4.3.3 schließt die Sperre `schema` (ganze Wiederherstellung) das Datenbank-Update aus (Audit 4.3 F7-1); diese
      * Datei hält während des Imports nur Website, Cron und neu startende Prozesse fern.
      *
+     * @param bool $takeOver Sperre eines abgebrochenen Laufs ersetzen; sonst bliebe die Website nach dem Erfolg bis zu deren Ablauf gesperrt
      * @return \Closure(): void gibt die Sperre frei
      */
-    private function holdRestoreUpdateLock(): \Closure
+    private function holdRestoreUpdateLock(bool $takeOver = false): \Closure
     {
         $path = ABSPATH . self::RESTORE_UPDATE_LOCK;
         $mtime = is_file($path) ? (int) @filemtime($path) : 0;
-        if ($mtime > 0) {
+        if ($mtime > 0 && !$takeOver) {
             // Gleiche Auswertung wie in index.php: Ablaufzeit aus dem Inhalt, höchstens 60 Minuten ab Änderungszeit.
             $until = (int) trim((string) @file_get_contents($path, false, null, 0, 32));
             $until = $until > 0 ? min($until, $mtime + 3600) : $mtime + 3600;
@@ -1256,7 +1400,7 @@ class BackupService
         };
     }
 
-    /** @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string} */
+    /** @return array{success:bool, restored_database:bool, restored_files:bool, rollback_backup:string, restored_private:bool, skipped_tables:list<string>, warnings:list<string>} */
     private function restoreBackupLocked(string $backupName): array
     {
         $record = $this->findBackupRecord($backupName);
@@ -1272,6 +1416,8 @@ class BackupService
 
         $databasePath = $this->resolveBackupDatabasePath($record);
         $filesPath = $this->resolveBackupFilesArchivePath($record);
+        $privatePath = $this->resolveBackupFilesArchivePath($record, 'private');
+        $privateAreas = PrivateBackupAreas::filter((array) ($record['private_areas'] ?? []));
 
         if ($databasePath === '' && $filesPath === '') {
             throw new \RuntimeException('Backup enthält keine wiederherstellbaren Bestandteile.');
@@ -1281,10 +1427,13 @@ class BackupService
         // veränderte Backups dürfen den Live-Bestand nicht überschreiben.
         $this->assertBackupPartIntegrity('Datenbank-Dump', $databasePath, (string) ($record['checksums']['database']['value'] ?? ''));
         $this->assertBackupPartIntegrity('Datei-Archiv', $filesPath, (string) ($record['checksums']['files']['value'] ?? ''));
+        $this->assertBackupPartIntegrity('Private Dateien', $privatePath, (string) ($record['checksums']['private']['value'] ?? ''));
 
         $workspace = null;
         $restoredDatabase = false;
         $restoredFiles = false;
+        $restoredPrivate = false;
+        $warnings = [];
         $skippedTables = [];
 
         try {
@@ -1296,19 +1445,30 @@ class BackupService
             if ($filesSource !== '') {
                 $this->assertRestorableFilesArchive($filesSource);
             }
-
-            $rollbackBackup = $this->buildFullBackup($backupName);
-            if (empty($rollbackBackup['success']) || empty($rollbackBackup['name'])) {
-                throw new \RuntimeException('Vor der Wiederherstellung konnte kein Sicherungs-Snapshot erstellt werden.');
+            $privateSource = $this->resolveReadableBackupPart('Private Dateien', $record, $privatePath, $workspace)['path'];
+            if ($privateSource !== '') {
+                $this->assertRestorablePrivateArchive($privateSource, $privateAreas);
             }
-            $rollbackName = (string) $rollbackBackup['name'];
+
+            // 4.4.6: Nach einem abgebrochenen Import ist die Datenbank unvollständig; ein neuer Snapshot sicherte nur diesen
+            // Stand. Der Snapshot des ersten Laufs bleibt der Rückfall.
+            $interrupted = RestoreJournal::read();
+            $rollbackName = $interrupted !== null ? $this->usableRollbackSnapshot($interrupted['rollback_backup']) : '';
+            if ($rollbackName === '') {
+                $rollbackBackup = $this->buildFullBackup($backupName);
+                if (empty($rollbackBackup['success']) || empty($rollbackBackup['name'])) {
+                    throw new \RuntimeException('Vor der Wiederherstellung konnte kein Sicherungs-Snapshot erstellt werden.');
+                }
+                $rollbackName = (string) $rollbackBackup['name'];
+            }
 
             if ($databaseSource !== '') {
                 // Audit 4.3 CLI-01: Der Dump legt `settings` neu an und damit meist `maintenance_mode = 0`. Während des
                 // Imports sperrt `cache/.update.lock` Website, Cron und Konsole (vor jedem Datenbankzugriff, der Bestand ist
                 // unvollständig); danach gilt der Wartungsmodus von vorher wieder, bevor die Dateien folgen.
                 $maintenanceBefore = $this->storedMaintenanceMode();
-                $releaseUpdateLock = $this->holdRestoreUpdateLock();
+                RestoreJournal::begin($backupName, $rollbackName);
+                $releaseUpdateLock = $this->holdRestoreUpdateLock($interrupted !== null);
                 try {
                     try {
                         $skippedTables = $this->restoreDatabaseDump($databaseSource);
@@ -1317,6 +1477,7 @@ class BackupService
                         throw $this->rollbackFailedDatabaseRestore($rollbackName, $e);
                     }
                     $restoredDatabase = true;
+                    RestoreJournal::finish();
                     if ($skippedTables !== []) {
                         // 4.3.6 (INJECT-01): Sicherung bis 4.3.5 mit Tabellen anderer Anwendungen; diese bleiben unverändert.
                         Logger::instance()->withChannel('backup')->warning('Wiederherstellung: Tabellen ohne das Präfix dieser Installation bzw. fremde Anweisungen übersprungen.', [
@@ -1340,7 +1501,7 @@ class BackupService
 
             if ($filesSource !== '') {
                 try {
-                    $this->restoreFilesArchive($filesSource);
+                    $this->restoreFilesArchive($filesSource, $warnings);
                 } catch (\Throwable $e) {
                     if (!$restoredDatabase) {
                         throw $e;
@@ -1349,6 +1510,21 @@ class BackupService
                         . $this->sanitizeValidationMessage($e->getMessage()) . ' Rollback-Snapshot: ' . $rollbackName, self::RESTORE_FILES_FAILED, $e);
                 }
                 $restoredFiles = true;
+            }
+
+            if ($privateSource !== '') {
+                try {
+                    $this->restorePrivateArchive($privateSource, $privateAreas, $warnings);
+                } catch (\Throwable $e) {
+                    if (!$restoredDatabase && !$restoredFiles) {
+                        throw $e;
+                    }
+                    throw new \RuntimeException('Datenbank und Datei-Archiv wiederhergestellt, die privaten Dateien nicht: '
+                        . $this->sanitizeValidationMessage($e->getMessage()) . ' Rollback-Snapshot: ' . $rollbackName, self::RESTORE_FILES_FAILED, $e);
+                }
+                $restoredPrivate = true;
+            } elseif ((string) ($record['type'] ?? '') === 'full' && !array_key_exists('private', $record)) {
+                $warnings[] = $this->missingPrivatePartMessage() . ' Der private Speicher dieser Installation blieb unverändert.';
             }
         } finally {
             $this->removeDecryptWorkspace($workspace);
@@ -1361,7 +1537,23 @@ class BackupService
             'rollback_backup' => $rollbackName,
             // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus dem Dump, die nicht eingespielt wurden.
             'skipped_tables' => $skippedTables,
+            'restored_private' => $restoredPrivate,
+            'warnings' => $warnings,
         ];
+    }
+
+    private function missingPrivatePartMessage(): string
+    {
+        return 'Diese Sicherung stammt aus einer Version vor 4.4.6 und enthält die Dateien des privaten Speichers nicht'
+            . ' (geschützte Downloads, Rechnungen, Anhänge aus Formularen und Forum, Medien-Papierkorb).';
+    }
+
+    /** Snapshot eines abgebrochenen Laufs, sofern er noch vollständig vorhanden ist; sonst leer. */
+    private function usableRollbackSnapshot(string $name): string
+    {
+        $record = $name !== '' ? $this->findBackupRecord($name) : null;
+
+        return $record !== null && ($record['status'] ?? '') === 'ok' && $this->resolveBackupDatabasePath($record) !== '' ? $name : '';
     }
 
     /**
@@ -1382,6 +1574,7 @@ class BackupService
 
             $this->assertBackupPartIntegrity('Rollback-Snapshot', $path, (string) ($record['checksums']['database']['value'] ?? ''));
             $this->restoreDatabaseDump($this->resolveReadableBackupPart('Rollback-Snapshot', $record, $path, $workspace)['path']);
+            RestoreJournal::finish();
             Logger::instance()->withChannel('backup')->error('Database restore failed; rollback snapshot was restored.', [
                 'rollback_backup' => $rollbackName,
                 'exception' => $cause,
@@ -1495,6 +1688,7 @@ class BackupService
                     $checks[] = $this->buildFilesArchiveValidationCheck($readableFilesPath);
                 }
             }
+            array_push($checks, ...$this->buildPrivateValidationChecks($record, $workspace));
         } finally {
             $this->removeDecryptWorkspace($workspace);
         }
@@ -1508,6 +1702,7 @@ class BackupService
                 'cms_version' => (string) ($record['cms_version'] ?? 'unknown'),
                 'database' => basename((string) ($record['database'] ?? '')),
                 'files' => basename((string) ($record['files'] ?? '')),
+                'private' => basename(is_string($record['private'] ?? null) ? $record['private'] : ''),
                 'encrypted' => $this->getRecordEncryption($record) !== null,
             ],
             'summary' => $this->summarizeValidationStatuses($checks, $tableProbes, $restoreDryRun),
@@ -1645,10 +1840,10 @@ class BackupService
     }
 
     /** @param array<string, mixed> $record */
-    private function resolveBackupFilesArchivePath(array $record): string
+    private function resolveBackupFilesArchivePath(array $record, string $part = 'files'): string
     {
         $name = trim(basename((string) ($record['name'] ?? '')));
-        $filesArchive = trim(basename((string) ($record['files'] ?? '')));
+        $filesArchive = trim(basename(is_string($record[$part] ?? null) ? $record[$part] : ''));
         if ($name === '' || $filesArchive === '') {
             return '';
         }
@@ -1679,7 +1874,8 @@ class BackupService
         }
     }
 
-    private function restoreFilesArchive(string $archivePath): void
+    /** @param list<string> $warnings wird um Hinweise zu symbolischen Links ergänzt */
+    private function restoreFilesArchive(string $archivePath, array &$warnings = []): void
     {
         if (!$this->isWithinBackupRoot($archivePath) || !is_file($archivePath) || !is_readable($archivePath)) {
             throw new \RuntimeException('Backup-Archiv ist nicht lesbar.');
@@ -1765,6 +1961,11 @@ class BackupService
             $this->removeDirectory($stagingRoot);
             $this->removeDirectory($rollbackRoot);
             throw $e;
+        }
+
+        $liveLinks = [];
+        foreach (array_intersect($entries, self::FILE_BACKUP_DIRECTORIES) as $entry) {
+            $liveLinks[$entry] = $this->collectLinks(rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry);
         }
 
         $backedUpTargets = [];
@@ -1863,6 +2064,119 @@ class BackupService
         }
         $this->removeDirectory($stagingRoot);
         $this->removeDirectory($rollbackRoot);
+        foreach ($liveLinks as $entry => $links) {
+            array_push($warnings, ...$this->recreateLinks(rtrim((string) ABSPATH, '/\\') . DIRECTORY_SEPARATOR . $entry, $entry, $links));
+        }
+    }
+
+    /**
+     * 4.4.6: Private Dateien einspielen. Getauscht wird der Inhalt je Bereich im Ziel selbst (wie bei symbolisch verlinkten
+     * Ordnern), weil CMS_PRIVATE_PATH auf einem anderen Dateisystem liegen darf. Bereiche, die das Archiv nicht enthält, und die
+     * Ausnahmen aus PrivateBackupAreas bleiben unberührt.
+     *
+     * @param list<string> $areas
+     * @param list<string> $warnings
+     */
+    private function restorePrivateArchive(string $archivePath, array $areas, array &$warnings): void
+    {
+        $storage = PrivateStorageService::getInstance();
+        $zip = new \ZipArchive();
+        if (!$this->isWithinBackupRoot($archivePath) || $zip->open($archivePath) !== true) {
+            throw new \RuntimeException('Archiv der privaten Dateien ist nicht lesbar.');
+        }
+
+        $stagingRoot = '';
+        $swaps = [];
+        $links = [];
+        try {
+            $inspection = $this->inspectRestoreArchive($zip, $areas);
+            if (!$inspection['valid']) {
+                throw new \RuntimeException('Archiv der privaten Dateien kann nicht wiederhergestellt werden: ' . $inspection['reason']);
+            }
+            $stagingRoot = $this->createProtectedRestoreDirectory($storage->root(), self::RESTORE_STAGE_PREFIX);
+            $extractRoot = $stagingRoot . DIRECTORY_SEPARATOR . 'archive';
+            if (!@mkdir($extractRoot, 0700) || !$zip->extractTo($extractRoot)) {
+                throw new \RuntimeException('Private Dateien konnten nicht entpackt werden.');
+            }
+            $this->assertExtractedRestoreEntries($zip, $extractRoot);
+            if (!$this->isDirectoryTreeInsideRootAndLinkFree($extractRoot, (string) realpath($extractRoot))) {
+                throw new \RuntimeException('Archiv der privaten Dateien enthält keine sichere Struktur.');
+            }
+            foreach ((array) ($inspection['directories'] ?? []) as $area) {
+                $target = $this->resolveLinkedRestoreTarget($area, $storage->path($area), (int) ($inspection['directory_bytes'][$area] ?? 0));
+                $links[$area] = $this->collectLinks($target);
+                $swaps[] = $this->swapLinkedDirectoryContents($area, $extractRoot . DIRECTORY_SEPARATOR . $area, $target, PrivateBackupAreas::EXCLUDED_CHILDREN);
+            }
+        } catch (\Throwable $e) {
+            $stranded = [];
+            foreach (array_reverse($swaps) as $swap) {
+                if (!$this->rollbackLinkedDirectorySwap($swap)) {
+                    $stranded[] = $swap['entry'] . ' (' . basename($swap['rollback']) . ')';
+                }
+            }
+            if ($stranded !== []) {
+                throw new \RuntimeException($e->getMessage() . ' Rückfall-Verzeichnisse mit Live-Daten: ' . implode(', ', $stranded) . '; nicht gelöscht, bitte zurückverschieben.', 0, $e);
+            }
+            throw $e;
+        } finally {
+            $zip->close();
+            if ($stagingRoot !== '') {
+                $this->removeDirectory($stagingRoot);
+            }
+        }
+
+        foreach ($swaps as $swap) {
+            $this->removeDirectory($swap['stage']);
+            $this->removeDirectory($swap['rollback']);
+            $storage->path($swap['entry']); // Zugriffssperre (.htaccess) ergänzen, falls sie im Archiv fehlte
+            array_push($warnings, ...$this->recreateLinks($swap['target'], $swap['entry'], $links[$swap['entry']] ?? []));
+        }
+    }
+
+    /**
+     * Symbolische Links unter einem Verzeichnis (4.4.6). Sicherungen enthalten sie nicht; ohne Merken wären eingebundene Ordner
+     * nach einer Wiederherstellung weg.
+     *
+     * @return array<string, string> relativer Pfad → Linkziel
+     */
+    private function collectLinks(string $directory): array
+    {
+        if (!is_dir($directory)) {
+            return [];
+        }
+        $links = [];
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::LEAVES_ONLY, \RecursiveIteratorIterator::CATCH_GET_CHILD);
+        foreach ($iterator as $item) {
+            $subPath = $iterator->getSubPathname();
+            if ($item->isLink() && !str_starts_with($subPath, self::RESTORE_STAGE_PREFIX) && !str_starts_with($subPath, self::RESTORE_ROLLBACK_PREFIX)) {
+                $links[$subPath] = (string) @readlink($item->getPathname());
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * Legt Links wieder an, an deren Stelle das Archiv nichts enthielt; liefert Hinweise zu allen übrigen.
+     *
+     * @param array<string, string> $links
+     * @return list<string>
+     */
+    private function recreateLinks(string $directory, string $label, array $links): array
+    {
+        $lost = [];
+        foreach ($links as $subPath => $target) {
+            $path = $directory . DIRECTORY_SEPARATOR . $subPath;
+            if (is_link($path) && @readlink($path) === $target) {
+                continue;
+            }
+            if ($target === '' || file_exists($path) || (!is_dir(dirname($path)) && !@mkdir(dirname($path), 0755, true)) || !@symlink($target, $path)) {
+                $lost[] = $label . '/' . $subPath;
+            }
+        }
+
+        return $lost === [] ? [] : [count($lost) . ' symbolische(r) Link(s) nicht wieder angelegt: ' . implode(', ', array_slice($lost, 0, 10)) . (count($lost) > 10 ? ', …' : '')
+            . '. Die Dateien am Linkziel sind unverändert.'];
     }
 
     /**
@@ -1873,6 +2187,9 @@ class BackupService
     private function resolveLinkedRestoreTarget(string $entry, string $targetPath, int $contentBytes): string
     {
         $real = realpath($targetPath);
+        if ($real !== false && is_dir($real) && !is_link($targetPath) && !is_writable($real)) {
+            throw new \RuntimeException('Zielverzeichnis ' . $entry . ' ist nicht beschreibbar; Wiederherstellung abgebrochen.');
+        }
         if ($real === false || !is_dir($real)) {
             throw new \RuntimeException('Zielverzeichnis ' . $entry . ' ist ein symbolischer Link ohne gültiges Verzeichnis als Ziel; Wiederherstellung abgebrochen.');
         }
@@ -1883,7 +2200,7 @@ class BackupService
             $free = @disk_free_space($real);
             $needed = (int) ceil($contentBytes * self::RESTORE_FREE_SPACE_FACTOR);
             if (is_float($free) && $free < $needed) {
-                throw new \RuntimeException('Nicht genug freier Speicherplatz im Linkziel von ' . $entry . ' (benötigt ca. ' . $this->formatBytes($needed)
+                throw new \RuntimeException('Nicht genug freier Speicherplatz im ' . (is_link($targetPath) ? 'Linkziel von ' : 'Zielverzeichnis ') . $entry . ' (benötigt ca. ' . $this->formatBytes($needed)
                     . ', frei: ' . $this->formatBytes((int) $free) . '); Wiederherstellung abgebrochen.');
             }
         }
@@ -1897,9 +2214,10 @@ class BackupService
      * entpackte Stand wird dorthin kopiert, wenn er auf einem anderen Dateisystem liegt. Scheitert ein Schritt, gilt wieder
      * der vorherige Inhalt.
      *
+     * @param list<string> $keep Einträge direkt im Ziel, die liegen bleiben (4.4.6, privater Speicher)
      * @return array{entry: string, target: string, stage: string, rollback: string, moved_out: list<string>, moved_in: list<string>}
      */
-    private function swapLinkedDirectoryContents(string $entry, string $sourcePath, string $realTarget): array
+    private function swapLinkedDirectoryContents(string $entry, string $sourcePath, string $realTarget, array $keep = []): array
     {
         $swap = ['entry' => $entry, 'target' => $realTarget, 'stage' => '', 'rollback' => '', 'moved_out' => [], 'moved_in' => []];
         try {
@@ -1918,7 +2236,7 @@ class BackupService
             // Rückfall-Verzeichnis kann die einzige Kopie eines früheren Stands sein; im neuen Rückfall-Verzeichnis würde es nach
             // einer erfolgreichen Wiederherstellung mitgelöscht. Sicherungen lassen diese Namen ebenso aus (addDirectoryToZip).
             foreach ($this->listDirectoryEntries($realTarget) as $child) {
-                if (str_starts_with($child, self::RESTORE_STAGE_PREFIX) || str_starts_with($child, self::RESTORE_ROLLBACK_PREFIX)) {
+                if (str_starts_with($child, self::RESTORE_STAGE_PREFIX) || str_starts_with($child, self::RESTORE_ROLLBACK_PREFIX) || in_array($child, $keep, true)) {
                     continue;
                 }
                 if (!@rename($realTarget . DIRECTORY_SEPARATOR . $child, $rollbackContent . DIRECTORY_SEPARATOR . $child)) {
@@ -1926,7 +2244,7 @@ class BackupService
                 }
                 $swap['moved_out'][] = $child;
             }
-            foreach ($this->listDirectoryEntries($stageContent) as $child) {
+            foreach (array_diff($this->listDirectoryEntries($stageContent), $keep) as $child) {
                 if (!@rename($stageContent . DIRECTORY_SEPARATOR . $child, $realTarget . DIRECTORY_SEPARATOR . $child)) {
                     throw new \RuntimeException('Backup-Dateien konnten nicht in das Linkziel von ' . $entry . ' verschoben werden.');
                 }
@@ -2693,9 +3011,12 @@ class BackupService
     /**
      * Prüft ein Datei-Archiv vor dem Entpacken (Pfade, Symlinks, Größen, Zielverzeichnisse).
      *
+     * @param list<string>|null $areas nur diese Bereiche des privaten Speichers sind erlaubt; null = Datei-Archiv
+     * @param array{case: bool, unicode: bool}|null $folding welche Unterschiede in Namen zusammenfallen; null = beide annehmen und
+     *        bei einem Treffer die Zielverzeichnisse befragen
      * @return array{valid:bool, reason:string, entries:int, uncompressed_bytes:int, skipped_directories:list<string>, directories?: list<string>, directory_bytes?: array<string, int>}
      */
-    private function inspectRestoreArchive(\ZipArchive $zip): array
+    private function inspectRestoreArchive(\ZipArchive $zip, ?array $areas = null, ?array $folding = null): array
     {
         $entryCount = $zip->numFiles;
         $invalid = static fn (string $reason, int $bytes = 0): array => [
@@ -2723,6 +3044,16 @@ class BackupService
         $bytesBySecond = [];
         $seenFiles = [];
         $seenFolders = [];
+        $bytesByArea = [];
+        // 4.4.6: „Foto.png“ und „foto.png“ sind auf den meisten Servern zwei Dateien; das CMS sichert beide. Abgelehnt wird nur,
+        // was in den Zielverzeichnissen wirklich zusammenfällt.
+        $duplicateResult = function (string $reason) use ($zip, $areas, $folding, $invalid): array {
+            $actual = $folding ?? $this->restoreTargetFolding($areas !== null);
+
+            return $folding === null && ($actual['case'] === false || $actual['unicode'] === false)
+                ? $this->inspectRestoreArchive($zip, $areas, $actual)
+                : $invalid($reason);
+        };
 
         for ($index = 0; $index < $entryCount; $index++) {
             $entryName = $zip->getNameIndex($index);
@@ -2751,16 +3082,16 @@ class BackupService
             // 4.3.6 (FILES-07): Schlüssel ohne Groß-/Kleinschreibung und in Unicode-Form NFC. Auf Dateisystemen, die beides nicht
             // unterscheiden (APFS, NTFS, casefold-ext4), überschrieb `uploads/A.txt` sonst still `uploads/a.txt` (oder NFD `ä`
             // das NFC `ä`), und das Ergebnis wich ohne Meldung vom Archiv ab.
-            $entryPath = $this->restoreArchiveEntryKey(implode('/', $parts)); // leere Segmente (a//b) zählen nicht: gleicher Schlüssel wie beim Entpacken
+            $entryPath = $this->restoreArchiveEntryKey(implode('/', $parts), $folding); // leere Segmente (a//b) zählen nicht: gleicher Schlüssel wie beim Entpacken
             $isFolderEntry = str_ends_with($normalized, '/');
             $duplicate = 'Das Archiv enthält doppelte Einträge oder eine Datei und einen Ordner gleichen Namens'
                 . ' (Groß-/Kleinschreibung und Unicode-Schreibweise zählen nicht als Unterschied).';
             if (isset($seenFiles[$entryPath]) || (!$isFolderEntry && isset($seenFolders[$entryPath]))) {
-                return $invalid($duplicate);
+                return $duplicateResult($duplicate);
             }
             for ($folder = dirname($entryPath); $folder !== '.' && $folder !== '' && $folder !== '/'; $folder = dirname($folder)) {
                 if (isset($seenFiles[$folder])) {
-                    return $invalid($duplicate);
+                    return $duplicateResult($duplicate);
                 }
                 $seenFolders[$folder] = true;
             }
@@ -2768,6 +3099,17 @@ class BackupService
                 $seenFolders[$entryPath] = true;
             } else {
                 $seenFiles[$entryPath] = true;
+            }
+
+            $area = null;
+            foreach ($areas ?? [] as $candidate) {
+                if (str_starts_with(implode('/', $parts) . '/', $candidate . '/')) {
+                    $area = $candidate;
+                    break;
+                }
+            }
+            if ($areas !== null && ($area === null || (!$isFolderEntry && implode('/', $parts) === $area))) {
+                return $invalid('Das Archiv enthält Pfade außerhalb der gesicherten Bereiche des privaten Speichers.');
             }
 
             $stat = $zip->statIndex($index);
@@ -2778,6 +3120,9 @@ class BackupService
                 }
 
                 $totalUncompressedSize += $size;
+                if ($area !== null) {
+                    $bytesByArea[$area] = ($bytesByArea[$area] ?? 0) + $size;
+                }
                 $bytesByFirst[$parts[0]] = ($bytesByFirst[$parts[0]] ?? 0) + $size;
                 if (count($parts) > 2) {
                     $bytesBySecond[$parts[0]][$parts[1]] = ($bytesBySecond[$parts[0]][$parts[1]] ?? 0) + $size;
@@ -2803,6 +3148,18 @@ class BackupService
             } else {
                 $secondSegments[$parts[0]]['/file'] = true;
             }
+        }
+
+        if ($areas !== null) {
+            return [
+                'valid' => true,
+                'reason' => '',
+                'entries' => $entryCount,
+                'uncompressed_bytes' => $totalUncompressedSize,
+                'skipped_directories' => [],
+                'directories' => array_map('strval', array_keys($bytesByArea)),
+                'directory_bytes' => $bytesByArea,
+            ];
         }
 
         // Erlaubt sind nur die Backup-Verzeichnisse – direkt oder unter genau einem Wrapper-Ordner.
@@ -2834,18 +3191,85 @@ class BackupService
 
     /**
      * 4.3.6 (FILES-07): Vergleichsschlüssel eines Archivpfads: Unicode-Form NFC und Kleinbuchstaben (ohne intl bzw. mbstring
-     * nur die verfügbare Stufe).
+     * nur die verfügbare Stufe). `$folding` (4.4.6) schaltet Stufen ab, die das Dateisystem unterscheidet.
+     *
+     * @param array{case: bool, unicode: bool}|null $folding
      */
-    private function restoreArchiveEntryKey(string $path): string
+    private function restoreArchiveEntryKey(string $path, ?array $folding = null): string
     {
-        if (class_exists(\Normalizer::class)) {
+        if (($folding['unicode'] ?? true) && class_exists(\Normalizer::class)) {
             $normalized = \Normalizer::normalize($path, \Normalizer::FORM_C);
             if (is_string($normalized)) {
                 $path = $normalized;
             }
         }
 
+        if (($folding['case'] ?? true) === false) {
+            return $path;
+        }
+
         return function_exists('mb_strtolower') ? mb_strtolower($path, 'UTF-8') : strtolower($path);
+    }
+
+    /**
+     * 4.4.6: Fallen Namen in einem der Verzeichnisse zusammen, die eine Wiederherstellung beschreibt (Arbeitsverzeichnis und die
+     * Ziele symbolisch verlinkter Ordner)?
+     *
+     * @return array{case: bool, unicode: bool}
+     */
+    private function restoreTargetFolding(bool $private): array
+    {
+        $directories = [rtrim((string) ABSPATH, '/\\')];
+        $links = array_map(static fn (string $entry): string => ABSPATH . $entry, self::FILE_BACKUP_DIRECTORIES);
+        if ($private) {
+            $root = PrivateStorageService::getInstance()->root();
+            $directories = [rtrim($root, '/\\')];
+            $links = array_map(static fn (string $area): string => $root . $area, PrivateBackupAreas::all($this->db));
+        }
+        foreach ($links as $link) {
+            $real = is_link($link) ? realpath($link) : false;
+            if ($real !== false && is_dir($real)) {
+                $directories[] = $real;
+            }
+        }
+
+        $result = ['case' => false, 'unicode' => false];
+        foreach (array_unique($directories) as $directory) {
+            $folding = $this->nameFolding($directory);
+            $result = ['case' => $result['case'] || $folding['case'], 'unicode' => $result['unicode'] || $folding['unicode']];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Fragt ein Dateisystem mit zwei Probedateien. Ohne Schreibrecht gilt „fällt zusammen“: lieber vorher ablehnen als beim
+     * Entpacken eine Datei überschreiben.
+     *
+     * @return array{case: bool, unicode: bool}
+     */
+    private function nameFolding(string $directory): array
+    {
+        if (isset($this->nameFolding[$directory])) {
+            return $this->nameFolding[$directory];
+        }
+
+        $result = ['case' => true, 'unicode' => true];
+        $probe = '';
+        try {
+            $probe = $this->createProtectedRestoreDirectory($directory, self::RESTORE_STAGE_PREFIX);
+            if (@file_put_contents($probe . '/probe', '') !== false && @file_put_contents($probe . "/prob\u{E4}", '') !== false) {
+                clearstatcache();
+                $result = ['case' => file_exists($probe . '/PROBE'), 'unicode' => file_exists($probe . "/proba\u{308}")];
+            }
+        } catch (\Throwable) {
+        } finally {
+            if ($probe !== '') {
+                $this->removeDirectory($probe);
+            }
+        }
+
+        return $this->nameFolding[$directory] = $result;
     }
 
     /**
@@ -2951,6 +3375,28 @@ class BackupService
             if (is_link($targetPath)) {
                 $this->resolveLinkedRestoreTarget((string) $entry, $targetPath, (int) ($inspection['directory_bytes'][$entry] ?? 0));
             }
+        }
+    }
+
+    /** @param list<string> $areas */
+    private function assertRestorablePrivateArchive(string $archivePath, array $areas): void
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($archivePath) !== true) {
+            throw new \RuntimeException('Archiv der privaten Dateien konnte nicht geöffnet werden.');
+        }
+        try {
+            $inspection = $this->inspectRestoreArchive($zip, $areas);
+        } finally {
+            $zip->close();
+        }
+        if (!$inspection['valid']) {
+            throw new \RuntimeException('Archiv der privaten Dateien kann nicht wiederhergestellt werden: ' . $inspection['reason']);
+        }
+        $storage = PrivateStorageService::getInstance();
+        $this->resolveLinkedRestoreTarget('private', $storage->root(), $inspection['uncompressed_bytes']);
+        foreach ((array) ($inspection['directories'] ?? []) as $area) {
+            $this->resolveLinkedRestoreTarget($area, $storage->path($area), (int) ($inspection['directory_bytes'][$area] ?? 0));
         }
     }
 
@@ -3113,6 +3559,36 @@ class BackupService
         return $result;
     }
 
+    private function cleanupAllRestoreDirectories(): void
+    {
+        foreach ($this->restoreWorkParents() as $parent) {
+            $this->cleanupStaleRestoreDirectories($parent);
+        }
+    }
+
+    /**
+     * Verzeichnisse, in denen eine Wiederherstellung Arbeitsordner anlegt: CMS-Verzeichnis, seit 4.4.6 auch der private Speicher
+     * mit seinen Bereichen.
+     *
+     * @return list<string>
+     */
+    private function restoreWorkParents(): array
+    {
+        $parents = [(string) ABSPATH];
+        try {
+            $root = PrivateStorageService::getInstance()->root();
+            $parents[] = $root;
+            foreach (PrivateBackupAreas::all($this->db) as $area) {
+                if (is_dir($root . $area)) {
+                    $parents[] = $root . $area;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return $parents;
+    }
+
     /** Audit 4.3 F7-4: Reste für Admin-Ansicht und Sicherheits-Audit (alte Staging- und Rückfall-Verzeichnisse mit Inhalt). */
     private function countRestoreLeftovers(string $parentDir): int
     {
@@ -3155,7 +3631,9 @@ class BackupService
             return true;
         }
 
-        return array_intersect($this->listDirectoryEntries($path), self::FILE_BACKUP_DIRECTORIES) !== [];
+        // `content` ist der Inhalt eines Bereichs im privaten Speicher (swapLinkedDirectoryContents()).
+        return array_intersect($this->listDirectoryEntries($path), self::FILE_BACKUP_DIRECTORIES) !== []
+            || $this->listDirectoryEntries($path . DIRECTORY_SEPARATOR . 'content') !== [];
     }
 
     private function buildManagedTemporaryPath(string $parentDir, string $prefix): string
@@ -3172,7 +3650,7 @@ class BackupService
     /**
      * @return array<string, array<string, string>>
      */
-    private function buildBackupChecksums(string $backupPath, string $databaseFile, string $filesFile = ''): array
+    private function buildBackupChecksums(string $backupPath, string $databaseFile, string $filesFile = '', string $privateFile = ''): array
     {
         $checksums = [];
 
@@ -3192,6 +3670,11 @@ class BackupService
                     'value' => $filesHash,
                 ];
             }
+        }
+
+        $privateHash = $privateFile !== '' ? $this->calculateFileHash($backupPath . $privateFile) : '';
+        if ($privateHash !== '') {
+            $checksums['private'] = ['algorithm' => self::BACKUP_HASH_ALGORITHM, 'value' => $privateHash];
         }
 
         return $checksums;
@@ -3287,13 +3770,14 @@ class BackupService
     }
 
     /**
+     * @param list<string>|null $areas Bereiche des privaten Teils, null = Datei-Archiv
      * @return array<string, string>
      */
-    private function buildFilesArchiveValidationCheck(string $archivePath): array
+    private function buildFilesArchiveValidationCheck(string $archivePath, string $label = 'Datei-Archiv Struktur', ?array $areas = null): array
     {
         if (!extension_loaded('zip')) {
             return [
-                'label' => 'Datei-Archiv Struktur',
+                'label' => $label,
                 'status' => 'warning',
                 'current' => 'ZIP nicht verfügbar',
                 'expected' => 'Archiv lesbar',
@@ -3305,7 +3789,7 @@ class BackupService
         $openResult = $zip->open($archivePath);
         if ($openResult !== true) {
             return [
-                'label' => 'Datei-Archiv Struktur',
+                'label' => $label,
                 'status' => 'blocked',
                 'current' => 'Nicht lesbar',
                 'expected' => 'Archiv lesbar',
@@ -3314,7 +3798,7 @@ class BackupService
         }
 
         try {
-            $inspection = $this->inspectRestoreArchive($zip);
+            $inspection = $this->inspectRestoreArchive($zip, $areas);
         } finally {
             $zip->close();
         }
@@ -3327,12 +3811,53 @@ class BackupService
         }
 
         return [
-            'label' => 'Datei-Archiv Struktur',
+            'label' => $label,
             'status' => $inspection['valid'] ? 'ok' : 'blocked',
             'current' => $inspection['entries'] . ' Einträge',
             'expected' => 'Nur erlaubte Restore-Pfade',
             'detail' => $detail,
         ];
+    }
+
+    /**
+     * 4.4.6: privater Teil und ausgelassene Links einer Vollsicherung. Fehlt der Teil (Sicherung einer älteren Version), ist das
+     * ein Hinweis und keine Sperre: Datenbank und Dateien bleiben einspielbar.
+     *
+     * @param array<string, mixed> $record
+     * @return list<array<string, string>>
+     */
+    private function buildPrivateValidationChecks(array $record, ?string &$workspace): array
+    {
+        if ((string) ($record['type'] ?? '') !== 'full') {
+            return [];
+        }
+
+        $checks = [];
+        $path = $this->resolveBackupFilesArchivePath($record, 'private');
+        if (!array_key_exists('private', $record)) {
+            $checks[] = ['label' => 'Private Dateien', 'status' => 'warning', 'current' => 'Nicht enthalten', 'expected' => 'Eigener Archivteil',
+                'detail' => $this->missingPrivatePartMessage()];
+        } elseif ($record['private'] === '') {
+            $checks[] = ['label' => 'Private Dateien', 'status' => 'ok', 'current' => 'Keine vorhanden', 'expected' => 'Eigener Archivteil',
+                'detail' => 'Zum Zeitpunkt der Sicherung gab es keine Dateien im privaten Speicher.'];
+        } elseif ($path !== '') {
+            [$checks[]] = $this->buildFileHashValidationCheck('Private Dateien SHA-256', $path, (string) ($record['checksums']['private']['value'] ?? ''));
+            [$readablePath, $decryptionCheck] = $this->buildDecryptionValidationCheck('Private Dateien', $record, $path, $workspace);
+            if ($decryptionCheck !== null) {
+                $checks[] = $decryptionCheck;
+            }
+            if ($readablePath !== '') {
+                $checks[] = $this->buildFilesArchiveValidationCheck($readablePath, 'Private Dateien Struktur', PrivateBackupAreas::filter((array) ($record['private_areas'] ?? [])));
+            }
+        }
+
+        $links = is_array($record['skipped_links'] ?? null) ? $record['skipped_links'] : [];
+        if ((int) ($links['count'] ?? 0) > 0) {
+            $checks[] = ['label' => 'Symbolische Links', 'status' => 'warning', 'current' => (int) $links['count'] . ' ausgelassen', 'expected' => 'Keine',
+                'detail' => $this->describeSkippedLinks($links)];
+        }
+
+        return $checks;
     }
 
     /**
@@ -3762,7 +4287,7 @@ class BackupService
 
         try {
             // Audit 4.3 F7-4: Reste abgebrochener Datei-Wiederherstellungen bei jedem Lauf unter der Sperre aufräumen.
-            $this->cleanupStaleRestoreDirectories((string) ABSPATH);
+            $this->cleanupAllRestoreDirectories();
 
             return $work();
         } finally {
@@ -3867,7 +4392,7 @@ class BackupService
             'unencrypted_backups' => $this->countUnencryptedBackups(),
             'legacy_webroot_backups' => $this->countLegacyWebrootBackups(),
             // Audit 4.3 F7-4: Arbeitsverzeichnisse abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
-            'restore_leftovers' => $this->countRestoreLeftovers((string) ABSPATH),
+            'restore_leftovers' => array_sum(array_map(fn (string $parent): int => $this->countRestoreLeftovers($parent), $this->restoreWorkParents())),
         ];
     }
 
@@ -3879,7 +4404,7 @@ class BackupService
         $count = 0;
         foreach (array_keys($this->collectBackupCandidates()) as $item) {
             $record = $this->readBackupRecord((string) $item);
-            if ($record === null || (empty($record['database_available']) && empty($record['files_available']))) {
+            if ($record === null || (empty($record['database_available']) && empty($record['files_available']) && empty($record['private_available']))) {
                 continue;
             }
 

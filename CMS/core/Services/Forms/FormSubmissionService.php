@@ -374,11 +374,13 @@ final class FormSubmissionService
 
     /**
      * Endgültig löschen inklusive hochgeladener Dateien.
+     *
+     * @param list<array<string, mixed>>|null $files schon gelesene Zeilen aus files(); null = selbst lesen
      */
-    public function deletePermanently(int $id, bool $purgeMails = true): bool
+    public function deletePermanently(int $id, bool $purgeMails = true, ?array $files = null): bool
     {
         $uploads = FormUploadService::getInstance();
-        foreach ($this->files($id) as $file) {
+        foreach ($files ?? $this->files($id) as $file) {
             $uploads->deleteStoredFile($file);
         }
         $deleted = $this->db->execute("DELETE FROM {$this->table} WHERE id = ?", [$id])->rowCount() > 0;
@@ -395,16 +397,40 @@ final class FormSubmissionService
      *
      * @param list<int> $ids
      */
-    private function purgeQueuedMails(array $ids): void
+    private function purgeQueuedMails(array $ids): bool
     {
+        $complete = true;
         $sources = array_map(static fn (int $id): string => FormMailer::queueSource($id), array_values(array_filter($ids, static fn (int $id): bool => $id > 0)));
         foreach (array_chunk($sources, 200) as $chunk) {
             try {
                 $this->db->execute("DELETE FROM {$this->db->getPrefix()}mail_queue WHERE source IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ')', $chunk);
             } catch (\Throwable $e) {
                 \CMS\Logger::instance()->withChannel('forms')->warning('Mails zu gelöschten Formulareingängen konnten nicht entfernt werden.', ['exception' => $e::class]);
+                $complete = false;
             }
         }
+
+        return $complete;
+    }
+
+    /**
+     * Mails der genannten Eingänge entfernen, soweit sie im Papierkorb liegen (Vorarbeit für das endgültige Löschen, 4.4.6).
+     *
+     * @param list<int> $ids
+     * @return list<int> Eingänge, deren Mails entfernt sind
+     */
+    public function purgeMailsOfTrashed(array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
+        if ($ids === []) {
+            return [];
+        }
+        $trashed = array_map('intval', $this->db->get_col(
+            "SELECT id FROM {$this->table} WHERE status = 'trash' AND id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')',
+            $ids
+        ) ?: []);
+
+        return $trashed !== [] && $this->purgeQueuedMails($trashed) ? $trashed : [];
     }
 
     /**
@@ -440,12 +466,35 @@ final class FormSubmissionService
      */
     public function files(int $submissionId): array
     {
-        $rows = $this->db->get_results(
-            "SELECT * FROM {$this->filesTable} WHERE submission_id = ? ORDER BY id ASC",
-            [$submissionId]
-        ) ?: [];
+        return $this->filesFor([$submissionId])[$submissionId] ?? [];
+    }
 
-        return array_map(static fn(object $row): array => [
+    /**
+     * Dateien mehrerer Eingänge gesammelt.
+     *
+     * @param list<int> $submissionIds
+     * @return array<int, list<array<string, mixed>>> Eingang => Dateien
+     */
+    private function filesFor(array $submissionIds): array
+    {
+        $files = [];
+        foreach (array_chunk($submissionIds, 500) as $chunk) {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->filesTable} WHERE submission_id IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ') ORDER BY id ASC',
+                $chunk
+            ) ?: [];
+            foreach ($rows as $row) {
+                $files[(int) $row->submission_id][] = self::hydrateFile($row);
+            }
+        }
+
+        return $files;
+    }
+
+    /** @return array<string, mixed> */
+    private static function hydrateFile(object $row): array
+    {
+        return [
             'id' => (int) $row->id,
             'submission_id' => (int) $row->submission_id,
             'field_name' => (string) $row->field_name,
@@ -454,7 +503,7 @@ final class FormSubmissionService
             'mime_type' => (string) $row->mime_type,
             'size_bytes' => (int) $row->size_bytes,
             'created_at' => (string) $row->created_at,
-        ], $rows);
+        ];
     }
 
     /**
@@ -655,10 +704,11 @@ final class FormSubmissionService
             $params
         ) ?: [];
 
+        $files = $this->filesFor(array_map(static fn (object $row): int => (int) $row->id, $rows));
         $result = [];
         foreach ($rows as $row) {
             $submission = self::hydrate($row);
-            $submission['files'] = $this->files((int) $submission['id']);
+            $submission['files'] = $files[(int) $submission['id']] ?? [];
             $result[] = $submission;
         }
 

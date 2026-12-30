@@ -104,7 +104,7 @@ $cookieManagerConfig = [
                                     </select>
                                 </div>
                                 <div class="col-md-6">
-                                    <?php $cookiePrimaryColor = preg_match('/^#[a-f0-9]{6}$/i', (string)($settings['cookie_primary_color'] ?? '')) === 1 ? (string)$settings['cookie_primary_color'] : '#3b82f6'; ?>
+                                    <?php $cookiePrimaryColor = preg_match('/^#[a-f0-9]{6}$/i', (string)($settings['cookie_primary_color'] ?? '')) === 1 ? (string)$settings['cookie_primary_color'] : \CMS\Services\CookieConsentService::DEFAULT_PRIMARY_COLOR; ?>
                                     <label class="form-label" for="cookie-primary-color">Akzentfarbe (Buttons)</label>
                                     <input type="color" id="cookie-primary-color" name="cookie_primary_color" class="form-control form-control-color" value="<?php echo htmlspecialchars($cookiePrimaryColor); ?>">
                                 </div>
@@ -127,11 +127,29 @@ $cookieManagerConfig = [
                                 </div>
                                 <div class="col-md-4">
                                     <label for="fld-cookie_lifetime_days" class="form-label">Cookie-Laufzeit (Tage)</label>
-                                    <input id="fld-cookie_lifetime_days" type="number" name="cookie_lifetime_days" class="form-control" min="1" max="365" value="<?php echo (int)($settings['cookie_lifetime_days'] ?: 182); ?>">
+                                    <input id="fld-cookie_lifetime_days" type="number" required name="cookie_lifetime_days" class="form-control" min="1" max="365" value="<?php echo (int)($settings['cookie_lifetime_days'] ?: 182); ?>">
                                 </div>
                                 <div class="col-12">
                                     <label for="fld-cookie_banner_text" class="form-label">Banner-Text</label>
                                     <textarea id="fld-cookie_banner_text" name="cookie_banner_text" class="form-control" rows="3"><?php echo htmlspecialchars($settings['cookie_banner_text'] ?? ''); ?></textarea>
+                                </div>
+                                <div class="col-12">
+                                    <details<?php echo implode('', array_map(static fn (string $key): string => (string)($settings[$key . '_en'] ?? ''), ['cookie_banner_text', 'cookie_accept_text', 'cookie_reject_text', 'cookie_essential_text'])) !== '' ? ' open' : ''; ?>>
+                                        <summary>Texte für englische Seiten</summary>
+                                        <div class="row g-3 mt-0">
+                                            <?php foreach (['cookie_accept_text' => 'Akzeptieren-Button', 'cookie_reject_text' => 'Ablehnen-Button', 'cookie_essential_text' => 'Nur Essenzielle-Button'] as $textKey => $textLabel): ?>
+                                                <div class="col-md-4">
+                                                    <label for="fld-<?php echo $textKey; ?>_en" class="form-label"><?php echo $textLabel; ?> (Englisch)</label>
+                                                    <input id="fld-<?php echo $textKey; ?>_en" type="text" name="<?php echo $textKey; ?>_en" class="form-control" maxlength="80" value="<?php echo htmlspecialchars((string)($settings[$textKey . '_en'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                                                </div>
+                                            <?php endforeach; ?>
+                                            <div class="col-12">
+                                                <label for="fld-cookie_banner_text_en" class="form-label">Banner-Text (Englisch)</label>
+                                                <textarea id="fld-cookie_banner_text_en" name="cookie_banner_text_en" class="form-control" rows="3" aria-describedby="fld-cookie_banner_text_en-hint"><?php echo htmlspecialchars((string)($settings['cookie_banner_text_en'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
+                                                <div class="form-hint" id="fld-cookie_banner_text_en-hint">Leer = englischer Standardtext. Hast Du oben einen eigenen deutschen Text eingetragen, erscheint dieser auch auf englischen Seiten, bis Du hier einen englischen angibst.</div>
+                                            </div>
+                                        </div>
+                                    </details>
                                 </div>
                                 <div class="col-12">
                                     <div class="alert alert-info mb-0">
@@ -199,7 +217,7 @@ $cookieManagerConfig = [
                                 </div>
                                 <div class="col-md-6">
                                     <label for="fld-cookie_matomo_log_retention_days" class="form-label">Log-Löschung / Aufbewahrung (Tage)</label>
-                                    <input id="fld-cookie_matomo_log_retention_days" type="number" name="cookie_matomo_log_retention_days" class="form-control" min="1" max="3650" value="<?php echo (int)(($settings['cookie_matomo_log_retention_days'] ?? '') !== '' ? $settings['cookie_matomo_log_retention_days'] : 180); ?>">
+                                    <input id="fld-cookie_matomo_log_retention_days" type="number" required name="cookie_matomo_log_retention_days" class="form-control" min="1" max="3650" value="<?php echo (int)(($settings['cookie_matomo_log_retention_days'] ?? '') !== '' ? $settings['cookie_matomo_log_retention_days'] : 180); ?>">
                                     <div class="form-hint">Beispiel: 180 für 6 Monate oder 365 für 1 Jahr.</div>
                                 </div>
                                 <div class="col-md-6">

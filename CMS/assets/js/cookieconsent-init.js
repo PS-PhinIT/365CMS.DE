@@ -185,6 +185,24 @@
         return window.CMS_COOKIECONSENT_CONFIG || {};
     }
 
+    // Texte kommen vom Server in der Sprache der Seite (CookieConsentService::CLIENT_TEXTS).
+    function t(key) {
+        var texts = getConfig().texts;
+        return texts && typeof texts[key] === 'string' ? texts[key] : '';
+    }
+
+    // Name einer Kategorie wie im Dialog, ersatzweise ihr Kürzel.
+    function categoryLabel(slug) {
+        if (slug === 'necessary') {
+            return t('category_necessary') || slug;
+        }
+        var sections = Array.isArray(getConfig().sections) ? getConfig().sections : [];
+        var match = sections.filter(function (section) {
+            return section && section.linkedCategory === slug && section.title;
+        })[0];
+        return match ? String(match.title) : slug;
+    }
+
     function getConsentApi() {
         return consentApi;
     }
@@ -298,7 +316,7 @@
             fragment.appendChild(createElement('div', { className: 'cmp-cookie-service' }, [
                 createElement('div', {
                     className: 'cmp-cookie-service__meta',
-                    text: 'Für diese Kategorie sind aktuell keine Einzelservices hinterlegt.'
+                    text: t('service_none')
                 })
             ]));
             return fragment;
@@ -312,11 +330,11 @@
 
             fragment.appendChild(createElement('div', { className: 'cmp-cookie-service' }, [
                 createElement('div', { className: 'cmp-cookie-service__title' }, [
-                    createElement('span', { text: label || 'Service' })
+                    createElement('span', { text: label || t('service') })
                 ]),
                 createElement('div', {
                     className: 'cmp-cookie-service__meta',
-                    text: 'Wird mit dieser Kategorie gemeinsam freigegeben.'
+                    text: t('service_shared')
                 })
             ]));
         });
@@ -343,7 +361,7 @@
             var titleBlock = createElement('div', {}, [
                 createElement('h3', {
                     className: 'cmp-cookie-section__title',
-                    text: section && section.title ? section.title : 'Kategorie'
+                    text: section && section.title ? section.title : t('category')
                 }),
                 createElement('p', {
                     className: 'cmp-cookie-section__description',
@@ -364,13 +382,13 @@
                     }),
                     createElement('span', {
                         className: 'cmp-cookie-section__badge',
-                        text: required ? 'Immer aktiv' : 'Optional'
+                        text: required ? t('always_active') : t('optional')
                     })
                 ]));
             } else {
                 topChildren.push(createElement('span', {
                     className: 'cmp-cookie-section__badge',
-                    text: 'Info'
+                    text: t('info')
                 }));
             }
 
@@ -400,23 +418,23 @@
         // Audit 4.3.6 (REFS-18): Der Server liefert nur eine veröffentlichte Datenschutzerklärung (oder eine externe Adresse);
         // ohne sie bleibt der Link weg statt auf ein festes /datenschutz (404) zu zeigen.
         var policyUrl = typeof cfg.policyUrl === 'string' ? cfg.policyUrl : '';
-        var primaryColor = cfg.primaryColor || '#3b82f6';
+        var primaryColor = cfg.primaryColor || '#2563eb';
         var policyLink = policyUrl !== '' ? createElement('a', {
-            text: 'Datenschutz',
+            text: t('privacy'),
             attributes: { href: policyUrl }
         }) : null;
         var modalPolicyLink = policyUrl !== '' ? createElement('a', {
-            text: 'Datenschutzerklärung',
+            text: t('privacy_policy'),
             attributes: { href: policyUrl }
         }) : null;
         // Audit 4.2.0 (AP-17.6): Der Banner liegt über dem Seitenfuß und verdeckt dessen Links. Das Impressum muss
         // auch vor der Entscheidung erreichbar sein, deshalb steht es neben dem Datenschutz-Link im Banner und im Dialog.
         var imprintUrl = typeof cfg.imprintUrl === 'string' ? cfg.imprintUrl : '';
         var imprintLink = function () {
-            return createElement('a', { text: 'Impressum', attributes: { href: imprintUrl } });
+            return createElement('a', { text: t('imprint'), attributes: { href: imprintUrl } });
         };
         var bannerTextChildren = [
-            document.createTextNode(cfg.bannerText || 'Wir nutzen Cookies für eine optimale Website-Erfahrung.')
+            document.createTextNode(cfg.bannerText || '')
         ];
         if (policyLink) {
             bannerTextChildren.push(document.createTextNode(' '), policyLink);
@@ -429,10 +447,10 @@
         var closeButton = createElement('button', {
             className: 'cmp-cookie-modal__close',
             text: '×',
-            attributes: { type: 'button', 'aria-label': 'Schließen' },
+            attributes: { type: 'button', 'aria-label': t('close') },
             dataset: { cmsConsentClose: '1' }
         });
-        var essentialText = cfg.essentialText || cfg.rejectText || 'Nur Essenzielle';
+        var essentialText = cfg.essentialText || cfg.rejectText;
 
         root.id = 'cms-cookie-consent-root';
         root.style.setProperty('--cms-cc-primary', primaryColor);
@@ -441,13 +459,13 @@
         banner.className = 'cmp-cookie-banner' + (cfg.position === 'center' ? ' cmp-cookie-banner--center' : '');
         banner.appendChild(createElement('h2', {
             className: 'cmp-cookie-banner__title',
-            text: '🍪 Cookie-Einstellungen'
+            text: '🍪 ' + t('banner_title')
         }));
         banner.appendChild(bannerText);
         banner.appendChild(createElement('div', { className: 'cmp-cookie-banner__actions' }, [
             createElement('button', {
                 className: 'cmp-cookie-button cmp-cookie-button--primary',
-                text: cfg.acceptText || 'Akzeptieren',
+                text: cfg.acceptText,
                 attributes: { type: 'button' },
                 dataset: { cmsConsentButton: 'accept-all' }
             }),
@@ -459,7 +477,7 @@
             }),
             createElement('button', {
                 className: 'cmp-cookie-button cmp-cookie-button--ghost',
-                text: 'Einstellungen',
+                text: t('settings'),
                 attributes: { type: 'button' },
                 dataset: { cmsConsentButton: 'preferences' }
             })
@@ -479,12 +497,12 @@
                 createElement('div', {}, [
                     createElement('h2', {
                         className: 'cmp-cookie-banner__title',
-                        text: 'Cookie-Präferenzen',
+                        text: t('modal_title'),
                         attributes: { id: 'cmp-cookie-modal-title' }
                     }),
                     createElement('p', {
                         className: 'cmp-cookie-banner__text',
-                        text: 'Wähle aus, welche optionalen Kategorien auf dieser Website aktiviert werden dürfen.'
+                        text: t('modal_intro')
                     })
                 ]),
                 closeButton
@@ -492,26 +510,26 @@
             modalBody,
             createElement('div', { className: 'cmp-cookie-modal__footer' }, [
                 createElement('div', { className: 'cmp-cookie-modal__meta text-secondary small' }, (modalPolicyLink ? [
-                    document.createTextNode('Mehr Details findest du in der '),
+                    document.createTextNode(t('more_details') + ' '),
                     modalPolicyLink,
                     document.createTextNode('.')
                 ] : []).concat(imprintUrl !== '' ? [document.createTextNode(modalPolicyLink ? ' ' : ''), imprintLink()] : [])),
                 createElement('div', { className: 'cmp-cookie-modal__actions' }, [
                     createElement('button', {
                         className: 'cmp-cookie-button cmp-cookie-button--secondary',
-                        text: cfg.essentialText || 'Nur Essenzielle',
+                        text: essentialText,
                         attributes: { type: 'button' },
                         dataset: { cmsConsentButton: 'essential' }
                     }),
                     createElement('button', {
                         className: 'cmp-cookie-button cmp-cookie-button--ghost',
-                        text: 'Auswahl speichern',
+                        text: t('save'),
                         attributes: { type: 'button' },
                         dataset: { cmsConsentButton: 'save' }
                     }),
                     createElement('button', {
                         className: 'cmp-cookie-button cmp-cookie-button--primary',
-                        text: cfg.acceptText || 'Akzeptieren',
+                        text: cfg.acceptText,
                         attributes: { type: 'button' },
                         dataset: { cmsConsentButton: 'accept-all' }
                     })
@@ -783,16 +801,16 @@
         if (statusText) {
             if (!preferences) {
                 page.setAttribute('data-cms-consent-state', 'unavailable');
-                statusText.textContent = 'Consent-Status derzeit nicht verfügbar';
+                statusText.textContent = t('status_none');
             } else if (acceptType === 'all') {
                 page.setAttribute('data-cms-consent-state', 'all');
-                statusText.textContent = 'Alle optionalen Kategorien sind akzeptiert';
+                statusText.textContent = t('status_all');
             } else if (acceptType === 'necessary') {
                 page.setAttribute('data-cms-consent-state', 'necessary');
-                statusText.textContent = 'Nur essenzielle Kategorien sind aktiv';
+                statusText.textContent = t('status_necessary');
             } else {
                 page.setAttribute('data-cms-consent-state', 'custom');
-                statusText.textContent = 'Individuelle Auswahl gespeichert';
+                statusText.textContent = t('status_custom');
             }
         } else if (preferences) {
             page.setAttribute('data-cms-consent-state', acceptType === 'all' ? 'all' : (acceptType === 'necessary' ? 'necessary' : 'custom'));
@@ -802,10 +820,10 @@
 
         if (statusDetail) {
             if (!preferences) {
-                statusDetail.textContent = 'Die Einstellungen können angezeigt werden, sobald das Consent-Tool initialisiert wurde.';
+                statusDetail.textContent = t('status_none_detail');
             } else {
-                statusDetail.textContent = 'Aktiv: ' + (acceptedCategories.length ? acceptedCategories.join(', ') : 'keine optionalen Kategorien')
-                    + (rejectedCategories.length ? ' · Abgelehnt: ' + rejectedCategories.join(', ') : '');
+                statusDetail.textContent = t('status_active') + ': ' + acceptedCategories.map(categoryLabel).join(', ')
+                    + (rejectedCategories.length ? ' · ' + t('status_rejected') + ': ' + rejectedCategories.map(categoryLabel).join(', ') : '');
             }
         }
 
@@ -817,7 +835,7 @@
             }
 
             if (slug === 'necessary') {
-                element.textContent = 'Immer aktiv';
+                element.textContent = t('always_active');
                 if (card) {
                     card.setAttribute('data-cms-consent-category-state', 'always');
                 }
@@ -825,7 +843,7 @@
             }
 
             if (acceptedCategories.indexOf(slug) !== -1) {
-                element.textContent = 'Akzeptiert';
+                element.textContent = t('status_accepted');
                 if (card) {
                     card.setAttribute('data-cms-consent-category-state', 'accepted');
                 }
@@ -833,14 +851,14 @@
             }
 
             if (rejectedCategories.indexOf(slug) !== -1) {
-                element.textContent = 'Abgelehnt';
+                element.textContent = t('status_rejected');
                 if (card) {
                     card.setAttribute('data-cms-consent-category-state', 'rejected');
                 }
                 return;
             }
 
-            element.textContent = 'Noch nicht gewählt';
+            element.textContent = t('status_pending');
             if (card) {
                 card.setAttribute('data-cms-consent-category-state', 'pending');
             }

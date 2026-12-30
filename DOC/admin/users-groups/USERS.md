@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -75,6 +75,8 @@ Umgesetzt in `CMS/core/Services/EmailChangeService.php`.
 **Überall abmelden** (`action=revoke_sessions`) meldet den Benutzer auf allen Geräten ab und macht ausgestellte API-Tokens (Access und Refresh) ungültig, ohne das Passwort zu ändern, etwa bei Verdacht auf eine übernommene Sitzung. `Auth::revokeAllSessions()` erhöht dazu die Token-Version (`user_meta` `auth_token_version`) und löscht die Sitzungszeilen; Audit-Eintrag `sessions_revoked`. Ein neues Passwort beendet die anderen Sitzungen weiterhin automatisch.
 
 ### Löschen
+
+Seit 4.4.6 beendet das endgültige Löschen zuerst die Abos des Kontos bei Stripe und Mollie. Gelingt das nicht, wird trotzdem gelöscht; die Meldung und der Alarm `payment.recurring_open:<abo>` nennen das Abo, das beim Anbieter von Hand zu beenden ist.
 
 Beim endgültigen Löschen werden Benutzer und Metadaten (per `ON DELETE CASCADE`) entfernt; offene DSGVO-Löschanträge des Benutzers werden aufgeräumt. Seit 4.3.6 löst das endgültige Löschen vorher den Hook `dsgvo_delete_data` aus, wie ein ausgeführter Löschantrag: Formulareingänge, Newsletter-Abonnement, Feed-Abo und -Digest, Community-Daten, Datenschutz-Exportdateien und der Sperrvermerk der Rechnungen werden damit behandelt. Daten ohne Kontobezug (etwa Formulareingänge als Gast, Newsletter, Digests) werden nur über eine **bestätigte** E-Mail-Adresse zugeordnet (`EmailVerificationService::matchableEmail()`); bei unbestätigter Adresse bleiben sie stehen und müssen über einen Löschantrag mit ausdrücklicher Bestätigung gelöscht werden. Seit 4.2.17 löscht `UserDataEraser` zusätzlich Sitzungsregister, Passkeys, SSO-Verknüpfungen, Passwort-Verlauf, Abos samt Nutzung, Gruppenzuordnung und KI-Nutzung, seit 4.3.6 auch kontobezogene Theme-Anpassungen, offene Passwort-Links und Anmeldeversuche des Kontos (über Adresse, Benutzername und die kontobezogenen Sperrschlüssel) sowie die Upload-Ordner `uploads/member/user-<id>/` und `uploads/editorjs/user-<id>/` samt Medienzeilen (unumkehrbar; Beiträge zeigen statt solcher Bilder „Bild entfernt“). Seitenaufrufe, Core Web Vitals und Funktionsnutzung bleiben ohne Kontobezug. Bestellungen, Rechnungen und Protokolle bleiben erhalten. Allgemeine Seiten und Beiträge bleiben erhalten. Kommentare behalten ihren Text, verlieren aber Name, E-Mail, IP und Kontobezug und erscheinen unter „Gelöschtes Konto“. Community-Daten werden durch `CommunityPrivacy` zusätzlich über den Hook `cms_user_deleted` behandelt: Standard ist Anonymisieren, alternativ können eigene Beitragsinhalte nach `erase_mode = delete` entleert und aus der Community-Suche entfernt werden. Für DSGVO-konforme Löschungen mit Nachweis den Weg über [../legal/DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md) nutzen.
 

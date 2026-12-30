@@ -126,7 +126,7 @@ function cms_admin_not_found_monitor_handle_action(RedirectManagerModule $module
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), 'admin_redirect_manager')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_redirect_manager')) {
         cms_admin_not_found_monitor_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
         cms_admin_not_found_monitor_redirect(cms_admin_not_found_monitor_default_redirect());
     }

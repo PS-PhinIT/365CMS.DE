@@ -4,10 +4,11 @@
  *
  * - Nur **verschlüsselte** Backups (Manifest mit `encryption`, jede Datei beginnt mit `CMSENC2\0`) werden kopiert;
  *   Klartext-Backups lehnt der Dienst mit „Verschlüsselung aktivieren“ ab.
- * - Objektschlüssel: `{prefix}{backupName}/{datei}`; `manifest.json` zuletzt, danach HEAD-Prüfung.
+ * - Objektschlüssel: `{prefix}{backupName}/{datei}`; vor `manifest.json` werden die Größen verglichen (4.4.6), danach HEAD-Prüfung.
  * - Status je Backup in `backup_offsite_uploads` (pending | uploaded | failed | deleted, Versuche, letzter Fehler).
  * - Aufbewahrung offsite: „letzte N“ und/oder „nicht älter als D Tage“, gemessen an der Zeit im Backup-Namen (sonst
- *   an der Änderungszeit der Objekte); das zuletzt erfolgreich hochgeladene Backup wird nie gelöscht.
+ *   an der Änderungszeit der Objekte); das zuletzt hochgeladene und das neueste vollständige Backup werden nie gelöscht.
+ *   Gezählt werden nur vollständige Kopien (manifest.json vorhanden, 4.4.6).
  * - Auslöser: Hook `cms_backup_created` (nach jedem erfolgreichen Backup) und Cron `daily` (Nachholen, höchstens
  *   3 Versuche). Ereignisse: `cms_backup_offsite_uploaded`, `cms_backup_offsite_failed`.
  *
@@ -36,6 +37,8 @@ final class OffsiteBackupService
     public const SETTINGS_GROUP = 'backup_offsite';
     public const TARGET = 's3';
     public const MAX_ATTEMPTS = 3;
+    /** (4.4.6) So lange ohne Änderung gilt ein ausstehender Upload mit verbrauchten Versuchen als abgebrochen. */
+    private const ABANDONED_DAYS = 7;
     private const NAME_PATTERN = '/^[a-z0-9][a-z0-9._-]{2,120}$/i';
     private const FILE_MAGIC = "CMSENC2\0";
     private const SETTING_KEYS = [
@@ -112,6 +115,15 @@ final class OffsiteBackupService
         $current = self::loadStoredSettings();
         $text = static fn (string $key): string => trim(is_scalar($input[$key] ?? null) ? (string) $input[$key] : '');
         $secret = $text('secret_key') !== '' ? $text('secret_key') : (string) ($current['secret_key'] ?? '');
+        $rejected = new \CMS\Http\RejectedInput();
+        // Leeres Feld behält den bisherigen Wert: 0 hieße hier „alle Sicherungen behalten“ (4.4.6).
+        $number = static fn (string $key, string $label, int $min, int $max, int $default): string => (string) $rejected->number(
+            $label,
+            $input[$key] ?? null,
+            $min,
+            $max,
+            is_numeric($current[$key] ?? null) ? (int) $current[$key] : $default
+        );
         $values = [
             'enabled' => !empty($input['enabled']) ? '1' : '0',
             'endpoint' => $text('endpoint'),
@@ -120,12 +132,12 @@ final class OffsiteBackupService
             'prefix' => $text('prefix'),
             'access_key' => $text('access_key'),
             'path_style' => !empty($input['path_style']) ? '1' : '0',
-            'part_size_mb' => (string) max(S3Config::MIN_PART_MB, min(S3Config::MAX_PART_MB, (int) ($input['part_size_mb'] ?? 16) ?: 16)),
+            'part_size_mb' => $number('part_size_mb', 'Teilgröße', S3Config::MIN_PART_MB, S3Config::MAX_PART_MB, 16),
             'storage_class' => strtoupper($text('storage_class')),
             'allow_private_host' => !empty($input['allow_private_host']) ? '1' : '0',
             'insecure_http' => !empty($input['insecure_http']) ? '1' : '0',
-            'keep_last' => (string) max(0, min(365, (int) ($input['keep_last'] ?? 7))),
-            'keep_days' => (string) max(0, min(3650, (int) ($input['keep_days'] ?? 30))),
+            'keep_last' => $number('keep_last', 'Anzahl aufbewahren', 0, 365, 7),
+            'keep_days' => $number('keep_days', 'Tage aufbewahren', 0, 3650, 30),
         ];
         if ($text('prefix') !== '' && S3Config::normalizePrefix($text('prefix')) === '') {
             return ['success' => false, 'error' => 'Präfix: nur Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich und „/“, ohne „..“.'];
@@ -143,7 +155,7 @@ final class OffsiteBackupService
             $settings->set(self::SETTINGS_GROUP, 'secret_key', $secret, true);
         }
 
-        return ['success' => true, 'message' => 'Offsite-Einstellungen gespeichert.'];
+        return $rejected->result('Offsite-Einstellungen gespeichert.');
     }
 
     /**
@@ -165,7 +177,7 @@ final class OffsiteBackupService
     /**
      * Dateien eines lokalen Backups (validierter Name, innerhalb des Backup-Verzeichnisses), manifest.json zuletzt.
      *
-     * @return array{files: list<string>, error?: string}
+     * @return array{files: list<string>, error?: string, attempts?: int} attempts: So viele der {@see MAX_ATTEMPTS} Versuche zählt der Fehler (4.4.6)
      */
     public function backupFiles(string $backupName): array
     {
@@ -174,11 +186,19 @@ final class OffsiteBackupService
         }
         $dir = $this->backupRoot . $backupName . '/';
         $realRoot = realpath($this->backupRoot);
-        $realDir = realpath($dir);
-        if ($realRoot === false || $realDir === false || !str_starts_with($realDir . '/', rtrim($realRoot, '/') . '/') || !is_file($dir . 'manifest.json')) {
-            return ['files' => [], 'error' => 'Backup nicht gefunden.'];
+        if ($realRoot === false || @scandir($realRoot) === false) {
+            return ['files' => [], 'error' => 'Backup-Verzeichnis nicht erreichbar.', 'attempts' => 0];
         }
-        $manifest = json_decode((string) file_get_contents($dir . 'manifest.json'), true);
+        $realDir = realpath($dir);
+        if ($realDir === false || !str_starts_with($realDir . '/', rtrim($realRoot, '/') . '/') || !is_file($dir . 'manifest.json')) {
+            // Gar kein Backup mehr da: vielleicht ist nur das Laufwerk nicht eingehängt, deshalb nicht sofort aufgeben.
+            return ['files' => [], 'error' => 'Backup nicht gefunden.', 'attempts' => (glob($this->backupRoot . '*/manifest.json') ?: []) === [] ? 1 : self::MAX_ATTEMPTS];
+        }
+        $json = @file_get_contents($dir . 'manifest.json');
+        if ($json === false) {
+            return ['files' => [], 'error' => 'manifest.json ist nicht lesbar.', 'attempts' => 1];
+        }
+        $manifest = json_decode($json, true);
         if (!is_array($manifest) || empty($manifest['encryption'])) {
             return ['files' => [], 'error' => 'Nur verschlüsselte Backups werden offsite kopiert – bitte unter Backup-Einstellungen die Verschlüsselung aktivieren.'];
         }
@@ -188,9 +208,13 @@ final class OffsiteBackupService
                 continue;
             }
             $handle = @fopen($dir . $entry, 'rb');
-            $magic = $handle !== false ? (string) fread($handle, strlen(self::FILE_MAGIC)) : '';
+            $magic = $handle !== false ? @fread($handle, strlen(self::FILE_MAGIC)) : false;
             if ($handle !== false) {
                 fclose($handle);
+            }
+            if ($magic === false) {
+                // Vielleicht nur vorübergehend, etwa auf einem Netzlaufwerk: zählt als ein Versuch.
+                return ['files' => [], 'error' => sprintf('Datei „%s“ ist nicht lesbar.', $entry), 'attempts' => 1];
             }
             if ($magic !== self::FILE_MAGIC) {
                 return ['files' => [], 'error' => sprintf('Datei „%s“ ist nicht verschlüsselt – bitte die Verschlüsselung aktivieren und ein neues Backup erstellen.', $entry)];
@@ -215,7 +239,7 @@ final class OffsiteBackupService
         }
         $list = $this->backupFiles($backupName);
         if (isset($list['error'])) {
-            return $this->fail($backupName, $list['error']);
+            return $this->fail($backupName, $list['error'], true, $list['attempts'] ?? self::MAX_ATTEMPTS);
         }
         // FUN-410-24: große Uploads nicht am max_execution_time scheitern lassen (auch aus der Oberfläche).
         if (function_exists('set_time_limit')) {
@@ -226,6 +250,14 @@ final class OffsiteBackupService
         $client = ($this->clientFactory)($config);
         $bytes = 0;
         foreach ($list['files'] as $file) {
+            // (4.4.6) Vor dem Manifest prüfen: Mit ihm gilt eine Kopie als vollständig.
+            $damage = $file === 'manifest.json' ? $this->sizeMismatch($client, $config->prefix, $backupName, $list['files']) : null;
+            if ($damage !== null) {
+                // Das Manifest einer früheren Kopie wiese die beschädigte weiter als vollständig aus.
+                $client->deleteObject($config->prefix . $backupName . '/manifest.json');
+
+                return $this->fail($backupName, $damage);
+            }
             $path = $this->backupRoot . $backupName . '/' . $file;
             $result = $client->uploadFile($config->prefix . $backupName . '/' . $file, $path, $file === 'manifest.json' ? 'application/json' : 'application/octet-stream');
             if (!$result['success']) {
@@ -246,6 +278,38 @@ final class OffsiteBackupService
         $this->fire('cms_backup_offsite_uploaded', $backupName, $bytes);
 
         return ['success' => true, 'bytes' => $bytes, 'files' => count($list['files'])];
+    }
+
+    /**
+     * Vergleicht die Größen der hochgeladenen Dateien mit den lokalen (4.4.6). Kennt der Speicher eine Größe nicht oder darf der
+     * Schlüssel nicht auflisten, gilt die Datei als in Ordnung.
+     *
+     * @param list<string> $files
+     */
+    private function sizeMismatch(S3Client $client, string $prefix, string $backupName, array $files): ?string
+    {
+        $folder = $prefix . $backupName . '/';
+        $listing = $client->listAll($folder);
+        if (!$listing['success']) {
+            return null;
+        }
+        $sizes = array_column($listing['keys'], 'size', 'key');
+        foreach ($files as $file) {
+            if ($file === 'manifest.json') {
+                continue;
+            }
+            $size = $sizes[$folder . $file] ?? null;
+            // Nur ein klares „nicht gefunden“ zählt: Nach einer Netzstörung fiele sonst das Manifest einer guten Kopie weg.
+            if ($size === null && ($client->headObject($folder . $file)['status'] ?? 0) === 404) {
+                return sprintf('%s: fehlt nach dem Upload im Speicher.', $file);
+            }
+            $expected = @filesize($this->backupRoot . $backupName . '/' . $file);
+            if ($size !== null && $size >= 0 && is_int($expected) && $size !== $expected) {
+                return sprintf('%s: unvollständig gespeichert (%d von %d Byte).', $file, $size, $expected);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -373,19 +437,19 @@ final class OffsiteBackupService
     // ── Aufbewahrung ────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Welche Backups (Namen) sollen offsite gelöscht werden? Rein: neuestes zuerst sortiert, $protected nie.
+     * Welche Backups (Namen) sollen offsite gelöscht werden? Rein: neuestes zuerst sortiert, $protected nie (seit 4.4.6 mehrere).
      *
      * @param array<string, int> $backups Name → Zeitstempel (neueste Änderung)
      * @return list<string>
      */
-    public static function retentionVictims(array $backups, int $keepLast, int $keepDays, int $now, string $protected): array
+    public static function retentionVictims(array $backups, int $keepLast, int $keepDays, int $now, string ...$protected): array
     {
         arsort($backups);
         $victims = [];
         $index = 0;
         foreach ($backups as $name => $timestamp) {
             $index++;
-            if ($name === $protected) {
+            if (in_array((string) $name, $protected, true)) {
                 continue;
             }
             $tooMany = $keepLast > 0 && $index > $keepLast;
@@ -433,11 +497,13 @@ final class OffsiteBackupService
         // SEC-410-07: Nur Backups löschen, die diese Installation selbst hochgeladen hat (Statustabelle). Unter einem
         // leeren oder geteilten Präfix lägen sonst fremde Objekte, die zufällig wie ein Backup-Name aussehen.
         $known = [];
+        $abandoned = date('Y-m-d H:i:s', ($this->clock)() - self::ABANDONED_DAYS * 86400);
         foreach ($this->db->get_results(
-            "SELECT backup_name FROM {$this->prefix}backup_offsite_uploads WHERE target = ? AND status IN ('uploaded', 'failed', 'pending')",
+            "SELECT backup_name, status, attempts, updated_at FROM {$this->prefix}backup_offsite_uploads WHERE target = ? AND status IN ('uploaded', 'failed', 'pending')",
             [self::TARGET]
         ) ?: [] as $row) {
-            $known[(string) $row->backup_name] = true;
+            $known[(string) $row->backup_name] = (int) $row->attempts >= self::MAX_ATTEMPTS
+                && ((string) $row->status === 'failed' || ((string) $row->status === 'pending' && (string) $row->updated_at < $abandoned));
         }
         $groups = [];
         $keysByBackup = [];
@@ -454,18 +520,35 @@ final class OffsiteBackupService
             $groups[$name] = max($groups[$name] ?? 0, $timestamp);
             $keysByBackup[$name][] = $object['key'];
         }
+        // (4.4.6) Nur Kopien mit Manifest zählen; sonst verdrängen Reste gescheiterter Uploads gute Sicherungen. Der Status taugt
+        // dafür nicht: Scheitert ein erneuter Upload, liegt die frühere vollständige Kopie noch im Speicher.
+        $complete = array_filter($groups, static fn (string|int $name): bool => in_array($config->prefix . $name . '/manifest.json', $keysByBackup[$name], true), ARRAY_FILTER_USE_KEY);
+        $dated = array_filter(array_map(static fn (string|int $name): ?int => self::nameTimestamp((string) $name), array_combine(array_keys($complete), array_keys($complete))));
+        arsort($dated);
+        $newest = (string) array_key_first($dated);
         $protected = (string) ($this->db->get_var(
             "SELECT backup_name FROM {$this->prefix}backup_offsite_uploads WHERE target = ? AND status = 'uploaded' ORDER BY uploaded_at DESC LIMIT 1",
             [self::TARGET]
         ) ?? '');
+        $victims = self::retentionVictims($complete, (int) $settings['keep_last'], (int) $settings['keep_days'], ($this->clock)(), $protected, $newest);
+        // Reste erst löschen, wenn kein Versuch mehr folgt; ein ausstehender Upload läuft vielleicht noch, nach Tagen aber nicht mehr.
+        $remains = array_map('strval', array_keys(array_filter(array_diff_key($groups, $complete), static fn (string|int $name): bool => $known[$name], ARRAY_FILTER_USE_KEY)));
         $deleted = [];
-        foreach (self::retentionVictims($groups, (int) $settings['keep_last'], (int) $settings['keep_days'], ($this->clock)(), $protected) as $name) {
+        foreach ([...$victims, ...$remains] as $name) {
             $ok = true;
-            foreach ($keysByBackup[$name] ?? [] as $key) {
+            // Das Manifest zuletzt und nur, wenn alles andere weg ist: Sonst gälte der Rest nicht mehr als Kopie und bliebe für immer liegen.
+            $manifest = $config->prefix . $name . '/manifest.json';
+            foreach (array_diff($keysByBackup[$name] ?? [], [$manifest]) as $key) {
                 $ok = $client->deleteObject($key) && $ok;
+            }
+            if ($ok && isset($complete[$name])) {
+                $ok = $client->deleteObject($manifest);
             }
             if ($ok) {
                 $deleted[] = $name;
+            }
+            // Bei Resten bleiben „fehlgeschlagen“ und der Grund stehen.
+            if ($ok && isset($complete[$name])) {
                 $this->db->execute(
                     "UPDATE {$this->prefix}backup_offsite_uploads SET status = 'deleted', updated_at = ? WHERE backup_name = ? AND target = ?",
                     [$this->now(), $name, self::TARGET]
@@ -570,29 +653,30 @@ final class OffsiteBackupService
     }
 
     /**
+     * @param int $attempts zusätzlich gezählte Versuche (4.4.6): Fehler vor dem Upload zählten nie, der Cron meldete sie täglich ohne Ende
      * @return array{success: false, error: string}
      */
-    private function fail(string $backupName, string $error, bool $record = true): array
+    private function fail(string $backupName, string $error, bool $record = true, int $attempts = 0): array
     {
         $error = mb_substr($error, 0, 500);
         if ($record && preg_match(self::NAME_PATTERN, $backupName) === 1) {
             try {
                 $now = $this->now();
-                $exists = (int) $this->db->get_var(
-                    "SELECT COUNT(*) FROM {$this->prefix}backup_offsite_uploads WHERE backup_name = ? AND target = ?",
+                $counted = $this->db->get_var(
+                    "SELECT attempts FROM {$this->prefix}backup_offsite_uploads WHERE backup_name = ? AND target = ?",
                     [$backupName, self::TARGET]
                 );
-                if ($exists > 0) {
+                $total = max((int) $counted, min(self::MAX_ATTEMPTS, (int) $counted + $attempts));
+                if ($counted !== null) {
                     $this->db->execute(
-                        "UPDATE {$this->prefix}backup_offsite_uploads SET status = 'failed', last_error = ?, updated_at = ? WHERE backup_name = ? AND target = ?",
-                        [$error, $now, $backupName, self::TARGET]
+                        "UPDATE {$this->prefix}backup_offsite_uploads SET status = 'failed', last_error = ?, attempts = ?, updated_at = ? WHERE backup_name = ? AND target = ?",
+                        [$error, $total, $now, $backupName, self::TARGET]
                     );
                 } else {
                     $this->db->execute(
                         "INSERT INTO {$this->prefix}backup_offsite_uploads (backup_name, target, object_prefix, status, bytes, files, attempts, last_error, created_at, updated_at)
                          VALUES (?, ?, '', 'failed', 0, 0, ?, ?, ?, ?)",
-                        // Klartext-Backups werden nie offsite kopiert: gleich als „ausgeschöpft“ markieren.
-                        [$backupName, self::TARGET, self::MAX_ATTEMPTS, $error, $now, $now]
+                        [$backupName, self::TARGET, $total, $error, $now, $now]
                     );
                 }
             } catch (\Throwable) {

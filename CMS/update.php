@@ -20,27 +20,32 @@ declare(strict_types=1);
     // 4.3.4 (Audit 4.2 AP-09.3 INFO-4): Tauschjournal eines abgebrochenen Core-Updates = Sperre ohne Ablauf, bis
     // `php CMS/update-recover.php` den halb getauschten Stand auflöst; ein Datenbank-Update darauf migrierte einen halben Core.
     $swapPending = is_file(__DIR__ . '/cache/.update-swap.json');
+    // 4.4.6: Auch ein abgebrochener Datenbank-Import von backup:restore sperrt; ein Datenbank-Update auf dem halben Bestand
+    // legte fehlende Tabellen leer an.
+    $restorePending = !$swapPending && is_file(__DIR__ . '/cache/.restore-journal.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0 && !$swapPending) {
+    if ($lockMtime <= 0 && !$swapPending && !$restorePending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time() && !$swapPending) {
+    if ($lockUntil <= time() && !$swapPending && !$restorePending) {
         return;
     }
     $message = $swapPending
         ? 'Update unterbrochen – Wiederherstellung erforderlich: php CMS/update-recover.php'
-        : 'Ein Core-Update läuft, bitte später erneut versuchen.';
-    if ($swapPending) {
+        : ($restorePending
+            ? 'Eine Wiederherstellung läuft oder wurde abgebrochen; Stand mit: php CMS/cli.php status'
+            : 'Ein Core-Update läuft, bitte später erneut versuchen.');
+    if ($swapPending || $restorePending) {
         $lockUntil = time() + 120;
     }
     if (PHP_SAPI === 'cli') {
         // Dieselben Schlüssel wie bei belegter Sperre `schema`; before/after leer, weil die Datenbank nicht geöffnet wird.
         fwrite(STDOUT, (string) json_encode([
             'success' => false,
-            'error_code' => $swapPending ? 'update_interrupted' : 'update_in_progress',
+            'error_code' => $swapPending ? 'update_interrupted' : ($restorePending ? 'restore_pending' : 'update_in_progress'),
             'message' => $message,
             'before' => new stdClass(),
             'after' => new stdClass(),
@@ -52,7 +57,8 @@ declare(strict_types=1);
     header('Cache-Control: no-store, private');
     header('X-Robots-Tag: noindex');
     header('Content-Type: text/plain; charset=UTF-8');
-    echo $swapPending ? 'Update unterbrochen – Wiederherstellung erforderlich.' : $message;
+    echo $swapPending ? 'Update unterbrochen – Wiederherstellung erforderlich.'
+        : ($restorePending ? 'Eine Sicherung wird wiederhergestellt, bitte später erneut versuchen.' : $message);
     exit;
 })();
 
@@ -89,7 +95,29 @@ if (PHP_SAPI === 'cli') {
     }
 }
 
-$runner = new DatabaseUpdateRunner(Database::instance());
+try {
+    $runner = new DatabaseUpdateRunner(Database::instance());
+} catch (\Throwable $e) {
+    // 4.4.6: Datenbank nicht erreichbar. Meldung ohne den Text der Ausnahme (nennt Host und Benutzer), der steht im Protokoll.
+    error_log('365CMS update.php: ' . $e::class);
+    $message = 'Die Datenbank ist nicht erreichbar oder lehnt die Zugangsdaten ab (config/app.php prüfen).';
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDOUT, (string) json_encode([
+            'success' => false,
+            'error_code' => 'bootstrap_failed',
+            'message' => $message,
+            'before' => new stdClass(),
+            'after' => new stdClass(),
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL);
+        exit(1);
+    }
+    http_response_code(503);
+    header('Retry-After: 120');
+    header('Cache-Control: no-store, private');
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo 'Die Datenbank ist gerade nicht erreichbar.';
+    exit;
+}
 
 if (PHP_SAPI === 'cli') {
     // 4.3.0: Alias von `cli.php schema:status` bzw. `schema:update`: Quelle `cli` in allen Audit-Einträgen und beim Lauf

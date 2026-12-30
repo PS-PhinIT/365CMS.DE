@@ -356,15 +356,17 @@ final class SeoSuiteModule
 
 	public function saveMetaTemplates(array $post): array
 	{
+		$rejected = new \CMS\Http\RejectedInput();
+		$current = $this->loadSettings(['seo_analysis_min_words' => '300', 'seo_analysis_sentence_words' => '24', 'seo_analysis_paragraph_words' => '120']);
 		$this->persistSettings([
 			'seo_site_title_format' => trim((string)($post['site_title_format'] ?? self::META_DEFAULTS['seo_site_title_format'])),
 			'seo_title_separator' => trim((string)($post['title_separator'] ?? self::META_DEFAULTS['seo_title_separator'])),
-			'seo_analysis_min_words' => (string)max(100, (int)($post['analysis_min_words'] ?? 300)),
-			'seo_analysis_sentence_words' => (string)max(12, (int)($post['analysis_sentence_words'] ?? 24)),
-			'seo_analysis_paragraph_words' => (string)max(40, (int)($post['analysis_paragraph_words'] ?? 120)),
+			'seo_analysis_min_words' => (string)$rejected->number('Min. Wörter', $post['analysis_min_words'] ?? null, 100, PHP_INT_MAX, (int)$current['seo_analysis_min_words']),
+			'seo_analysis_sentence_words' => (string)$rejected->number('Max. Wörter pro Satz', $post['analysis_sentence_words'] ?? null, 12, PHP_INT_MAX, (int)$current['seo_analysis_sentence_words']),
+			'seo_analysis_paragraph_words' => (string)$rejected->number('Max. Wörter pro Absatz', $post['analysis_paragraph_words'] ?? null, 40, PHP_INT_MAX, (int)$current['seo_analysis_paragraph_words']),
 		]);
 
-		return ['success' => true, 'message' => 'Meta-Vorlagen und Analyse-Schwellen gespeichert.'];
+		return $rejected->result('Meta-Vorlagen und Analyse-Schwellen gespeichert.');
 	}
 
 	public function saveMetaDefaults(array $post): array
@@ -628,10 +630,12 @@ final class SeoSuiteModule
 
 	public function saveAnalyticsSettings(array $post): array
 	{
+		$numbers = new \CMS\Http\RejectedInput();
+		$current = $this->loadSettings(['seo_analytics_matomo_site_id' => '1', 'seo_analytics_web_vitals_sample_rate' => '100']);
 		$values = [
 			'seo_analytics_ga4_id' => $this->normalizeTrackingId((string)($post['ga4_id'] ?? ''), '/^G-[A-Z0-9\-]+$/i'),
 			'seo_analytics_matomo_url' => $this->normalizeOptionalUrl((string)($post['matomo_url'] ?? ''), false),
-			'seo_analytics_matomo_site_id' => $this->normalizePositiveIntString($post['matomo_site_id'] ?? '1', '1'),
+			'seo_analytics_matomo_site_id' => (string)$numbers->number('Matomo Site-ID', $post['matomo_site_id'] ?? null, 1, PHP_INT_MAX, (int)$current['seo_analytics_matomo_site_id']),
 			'seo_analytics_gtm_id' => $this->normalizeTrackingId((string)($post['gtm_id'] ?? ''), '/^GTM-[A-Z0-9\-]+$/i'),
 			'seo_analytics_fb_pixel_id' => $this->normalizeTrackingId((string)($post['fb_pixel_id'] ?? ''), '/^[0-9]{5,20}$/'),
 			'seo_analytics_exclude_admins' => !empty($post['exclude_admins']) ? '1' : '0',
@@ -639,7 +643,7 @@ final class SeoSuiteModule
 			'seo_analytics_anonymize_ip' => !empty($post['anonymize_ip']) ? '1' : '0',
 			'seo_analytics_consent_mode' => !empty($post['consent_mode']) ? '1' : '0',
 			'seo_analytics_web_vitals_enabled' => !empty($post['web_vitals_enabled']) ? '1' : '0',
-			'seo_analytics_web_vitals_sample_rate' => (string)max(1, min(100, (int)($post['web_vitals_sample_rate'] ?? 100))),
+			'seo_analytics_web_vitals_sample_rate' => (string)$numbers->number('CWV Sample-Rate', $post['web_vitals_sample_rate'] ?? null, 1, 100, (int)$current['seo_analytics_web_vitals_sample_rate']),
 		];
 		$rejected = $this->dropInvalid($values, [
 			'seo_analytics_ga4_id' => ['GA4-Mess-ID', $post['ga4_id'] ?? ''],
@@ -649,15 +653,27 @@ final class SeoSuiteModule
 		]);
 		$this->persistSettings($values);
 
-		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.' . $rejected];
+		return ['success' => true, 'message' => 'Analytics- und Tracking-Einstellungen gespeichert.' . $rejected . $numbers->note()];
 	}
 
 	public function saveSitemapSettings(array $post): array
 	{
+		$rejected = new \CMS\Http\RejectedInput();
+		// 4.4.6: leer oder keine Zahl behält den bisherigen Wert, vorher wurde daraus 0.0.
+		$priority = function (string $field, string $label, string $default) use ($post, $rejected): string {
+			$current = (string)\CMS\Services\OptionStore::getInstance()->get('seo_sitemap_' . $field, $default);
+			if (!is_numeric(trim(str_replace(',', '.', (string)($post[$field] ?? $current))))) {
+				$rejected->reject($label);
+
+				return $current;
+			}
+
+			return $this->normalizeSitemapPriority((string)($post[$field] ?? $current), $default);
+		};
 		$this->persistSettings([
-			'seo_sitemap_pages_priority' => $this->normalizeSitemapPriority((string)($post['pages_priority'] ?? '0.8'), '0.8'),
+			'seo_sitemap_pages_priority' => $priority('pages_priority', 'Pages Priority', '0.8'),
 			'seo_sitemap_pages_changefreq' => $this->normalizeSitemapChangefreq((string)($post['pages_changefreq'] ?? 'weekly'), 'weekly'),
-			'seo_sitemap_posts_priority' => $this->normalizeSitemapPriority((string)($post['posts_priority'] ?? '0.6'), '0.6'),
+			'seo_sitemap_posts_priority' => $priority('posts_priority', 'Posts Priority', '0.6'),
 			'seo_sitemap_posts_changefreq' => $this->normalizeSitemapChangefreq((string)($post['posts_changefreq'] ?? 'monthly'), 'monthly'),
 			// Sitemap-Ping wird von Google (2023) und Bing (2022) nicht mehr angeboten → dauerhaft aus.
 			'seo_sitemap_image_enabled' => !empty($post['image_enabled']) ? '1' : '0',
@@ -670,7 +686,7 @@ final class SeoSuiteModule
 		// FUN-410-52: neue Einstellungen gelten sofort, nicht erst nach dem nächsten Neuaufbau.
 		$this->seoService->invalidateSavedSitemaps();
 
-		return ['success' => true, 'message' => 'Sitemap-Einstellungen gespeichert.'];
+		return ['success' => true, 'message' => 'Sitemap-Einstellungen gespeichert.' . $rejected->note()];
 	}
 
 	private function saveAiCrawlers(array $post): array
@@ -917,13 +933,14 @@ final class SeoSuiteModule
 			}
 		}
 
-		$table = $contentType === 'page' ? 'pages' : 'posts';
-		$this->db->execute(
-			"UPDATE {$this->prefix}{$table} SET meta_title = ?, meta_description = ? WHERE id = ?",
-			[trim((string)($post['meta_title'] ?? '')), trim((string)($post['meta_description'] ?? '')), $id]
-		);
+		$metaTitle = trim((string)($post['meta_title'] ?? ''));
+		$tooLong = mb_strlen($metaTitle) > 255 ? 'Der Meta-Titel ist länger als 255 Zeichen.' : \CMS\Services\SEO\SeoMetaRepository::lengthError($post);
+		if ($tooLong !== null) {
+			return ['success' => false, 'error' => $tooLong . ' Es wurde nichts gespeichert.'];
+		}
 
-		$this->seoService->saveContentMeta($contentType, $id, [
+		$table = $contentType === 'page' ? 'pages' : 'posts';
+		$meta = [
 			'focus_keyphrase' => (string)($post['focus_keyphrase'] ?? ''),
 			'keywords' => (string)($post['keywords'] ?? ''),
 			'canonical_url' => $this->normalizeOptionalUrl((string)($post['canonical_url'] ?? ''), false),
@@ -940,7 +957,20 @@ final class SeoSuiteModule
 			'sitemap_priority' => $this->normalizeSitemapPriority((string)($post['sitemap_priority'] ?? ''), ''),
 			'sitemap_changefreq' => $this->normalizeSitemapChangefreq((string)($post['sitemap_changefreq'] ?? ''), ''),
 			'hreflang_group' => (string)($post['hreflang_group'] ?? ''),
-		]);
+		];
+		try {
+			\CMS\Services\Community\Support\Transaction::run($this->db, function () use ($table, $metaTitle, $post, $contentType, $id, $meta): void {
+				$this->db->execute(
+					"UPDATE {$this->prefix}{$table} SET meta_title = ?, meta_description = ? WHERE id = ?",
+					[$metaTitle, trim((string)($post['meta_description'] ?? '')), $id]
+				);
+				$this->seoService->saveContentMeta($contentType, $id, $meta);
+			});
+		} catch (\Throwable $e) {
+			\CMS\Logger::instance()->withChannel('seo')->error('SEO-Daten konnten nicht gespeichert werden.', ['content_type' => $contentType, 'content_id' => $id, 'exception' => $e->getMessage()]);
+
+			return ['success' => false, 'error' => 'SEO-Daten konnten nicht gespeichert werden. Es wurde nichts geändert.'];
+		}
 		// FUN-410-52: noindex, Canonical und Priorität wirken auf die gespeicherten Sitemaps.
 		$this->seoService->invalidateSavedSitemaps();
 
@@ -1639,6 +1669,9 @@ final class SeoSuiteModule
 		if ($values === []) {
 			return;
 		}
+		if (isset($values['seo_social_default_image']) || isset($values['seo_schema_org_logo'])) {
+			\CMS\Services\Media\Usage\SiteReferenceExtractor::refreshLater(\CMS\Services\Media\Usage\SiteReferenceExtractor::SETTINGS);
+		}
 
 		$keys = array_map('strval', array_keys($values));
 		$placeholders = implode(',', array_fill(0, count($keys), '?'));
@@ -1731,13 +1764,6 @@ final class SeoSuiteModule
 		}
 
 		return preg_match($pattern, $value) === 1 ? $value : '';
-	}
-
-	private function normalizePositiveIntString(mixed $value, string $fallback): string
-	{
-		$number = (int)$value;
-
-		return $number > 0 ? (string)$number : $fallback;
 	}
 
 	private function normalizeSitemapPriority(string $value, string $fallback): string

@@ -53,22 +53,31 @@ final class SeoSettingsStore
 
     public function getHomepageTitle(string $default = ''): string
     {
-        return $this->getSetting('homepage_title', $default);
+        return $this->getResolvedText('homepage_title') ?: $default;
     }
 
     public function getHomepageDescription(string $default = ''): string
     {
-        return $this->getSetting('homepage_description', $default);
+        return $this->getResolvedText('homepage_description') ?: $default;
     }
 
     public function getMetaDescription(string $default = ''): string
     {
-        $desc = $this->getSetting('meta_description', '');
-        if ($desc === '') {
-            $desc = $this->getSetting('homepage_description', '');
+        return $this->getResolvedText('meta_description') ?: ($this->getResolvedText('homepage_description') ?: $default);
+    }
+
+    /**
+     * Texte aus SEO → Meta-Daten können Platzhalter enthalten, von Hand oder aus Rank Math („%sitename% %sep% …“). Sie werden
+     * wie Meta-Titel aufgelöst (4.4.6); ohne „%“ bleibt der Text unverändert.
+     */
+    private function getResolvedText(string $key): string
+    {
+        $text = $this->getSetting($key, '');
+        if (!str_contains($text, '%')) {
+            return $text;
         }
 
-        return $desc !== '' ? $desc : $default;
+        return \CMS\Services\SeoAnalysisService::getInstance()->resolveTemplateVariables($text, ['title' => defined('SITE_NAME') ? (string) SITE_NAME : '365CMS']);
     }
 
     /**

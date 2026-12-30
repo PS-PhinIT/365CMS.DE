@@ -39,6 +39,11 @@ $tileBadge = static function (?array $badge) use ($esc): string {
 $tileCategories = [];
 foreach ($configurationPage['categories'] as $tileIndex => $tileCategory) {
     $tileCategory['dom_id'] = 'cms-tiles-' . $tileIndex . '-' . trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($tileCategory['id'])), '-');
+    // Eine Farbe je Kategorie: die des ersten Symbols mit festem Ton (4.4.6).
+    $tileCategory['tone'] = '';
+    foreach ($tileCategory['tiles'] as $tile) {
+        $tileCategory['tone'] = $tileCategory['tone'] ?: \CMS\Services\AdminMenu\IconTone::cssClass((string) ($tile['icon']['name'] ?? ''));
+    }
     $tileCategories[] = $tileCategory;
 }
 $tileTotal = array_sum(array_map(static fn (array $category): int => count($category['tiles']), $tileCategories));
@@ -69,7 +74,7 @@ $tileTotal = array_sum(array_map(static fn (array $category): int => count($cate
     <?php endif; ?>
 
     <?php foreach ($tileCategories as $tileCategory): ?>
-        <section class="cms-tiles" aria-labelledby="<?= $esc($tileCategory['dom_id']) ?>">
+        <section class="cms-tiles <?= $esc($tileCategory['tone']) ?>" aria-labelledby="<?= $esc($tileCategory['dom_id']) ?>">
             <h3 class="cms-tiles__heading" id="<?= $esc($tileCategory['dom_id']) ?>"><?= $esc($tileCategory['label']) ?></h3>
             <ul class="cms-tiles__grid">
                 <?php foreach ($tileCategory['tiles'] as $tile): ?>

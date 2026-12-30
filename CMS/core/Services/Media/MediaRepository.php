@@ -357,6 +357,23 @@ final class MediaRepository
         return is_array($entry) ? $entry : [];
     }
 
+    /** Selbst hochgeladen, erkennbar am Zeitpunkt des Uploads; erzeugte Fassungen haben keinen. */
+    public function isUploadedOriginal(string $relativePath): bool
+    {
+        return trim((string) ($this->getFileMeta($relativePath)['uploaded_at'] ?? '')) !== '';
+    }
+
+    /**
+     * Gehört eine Datei, die dem Namen nach eine erzeugte Fassung ist, wirklich zu diesem Original? Ein selbst hochgeladenes
+     * „sommer-banner.jpg“ und dessen WebP- und AVIF-Fassungen gehören nicht zu „sommer.jpg“ (4.4.6).
+     */
+    public function isCompanionOf(string $companion, string $original): bool
+    {
+        $size = preg_replace('/\.[^.\/]+$/', '', $companion) . '.' . pathinfo($original, PATHINFO_EXTENSION);
+
+        return !$this->isUploadedOriginal($companion) && ($size === $original || !$this->isUploadedOriginal($size));
+    }
+
     /**
      * Ersetzt die Metadaten einer Datei vollständig; `null` entfernt den Eintrag. Für Papierkorb
      * (Sichern und Wiederherstellen) und Import. Unbekannte Felder verwirft die Normalisierung.
@@ -946,15 +963,7 @@ final class MediaRepository
 
     private function normalizeRelativePath(string $path): string
     {
-        $path = trim(str_replace('\\', '/', $path));
-        $path = preg_replace('#/+#', '/', $path) ?? '';
-        $path = trim($path, '/');
-
-        if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
-            return '';
-        }
-
-        return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
+        return ManagedPath::normalize($path);
     }
 
     private function writeFileAtomically(string $path, string $content): bool

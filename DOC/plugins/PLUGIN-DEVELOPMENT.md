@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Plugin-Entwicklung
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Website:** [365CMS.DE](https://365cms.de/)
 > **Kurzbeschreibung:** Complete development reference for 365CMS plugins, covering lifecycle, hooks, admin and member integration, persistence, security, assets, routing, testing, and release quality.
 
 # 365CMS Plugin Development
@@ -694,7 +694,7 @@ declare(strict_types=1);
 if (!defined('ABSPATH')) { exit; }
 ```
 
-`Requires Plugins` (bzw. `Requires`) listet Abhängigkeiten; fehlt ein Plugin oder ist es inaktiv, wird die Aktivierung mit Meldung abgelehnt. `Requires CMS` (oder `requires_cms`/`min_cms_version` in `update.json`) verhindert die Aktivierung auf zu alten Core-Versionen.
+`Requires Plugins` (bzw. `Requires`) listet Abhängigkeiten; fehlt ein Plugin, ist es inaktiv oder pausiert, wird die Aktivierung mit Meldung abgelehnt. Seit 4.4.6 lässt sich umgekehrt ein Plugin nicht deaktivieren oder von Hand pausieren, solange ein aktives es verlangt. `Requires CMS` (oder `requires_cms`/`min_cms_version` in `update.json`) verhindert die Aktivierung auf zu alten Core-Versionen.
 
 ### Lebenszyklus-Callbacks
 
@@ -710,7 +710,7 @@ Fehler in Callbacks werden protokolliert (Kanal `plugins`, Audit `plugin.lifecyc
 
 ### Sicherheits-Scan bei der Aktivierung
 
-Vor dem Aktivieren durchsucht `PluginManager::securityScanPlugin()` die PHP-Dateien des Plugins nach `eval(`, `exec(`, `shell_exec(`, `system(`, `passthru(`, `popen(`, `proc_open(`, `pcntl_exec(` (ohne Methodenaufrufe `->`/`::`). Ein Treffer verhindert die Aktivierung.
+Vor dem Aktivieren prüft `PluginManager::securityScanPlugin()` die PHP-Dateien des Plugins auf Aufrufe von `eval`, `exec`, `shell_exec`, `system`, `passthru`, `popen`, `proc_open`, `pcntl_exec` und den Backtick-Operator. Seit 4.4.6 wertet der Scan PHP-Tokens aus: Kommentare, Zeichenketten, eingebettetes JavaScript, Methoden gleichen Namens und Funktionen in eigenen Namensräumen zählen nicht. Ein Treffer verhindert Aktivierung und Fortsetzen. Der Scan ist ein Hinweis, keine Sicherheitsgrenze.
 
 ### WordPress-kompatible Hilfsfunktionen
 

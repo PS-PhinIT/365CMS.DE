@@ -5,8 +5,8 @@
  * - `expires_at`: Ab diesem Zeitpunkt ist ein veröffentlichter Inhalt abgelaufen. Einstellung
  *   `setting_content_expiry_action`: `draft` (Standard, auf Entwurf zurückstufen → Frontend 404, Sitemap ohne Eintrag)
  *   oder `mark` (sichtbar lassen, nur Hinweis). Verarbeitung stündlich per Cron, je Lauf höchstens 100 Inhalte,
- *   idempotent über `status = 'published' AND expires_at <= jetzt` (zurückgestufte Inhalte fallen heraus; markierte
- *   über `expiry_notified_at`).
+ *   idempotent über `status = 'published' AND expires_at <= jetzt` (zurückgestufte Inhalte fallen heraus). `expiry_notified_at`
+ *   zählt nur bei `mark`: Bei `draft` läuft auch ab, was gemeldet war und danach wieder veröffentlicht wurde (4.4.6).
  * - `review_due_at`: Wiedervorlage ohne Statusänderung. Fällige Inhalte melden sich einmal (Hinweis an den Autor,
  *   Hook `cms_content_review_due`); „Geprüft“ setzt das nächste Datum (Intervall `setting_content_review_interval`
  *   in Monaten, Standard 12).
@@ -145,6 +145,17 @@ final class ContentExpiryService
     }
 
     /**
+     * Formulare kennen nur Minuten: Stimmt die Eingabe bis zur Minute mit dem gespeicherten Zeitpunkt überein, bleibt er samt
+     * Sekunden. Sonst tauschen zwei Beiträge derselben Minute nach einer Textkorrektur die Reihenfolge.
+     */
+    public static function keepSeconds(?string $value, mixed $stored): ?string
+    {
+        $stored = is_string($stored) ? $stored : '';
+
+        return $value !== null && $stored !== '' && substr($stored, 0, 16) === substr($value, 0, 16) ? $stored : $value;
+    }
+
+    /**
      * Wurde der Inhalt wegen Ablaufs zurückgestuft (Entwurf bzw. inaktiv, Ablauf gemeldet)?
      */
     public static function wasExpiredAndUnpublished(array|object $row): bool
@@ -164,6 +175,52 @@ final class ContentExpiryService
     public function frontendStatusFor(array|object $row): int
     {
         return self::wasExpiredAndUnpublished($row) && ($this->setting)(self::SETTING_RESPONSE, '404') === '410' ? 410 : 404;
+    }
+
+    /**
+     * Fehlermeldung, wenn eine Veröffentlichung schon abgelaufen wäre, sonst null (4.4.6): Der nächste Stundenlauf nähme sie sofort
+     * wieder zurück. Bei „nur markieren“ bleibt der Inhalt sichtbar, dort gibt es nichts abzulehnen.
+     */
+    public function publishError(string $status, ?string $expiresAt, ?string $publishedAt = null): ?string
+    {
+        $from = max($this->now(), trim((string) $publishedAt));
+        if (!self::isExpired($status, $expiresAt, $from) || !$this->demotes()) {
+            return null;
+        }
+
+        return sprintf(
+            'Das Ablaufdatum (%s Uhr) liegt %s. Bitte ändern oder leeren, sonst geht der Inhalt sofort wieder auf Entwurf.',
+            date('d.m.Y H:i', (int) strtotime((string) $expiresAt)),
+            strcmp((string) $expiresAt, $this->now()) <= 0 ? 'in der Vergangenheit' : 'vor dem Veröffentlichungsdatum'
+        );
+    }
+
+    /**
+     * Noch nicht veröffentlichte Inhalte der Auswahl, die beim Veröffentlichen schon abgelaufen wären.
+     *
+     * @param list<int> $ids
+     * @return array<int, string> ID => Titel
+     */
+    public function expiredBeforePublish(string $type, array $ids): array
+    {
+        if ($ids === [] || !in_array($type, ['post', 'page'], true) || !$this->demotes()) {
+            return [];
+        }
+        $titles = [];
+        foreach ($this->db->get_results(
+            "SELECT id, title, title_en FROM {$this->prefix}" . self::TYPES[$type]['table'] . "
+             WHERE status <> 'published' AND expires_at <= GREATEST(?, COALESCE(published_at, ?)) AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')',
+            [$this->now(), $this->now(), ...$ids]
+        ) ?: [] as $row) {
+            $titles[(int) $row->id] = trim((string) ($row->title ?? '')) ?: (trim((string) ($row->title_en ?? '')) ?: self::TYPES[$type]['label'] . ' #' . (int) $row->id);
+        }
+
+        return $titles;
+    }
+
+    private function demotes(): bool
+    {
+        return self::normalizeAction(($this->setting)(self::SETTING_ACTION, self::ACTION_DRAFT)) === self::ACTION_DRAFT;
     }
 
     // ── Speichern aus dem Editor ────────────────────────────────────────────────────────────────────────────────
@@ -211,13 +268,15 @@ final class ContentExpiryService
         $now = $this->now();
         $action = self::normalizeAction(($this->setting)(self::SETTING_ACTION, self::ACTION_DRAFT));
         $result = ['expired' => 0, 'marked' => 0];
+        // Sammelaktion, Freigabe und ein Wechsel der Einstellung setzen die Markierung nicht zurück; sie darf hier nichts aufhalten.
+        $unmarked = $action === self::ACTION_MARK ? ' AND expiry_notified_at IS NULL' : '';
         foreach (self::TYPES as $type => $config) {
             $table = $config['table'];
             $author = $config['author'] !== '' ? $config['author'] : '0';
             try {
                 $rows = $this->db->get_results(
                     "SELECT id, title, {$author} AS author_id, expires_at FROM {$this->prefix}{$table}
-                     WHERE {$config['live']} AND expires_at IS NOT NULL AND expires_at <= ? AND expiry_notified_at IS NULL
+                     WHERE {$config['live']} AND expires_at IS NOT NULL AND expires_at <= ?{$unmarked}
                      ORDER BY expires_at ASC LIMIT " . self::BATCH,
                     [$now]
                 ) ?: [];

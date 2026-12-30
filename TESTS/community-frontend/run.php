@@ -51,8 +51,9 @@ $match = static function (string $pattern, string $uri): array|false {
 
     return false;
 };
-/** Erster Treffer in der Reihenfolge der Eintragung (wie `Router::dispatch()` nach dem Exakttreffer). */
+/** Erster Treffer in der Reihenfolge der Eintragung (wie `Router::dispatch()` nach dem Exakttreffer; der Router vergleicht ohne `/en`). */
 $route = static function (string $uri, string $locale = 'de') use ($match): ?array {
+    $uri = $locale === 'en' ? (string) preg_replace('#^/en(?=/)#', '', $uri) : $uri;
     foreach (Urls::routePatterns($locale) as $name => $pattern) {
         if ($pattern === $uri) {
             return [$name, []];
@@ -111,7 +112,7 @@ T::run('Routenmuster', static function () use ($route): void {
         T::check(array_search('topic', $order, true) < array_search('forum_page', $order, true) && array_search('post', $order, true) < array_search('forum', $order, true), 'feste Segmente werden vor dem Forum-Slug eingetragen');
 
         Settings::setInstance(Settings::fromArray(['base_path' => 'diskussion']));
-        T::same('/diskussion/thema/:ref', Urls::routePatterns('de')['topic'], 'base_path wirkt auf die Muster');
+        T::same(['/diskussion/thema/:ref', '/diskussion/topic/:ref'], [Urls::routePatterns('de')['topic'], Urls::routePatterns('en')['topic']], 'base_path wirkt auf die Muster, ohne Sprachpräfix');
     } finally {
         Settings::setInstance(null);
     }

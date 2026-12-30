@@ -83,6 +83,14 @@ if (!defined('ABSPATH')) {
                 <small style="color: #64748b;">Diese wird im nächsten Schritt verwendet.</small>
             </div>
 
+            <?php if ($subfolder !== ''): ?>
+            <div class="info-box" role="alert" style="background: #fef2f2; border-left-color: #ef4444;">
+                <strong>Installation in einem Unterordner nicht möglich</strong><br>
+                Der Aufruf kommt aus <code><?php echo $escape($subfolder); ?></code>. 365CMS braucht eine eigene Domain oder Subdomain, die direkt auf den CMS-Ordner zeigt.<br>
+                <small>Zeigt die Domain bereits direkt auf diesen Ordner und weicht nur der interne Pfad ab (Proxy), weiter mit <code>install.php?step=2</code>.</small>
+            </div>
+            <?php endif; ?>
+
             <?php if ($isReinstall): ?>
             <form method="post" action="?step=update" style="margin-top: 1.5rem;">
                 <input type="hidden" name="csrf_token" value="<?php echo $escape($csrfToken); ?>">
@@ -101,7 +109,7 @@ if (!defined('ABSPATH')) {
                     <form method="post" action="?step=2">
                         <input type="hidden" name="csrf_token" value="<?php echo $escape($csrfToken); ?>">
                         <input type="hidden" name="reinstall" value="1">
-                        <button type="submit" class="btn" style="background: linear-gradient(135deg,#ef4444 0%,#b91c1c 100%);" <?php echo (!$phpCompatible || !$mysqlAvailable || !$writePermission) ? 'disabled' : ''; ?>>
+                        <button type="submit" class="btn" style="background: linear-gradient(135deg,#ef4444 0%,#b91c1c 100%);" <?php echo (!$phpCompatible || !$mysqlAvailable || !$writePermission || $subfolder !== '') ? 'disabled' : ''; ?>>
                             ❌ Ja, komplett neu installieren (alle Daten löschen)
                         </button>
                     </form>
@@ -110,7 +118,7 @@ if (!defined('ABSPATH')) {
             <?php else: ?>
             <form method="post" action="?step=2" style="margin-top: 1.5rem;">
                 <input type="hidden" name="csrf_token" value="<?php echo $escape($csrfToken); ?>">
-                <button type="submit" class="btn" <?php echo (!$phpCompatible || !$mysqlAvailable || !$writePermission) ? 'disabled' : ''; ?>>
+                <button type="submit" class="btn" <?php echo (!$phpCompatible || !$mysqlAvailable || !$writePermission || $subfolder !== '') ? 'disabled' : ''; ?>>
                     Weiter zu Schritt 2 →
                 </button>
             </form>

@@ -41,6 +41,8 @@ final class TrustedProxyService
     public const DEFAULT_SPEC = 'cloudflare';
 
     private const CANDIDATE_FILE = 'trusted_proxy_candidates.json';
+    /** Präfix der IPv4-Adressen in IPv6 (`::ffff:0:0/96`). */
+    private const MAPPED_IPV4_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
     private const CANDIDATE_LIMIT = 30;
     private const CANDIDATE_SAMPLE_LIMIT = 25;
     private const CANDIDATE_WRITE_INTERVAL = 60;
@@ -357,6 +359,23 @@ final class TrustedProxyService
 
         // Zu breite Netze würden praktisch das ganze Internet vertrauenswürdig machen.
         return $bitCount <= $max && $bitCount >= ($max === 32 ? 8 : 16);
+    }
+
+    /**
+     * Eine Schreibweise je Adresse: IPv6 klein und verkürzt, IPv4 in IPv6 (`::ffff:198.51.100.7`) als IPv4. Keine gültige
+     * Adresse: leer. Für Vergleiche immer beide Seiten umwandeln (4.4.6).
+     */
+    public static function canonicalIp(string $ip): string
+    {
+        $packed = @inet_pton(trim($ip));
+        if ($packed === false) {
+            return '';
+        }
+        if (strlen($packed) === 16 && str_starts_with($packed, self::MAPPED_IPV4_PREFIX)) {
+            $packed = substr($packed, 12);
+        }
+
+        return (string) inet_ntop($packed);
     }
 
     /**

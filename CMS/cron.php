@@ -27,21 +27,26 @@ declare(strict_types=1);
         }
         exit;
     }
+    // 4.4.6: Merker eines mitten im Datenbank-Import abgebrochenen `backup:restore`: Die Datenbank ist unvollständig. Sperre ohne
+    // Ablauf, bis die Wiederherstellung durchgelaufen ist. Notausgang ohne Konsole: cache/.restore-journal.json löschen.
+    $restorePending = is_file(__DIR__ . '/cache/.restore-journal.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0) {
+    if ($lockMtime <= 0 && !$restorePending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time()) {
+    if ($lockUntil <= time() && !$restorePending) {
         return; // abgelaufene bzw. hängen gebliebene Sperre ignorieren
     }
     if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, "365CMS: Update läuft, bitte später erneut versuchen.\n");
+        fwrite(STDERR, $restorePending
+            ? "365CMS: Wiederherstellung läuft oder wurde abgebrochen; Stand mit: php CMS/cli.php status\n"
+            : "365CMS: Update läuft, bitte später erneut versuchen.\n");
         exit(75);
     }
-    $retryAfter = (string) max(5, min(120, $lockUntil - time()));
+    $retryAfter = (string) ($restorePending ? 120 : max(5, min(120, $lockUntil - time())));
     http_response_code(503);
     header('Retry-After: ' . $retryAfter);
     header('Cache-Control: no-store, private');
@@ -49,10 +54,12 @@ declare(strict_types=1);
     $lockPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
     if (preg_match('#^/(?:[a-z]{2}(?:-[a-z]{2})?/)?api(?:/|$)#i', $lockPath) === 1 || basename(__FILE__) === 'cron.php') {
         header('Content-Type: application/json; charset=utf-8');
-        echo '{"success":false,"error":"maintenance","retry_after":' . $retryAfter . '}';
+        echo '{"success":false,"error":"' . ($restorePending ? 'restore_pending' : 'maintenance') . '","retry_after":' . $retryAfter . '}';
     } else {
         header('Content-Type: text/html; charset=utf-8');
-        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.</p></body></html>';
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>' . ($restorePending
+            ? 'Eine Sicherung wird wiederhergestellt. Die Website ist vorübergehend nicht erreichbar.'
+            : 'Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.') . '</p></body></html>';
     }
     exit;
 })();
@@ -334,6 +341,9 @@ try {
         ], 403);
     }
 
+    // Der Runner fängt Ausnahmen selbst; ein Ausfall der Datenbank soll unten mit Klartext enden.
+    CMS\Database::instance();
+
     $runnerResult = CMS\Services\CronRunnerService::getInstance()->run([
         'task' => $task,
         'limit' => $limit,
@@ -363,6 +373,23 @@ try {
         ]);
     } else {
         error_log('365CMS Cron entrypoint failed: ' . get_class($e) . ' - ' . $message);
+    }
+
+    // 4.4.6: Datenbank nicht erreichbar. Ohne Formatwunsch blieb die Antwort leer; der Grund gehört in die Mail des Cron-Dienstes.
+    if (class_exists('CMS\\Database', false) && CMS\Database::isConnectionFailure($e)) {
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            header('Retry-After: 120');
+        }
+        if (PHP_SAPI === 'cli') {
+            fwrite(STDERR, "365CMS: cron.php: Die Datenbank ist nicht erreichbar oder lehnt die Zugangsdaten ab.\n");
+        } elseif ($outputMode === 'quiet') {
+            $outputMode = 'text';
+        }
+        $respond([
+            'success' => false,
+            'error_code' => 'database_unavailable',
+            'error' => 'Die Datenbank ist nicht erreichbar.',
+        ], 503);
     }
 
     $respond([

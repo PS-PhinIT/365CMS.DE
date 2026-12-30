@@ -266,6 +266,7 @@ T::run('Rechte', static function () use ($site, $row, $text, $post, $onlyGerman)
     $input = var_export(['title' => 'Bozza', 'slug' => '', 'excerpt' => '', 'content' => $text('z'), 'status' => 'published', 'meta' => []], true);
     $save = static fn (int $id, string $locale): array => (array) json_decode($site->runPhp("echo json_encode(CMS\\Services\\Content\\Translation\\TranslationEditorService::getInstance()->save('post', {$id}, '{$locale}', {$input}, 99999));"), true);
     T::same(false, $save($post, 'fr')['success'] ?? null, 'veröffentlichte Fassung ohne Freigaberecht unveränderbar');
+    T::check(str_contains((string) ($save($post, 'en')['error'] ?? ''), 'Freigaberecht'), 'englische SEO-Angaben eines veröffentlichten Beitrags ebenso');
     T::same($before, $row('post', $post, 'fr'), 'Fassung unverändert');
     T::same([true, 'draft'], [$save($onlyGerman, 'it')['success'] ?? null, $row('post', $onlyGerman, 'it')['status'] ?? ''], 'Veröffentlichen ohne Recht bleibt Entwurf');
 });

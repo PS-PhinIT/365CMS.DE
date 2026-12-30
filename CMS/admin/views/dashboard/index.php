@@ -218,7 +218,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                         $highlightValue = trim((string) ($highlight['value'] ?? '0'));
                         $isZeroHighlight = preg_match('/^\s*0(?:[.,]0+)?\s*$/', $highlightValue) === 1;
                         ?>
-                        <a href="<?= htmlspecialchars(dashboardUrl((string) ($highlight['url'] ?? ''), '/admin')) ?>" class="dashboard-primary-metric text-reset text-decoration-none">
+                        <a href="<?= htmlspecialchars(dashboardUrl((string) ($highlight['url'] ?? ''), '/admin')) ?>" class="dashboard-primary-metric <?= \CMS\Services\AdminMenu\IconTone::cssClass((string) ($highlight['icon'] ?? '')) ?> text-reset text-decoration-none">
                             <div class="dashboard-primary-metric-head">
                                 <span class="dashboard-primary-metric-label"><?= htmlspecialchars((string) ($highlight['label'] ?? 'Kennzahl')) ?></span>
                                 <span class="dashboard-primary-metric-icon"><?= dashIcon((string) ($highlight['icon'] ?? 'activity')) ?></span>
@@ -377,7 +377,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                     <div class="dashboard-context-tile">
                         <div class="dashboard-context-header">
                             <div class="dashboard-section-label mb-0 dashboard-context-label">Schnellaktionen</div>
-                            <span class="dashboard-context-icon"><?= dashIcon('file-plus') ?></span>
+                            <span class="dashboard-context-icon cms-tone-blue"><?= dashIcon('file-plus') ?></span>
                         </div>
                         <p class="dashboard-context-sub">Direkte Einstiege für wiederkehrende Aufgaben.</p>
                         <?php if ($favoriteShortcuts !== []): ?>
@@ -397,7 +397,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                     <div class="dashboard-context-tile">
                         <div class="dashboard-context-header">
                             <div class="dashboard-section-label mb-0 dashboard-context-label">Letzte Aktivität</div>
-                            <span class="dashboard-context-icon"><?= dashIcon('activity') ?></span>
+                            <span class="dashboard-context-icon cms-tone-cyan"><?= dashIcon('activity') ?></span>
                         </div>
                         <p class="dashboard-context-sub">Zuletzt ausgeführte Aktionen im System.</p>
                         <?php if ($activityEntries !== []): ?>
@@ -417,7 +417,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                     <div class="dashboard-context-tile">
                         <div class="dashboard-context-header">
                             <div class="dashboard-section-label mb-0 dashboard-context-label">Offene Prioritäten</div>
-                            <span class="dashboard-context-icon"><?= dashIcon('alert-triangle') ?></span>
+                            <span class="dashboard-context-icon cms-tone-amber"><?= dashIcon('alert-triangle') ?></span>
                         </div>
                         <p class="dashboard-context-sub">Themen mit nötigem Handlungsbedarf.</p>
                         <?php if ($attentionItems !== []): ?>

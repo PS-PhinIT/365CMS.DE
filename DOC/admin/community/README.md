@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Community (Forum)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 (Schema v30) | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 (Schema v30) | **Status:** Stable
 > **Seiten:** `/admin/community` und `/admin/community-*` | **Capabilities:** sechs `community.*`-Rechte; `community.manage` für Einrichtung, `community.moderate` für Moderation | **Modul:** `community` (Kernmodul, standardmäßig aus)
 
 ## English (summary)
@@ -11,7 +11,7 @@ The Community module (core module `community`, public area `/forum`) is administ
 
 ### Überblick
 
-Das Community-Modul ist ein Kernmodul (kein `cms-forum`-Plugin). Öffentlich liegt es unter `/forum` (englisch `/en/forum`). Im Admin-Menü erscheinen **Community** (Moderation) und **Community-Verwaltung** (Einrichtung). Ohne aktives Modul führt jede Admin-Seite zur Modulverwaltung (`/admin/modules`), und öffentliche Community-Routen antworten mit 404. `CommunityModule::isEnabled()` hält den bekannten Slug zentral und liefert bei Ausnahme `false`; `CoreModuleService` selbst lässt unbekannte Slugs aus Kompatibilität als aktiv gelten. Rechte und Pflichtgründe entscheiden `CommunityAccess` und die Schreibdienste, nicht die Ansicht.
+Das Community-Modul ist ein Kernmodul (kein `cms-forum`-Plugin). Öffentlich liegt es unter `/forum` (englisch `/en/forum`). Unter `/en` heißen auch die Unterseiten englisch (`/en/forum/topic/…`, `/en/forum/new`); ein Pfadteil der anderen Sprache leitet seit 4.4.6 mit 301 auf die passende Adresse. Im Admin-Menü erscheinen **Community** (Moderation) und **Community-Verwaltung** (Einrichtung). Ohne aktives Modul führt jede Admin-Seite zur Modulverwaltung (`/admin/modules`), und öffentliche Community-Routen antworten mit 404. `CommunityModule::isEnabled()` hält den bekannten Slug zentral und liefert bei Ausnahme `false`; `CoreModuleService` selbst lässt unbekannte Slugs aus Kompatibilität als aktiv gelten. Rechte und Pflichtgründe entscheiden `CommunityAccess` und die Schreibdienste, nicht die Ansicht.
 
 ### Seiten
 

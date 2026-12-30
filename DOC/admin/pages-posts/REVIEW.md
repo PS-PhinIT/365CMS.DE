@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Freigabe (Vier-Augen-Prinzip)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** veröffentlicht
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** veröffentlicht
 > **Routen:** `/admin/posts`, `/admin/pages` (Aktion `workflow`), `/preview/<token>` (öffentlich) | **Einstellung:** *Einstellungen → Beiträge & Sites → Standard beim Speichern*
 
 ## English (summary)
@@ -28,6 +28,8 @@ Admins haben in 365CMS alle Rechte. Solange nur Admins den Admin-Bereich nutzen,
 - **Bereich „Freigabe“** (Beiträge: Einstellungsspalte; Seiten: Karte „Veröffentlichung“): aktueller Status, Kommentarfeld, Knöpfe **Freigeben** und **Zurückgeben** (nur für Konten, die freigeben dürfen), **Kommentar senden**, Vorschau-Links und der **Verlauf** (Einreichen, Freigeben, Zurückgeben mit Begründung, Zurückziehen, Kommentare, Vorschau-Links; neueste zuerst).
 - **Zurückgeben** verlangt eine Begründung und setzt den Status auf Entwurf. Zieht die Autorin eine Einreichung selbst zurück (Status „Entwurf“ speichern), steht „Einreichung zurückgezogen“ im Verlauf. Seit 4.1.9 löst das den Hook `cms_content_withdrawn` aus und benachrichtigt die Prüfenden (In-App und Mail), damit die Einreichung nicht weiter in ihrer Liste „Zur Prüfung“ erwartet wird.
 - **Freigeben** setzt `published`; liegt das Datum in der Zukunft, ist der Beitrag danach geplant. Freigeben kann man auch über „Veröffentlichen“ in der Kopfleiste (speichert zusätzlich die Änderungen) oder über die Sammelaktion.
+- **Geprüfter Stand (seit 4.4.6):** Der Knopf **Freigeben** gilt nur für die Fassung, die im Editor geöffnet wurde. Hat seitdem jemand etwas geändert, auch in der anderen Sprache, bleibt der Status, und der Editor zeigt den aktuellen Stand zum erneuten Prüfen. Die Sammelaktion „Veröffentlichen“ zeigt keinen Text und gibt deshalb immer den gespeicherten Stand frei.
+- **Ablaufdatum (seit 4.4.6):** Liegt es schon in der Vergangenheit oder vor dem Veröffentlichungsdatum, wird nicht freigegeben, siehe [POSTS.md](POSTS.md).
 
 ### Listen, Dashboard, Menü
 

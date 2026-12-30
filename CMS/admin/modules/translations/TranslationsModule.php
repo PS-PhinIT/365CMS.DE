@@ -10,6 +10,7 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\ContentTexts;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\HubTranslationService;
@@ -59,8 +60,25 @@ final class TranslationsModule
         return Auth::instance()->hasCapability(self::LOCALE_CAPABILITY);
     }
 
-    /** @return array<string, mixed>|null Kontext der Bearbeitung; null = Übersicht */
-    public function editContext(string $type, int $id, string $locale, ?array $form = null): ?array
+    /**
+     * Fingerabdruck der gespeicherten Fassung für die Konfliktprüfung (4.4.6). Auch eine noch fehlende hat einen: Legen zwei Konten
+     * dieselbe Sprache an, ersetzt sonst das zweite die erste. Englisch zählt nur mit den SEO-Angaben, mehr hat das Formular nicht.
+     *
+     * @param array<string, mixed>|null $row
+     */
+    private static function version(string $type, string $locale, ?array $row): string
+    {
+        $values = $row === null ? [] : TranslationEditorService::snapshot($row);
+        unset($values['source_version']);
+
+        return EditVersionGuard::fingerprint($locale === 'en' && !TranslationRepository::isTableOnly($type) ? ['meta' => $values['meta'] ?? []] : $values);
+    }
+
+    /**
+     * @param array<string, mixed> $posted abgesendetes Formular: Sein geladener Stand gilt weiter
+     * @return array<string, mixed>|null Kontext der Bearbeitung; null = Übersicht
+     */
+    public function editContext(string $type, int $id, string $locale, ?array $form = null, array $posted = []): ?array
     {
         if (!isset(TranslationRepository::TYPES[$type]) || !TranslationEditorService::canEdit($type, $id)
             || ($locale !== 'en' && !TranslationRepository::storesLocale($type, $locale))) {
@@ -108,6 +126,8 @@ final class TranslationsModule
                 'meta_fields' => FeatureTranslation::metaFields($type),
                 'entity' => $entity,
                 'exists' => $row !== null,
+                'edit_version' => self::version($type, $locale, $row),
+                'edit_form' => $posted,
                 'values' => $values,
                 'outdated' => $row !== null && !$seoOnly && (string) ($row['source_version'] ?? '') !== TranslationStatusService::sourceHash($entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
@@ -134,12 +154,17 @@ final class TranslationsModule
         }
         $input['meta'] = is_array($post['meta'] ?? null) ? $post['meta'] : [];
         $input['content'] = self::submittedContent($type, $post);
-        $result = $this->editor->save($type, $id, $locale, $input, $this->userId);
+        $result = EditVersionGuard::guardedSave(
+            'translation:' . $type . ':' . $id . ':' . $locale,
+            $post,
+            fn (): string => self::version($type, $locale, $this->repository->find($type, $id, $locale)),
+            fn (): array => $this->editor->save($type, $id, $locale, $input, $this->userId)
+        );
         if ($result['success']) {
             return $result + ['__redirect' => self::editUrl($type, $id, $locale)];
         }
         // Eingaben nach einem abgelehnten Speichern behalten.
-        $context = $this->editContext($type, $id, $locale, $input);
+        $context = $this->editContext($type, $id, $locale, $input, EditVersionGuard::rejectedForm($post, $result));
 
         return $context !== null ? $result + ['render_inline' => true, 'runtime_context' => $context] : $result;
     }
@@ -252,8 +277,20 @@ final class TranslationsModule
         return $db->get_results("SELECT id, table_name FROM {$db->getPrefix()}site_tables WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL ORDER BY table_name ASC LIMIT 200") ?: [];
     }
 
-    /** @return array<string, mixed>|null */
-    public function termsContext(string $type, string $locale, string $search, int $page, ?array $form = null): ?array
+    /** @param list<int> $ids angezeigte Begriffe: Änderungen an anderen stören nicht */
+    private static function termsVersion(string $type, string $locale, array $ids): string
+    {
+        sort($ids);
+        $stored = TermTranslationService::getInstance()->all($type, $locale);
+
+        return EditVersionGuard::fingerprint(array_map(static fn (int $id): array => ['id' => $id] + ($stored[$id] ?? []), $ids));
+    }
+
+    /**
+     * @param array<string, mixed> $posted abgesendetes Formular: Sein geladener Stand gilt weiter
+     * @return array<string, mixed>|null
+     */
+    public function termsContext(string $type, string $locale, string $search, int $page, ?array $form = null, array $posted = []): ?array
     {
         if (!isset(TermTranslationService::TYPES[$type]) || !self::canEditTexts($type) || !in_array($locale, self::textLocales($type), true)) {
             return null;
@@ -282,7 +319,8 @@ final class TranslationsModule
             'section' => 'terms',
             'view_file' => dirname(__DIR__, 2) . '/views/content/translation-terms.php',
             'page_title' => 'Begriffe übersetzen',
-            'data' => ['type' => $type, 'locale' => $locale, 'locales' => self::textLocales($type), 'search' => $search, 'page' => $page, 'pages' => $pages, 'total' => $total, 'items' => $items],
+            'data' => ['type' => $type, 'locale' => $locale, 'locales' => self::textLocales($type), 'search' => $search, 'page' => $page, 'pages' => $pages, 'total' => $total, 'items' => $items,
+                'edit_version' => self::termsVersion($type, $locale, array_column($items, 'id')), 'edit_form' => $posted],
         ];
     }
 
@@ -295,17 +333,26 @@ final class TranslationsModule
         $terms = is_array($post['terms'] ?? null) ? array_slice($post['terms'], 0, self::TERMS_PER_PAGE, true) : [];
         $search = is_string($post['q'] ?? null) ? $post['q'] : '';
         $page = is_scalar($post['page'] ?? null) ? (int) $post['page'] : 1;
-        $result = TermTranslationService::getInstance()->save($type, $locale, $terms, $this->userId);
+        $result = EditVersionGuard::guardedSave(
+            'terms:' . $type . ':' . $locale,
+            $post,
+            static fn (): string => self::termsVersion($type, $locale, array_map('intval', array_keys($terms))),
+            fn (): array => TermTranslationService::getInstance()->save($type, $locale, $terms, $this->userId)
+        );
         if ($result['success']) {
             return $result + ['__redirect' => self::termsUrl($type, $locale, $search, $page)];
         }
-        $context = $this->termsContext($type, $locale, $search, $page, $terms);
+        $context = $this->termsContext($type, $locale, $search, $page, $terms, EditVersionGuard::rejectedForm($post, $result));
 
         return $context !== null ? $result + ['render_inline' => true, 'runtime_context' => $context] : $result;
     }
 
-    /** @return array<string, mixed>|null */
-    public function hubContext(int $id, string $locale): ?array
+    /**
+     * @param array<string, mixed>|null $form abgelehnte Eingaben (Schlüssel => Text)
+     * @param array<string, mixed> $posted abgesendetes Formular: Sein geladener Stand gilt weiter
+     * @return array<string, mixed>|null
+     */
+    public function hubContext(int $id, string $locale, ?array $form = null, array $posted = []): ?array
     {
         $hub = $this->hub($id);
         if ($hub === null || !self::canEditTexts(HubTranslationService::TYPE) || !LocaleRegistry::isTableLocale($locale)) {
@@ -322,7 +369,9 @@ final class TranslationsModule
                 'locale' => $locale,
                 'locales' => self::textLocales(HubTranslationService::TYPE),
                 'texts' => HubTranslationService::texts($hub),
-                'values' => HubTranslationService::getInstance()->map($id, $locale),
+                'values' => ($form !== null ? array_filter($form, 'is_string') : []) + HubTranslationService::getInstance()->map($id, $locale),
+                'edit_version' => EditVersionGuard::fingerprint(HubTranslationService::getInstance()->map($id, $locale)),
+                'edit_form' => $posted,
                 'public_url' => trim((string) ($hub['settings']['hub_slug'] ?? '')) !== ''
                     ? rtrim((string) SITE_URL, '/') . \CMS\Services\ContentLocalizationService::getInstance()->buildLocalizedPath('/' . $hub['settings']['hub_slug'], $locale) : '',
             ],
@@ -337,8 +386,19 @@ final class TranslationsModule
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
 
-        return HubTranslationService::getInstance()->save($hub, $locale, is_array($post['texts'] ?? null) ? $post['texts'] : [], $this->userId)
-            + ['__redirect' => self::hubUrl($id, $locale)];
+        $texts = is_array($post['texts'] ?? null) ? $post['texts'] : [];
+        $result = EditVersionGuard::guardedSave(
+            'hub-translation:' . $id . ':' . $locale,
+            $post,
+            static fn (): string => EditVersionGuard::fingerprint(HubTranslationService::getInstance()->map($id, $locale)),
+            fn (): array => HubTranslationService::getInstance()->save($hub, $locale, $texts, $this->userId)
+        );
+        if ($result['success']) {
+            return $result + ['__redirect' => self::hubUrl($id, $locale)];
+        }
+        $context = $this->hubContext($id, $locale, $texts, EditVersionGuard::rejectedForm($post, $result));
+
+        return $context !== null ? $result + ['render_inline' => true, 'runtime_context' => $context] : $result;
     }
 
     /** @return array<string, mixed>|null */
@@ -491,14 +551,14 @@ final class TranslationsModule
             $result = ['success' => false, 'error' => $e->getMessage()];
         }
 
-        return $result + ['render_inline' => true, 'runtime_context' => $this->editContext($type, $id, $locale, $form)];
+        return $result + ['render_inline' => true, 'runtime_context' => $this->editContext($type, $id, $locale, $form, EditVersionGuard::rejectedForm($post, []))];
     }
 
     /** Leere Felder der angezeigten Begriffe füllen, ohne zu speichern. @return array<string, mixed> */
     public function suggestTerms(string $type, string $locale, array $post): array
     {
         $form = is_array($post['terms'] ?? null) ? array_slice($post['terms'], 0, self::TERMS_PER_PAGE, true) : [];
-        $context = $this->termsContext($type, $locale, is_string($post['q'] ?? null) ? $post['q'] : '', is_scalar($post['page'] ?? null) ? (int) $post['page'] : 1, $form);
+        $context = $this->termsContext($type, $locale, is_string($post['q'] ?? null) ? $post['q'] : '', is_scalar($post['page'] ?? null) ? (int) $post['page'] : 1, $form, EditVersionGuard::rejectedForm($post, []));
         if ($context === null) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
@@ -520,7 +580,7 @@ final class TranslationsModule
     /** Leere Felder einer Hub-Site füllen, ohne zu speichern. @return array<string, mixed> */
     public function suggestHub(int $id, string $locale, array $post): array
     {
-        $context = $this->hubContext($id, $locale);
+        $context = $this->hubContext($id, $locale, null, EditVersionGuard::rejectedForm($post, []));
         if ($context === null) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
@@ -571,8 +631,11 @@ final class TranslationsModule
         return self::ROUTE . '?' . http_build_query(['action' => 'glossary'] + $query);
     }
 
-    /** @return array<string, mixed> */
-    public function glossaryContext(string $id, string $search, int $page, ?array $form = null): array
+    /**
+     * @param array<string, mixed> $posted abgesendetes Formular: Sein geladener Stand gilt weiter
+     * @return array<string, mixed>
+     */
+    public function glossaryContext(string $id, string $search, int $page, ?array $form = null, array $posted = []): array
     {
         $all = TranslationGlossary::getInstance()->terms();
         $search = mb_substr(trim($search), 0, 100);
@@ -588,6 +651,8 @@ final class TranslationsModule
             'page_title' => 'Fachglossar',
             'data' => [
                 'id' => $id,
+                'edit_version' => $id !== '' ? EditVersionGuard::fingerprint($all[$id]) : '',
+                'edit_form' => $posted,
                 'term' => $form ?? $all[$id] ?? ['source' => '', 'case' => false, 'keep' => false, 'note' => '', 'targets' => []],
                 'terms' => array_slice($terms, ($page - 1) * self::GLOSSARY_PER_PAGE, self::GLOSSARY_PER_PAGE, true),
                 'total' => count($all),
@@ -608,11 +673,16 @@ final class TranslationsModule
             'source' => $text('source'), 'case' => $text('case') === '1', 'keep' => $text('keep') === '1', 'note' => $text('note'),
             'targets' => array_filter(is_array($post['targets'] ?? null) ? $post['targets'] : [], 'is_string'),
         ];
-        $result = TranslationGlossary::getInstance()->save($text('term'), $input, $this->userId);
+        $id = $text('term');
+        $result = EditVersionGuard::guardedSave('glossary:' . $id, $post, static function () use ($id): string {
+            $term = TranslationGlossary::getInstance()->refresh()[$id] ?? null;
+
+            return $term !== null ? EditVersionGuard::fingerprint($term) : '';
+        }, fn (): array => TranslationGlossary::getInstance()->save($id, $input, $this->userId));
 
         return $result['success']
             ? $result + ['__redirect' => self::glossaryUrl()]
-            : $result + ['render_inline' => true, 'runtime_context' => $this->glossaryContext($text('term'), '', 1, $input)];
+            : $result + ['render_inline' => true, 'runtime_context' => $this->glossaryContext($id, '', 1, $input, EditVersionGuard::rejectedForm($post, $result))];
     }
 
     /** @return array<string, mixed> */

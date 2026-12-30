@@ -11,6 +11,8 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Security;
+use CMS\Services\SecurityRuntimeService;
 use CMS\Services\TrustedProxyService;
 
 class FirewallModule
@@ -18,6 +20,10 @@ class FirewallModule
     private const RULE_MODE_ENFORCE = 'enforce';
     private const RULE_MODE_SIMULATE = 'simulate';
     private const DEFAULT_SIMULATION_PREVIEW_HOURS = 24;
+    private const SELF_BLOCK_ERROR = 'Diese Regel trifft auf Dich selbst zu und würde Dich aus dem CMS aussperren, auch von der Notfallanmeldung. '
+        . 'Sie wurde nicht scharfgeschaltet. Wenn Du sie brauchst, lege zuerst eine Erlaubnisregel ohne Ablauf für Deine Adresse an oder nutze die Simulation.';
+    private const SELF_LOCK_ERROR = 'Nicht geändert: Danach würde Dich eine scharfe Regel aus dem CMS aussperren, auch von der Notfallanmeldung. '
+        . 'Deaktiviere zuerst diese Regel oder lege eine weitere Erlaubnisregel ohne Ablauf für Deine Adresse an.';
 
     private const SETTING_KEYS = [
         'firewall_enabled',
@@ -319,14 +325,19 @@ class FirewallModule
 
     public function saveSettings(array $post): array
     {
+        $current = $this->loadSettings();
+        $rejected = new \CMS\Http\RejectedInput();
         $keys = [
             'firewall_enabled'        => isset($post['firewall_enabled']) ? '1' : '0',
-            'firewall_rate_limit'     => (string)max(10, min(1000, (int)($post['firewall_rate_limit'] ?? 60))),
-            'firewall_rate_window'    => (string)max(60, min(3600, (int)($post['firewall_rate_window'] ?? 60))),
-            'firewall_block_duration' => (string)max(60, min(86400, (int)($post['firewall_block_duration'] ?? 3600))),
+            'firewall_rate_limit'     => (string)$rejected->number(self::BASELINE_SETTING_LABELS['firewall_rate_limit'], $post['firewall_rate_limit'] ?? null, 10, 1000, (int)$current['firewall_rate_limit']),
+            'firewall_rate_window'    => (string)$rejected->number(self::BASELINE_SETTING_LABELS['firewall_rate_window'], $post['firewall_rate_window'] ?? null, 60, 3600, (int)$current['firewall_rate_window']),
+            'firewall_block_duration' => (string)$rejected->number(self::BASELINE_SETTING_LABELS['firewall_block_duration'], $post['firewall_block_duration'] ?? null, 60, 86400, (int)$current['firewall_block_duration']),
             'firewall_log_enabled'    => isset($post['firewall_log_enabled']) ? '1' : '0',
-            'firewall_simulation_preview_hours' => (string)max(1, min(168, (int)($post['firewall_simulation_preview_hours'] ?? self::DEFAULT_SIMULATION_PREVIEW_HOURS))),
+            'firewall_simulation_preview_hours' => (string)$rejected->number(self::BASELINE_SETTING_LABELS['firewall_simulation_preview_hours'], $post['firewall_simulation_preview_hours'] ?? null, 1, 168, (int)$current['firewall_simulation_preview_hours']),
         ];
+        if ($keys['firewall_enabled'] === '1' && $current['firewall_enabled'] !== '1' && $this->locksOutCurrentVisitor()) {
+            return ['success' => false, 'error' => self::SELF_LOCK_ERROR];
+        }
 
         try {
             $this->persistSettings($keys);
@@ -341,7 +352,7 @@ class FirewallModule
                 'warning'
             );
 
-            return ['success' => true, 'message' => 'Firewall-Einstellungen gespeichert.'];
+            return $rejected->result('Firewall-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             $this->logFailure('firewall.settings.save_failed', 'Firewall-Einstellungen konnten nicht gespeichert werden.', [
                 'exception' => $e::class,
@@ -362,6 +373,9 @@ class FirewallModule
         $settings = $profile['settings'] ?? [];
         if (!is_array($settings) || $settings === []) {
             return ['success' => false, 'error' => 'Härtungsprofil enthält keine anwendbaren Einstellungen.'];
+        }
+        if (($settings['firewall_enabled'] ?? '0') === '1' && $this->loadSettings()['firewall_enabled'] !== '1' && $this->locksOutCurrentVisitor()) {
+            return ['success' => false, 'error' => self::SELF_LOCK_ERROR];
         }
 
         try {
@@ -401,8 +415,12 @@ class FirewallModule
             return ['success' => false, 'error' => 'Wert ist erforderlich.'];
         }
 
-        if (in_array($type, ['block_ip', 'allow_ip'], true) && !filter_var($value, FILTER_VALIDATE_IP)) {
-            return ['success' => false, 'error' => 'Ungültige IP-Adresse.'];
+        if (in_array($type, ['block_ip', 'allow_ip'], true)) {
+            // Eine Schreibweise je Adresse, sonst passt `2001:DB8::1` nie zum Besucher `2001:db8::1` (4.4.6).
+            $value = TrustedProxyService::canonicalIp($value);
+            if ($value === '') {
+                return ['success' => false, 'error' => 'Ungültige IP-Adresse.'];
+            }
         }
         if ($type === 'block_range' && !$this->isValidCidrRange($value)) {
             return ['success' => false, 'error' => 'Ungültiger IP-Bereich. Erwartet wird z. B. 192.168.0.0/24.'];
@@ -419,6 +437,9 @@ class FirewallModule
 
         if ($this->ruleExists($type, $value)) {
             return ['success' => false, 'error' => 'Diese Firewall-Regel existiert bereits.'];
+        }
+        if ($ruleMode === self::RULE_MODE_ENFORCE && $this->blocksCurrentVisitor($type, $value)) {
+            return ['success' => false, 'error' => self::SELF_BLOCK_ERROR];
         }
 
         $reason = $this->sanitizeText((string)($post['rule_reason'] ?? ''), 255);
@@ -477,6 +498,9 @@ class FirewallModule
         if ($rule === null) {
             return ['success' => false, 'error' => 'Regel nicht gefunden.'];
         }
+        if ($this->removalLocksOut((string)$rule['rule_type'], $id)) {
+            return ['success' => false, 'error' => self::SELF_LOCK_ERROR];
+        }
 
         try {
             $deleted = $this->db->delete('firewall_rules', ['id' => $id]);
@@ -512,7 +536,7 @@ class FirewallModule
         }
 
         $rule = $this->db->get_row(
-            "SELECT id, rule_type, value, is_active FROM {$this->prefix}firewall_rules WHERE id = ?",
+            "SELECT id, rule_type, rule_mode, value, is_active FROM {$this->prefix}firewall_rules WHERE id = ?",
             [$id]
         );
         if (!$rule) {
@@ -520,6 +544,15 @@ class FirewallModule
         }
 
         $newStatus = (int)$rule->is_active ? 0 : 1;
+        if ($newStatus === 1
+            && $this->normalizeRuleMode((string)$rule->rule_mode, (string)$rule->rule_type) === self::RULE_MODE_ENFORCE
+            && $this->blocksCurrentVisitor((string)$rule->rule_type, (string)$rule->value)
+        ) {
+            return ['success' => false, 'error' => self::SELF_BLOCK_ERROR];
+        }
+        if ($newStatus === 0 && $this->removalLocksOut((string)$rule->rule_type, $id)) {
+            return ['success' => false, 'error' => self::SELF_LOCK_ERROR];
+        }
 
         try {
             $updated = $this->db->update('firewall_rules', ['is_active' => $newStatus], ['id' => $id]);
@@ -573,6 +606,9 @@ class FirewallModule
 
         if ((string)$rule->rule_mode === $normalizedTargetMode) {
             return ['success' => true, 'message' => $normalizedTargetMode === self::RULE_MODE_SIMULATE ? 'Regel läuft bereits im Simulationsmodus.' : 'Regel ist bereits scharfgeschaltet.'];
+        }
+        if ($normalizedTargetMode === self::RULE_MODE_ENFORCE && $this->blocksCurrentVisitor((string)$rule->rule_type, (string)$rule->value)) {
+            return ['success' => false, 'error' => self::SELF_BLOCK_ERROR];
         }
 
         try {
@@ -828,6 +864,59 @@ class FirewallModule
         }
 
         return date('Y-m-d H:i:s', $timestamp);
+    }
+
+    /**
+     * Würde diese scharfe Regel den angemeldeten Administrator selbst aussperren (4.4.6)? Auch die Notfallanmeldung antwortet dann
+     * mit 403. Eine dauerhafte Erlaubnisregel für die eigene Adresse hat Vorrang vor jeder Sperre, dann ist die Regel unbedenklich.
+     */
+    private function blocksCurrentVisitor(string $type, string $value, int $withoutRuleId = 0): bool
+    {
+        $matches = static fn (string $ruleType, string $ruleValue): bool => SecurityRuntimeService::ruleMatches(
+            $ruleType,
+            $ruleValue,
+            Security::getClientIp(),
+            (string)($_SERVER['HTTP_USER_AGENT'] ?? ''),
+            TrustedProxyService::countryCode()
+        );
+        if ($type === 'allow_ip' || !$matches($type, $value)) {
+            return false;
+        }
+
+        $allowed = $this->db->get_results(
+            "SELECT value FROM {$this->prefix}firewall_rules WHERE rule_type = 'allow_ip' AND is_active = 1 AND expires_at IS NULL AND id <> ?",
+            [$withoutRuleId]
+        ) ?: [];
+        foreach ($allowed as $row) {
+            if ($matches('allow_ip', (string)$row->value)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Sperrt eine schon scharfe Regel den angemeldeten Administrator, sobald die Firewall läuft und diese Erlaubnisregel fehlt (4.4.6)? */
+    private function locksOutCurrentVisitor(int $withoutRuleId = 0): bool
+    {
+        $rules = $this->db->get_results(
+            "SELECT rule_type, value FROM {$this->prefix}firewall_rules
+             WHERE rule_type <> 'allow_ip' AND is_active = 1 AND (rule_mode IS NULL OR rule_mode <> ?) AND (expires_at IS NULL OR expires_at > NOW())",
+            [self::RULE_MODE_SIMULATE]
+        ) ?: [];
+        foreach ($rules as $rule) {
+            if ($this->blocksCurrentVisitor((string)$rule->rule_type, (string)$rule->value, $withoutRuleId)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Hält nur diese Erlaubnisregel die Tür noch offen? Ihr Löschen oder Ausschalten wirkte sofort. */
+    private function removalLocksOut(string $type, int $id): bool
+    {
+        return $type === 'allow_ip' && $this->loadSettings()['firewall_enabled'] === '1' && $this->locksOutCurrentVisitor($id);
     }
 
     private function ruleExists(string $type, string $value): bool

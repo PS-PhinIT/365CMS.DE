@@ -28,6 +28,8 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
+use CMS\Services\Content\CustomFields\CustomFieldService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -66,6 +68,7 @@ final class ContentWorkflow
 
     private Database $db;
     private string $prefix;
+    private ?CustomFieldService $customFields = null;
     /** @var \Closure(): bool */
     private \Closure $secondPersonSetting;
     /** @var \Closure(string, string): bool Rolle, Capability */
@@ -367,17 +370,60 @@ final class ContentWorkflow
 
     /**
      * @param list<int> $ids Entwürfe
+     * @param array<int, string>|null $incomplete Titel der wegen eines leeren Pflichtfelds übergangenen Inhalte
      */
-    public function submitMany(string $type, array $ids, int $userId): int
+    public function submitMany(string $type, array $ids, int $userId, ?array &$incomplete = null): int
     {
         $count = 0;
+        $incomplete = [];
         foreach ($ids as $id) {
-            if (!empty($this->submit($type, (int) $id, $userId)['success'])) {
+            $result = $this->submit($type, (int) $id, $userId);
+            if (!empty($result['success'])) {
                 $count++;
+            } elseif (isset($result['incomplete'])) {
+                $incomplete[(int) $id] = (string) $result['incomplete'];
             }
         }
 
         return $count;
+    }
+
+    /** @param array<int, string>|null $titles aus submitMany() */
+    public static function incompleteNote(?array $titles): string
+    {
+        return empty($titles) ? '' : ' Nicht eingereicht, weil ein Pflichtfeld leer ist: '
+            . implode(', ', array_map(static fn (string $title): string => '„' . $title . '“', array_slice($titles, 0, 5))) . (count($titles) > 5 ? ' …' : '') . '.';
+    }
+
+    /**
+     * Pflichtfelder wie im Editor (4.4.6): Liste, Freigabe und API reichen ohne Formular ein.
+     *
+     * @return array{success: false, error: string, incomplete: string}|null
+     */
+    private function requiredFieldError(string $type, int $id): ?array
+    {
+        $row = (array) ($this->db->get_row("SELECT * FROM {$this->prefix}" . self::types()[$type]['table'] . ' WHERE id = ? LIMIT 1', [$id]) ?: []);
+        $this->customFields ??= new CustomFieldService(new CustomFieldDefinitionRepository($this->db));
+        $field = $this->customFields->missingRequired($type, $row);
+
+        return $field === null ? null : [
+            'success' => false,
+            'error' => sprintf('Bitte das Pflichtfeld „%s“ ausfüllen.', $field),
+            'incomplete' => trim((string) ($row['title'] ?? '')),
+        ];
+    }
+
+    /** Beiträge und Seiten mit einem Ablaufdatum vor der Veröffentlichung (4.4.6); Einträge eigener Inhaltstypen haben keines. */
+    private function expiryError(string $type, int $id, mixed $publishedAt): ?string
+    {
+        if (!in_array($type, [self::TYPE_POST, self::TYPE_PAGE], true)) {
+            return null;
+        }
+        $row = (array) ($this->db->get_row("SELECT * FROM {$this->prefix}" . self::types()[$type]['table'] . ' WHERE id = ? LIMIT 1', [$id]) ?: []);
+        $expiresAt = (string) ($row['expires_at'] ?? '');
+
+        return $expiresAt === '' ? null
+            : (new ContentExpiryService($this->db, $this->clock))->publishError(ContentStatus::PUBLISHED, $expiresAt, is_string($publishedAt) ? $publishedAt : null);
     }
 
     // ── Schritte ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -441,6 +487,14 @@ final class ContentWorkflow
             return ['success' => false, 'error' => $this->isSecondPersonRequired()
                 ? 'Eigene oder selbst eingereichte Inhalte muss eine zweite Person freigeben.'
                 : 'Ihnen fehlt das Recht zum Veröffentlichen.'];
+        }
+        $incomplete = $this->requiredFieldError($type, $id);
+        if ($incomplete !== null) {
+            return $incomplete;
+        }
+        $expired = $this->expiryError($type, $id, $row->published_at ?? null);
+        if ($expired !== null) {
+            return ['success' => false, 'error' => 'Nicht freigegeben: ' . $expired];
         }
 
         $table = $this->prefix . self::types()[$type]['table'];
@@ -514,6 +568,10 @@ final class ContentWorkflow
         $from = (string) ($row->status ?? '');
         if ($from !== ContentStatus::DRAFT) {
             return ['success' => false, 'error' => 'Nur Entwürfe können zur Prüfung eingereicht werden.'];
+        }
+        $incomplete = $this->requiredFieldError($type, $id);
+        if ($incomplete !== null) {
+            return $incomplete;
         }
         $table = $this->prefix . self::types()[$type]['table'];
         $changed = $this->db->execute(

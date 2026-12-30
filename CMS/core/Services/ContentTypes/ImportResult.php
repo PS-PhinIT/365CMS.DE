@@ -25,6 +25,8 @@ final class ImportResult
         public readonly string $status,
         public readonly ?int $newId = null,
         public readonly string $message = '',
+        /** Hinweis für den Bericht, auch bei gelungenem Import (4.4.6). */
+        public readonly string $notice = '',
     ) {
     }
 

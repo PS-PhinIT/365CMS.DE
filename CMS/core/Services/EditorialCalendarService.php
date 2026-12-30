@@ -618,6 +618,9 @@ final class EditorialCalendarService
             if ($checklistError !== null) {
                 return $checklistError;
             }
+            if (\CMS\Services\Content\ContentExpiryService::instance()->publishError('published', $row->expires_at ?? null, $newValue) !== null) {
+                return $this->moveResult(422, false, 'expired', sprintf(self::t('calendar.move.error_expired'), date('d.m.Y H:i', (int) strtotime((string) $row->expires_at))));
+            }
         }
 
         $expectedStatus = $decision === self::MOVE_REPLAN ? (string) $row->status : 'published';
@@ -694,7 +697,7 @@ final class EditorialCalendarService
             $relationSelect = "(SELECT MIN(r.category_id) FROM {$this->prefix}post_category_rel r WHERE r.post_id = p.id)";
 
             return $this->db->get_row(
-                "SELECT p.id, p.title, p.title_en, p.status, p.author_id, p.published_at, p.planned_at,
+                "SELECT p.id, p.title, p.title_en, p.status, p.author_id, p.published_at, p.planned_at, p.expires_at,
                         p.featured_image, p.meta_description, p.category_id, p.content, p.content_en, {$relationSelect} AS rel_category_id,
                         COALESCE(NULLIF(u.display_name, ''), u.username) AS author_name, c.name AS category_name
                  FROM {$this->prefix}posts p

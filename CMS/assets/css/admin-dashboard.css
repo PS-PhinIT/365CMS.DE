@@ -486,8 +486,9 @@
  * can sit between both sections and break adjacent-sibling (+) matching.
  */
 .dashboard-section--kpi ~ .dashboard-section--work {
-	margin-top: 32px;
-	padding-top: 28px;
+	margin-top: 20px;
+	padding-top: 0;
+	border-top: 0;
 }
 
 .dashboard-section .card-header {
@@ -662,4 +663,34 @@
 	.dashboard-overview-grid {
 		grid-template-columns: minmax(0, 1fr);
 	}
+}
+
+/* ── Farbton je Kennzahl und Kachel (4.4.6, `.cms-tone-*` in admin-tabler.css) ── */
+.dashboard-primary-metric,
+.dashboard-context-tile,
+.dashboard-context-tile .dashboard-context-icon {
+	border-radius: var(--cms-radius);
+}
+
+.dashboard-primary-metric[class*="cms-tone-"] {
+	border-top: 3px solid var(--cms-tone);
+}
+
+.dashboard-primary-metric-icon {
+	flex: 0 0 auto;
+	width: 2rem;
+	height: 2rem;
+	border-radius: var(--cms-radius);
+}
+
+[class*="cms-tone-"] > .dashboard-primary-metric-head .dashboard-primary-metric-icon,
+.dashboard-context-tile .dashboard-context-icon[class*="cms-tone-"] {
+	background: var(--cms-tone-soft);
+	color: var(--cms-tone);
+}
+
+.dashboard-primary-metric-icon .icon,
+.dashboard-context-icon .icon {
+	width: 1.125rem;
+	height: 1.125rem;
 }

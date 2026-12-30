@@ -155,11 +155,12 @@ class MailSettingsModule
             $smtpEncryption = 'tls';
         }
 
+        $rejected = new \CMS\Http\RejectedInput();
         $values = [
             'driver' => $driver,
             'auth_mode' => $authMode,
             'smtp_host' => $this->sanitizeHost((string) ($post['smtp_host'] ?? '')),
-            'smtp_port' => max(1, min(65535, (int) ($post['smtp_port'] ?? 587))),
+            'smtp_port' => $rejected->number('SMTP-Port', $post['smtp_port'] ?? null, 1, 65535, (int) $this->settings->getString('mail', 'smtp_port') ?: 587),
             'smtp_encryption' => $smtpEncryption,
             'smtp_username' => $this->sanitizeText((string) ($post['smtp_username'] ?? ''), self::MAX_TEXT_LENGTH),
             'from_email' => $this->sanitizeEmail((string) ($post['from_email'] ?? '')),
@@ -167,7 +168,6 @@ class MailSettingsModule
             'test_recipient' => $this->sanitizeEmail((string) ($post['test_recipient'] ?? '')),
         ];
 
-        $rejected = new \CMS\Http\RejectedInput();
         if ($driver !== 'smtp') {
             $values['smtp_host'] = $rejected->keep('SMTP-Host', $post['smtp_host'] ?? '', $values['smtp_host'], $this->settings->getString('mail', 'smtp_host'));
         }
@@ -375,14 +375,17 @@ class MailSettingsModule
             return $this->denyResult();
         }
 
+        $current = $this->mailQueue->getConfiguration();
+        $rejected = new \CMS\Http\RejectedInput();
+        $number = static fn (string $key, string $label, int $min, int $max): int => $rejected->number($label, $post['queue_' . $key] ?? null, $min, $max, (int) $current[$key]);
         $queueConfig = [
             'enabled' => !empty($post['queue_enabled']),
-            'batch_size' => max(1, min(100, (int) ($post['queue_batch_size'] ?? 10))),
-            'max_attempts' => max(1, min(20, (int) ($post['queue_max_attempts'] ?? 5))),
-            'retry_delay_seconds' => max(30, min(86400, (int) ($post['queue_retry_delay_seconds'] ?? 300))),
-            'throttle_delay_seconds' => max(0, min(86400, (int) ($post['queue_throttle_delay_seconds'] ?? 900))),
-            'lock_timeout_seconds' => max(60, min(86400, (int) ($post['queue_lock_timeout_seconds'] ?? 900))),
-            'rate_limit_per_minute' => max(1, min(600, (int) ($post['queue_rate_limit_per_minute'] ?? 8))),
+            'batch_size' => $number('batch_size', 'Batch-Größe', 1, 100),
+            'max_attempts' => $number('max_attempts', 'Max. Versuche', 1, 20),
+            'retry_delay_seconds' => $number('retry_delay_seconds', 'Retry-Verzögerung', 30, 86400),
+            'throttle_delay_seconds' => $number('throttle_delay_seconds', 'Throttle-Verzögerung', 0, 86400),
+            'lock_timeout_seconds' => $number('lock_timeout_seconds', 'Lock-Timeout', 60, 86400),
+            'rate_limit_per_minute' => $number('rate_limit_per_minute', 'Mails pro Minute', 1, 600),
         ];
 
         try {
@@ -413,7 +416,7 @@ class MailSettingsModule
             'info'
         );
 
-        return $this->successResult('Queue-Einstellungen gespeichert.');
+        return $this->successResult('Queue-Einstellungen gespeichert.' . $rejected->note());
     }
 
     public function runQueueNow(array $post): MailSettingsActionResult

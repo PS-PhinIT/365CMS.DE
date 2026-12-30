@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -43,6 +43,7 @@ where the data lives; comment IP retention is configured on this page.
 | Nutzung der API-Integrationen (4.4.0) | `api.usage` | 365 Tage | Löschen (Anfragen je Integration und Tag, ohne IP-Adressen) | fest |
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |
 | Rechnungen | `invoices.archive` | keine automatische Löschung (10 Jahre Aufbewahrung, § 147 AO, § 14b UStG) | DSGVO-Löschungen setzen einen Sperrvermerk | nur Anzeige |
+| Nie bezahlte Bestellungen (4.4.6) | `orders.unpaid` | aus; mindestens 14 Tage | Löschen: storniert, fehlgeschlagen oder als Online-Zahlung abgebrochen, ohne Zahlung und ohne Rechnung; offene Käufe auf Rechnung bleiben | *Abos → Pakete* |
 | Community: IP-Kennung | `community.ip_hash` | `ip_hash_days`, Standard 30 | Anonymisieren (`ip_hash = NULL`) | Community-Verwaltung → Einstellungen |
 | Community: Lesestatus | `community.read_states` | 180 Tage | Löschen | Community |
 | Community: verwaiste Uploads | `community.orphan_uploads` | 24 Stunden | Zeile und Datei löschen | Community |

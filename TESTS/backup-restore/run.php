@@ -555,7 +555,9 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
     T::same($hashes, $fileHashes(), 'Datei/Ordner-Kollision: uploads/themes/plugins unverändert');
 
     // 4.3.6 (FILES-07): Namen, die sich nur in Groß-/Kleinschreibung oder in der Unicode-Form (NFC/NFD) unterscheiden, würden
-    // sich auf APFS, NTFS oder casefold-ext4 gegenseitig überschreiben; die Vorprüfung lehnt sie vor dem Snapshot ab.
+    // sich auf APFS, NTFS oder casefold-ext4 gegenseitig überschreiben; die Vorprüfung lehnt sie dort vor dem Snapshot ab. Seit
+    // 4.4.6 entscheidet das Zieldateisystem; ein solches stellt BR_FOLDING nach (der Gegenfall steht in release-4.4.6).
+    putenv('BR_FOLDING=1');
     foreach (['15a' => ['uploads/Bild.txt', 'uploads/bild.txt'], '15b' => ["uploads/\u{00E4}.txt", "uploads/a\u{0308}.txt"], '15c' => ['uploads/Ordner/x.txt', 'uploads/ORDNER']] as $suffix => $pair) {
         $name = 'full_backup_2026-01-01_00-00-' . $suffix;
         $dir = $copy($plainBackup, $name);
@@ -575,6 +577,7 @@ T::run('Beschädigte und manipulierte Backups werden abgelehnt (kein Teil-Restor
         file_put_contents($dir . 'manifest.json', json_encode($manifest));
         $rejected($name, 'Groß-/Kleinschreibung und Unicode-Schreibweise', 'FILES-07: Datei-Archiv mit ' . implode(' und ', array_map('rawurlencode', $pair)));
     }
+    putenv('BR_FOLDING');
     T::same($hashes, $fileHashes(), 'FILES-07: uploads/themes/plugins unverändert');
     $extract = $step($databases['dst'], 'verify-extract');
     T::same('ok', $extract['intact'] ?? null, 'FILES-07: unveränderte Einträge bestehen die Nachprüfung', (string) ($extract['exception'] ?? ''));

@@ -54,9 +54,10 @@ trait CMS_Importer_Service_Reporting_Trait
         }
     }
 
-    private function generate_meta_report(array $site_info): string
+    /** @param array<string, int> $notices Hinweise zum Import; auch ohne unbekannte Meta-Felder ein Grund für den Bericht */
+    private function generate_meta_report(array $site_info, array $notices = []): string
     {
-        if (empty($this->unknown_meta)) {
+        if (empty($this->unknown_meta) && $notices === []) {
             return '';
         }
 
@@ -96,6 +97,13 @@ trait CMS_Importer_Service_Reporting_Trait
         $md .= "> **Anzahl unbekannter Keys:** " . count($grouped) . "  \n";
         $md .= "> **Gesamte Meta-Einträge:** " . count($this->unknown_meta) . "  \n\n";
         $md .= "---\n\n";
+        if ($notices !== []) {
+            $md .= "## Hinweise zum Import\n\n";
+            foreach ($notices as $notice => $count) {
+                $md .= '- ' . $notice . ": **{$count}**\n";
+            }
+            $md .= "\n---\n\n";
+        }
         $md .= "## Hinweis\n\n";
         $md .= "Die folgenden Meta-Keys aus dem WordPress-Export konnten **nicht automatisch** auf ein CMS-Datenbankfeld gemappt werden. ";
         $md .= "Sie wurden trotzdem in der Tabelle `cms_import_meta` gespeichert und können manuell nachverarbeitet werden.\n\n";
@@ -132,11 +140,11 @@ trait CMS_Importer_Service_Reporting_Trait
         $md .= "*Automatisch generiert vom CMS WordPress Importer v" . CMS_IMPORTER_VERSION . "*\n";
 
         file_put_contents($report_file, $md);
-        file_put_contents($html_file, $this->build_meta_report_html($site_info, $grouped, $report_file));
+        file_put_contents($html_file, $this->build_meta_report_html($site_info, $grouped, $report_file, $notices));
         return $report_file;
     }
 
-    private function build_meta_report_html(array $site_info, array $grouped, string $markdownPath): string
+    private function build_meta_report_html(array $site_info, array $grouped, string $markdownPath, array $notices = []): string
     {
         $title = htmlspecialchars((string) ($site_info['title'] ?? 'Unbekannt'), ENT_QUOTES, 'UTF-8');
         $siteUrl = htmlspecialchars((string) ($site_info['base_site_url'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -150,6 +158,11 @@ trait CMS_Importer_Service_Reporting_Trait
                 . '<td>' . (int) ($info['count'] ?? 0) . '</td>'
                 . '<td>' . htmlspecialchars($this->get_meta_hint((string) $key), ENT_QUOTES, 'UTF-8') . '</td>'
                 . '</tr>';
+        }
+
+        $noticeList = '';
+        foreach ($notices as $notice => $count) {
+            $noticeList .= '<li>' . htmlspecialchars((string) $notice, ENT_QUOTES, 'UTF-8') . ': <strong>' . (int) $count . '</strong></li>';
         }
 
         $details = '';
@@ -191,6 +204,7 @@ trait CMS_Importer_Service_Reporting_Trait
             . '<div><strong>Erstellt</strong><br>' . $generated . '</div>'
             . '<div><strong>Unbekannte Keys</strong><br>' . count($grouped) . '</div>'
             . '</div>'
+            . ($noticeList !== '' ? '<h2>Hinweise zum Import</h2><ul>' . $noticeList . '</ul>' : '')
             . '<table><thead><tr><th>Meta-Key</th><th>Anzahl</th><th>Hinweis</th></tr></thead><tbody>' . $rows . '</tbody></table>'
             . $details
             . '<div class="footer">Automatisch generiert vom CMS WordPress Importer v' . htmlspecialchars((string) CMS_IMPORTER_VERSION, ENT_QUOTES, 'UTF-8') . '</div>'
@@ -265,6 +279,9 @@ trait CMS_Importer_Service_Reporting_Trait
     private function get_taxonomy_fallback_meta_entries(array $item, string $targetType): array
     {
         $entries = [];
+        foreach ((array) ($item['taxonomies'] ?? []) as $taxonomy => $terms) {
+            $entries[] = $this->build_import_meta_entry($item, '_wp_import_taxonomy_' . $taxonomy, implode(' | ', array_map('strval', (array) $terms)));
+        }
         $categories = $this->normalize_tag_names($item['categories'] ?? []);
         $tags = $this->normalize_tag_names($item['tags'] ?? []);
 

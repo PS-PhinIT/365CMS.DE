@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Update:** 2026-12-14
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -65,6 +65,13 @@ Der Installer hat sechs Schritte:
 4. Admin-Layout: Auswahl der Admin-Sidebar „Klassisch“ oder „Strukturiert“. Eine Skizze zeigt die Hauptpunkte mit den in Schritt 3 gewählten Core-Modulen. Die Wahl wird als Option `admin_menu_profile` gespeichert. Sie lässt sich später unter **Einstellungen → Admin-Menü** ändern; dort entsteht im Sidebar-Editor auch ein eigenes Layout.
 5. Administrator
 6. Abschluss
+
+Seit 4.4.6 hält der Installer in diesen Fällen an, statt weiterzulaufen:
+
+- **Belegte Datenbank:** Liegen in der Datenbank Tabellen mit dem gewählten Präfix, nennt Schritt 2 sie und verlangt eine ausdrückliche Bestätigung; Schritt 5 löscht sie sonst nicht. Für einen Umzug ist keine Neuinstallation nötig: die bisherige `config/app.php` samt `CMS_ENCRYPTION_KEY` mitnehmen.
+- **Fehlende Rechte:** Schritt 2 prüft mit einer Probetabelle `CREATE`, `ALTER`, `INDEX` und `DROP`.
+- **Unterordner:** Ein Aufruf aus einem Unterordner und eine Adresse mit Pfad werden abgelehnt.
+- **Fehler in Schritt 5:** Die neu geschriebene `config/app.php` wird zurückgenommen; nach dem Beheben der Ursache lässt sich der Schritt wiederholen.
 
 `CMS/config.php` ist ein Stub. Er setzt `ABSPATH`, erzwingt PHP 8.4.1+ und lädt `CMS/config/app.php`. Fehlt `config/app.php`, leitet der Stub zum Installer weiter.
 
@@ -293,7 +300,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `AUTH_KEY`, `SECURE_AUTH_KEY`, `NONCE_KEY` | Sicherheits-Keys |
 | `SITE_NAME` | Site-Name |
 | `SITE_URL` | vollständige Basis-URL **ohne Trailing Slash und ohne Unterverzeichnis** (Kommentar in `app.php`) |
-| `SITE_URL_PATH` | Basispfad der Installation für das Routing, Standard `/`. Der Router entfernt dieses Präfix aus dem Anfragepfad, die Zwischenseite der Entra-Anmeldung setzt es vor den relativen Callback-Pfad. Installer und Neuaufbau der Konfiguration schreiben immer `/`; da `SITE_URL` kein Unterverzeichnis enthalten darf, bei `/` belassen |
+| `SITE_URL_PATH` | Basispfad der Installation für das Routing, Standard `/`. Der Router entfernt dieses Präfix aus dem Anfragepfad, die Zwischenseite der Entra-Anmeldung setzt es vor den relativen Callback-Pfad. Eine Neuinstallation schreibt immer `/`; ein von Hand gesetzter Wert bleibt seit 4.4.6 beim Neuaufbau der Konfiguration erhalten. Da `SITE_URL` kein Unterverzeichnis enthalten darf, bei `/` belassen |
 | `ADMIN_EMAIL` | Admin-Adresse |
 | `CMS_VERSION` | aus `\CMS\Version::CURRENT` |
 | `CORE_PATH`, `THEME_PATH`, `PLUGIN_PATH`, `UPLOAD_PATH`, `ASSETS_PATH` | Pfade |

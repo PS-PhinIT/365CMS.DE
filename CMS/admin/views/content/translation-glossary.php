@@ -45,6 +45,7 @@ $tgPage = static fn (int $page): string => $tgE(TranslationsModule::glossaryUrl(
             <?= $tgCsrf ?>
             <input type="hidden" name="action" value="save_glossary">
             <input type="hidden" name="term" value="<?= $tgE($tgId) ?>">
+            <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::glossaryUrl(['id' => $tgId])) ?>
             <div class="card-header"><h3 class="card-title"><?= $tgId !== '' ? 'Begriff bearbeiten' : 'Neuer Begriff' ?></h3></div>
             <div class="card-body">
                 <div class="row g-3">

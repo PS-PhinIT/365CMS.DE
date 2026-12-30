@@ -213,6 +213,7 @@ final class StripeGateway extends AbstractGateway
                 'subscription_id' => $subscription,
                 'amount_cents' => isset($object['amount_paid']) ? (int) ($type === 'invoice.paid' ? $object['amount_paid'] : ($object['amount_due'] ?? 0)) : null,
                 'payment_ref' => (string) ($object['id'] ?? ''),
+                'intent_ref' => self::invoiceIntent($object),
                 'period_end' => $periodEnd,
             ]);
         }
@@ -225,6 +226,9 @@ final class StripeGateway extends AbstractGateway
             return self::event($base + [
                 'kind' => $full ? 'refunded' : 'ignored',
                 'payment_ref' => is_string($object['payment_intent'] ?? null) ? $object['payment_intent'] : '',
+                // 4.4.6: Abo-Zahlungen stehen mit der Rechnungs-ID an der Bestellung. Neuere API-Versionen und
+                // Rückbuchungen nennen die Rechnung nicht, dann hilft invoiceForPayment().
+                'invoice_ref' => is_string($object['invoice'] ?? null) ? $object['invoice'] : '',
                 'amount_cents' => isset($object['amount_refunded']) ? (int) $object['amount_refunded'] : (isset($object['amount']) ? (int) $object['amount'] : null),
                 'reason' => $type === 'charge.dispute.created' ? 'chargeback' : 'refund',
             ]);
@@ -235,6 +239,84 @@ final class StripeGateway extends AbstractGateway
         }
 
         return self::event($base + ['kind' => 'ignored']);
+    }
+
+    /**
+     * PaymentIntent einer Rechnung (`payment_intent`, seit API 2025-03-31 unter `payments`), falls mitgeliefert.
+     *
+     * @param array<string, mixed> $invoice
+     */
+    private static function invoiceIntent(array $invoice): string
+    {
+        $intent = $invoice['payment_intent'] ?? $invoice['payments']['data'][0]['payment']['payment_intent'] ?? '';
+
+        return is_string($intent) ? $intent : '';
+    }
+
+    /**
+     * 4.4.6: Rechnung zu einem PaymentIntent. Bis API 2025-02-24 steht sie am PaymentIntent, danach nur unter
+     * `invoice_payments`. `retry` = Anbieter gestört, `denied` = Schlüssel ohne Leserecht.
+     *
+     * @return array{ref: string, retry: bool, denied: bool}
+     */
+    public function invoiceForPayment(string $paymentIntent): array
+    {
+        if (preg_match('/^pi_[A-Za-z0-9_]{1,80}$/', $paymentIntent) !== 1) {
+            return ['ref' => '', 'retry' => false, 'denied' => false];
+        }
+        $intent = $this->lookup('payment_intents/' . rawurlencode($paymentIntent));
+        if ($intent['error'] === '' && array_key_exists('invoice', $intent['data'])) {
+            return self::lookupResult($intent, $intent['data']['invoice']);
+        }
+        if (self::lookupResult($intent, '')['retry']) {
+            return self::lookupResult($intent, '');
+        }
+        $payments = $this->lookup('invoice_payments?' . http_build_query([
+            'payment' => ['type' => 'payment_intent', 'payment_intent' => $paymentIntent], 'limit' => 1,
+        ], '', '&', PHP_QUERY_RFC3986));
+
+        $result = self::lookupResult($payments, $payments['data']['data'][0]['invoice'] ?? '');
+        $result['denied'] = $result['ref'] === '' && ($result['denied'] || self::lookupResult($intent, '')['denied']);
+
+        return $result;
+    }
+
+    /**
+     * 4.4.6: Abo-ID zu einer Rechnung, um eigene von fremden Zahlungen desselben Stripe-Kontos zu unterscheiden.
+     *
+     * @return array{ref: string, retry: bool, denied: bool}
+     */
+    public function subscriptionForInvoice(string $invoice): array
+    {
+        if (preg_match('/^in_[A-Za-z0-9_]{1,80}$/', $invoice) !== 1) {
+            return ['ref' => '', 'retry' => false, 'denied' => false];
+        }
+        $result = $this->lookup('invoices/' . rawurlencode($invoice));
+
+        return self::lookupResult($result, $result['data']['subscription'] ?? $result['data']['parent']['subscription_details']['subscription'] ?? '');
+    }
+
+    /**
+     * @return array{status: int, data: array<string, mixed>, error: string}
+     */
+    private function lookup(string $path): array
+    {
+        return $this->call('GET', self::API . $path, '', $this->headers(), self::WEBHOOK_LOOKUP_TIMEOUT);
+    }
+
+    /**
+     * @param array{status: int, data: array<string, mixed>, error: string} $result
+     * @return array{ref: string, retry: bool, denied: bool}
+     */
+    private static function lookupResult(array $result, mixed $ref): array
+    {
+        $status = $result['status'];
+
+        return [
+            'ref' => $result['error'] === '' && is_string($ref) ? $ref : '',
+            'retry' => $status === 0 || $status === 429 || $status >= 500,
+            'denied' => $status === 401 || $status === 403,
+        ];
     }
 
     /**

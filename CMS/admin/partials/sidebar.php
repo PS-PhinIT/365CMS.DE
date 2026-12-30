@@ -64,6 +64,17 @@ $adminShellNav = \CMS\Services\AdminNavigationService::getInstance()->build($act
     'page_title' => (string) ($pageTitle ?? ''),
 ]);
 
+// Farbton des aktiven Bereichs für Seitenkopf und Kennzahlen (4.4.6)
+$adminShellTone = '';
+foreach ($adminShellNav['groups'] as $adminShellNavGroup) {
+    foreach ($adminShellNavGroup['entries'] as $adminShellNavEntry) {
+        if (!empty($adminShellNavEntry['active'])) {
+            $adminShellTone = \CMS\Services\AdminMenu\IconTone::cssClass((string) ($adminShellNavEntry['icon']['name'] ?? ''));
+            break 2;
+        }
+    }
+}
+
 // Kontext für topbar.php
 $topbarSiteName = (string) ($adminShellSite['label'] ?? $siteName);
 $topbarSectionLabel = $adminShellNav['breadcrumb']['section'];
@@ -240,7 +251,7 @@ $adminShellMultiSite = count($adminShellSites) > 1;
 
 <div class="page-wrapper">
     <?php require __DIR__ . '/topbar.php'; ?>
-    <main id="cms-main" class="cms-main" tabindex="-1">
+    <main id="cms-main" class="cms-main<?= $adminShellTone !== '' ? ' ' . $adminShellTone : '' ?>" tabindex="-1">
         <?php if ($adminShellPluginBanner !== null): ?>
             <div class="container-xl">
                 <div class="cms-site-banner" role="status">

@@ -64,7 +64,9 @@ final class InstallerController
             $this->service->writeInstallerLockFile($this->existingConfig);
         }
 
-        if (!isset($_SESSION['install_success']) && !$this->service->canAccessInstalledInstaller()) {
+        // install_retry: Neuinstallation nach dem Leeren der Datenbank gescheitert (rollbackInstallation()). Ein Admin-Konto gibt es
+        // dann nicht mehr; nur diese Browsersitzung darf weitermachen.
+        if (!isset($_SESSION['install_success']) && empty($_SESSION['install_retry']) && !$this->service->canAccessInstalledInstaller()) {
             http_response_code(403);
             $this->render('blocked', $this->existingConfig === false ? [
                 'blockedHint' => 'Die Installation ist gesperrt (config/install.lock bzw. angepasste config/app.php). Für eine bewusste Neuinstallation die Sperrdatei per SFTP/SSH entfernen und eine unveränderte Konfigurationsvorlage verwenden.',
@@ -80,7 +82,7 @@ final class InstallerController
      */
     private function requireReauthForReinstall(string $step): void
     {
-        if (isset($_SESSION['install_success'])) {
+        if (isset($_SESSION['install_success']) || !empty($_SESSION['install_retry'])) {
             return;
         }
         $userId = $this->service->currentAdminId();
@@ -124,6 +126,7 @@ final class InstallerController
 
         $this->render('welcome', [
             'autoUrl' => $this->service->autoDetectUrl(),
+            'subfolder' => $this->service->installSubfolder(),
             'phpVersion' => PHP_VERSION,
             'requiredPhpVersion' => CMS_MIN_PHP_VERSION,
             'phpCompatible' => version_compare(PHP_VERSION, CMS_MIN_PHP_VERSION, '>='),
@@ -235,6 +238,8 @@ final class InstallerController
     private function handleDatabaseStep(): void
     {
         $isReinstall = ((isset($_POST['reinstall']) && $_POST['reinstall'] === '1') || (!empty($_SESSION['is_reinstall'])));
+        $submitted = null;
+        $tablesToDelete = [];
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['test_db'])) {
             $dbHost = trim((string) ($_POST['db_host'] ?? ''));
@@ -253,14 +258,26 @@ final class InstallerController
                 $dbPrefix = strtolower($dbPrefix);
             }
 
+            $submitted = ['db_host' => $dbHost, 'db_name' => $dbName, 'db_user' => $dbUser, 'db_pass' => $dbPass, 'db_prefix' => $dbPrefix];
             if ($testResult === true && $this->errors === []) {
-                $_SESSION['db_config'] = [
-                    'db_host' => $dbHost,
-                    'db_name' => $dbName,
-                    'db_user' => $dbUser,
-                    'db_pass' => $dbPass,
-                    'db_prefix' => $dbPrefix,
-                ];
+                $pdo = $this->service->connect($submitted);
+                $testResult = $this->service->testDatabasePrivileges($pdo, $dbPrefix);
+                $target = self::databaseTarget($submitted);
+                $existingTables = $testResult === true ? $this->service->tablesWithPrefix($pdo, $dbPrefix) : [];
+                if ($existingTables !== [] && ($_SESSION['db_confirmed'] ?? '') !== $target) {
+                    // 4.4.6: Schritt 5 löscht diese Tabellen. Die Bestätigung zählt nur für genau die Datenbank, zu der die Warnung
+                    // angezeigt wurde.
+                    if (($_POST['confirm_delete'] ?? '') === '1' && ($_SESSION['db_warned'] ?? '') === $target) {
+                        $_SESSION['db_confirmed'] = $target;
+                    } else {
+                        $_SESSION['db_warned'] = $target;
+                        $tablesToDelete = $existingTables;
+                    }
+                }
+            }
+
+            if ($testResult === true && $this->errors === [] && $tablesToDelete === []) {
+                $_SESSION['db_config'] = $submitted;
                 $_SESSION['is_reinstall'] = $reinstallFlag;
                 $this->redirect('?step=3');
             } elseif ($testResult !== true) {
@@ -268,7 +285,7 @@ final class InstallerController
             }
         }
 
-        $defaultValues = $_SESSION['db_config'] ?? ($this->existingConfig !== false ? [
+        $defaultValues = $submitted ?? $_SESSION['db_config'] ?? ($this->existingConfig !== false ? [
             'db_host' => $this->existingConfig['db_host'] ?? 'localhost',
             'db_name' => $this->existingConfig['db_name'] ?? '',
             'db_user' => $this->existingConfig['db_user'] ?? '',
@@ -284,7 +301,8 @@ final class InstallerController
 
         $this->render('database', [
             'errors' => $this->errors,
-            'isReinstall' => $isReinstall,
+            'isReinstall' => $isReinstall || (isset($_POST['reinstall_flag']) && $_POST['reinstall_flag'] === '1'),
+            'tablesToDelete' => $tablesToDelete,
             'existingConfig' => $this->existingConfig,
             'defaultValues' => $defaultValues,
         ]);
@@ -310,6 +328,9 @@ final class InstallerController
 
             if ($siteUrl === '') {
                 $this->errors[] = 'Website-URL muss eine gültige http(s)-URL ohne abschließenden Slash sein.';
+            } elseif (trim((string) parse_url($siteUrl, PHP_URL_PATH), '/') !== '') {
+                // Nur bei der Installation: Bestandsinstallationen mit von Hand gesetztem SITE_URL_PATH dürfen weiter aktualisieren.
+                $this->errors[] = 'Website-URL darf keinen Unterordner enthalten. 365CMS braucht eine eigene Domain oder Subdomain, die direkt auf den CMS-Ordner zeigt.';
             }
 
             if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
@@ -336,13 +357,15 @@ final class InstallerController
         $isReinstall = !empty($_SESSION['is_reinstall']);
         $defaultValues = $_SESSION['site_config'] ?? [
             'site_name' => ($isReinstall && $this->existingConfig !== false) ? ($this->existingConfig['site_name'] ?? 'IT Expert Network') : 'IT Expert Network',
-            'site_url' => $this->service->autoDetectUrl(),
+            // Ohne Unterordner: Hinter einem Proxy weicht er von der öffentlichen Adresse ab.
+            'site_url' => substr($this->service->autoDetectUrl(), 0, strlen($this->service->autoDetectUrl()) - strlen($this->service->installSubfolder())),
             'admin_email' => ($isReinstall && $this->existingConfig !== false) ? ($this->existingConfig['admin_email'] ?? '') : '',
             'debug_mode' => false,
             'core_modules' => $defaultCoreModules,
         ];
 
         $this->render('site', [
+            'errors' => $this->errors,
             'defaultValues' => $defaultValues,
             'dbCleaned' => $_SESSION['db_cleaned'] ?? null,
             'availableCoreModules' => $availableCoreModules,
@@ -416,7 +439,17 @@ final class InstallerController
                         'defaultEmail' => (string) ($_SESSION['site_config']['admin_email'] ?? ''),
                     ]);
                 }
+                $snapshot = null;
+                $cleaned = false;
+                $target = self::databaseTarget($dbConfig);
                 try {
+                    $pdo = $this->service->connect($dbConfig);
+                    $existingTables = $this->service->tablesWithPrefix($pdo, $prefix);
+                    if ($existingTables !== [] && ($_SESSION['db_confirmed'] ?? '') !== $target) {
+                        throw new \RuntimeException('In der Datenbank liegen ' . count($existingTables) . ' Tabellen mit dem Präfix ' . $prefix . ', deren Löschung nicht bestätigt ist. Bitte zurück zu Schritt 2.');
+                    }
+
+                    $snapshot = $this->service->snapshotConfig();
                     $configResult = $this->service->createConfigFile([
                         'created_at' => date('Y-m-d H:i:s'),
                         'debug_mode' => $siteConfig['debug_mode'],
@@ -432,42 +465,48 @@ final class InstallerController
                         'site_url' => $siteConfig['site_url'],
                         'admin_email' => $siteConfig['admin_email'],
                     ]);
-
                     if ($configResult !== true) {
-                        $this->errors[] = (string) $configResult;
-                    } else {
-                        try {
-                            $dsn = "mysql:host={$dbConfig['db_host']};dbname={$dbConfig['db_name']};charset=utf8mb4";
-                            $pdo = new PDO($dsn, $dbConfig['db_user'], $dbConfig['db_pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-                            $_SESSION['db_cleaned'] = $this->service->cleanDatabase($pdo, $prefix);
-                            $this->service->createDatabaseTables($pdo, $prefix);
-                            $adminResult = $this->service->createAdminUser($pdo, $adminUsername, $adminEmail, $adminPassword, $prefix);
-                            $this->service->createDefaultSettings(
-                                $pdo,
-                                $siteConfig['site_name'],
-                                $siteConfig['admin_email'],
-                                $prefix,
-                                is_array($siteConfig['core_modules'] ?? null) ? $siteConfig['core_modules'] : [],
-                                (string) $siteConfig['admin_menu_profile']
-                            );
-                            $this->service->initializeLandingPageData($pdo, $prefix);
+                        throw new \RuntimeException((string) $configResult);
+                    }
 
-                            if ($adminResult === true) {
-                                $this->service->clearSchemaManagerFlagFile();
-                                $schemaLock?->release();
-                                $this->service->writeInstallerLockFile(['site_url' => $siteConfig['site_url']]);
-                                $_SESSION['install_success'] = [
-                                    'username' => $adminUsername,
-                                    'site_url' => $siteConfig['site_url'],
-                                ];
-                                unset($_SESSION['is_reinstall']);
-                                $this->redirect('?step=6');
-                            }
+                    // Ab hier sind alle Tabellen mit diesem Präfix eigene; ein zweiter Versuch darf sie wieder löschen.
+                    $_SESSION['db_confirmed'] = $target;
+                    $cleaned = true;
+                    $_SESSION['db_cleaned'] = $this->service->cleanDatabase($pdo, $prefix);
+                    $failedTables = array_filter($this->service->createDatabaseTables($pdo, $prefix), static fn (mixed $result): bool => $result !== true);
+                    if ($failedTables !== []) {
+                        throw new \RuntimeException(count($failedTables) . ' Tabelle(n) konnten nicht angelegt werden. ' . $prefix . array_key_first($failedTables) . ': ' . reset($failedTables));
+                    }
+                    $adminResult = $this->service->createAdminUser($pdo, $adminUsername, $adminEmail, $adminPassword, $prefix);
+                    if ($adminResult !== true) {
+                        throw new \RuntimeException((string) $adminResult);
+                    }
+                    $settingsSaved = $this->service->createDefaultSettings(
+                        $pdo,
+                        $siteConfig['site_name'],
+                        $siteConfig['admin_email'],
+                        $prefix,
+                        is_array($siteConfig['core_modules'] ?? null) ? $siteConfig['core_modules'] : [],
+                        (string) $siteConfig['admin_menu_profile']
+                    );
+                    if (!$settingsSaved) {
+                        throw new \RuntimeException('Die Grundeinstellungen konnten nicht gespeichert werden.');
+                    }
+                    $this->service->initializeLandingPageData($pdo, $prefix);
 
-                            $this->errors[] = (string) $adminResult;
-                        } catch (PDOException $e) {
-                            $this->errors[] = 'Datenbankfehler: ' . $e->getMessage();
-                        }
+                    $this->service->clearSchemaManagerFlagFile();
+                    $schemaLock?->release();
+                    $this->service->writeInstallerLockFile(['site_url' => $siteConfig['site_url']]);
+                    $_SESSION['install_success'] = [
+                        'username' => $adminUsername,
+                        'site_url' => $siteConfig['site_url'],
+                    ];
+                    unset($_SESSION['is_reinstall'], $_SESSION['install_retry']);
+                    $this->redirect('?step=6');
+                } catch (\Throwable $e) {
+                    $this->errors[] = ($e instanceof PDOException ? 'Datenbankfehler: ' : '') . $e->getMessage();
+                    if ($snapshot !== null) {
+                        $this->rollbackInstallation($snapshot, $cleaned);
                     }
                 } finally {
                     $schemaLock?->release();
@@ -479,6 +518,33 @@ final class InstallerController
             'errors' => $this->errors,
             'defaultEmail' => (string) ($_SESSION['site_config']['admin_email'] ?? ''),
         ]);
+    }
+
+    /**
+     * 4.4.6: Konfiguration nach einem Fehler in Schritt 5 zurücknehmen, noch unter der Sperre schema. Die bisherige Fassung kommt
+     * zurück, solange ihre Installation noch Konten hat; sonst bleibt nur die Sicherungskopie.
+     *
+     * @param array{files: array<string, string|null>, backups: list<string>} $snapshot
+     */
+    private function rollbackInstallation(array $snapshot, bool $cleaned): void
+    {
+        $keepOld = !$cleaned || $this->existingConfig === false || $this->service->installationHasUsers($this->existingConfig);
+        if (!$this->service->restoreConfigSnapshot($snapshot, $keepOld)) {
+            $this->errors[] = 'Die Konfiguration ließ sich nicht zurücksetzen. Bitte config/app.php per SFTP entfernen und erneut beginnen.';
+        }
+        if ($keepOld) {
+            $this->errors[] = 'Nach dem Beheben der Ursache kann dieser Schritt wiederholt werden.';
+
+            return;
+        }
+        $_SESSION['install_retry'] = true;
+        $this->errors[] = 'Die bisherigen Tabellen sind bereits gelöscht. Nach dem Beheben der Ursache diesen Schritt in diesem Browser wiederholen. Die vorige Konfiguration liegt als config/app.backup-*.php auf dem Server.';
+    }
+
+    /** Kennung der Datenbank samt Präfix, an die eine Lösch-Bestätigung gebunden ist. */
+    private static function databaseTarget(array $config): string
+    {
+        return hash('sha256', implode("\0", [strtolower((string) ($config['db_host'] ?? '')), (string) ($config['db_name'] ?? ''), strtolower((string) ($config['db_prefix'] ?? ''))]));
     }
 
     private function renderSuccess(): void

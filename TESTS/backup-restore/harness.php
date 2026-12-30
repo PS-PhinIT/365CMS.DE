@@ -104,6 +104,10 @@ try {
     $session = static fn (): array => (array) $db->get_row('SELECT @@session.time_zone AS time_zone, @@session.sql_mode AS sql_mode');
     $out['session_before'] = $session();
 
+    if (getenv('BR_FOLDING') === '1') {
+        // Dateisystem ohne Unterscheidung von Schreibweise und Unicode-Form: Ergebnis der Probe vorgeben.
+        (new \ReflectionProperty($service, 'nameFolding'))->setValue($service, [rtrim(ABSPATH, '/') => ['case' => true, 'unicode' => true]]);
+    }
     switch ($action) {
         case 'install':
             break;

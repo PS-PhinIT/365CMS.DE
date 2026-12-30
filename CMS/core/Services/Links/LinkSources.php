@@ -231,9 +231,9 @@ final class LinkSources
         }
         try {
             return $this->db->execute(
-                "SELECT locale, content_json, excerpt FROM {$this->prefix}content_translations WHERE entity_type = ? AND entity_id = ? AND locale NOT IN ('de', ?)",
+                "SELECT locale, content_json, excerpt FROM {$this->prefix}content_translations WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN ('de', ?)",
                 // Englisch steht bei Beiträgen, Seiten und Einträgen in den Spalten und ist hier nur gespiegelt.
-                [$type, $id, TranslationRepository::isTableOnly($type) ? 'de' : 'en']
+                [TranslationRepository::SITE_ID, $type, $id, TranslationRepository::isTableOnly($type) ? 'de' : 'en']
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
         } catch (\Throwable) {
             return [];

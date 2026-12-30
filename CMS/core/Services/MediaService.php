@@ -40,7 +40,7 @@ class MediaService {
      * @var array<int, array{at:int, paths:list<string>}>
      */
     private array $derivativeCandidateMemo = [];
-    private const GENERATED_VARIANT_SUFFIXES = ['small', 'medium', 'large', 'banner'];
+    private const DUPLICATE_EXAMPLES = 3;
     private const DUPLICATE_HASH_MAX_BYTES = 268435456;
     private const DEFAULT_PUBLIC_UPLOAD_CACHE_TTL = 604800;
     private const PUBLIC_UPLOAD_CACHE_TTL_OPTIONS = [259200, 604800, 2678400];
@@ -434,7 +434,7 @@ class MediaService {
             'webp' => ['image/webp'],
             'bmp'  => ['image/bmp', 'image/x-bmp'],
             'ico'  => ['image/x-icon', 'image/vnd.microsoft.icon'],
-            'mp4'  => ['video/mp4'],
+            'mp4'  => ['video/mp4', 'video/x-m4v'],
             'webm' => ['video/webm'],
             'ogg'  => ['video/ogg', 'audio/ogg', 'application/ogg'],
             'mov'  => ['video/quicktime'],
@@ -443,7 +443,7 @@ class MediaService {
             'vtt'  => ['text/vtt', 'text/plain'],
             'mp3'  => ['audio/mpeg', 'audio/mp3'],
             'wav'  => ['audio/wav', 'audio/x-wav'],
-            'aac'  => ['audio/aac', 'audio/x-aac'],
+            'aac'  => ['audio/aac', 'audio/x-aac', 'audio/x-hx-aac-adts'],
             'flac' => ['audio/flac', 'audio/x-flac'],
             'm4a'  => ['audio/m4a', 'audio/x-m4a', 'audio/mp4'],
             'pdf'  => ['application/pdf'],
@@ -457,7 +457,7 @@ class MediaService {
             'rtf'  => ['text/rtf', 'application/rtf', 'text/richtext'],
             'csv'  => ['text/csv', 'text/plain', 'application/csv'],
             'zip'  => ['application/zip', 'application/x-zip-compressed', 'application/x-zip'],
-            'rar'  => ['application/x-rar-compressed', 'application/vnd.rar'],
+            'rar'  => ['application/x-rar-compressed', 'application/vnd.rar', 'application/x-rar'],
             '7z'   => ['application/x-7z-compressed'],
             'tar'  => ['application/x-tar'],
             'gz'   => ['application/gzip', 'application/x-gzip'],
@@ -738,19 +738,13 @@ class MediaService {
 
     private function normalizeManagedRelativePath(string $path): string
     {
-        $path = trim(str_replace('\\', '/', $path));
-        $path = preg_replace('#/+#', '/', $path) ?? '';
-        $path = trim($path, '/');
-
-        if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
-            return '';
-        }
+        $path = Media\ManagedPath::normalize($path, $this->uploadPath);
         // „./member/…“ zeigte auf dieselbe Datei, umginge aber Prüfungen auf den ersten Ordner.
         if (in_array('.', explode('/', $path), true)) {
             return '';
         }
 
-        return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
+        return $path;
     }
 
     /**
@@ -1270,6 +1264,12 @@ class MediaService {
         );
     }
 
+    /** Eine auf anderem Weg abgelegte Datei (Import) als Original kennzeichnen, damit sie nicht als erzeugte Fassung gilt. */
+    public function markAsUploaded(string $relativePath): bool
+    {
+        return $this->repository->mergeFileMeta($this->normalizeManagedRelativePath($relativePath), ['uploaded_at' => date('c')]);
+    }
+
     /** Fokuspunkt speichern; die Bildmitte entfernt ihn. */
     public function setFocus(string $relativePath, mixed $focus): bool
     {
@@ -1559,7 +1559,7 @@ class MediaService {
         }
 
         if (!$preserveOriginalImage && !empty($settings['generate_thumbnails'])) {
-            $thumbnailResult = $this->imageProcessor->generateThumbnails($absolutePath, $this->buildThumbnailSizes($settings), $quality);
+            $thumbnailResult = $this->imageProcessor->generateThumbnails($absolutePath, $this->thumbnailSizesFor($absolutePath, $settings), $quality);
             if ($thumbnailResult instanceof WP_Error) {
                 $this->logger->warning('Bild-Thumbnails konnten nach dem Upload nicht erzeugt werden.', [
                     'path' => $absolutePath,
@@ -1843,14 +1843,46 @@ class MediaService {
     public function collectManagedFileInventory(int $limit = 5000): array
     {
         $limit = max(1, min(10000, $limit));
+        $inventory = [];
+        foreach ($this->iterateManagedFiles() as $item) {
+            $inventory[] = $item;
+            if (count($inventory) >= $limit) {
+                break;
+            }
+        }
+
+        return $inventory;
+    }
+
+    /**
+     * Alle Originale ohne Obergrenze (4.4.6, Export). Erzeugte Größen sowie WebP- und AVIF-Fassungen neben ihrem Original
+     * zählen nicht mit; selbst hochgeladene Dateien mit solchen Namen schon.
+     *
+     * @return \Generator<int, array<string,mixed>>
+     */
+    public function iterateOriginalFiles(): \Generator
+    {
+        $root = rtrim($this->uploadPath, '/\\') . DIRECTORY_SEPARATOR;
+        foreach ($this->iterateManagedFiles(false) as $item) {
+            $absolutePath = $root . $item['path'];
+            if ($item['uploaded_at'] === ''
+                && (Media\AvifDerivativeService::isGeneratedSize($absolutePath) || Media\AvifDerivativeService::isCompanionFormat($absolutePath))) {
+                continue;
+            }
+            yield $item;
+        }
+    }
+
+    /** @return \Generator<int, array<string,mixed>> */
+    private function iterateManagedFiles(bool $withUrls = true): \Generator
+    {
         $root = rtrim($this->uploadPath, '/\\');
 
         if (!is_dir($root) || !is_readable($root)) {
-            return [];
+            return;
         }
 
         $meta = $this->repository->loadMeta();
-        $inventory = [];
 
         try {
             $iterator = new \RecursiveIteratorIterator(
@@ -1862,16 +1894,12 @@ class MediaService {
                 'exception' => $exception->getMessage(),
             ]);
 
-            return [];
+            return;
         }
 
         $normalizedRoot = rtrim(str_replace('\\', '/', $root), '/') . '/';
 
         foreach ($iterator as $item) {
-            if (count($inventory) >= $limit) {
-                break;
-            }
-
             if (!$item instanceof \SplFileInfo || !$item->isFile()) {
                 continue;
             }
@@ -1897,11 +1925,11 @@ class MediaService {
             $size = $item->getSize();
             $modified = $item->getMTime();
 
-            $inventory[] = [
+            yield [
                 'name' => basename($normalizedPath),
                 'path' => $normalizedPath,
-                'url' => $this->repository->buildPublicUrl($normalizedPath),
-                'preview_url' => $this->repository->buildPreviewUrl($normalizedPath),
+                'url' => $withUrls ? $this->repository->buildPublicUrl($normalizedPath) : '',
+                'preview_url' => $withUrls ? $this->repository->buildPreviewUrl($normalizedPath) : '',
                 'type' => strtolower((string) pathinfo($normalizedPath, PATHINFO_EXTENSION)),
                 'size' => $size >= 0 ? (int) $size : 0,
                 'modified' => $modified > 0 ? (int) $modified : null,
@@ -1913,8 +1941,6 @@ class MediaService {
                 'is_system' => $this->repository->isSystemPath($normalizedPath),
             ];
         }
-
-        return $inventory;
     }
 
     /**
@@ -2413,6 +2439,12 @@ class MediaService {
         return $this->uploadHandler->renameItem($oldPath, $newName);
     }
 
+    /** Name nach dem Umbenennen; weicht ab, wenn der gewünschte Name Umlaute, Leerzeichen oder Sonderzeichen enthält (4.4.6). */
+    public function renameTargetName(string $path, string $newName): string|WP_Error
+    {
+        return $this->uploadHandler->renameTargetName($path, $newName);
+    }
+
     /**
      * Build a read-only duplicate map for the provided managed media paths.
      *
@@ -2480,10 +2512,7 @@ class MediaService {
                 }
 
                 $groupNumber++;
-                $paths = array_map(
-                    static fn (array $candidate): string => (string) $candidate['path'],
-                    $hashGroup
-                );
+                $examples = array_column(array_slice($hashGroup, 0, self::DUPLICATE_EXAMPLES + 1), 'path');
 
                 foreach ($hashGroup as $candidate) {
                     $path = (string) $candidate['path'];
@@ -2492,10 +2521,8 @@ class MediaService {
                         'hash' => $hash,
                         'short_hash' => substr($hash, 0, 12),
                         'duplicate_count' => count($hashGroup),
-                        'duplicate_paths' => array_values(array_filter(
-                            $paths,
-                            static fn (string $otherPath): bool => $otherPath !== $path
-                        )),
+                        // Nur Beispiele: Die volle Liste je Datei wüchse quadratisch und sprengt bei vielen gleichen Dateien den Speicher.
+                        'duplicate_paths' => array_slice(array_values(array_diff($examples, [$path])), 0, self::DUPLICATE_EXAMPLES),
                         'size' => (int) $candidate['size'],
                     ];
                 }
@@ -2527,6 +2554,7 @@ class MediaService {
         }
 
         $paths = [];
+        $fileMeta = $this->repository->loadMeta()['files'];
 
         try {
             $iterator = new \RecursiveIteratorIterator(
@@ -2554,7 +2582,7 @@ class MediaService {
             // Release-Prüfung 4.1.0 (PERF, batch:5): Endung und Derivat-Namen zuerst prüfen (reine Zeichenkettenprüfung),
             // is_readable() nur noch für echte Kandidaten statt für jede der 6 bis 7 Derivatdateien je Original.
             $extension = strtolower((string) pathinfo($absolutePath, PATHINFO_EXTENSION));
-            if (!in_array($extension, self::DERIVATIVE_PROCESSING_IMAGE_EXTENSIONS, true) || $this->isGeneratedDerivativeVariant($absolutePath)) {
+            if (!in_array($extension, self::DERIVATIVE_PROCESSING_IMAGE_EXTENSIONS, true) || $this->isGeneratedDerivativeVariant($absolutePath, $fileMeta)) {
                 continue;
             }
 
@@ -2642,7 +2670,7 @@ class MediaService {
         $errors = [];
 
         if ($generateThumbnails) {
-            $thumbnailResult = $this->imageProcessor->generateThumbnails($absolutePath, $this->buildThumbnailSizes($settings), $quality);
+            $thumbnailResult = $this->imageProcessor->generateThumbnails($absolutePath, $this->thumbnailSizesFor($absolutePath, $settings), $quality);
             if ($thumbnailResult instanceof WP_Error) {
                 $thumbnailStatus = 'failed';
                 $errors[] = 'Thumbnails: ' . $thumbnailResult->get_error_message();
@@ -2775,16 +2803,50 @@ class MediaService {
         $this->repository->renameMetaPath($oldRelativePath, $newRelativePath);
     }
 
-    private function isGeneratedDerivativeVariant(string $path): bool
+    /** @param array<string, array<string, mixed>>|null $fileMeta schon geladene Metadaten je Datei */
+    private function isGeneratedDerivativeVariant(string $path, ?array $fileMeta = null): bool
     {
-        $filename = (string) pathinfo($path, PATHINFO_FILENAME);
-        foreach (self::GENERATED_VARIANT_SUFFIXES as $suffix) {
-            if (str_ends_with($filename, '-' . $suffix)) {
-                return true;
-            }
+        if (!Media\AvifDerivativeService::isGeneratedSize($path)) {
+            return false;
         }
 
-        return false;
+        return !$this->isUploadedOriginal($path, $fileMeta);
+    }
+
+    /**
+     * Selbst hochgeladen, erkennbar am Zeitpunkt des Uploads; erzeugte Fassungen haben keinen.
+     *
+     * @param array<string, array<string, mixed>>|null $fileMeta
+     */
+    private function isUploadedOriginal(string $absolutePath, ?array $fileMeta = null): bool
+    {
+        $relative = $this->absoluteManagedPathToRelativePath($absolutePath);
+        $meta = $fileMeta !== null ? (array) ($fileMeta[$relative] ?? []) : $this->repository->getFileMeta($relative);
+
+        return $relative !== '' && trim((string) ($meta['uploaded_at'] ?? '')) !== '';
+    }
+
+    /**
+     * Vorschaugrößen ohne solche, deren Dateiname schon einer hochgeladenen Datei gehört: Ein neues „sommer.jpg“ überschriebe
+     * sonst das vorhandene „sommer-banner.jpg“ (4.4.6).
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, array{0:int,1:int}>
+     */
+    private function thumbnailSizesFor(string $absolutePath, array $settings): array
+    {
+        $extension = (string) pathinfo($absolutePath, PATHINFO_EXTENSION);
+        $stem = substr($absolutePath, 0, -strlen($extension) - 1);
+
+        return array_filter(
+            $this->buildThumbnailSizes($settings),
+            function (string $name) use ($stem, $extension): bool {
+                $target = $stem . '-' . $name . '.' . $extension;
+
+                return !is_file($target) || !$this->isUploadedOriginal($target);
+            },
+            ARRAY_FILTER_USE_KEY
+        );
     }
 
     /**

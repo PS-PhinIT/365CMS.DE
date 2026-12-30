@@ -1,6 +1,6 @@
 # 365CMS: Admin: Knowledgebase
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -21,6 +21,8 @@ The knowledge base (formerly the plugin cms-knowledgebase) is part of the core s
 Ohne ID legt der Editor einen neuen Eintrag an. Schlägt das Speichern fehl (z. B. ohne Fokusbegriff), bleiben die Eingaben im Formular erhalten.
 
 ### Eigene Felder und Sprachen
+
+Wurde ein Eintrag inzwischen an anderer Stelle geändert, fragt das Speichern nach, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten).
 
 Gilt eine Feldgruppe für die Wissensdatenbank, zeigt der Editor die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)); die Eintragsseite gibt öffentliche Felder unter dem Inhalt aus. Übersetzungen entstehen unter *Werkzeuge → Übersetzungen* ([TRANSLATIONS.md](TRANSLATIONS.md)).
 
@@ -50,7 +52,7 @@ Je Formular werden nur die Felder des jeweiligen Tabs gespeichert.
 
 ### Öffentliche Seiten und Theme-Overrides
 
-`/kb` (Übersicht mit Suche und Kategorien), `/kb/<slug>` (Eintrag mit Bereichen, verwandten Einträgen und Beiträgen, JSON-LD, sofern `enable_structured_data` an ist), `/glossar` (A–Z), `/glossar-sitemap.xml`; jeweils auch unter `/en/…`. Vorlagen `views/knowledgebase/archive.php` und `single.php`; ein Theme überschreibt sie mit `themes/<theme>/knowledgebase/<vorlage>.php`. Stylesheets und Tooltip-Skript werden nur auf Seiten geladen, die sie brauchen.
+`/kb` (Übersicht mit Suche und Kategorien), `/kb/<slug>` (Eintrag mit Bereichen, verwandten Einträgen und Beiträgen, JSON-LD, sofern `enable_structured_data` an ist), `/glossar` (A–Z), `/glossar-sitemap.xml`; jeweils auch unter `/en/…`. Die öffentlichen Seiten nennen seit 4.4.6 nur Kategorien mit mindestens einem aktiven Eintrag. Vorlagen `views/knowledgebase/archive.php` und `single.php`; ein Theme überschreibt sie mit `themes/<theme>/knowledgebase/<vorlage>.php`. Stylesheets und Tooltip-Skript werden nur auf Seiten geladen, die sie brauchen.
 
 ### Gültigkeit: Ablaufdatum und Wiedervorlage
 

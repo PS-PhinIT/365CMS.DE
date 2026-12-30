@@ -231,6 +231,8 @@ final class AuthManager
 
     /** Meldung bei unbekanntem Namen oder falschem Passwort, gleich wie beim Passwort-Login. */
     public const LDAP_INVALID_MESSAGE = 'Ungültige Anmeldedaten.';
+    /** 4.4.6: Passwortänderung oder -reset für ein Konto, dessen Passwort das Verzeichnis verwaltet. */
+    public const DIRECTORY_PASSWORD_MESSAGE = 'Das Passwort dieses Kontos verwaltet dein Unternehmen. Ändere es dort und melde dich hier mit deinem Firmenkonto an.';
     public const LDAP_UNAVAILABLE_MESSAGE = 'Der Anmeldedienst Ihres Unternehmens ist gerade nicht erreichbar. Bitte versuchen Sie es später erneut.';
     public const LDAP_NOT_CONFIGURED_MESSAGE = 'Die Anmeldung mit Firmenkonto ist nicht eingerichtet.';
     public const LDAP_SYNC_FAILED_MESSAGE = 'Ihr Firmenkonto konnte keinem Benutzerkonto dieser Website zugeordnet werden. Bitte wenden Sie sich an die Verwaltung der Website.';
@@ -788,6 +790,43 @@ final class AuthManager
             && defined('SITE_URL')
             && !empty(SITE_URL)
             && $this->passkey()->isAvailable();
+    }
+
+    /**
+     * Verzeichniszuordnung eines Kontos, solange die Anmeldung mit Firmenkonto eingerichtet ist (4.4.6).
+     *
+     * @return array{dn: string, guid: string}|null
+     */
+    public function directoryBinding(int $userId): ?array
+    {
+        if ($userId <= 0 || !$this->isLdapEnabled() || !$this->ldap()->isConfigured()) {
+            return null;
+        }
+        $db = Database::instance();
+        $meta = [];
+        foreach ($db->get_results(
+            "SELECT meta_key, meta_value FROM {$db->getPrefix()}user_meta WHERE user_id = ? AND meta_key IN ('ldap_dn', ?)",
+            [$userId, LdapAuthProvider::GUID_META_KEY]
+        ) ?: [] as $row) {
+            $meta[(string) $row->meta_key] = trim((string) $row->meta_value);
+        }
+        $binding = ['dn' => $meta['ldap_dn'] ?? '', 'guid' => $meta[LdapAuthProvider::GUID_META_KEY] ?? ''];
+
+        return $binding['dn'] !== '' || $binding['guid'] !== '' ? $binding : null;
+    }
+
+    /**
+     * Verwaltet allein das Verzeichnis das Passwort dieses Kontos? Dann darf sich die Person kein lokales setzen: Es gälte nach
+     * dem Sperren im Verzeichnis weiter. Admins behalten einen lokalen Notfallzugang.
+     */
+    public function isDirectoryManaged(int $userId): bool
+    {
+        if ($this->directoryBinding($userId) === null) {
+            return false;
+        }
+        $db = Database::instance();
+
+        return (string) $db->get_var("SELECT role FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$userId]) !== 'admin';
     }
 
     public function isLdapEnabled(): bool

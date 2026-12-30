@@ -101,6 +101,8 @@
             return element;
         }
 
+        var fieldCount = 0;
+
         function createFieldLabel(text) {
             return createElement('label', 'form-label small', text);
         }
@@ -133,8 +135,14 @@
 
         function createFieldColumn(columnClass, labelText, control) {
             var column = createElement('div', columnClass);
+            var label = createFieldLabel(labelText);
 
-            column.appendChild(createFieldLabel(labelText));
+            if (!control.id) {
+                fieldCount += 1;
+                control.id = 'hub-template-field-' + fieldCount;
+            }
+            label.htmlFor = control.id;
+            column.appendChild(label);
             column.appendChild(control);
 
             return column;
@@ -620,7 +628,7 @@
 
             preview.style.setProperty('--hub-preview-hero-start', getValue('template_color_hero_start', '#1e3a5f'));
             preview.style.setProperty('--hub-preview-hero-end', getValue('template_color_hero_end', '#0f2240'));
-            preview.style.setProperty('--hub-preview-accent', getValue('template_color_accent', '#0d9488'));
+            preview.style.setProperty('--hub-preview-accent', getValue('template_color_accent', '#0f766e'));
             preview.style.setProperty('--hub-preview-surface', getValue('template_color_surface', '#ffffff'));
             preview.style.setProperty('--hub-preview-section', getValue('template_color_section_background', '#f1f5f9'));
             preview.style.setProperty('--hub-preview-card-bg', getValue('template_color_card_background', '#ffffff'));

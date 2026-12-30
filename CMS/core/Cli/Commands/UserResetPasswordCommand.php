@@ -77,6 +77,9 @@ final class UserResetPasswordCommand extends AbstractCommand
             if (!in_array((string) $user->status, ['active', 'unverified'], true)) {
                 return RunResult::failure(RunResult::ERROR, 'user_inactive', 'Das Konto ist nicht aktiv (' . (string) $user->status . '); es wird kein Link gesendet.', $data);
             }
+            if (\CMS\Auth\AuthManager::instance()->isDirectoryManaged((int) $user->id)) {
+                return RunResult::failure(RunResult::ERROR, 'directory_account', 'Das Passwort dieses Kontos verwaltet das Verzeichnis (LDAP); es wird kein Link gesendet. Ein lokales Passwort setzt nur --password-stdin.', $data);
+            }
             // Direkt statt über requestPasswordReset(): Das öffentliche Formular meldet immer Erfolg (keine
             // Kontoermittlung) und drosselt je IP; hier zählt, ob die Mail wirklich übergeben wurde.
             if (!CmsAuthPageService::getInstance()->sendPasswordResetLink((string) $user->email)) {

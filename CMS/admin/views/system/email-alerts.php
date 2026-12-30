@@ -93,6 +93,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 												<td class="small">
 													<?php echo $resolved ? 'entwarnt ' . $alertEsc($row['resolved_at']) : 'offen'; ?>
 													<?php if ($acknowledged): ?><div class="text-secondary">bestätigt <?php echo $alertEsc($row['acknowledged_at']); ?></div><?php endif; ?>
+													<?php if (!empty($row['mail_failed'])): ?><div class="text-danger">Mail nicht zugestellt</div><?php endif; ?>
 												</td>
 												<td class="text-end">
 													<?php if ($alertCanManage && !$acknowledged): ?>

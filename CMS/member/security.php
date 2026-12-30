@@ -37,11 +37,15 @@ $ssoFresh = !empty($ssoData['fresh']);
 $memberProgressValues = [$score];
 
 /** Passwortfeld für die Re-Authentifizierung sicherheitsrelevanter Aktionen. */
-$passwordField = static function (string $id, bool $optional = false) use ($e, $t): void {
+$directoryAccount = !empty($securityData['directory_account']);
+$passwordField = static function (string $id, bool $optional = false) use ($e, $t, $directoryAccount): void {
     ?>
     <div>
         <label class="form-label" for="<?= $e($id) ?>"><?= $e($t('member.security.current_password')) ?></label>
         <input class="form-control" id="<?= $e($id) ?>" name="current_password" type="password" autocomplete="current-password"<?= $optional ? '' : ' required' ?>>
+        <?php if ($directoryAccount): ?>
+            <div class="form-hint"><?= $e($t('member.security.directory_password_hint')) ?></div>
+        <?php endif; ?>
         <?php if ($optional): ?>
             <div class="form-hint"><?= $e($t('member.security.sso_fresh_hint')) ?></div>
         <?php endif; ?>
@@ -95,6 +99,12 @@ include __DIR__ . '/partials/header.php';
     </div>
 
     <div class="col-12 col-xl-8 vstack gap-4">
+        <?php if (!empty($securityData['directory_managed'])): ?>
+        <section class="card" aria-labelledby="member-password-title">
+            <div class="card-header"><h2 class="card-title" id="member-password-title"><?= $e($t('member.security.password_change')) ?></h2></div>
+            <div class="card-body"><p class="mb-0"><?= $e($t('member.security.directory_password')) ?></p></div>
+        </section>
+        <?php else: ?>
         <form class="card" method="post" action="" aria-labelledby="member-password-title">
             <input type="hidden" name="action" value="password_change">
             <input type="hidden" name="csrf_token" value="<?= $e($controller->csrfToken('security_password')) ?>">
@@ -119,6 +129,7 @@ include __DIR__ . '/partials/header.php';
                 <button type="submit" class="btn btn-primary"><?= $e($t('member.security.password_save')) ?></button>
             </div>
         </form>
+        <?php endif; ?>
 
         <section class="card" aria-labelledby="member-mfa-title">
             <div class="card-header d-flex justify-content-between align-items-center">

@@ -846,7 +846,7 @@ $sectionPageConfig = [
                 if ($id < 1 || !in_array($workflowAction, CMS_ADMIN_POSTS_WORKFLOW_ACTIONS, true)) {
                     return ['success' => false, 'error' => 'Ungültige Freigabe-Aktion.'];
                 }
-                $result = $module->workflowAction($workflowAction, $id, cms_admin_posts_scalar_string($post['workflow_comment'] ?? ''));
+                $result = $module->workflowAction($workflowAction, $id, cms_admin_posts_scalar_string($post['workflow_comment'] ?? ''), cms_admin_posts_scalar_string($post[EditLockService::FIELD_VERSION] ?? ''));
                 if (!empty($result['success']) && $workflowAction === 'preview_link') {
                     $result['message'] = 'Vorschau-Link (gültig bis ' . (string) ($result['expires_at'] ?? '') . ', wird nur jetzt angezeigt): ' . (string) ($result['url'] ?? '');
                 }

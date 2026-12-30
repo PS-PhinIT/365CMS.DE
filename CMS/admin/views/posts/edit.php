@@ -341,6 +341,7 @@ $postWorkflowPanel = [
     'author_id' => $postWorkflowAuthorId,
     'is_public' => $isLivePost,
     'form_id' => 'postWorkflowForm',
+    'version' => (string) ($editGuard['version'] ?? ''),
     'editor_form_id' => 'postForm',
     'editor_locale' => $editorLocale ?? 'de',
     'variant' => 'panel',
@@ -1177,7 +1178,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <div class="cms-editor-dialog__status" id="postRevisionDialogStatus" role="status" aria-live="polite"></div>
                 <div class="cms-editor-dialog__footer">
                     <div class="cms-revision-restore-confirm" id="postRevisionRestoreConfirm" hidden>
-                        <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreConfirmText">Der aktuelle Stand wird vorher als Revision gesichert. Status, Slug und Veröffentlichungsdatum bleiben unverändert.</p>
+                        <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreConfirmText">Der aktuelle Stand wird vorher als Revision gesichert. Status, Slug, Termine, weitere Kategorien und SEO-Angaben wie Canonical und noindex bleiben unverändert.</p>
                         <p class="cms-revision-restore-confirm__warning" id="postRevisionRestoreDirtyWarning" hidden>Ungespeicherte Änderungen im Editor gehen dabei verloren.</p>
                         <div class="btn-list">
                             <button type="button" class="btn btn-outline-secondary" id="postRevisionRestoreCancel">Abbrechen</button>

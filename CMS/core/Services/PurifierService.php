@@ -11,6 +11,7 @@
  *
  * Profile:
  *   - 'default'  → Standard CMS-Whitelist (Posts, Seiten)
+ *   - 'classic'  → wie 'default', dazu die CSS-Eigenschaften der Werkzeugleiste des klassischen Editors
  *   - 'hub'      → Hub-Seiten mit Struktur-Tags (section, article, nav …)
  *   - 'table'    → Tabellen-/Beschreibungstexte mit Struktur-Tags
  *   - 'table_cell' → Nur Inline-Formatierung und Links für Tabellenzellen
@@ -58,18 +59,28 @@ class PurifierService
     /** URI-Schemata aller Profile ohne eigene Angabe. */
     private const DEFAULT_SCHEMES = ['http', 'https', 'mailto', 'tel'];
 
+    private const DEFAULT_ELEMENTS = 'section,p,a,strong,b,em,i,u,ul,ol,li,br,h1,h2,h3,h4,h5,h6,blockquote,cite,pre,code,img,table,caption,thead,tbody,tfoot,tr,th,td,hr,span,div,figure,figcaption,dl,dt,dd,sub,sup,abbr,mark,del,ins,details,summary,video,source,audio';
+    private const DEFAULT_ATTRIBUTES = 'a.href,a.title,a.target,a.rel,a.class,a.aria-label,img.src,img.alt,img.width,img.height,img.loading,img.fetchpriority,img.decoding,img.class,figure.class,figcaption.class,caption.class,td.colspan,td.rowspan,td.class,th.colspan,th.rowspan,th.class,span.class,span.aria-hidden,div.class,div.id,div.role,div.aria-hidden,div.data-height,div.data-cms-editorjs-spacing,div.data-cms-editorjs-align,section.class,section.id,p.class,ul.class,ol.class,li.class,blockquote.class,cite.class,table.class,thead.class,tbody.class,tfoot.class,tr.class,pre.class,code.class,h1.id,h1.class,h2.id,h2.class,h3.id,h3.class,h4.id,h4.class,h5.id,h5.class,h6.id,h6.class,video.src,video.controls,video.width,video.height,source.src,source.type,audio.src,audio.controls,details.open';
+
     /**
      * Bekannte Sanitierungs-Profile mit erlaubten HTML-Elementen
      *
      * Optionale Schlüssel (nur gesetzte wirken, die übrigen Profile bleiben unverändert): `schemes` (URI.AllowedSchemes statt
-     * DEFAULT_SCHEMES), `classes` (Attr.AllowedClasses), `external_resources` (false → URI.DisableExternalResources).
+     * DEFAULT_SCHEMES), `classes` (Attr.AllowedClasses), `external_resources` (false → URI.DisableExternalResources),
+     * `css` (CSS.AllowedProperties; nur mit einem erlaubten `style`-Attribut wirksam).
      *
-     * @var array<string, array{elements: string, attributes: string, schemes?: list<string>, classes?: list<string>, external_resources?: bool}>
+     * @var array<string, array{elements: string, attributes: string, schemes?: list<string>, classes?: list<string>, external_resources?: bool, css?: list<string>}>
      */
     private const PROFILES = [
         'default' => [
-            'elements'   => 'section,p,a,strong,b,em,i,u,ul,ol,li,br,h1,h2,h3,h4,h5,h6,blockquote,cite,pre,code,img,table,caption,thead,tbody,tfoot,tr,th,td,hr,span,div,figure,figcaption,dl,dt,dd,sub,sup,abbr,mark,del,ins,details,summary,video,source,audio',
-            'attributes' => 'a.href,a.title,a.target,a.rel,a.class,a.aria-label,img.src,img.alt,img.width,img.height,img.loading,img.fetchpriority,img.decoding,img.class,figure.class,figcaption.class,caption.class,td.colspan,td.rowspan,td.class,th.colspan,th.rowspan,th.class,span.class,span.aria-hidden,div.class,div.id,div.role,div.aria-hidden,div.data-height,div.data-cms-editorjs-spacing,div.data-cms-editorjs-align,section.class,section.id,p.class,ul.class,ol.class,li.class,blockquote.class,cite.class,table.class,thead.class,tbody.class,tfoot.class,tr.class,pre.class,code.class,h1.id,h1.class,h2.id,h2.class,h3.id,h3.class,h4.id,h4.class,h5.id,h5.class,h6.id,h6.class,video.src,video.controls,video.width,video.height,source.src,source.type,audio.src,audio.controls,details.open',
+            'elements'   => self::DEFAULT_ELEMENTS,
+            'attributes' => self::DEFAULT_ATTRIBUTES,
+        ],
+        // Klassischer Editor (4.4.6): Standardprofil plus genau die CSS-Eigenschaften seiner Werkzeugleiste (Farben, Ausrichtung, Einzug, Zeilenhöhe).
+        'classic' => [
+            'elements'   => self::DEFAULT_ELEMENTS,
+            'attributes' => self::DEFAULT_ATTRIBUTES . ',span.style,p.style,div.style,h1.style,h2.style,h3.style,h4.style,h5.style,h6.style,blockquote.style,pre.style,li.style,th.style,td.style',
+            'css'        => ['color', 'background-color', 'text-align', 'margin-left', 'line-height'],
         ],
         'hub' => [
             'elements'   => 'section,article,nav,aside,header,footer,main,p,a,strong,b,em,i,u,ul,ol,li,br,h1,h2,h3,h4,h5,h6,blockquote,cite,pre,code,img,table,caption,thead,tbody,tfoot,tr,th,td,hr,span,div,figure,figcaption,dl,dt,dd,sub,sup,abbr,mark,del,ins,details,summary,video,source,audio,small',
@@ -220,6 +231,10 @@ class PurifierService
         if (($profileConfig['external_resources'] ?? true) === false) {
             // Bilder u. a. nur vom eigenen Host (URI.Host) oder relativ; Links bleiben unberührt.
             $config->set('URI.DisableExternalResources', true);
+        }
+
+        if (isset($profileConfig['css'])) {
+            $config->set('CSS.AllowedProperties', $profileConfig['css']);
         }
 
         // AutoFormat
@@ -458,7 +473,8 @@ class PurifierService
             [$tag, $attribute] = explode('.', $pair, 2);
             $tag = strtolower(trim($tag));
             $attribute = strtolower(trim($attribute));
-            if ($tag === '' || $attribute === '') {
+            // Ohne HTMLPurifier prüft niemand die CSS-Werte: `style` entfällt dann.
+            if ($tag === '' || $attribute === '' || $attribute === 'style') {
                 continue;
             }
 

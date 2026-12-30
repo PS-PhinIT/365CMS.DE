@@ -20,6 +20,7 @@ use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJsService;
 use CMS\Services\PostRevisionService;
@@ -111,10 +112,10 @@ final class ContentEntryService
         if (trim($text('slug')) === '') {
             $slug = $this->freeSlug($type, $slug, $id);
         } elseif ($this->entries->slugTaken($type, $slug, $id)) {
-            return self::error(sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label));
+            return self::error(sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slug, $id, $type->id));
         }
         if ($slugEn !== '' && $this->entries->slugTaken($type, $slugEn, $id)) {
-            return self::error(sprintf('Den englischen Slug „%s“ gibt es bei „%s“ schon.', $slugEn, $type->label));
+            return self::error(sprintf('Den englischen Slug „%s“ gibt es bei „%s“ schon.', $slugEn, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slugEn, $id, $type->id));
         }
         $blocked = $this->redirectedPath($type, $existing, ['title' => $title, 'slug' => $slug, 'slug_en' => $slugEn]);
         if ($blocked !== null) {
@@ -126,11 +127,7 @@ final class ContentEntryService
             return self::error($publishedAt['error']);
         }
 
-        // Das Formular kennt nur Minuten: unverändert bleibt der gespeicherte Zeitpunkt samt Sekunden.
-        $storedPublishedAt = (string) ($existing['published_at'] ?? '');
-        if ($publishedAt['value'] !== null && substr($storedPublishedAt, 0, 16) === substr($publishedAt['value'], 0, 16)) {
-            $publishedAt['value'] = $storedPublishedAt;
-        }
+        $publishedAt['value'] = ContentExpiryService::keepSeconds($publishedAt['value'], $existing['published_at'] ?? null);
 
         $requested = $text('publish_intent') === 'submit' ? ContentStatus::PENDING : $text('status');
         $requested = ContentStatus::isEditable($requested) ? $requested : ($currentStatus !== '' ? $currentStatus : ContentStatus::DRAFT);
@@ -165,13 +162,16 @@ final class ContentEntryService
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         try {
             $placement = ContentMediaPlacementService::getInstance();
-            if ($type->hasContent) {
+            // Nur Administratoren laden nach pages/temp/ hoch (EditorJsMediaPolicy). Für andere Konten stünde dort höchstens das Bild
+            // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6).
+            $mayRelocate = Auth::instance()->isAdmin();
+            if ($mayRelocate && $type->hasContent) {
                 [$content, $contentEn] = array_map(
                     static fn (string $value): ?string => $value !== '' ? $value : null,
                     $placement->relocateTemporaryContentMediaBatch([(string) $content, (string) $contentEn], 'page', $slug)
                 );
             }
-            if ($sent($type->hasImage, 'featured_image')) {
+            if ($mayRelocate && $sent($type->hasImage, 'featured_image')) {
                 $image = $placement->relocateTemporaryFeaturedImage((string) $image, self::image($text('featured_image_temp_path')), 'page', $slug);
             }
         } catch (\Throwable $e) {

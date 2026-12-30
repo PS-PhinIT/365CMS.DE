@@ -150,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? null) === 'csv')
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Security::instance()->verifyToken($_POST['csrf_token'] ?? '', 'admin_redirect_manager')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_redirect_manager')) {
         cms_admin_redirect_manager_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
         cms_admin_redirect_manager_redirect(cms_admin_redirect_manager_target_url());
     }

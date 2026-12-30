@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Logger;
+use CMS\Services\Payments\UnpaidOrders;
 
 final class SubscriptionSettingsViewData
 {
@@ -70,25 +71,20 @@ class SubscriptionSettingsModule
 
     private const int MAX_NOTICE_LENGTH = 2000;
     private const int MAX_EMAIL_LENGTH = 190;
-    private const int MAX_PREFIX_LENGTH = 20;
 
     /** @var array<string, string> */
     private const array PACKAGE_SETTINGS_KEYS = [
         'subscription_enabled'       => '1',
-        'trial_enabled'              => '0',
-        'trial_days'                 => '14',
         'auto_renewal'               => '1',
         'grace_period_days'          => '3',
-        'cancellation_period_days'   => '0',
         'payment_methods'            => 'invoice',
-        'invoice_prefix'             => 'INV-',
-        'invoice_next_number'        => '1001',
         'tax_rate'                   => '19',
         'tax_included'               => '1',
         'notification_before_expiry' => '7',
         'notification_email'         => '',
         'terms_page_id'              => '0',
         'cancellation_page_id'       => '0',
+        UnpaidOrders::OPTION_DAYS => '0',
     ];
 
     /** @var array<string, string> */
@@ -165,7 +161,14 @@ class SubscriptionSettingsModule
         }
 
         try {
-            $settings = $this->buildPackageSettingsPayload($post);
+            $rejected = new \CMS\Http\RejectedInput();
+            $settings = $this->buildPackageSettingsPayload($post, $rejected);
+            $settings['notification_email'] = $rejected->keep(
+                'Benachrichtigungs-E-Mail',
+                $post['notification_email'] ?? '',
+                $settings['notification_email'],
+                $this->getSettingsMap(['notification_email' => ''])['notification_email']
+            );
 
             return $this->storeSettingsWithAudit(
                 $settings,
@@ -173,14 +176,13 @@ class SubscriptionSettingsModule
                 'Paket- und Abo-Einstellungen gespeichert',
                 [
                     'subscription_enabled' => $settings['subscription_enabled'],
-                    'trial_enabled' => $settings['trial_enabled'],
                     'payment_methods' => $settings['payment_methods'],
                     'tax_included' => $settings['tax_included'],
                     'terms_page_id' => $settings['terms_page_id'],
                     'cancellation_page_id' => $settings['cancellation_page_id'],
                     'notification_email' => $settings['notification_email'] !== '' ? 'configured' : 'empty',
                 ],
-                'Paket- und Abo-Einstellungen gespeichert.'
+                'Paket- und Abo-Einstellungen gespeichert.' . $rejected->note()
             );
         } catch (\Throwable $e) {
             return $this->failResult('subscriptions.package_settings.save_failed', 'Paket- und Abo-Einstellungen konnten nicht gespeichert werden.', $e);
@@ -201,26 +203,25 @@ class SubscriptionSettingsModule
         ];
     }
 
-    private function buildPackageSettingsPayload(array $post): array
+    private function buildPackageSettingsPayload(array $post, \CMS\Http\RejectedInput $rejected): array
     {
+        $current = $this->getSettingsMap(self::PACKAGE_SETTINGS_KEYS);
+        $number = static fn (string $key, string $label, int $min, int $max): string => (string) $rejected->number($label, $post[$key] ?? null, $min, $max, (int) $current[$key]);
+        $unpaidDays = (int) $number(UnpaidOrders::OPTION_DAYS, 'Nie bezahlte Bestellungen löschen', 0, UnpaidOrders::MAX_DAYS);
         $pageIds = $this->getExistingIds($this->fetchPublishedPageIds());
 
         return [
             'subscription_enabled' => isset($post['subscription_enabled']) ? '1' : '0',
-            'trial_enabled' => isset($post['trial_enabled']) ? '1' : '0',
-            'trial_days' => $this->sanitizeIntRange($post['trial_days'] ?? self::PACKAGE_SETTINGS_KEYS['trial_days'], 1, 365),
             'auto_renewal' => isset($post['auto_renewal']) ? '1' : '0',
-            'grace_period_days' => $this->sanitizeIntRange($post['grace_period_days'] ?? self::PACKAGE_SETTINGS_KEYS['grace_period_days'], 0, 365),
-            'cancellation_period_days' => $this->sanitizeIntRange($post['cancellation_period_days'] ?? self::PACKAGE_SETTINGS_KEYS['cancellation_period_days'], 0, 365),
+            'grace_period_days' => $number('grace_period_days', 'Kulanzzeit', 0, 365),
             'payment_methods' => $this->sanitizeAllowedValue((string)($post['payment_methods'] ?? self::PACKAGE_SETTINGS_KEYS['payment_methods']), ['invoice', 'stripe', 'mollie', 'paypal', 'all'], self::PACKAGE_SETTINGS_KEYS['payment_methods']),
-            'invoice_prefix' => $this->sanitizeText((string)($post['invoice_prefix'] ?? self::PACKAGE_SETTINGS_KEYS['invoice_prefix']), self::MAX_PREFIX_LENGTH, self::PACKAGE_SETTINGS_KEYS['invoice_prefix']),
-            'invoice_next_number' => $this->sanitizeIntRange($post['invoice_next_number'] ?? self::PACKAGE_SETTINGS_KEYS['invoice_next_number'], 1, 99999999),
-            'tax_rate' => $this->sanitizeIntRange($post['tax_rate'] ?? self::PACKAGE_SETTINGS_KEYS['tax_rate'], 0, 100),
+            'tax_rate' => $number('tax_rate', 'Steuersatz', 0, 100),
             'tax_included' => isset($post['tax_included']) ? '1' : '0',
-            'notification_before_expiry' => $this->sanitizeIntRange($post['notification_before_expiry'] ?? self::PACKAGE_SETTINGS_KEYS['notification_before_expiry'], 0, 365),
+            'notification_before_expiry' => $number('notification_before_expiry', 'Ablaufhinweis', 0, 365),
             'notification_email' => $this->sanitizeOptionalEmail((string)($post['notification_email'] ?? self::PACKAGE_SETTINGS_KEYS['notification_email'])),
             'terms_page_id' => $this->sanitizeExistingId($post['terms_page_id'] ?? 0, $pageIds),
             'cancellation_page_id' => $this->sanitizeExistingId($post['cancellation_page_id'] ?? 0, $pageIds),
+            UnpaidOrders::OPTION_DAYS => (string) ($unpaidDays > 0 ? max(UnpaidOrders::MIN_DAYS, $unpaidDays) : 0),
         ];
     }
 
@@ -343,11 +344,6 @@ class SubscriptionSettingsModule
         }
 
         return $ids;
-    }
-
-    private function sanitizeIntRange(mixed $value, int $min, int $max): string
-    {
-        return (string) max($min, min($max, (int) $value));
     }
 
     /** @param array<int, true> $allowedIds */

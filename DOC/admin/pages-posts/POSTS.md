@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Beiträge, Kategorien und Tags
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Routen:** `/admin/posts`, `/admin/post-categories`, `/admin/post-tags`, `/admin/post-editor-api` (JSON) | **CSRF-Aktionen:** `admin_posts`, `admin_post_editor` (Editor-API)
 
 ## English (summary)
@@ -209,7 +209,7 @@ Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter s
 - Pro Beitrag bleiben die **letzten 30** Revisionen erhalten; ältere werden beim Speichern entfernt. Das gilt auch für Revisionen aus Versionen vor 4.0.0 (bis dahin unbegrenzt): Die erste neue Revision nach dem Update (Speichern, Autosave oder Wiederherstellung) kürzt den Verlauf des Beitrags auf 30 Einträge.
 - **Autosave** läuft nur für gespeicherte Beiträge und nur nach Änderungen: Entwürfe werden höchstens jede Minute selbst gespeichert, veröffentlichte, geplante und private Beiträge bleiben unverändert, ihr Zwischenstand landet nur als Revision. Die Kopfleiste zeigt danach „Gespeichert um HH:MM“.
 - Das Panel **Revisionen** listet Zeitpunkt, Autor und Typ. **Vergleichen** stellt die Revision ihrer Vorgängerversion gegenüber: Titel und Meta-Felder als Wort-Diff, der Editor.js-Inhalt Block für Block mit markierten Ergänzungen und Löschungen.
-- **Diese Version wiederherstellen** übernimmt Titel, Inhalte, Auszüge, Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige der Revision. Status, Slugs und Datumswerte bleiben unverändert. Vorher wird der aktuelle Stand gesichert; die Wiederherstellung wird als neue Revision abgelegt, es wird nie Historie gelöscht. Existiert die damalige Kategorie nicht mehr, bleibt die aktuelle erhalten.
+- **Diese Version wiederherstellen** übernimmt Titel, Inhalte, Auszüge, Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige der Revision. Status, Slugs und Datumswerte bleiben unverändert. Vorher wird der aktuelle Stand gesichert; die Wiederherstellung wird als neue Revision abgelegt, es wird nie Historie gelöscht. Existiert die damalige Kategorie nicht mehr, bleibt die aktuelle erhalten. Weitere Kategorien und die Angaben für Suchmaschinen und soziale Netze (Canonical, Robots, OG, Twitter/X, Fokus-Keyphrase) gehören nicht zur Revision und bleiben auf dem aktuellen Stand; das steht vor dem Wiederherstellen in der Rückfrage und danach in der Meldung. War ein Beitrag früher auf `noindex` gestellt, ist er es nach dem Wiederherstellen also nicht wieder.
 
 ### Gleichzeitiges Bearbeiten
 
@@ -221,6 +221,8 @@ Seit 4.4.0 schützt der Editor für Beiträge und Seiten davor, dass zwei Person
 - **Kein Verlust:** Beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen, bei Beiträgen auch die abgewiesene. Eine Bestätigung gilt nur für die gezeigte Fassung; kommt dazwischen eine weitere, fragt der Editor erneut.
 - **Sprachen:** Deutsche und englische Texte werden getrennt verglichen. Wer nur die englische Fassung bearbeitet, bekommt keinen Konflikt wegen einer deutschen Änderung. Gemeinsame Angaben wie Status, Kategorie oder Beitragsbild zählen für beide.
 - **Ohne JavaScript** wirkt die Konfliktprüfung beim Speichern weiter; nur Meldungen und Übernahme per Klick im laufenden Editor entfallen. Formulare ohne die Fassungsangabe (ältere Plugins, Import) speichern wie bisher.
+
+Seit 4.4.6 prüfen auch Tabellen, Hub-Sites und ihre Templates, Theme-Menüs, Wissensdatenbank, Block-Vorlagen und Einträge eigener Inhaltstypen beim Speichern, ob der Stand inzwischen geändert wurde. Dort gibt es keine Sperre und keine Gegenüberstellung: Das Formular bleibt mit den Eingaben offen, **Gespeicherten Stand in neuem Tab öffnen** zeigt die fremde Fassung, **Trotzdem speichern** ersetzt sie.
 
 ### Editor-API (`/admin/post-editor-api`)
 
@@ -247,6 +249,7 @@ Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_p
 ### Tags (`/admin/post-tags`)
 
 - Aktionen: `save_tag`, `delete_tag`, `bulk_delete_tags`, jeweils optional mit Ersatz-Tag.
+- Der Editor sucht ein eingetragenes Schlagwort zuerst nach dem Namen (Groß- und Kleinschreibung egal), dann nach dem Slug und benennt vorhandene nie um. „C“, „C#“ und „C++“ sowie „.NET“ und „NET“ sind eigene Schlagwörter mit eigenen Adressen (`c`, `c-sharp`, `c-plus-plus`); „Azure AD“ und „Azure-AD“ bleiben eines, ebenso „#PowerShell“ und „PowerShell“.
 - Archiv-Basis Standard `/tag/<slug>` (DE und EN), konfigurierbar unter *Einstellungen → Inhalte*. Kategorie- und Tag-Basis müssen sich unterscheiden.
 
 ### Permalinks
@@ -269,7 +272,7 @@ Die Beitrags-URL folgt der Struktur aus *Einstellungen → Inhalte* (`setting_po
 
 Gilt für Beiträge und Seiten (Panel *Veröffentlichung*, Gruppe „Gültigkeit“) und Wissensdatenbank-Einträge (Seitenspalte des Editors; dort heißt Zurückstufen „inaktiv“):
 
-- **Ablaufdatum** (Datum, optional Uhrzeit): Ist es erreicht, stuft der stündliche Cron einen veröffentlichten Inhalt auf *Entwurf* zurück (Frontend 404, Sitemap und Suche ohne Eintrag, Cache wird geleert). Mit der Einstellung *Beiträge & Sites → Bei Ablauf: „Sichtbar lassen, nur Hinweis“* bleibt er sichtbar. Der Autor erhält einen Hinweis, Hook `cms_content_expired`. Je Lauf werden höchstens 100 Inhalte je Typ verarbeitet; wer einen zurückgestuften Inhalt wieder veröffentlicht, ohne das Ablaufdatum zu ändern, behält ihn veröffentlicht.
+- **Ablaufdatum** (Datum, optional Uhrzeit): Ist es erreicht, stuft der stündliche Cron einen veröffentlichten Inhalt auf *Entwurf* zurück (Frontend 404, Sitemap und Suche ohne Eintrag, Cache wird geleert). Mit der Einstellung *Beiträge & Sites → Bei Ablauf: „Sichtbar lassen, nur Hinweis“* bleibt er sichtbar. Der Autor erhält einen Hinweis, Hook `cms_content_expired`. Je Lauf werden höchstens 100 Inhalte je Typ verarbeitet; der Rest folgt im nächsten Lauf. Seit 4.4.6 lehnen Editor, Freigabe, Sammelaktion und Redaktionskalender eine Veröffentlichung ab, deren Ablaufdatum schon erreicht ist: Ändere oder leere es zuerst. Gelangt ein abgelaufener Inhalt auf anderem Weg wieder online (Import, Wiederherstellen aus dem Papierkorb), stuft ihn der nächste Lauf erneut zurück; bei „Sichtbar lassen, nur Hinweis“ gilt beides nicht.
 - **Wiedervorlage** (Datum): keine Statusänderung. Am Stichtag meldet der tägliche Cron den Inhalt einmal (Hinweis an den Autor, Hook `cms_content_review_due`). „Als geprüft markieren“ setzt die nächste Wiedervorlage auf heute + Intervall (*Beiträge & Sites → Wiedervorlage nach „Geprüft“*, Standard 12 Monate).
 - **Antwort im Frontend:** Zurückgestufte, abgelaufene Beiträge und Seiten liefern 404 oder, Einstellung *Antwort für zurückgestufte Inhalte*, **410 Gone** (Suchmaschinen entfernen sie schneller). Für die Wissensdatenbank bleibt es bei 404.
 - **Übersicht:** Wiedervorlagen erscheinen im Redaktionskalender (eigene Farbe, nicht verschiebbar), das Dashboard zeigt die Karte **„Fällige Prüfungen“**.

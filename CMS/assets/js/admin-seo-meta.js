@@ -37,31 +37,39 @@
         });
     }
 
-    function resolvePreviewTitle(template, title, siteName, separator, description, slug) {
-        var separatorToken = '__CMS_SEO_SEP__';
-        var resolvedSeparator = String(separator || '|').trim() || '|';
-        var workingTemplate = String(template || '%%title%% %%sep%% %%sitename%%');
-        var resolvedTitle = String(title || '').trim();
-        var resolvedSiteName = String(siteName || '365CMS').trim() || '365CMS';
-        var resolvedDescription = String(description || '').trim();
-        var resolvedSlug = String(slug || '').trim();
-
-        workingTemplate = workingTemplate.replace(/%%sep%%/gi, separatorToken);
-        workingTemplate = workingTemplate.replace(/%%title%%/gi, resolvedTitle);
-        workingTemplate = workingTemplate.replace(/%%sitename%%/gi, resolvedSiteName);
-        workingTemplate = workingTemplate.replace(/%%excerpt%%/gi, resolvedDescription);
-        workingTemplate = workingTemplate.replace(/%%slug%%/gi, resolvedSlug);
-        workingTemplate = workingTemplate.replace(new RegExp(separatorToken, 'g'), resolvedSeparator);
-        workingTemplate = workingTemplate.replace(/\s{2,}/g, ' ').trim();
-
-        if (resolvedSeparator !== '') {
-            var escapedSeparator = escapeRegExp(resolvedSeparator);
-            workingTemplate = workingTemplate.replace(new RegExp('\\s*' + escapedSeparator + '\\s*', 'g'), ' ' + resolvedSeparator + ' ');
-            workingTemplate = workingTemplate.replace(new RegExp('^(?:' + escapedSeparator + '\\s*)+|(?:\\s*' + escapedSeparator + ')+$', 'g'), '').trim();
-            workingTemplate = workingTemplate.replace(/\s{2,}/g, ' ').trim();
+    // Wie SeoAnalysisService::resolveTemplateVariables(): %%name%% und %name%, Unbekanntes und lose Trenner entfallen.
+    function resolvePlaceholders(template, values, separator) {
+        var text = String(template || '');
+        if (text.indexOf('%') === -1) {
+            return text.trim();
         }
 
-        return workingTemplate || resolvedTitle || resolvedSiteName;
+        var now = new Date();
+        var pad = function (number) { return String(number).padStart(2, '0'); };
+        var all = {
+            title: values.title, pagetitle: values.title, post_title: values.title,
+            sitename: values.siteName, sep: separator, separator: separator,
+            excerpt: values.excerpt, excerpt_only: values.excerpt, seo_description: values.excerpt, slug: values.slug,
+            currentyear: String(now.getFullYear()), currentmonth: pad(now.getMonth() + 1), currentday: pad(now.getDate()),
+            currentdate: pad(now.getDate()) + '.' + pad(now.getMonth() + 1) + '.' + now.getFullYear()
+        };
+        text = text.replace(/%%?([a-z][a-z0-9_]*)(?:\([^)%]*\))?%%?/gi, function (match, name) {
+            var key = name.toLowerCase();
+            return Object.prototype.hasOwnProperty.call(all, key) ? String(all[key] || '').trim() : '';
+        }).replace(/\s+/g, ' ');
+
+        var escaped = escapeRegExp(separator);
+        return text
+            .replace(new RegExp('(?:\\s*' + escaped + ')+\\s*$'), '')
+            .replace(new RegExp('^\\s*(?:' + escaped + '\\s*)+'), '')
+            .replace(new RegExp(escaped + '(?:\\s*' + escaped + ')+', 'g'), function () { return separator; })
+            .trim();
+    }
+
+    function resolvePreviewTitle(template, title, siteName, separator, description, slug) {
+        var values = { title: title, siteName: siteName, excerpt: description, slug: slug };
+
+        return resolvePlaceholders(template || '%%title%% %%sep%% %%sitename%%', values, separator) || title || siteName;
     }
 
     function setActiveContextButton(buttons, activeKey) {
@@ -122,11 +130,16 @@
                 ? readValue(inputs.homepageDescription, readValue(inputs.metaDescription, context.description || ''))
                 : readValue(inputs.metaDescription, context.description || '');
             var previewSeparator = readValue(inputs.titleSeparator, config.titleSeparator || '|');
+            var siteName = String(config.siteName || '365CMS').trim() || '365CMS';
+            if (isHomepage) {
+                previewTitleSource = resolvePlaceholders(previewTitleSource, { title: siteName, siteName: siteName }, previewSeparator) || siteName;
+            }
+            previewDescriptionSource = resolvePlaceholders(previewDescriptionSource, { title: siteName, siteName: siteName }, previewSeparator);
             var previewTitleFormat = readValue(inputs.titleFormat, config.titleFormat || '%%title%% %%sep%% %%sitename%%');
             var resolvedTitle = resolvePreviewTitle(
                 previewTitleFormat,
                 previewTitleSource,
-                String(config.siteName || '365CMS'),
+                siteName,
                 previewSeparator,
                 previewDescriptionSource,
                 String(context.slug || '')

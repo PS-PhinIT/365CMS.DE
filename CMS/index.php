@@ -36,21 +36,26 @@ declare(strict_types=1);
         }
         exit;
     }
+    // 4.4.6: Merker eines mitten im Datenbank-Import abgebrochenen `backup:restore`: Die Datenbank ist unvollständig. Sperre ohne
+    // Ablauf, bis die Wiederherstellung durchgelaufen ist. Notausgang ohne Konsole: cache/.restore-journal.json löschen.
+    $restorePending = is_file(__DIR__ . '/cache/.restore-journal.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0) {
+    if ($lockMtime <= 0 && !$restorePending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time()) {
+    if ($lockUntil <= time() && !$restorePending) {
         return; // abgelaufene bzw. hängen gebliebene Sperre ignorieren
     }
     if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, "365CMS: Update läuft, bitte später erneut versuchen.\n");
+        fwrite(STDERR, $restorePending
+            ? "365CMS: Wiederherstellung läuft oder wurde abgebrochen; Stand mit: php CMS/cli.php status\n"
+            : "365CMS: Update läuft, bitte später erneut versuchen.\n");
         exit(75);
     }
-    $retryAfter = (string) max(5, min(120, $lockUntil - time()));
+    $retryAfter = (string) ($restorePending ? 120 : max(5, min(120, $lockUntil - time())));
     http_response_code(503);
     header('Retry-After: ' . $retryAfter);
     header('Cache-Control: no-store, private');
@@ -58,10 +63,12 @@ declare(strict_types=1);
     $lockPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
     if (preg_match('#^/(?:[a-z]{2}(?:-[a-z]{2})?/)?api(?:/|$)#i', $lockPath) === 1 || basename(__FILE__) === 'cron.php') {
         header('Content-Type: application/json; charset=utf-8');
-        echo '{"success":false,"error":"maintenance","retry_after":' . $retryAfter . '}';
+        echo '{"success":false,"error":"' . ($restorePending ? 'restore_pending' : 'maintenance') . '","retry_after":' . $retryAfter . '}';
     } else {
         header('Content-Type: text/html; charset=utf-8');
-        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.</p></body></html>';
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>' . ($restorePending
+            ? 'Eine Sicherung wird wiederhergestellt. Die Website ist vorübergehend nicht erreichbar.'
+            : 'Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.') . '</p></body></html>';
     }
     exit;
 })();
@@ -229,10 +236,13 @@ $isApiRequestPath = static function (): bool {
 
     return preg_match('#^/(?:[a-z]{2}(?:-[a-z]{2})?/)?api(?:/|$)#i', $path) === 1;
 };
-$renderStaticFatalPage = static function () use ($isApiRequestPath): void {
+$renderStaticFatalPage = static function (bool $unavailable = false) use ($isApiRequestPath): void {
     $isApi = $isApiRequestPath();
     if (!headers_sent()) {
-        http_response_code(500);
+        http_response_code($unavailable ? 503 : 500);
+        if ($unavailable) {
+            header('Retry-After: 120');
+        }
         header_remove('Content-Length');
         header_remove('Content-Encoding');
         header('Cache-Control: private, no-store');
@@ -241,8 +251,8 @@ $renderStaticFatalPage = static function () use ($isApiRequestPath): void {
 
     // API-Clients erhalten JSON im Format von ApiRouter::jsonError().
     echo $isApi
-        ? '{"success":false,"error":"Interner Fehler."}'
-        : '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>365CMS – Fehler</title></head><body><h1>Interner Fehler</h1><p>365CMS konnte die Anfrage gerade nicht verarbeiten.</p></body></html>';
+        ? ($unavailable ? '{"success":false,"error":"Vorübergehend nicht verfügbar."}' : '{"success":false,"error":"Interner Fehler."}')
+        : ($unavailable ? '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>365CMS – Vorübergehend nicht verfügbar</title></head><body><h1>Vorübergehend nicht verfügbar</h1><p>Bitte in einigen Minuten erneut versuchen.</p></body></html>' : '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>365CMS – Fehler</title></head><body><h1>Interner Fehler</h1><p>365CMS konnte die Anfrage gerade nicht verarbeiten.</p></body></html>');
 };
 
 // Echte Fatal Errors (Speicher-/Zeitlimit) sind kein Throwable: ohne diesen Handler bliebe die 500-Antwort leer.
@@ -419,6 +429,8 @@ try {
     // Log error and show friendly message
     error_log('CMS Fatal Error: ' . $sanitizeFatalLog($e->getMessage(), 800));
     error_log('Stack trace: ' . $sanitizeFatalLog($e->getTraceAsString(), 4000));
+    // 4.4.6: Datenbank nicht erreichbar ist vorübergehend: 503 mit Retry-After. SQL-Fehler bleiben 500.
+    $databaseDown = class_exists('CMS\\Database', false) && CMS\Database::isConnectionFailure($e);
     $pluginFault = null;
     try {
         $pluginFault = class_exists('CMS\\PluginGuard', false) ? CMS\PluginGuard::reportThrowable($e) : null;
@@ -431,7 +443,7 @@ try {
     }
 
     if ($isApiRequestPath()) {
-        $renderStaticFatalPage();
+        $renderStaticFatalPage($databaseDown);
         exit;
     }
 
@@ -444,7 +456,11 @@ try {
     }
     
     if (!headers_sent()) {
-        http_response_code(500);
+        http_response_code($databaseDown ? 503 : 500);
+        if ($databaseDown) {
+            header('Retry-After: 120');
+            header('Cache-Control: private, no-store');
+        }
     }
 
     $defaultTheme = defined('DEFAULT_THEME') && is_string(DEFAULT_THEME) && trim(DEFAULT_THEME) !== ''
@@ -469,8 +485,12 @@ try {
     ])));
 
     // Variablen für Theme-Fehlerseiten: eigenständiges Dokument ohne Header/Footer (Datenbank evtl. nicht erreichbar).
-    $error_code = 500;
+    $error_code = $databaseDown ? 503 : 500;
     $error_standalone = true;
+    if ($databaseDown) {
+        $error_title = 'Vorübergehend nicht verfügbar';
+        $error_message = 'Bitte in einigen Minuten erneut versuchen.';
+    }
 
     foreach ($errorTemplates as $errorTemplate) {
         if (!is_file($errorTemplate)) {
@@ -490,7 +510,7 @@ try {
             $errorThemeDir = dirname($errorTemplate);
             $renderedErrorPage = CMS\Router::wrapStandaloneErrorDocument(
                 $renderedErrorPage,
-                '500' . (isset($errorTitle) && is_string($errorTitle) && $errorTitle !== '' ? ' – ' . $errorTitle : ''),
+                $error_code . (isset($errorTitle) && is_string($errorTitle) && $errorTitle !== '' ? ' – ' . $errorTitle : ''),
                 'de',
                 defined('SITE_URL') && is_file($errorThemeDir . '/style.css')
                     ? rtrim((string) SITE_URL, '/') . '/themes/' . basename($errorThemeDir) . '/style.css'
@@ -510,6 +530,6 @@ try {
         exit;
     }
 
-    $renderStaticFatalPage();
+    $renderStaticFatalPage($databaseDown);
     exit;
 }

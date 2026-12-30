@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Schema:** v30
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Schema:** v30
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.4.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
+Product version in code: `4.4.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.4.5` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
+Produktversion im Code: `4.4.6` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -198,7 +198,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` und `Content/Types/` (4.4.0), `Content/Translation/` (4.4.0), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), `Video/VideoBlock` (4.4.0), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Web server | `WebServer/WebServerConfigService`, `WebServer/WebServerDetector`, `WebServer/HtaccessInspector`, `WebServer/RewriteRuleSet`, `WebServer/HosterCatalog` (4.3.8) |
-| Operations | `Backup/BackupScheduleService`, `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Webhooks/WebhookService`, `PublicApi/` (managed API, 4.4.0), `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
+| Operations | `Backup/BackupScheduleService`, `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Backup/PrivateBackupAreas`, `Backup/RestoreJournal` (4.4.6), `Webhooks/WebhookService`, `PublicApi/` (managed API, 4.4.0), `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin area only) |
 | Member | `AccountPrivacyExport` (Kern-Datei der Admin-Auskunft), `MemberService`, `MessageService`, `PrivacyExportFiles` (Datenschutz-Exportdateien: Löschen je Person, Tageslauf; 4.3.6), `UserDataEraser` (Aufräumen beim endgültigen Löschen eines Kontos, seit 4.3.6 samt Upload-Ordnern), `UserDataExporter` (Kern-Tabellen für Selbst- und Admin-Auskunft) |

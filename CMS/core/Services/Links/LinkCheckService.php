@@ -219,10 +219,14 @@ final class LinkCheckService
                 [$ids[$hash], $type, $id, $entry['locale'], $source['title'], $source['status'], $source['edit_url'], mb_substr($entry['text'], 0, 190), min(65535, $entry['count']), $now]
             );
         }
+        $stale = [];
         foreach ($this->db->execute("SELECT id, target_id, locale FROM {$this->usages} WHERE source_type = ? AND source_id = ?", [$type, $id])->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             if (!in_array($row['target_id'] . '|' . $row['locale'], $kept, true)) {
-                $this->db->execute("DELETE FROM {$this->usages} WHERE id = ?", [(int) $row['id']]);
+                $stale[] = (int) $row['id'];
             }
+        }
+        foreach (array_chunk($stale, 500) as $chunk) {
+            $this->db->execute("DELETE FROM {$this->usages} WHERE id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')', $chunk);
         }
 
         if ($check) {

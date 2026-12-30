@@ -11,6 +11,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\EditVersionGuard;
 
 class HubSitesModule
 {
@@ -143,6 +144,7 @@ class HubSitesModule
     public function getEditData(?int $id, array $formValues = []): array
     {
         $site = null;
+        $version = '';
 
         if ($id !== null) {
             $row = $this->db->get_row(
@@ -152,6 +154,7 @@ class HubSitesModule
 
             if ($row) {
                 $site = (array)$row;
+                $version = self::version($site);
                 $site['cards'] = \CMS\Json::decodeArray($site['rows_json'] ?? null, []);
                 $site['settings'] = array_merge(
                     self::DEFAULT_SETTINGS,
@@ -174,6 +177,8 @@ class HubSitesModule
         return [
             'site' => $site,
             'isNew' => $site === null,
+            'editVersion' => $version,
+            'editForm' => $formValues,
             'trashed' => trim((string) ($site['trashed_at'] ?? '')) !== '',
             'defaults' => self::DEFAULT_SETTINGS,
             'templateOptions' => $this->templateProfileManager->getChoices(),
@@ -199,6 +204,21 @@ class HubSitesModule
             return ['success' => false, 'error' => \CMS\Services\Trash\TrashSupport::t('trash.edit.blocked')];
         }
 
+        return $id <= 0 ? $this->persist($post, 0) : EditVersionGuard::guardedSave('hub:' . $id, $post, function () use ($id): string {
+            $row = $this->db->get_row("SELECT * FROM {$this->prefix}site_tables WHERE id = ? LIMIT 1", [$id]);
+
+            return $row ? self::version((array) $row) : '';
+        }, fn (): array => $this->persist($post, $id));
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function version(array $row): string
+    {
+        return EditVersionGuard::fingerprint(array_map(static fn (string $column): mixed => $row[$column] ?? null, ['table_name', 'description', 'rows_json', 'settings_json']));
+    }
+
+    private function persist(array $post, int $id): array
+    {
         $name = $this->sanitizePlainText((string)($post['site_name'] ?? ''), 160);
         $description = $this->sanitizeRichText((string)($post['description'] ?? ''), 4000);
         $cards = \CMS\Json::decodeArray($post['cards_json'] ?? null, []);
@@ -650,14 +670,11 @@ class HubSitesModule
 
     private function hubSlugExists(string $slug, ?int $excludeId = null): bool
     {
-                $slugSql = $this->hasTableSlugColumn()
-                        ? "(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) = ? OR table_slug = ?)"
-                        : "JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) = ?";
-
+                // table_slug ist über Tabellen und Hub-Sites gemeinsam eindeutig (4.4.6): Auch eine Tabelle belegt den Slug.
                 $sql = "SELECT id
                                 FROM {$this->prefix}site_tables
-                                WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
-                                    AND {$slugSql}";
+                                WHERE ((COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+                                    AND JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) = ?)" . ($this->hasTableSlugColumn() ? ' OR table_slug = ?' : '') . ')';
                 $params = $this->hasTableSlugColumn() ? [$slug, $slug] : [$slug];
 
         if ($excludeId !== null) {

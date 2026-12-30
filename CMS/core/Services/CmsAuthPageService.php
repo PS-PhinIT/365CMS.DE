@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Auth;
+use CMS\Auth\AuthManager;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
@@ -15,6 +16,20 @@ if (!defined('ABSPATH')) {
 
 final class CmsAuthPageService
 {
+    /** Bezeichnungen der Farbfelder wie im Formular, für den Hinweis auf nicht übernommene Eingaben. */
+    private const COLOR_LABELS = [
+        'background_start' => 'Background Start',
+        'background_end' => 'Background Ende',
+        'card_background' => 'Card Hintergrund',
+        'text_color' => 'Textfarbe',
+        'muted_color' => 'Muted Text',
+        'link_color' => 'Linkfarbe',
+        'primary_color' => 'Primary Button',
+        'primary_text_color' => 'Primary Text',
+        'input_background' => 'Input Hintergrund',
+        'input_border' => 'Input Border',
+    ];
+
     private const SETTING_PREFIX = 'cms_loginpage_';
     private const FORGOT_PASSWORD_REQUEST_RATE_LIMIT_ATTEMPTS = 5;
     private const FORGOT_PASSWORD_REQUEST_RATE_LIMIT_WINDOW = 900;
@@ -238,7 +253,8 @@ final class CmsAuthPageService
         $this->settingsCache = null;
 
         try {
-            $values = $this->normalizeSettingsInput($input);
+            $rejected = new \CMS\Http\RejectedInput();
+            $values = $this->normalizeSettingsInput($input, $rejected);
             $errors = $this->collectSettingsErrors($input, $values);
             if ($errors !== []) {
                 return [
@@ -267,7 +283,7 @@ final class CmsAuthPageService
                 }
             }
 
-            return ['success' => true, 'message' => 'CMS Loginpage gespeichert.', 'changed_keys' => $changedKeys];
+            return $rejected->result('CMS Loginpage gespeichert.') + ['changed_keys' => $changedKeys];
         } catch (\Throwable $e) {
             return ['success' => false, 'error' => 'CMS Loginpage konnte nicht gespeichert werden: ' . $e->getMessage()];
         } finally {
@@ -527,7 +543,7 @@ final class CmsAuthPageService
         unset($_SESSION['error'], $_SESSION['success']);
 
         if ($flashError === '' && $pageType === 'login') {
-            $flashError = $this->resolveLoginErrorFallback((string) ($_GET['login_error'] ?? ''));
+            $flashError = $this->resolveLoginErrorFallback(\CMS\Http\Request::stringFromGet('login_error'));
         }
 
         $oldInputBag = is_array($_SESSION['auth_form_old'] ?? null) ? $_SESSION['auth_form_old'] : [];
@@ -559,10 +575,10 @@ final class CmsAuthPageService
         } catch (\Throwable) {
             $homeUrl = '/';
         }
-        $loginRedirect = trim((string) ($context['login_redirect'] ?? ($_GET['redirect'] ?? '')));
-        $forgotStep = (string) ($context['forgot_step'] ?? ($_GET['step'] ?? 'request'));
+        $loginRedirect = trim((string) ($context['login_redirect'] ?? \CMS\Http\Request::stringFromGet('redirect')));
+        $forgotStep = (string) ($context['forgot_step'] ?? \CMS\Http\Request::stringFromGet('step', 'request'));
         $forgotStep = in_array($forgotStep, ['request', 'reset', 'done'], true) ? $forgotStep : 'request';
-        $resetToken = trim((string) ($context['reset_token'] ?? ($_GET['token'] ?? '')));
+        $resetToken = trim((string) ($context['reset_token'] ?? \CMS\Http\Request::stringFromGet('token')));
         if ($pageType === 'forgot-password' && $forgotStep === 'reset' && $resetToken !== '' && !headers_sent()) {
             header('Referrer-Policy: no-referrer', true);
         }
@@ -579,7 +595,9 @@ final class CmsAuthPageService
                 if ($ssoService->isAvailable()) {
                     $ssoLogin = [
                         'available' => true,
-                        'url' => \CMS\Auth\SSO\EntraSettings::START_PATH . ($loginRedirect !== '' ? '?redirect=' . rawurlencode($loginRedirect) : ''),
+                        'url' => \CMS\Auth\SSO\EntraSettings::START_PATH . (($ssoQuery = http_build_query(array_filter(
+                            ['redirect' => $loginRedirect, 'lang' => $requestLocale !== 'de' ? $requestLocale : '']
+                        ), '', '&', PHP_QUERY_RFC3986)) !== '' ? '?' . $ssoQuery : ''),
                         'label' => (string) ($ssoService->settings()['button_label'] ?? 'Mit Microsoft anmelden'),
                     ];
                 }
@@ -619,7 +637,7 @@ final class CmsAuthPageService
         }
 
         try {
-            $available = \CMS\Auth\AuthManager::instance()->isLdapEnabled()
+            $available = AuthManager::instance()->isLdapEnabled()
                 && \CMS\Auth\LDAP\LdapAuthProvider::instance()->isConfigured();
         } catch (\Throwable) {
             $available = false;
@@ -713,7 +731,12 @@ final class CmsAuthPageService
             );
 
             if ($user !== null && !empty($user->email)) {
-                $this->sendPasswordResetLink($email, $locale);
+                if (AuthManager::instance()->isDirectoryManaged((int) $user->id)) {
+                    // Kein lokales Passwort neben dem Verzeichnis (4.4.6); die Antwort bleibt dieselbe, damit sie nichts über Konten verrät.
+                    $this->sendDirectoryPasswordNotice((string) $user->email, $locale);
+                } else {
+                    $this->sendPasswordResetLink($email, $locale);
+                }
             }
 
             return $this->withMinimumForgotPasswordRequestDuration([
@@ -730,6 +753,22 @@ final class CmsAuthPageService
                 'message' => 'Die Passwort-Zurücksetzung konnte gerade nicht verarbeitet werden.',
             ], $requestStartedAt);
         }
+    }
+
+    /**
+     * Mail statt Reset-Link für Konten, deren Passwort das Verzeichnis verwaltet (4.4.6).
+     */
+    private function sendDirectoryPasswordNotice(string $email, ?string $locale): bool
+    {
+        $siteName = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
+        $loginUrl = $this->getPublicUrl('login', $locale, ['method' => 'ldap']);
+        $english = \CMS\Member\MemberI18n::normalizeLocale((string) $locale) === 'en';
+        $subject = '[' . $siteName . '] ' . ($english ? 'Your password' : 'Dein Passwort');
+        $body = $english
+            ? "Hello,\n\nsomeone asked to reset the password of your account at {$siteName}. You sign in there with your company account, and your company manages its password. Please change it there or ask your IT support.\n\nThen sign in with your company account:\n{$loginUrl}\n\nIf this was not you, you can ignore this email. Nothing has changed.\n"
+            : "Hallo,\n\nfür dein Konto bei {$siteName} wurde ein neues Passwort angefordert. Du meldest dich dort mit deinem Firmenkonto an, dessen Passwort dein Unternehmen verwaltet. Ändere es bitte dort oder frage deine IT.\n\nMelde dich danach mit deinem Firmenkonto an:\n{$loginUrl}\n\nWarst du das nicht, kannst du diese E-Mail ignorieren. An deinem Konto wurde nichts geändert.\n";
+
+        return function_exists('cms_mail') && \cms_mail($email, $subject, $body, ['Content-Type' => 'text/plain; charset=UTF-8']);
     }
 
     /**
@@ -851,6 +890,11 @@ final class CmsAuthPageService
 
             // Wiederverwendung erst prüfbar, wenn das Konto feststeht (Historie je Benutzer).
             $resetUserId = (int) $this->db->get_var("SELECT id FROM {$this->prefix}users WHERE email = ? LIMIT 1", [(string) $row->email]);
+            if (AuthManager::instance()->isDirectoryManaged($resetUserId)) {
+                PasswordPolicyService::discardResetLinks($resetUserId);
+
+                return ['success' => false, 'message' => AuthManager::DIRECTORY_PASSWORD_MESSAGE];
+            }
             if ($resetUserId > 0 && PasswordPolicyService::getInstance()->isReused($resetUserId, $password)) {
                 return ['success' => false, 'message' => (string) PasswordPolicyService::getInstance()->validate($password, $resetUserId)];
             }
@@ -1000,8 +1044,11 @@ final class CmsAuthPageService
     }
 
     /** @return array<string, string> */
-    private function normalizeSettingsInput(array $input): array
+    private function normalizeSettingsInput(array $input, ?\CMS\Http\RejectedInput $rejected = null): array
     {
+        $rejected ??= new \CMS\Http\RejectedInput();
+        $current = array_merge($this->getDefaultSettings(), $this->getSettings());
+        $color = static fn (string $key): string => $rejected->color(self::COLOR_LABELS[$key], $input[$key] ?? null, (string) $current[$key]);
         $publishedPageIds = $this->getPublishedPageIdMap();
         $showcaseImageUrl = $this->sanitizeShowcaseImageUrl($input['showcase_image_url'] ?? '');
         $showcaseImageSize = $showcaseImageUrl !== '' ? $this->readShowcaseImageSize($showcaseImageUrl) : null;
@@ -1009,19 +1056,19 @@ final class CmsAuthPageService
         return [
             'brand_name' => $this->sanitizeText($input['brand_name'] ?? $this->getDefaultSettings()['brand_name'], 80),
             'logo_url' => $this->sanitizeUrl($input['logo_url'] ?? ''),
-            'card_width' => (string) max(380, min(960, (int) ($input['card_width'] ?? 520))),
+            'card_width' => (string) $rejected->number('Kartenbreite', $input['card_width'] ?? null, 380, 960, (int) $current['card_width']),
             'layout_variant' => $this->sanitizeEnum((string) ($input['layout_variant'] ?? 'centered'), self::ALLOWED_LAYOUT_VARIANTS, 'centered'),
             'auth_slug_mode' => $this->sanitizeEnum((string) ($input['auth_slug_mode'] ?? 'cms'), self::ALLOWED_SLUG_MODES, 'cms'),
-            'background_start' => $this->sanitizeColor($input['background_start'] ?? '#0f172a', '#0f172a'),
-            'background_end' => $this->sanitizeColor($input['background_end'] ?? '#1d4ed8', '#1d4ed8'),
-            'card_background' => $this->sanitizeColor($input['card_background'] ?? '#ffffff', '#ffffff'),
-            'text_color' => $this->sanitizeColor($input['text_color'] ?? '#0f172a', '#0f172a'),
-            'muted_color' => $this->sanitizeColor($input['muted_color'] ?? '#475569', '#475569'),
-            'primary_color' => $this->sanitizeColor($input['primary_color'] ?? '#2563eb', '#2563eb'),
-            'primary_text_color' => $this->sanitizeColor($input['primary_text_color'] ?? '#ffffff', '#ffffff'),
-            'link_color' => $this->sanitizeColor($input['link_color'] ?? '#1d4ed8', '#1d4ed8'),
-            'input_background' => $this->sanitizeColor($input['input_background'] ?? '#f8fafc', '#f8fafc'),
-            'input_border' => $this->sanitizeColor($input['input_border'] ?? '#cbd5e1', '#cbd5e1'),
+            'background_start' => $color('background_start'),
+            'background_end' => $color('background_end'),
+            'card_background' => $color('card_background'),
+            'text_color' => $color('text_color'),
+            'muted_color' => $color('muted_color'),
+            'primary_color' => $color('primary_color'),
+            'primary_text_color' => $color('primary_text_color'),
+            'link_color' => $color('link_color'),
+            'input_background' => $color('input_background'),
+            'input_border' => $color('input_border'),
             'headline_login' => $this->sanitizeText($input['headline_login'] ?? '', 120),
             'headline_register' => $this->sanitizeText($input['headline_register'] ?? '', 120),
             'headline_forgot' => $this->sanitizeText($input['headline_forgot'] ?? '', 120),
@@ -1061,7 +1108,7 @@ final class CmsAuthPageService
             'footer_link_register' => $this->sanitizeText($input['footer_link_register'] ?? '', 80),
             'footer_link_forgot' => $this->sanitizeText($input['footer_link_forgot'] ?? '', 80),
             'footer_link_home' => $this->sanitizeText($input['footer_link_home'] ?? '', 80),
-            'password_reset_expiry_minutes' => (string) max(5, min(1440, (int) ($input['password_reset_expiry_minutes'] ?? 60))),
+            'password_reset_expiry_minutes' => (string) $rejected->number('Gültigkeit des Reset-Links', $input['password_reset_expiry_minutes'] ?? null, 5, 1440, (int) $current['password_reset_expiry_minutes']),
             'password_reset_email_subject' => $this->sanitizeMultilineText($input['password_reset_email_subject'] ?? '', 180),
             'password_reset_email_body' => $this->sanitizeMultilineText($input['password_reset_email_body'] ?? '', 4000),
             'registration_enabled' => !empty($input['registration_enabled']) ? '1' : '0',
@@ -1437,16 +1484,6 @@ final class CmsAuthPageService
         $scheme = strtolower((string) ($parts['scheme'] ?? ''));
 
         return in_array($scheme, ['http', 'https'], true) ? $url : '';
-    }
-
-    private function sanitizeColor(mixed $value, string $fallback): string
-    {
-        $color = trim((string) $value);
-        if (preg_match('/^#[0-9a-fA-F]{6}$/', $color) === 1) {
-            return strtolower($color);
-        }
-
-        return $fallback;
     }
 
     private function sanitizeEnum(string $value, array $allowedValues, string $fallback): string

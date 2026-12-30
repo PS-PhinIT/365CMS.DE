@@ -35,6 +35,7 @@ define('CMS_IMPORTER_SERVICE_CLASSES_LOADED', true);
 require_once __DIR__ . '/trait-importer-reporting.php';
 require_once __DIR__ . '/trait-importer-preview.php';
 require_once __DIR__ . '/trait-importer-content.php';
+require_once __DIR__ . '/trait-importer-targets.php';
 
 // ── Datenbankschicht ──────────────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ class CMS_Importer_DB
      * Schemastand der Plugin-Tabellen (Audit 4.3.6 AIHUB-03). Bei jeder Änderung an create_tables() oder den ensure_*-Schritten
      * erhöhen: ensure_schema() führt die DDL dann einmal aus und speichert den Stand in der Option SCHEMA_OPTION.
      */
-    public const SCHEMA_VERSION = 1;
+    public const SCHEMA_VERSION = 2;
 
     /** Option (Tabelle `settings`, autoload) mit dem zuletzt angelegten Schemastand. */
     public const SCHEMA_OPTION = 'cms_importer_db_version';
@@ -160,6 +161,7 @@ class CMS_Importer_DB
         $complete = self::ensure_import_item_columns($db, $p);
         $complete = self::ensure_import_log_step_columns($db, $p) && $complete;
         $complete = self::ensure_post_author_display_name_column($db, $p) && $complete;
+        $complete = self::clear_source_canonicals($db, $p) && $complete;
         if ($complete) {
             self::store_schema_version($db, $p);
         }
@@ -223,6 +225,48 @@ class CMS_Importer_DB
         return true;
     }
 
+    /**
+     * Stand 2 (3.2.4): Bis 3.2.3 bekam jeder Eintrag ohne Canonical seine alte WordPress-Adresse als Canonical und fehlte damit
+     * in der Sitemap. Geleert wird nur, was genau dieser Adresse entspricht; ausdrücklich gesetzte andere Canonicals bleiben.
+     */
+    private static function clear_source_canonicals(\CMS\Database $db, string $p): bool
+    {
+        if ((int) (self::stored_schema_version() ?? 0) >= 2 || !$db->tableExists($p . 'seo_meta')) {
+            return true;
+        }
+        try {
+            $cleared = (int) ($db->execute(
+                "UPDATE {$p}seo_meta m
+                 INNER JOIN {$p}import_items i ON i.target_type = " . self::comparable('m.content_type') . " AND i.target_id = m.content_id AND i.target_created = 1
+                 SET m.canonical_url = NULL
+                 WHERE i.target_type IN ('post', 'page') AND i.source_url <> '' AND " . self::comparable('m.canonical_url') . ' = i.source_url'
+            )?->rowCount() ?? 0);
+            if ($cleared > 0) {
+                if (class_exists('CMS\\CacheManager')) {
+                    \CMS\CacheManager::instance()->clear();
+                }
+                if (class_exists('CMS\\Services\\SEOService')) {
+                    \CMS\Services\SEOService::getInstance()->invalidateSavedSitemaps();
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('CMS_Importer_DB::clear_source_canonicals() warning: ' . $e->getMessage());
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Spalte einer Core-Tabelle zum Vergleich mit den Importtabellen (utf8mb4_unicode_ci). Nach einem Umzug zwischen MySQL 8 und
+     * MariaDB können Core-Tabellen eine andere Sortierfolge haben; ohne Angabe bricht der Vergleich mit Fehler 1267 ab.
+     */
+    public static function comparable(string $column): string
+    {
+        return "CONVERT({$column} USING utf8mb4) COLLATE utf8mb4_unicode_ci";
+    }
+
     private static function store_schema_version(\CMS\Database $db, string $p): void
     {
         try {
@@ -247,6 +291,15 @@ class CMS_Importer_Service
     use CMS_Importer_Service_Reporting_Trait;
     use CMS_Importer_Service_Preview_Trait;
     use CMS_Importer_Service_Content_Trait;
+    use CMS_Importer_Service_Targets_Trait;
+
+    /** Adressen der bisher importierten WordPress-Websites (Tabelle `settings`). */
+    public const SOURCES_OPTION = 'cms_importer_sources';
+
+    /** Vom Import geschriebene SEO-Einstellungen: Name => ['old' => Wert davor oder null, 'new' => Hash des importierten Werts]. */
+    public const SEO_BACKUP_OPTION = 'cms_importer_seo_backup';
+
+    private const REASON_OTHER_SOURCE = 'Slug bereits durch eine andere WordPress-Website belegt';
 
     /** Status-Mapping WP → CMS */
     private const STATUS_MAP = [
@@ -511,6 +564,8 @@ class CMS_Importer_Service
                 ? new \CMS\Services\SEO\SeoMetaRepository($db, $p)
                 : null;
 
+            $this->set_import_source($db, $p, $parsed, true);
+
             $queue = $this->import_queue($parsed);
             if (count($queue) !== (int) ($state['items'] ?? -1)) {
                 return ['error' => 'Die Importdatei hat sich seit dem Start geändert (' . count($queue) . ' statt ' . (int) ($state['items'] ?? 0) . ' Einträge).', 'log_id' => $log_id];
@@ -567,7 +622,7 @@ class CMS_Importer_Service
             $report_path = '';
             if ($this->options['generate_report']) {
                 $this->unknown_meta = $this->load_unknown_meta($db, $p);
-                $report_path = $this->generate_meta_report($parsed['site'] ?? []);
+                $report_path = $this->generate_meta_report($parsed['site'] ?? [], $this->summarize_notices($parsed));
             }
             $this->finalize_log($db, $p, $report_path);
 
@@ -578,6 +633,7 @@ class CMS_Importer_Service
                 'imported'          => $this->imported,
                 'skipped'           => $this->skipped,
                 'skip_reasons'      => $this->skip_reasons,
+                'notices'           => $this->summarize_notices($parsed),
                 'errors'            => $this->errors,
                 'images_downloaded' => $this->images_downloaded,
                 'images_deferred'   => $this->images_deferred,
@@ -667,6 +723,7 @@ class CMS_Importer_Service
         $p  = $db->getPrefix();
         $this->attachment_lookup = $parsed['attachments'] ?? [];
         $this->attachment_by_url = $this->index_attachments_by_url($this->attachment_lookup);
+        $this->set_import_source($db, $p, $parsed, false);
 
         $context = [
             'reserved_slugs' => [
@@ -747,6 +804,7 @@ class CMS_Importer_Service
             ],
             'preview_counts' => $context['breakdown'],
             'skip_reasons' => $context['skip_reasons'],
+            'notices' => $this->summarize_notices($parsed),
             'items' => $context['preview_items'],
             'items_total' => $context['items_total'],
             'items_shown' => count($context['preview_items']),
@@ -758,101 +816,18 @@ class CMS_Importer_Service
 
     private function import_as_post(\CMS\Database $db, string $p, array $item, bool $isCustomType): void
     {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
         $sourceType = (string) ($item['post_type'] ?? 'post');
         $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
+        $plan = $this->plan_content_item($db, $p, $item, 'post', $isCustomType);
+        ['status' => $status, 'slug' => $slug, 'locale' => $locale] = $plan;
 
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $this->skip_item($this->get_locale_filter_skip_reason($item));
+        if ($plan['action'] === 'merge') {
+            $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, $plan['target'], $plan['base_slug'], $locale, $isCustomType);
             return;
         }
-
-        if ($status === 'trash' && !$this->options['import_trashed']) {
-            $this->skip_item('Papierkorb-Elemente deaktiviert');
+        if ($plan['action'] === 'skip') {
+            $this->skip_planned_item($db, $p, $item, $plan, 'post');
             return;
-        }
-        if ($status === 'draft' && !$this->options['import_drafts']) {
-            $this->skip_item('Entwürfe deaktiviert');
-            return;
-        }
-
-        $base_slug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'post', $sourceType, $sourceReference, $base_slug);
-            if ($localizedTarget !== null) {
-                $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, $localizedTarget, $base_slug, $locale, $isCustomType);
-                return;
-            }
-        }
-
-        $existingSourceMapping = $this->find_existing_mapping_by_wp_id($db, $p, $sourceType, (int) ($item['wp_id'] ?? 0), 'post', true);
-        if ($this->should_ignore_existing_source_mapping($existingSourceMapping, $base_slug, $sourceReference)) {
-            $existingSourceMapping = null;
-        }
-
-        if ($this->options['skip_duplicates'] && $existingSourceMapping !== null) {
-            if ($locale !== 'de') {
-                $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, $existingSourceMapping, $base_slug, $locale, $isCustomType);
-                return;
-            }
-
-            $this->import_comments_for_post($db, $p, $item, (int) ($existingSourceMapping['target_id'] ?? 0), (string) ($existingSourceMapping['target_slug'] ?? ''), (string) ($item['date'] ?? ''));
-            $this->skip_item('Bereits per Import-Mapping vorhanden');
-            return;
-        }
-
-        // Audit 4.3 REST-06: Auch ohne „Duplikate überspringen“ nicht doppelt anlegen, was dieser Import schon angelegt hat
-        // (Abbruch nach dem Eintrag, aber vor dem Speichern der Position).
-        if (!$this->options['skip_duplicates']) {
-            $createdInThisImport = $this->find_mapping_created_in_this_import($db, $p, $sourceType, (int) ($item['wp_id'] ?? 0), $sourceReference, 'post');
-            if ($createdInThisImport !== null) {
-                if ($locale !== 'de') {
-                    $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, $createdInThisImport, $base_slug, $locale, $isCustomType);
-                    return;
-                }
-
-                $this->import_comments_for_post($db, $p, $item, $createdInThisImport['target_id'], $createdInThisImport['target_slug'], (string) ($item['date'] ?? ''));
-                $this->skip_item('Bereits in diesem Import angelegt');
-                return;
-            }
-        }
-
-        if ($this->options['skip_duplicates']) {
-            $existingPostId = (int) ($db->get_var(
-                "SELECT id FROM {$p}posts WHERE slug = ? ORDER BY id ASC LIMIT 1",
-                [$base_slug]
-            ) ?? 0);
-            if ($existingPostId > 0) {
-                if ($locale !== 'de') {
-                    $this->import_into_localized_post($db, $p, $item, $sourceType, $sourceReference, [
-                        'target_id' => $existingPostId,
-                        'target_slug' => $base_slug,
-                    ], $base_slug, $locale, $isCustomType);
-                    return;
-                }
-
-                $this->store_import_item($db, $p, [
-                    'log_id'           => $this->log_id,
-                    'source_type'      => $sourceType,
-                    'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
-                    'source_reference' => $sourceReference,
-                    'source_slug'      => (string) ($item['slug'] ?? ''),
-                    'source_url'       => (string) ($item['link'] ?? ''),
-                    'target_type'      => 'post',
-                    'target_id'        => $existingPostId,
-                    'target_created'   => 0,
-                    'target_slug'      => $base_slug,
-                    'target_url'       => $this->build_target_url('post', $base_slug, $existingPostId, (string) ($item['date'] ?? ''), $locale),
-                ]);
-                $this->import_comments_for_post($db, $p, $item, $existingPostId, $base_slug, (string) ($item['date'] ?? ''));
-                $this->skip_item('Slug bereits vorhanden');
-                return;
-            }
-            $slug = $base_slug;
-        } else {
-            $slug = $this->unique_slug($db, $p . 'posts', $base_slug, !empty($item['slug']));
         }
 
         $author_id = $this->resolve_import_author_id($db, $p, $item);
@@ -905,7 +880,7 @@ class CMS_Importer_Service
                     'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
                     'source_reference' => $sourceReference,
                     'source_slug'      => (string) ($item['slug'] ?? ''),
-                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'source_url'       => $this->item_source_url($item),
                     'target_type'      => 'post',
                     'target_id'        => $post_id,
                     'target_created'   => 1,
@@ -916,6 +891,7 @@ class CMS_Importer_Service
                 return $post_id;
             });
             $this->imported++;
+            $this->add_notices([...$this->item_notices($item, $isCustomType), ...$this->long_url_notices($prepared['seo'])]);
             $this->import_breakdown[$isCustomType ? 'others' : 'posts']++;
             $this->collect_taxonomy_fallback_meta($item, 'post');
             $this->collect_unknown_meta($item);
@@ -927,101 +903,47 @@ class CMS_Importer_Service
         }
     }
 
+    /** Übersprungener Beitrag oder Seite: Zuordnung zum vorhandenen Ziel merken und neue Kommentare dorthin übernehmen. */
+    private function skip_planned_item(\CMS\Database $db, string $p, array $item, array $plan, string $targetType): void
+    {
+        $targetId = (int) ($plan['target']['target_id'] ?? 0);
+        $targetSlug = (string) ($plan['target']['target_slug'] ?? '');
+        if ($plan['map'] && $targetId > 0) {
+            $this->store_import_item($db, $p, [
+                'log_id'           => $this->log_id,
+                'source_type'      => $this->content_source_type($item, $targetType),
+                'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
+                'source_reference' => $this->resolve_content_source_reference($item),
+                'source_slug'      => (string) ($item['slug'] ?? ''),
+                'source_url'       => $this->item_source_url($item),
+                'target_type'      => $targetType,
+                'target_id'        => $targetId,
+                'target_created'   => 0,
+                'target_slug'      => $targetSlug,
+                'target_url'       => $this->build_target_url($targetType, $targetSlug, $targetId, (string) ($item['date'] ?? ''), $plan['locale']),
+            ]);
+        }
+        if ($plan['comments'] === 'target' && $targetType === 'post') {
+            $this->import_comments_for_post($db, $p, $item, $targetId, $targetSlug, (string) ($item['date'] ?? ''), $plan['locale']);
+        } elseif ($plan['comments'] !== 'none') {
+            $this->skip_item_comments($item);
+        }
+        $this->skip_item($plan['reason']);
+    }
+
     private function import_as_page(\CMS\Database $db, string $p, array $item): void
     {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
         $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
+        $plan = $this->plan_content_item($db, $p, $item, 'page', false);
+        ['status' => $status, 'slug' => $slug, 'locale' => $locale] = $plan;
 
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $this->skip_item($this->get_locale_filter_skip_reason($item));
+        if ($plan['action'] === 'merge') {
+            $this->import_into_localized_page($db, $p, $item, $sourceReference, $plan['target'], $plan['base_slug'], $locale);
             return;
         }
-
-        if ($status === 'trash' && !$this->options['import_trashed']) {
-            $this->skip_item('Papierkorb-Elemente deaktiviert');
+        if ($plan['action'] === 'skip') {
+            $this->skip_planned_item($db, $p, $item, $plan, 'page');
             return;
-        }
-        if ($status === 'draft' && !$this->options['import_drafts']) {
-            $this->skip_item('Entwürfe deaktiviert');
-            return;
-        }
-
-        $base_slug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'page', 'page', $sourceReference, $base_slug);
-            if ($localizedTarget !== null) {
-                $this->import_into_localized_page($db, $p, $item, $sourceReference, $localizedTarget, $base_slug, $locale);
-                return;
-            }
-        }
-
-        $existingSourceMapping = $this->find_existing_mapping_by_wp_id($db, $p, 'page', (int) ($item['wp_id'] ?? 0), 'page', true);
-        if ($this->should_ignore_existing_source_mapping($existingSourceMapping, $base_slug, $sourceReference)) {
-            $existingSourceMapping = null;
-        }
-
-        if ($this->options['skip_duplicates'] && $existingSourceMapping !== null) {
-            if ($locale !== 'de') {
-                $this->import_into_localized_page($db, $p, $item, $sourceReference, $existingSourceMapping, $base_slug, $locale);
-                return;
-            }
-
-            $this->skip_item_comments($item);
-            $this->skip_item('Bereits per Import-Mapping vorhanden');
-            return;
-        }
-
-        // Audit 4.3 REST-06: wie bei Beiträgen, keine Dublette nach Abbruch ohne „Duplikate überspringen“.
-        if (!$this->options['skip_duplicates']) {
-            $createdInThisImport = $this->find_mapping_created_in_this_import($db, $p, 'page', (int) ($item['wp_id'] ?? 0), $sourceReference, 'page');
-            if ($createdInThisImport !== null) {
-                if ($locale !== 'de') {
-                    $this->import_into_localized_page($db, $p, $item, $sourceReference, $createdInThisImport, $base_slug, $locale);
-                    return;
-                }
-
-                $this->skip_item_comments($item);
-                $this->skip_item('Bereits in diesem Import angelegt');
-                return;
-            }
-        }
-
-        if ($this->options['skip_duplicates']) {
-            $existingPageId = (int) ($db->get_var(
-                "SELECT id FROM {$p}pages WHERE slug = ? ORDER BY id ASC LIMIT 1",
-                [$base_slug]
-            ) ?? 0);
-            if ($existingPageId > 0) {
-                if ($locale !== 'de') {
-                    $this->import_into_localized_page($db, $p, $item, $sourceReference, [
-                        'target_id' => $existingPageId,
-                        'target_slug' => $base_slug,
-                    ], $base_slug, $locale);
-                    return;
-                }
-
-                $this->store_import_item($db, $p, [
-                    'log_id'           => $this->log_id,
-                    'source_type'      => 'page',
-                    'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
-                    'source_reference' => $sourceReference,
-                    'source_slug'      => (string) ($item['slug'] ?? ''),
-                    'source_url'       => (string) ($item['link'] ?? ''),
-                    'target_type'      => 'page',
-                    'target_id'        => $existingPageId,
-                    'target_created'   => 0,
-                    'target_slug'      => $base_slug,
-                    'target_url'       => $this->build_target_url('page', $base_slug, $existingPageId, (string) ($item['date'] ?? ''), $locale),
-                ]);
-                $this->skip_item_comments($item);
-                $this->skip_item('Slug bereits vorhanden');
-                return;
-            }
-            $slug = $base_slug;
-        } else {
-            $slug = $this->unique_slug($db, $p . 'pages', $base_slug, !empty($item['slug']));
         }
 
         $author_id = $this->resolve_import_author_id($db, $p, $item);
@@ -1064,7 +986,7 @@ class CMS_Importer_Service
                     'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
                     'source_reference' => $sourceReference,
                     'source_slug'      => (string) ($item['slug'] ?? ''),
-                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'source_url'       => $this->item_source_url($item),
                     'target_type'      => 'page',
                     'target_id'        => (int) $page_id,
                     'target_created'   => 1,
@@ -1075,6 +997,7 @@ class CMS_Importer_Service
                 return (int) $page_id;
             });
             $this->imported++;
+            $this->add_notices([...$this->item_notices($item, false), ...$this->long_url_notices($prepared['seo'])]);
             $this->import_breakdown['pages']++;
             $this->collect_taxonomy_fallback_meta($item, 'page');
             $this->collect_unknown_meta($item);
@@ -1156,7 +1079,7 @@ class CMS_Importer_Service
                         'source_wp_id' => (int) ($comment['comment_id'] ?? 0),
                         'source_reference' => $sourceReference,
                         'source_slug' => (string) ($item['slug'] ?? ''),
-                        'source_url' => (string) ($item['link'] ?? ''),
+                        'source_url' => $this->item_source_url($item),
                         'target_type' => 'comment',
                         'target_id' => $commentId,
                         'target_created' => 1,
@@ -1246,7 +1169,7 @@ class CMS_Importer_Service
                         'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
                         'source_reference' => $legacyTableId,
                         'source_slug'      => (string) ($item['slug'] ?? ''),
-                        'source_url'       => (string) ($item['link'] ?? ''),
+                        'source_url'       => $this->item_source_url($item),
                         'target_type'      => 'site_table',
                         'target_id'        => $existingId,
                         'target_created'   => 0,
@@ -1288,7 +1211,7 @@ class CMS_Importer_Service
                     'source_wp_id'     => (int) ($item['wp_id'] ?? 0),
                     'source_reference' => $legacyTableId !== '' ? $legacyTableId : null,
                     'source_slug'      => (string) ($item['slug'] ?? ''),
-                    'source_url'       => (string) ($item['link'] ?? ''),
+                    'source_url'       => $this->item_source_url($item),
                     'target_type'      => 'site_table',
                     'target_id'        => $tableId,
                     'target_created'   => 1,
@@ -1425,6 +1348,8 @@ class CMS_Importer_Service
         }
 
         $savedCount = 0;
+        $backup = json_decode((string) ($db->get_var("SELECT option_value FROM {$p}settings WHERE option_name = ? LIMIT 1", [self::SEO_BACKUP_OPTION]) ?? ''), true);
+        $backup = is_array($backup) ? $backup : [];
         foreach ($settings as $optionName => $value) {
             if (!is_string($optionName) || !str_starts_with($optionName, 'seo_')) {
                 continue;
@@ -1453,6 +1378,14 @@ class CMS_Importer_Service
                     }
                 }
 
+                // Für „Nur SEO bereinigen“ (4.4.6). Ein zweiter Import behält den Wert von vor dem ersten.
+                if ($existing === null || (string) $existing !== (string) $value) {
+                    $repeated = $existing !== null && hash('sha256', (string) $existing) === ($backup[$optionName]['new'] ?? null);
+                    $backup[$optionName] = [
+                        'old' => $repeated ? $backup[$optionName]['old'] : ($existing !== null ? (string) $existing : null),
+                        'new' => hash('sha256', (string) $value),
+                    ];
+                }
                 $savedCount++;
             } catch (\Throwable $e) {
                 $this->errors++;
@@ -1465,8 +1398,10 @@ class CMS_Importer_Service
             return;
         }
 
+        $this->store_private_option($db, $p, self::SEO_BACKUP_OPTION, $backup);
         $this->settings_imported += $savedCount;
         $this->imported++;
+        $this->add_notices($this->settings_notices($settingsBundle));
         $this->import_breakdown['settings']++;
 
         $this->store_import_item($db, $p, [
@@ -1769,6 +1704,7 @@ class CMS_Importer_Service
 
     private function import_queue_item(\CMS\Database $db, string $p, string $kind, array $item): void
     {
+        $this->current_source_url = $this->item_source_url($item);
         match ($kind) {
             'settings' => $this->import_rank_math_seo_settings($db, $p, $item),
             'table'    => $this->import_as_table($db, $p, $item),
@@ -1795,6 +1731,7 @@ class CMS_Importer_Service
             'comments_skipped' => $this->comments_skipped,
             'settings_imported' => $this->settings_imported,
             'skip_reasons' => $this->skip_reasons,
+            'notices' => $this->notices,
             'import_breakdown' => $this->import_breakdown,
             'table_reference_map' => $this->table_reference_map,
             'meta_keys_seen' => array_keys($this->meta_keys_seen),
@@ -1808,6 +1745,7 @@ class CMS_Importer_Service
         }
         $this->image_host_failures = array_map('intval', (array) ($counters['image_host_failures'] ?? []));
         $this->skip_reasons = array_map('intval', (array) ($counters['skip_reasons'] ?? []));
+        $this->notices = array_map('intval', (array) ($counters['notices'] ?? []));
         $this->import_breakdown = array_map('intval', (array) ($counters['import_breakdown'] ?? [])) + $this->import_breakdown;
         $this->table_reference_map = array_map('intval', (array) ($counters['table_reference_map'] ?? []));
         $this->meta_keys_seen = array_fill_keys(array_map('strval', (array) ($counters['meta_keys_seen'] ?? [])), true);
@@ -1892,6 +1830,7 @@ class CMS_Importer_Service
         $this->unknown_meta      = [];
         $this->meta_keys_seen    = [];
         $this->skip_reasons      = [];
+        $this->notices           = [];
         $this->log_id            = 0;
         $this->table_reference_map = [];
         $this->import_breakdown = [
@@ -1918,51 +1857,86 @@ class CMS_Importer_Service
         return $reason !== '' ? $reason : 'Unbekannter Überspring-Grund';
     }
 
+    /**
+     * Galerie mit den Unterschriften ihrer Bilder; eine Unterschrift der ganzen Galerie folgt als Absatz (4.4.6).
+     *
+     * @return array<string, mixed>|list<array<string, mixed>>|null
+     */
     private function build_gallery_block(\DOMElement $element): ?array
     {
-        $urls = array_values($this->collect_image_urls_from_element($element));
-        if ($urls === []) {
+        $images = [];
+        $used = [];
+        foreach ($element->getElementsByTagName('img') as $img) {
+            $url = trim((string) $img->getAttribute('src'));
+            if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) {
+                continue;
+            }
+            $figcaption = $this->find_image_caption($img, $element);
+            if ($figcaption !== null) {
+                $used[spl_object_id($figcaption)] = $figcaption;
+            }
+            $caption = $figcaption !== null ? trim($this->get_inner_html($figcaption)) : '';
+            $images[$url . "\n" . $caption] = ['file' => ['url' => $url], 'caption' => $caption];
+        }
+        if ($images === []) {
             return null;
         }
 
-        if (count($urls) === 1) {
-            $img = $this->find_first_descendant_tag($element, 'img');
-            return $img instanceof \DOMElement ? $this->build_image_block($img, $this->extract_caption_from_element($element)) : null;
+        $extra = [];
+        foreach ($element->getElementsByTagName('figcaption') as $figcaption) {
+            $text = trim($this->get_inner_html($figcaption));
+            if (!isset($used[spl_object_id($figcaption)]) && $text !== '') {
+                $extra[] = ['type' => 'paragraph', 'data' => ['text' => $text]];
+            }
         }
 
-        return [
-            'type' => 'imageGallery',
-            'data' => [
-                'urls' => $urls,
-            ],
-        ];
+        $urls = array_values($this->collect_image_urls_from_element($element));
+        if (count($images) === 1) {
+            $img = $this->find_first_descendant_tag($element, 'img');
+            $block = $img instanceof \DOMElement ? $this->build_image_block($img, (string) reset($images)['caption']) : null;
+        } else {
+            $data = ['urls' => $urls];
+            if (array_filter(array_column($images, 'caption')) !== []) {
+                $data['images'] = array_values($images);
+            }
+            $block = ['type' => 'imageGallery', 'data' => $data];
+        }
+
+        return $extra === [] || $block === null ? $block : [$block, ...$extra];
+    }
+
+    /** Unterschrift der nächsten umschließenden figure, wenn sie nur dieses eine Bild enthält. */
+    private function find_image_caption(\DOMElement $img, \DOMElement $root): ?\DOMElement
+    {
+        for ($node = $img->parentNode; $node instanceof \DOMElement; $node = $node->parentNode) {
+            if (strtolower($node->tagName) === 'figure') {
+                return $node->getElementsByTagName('img')->length === 1 ? $this->find_first_descendant_tag($node, 'figcaption') : null;
+            }
+            if ($node === $root) {
+                break;
+            }
+        }
+
+        return null;
     }
 
     /**
+     * Bilder eines Elements, das nur aus Bildern besteht. Mit Text oder Unterschrift ist es kein Teil einer Bilderfolge.
+     *
      * @return array<int, string>
      */
     private function extract_gallery_candidate_urls(\DOMElement $element): array
     {
-        if ($this->is_gallery_element($element)) {
-            return array_values($this->collect_image_urls_from_element($element));
+        if (!in_array(strtolower($element->tagName), ['figure', 'div', 'p', 'ul', 'section'], true)
+            || !$this->contains_only_images($element)
+            || $this->get_text_outside_media($element, true) !== '') {
+            return [];
         }
-
-        $tag = strtolower($element->tagName);
-        if (!in_array($tag, ['figure', 'div', 'p'], true)) {
+        if (in_array(strtolower($element->tagName), ['ul', 'section'], true) && !$this->is_gallery_element($element)) {
             return [];
         }
 
-        $urls = array_values($this->collect_image_urls_from_element($element));
-        if ($urls === []) {
-            return [];
-        }
-
-        $remainingText = trim(strip_tags($this->get_inner_html_without_media($element)));
-        if ($remainingText !== '') {
-            return [];
-        }
-
-        return $urls;
+        return array_values($this->collect_image_urls_from_element($element));
     }
 
     /**
@@ -1989,7 +1963,7 @@ class CMS_Importer_Service
     }
 
     /**
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>|list<array<string, mixed>>|null
      */
     private function build_container_block(\DOMElement $element): ?array
     {
@@ -1997,20 +1971,19 @@ class CMS_Importer_Service
             return $this->build_gallery_block($element);
         }
 
-        $iframe = $this->find_first_descendant_tag($element, 'iframe');
-        if ($iframe instanceof \DOMElement && count($this->collect_non_empty_child_elements($element)) <= 2) {
-            return $this->build_embed_block_from_url(
-                (string) $iframe->getAttribute('src'),
-                $this->extract_caption_from_element($element)
-            );
+        $iframes = $element->getElementsByTagName('iframe');
+        if ($iframes->length > 0) {
+            if ($iframes->length === 1 && $element->getElementsByTagName('img')->length === 0 && $this->get_text_outside_media($element) === '') {
+                return $this->build_embed_block_from_url((string) $iframes->item(0)->getAttribute('src'), $this->extract_caption_from_element($element))
+                    ?? $this->build_fallback_block($element);
+            }
+
+            // Rohes HTML verlöre den iframe bei der Ausgabe; daher die Blöcke im Container einzeln übernehmen.
+            return $this->convert_dom_nodes_to_editorjs_blocks($element->childNodes);
         }
 
-        $images = $this->collect_image_urls_from_element($element);
-        if (count($images) > 1 && trim(strip_tags($this->get_inner_html_without_media($element))) === '') {
-            return [
-                'type' => 'imageGallery',
-                'data' => ['urls' => array_values($images)],
-            ];
+        if (strtolower($element->tagName) === 'section' && $element->getElementsByTagName('img')->length > 1 && $this->contains_only_images($element)) {
+            return $this->build_gallery_block($element);
         }
 
         if ($this->has_meaningful_nested_blocks($element)) {
@@ -2047,21 +2020,39 @@ class CMS_Importer_Service
         ];
     }
 
+    /** Galerie: nur Bilder (mit Unterschriften) und kein weiterer Text; sonst ginge er verloren (4.4.6). */
     private function is_gallery_element(\DOMElement $element): bool
     {
-        $class = ' ' . strtolower(trim((string) $element->getAttribute('class'))) . ' ';
-        if (
-            str_contains($class, ' wp-block-gallery ')
-            || str_contains($class, ' blocks-gallery-grid ')
-            || str_contains($class, ' gallery ')
-            || str_contains($class, ' gallery-grid ')
-            || str_contains($class, ' tiled-gallery ')
-        ) {
-            return count($this->collect_image_urls_from_element($element)) > 0;
+        if (!$this->contains_only_images($element)) {
+            return false;
         }
 
-        $tag = strtolower($element->tagName);
-        return in_array($tag, ['figure', 'div'], true) && count($this->collect_image_urls_from_element($element)) > 1;
+        $class = ' ' . strtolower(trim((string) $element->getAttribute('class'))) . ' ';
+        foreach (['wp-block-gallery', 'blocks-gallery-grid', 'gallery', 'gallery-grid', 'tiled-gallery'] as $name) {
+            if (str_contains($class, ' ' . $name . ' ')) {
+                return true;
+            }
+        }
+
+        return in_array(strtolower($element->tagName), ['figure', 'div'], true) && count($this->collect_image_urls_from_element($element)) > 1;
+    }
+
+    /** Mindestens ein Bild, jedes mit übernehmbarer Adresse, und außer Unterschriften nichts anderes. */
+    private function contains_only_images(\DOMElement $element): bool
+    {
+        $images = $element->getElementsByTagName('img');
+        foreach ($images as $img) {
+            if (!filter_var(trim((string) $img->getAttribute('src')), FILTER_VALIDATE_URL)) {
+                return false;
+            }
+        }
+        foreach (['iframe', 'video', 'audio', 'object', 'embed', 'form', 'table'] as $tag) {
+            if ($element->getElementsByTagName($tag)->length > 0) {
+                return false;
+            }
+        }
+
+        return $images->length > 0 && $this->get_text_outside_media($element) === '';
     }
 
     /**
@@ -2121,26 +2112,21 @@ class CMS_Importer_Service
         return $node->ownerDocument->saveHTML($node) ?: '';
     }
 
-    private function get_inner_html_without_media(\DOMElement $element): string
+    /** Sichtbarer Text eines Elements ohne Medien; Bildunterschriften zählen nur mit `$withCaptions`. */
+    private function get_text_outside_media(\DOMElement $element, bool $withCaptions = false): string
     {
         $clone = $element->cloneNode(true);
         if (!$clone instanceof \DOMElement) {
             return '';
         }
 
-        $tagsToRemove = ['img', 'figure', 'iframe', 'video', 'audio'];
-        foreach ($tagsToRemove as $tag) {
-            while (true) {
-                $nodes = $clone->getElementsByTagName($tag);
-                $target = $nodes->item(0);
-                if (!$target instanceof \DOMNode || !$target->parentNode instanceof \DOMNode) {
-                    break;
-                }
-                $target->parentNode->removeChild($target);
+        foreach (['iframe', 'video', 'audio', 'script', 'style', ...($withCaptions ? [] : ['figcaption'])] as $tag) {
+            foreach (iterator_to_array($clone->getElementsByTagName($tag)) as $node) {
+                $node->parentNode?->removeChild($node);
             }
         }
 
-        return $this->get_inner_html($clone);
+        return trim(str_replace("\u{00A0}", ' ', $clone->textContent));
     }
 
     private function find_first_descendant_tag(\DOMElement $element, string $tagName): ?\DOMElement
@@ -2152,27 +2138,6 @@ class CMS_Importer_Service
         }
 
         return null;
-    }
-
-    /**
-     * @return array<int, \DOMElement>
-     */
-    private function collect_non_empty_child_elements(\DOMElement $element): array
-    {
-        $children = [];
-        foreach ($element->childNodes as $child) {
-            if (!$child instanceof \DOMElement) {
-                continue;
-            }
-
-            if (trim(strip_tags($this->get_outer_html($child))) === '' && !$this->find_first_descendant_tag($child, 'img') instanceof \DOMElement && !$this->find_first_descendant_tag($child, 'iframe') instanceof \DOMElement) {
-                continue;
-            }
-
-            $children[] = $child;
-        }
-
-        return $children;
     }
 
     private function has_meaningful_nested_blocks(\DOMElement $element): bool
@@ -2208,6 +2173,16 @@ class CMS_Importer_Service
         $href = trim((string) $anchor->getAttribute('href'));
         if ($href === '' || !filter_var($href, FILTER_VALIDATE_URL)) {
             return null;
+        }
+
+        // Steht noch etwas neben dem Link, bleibt der Absatz samt Link stehen (4.4.6).
+        if ($this->get_text_outside_media($element, true) !== trim(str_replace("\u{00A0}", ' ', $anchor->textContent))) {
+            return null;
+        }
+        foreach (['img', 'iframe', 'video', 'audio'] as $tag) {
+            if ($element->getElementsByTagName($tag)->length > 0) {
+                return null;
+            }
         }
 
         $path = strtolower((string) parse_url($href, PHP_URL_PATH));
@@ -2373,36 +2348,33 @@ class CMS_Importer_Service
             return (int) $this->table_reference_map[$legacyId];
         }
 
-        $targetId = $db->get_var(
-            "SELECT target_id
-             FROM {$p}import_items
-             WHERE source_type = ?
-               AND source_reference = ?
-               AND target_type = ?
-             ORDER BY id DESC
-             LIMIT 1",
-            ['tablepress_table', $legacyId, 'site_table']
-        );
-
-        if ($targetId === null) {
-            $targetId = $db->get_var(
-                "SELECT target_id
-                 FROM {$p}import_items
-                 WHERE source_type = ?
-                   AND source_wp_id = ?
-                   AND target_type = ?
-                 ORDER BY id DESC
-                 LIMIT 1",
-                ['tablepress_table', (int) $legacyId, 'site_table']
-            );
-        }
-
-        $resolved = (int) ($targetId ?? 0);
+        $resolved = $this->find_mapped_table_id($db, $p, $legacyId);
         if ($resolved > 0) {
             $this->table_reference_map[$legacyId] = $resolved;
         }
 
         return $resolved;
+    }
+
+    /** Bereits importierte Tabelle zu einer TablePress-Nummer derselben WordPress-Website; 0 = keine. */
+    private function find_mapped_table_id(\CMS\Database $db, string $p, string $legacyId): int
+    {
+        foreach (['source_reference' => $legacyId, 'source_wp_id' => (int) $legacyId] as $column => $value) {
+            $rows = $db->get_results(
+                "SELECT target_id, source_url
+                 FROM {$p}import_items
+                 WHERE source_type = ? AND {$column} = ? AND target_type = ?
+                 ORDER BY id DESC",
+                ['tablepress_table', $value, 'site_table']
+            );
+            foreach (is_array($rows) ? $rows : [] as $row) {
+                if ((int) ($row->target_id ?? 0) > 0 && $this->mapping_belongs_to_source((string) ($row->source_url ?? ''))) {
+                    return (int) $row->target_id;
+                }
+            }
+        }
+
+        return 0;
     }
 
     private function find_existing_mapping(\CMS\Database $db, string $p, string $sourceType, int $sourceWpId, ?string $sourceReference, string $targetType, bool $cleanupStale = false): ?array
@@ -2431,7 +2403,7 @@ class CMS_Importer_Service
         }
 
         return $this->resolve_existing_mapping_rows($db, $p, $db->get_results(
-            "SELECT id, target_id, target_slug
+            "SELECT id, target_id, target_slug, target_created, source_url
              FROM {$p}import_items
              WHERE source_type = ? AND source_wp_id = ? AND target_type = ?
              ORDER BY id DESC",
@@ -2446,7 +2418,7 @@ class CMS_Importer_Service
         }
 
         return $this->resolve_existing_mapping_rows($db, $p, $db->get_results(
-            "SELECT id, target_id, target_slug
+            "SELECT id, target_id, target_slug, target_created, source_url
              FROM {$p}import_items
              WHERE source_type = ? AND source_reference = ? AND target_type = ?
              ORDER BY id DESC",
@@ -2478,7 +2450,7 @@ class CMS_Importer_Service
         }
 
         return $this->resolve_existing_mapping_rows($db, $p, $db->get_results(
-            "SELECT id, target_id, target_slug
+            "SELECT id, target_id, target_slug, target_created, source_url
              FROM {$p}import_items
              WHERE log_id = ? AND target_created = 1 AND source_type = ? AND target_type = ? AND {$filter}
              ORDER BY id DESC",
@@ -2487,12 +2459,15 @@ class CMS_Importer_Service
     }
 
     /**
-     * @param array<int, object> $rows
-     * @return array{target_id:int,target_slug:string}|null
+     * @param array<int, object> $rows Zeilen anderer WordPress-Websites zählen nicht (4.4.6)
+     * @return array{target_id:int,target_slug:string,target_created:int}|null
      */
     private function resolve_existing_mapping_rows(\CMS\Database $db, string $p, array $rows, string $targetType, bool $cleanupStale): ?array
     {
         foreach ($rows as $row) {
+            if (!$this->mapping_belongs_to_source((string) ($row->source_url ?? ''))) {
+                continue;
+            }
             $resolved = $this->resolve_mapping_target($db, $p, $targetType, (int) ($row->target_id ?? 0), (string) ($row->target_slug ?? ''));
             if ($resolved !== null) {
                 if (
@@ -2513,6 +2488,8 @@ class CMS_Importer_Service
                         'id' => (int) ($row->id ?? 0),
                     ]);
                 }
+
+                $resolved['target_created'] = (int) ($row->target_created ?? 0) === 1 && (int) ($row->target_id ?? 0) === $resolved['target_id'] ? 1 : 0;
 
                 return $resolved;
             }
@@ -2741,27 +2718,21 @@ class CMS_Importer_Service
         $existing = null;
         $existingTargetCreated = null;
         $existingTargetId = null;
-        if (!empty($payload['source_wp_id'])) {
-            $existingRow = $db->get_row(
-                "SELECT id, target_id, target_created FROM {$p}import_items WHERE source_type = ? AND source_wp_id = ? AND target_type = ? ORDER BY id DESC LIMIT 1",
-                [(string) ($payload['source_type'] ?? ''), (int) ($payload['source_wp_id'] ?? 0), (string) ($payload['target_type'] ?? '')]
+        if (!empty($payload['source_wp_id']) || !empty($payload['source_reference'])) {
+            $byId = !empty($payload['source_wp_id']);
+            $rows = $db->get_results(
+                "SELECT id, target_id, target_created, source_url FROM {$p}import_items WHERE source_type = ? AND target_type = ? AND "
+                    . ($byId ? 'source_wp_id = ?' : 'source_reference = ? AND target_id <=> ?') . ' ORDER BY id DESC',
+                [(string) ($payload['source_type'] ?? ''), (string) ($payload['target_type'] ?? ''), ...($byId ? [(int) $payload['source_wp_id']] : [(string) $payload['source_reference'], $payload['target_id'] ?? null])]
             );
-            if ($existingRow !== null) {
-                $existing = (int) ($existingRow->id ?? 0);
-                $existingTargetCreated = isset($existingRow->target_created) ? (int) $existingRow->target_created : null;
-                $existingTargetId = (int) ($existingRow->target_id ?? 0);
-            }
-        }
-
-        if ($existing === null && empty($payload['source_wp_id']) && !empty($payload['source_reference'])) {
-            $existingRow = $db->get_row(
-                "SELECT id, target_id, target_created FROM {$p}import_items WHERE source_type = ? AND source_reference = ? AND target_type = ? AND target_id <=> ? ORDER BY id DESC LIMIT 1",
-                [(string) ($payload['source_type'] ?? ''), (string) ($payload['source_reference'] ?? ''), (string) ($payload['target_type'] ?? ''), $payload['target_id'] ?? null]
-            );
-            if ($existingRow !== null) {
-                $existing = (int) ($existingRow->id ?? 0);
-                $existingTargetCreated = isset($existingRow->target_created) ? (int) $existingRow->target_created : null;
-                $existingTargetId = (int) ($existingRow->target_id ?? 0);
+            foreach (is_array($rows) ? $rows : [] as $row) {
+                // Dieselbe WordPress-ID auf einer anderen Website ist ein anderer Eintrag (4.4.6).
+                if ($this->mapping_belongs_to_source((string) ($row->source_url ?? ''))) {
+                    $existing = (int) ($row->id ?? 0);
+                    $existingTargetCreated = isset($row->target_created) ? (int) $row->target_created : null;
+                    $existingTargetId = (int) ($row->target_id ?? 0);
+                    break;
+                }
             }
         }
 
@@ -2852,6 +2823,10 @@ class CMS_Importer_Service
             return;
         }
 
+        // Zu lange Adressen lehnt der Core ab 4.4.6 ab. Der Inhalt soll trotzdem kommen; den Hinweis gibt long_url_notices().
+        foreach ($this->long_seo_urls($seo) as $field) {
+            $seo[$field] = '';
+        }
         $this->seoRepository->saveContentMeta($contentType, $contentId, $seo);
     }
 
@@ -2999,24 +2974,7 @@ class CMS_Importer_Service
             return;
         }
 
-        foreach ($tags as $tagName) {
-            $slug = $this->slugify($tagName);
-            $tagId = $db->get_var(
-                "SELECT id FROM {$p}post_tags WHERE slug = ? LIMIT 1",
-                [$slug]
-            );
-
-            if ($tagId === null) {
-                $created = $db->insert('post_tags', [
-                    'name' => $tagName,
-                    'slug' => $slug,
-                ]);
-                if ($created === false) {
-                    continue;
-                }
-                $tagId = (int) $created;
-            }
-
+        foreach (array_unique(\CMS\Services\Content\PostTags::ensure($db, $tags)) as $tagId) {
             $relationExists = $db->get_var(
                 "SELECT id FROM {$p}post_tag_rel WHERE post_id = ? AND tag_id = ? LIMIT 1",
                 [$postId, (int) $tagId]
@@ -3214,201 +3172,6 @@ class CMS_Importer_Service
         ];
     }
 
-    /**
-     * @param array<string, mixed> $settingsBundle
-     * @return array<string, mixed>
-     */
-    private function build_settings_preview(array $settingsBundle): array
-    {
-        $settings = is_array($settingsBundle['settings'] ?? null) ? $settingsBundle['settings'] : [];
-        $mappedFields = is_array($settingsBundle['mapped_fields'] ?? null) ? $settingsBundle['mapped_fields'] : [];
-
-        $labels = [];
-        foreach ($mappedFields as $field) {
-            if (!is_array($field)) {
-                continue;
-            }
-
-            $label = trim((string) ($field['label'] ?? ''));
-            if ($label !== '') {
-                $labels[] = $label;
-            }
-        }
-
-        if ($labels === []) {
-            $labels = array_keys($settings);
-        }
-
-        return [
-            'action' => $settings !== [] ? 'import' : 'skip',
-            'reason' => $settings !== [] ? '' : 'Keine importierbaren SEO-Settings erkannt',
-            'source_type' => 'rank_math_settings',
-            'source_label' => 'SEO-Settings',
-            'source_wp_id' => 0,
-            'source_title' => 'Rank Math SEO-Defaults',
-            'source_status' => 'bereit',
-            'target_group' => 'settings',
-            'target_type' => 'setting_bundle',
-            'target_slug' => 'seo-settings',
-            'target_url' => '',
-            'target_hint' => 'Wird in globale 365CMS-SEO-Einstellungen geschrieben',
-            'image_candidates' => 0,
-            'featured_image' => '',
-            'table_shortcodes_found' => 0,
-            'table_shortcodes_resolved' => 0,
-            'table_targets' => [],
-            'unknown_meta_count' => 0,
-            'category' => '',
-            'tags' => [],
-            'settings_keys_count' => count($settings),
-            'settings_labels' => $labels,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $preview
-     * @param array<string, mixed> $context
-     */
-    private function collect_preview_item(array $preview, array &$context): void
-    {
-        $context['items_total']++;
-
-        if (($preview['action'] ?? '') === 'import') {
-            $context['would_import']++;
-            $type = (string) ($preview['target_group'] ?? 'others');
-            if (isset($context['breakdown'][$type])) {
-                $context['breakdown'][$type]++;
-            }
-            $context['images_detected'] += (int) ($preview['image_candidates'] ?? 0);
-            $context['table_shortcodes_found'] += (int) ($preview['table_shortcodes_found'] ?? 0);
-            $context['table_shortcodes_resolved'] += (int) ($preview['table_shortcodes_resolved'] ?? 0);
-        } else {
-            $context['would_skip']++;
-            $reason = $this->normalize_skip_reason((string) ($preview['reason'] ?? ''));
-            $context['skip_reasons'][$reason] = (int) ($context['skip_reasons'][$reason] ?? 0) + 1;
-        }
-
-        $context['comments_total'] += (int) ($preview['comments_total'] ?? 0);
-        $context['comments_would_import'] += (int) ($preview['comments_importable'] ?? 0);
-        $context['comments_would_skip'] += (int) ($preview['comments_skipped'] ?? 0);
-
-        if (count($context['preview_items']) < (int) ($context['preview_limit'] ?? 25)) {
-            $context['preview_items'][] = $preview;
-        }
-    }
-
-    /**
-     * @param array<int, array<string, mixed>> $items
-     * @return array<int, array<string, mixed>>
-     */
-    private function prioritize_items_by_locale(array $items): array
-    {
-        $primary = [];
-        $localized = [];
-
-        foreach ($items as $item) {
-            if ($this->resolve_item_locale($item) === 'de') {
-                $primary[] = $item;
-                continue;
-            }
-
-            $localized[] = $item;
-        }
-
-        return array_merge($primary, $localized);
-    }
-
-    private function resolve_item_locale(array $item): string
-    {
-        $locale = strtolower(trim((string) ($item['locale'] ?? '')));
-        if ($locale !== '') {
-            return $locale;
-        }
-
-        $translationPriority = strtolower(trim((string) ($item['translation_priority'] ?? '')));
-        if ($translationPriority !== '' && str_ends_with($translationPriority, '-en')) {
-            return 'en';
-        }
-
-        foreach ([(string) ($item['link'] ?? ''), (string) ($item['guid'] ?? '')] as $candidateUrl) {
-            $path = filter_var($candidateUrl, FILTER_VALIDATE_URL) !== false
-                ? (string) parse_url($candidateUrl, PHP_URL_PATH)
-                : $candidateUrl;
-            $segments = array_values(array_filter(explode('/', trim($path, '/')), static fn(string $segment): bool => trim($segment) !== ''));
-            if ($segments === []) {
-                continue;
-            }
-
-            $firstSegment = strtolower((string) ($segments[0] ?? ''));
-            $lastSegment = strtolower((string) ($segments[count($segments) - 1] ?? ''));
-            if ($firstSegment === 'en' || $lastSegment === 'en') {
-                return 'en';
-            }
-        }
-
-        return 'de';
-    }
-
-    private function should_skip_item_by_locale_filter(array $item): bool
-    {
-        if (empty($this->options['import_only_en'])) {
-            return false;
-        }
-
-        return $this->resolve_item_locale($item) !== 'en';
-    }
-
-    private function get_locale_filter_skip_reason(array $item): string
-    {
-        if (!empty($this->options['import_only_en']) && $this->resolve_item_locale($item) !== 'en') {
-            return 'Nur /en/-Inhalte ausgewählt';
-        }
-
-        return 'Element entspricht nicht dem aktiven Sprachfilter';
-    }
-
-    private function is_locale_filter_skip(string $action, string $reason, string $locale): bool
-    {
-        return $action === 'skip'
-            && $reason === 'Nur /en/-Inhalte ausgewählt'
-            && strtolower(trim($locale)) !== 'en';
-    }
-
-    private function build_locale_filter_skip_hint(string $locale): string
-    {
-        $locale = strtolower(trim($locale));
-        $label = $locale !== '' ? strtoupper($locale) : 'DE';
-
-        return 'Kein Importziel – vom /en/-Filter ausgeschlossen (erkannte Sprache: ' . $label . ')';
-    }
-
-    private function resolve_target_slug(array $item, string $fallbackTitle): string
-    {
-        return $this->resolve_import_slug($item, $fallbackTitle);
-    }
-
-    /**
-     * @return array{target_id:int,target_slug:string}|null
-     */
-    private function find_preferred_localized_content_target(\CMS\Database $db, string $p, string $targetType, string $sourceType, ?string $sourceReference, string $desiredSlug): ?array
-    {
-        if ($sourceReference !== null && $sourceReference !== '') {
-            $mapping = $this->find_existing_mapping_by_reference($db, $p, $sourceType, $sourceReference, $targetType, true);
-            if ($mapping !== null && !$this->should_ignore_existing_source_mapping($mapping, $desiredSlug, $sourceReference)) {
-                return $mapping;
-            }
-        }
-
-        foreach ($this->build_localized_merge_slug_candidates((string) ($sourceReference ?? ''), $desiredSlug) as $candidateSlug) {
-            $resolved = $this->resolve_mapping_target($db, $p, $targetType, 0, $candidateSlug);
-            if ($resolved !== null) {
-                return $resolved;
-            }
-        }
-
-        return null;
-    }
-
     private function should_ignore_existing_source_mapping(?array $mapping, string $desiredSlug, ?string $sourceReference = null): bool
     {
         if (!is_array($mapping)) {
@@ -3453,8 +3216,13 @@ class CMS_Importer_Service
 
         try {
             $this->ensure_localized_content_columns($db, $p, 'post');
+            \CMS\Services\PostRevisionService::getInstance(); // wie bei Seiten: Schemaprüfung vor der Transaktion
             // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
             $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceType, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
+                // Eine vorhandene englische Fassung bleibt als Revision erhalten, bevor sie überschrieben wird (4.4.6).
+                if ($this->has_english_version($db, $p . 'posts', $targetId) && !\CMS\Services\PostRevisionService::getInstance()->captureBaseline($targetId, null, false)) {
+                    throw new \RuntimeException('Revision der vorhandenen englischen Fassung nicht möglich.');
+                }
                 $updated = $db->update('posts', [
                     'slug_en' => $baseSlug,
                     'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
@@ -3475,7 +3243,7 @@ class CMS_Importer_Service
                     'source_wp_id' => (int) ($item['wp_id'] ?? 0),
                     'source_reference' => $sourceReference,
                     'source_slug' => (string) ($item['slug'] ?? ''),
-                    'source_url' => (string) ($item['link'] ?? ''),
+                    'source_url' => $this->item_source_url($item),
                     'target_type' => 'post',
                     'target_id' => $targetId,
                     'target_created' => 0,
@@ -3486,6 +3254,7 @@ class CMS_Importer_Service
                 return $targetId;
             });
             $this->imported++;
+            $this->add_notices($this->item_notices($item, $isCustomType));
             $this->import_breakdown[$isCustomType ? 'others' : 'posts']++;
             $this->collect_taxonomy_fallback_meta($item, 'post');
             $this->collect_unknown_meta($item);
@@ -3512,8 +3281,14 @@ class CMS_Importer_Service
 
         try {
             $this->ensure_localized_content_columns($db, $p, 'page');
+            // Der erste Aufruf nach einem Update prüft das Schema; DDL in der Transaktion würde sie beenden.
+            \CMS\PageManager::instance();
             // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
             $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
+                // Eine vorhandene englische Fassung bleibt als Revision erhalten, bevor sie überschrieben wird (4.4.6).
+                if ($this->has_english_version($db, $p . 'pages', $targetId) && !\CMS\PageManager::instance()->captureRevision($targetId)) {
+                    throw new \RuntimeException('Revision der vorhandenen englischen Fassung nicht möglich.');
+                }
                 $updated = $db->update('pages', [
                     'slug_en' => $baseSlug,
                     'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
@@ -3533,7 +3308,7 @@ class CMS_Importer_Service
                     'source_wp_id' => (int) ($item['wp_id'] ?? 0),
                     'source_reference' => $sourceReference,
                     'source_slug' => (string) ($item['slug'] ?? ''),
-                    'source_url' => (string) ($item['link'] ?? ''),
+                    'source_url' => $this->item_source_url($item),
                     'target_type' => 'page',
                     'target_id' => $targetId,
                     'target_created' => 0,
@@ -3544,6 +3319,7 @@ class CMS_Importer_Service
                 return $targetId;
             });
             $this->imported++;
+            $this->add_notices($this->item_notices($item, false));
             $this->import_breakdown['pages']++;
             $this->collect_taxonomy_fallback_meta($item, 'page');
             $this->collect_unknown_meta($item);
@@ -3552,6 +3328,13 @@ class CMS_Importer_Service
             $this->errors++;
             error_log('CMS_Importer: Lokalisierter Seiten-Import fehlgeschlagen: ' . $e->getMessage() . ' – Titel: ' . (string) ($item['title'] ?? ''));
         }
+    }
+
+    private function has_english_version(\CMS\Database $db, string $table, int $id): bool
+    {
+        $row = $db->get_row("SELECT title_en, content_en FROM {$table} WHERE id = ? LIMIT 1", [$id]);
+
+        return $row !== null && (trim((string) ($row->title_en ?? '')) !== '' || !$this->is_empty_content((string) ($row->content_en ?? '')));
     }
 
     private function build_locale_specific_slug(string $slug, string $locale): string
@@ -3613,11 +3396,6 @@ class CMS_Importer_Service
         }
 
         return false;
-    }
-
-    private function find_localized_content_target(\CMS\Database $db, string $p, string $targetType, string $sourceType, ?string $sourceReference, string $fallbackSlug = ''): ?array
-    {
-        return $this->find_preferred_localized_content_target($db, $p, $targetType, $sourceType, $sourceReference, $fallbackSlug);
     }
 
     /**
@@ -3697,711 +3475,6 @@ class CMS_Importer_Service
                 error_log(sprintf('CMS_Importer: ensure_localized_content_columns(%s.%s) warning: %s', $table, $column, $e->getMessage()));
             }
         }
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @return array<string, mixed>
-     */
-    private function build_post_preview(\CMS\Database $db, string $p, array $item, bool $isCustomType, array &$context): array
-    {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
-        $sourceType = (string) ($item['post_type'] ?? 'post');
-        $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
-        $reason = '';
-        $action = 'import';
-        $existingMapping = null;
-        $localizedTarget = null;
-        $localizedMerge = false;
-
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $action = 'skip';
-            $reason = $this->get_locale_filter_skip_reason($item);
-        } elseif ($isCustomType && !$this->options['import_custom_types']) {
-            $action = 'skip';
-            $reason = 'Custom Post Types deaktiviert';
-        } elseif ($status === 'trash' && !$this->options['import_trashed']) {
-            $action = 'skip';
-            $reason = 'Papierkorb-Elemente deaktiviert';
-        } elseif ($status === 'draft' && !$this->options['import_drafts']) {
-            $action = 'skip';
-            $reason = 'Entwürfe deaktiviert';
-        }
-
-        $baseSlug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($action === 'import' && $this->options['skip_duplicates']) {
-            $existingMapping = $this->find_existing_mapping_by_wp_id($db, $p, $sourceType, (int) ($item['wp_id'] ?? 0), 'post');
-            if ($this->should_ignore_existing_source_mapping($existingMapping, $baseSlug, $sourceReference)) {
-                $existingMapping = null;
-            }
-
-            if ($existingMapping !== null) {
-                $action = 'skip';
-                $reason = 'Bereits per Import-Mapping vorhanden';
-            }
-        }
-
-        if ($action === 'import' && $locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'post', $sourceType, $sourceReference, $baseSlug);
-            $localizedMerge = $localizedTarget !== null || !empty($context['reserved_slugs']['post'][$baseSlug]);
-        }
-
-        $targetSlug = $baseSlug;
-        if ($action === 'import') {
-            if ($localizedMerge) {
-                $targetSlug = $baseSlug;
-                $this->reserve_preview_slug('post', $targetSlug, $context);
-            } elseif ($this->options['skip_duplicates']) {
-                if ($this->preview_slug_exists($db, $p . 'posts', $baseSlug, 'post', $context)) {
-                    $action = 'skip';
-                    $reason = 'Slug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('post', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_slug($db, $p . 'posts', $baseSlug, 'post', $context, !empty($item['slug']));
-            }
-        }
-
-        $contentPreview = $this->preview_content_payload($db, $p, $item, $context);
-        $commentPreview = $this->preview_comment_summary(
-            $db,
-            $p,
-            $item,
-            $action === 'import' || $existingMapping !== null || $reason === 'Slug bereits vorhanden',
-            true
-        );
-        $categories = $this->normalize_tag_names($item['categories'] ?? []);
-        $categoryName = trim((string) ($categories[0] ?? ''));
-        $tagNames = $this->normalize_tag_names($item['tags'] ?? []);
-        $authorPreview = $this->resolve_import_author_preview($db, $p, $item);
-        $fallbackTaxonomies = $this->get_taxonomy_fallback_meta_entries($item, 'post');
-        $targetHint = $isCustomType
-            ? 'Wird als CMS-Beitrag importiert'
-            : 'Wird in cms_posts geschrieben';
-        if ($localizedMerge && $locale !== 'de') {
-            $targetHint = 'Aktualisiert vorhandenen CMS-Beitrag als /' . $locale . '/-Variante';
-        }
-        if ($fallbackTaxonomies !== []) {
-            $targetHint .= ' · Zusätzliche WordPress-Kategorien werden im Meta-Bericht gesichert';
-        }
-        $this->collect_unknown_meta($item);
-
-        if ($action === 'skip') {
-            $reason = $this->normalize_skip_reason($reason);
-        }
-
-        $targetUrl = $this->build_target_url('post', $targetSlug, 0, (string) ($item['date'] ?? ''), $locale);
-        if ($this->is_locale_filter_skip($action, $reason, $locale)) {
-            $targetSlug = '';
-            $targetUrl = null;
-            $targetHint = $this->build_locale_filter_skip_hint($locale);
-        }
-
-        return [
-            'action' => $action,
-            'reason' => $reason,
-            'detected_locale' => $locale,
-            'source_type' => $sourceType,
-            'source_label' => $isCustomType ? 'Custom Type' : 'Beitrag',
-            'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-            'source_title' => (string) ($item['title'] ?? ''),
-            'source_status' => (string) ($item['post_status'] ?? ''),
-            'target_group' => $isCustomType ? 'others' : 'posts',
-            'target_type' => 'post',
-            'target_slug' => $targetSlug,
-            'target_url' => $targetUrl,
-            'target_hint' => $targetHint,
-            'category' => $categoryName,
-            'tags' => $tagNames,
-            'author_label' => (string) ($authorPreview['author_label'] ?? ''),
-            'author_display_name' => (string) ($authorPreview['author_display_name'] ?? ''),
-            'image_candidates' => (int) ($contentPreview['image_candidates'] ?? 0),
-            'featured_image' => (string) ($contentPreview['featured_image'] ?? ''),
-            'table_shortcodes_found' => (int) ($contentPreview['table_shortcodes_found'] ?? 0),
-            'table_shortcodes_resolved' => (int) ($contentPreview['table_shortcodes_resolved'] ?? 0),
-            'table_targets' => $contentPreview['table_targets'] ?? [],
-            'comments_total' => (int) ($commentPreview['total'] ?? 0),
-            'comments_importable' => (int) ($commentPreview['importable'] ?? 0),
-            'comments_skipped' => (int) ($commentPreview['skipped'] ?? 0),
-            'unknown_meta_count' => $this->count_unknown_meta_for_item($item, 'post'),
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @return array<string, mixed>
-     */
-    private function build_page_preview(\CMS\Database $db, string $p, array $item, array &$context): array
-    {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
-        $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
-        $reason = '';
-        $action = 'import';
-        $existingMapping = null;
-        $localizedTarget = null;
-        $localizedMerge = false;
-
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $action = 'skip';
-            $reason = $this->get_locale_filter_skip_reason($item);
-        } elseif ($status === 'trash' && !$this->options['import_trashed']) {
-            $action = 'skip';
-            $reason = 'Papierkorb-Elemente deaktiviert';
-        } elseif ($status === 'draft' && !$this->options['import_drafts']) {
-            $action = 'skip';
-            $reason = 'Entwürfe deaktiviert';
-        }
-
-        $baseSlug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($action === 'import' && $this->options['skip_duplicates']) {
-            $existingMapping = $this->find_existing_mapping_by_wp_id($db, $p, 'page', (int) ($item['wp_id'] ?? 0), 'page');
-            if ($this->should_ignore_existing_source_mapping($existingMapping, $baseSlug, $sourceReference)) {
-                $existingMapping = null;
-            }
-
-            if ($existingMapping !== null) {
-                $action = 'skip';
-                $reason = 'Bereits per Import-Mapping vorhanden';
-            }
-        }
-
-        if ($action === 'import' && $locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'page', 'page', $sourceReference, $baseSlug);
-            $localizedMerge = $localizedTarget !== null || !empty($context['reserved_slugs']['page'][$baseSlug]);
-        }
-
-        $targetSlug = $baseSlug;
-        if ($action === 'import') {
-            if ($localizedMerge) {
-                $targetSlug = $baseSlug;
-                $this->reserve_preview_slug('page', $targetSlug, $context);
-            } elseif ($this->options['skip_duplicates']) {
-                if ($this->preview_slug_exists($db, $p . 'pages', $baseSlug, 'page', $context)) {
-                    $action = 'skip';
-                    $reason = 'Slug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('page', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_slug($db, $p . 'pages', $baseSlug, 'page', $context, !empty($item['slug']));
-            }
-        }
-
-        $contentPreview = $this->preview_content_payload($db, $p, $item, $context);
-        $commentPreview = $this->preview_comment_summary($db, $p, $item, false, false);
-        $pageCategories = $this->normalize_tag_names($item['categories'] ?? []);
-        $pageTags = $this->normalize_tag_names($item['tags'] ?? []);
-        $pageFallbackMeta = $this->get_taxonomy_fallback_meta_entries($item, 'page');
-        $this->collect_unknown_meta($item);
-
-        if ($action === 'skip') {
-            $reason = $this->normalize_skip_reason($reason);
-        }
-
-        $targetHint = $localizedMerge && $locale !== 'de'
-            ? ('Aktualisiert vorhandene CMS-Seite als /' . $locale . '/-Variante' . ($pageFallbackMeta !== [] ? ' · WordPress-Kategorien/Tags werden im Meta-Bericht gesichert' : ''))
-            : ($pageFallbackMeta !== []
-                ? 'Wird in cms_pages geschrieben · WordPress-Kategorien/Tags werden im Meta-Bericht gesichert'
-                : 'Wird in cms_pages geschrieben');
-
-        $targetUrl = $this->build_target_url('page', $targetSlug, 0, (string) ($item['date'] ?? ''), $locale);
-        if ($this->is_locale_filter_skip($action, $reason, $locale)) {
-            $targetSlug = '';
-            $targetUrl = null;
-            $targetHint = $this->build_locale_filter_skip_hint($locale);
-        }
-
-        return [
-            'action' => $action,
-            'reason' => $reason,
-            'detected_locale' => $locale,
-            'source_type' => 'page',
-            'source_label' => 'Seite',
-            'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-            'source_title' => (string) ($item['title'] ?? ''),
-            'source_status' => (string) ($item['post_status'] ?? ''),
-            'target_group' => 'pages',
-            'target_type' => 'page',
-            'target_slug' => $targetSlug,
-            'target_url' => $targetUrl,
-            'target_hint' => $targetHint,
-            'category' => implode(', ', $pageCategories),
-            'tags' => $pageTags,
-            'image_candidates' => (int) ($contentPreview['image_candidates'] ?? 0),
-            'featured_image' => (string) ($contentPreview['featured_image'] ?? ''),
-            'table_shortcodes_found' => (int) ($contentPreview['table_shortcodes_found'] ?? 0),
-            'table_shortcodes_resolved' => (int) ($contentPreview['table_shortcodes_resolved'] ?? 0),
-            'table_targets' => $contentPreview['table_targets'] ?? [],
-            'comments_total' => (int) ($commentPreview['total'] ?? 0),
-            'comments_importable' => (int) ($commentPreview['importable'] ?? 0),
-            'comments_skipped' => (int) ($commentPreview['skipped'] ?? 0),
-            'unknown_meta_count' => $this->count_unknown_meta_for_item($item, 'page'),
-        ];
-    }
-
-    /**
-     * @return array{total:int,importable:int,skipped:int}
-     */
-    private function preview_comment_summary(\CMS\Database $db, string $p, array $item, bool $targetAvailable, bool $supportedTarget): array
-    {
-        $summary = [
-            'total' => 0,
-            'importable' => 0,
-            'skipped' => 0,
-        ];
-
-        foreach ($this->get_comment_candidates($item) as $comment) {
-            $summary['total']++;
-
-            if (!$supportedTarget || !$targetAvailable) {
-                $summary['skipped']++;
-                continue;
-            }
-
-            $sourceReference = $this->build_comment_source_reference($item, $comment);
-            $existingComment = $this->find_existing_mapping(
-                $db,
-                $p,
-                'wp_comment',
-                (int) ($comment['comment_id'] ?? 0),
-                $sourceReference,
-                'comment'
-            );
-
-            if ($existingComment !== null || $this->sanitize_imported_comment_content((string) ($comment['content'] ?? '')) === '') {
-                $summary['skipped']++;
-                continue;
-            }
-
-            $summary['importable']++;
-        }
-
-        return $summary;
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @return array<string, mixed>
-     */
-    private function build_table_preview(\CMS\Database $db, string $p, array $item, array &$context): array
-    {
-        $table = $item['table'] ?? null;
-        $legacyTableId = trim((string) ($item['legacy_table_id'] ?? ''));
-        if (!is_array($table) || empty($table['columns']) || !isset($table['rows'])) {
-            return [
-                'action' => 'skip',
-                'reason' => 'Keine gültige Tabellenstruktur erkannt',
-                'source_type' => 'tablepress_table',
-                'source_label' => 'Tabelle',
-                'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-                'source_title' => (string) ($item['title'] ?? ''),
-                'source_status' => (string) ($item['post_status'] ?? ''),
-                'target_group' => 'tables',
-                'target_type' => 'site_table',
-                'target_slug' => '',
-                'target_url' => '',
-                'target_hint' => '',
-                'image_candidates' => 0,
-                'featured_image' => '',
-                'table_shortcodes_found' => 0,
-                'table_shortcodes_resolved' => 0,
-                'table_targets' => [],
-                'unknown_meta_count' => $this->count_unknown_meta_for_item($item),
-                'category' => '',
-                'tags' => [],
-            ];
-        }
-
-        $reason = '';
-        $action = 'import';
-        $existingMapping = null;
-
-        if ($this->options['skip_duplicates']) {
-            $existingMapping = $this->find_existing_mapping($db, $p, 'tablepress_table', (int) ($item['wp_id'] ?? 0), $legacyTableId !== '' ? $legacyTableId : null, 'site_table');
-            if ($existingMapping !== null) {
-                $action = 'skip';
-                $reason = 'Bereits per Import-Mapping vorhanden';
-            }
-        }
-
-        $baseSlug = $this->sanitize_slug((string) ($table['slug'] ?? $table['name'] ?? 'site-table'));
-        $targetSlug = $baseSlug;
-
-        if ($action === 'import') {
-            if ($this->options['skip_duplicates']) {
-                if ($this->preview_table_slug_exists($db, $p, $baseSlug, $context)) {
-                    $action = 'skip';
-                    $reason = 'Tabellenslug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('site_table', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_table_slug($db, $p, $baseSlug, $context);
-            }
-        }
-
-        $targetShortcode = '[site-table id="neu:' . $targetSlug . '"]';
-        if ($action === 'import' && $legacyTableId !== '') {
-            $context['table_preview_map'][$legacyTableId] = $targetShortcode;
-        }
-
-        $this->collect_unknown_meta($item);
-
-        if ($action === 'skip') {
-            $reason = $this->normalize_skip_reason($reason);
-        }
-
-        return [
-            'action' => $action,
-            'reason' => $reason,
-            'source_type' => 'tablepress_table',
-            'source_label' => 'Tabelle',
-            'source_wp_id' => (int) ($item['wp_id'] ?? 0),
-            'source_title' => (string) (($table['name'] ?? '') !== '' ? $table['name'] : ($item['title'] ?? '')),
-            'source_status' => (string) ($item['post_status'] ?? ''),
-            'target_group' => 'tables',
-            'target_type' => 'site_table',
-            'target_slug' => $existingMapping['target_slug'] ?? $targetSlug,
-            'target_url' => $existingMapping !== null
-                ? '[site-table id="' . (int) ($existingMapping['target_id'] ?? 0) . '"]'
-                : $targetShortcode,
-            'target_hint' => 'Wird in cms_site_tables geschrieben',
-            'image_candidates' => 0,
-            'featured_image' => '',
-            'table_shortcodes_found' => 0,
-            'table_shortcodes_resolved' => 0,
-            'table_targets' => [],
-            'unknown_meta_count' => $this->count_unknown_meta_for_item($item, 'table'),
-            'category' => '',
-            'tags' => [],
-            'table_rows' => count($table['rows'] ?? []),
-            'table_columns' => count($table['columns'] ?? []),
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @return array<string, mixed>
-     */
-    private function build_redirect_preview(\CMS\Database $db, string $p, array $item, array &$context): array
-    {
-        $this->ensure_redirect_rule_tables($db, $p);
-
-        $sourceReference = trim((string) ($item['source_reference'] ?? ''));
-        $sourcePath = $this->normalize_import_redirect_source_path((string) ($item['redirect_source'] ?? ''));
-        $targetUrl = $this->normalize_import_redirect_target((string) ($item['redirect_target'] ?? ''));
-        $comparison = strtolower(trim((string) ($item['redirect_comparison'] ?? 'exact')));
-        $status = strtolower(trim((string) ($item['status'] ?? 'active')));
-        $redirectType = $this->normalize_import_redirect_type((int) ($item['redirect_type'] ?? 301));
-        $action = 'import';
-        $reason = '';
-
-        if ($comparison !== 'exact') {
-            $action = 'skip';
-            $reason = 'Rank-Math-Regeln mit Vergleich "' . $comparison . '" werden nicht unterstützt';
-        } elseif ($sourcePath === '' || $sourcePath === '/') {
-            $action = 'skip';
-            $reason = 'Ungültiger Redirect-Quellpfad';
-        } elseif ($targetUrl === '') {
-            $action = 'skip';
-            $reason = 'Ungültiges Redirect-Ziel';
-        }
-
-        $existingMapping = $sourceReference !== ''
-            ? $this->find_existing_mapping_by_reference($db, $p, 'rank_math_redirection', $sourceReference, 'redirect')
-            : null;
-        $existingRule = $db->get_row(
-            "SELECT id FROM {$p}redirect_rules WHERE source_path = ? LIMIT 1",
-            [$sourcePath]
-        );
-
-        if ($action === 'import' && empty($context['reserved_slugs']['redirect'][$sourcePath])) {
-            $this->reserve_preview_slug('redirect', $sourcePath, $context);
-        }
-
-        if ($action === 'skip') {
-            $reason = $this->normalize_skip_reason($reason);
-        }
-
-        return [
-            'action' => $action,
-            'reason' => $reason,
-            'source_type' => 'rank_math_redirection',
-            'source_label' => 'Weiterleitung',
-            'source_wp_id' => (int) ($item['rank_math_id'] ?? 0),
-            'source_title' => (string) (($item['title'] ?? '') !== '' ? $item['title'] : $sourcePath),
-            'source_status' => $status !== '' ? $status : 'active',
-            'target_group' => 'redirects',
-            'target_type' => 'redirect',
-            'target_slug' => $existingMapping['target_slug'] ?? $sourcePath,
-            'target_url' => $targetUrl,
-            'target_hint' => $existingRule !== null
-                ? 'Bestehende 365CMS-Weiterleitung wird aktualisiert'
-                : 'Wird in cms_redirect_rules angelegt',
-            'image_candidates' => 0,
-            'featured_image' => '',
-            'table_shortcodes_found' => 0,
-            'table_shortcodes_resolved' => 0,
-            'table_targets' => [],
-            'unknown_meta_count' => 0,
-            'category' => '',
-            'tags' => [],
-            'source_comparison' => $comparison,
-            'redirect_type' => $redirectType,
-            'redirect_state' => $status === 'active' ? 'aktiv' : 'inaktiv',
-            'redirect_hits' => max(0, (int) ($item['redirect_hits'] ?? 0)),
-            'last_hit_at' => (string) ($item['last_accessed'] ?? ''),
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     * @return array<string, mixed>
-     */
-    private function preview_content_payload(\CMS\Database $db, string $p, array $item, array $context): array
-    {
-        $featuredImage = trim((string) ($item['featured_image'] ?? ''));
-        $candidates = $this->collect_media_candidates($item, $featuredImage);
-
-        if ($featuredImage === '' && !empty($item['image_urls'][0])) {
-            $featuredImage = (string) $item['image_urls'][0];
-        }
-
-        $tablePreview = $this->preview_table_shortcodes(
-            $db,
-            $p,
-            (string) ($item['content'] ?? ''),
-            $context['table_preview_map'] ?? []
-        );
-
-        return [
-            'featured_image' => $featuredImage,
-            'image_candidates' => !empty($this->options['download_images']) ? count($candidates) : 0,
-            'table_shortcodes_found' => (int) ($tablePreview['found'] ?? 0),
-            'table_shortcodes_resolved' => !empty($this->options['convert_table_shortcodes']) ? (int) ($tablePreview['resolved'] ?? 0) : 0,
-            'table_targets' => !empty($this->options['convert_table_shortcodes']) ? ($tablePreview['targets'] ?? []) : [],
-        ];
-    }
-
-    /**
-     * @param array<string, string> $previewTableMap
-     * @return array{found:int,resolved:int,targets:array<int, string>}
-     */
-    private function preview_table_shortcodes(\CMS\Database $db, string $p, string $content, array $previewTableMap): array
-    {
-        if ($content === '' || !preg_match_all('/\[(?:table|tablepress)\s+id\s*=\s*["\']?(\d+)["\']?\s*\/?\]/i', $content, $matches)) {
-            return ['found' => 0, 'resolved' => 0, 'targets' => []];
-        }
-
-        $found = 0;
-        $resolved = 0;
-        $targets = [];
-
-        foreach ($matches[1] as $legacyId) {
-            $found++;
-            $target = $this->lookup_preview_table_target($db, $p, (string) $legacyId, $previewTableMap);
-            if ($target === null) {
-                continue;
-            }
-
-            $resolved++;
-            if (!in_array($target, $targets, true) && count($targets) < 5) {
-                $targets[] = $target;
-            }
-        }
-
-        return ['found' => $found, 'resolved' => $resolved, 'targets' => $targets];
-    }
-
-    /**
-     * @param array<string, string> $previewTableMap
-     */
-    private function lookup_preview_table_target(\CMS\Database $db, string $p, string $legacyId, array $previewTableMap): ?string
-    {
-        if (isset($previewTableMap[$legacyId])) {
-            return $previewTableMap[$legacyId];
-        }
-
-        $targetId = $db->get_var(
-            "SELECT target_id
-             FROM {$p}import_items
-             WHERE source_type = ?
-               AND source_reference = ?
-               AND target_type = ?
-             ORDER BY id DESC
-             LIMIT 1",
-            ['tablepress_table', $legacyId, 'site_table']
-        );
-
-        if ($targetId === null) {
-            $targetId = $db->get_var(
-                "SELECT target_id
-                 FROM {$p}import_items
-                 WHERE source_type = ?
-                   AND source_wp_id = ?
-                   AND target_type = ?
-                 ORDER BY id DESC
-                 LIMIT 1",
-                ['tablepress_table', (int) $legacyId, 'site_table']
-            );
-        }
-
-        return $targetId !== null ? '[site-table id="' . (int) $targetId . '"]' : null;
-    }
-
-    private function count_unknown_meta_for_item(array $item, string $targetType = ''): int
-    {
-        if (empty($item['meta'])) {
-            return count($this->get_taxonomy_fallback_meta_entries($item, $targetType));
-        }
-
-        $mappedKeys = array_fill_keys($item['mapped_meta_keys'] ?? [], true);
-        $count = 0;
-        foreach ($item['meta'] as $key => $value) {
-            if (!isset($mappedKeys[$key])) {
-                $count++;
-            }
-        }
-
-        return $count + count($this->get_taxonomy_fallback_meta_entries($item, $targetType));
-    }
-
-    private function collect_taxonomy_fallback_meta(array $item, string $targetType): void
-    {
-        foreach ($this->get_taxonomy_fallback_meta_entries($item, $targetType) as $entry) {
-            $this->unknown_meta[] = $entry;
-        }
-    }
-
-    /**
-     * @return array<int, array<string, string>>
-     */
-    private function get_taxonomy_fallback_meta_entries(array $item, string $targetType): array
-    {
-        $entries = [];
-        $categories = $this->normalize_tag_names($item['categories'] ?? []);
-        $tags = $this->normalize_tag_names($item['tags'] ?? []);
-
-        if ($targetType === 'post') {
-            $secondaryCategories = array_values(array_slice($categories, 1));
-            if ($secondaryCategories !== []) {
-                $entries[] = $this->build_import_meta_entry($item, '_wp_import_additional_categories', implode(' | ', $secondaryCategories));
-            }
-
-            return $entries;
-        }
-
-        if ($targetType === 'page') {
-            if ($categories !== []) {
-                $entries[] = $this->build_import_meta_entry($item, '_wp_import_page_categories', implode(' | ', $categories));
-            }
-            if ($tags !== []) {
-                $entries[] = $this->build_import_meta_entry($item, '_wp_import_page_tags', implode(' | ', $tags));
-            }
-        }
-
-        return $entries;
-    }
-
-    private function build_import_meta_entry(array $item, string $metaKey, string $metaValue): array
-    {
-        return [
-            'source_id'  => (string) ($item['wp_id'] ?? ''),
-            'post_title' => $this->safe_substr((string) ($item['title'] ?? ''), 0, 255),
-            'post_type'  => (string) ($item['post_type'] ?? ''),
-            'meta_key'   => $metaKey,
-            'meta_value' => $metaValue,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function preview_slug_exists(\CMS\Database $db, string $table, string $slug, string $bucket, array $context): bool
-    {
-        if ($slug === '' || !empty($context['reserved_slugs'][$bucket][$slug])) {
-            return true;
-        }
-
-        return (int) $db->get_var("SELECT COUNT(*) FROM {$table} WHERE slug = ?", [$slug]) > 0;
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function reserve_preview_slug(string $bucket, string $slug, array &$context): void
-    {
-        $context['reserved_slugs'][$bucket][$slug] = true;
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function preview_unique_slug(\CMS\Database $db, string $table, string $base, string $bucket, array &$context, bool $preserveBase = false): string
-    {
-        $slug   = $preserveBase ? $this->preserve_source_slug($base) : $this->sanitize_slug($base);
-        $try    = $slug;
-        $suffix = 2;
-
-        for ($i = 0; $i <= 25; $i++) {
-            if (!$this->preview_slug_exists($db, $table, $try, $bucket, $context)) {
-                $this->reserve_preview_slug($bucket, $try, $context);
-                return $try;
-            }
-            $try = $slug . '-' . $suffix;
-            $suffix++;
-        }
-
-        $fallback = $slug . '-preview-' . substr(bin2hex(random_bytes(3)), 0, 6);
-        $this->reserve_preview_slug($bucket, $fallback, $context);
-        return $fallback;
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function preview_table_slug_exists(\CMS\Database $db, string $p, string $slug, array $context): bool
-    {
-        if ($slug === '' || !empty($context['reserved_slugs']['site_table'][$slug])) {
-            return true;
-        }
-
-        if (!$this->has_table_slug_column($db, $p)) {
-            return false;
-        }
-
-        return $this->find_existing_table_id_by_slug($db, $p, $slug) > 0;
-    }
-
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function preview_unique_table_slug(\CMS\Database $db, string $p, string $base, array &$context): string
-    {
-        $slug = $this->sanitize_slug($base !== '' ? $base : 'site-table');
-        $try = $slug;
-        $suffix = 2;
-
-        for ($i = 0; $i <= 25; $i++) {
-            if (!$this->preview_table_slug_exists($db, $p, $try, $context)) {
-                $this->reserve_preview_slug('site_table', $try, $context);
-                return $try;
-            }
-            $try = $slug . '-' . $suffix;
-            $suffix++;
-        }
-
-        $fallback = $slug . '-preview-' . substr(bin2hex(random_bytes(3)), 0, 6);
-        $this->reserve_preview_slug('site_table', $fallback, $context);
-        return $fallback;
     }
 
     private function safe_substr(string $value, int $start, int $length): string

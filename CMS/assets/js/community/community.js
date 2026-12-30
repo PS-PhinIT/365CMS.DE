@@ -54,7 +54,8 @@ if (root) {
             json = null;
         }
         if (response.status === 403) {
-            return { success: false, message: msg('expired') };
+            // Ablehnungen des Forums nennen ihren Grund; ohne Text war es das Sicherheitstoken.
+            return { success: false, message: (json && json.message) || msg('expired') };
         }
 
         return json || { success: false, message: msg('unexpected') };

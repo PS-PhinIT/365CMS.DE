@@ -11,8 +11,10 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\RoleReferences;
 use CMS\Services\UserService;
 
 class RolesModule
@@ -184,9 +186,49 @@ class RolesModule
     }
 
     /**
-     * Berechtigungen speichern
+     * Geänderte Berechtigungen speichern (4.4.6: nur die geänderten, siehe `MatrixForm`).
      */
     public function savePermissions(array $post): array
+    {
+        $cells = \CMS\Http\MatrixForm::cells($post, 'permissions');
+        if ($cells === null) {
+            return ['success' => false, 'error' => \CMS\Http\MatrixForm::incompleteMessage()];
+        }
+
+        $roles = $this->getKnownRoles();
+        $capabilities = $this->getKnownCapabilities();
+        $current = $this->getPermissionsMatrix($roles, $capabilities);
+        $known = array_fill_keys($this->flattenCapabilities($capabilities), true);
+        $changes = [];
+        $unknown = false;
+        foreach ($cells as [$role, $capability, $value]) {
+            if ($role === 'admin') {
+                continue;
+            }
+            // Zwischenzeitlich gelöscht oder umbenannt: nicht wieder anlegen.
+            if (!in_array($role, $roles, true) || !isset($known[$capability])) {
+                $unknown = true;
+                continue;
+            }
+            // Unveränderte Zellen nicht schreiben: Rechte ohne Zeile folgen sonst nicht mehr den Standardrechten.
+            if (($value === '1') !== !empty($current[$role][$capability])) {
+                $changes[$role][$capability] = $value === '1';
+            }
+        }
+
+        $result = $this->writePermissions($changes, false);
+        if (!empty($result['success']) && $unknown) {
+            $result['message'] .= ' ' . __('admin.roles.unknown_skipped');
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, array<string, bool>> $permissions Rolle => Recht => erlaubt
+     * @param bool $replaceAll true: vorher alle Zeilen löschen (Standardrechte wiederherstellen)
+     */
+    private function writePermissions(array $permissions, bool $replaceAll): array
     {
         try {
             $this->ensureTable();
@@ -196,26 +238,16 @@ class RolesModule
                 $pdo->beginTransaction();
             }
 
-            $roles        = $this->getKnownRoles();
-            $capabilities = $this->getKnownCapabilities();
-            $this->db->execute("DELETE FROM {$this->prefix}role_permissions");
-
-            $perms = $post['permissions'] ?? [];
-            foreach ($roles as $role) {
-                $storedCapabilities = [];
-                foreach ($capabilities as $caps) {
-                    foreach ($caps as $cap) {
-                        if (isset($storedCapabilities[$cap])) {
-                            continue;
-                        }
-
-                        $storedCapabilities[$cap] = true;
-                        $granted = ($role === 'admin' || !empty($perms[$role][$cap])) ? 1 : 0;
-                        $this->db->execute(
-                            "INSERT INTO {$this->prefix}role_permissions (role, capability, granted) VALUES (?, ?, ?)",
-                            [$role, $cap, $granted]
-                        );
-                    }
+            if ($replaceAll) {
+                $this->db->execute("DELETE FROM {$this->prefix}role_permissions");
+            }
+            foreach ($permissions as $role => $capabilities) {
+                foreach ($capabilities as $capability => $granted) {
+                    $this->db->execute(
+                        "INSERT INTO {$this->prefix}role_permissions (role, capability, granted) VALUES (?, ?, ?)
+                         ON DUPLICATE KEY UPDATE granted = VALUES(granted)",
+                        [$role, $capability, $granted ? 1 : 0]
+                    );
                 }
             }
 
@@ -245,14 +277,12 @@ class RolesModule
         foreach ($this->getKnownRoles() as $role) {
             foreach ($this->getKnownCapabilities() as $capabilities) {
                 foreach ($capabilities as $capability) {
-                    if ($role === 'admin' || !empty($defaults[$role][$capability])) {
-                        $permissions[$role][$capability] = '1';
-                    }
+                    $permissions[$role][$capability] = $role === 'admin' || !empty($defaults[$role][$capability]);
                 }
             }
         }
 
-        $result = $this->savePermissions(['permissions' => $permissions]);
+        $result = $this->writePermissions($permissions, true);
         if (!empty($result['success'])) {
             $result['message'] = 'Standardrechte wurden wiederhergestellt.';
         }
@@ -371,21 +401,27 @@ class RolesModule
                 throw new \RuntimeException('Die Rollen-Umbenennung konnte nicht bestätigt werden.');
             }
 
+            // 4.4.6: MFA-Zwang, SSO, Registrierung, KI-Kontingente, Downloads und Feldgruppen ziehen mit.
+            $references = RoleReferences::replace($currentRole, $newRole);
+
             if ($startedTransaction && $pdo->inTransaction()) {
                 $pdo->commit();
             }
 
             // Erst nach dem Commit; ein Fehler eines Verbrauchers ändert am Ergebnis nichts (UserService::announceRoleChange()).
+            RoleReferences::flush();
+            $this->auditRoleReferences($currentRole, $newRole, $references);
             $this->announceRoleChanges($affectedUserIds, $currentRole, $newRole, UserService::ROLE_SOURCE_ROLE_RENAMED);
             $this->announceRole('cms_role_renamed', $currentRole, $newRole);
 
-            return ['success' => true, 'message' => 'Rolle wurde aktualisiert.'];
+            return ['success' => true, 'message' => 'Rolle wurde aktualisiert.' . $this->ldapRoleHint($currentRole)];
         } catch (\Throwable $e) {
             $pdo = $this->db->getPdo();
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
 
+            RoleReferences::flush();
             return $this->buildRoleOperationFailure('Rolle konnte nicht bearbeitet werden.', $e, 'update_role');
         }
     }
@@ -444,22 +480,51 @@ class RolesModule
                 throw new \RuntimeException('Die Rollen-Löschung konnte nicht bestätigt werden.');
             }
 
+            $references = RoleReferences::replace($role, '');
+
             if ($startedTransaction && $pdo->inTransaction()) {
                 $pdo->commit();
             }
 
+            RoleReferences::flush();
+            $this->auditRoleReferences($role, '', $references);
             $this->announceRoleChanges($affectedUserIds, $role, $fallbackRole, UserService::ROLE_SOURCE_ROLE_DELETED);
             $this->announceRole('cms_role_deleted', $role, $fallbackRole);
 
-            return ['success' => true, 'message' => 'Rolle wurde gelöscht.'];
+            return ['success' => true, 'message' => 'Rolle wurde gelöscht.'
+                . (in_array('mfa', $references, true) && $affectedUserIds !== [] ? ' ' . str_replace('{role}', $fallbackRole, (string) __('admin.roles.deleted_mfa')) : '')
+                . $this->ldapRoleHint($role)];
         } catch (\Throwable $e) {
             $pdo = $this->db->getPdo();
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
 
+            RoleReferences::flush();
             return $this->buildRoleOperationFailure('Rolle konnte nicht gelöscht werden.', $e, 'delete_role');
         }
+    }
+
+    /** @param list<string> $areas Ergebnis von RoleReferences::replace() */
+    private function auditRoleReferences(string $from, string $to, array $areas): void
+    {
+        if ($areas !== []) {
+            AuditLogger::instance()->log(
+                AuditLogger::CAT_SECURITY,
+                'users.role.references',
+                $to !== '' ? 'Verweise auf umbenannte Rolle angepasst' : 'Verweise auf gelöschte Rolle entfernt',
+                'role',
+                null,
+                ['from' => $from, 'to' => $to, 'areas' => $areas],
+                'warning'
+            );
+        }
+    }
+
+    /** Die LDAP-Standardrolle steht in der Konfigurationsdatei und lässt sich hier nicht ändern. */
+    private function ldapRoleHint(string $role): string
+    {
+        return defined('LDAP_DEFAULT_ROLE') && (string) constant('LDAP_DEFAULT_ROLE') === $role ? ' ' . __('admin.roles.ldap_default_hint') : '';
     }
 
     /**

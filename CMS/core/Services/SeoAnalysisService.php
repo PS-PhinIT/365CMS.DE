@@ -71,7 +71,11 @@ final class SeoAnalysisService
         $template = $explicit !== '' ? $explicit : (string)$settings['site_title_format'];
         $resolved = $this->resolveTemplateVariables($template, $context);
 
-        return $resolved !== '' ? $resolved : $title;
+        if ($resolved !== '') {
+            return $resolved;
+        }
+
+        return trim((string)($context['title'] ?? '')) ?: (defined('SITE_NAME') ? (string)SITE_NAME : '365CMS');
     }
 
     /**

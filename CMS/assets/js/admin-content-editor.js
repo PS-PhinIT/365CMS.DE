@@ -4680,8 +4680,15 @@
 
             (Array.isArray(result.warnings) ? result.warnings : []).forEach(function (warning) {
                 var text = String(warning || '');
+                // „3 Textstelle(n) …“: gleiche Hinweise mehrerer Blöcke zählen zusammen.
+                var counted = /^\d+ /.test(text) ? text.replace(/^\d+/, '') : '';
+                var known = counted === '' ? -1 : state.warnings.findIndex(function (other) {
+                    return other.replace(/^\d+/, '') === counted;
+                });
 
-                if (text !== '' && state.warnings.indexOf(text) === -1) {
+                if (known !== -1) {
+                    state.warnings[known] = String(parseInt(state.warnings[known], 10) + parseInt(text, 10)) + counted;
+                } else if (text !== '' && state.warnings.indexOf(text) === -1) {
                     state.warnings.push(text);
                 }
             });

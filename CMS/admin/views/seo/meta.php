@@ -24,27 +24,23 @@ $initialPreviewContext = $previewContexts[0] ?? [
     'slug' => '',
     'social_image' => (string)($meta['default_social_image'] ?? ''),
 ];
-$resolvePreviewTitle = static function (string $template, string $title, string $siteName, string $separator, string $description = '', string $slug = ''): string {
-    $separator = trim($separator) !== '' ? trim($separator) : '|';
-    $resolved = str_ireplace(
-        ['%%title%%', '%%sitename%%', '%%sep%%', '%%excerpt%%', '%%slug%%'],
-        [$title, $siteName, $separator, $description, $slug],
-        $template !== '' ? $template : '%%title%% %%sep%% %%sitename%%'
-    );
-    $resolved = preg_replace('/\s{2,}/', ' ', $resolved) ?? $resolved;
-    $escapedSeparator = preg_quote($separator, '/');
-    $resolved = preg_replace('/\s*' . $escapedSeparator . '\s*/', ' ' . $separator . ' ', $resolved) ?? $resolved;
-    $resolved = preg_replace('/^(?:' . $escapedSeparator . '\s*)+|(?:\s*' . $escapedSeparator . ')+$/', '', $resolved) ?? $resolved;
+$resolvePreviewText = static fn (string $text, string $title, string $description = '', string $slug = ''): string => \CMS\Services\SeoAnalysisService::getInstance()
+    ->resolveTemplateVariables($text, ['title' => $title, 'excerpt' => $description, 'slug' => $slug]);
+$resolvePreviewTitle = static function (string $template, string $title, string $siteName, string $description = '', string $slug = '') use ($resolvePreviewText): string {
+    // Dieselbe Auflösung wie bei der Ausgabe (4.4.6), damit die Vorschau nichts anderes zeigt.
+    $resolved = $resolvePreviewText($template !== '' ? $template : '%%title%% %%sep%% %%sitename%%', $title, $description, $slug);
 
     return trim($resolved) !== '' ? trim($resolved) : ($title !== '' ? $title : $siteName);
 };
 $initialPreviewTitleSource = (string)($initialPreviewContext['key'] ?? '') === 'homepage'
     ? trim((string)($settings['seo_homepage_title'] ?? ''))
     : trim((string)($initialPreviewContext['title'] ?? ''));
+$initialPreviewTitleSource = $resolvePreviewText($initialPreviewTitleSource, $siteName);
 $initialPreviewTitleSource = $initialPreviewTitleSource !== '' ? $initialPreviewTitleSource : (string)($initialPreviewContext['title'] ?? $siteName);
 $initialPreviewDescription = (string)($initialPreviewContext['key'] ?? '') === 'homepage'
     ? trim((string)($settings['seo_homepage_description'] ?? $settings['seo_meta_description'] ?? ''))
     : trim((string)($settings['seo_meta_description'] ?? $initialPreviewContext['description'] ?? ''));
+$initialPreviewDescription = $resolvePreviewText($initialPreviewDescription, $siteName);
 $initialPreviewDescription = $initialPreviewDescription !== ''
     ? $initialPreviewDescription
     : (string)($initialPreviewContext['description'] ?? 'Die globale Meta-Beschreibung wird hier als Vorschau angezeigt.');
@@ -128,7 +124,6 @@ $buildRuntimePublicUrl = static function (string $path): string {
                         (string)($settings['seo_site_title_format'] ?? '%%title%% %%sep%% %%sitename%%'),
                         $initialPreviewTitleSource,
                         $siteName,
-                        (string)($settings['seo_title_separator'] ?? '|'),
                         $initialPreviewDescription,
                         (string)($initialPreviewContext['slug'] ?? '')
                     ),
@@ -141,7 +136,6 @@ $buildRuntimePublicUrl = static function (string $path): string {
                         (string)($settings['seo_site_title_format'] ?? '%%title%% %%sep%% %%sitename%%'),
                         $initialPreviewTitleSource,
                         $siteName,
-                        (string)($settings['seo_title_separator'] ?? '|'),
                         $initialPreviewDescription,
                         (string)($initialPreviewContext['slug'] ?? '')
                     ),

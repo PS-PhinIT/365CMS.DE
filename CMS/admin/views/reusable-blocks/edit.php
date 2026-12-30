@@ -50,6 +50,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
             <input type="hidden" name="csrf_token" value="<?= $rbE($csrfToken) ?>">
             <input type="hidden" name="action" value="save">
             <input type="hidden" name="block_id" value="<?= $rbId ?>">
+            <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($rbData['edit_version'] ?? ''), (array) ($rbData['edit_form'] ?? []), ReusableBlocksModule::url(['action' => 'edit', 'id' => $rbId])) ?>
 
             <div class="card mb-4">
                 <div class="card-body">

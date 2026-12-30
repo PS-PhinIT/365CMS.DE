@@ -185,6 +185,7 @@ class DownloadsModule
             'public_url' => DownloadRenderer::singleUrl($publicSlug),
             'file_url' => DownloadRenderer::fileUrl($publicSlug),
             'usage_count' => count(DownloadUsageService::getInstance()->usagesFor($id)),
+            'plans' => $this->service->planChoices((array) ($item['access_plans'] ?? [])),
         ] + $this->common();
 
         if ($section === 'versions') {
@@ -729,6 +730,14 @@ class DownloadsModule
 
         // 4.4.4: Eine leere Liste erlaubt alle externen Domains. Ein Tippfehler darf die Beschränkung deshalb nicht aufheben.
         $rejected = new \CMS\Http\RejectedInput();
+        $values = $rejected->numbers($values, $this->service->settings()->all(), array_map(static fn (string $key): string => (string) __('downloads.admin.' . $key), [
+            'per_page' => 'set_per_page',
+            'max_size_mb' => 'set_max_size',
+            'rate_limit_max' => 'set_rate_max',
+            'rate_limit_window' => 'set_rate_window',
+            'dedupe_window_minutes' => 'set_dedupe',
+            'stats_retention_days' => 'set_retention',
+        ]));
         $domains = (string) ($values['external_allowed_domains'] ?? '');
         $entries = array_filter(array_map(static fn (string $d): string => trim($d, " .\t\r\n"), preg_split('/[\s,;]+/', strtolower($domains)) ?: []), static fn (string $d): bool => $d !== '');
         if (array_diff($entries, DownloadSettings::parseDomainList($domains)) !== []) {

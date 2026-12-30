@@ -356,6 +356,50 @@ final class AvifDerivativeService
         return false;
     }
 
+    /**
+     * Erzeugte Größe: der Name endet auf `-small` … und das Bild, aus dem sie entstand, liegt daneben (4.4.6). Der Name allein
+     * genügt nicht, sonst gälten Originale wie „sommer-banner.jpg“ oder „katalog-large.pdf“ als Vorschaubild.
+     */
+    public static function isGeneratedSize(string $absolutePath): bool
+    {
+        $extension = (string) pathinfo($absolutePath, PATHINFO_EXTENSION);
+        $lower = strtolower($extension);
+        if (!self::isSizeVariant($absolutePath) || !in_array($lower, [...self::SOURCE_EXTENSIONS, 'bmp', 'avif'], true)) {
+            return false;
+        }
+        $base = (string) preg_replace('/-[a-z]+$/i', '', substr($absolutePath, 0, -strlen($extension) - 1));
+        $sources = [$extension];
+        if (in_array($lower, ['webp', 'avif'], true)) {
+            foreach ([...self::SOURCE_EXTENSIONS, 'bmp'] as $source) {
+                array_push($sources, $source, strtoupper($source));
+            }
+        }
+        foreach ($sources as $source) {
+            if (is_file($base . '.' . $source)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** WebP oder AVIF neben dem Bild, aus dem es entstand (`bild.webp` neben `bild.jpg`). */
+    public static function isCompanionFormat(string $absolutePath): bool
+    {
+        $lower = strtolower((string) pathinfo($absolutePath, PATHINFO_EXTENSION));
+        if (!in_array($lower, ['webp', 'avif'], true)) {
+            return false;
+        }
+        $stem = substr($absolutePath, 0, -5);
+        foreach ([...self::SOURCE_EXTENSIONS, 'bmp'] as $source) {
+            if ($source !== $lower && (is_file($stem . '.' . $source) || is_file($stem . '.' . strtoupper($source)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // ── Aufräumen ───────────────────────────────────────────────────────────
 
     /**
@@ -369,7 +413,8 @@ final class AvifDerivativeService
     public function derivativesToDelete(string $absolutePath, \Closure $isUploadedOriginal): array
     {
         $extension = strtolower((string) pathinfo($absolutePath, PATHINFO_EXTENSION));
-        if (!in_array($extension, array_merge(self::SOURCE_EXTENSIONS, ['bmp']), true) || self::isSizeVariant($absolutePath)) {
+        if (!in_array($extension, array_merge(self::SOURCE_EXTENSIONS, ['bmp']), true)
+            || (self::isGeneratedSize($absolutePath) && !$isUploadedOriginal($absolutePath))) {
             return [];
         }
         clearstatcache(true, $absolutePath);

@@ -15,6 +15,10 @@
     --cms-hub-radius-lg: var(--radius-lg, 20px);
     --cms-hub-shadow-sm: var(--shadow-sm, 0 2px 10px rgba(15, 23, 42, 0.08));
     --cms-hub-shadow-lg: var(--shadow-lg, 0 20px 50px rgba(15, 23, 42, 0.14));
+    /* Akzent als Schrift, mindestens 4,5:1 auch bei hellen Akzenten: `-text` zur Kartenschrift gemischt (auf dunklen Vorlagen also
+       heller), `-ink` dunkel für die hell getönten Marken (4.4.6). */
+    --cms-hub-accent-text: color-mix(in srgb, var(--cms-hub-accent) 50%, var(--cms-hub-card-text));
+    --cms-hub-accent-ink: color-mix(in srgb, var(--cms-hub-accent) 50%, #0f172a);
     display: grid;
     gap: 1.6rem;
     margin: 0 auto;
@@ -240,7 +244,7 @@
     height: 2rem;
     border-radius: 999px;
     background: color-mix(in srgb, var(--cms-hub-accent) 12%, white);
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-ink);
     font-size: 0.95rem;
     font-weight: 800;
 }
@@ -263,7 +267,7 @@
 }
 
 .cms-hub-site__toc-eyebrow {
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-text);
     font-size: 0.7rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -336,7 +340,7 @@
 .cms-hub-site__section-eyebrow {
     display: inline-flex;
     align-items: center;
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-text);
     font-size: 0.68rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -351,7 +355,7 @@
     height: 1.75rem;
     border-radius: 0.65rem;
     background: color-mix(in srgb, var(--cms-hub-accent) 12%, white);
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-ink);
     font-size: 0.82rem;
     font-weight: 800;
 }
@@ -375,7 +379,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-text);
     font-weight: 700;
     font-size: 0.84rem;
 }
@@ -400,7 +404,7 @@
     padding: 0.75rem 1.15rem;
     border-radius: 999px;
     background: #ffffff;
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-ink);
     font-weight: 700;
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
@@ -563,7 +567,7 @@
     padding: 0.22rem 0.6rem;
     border-radius: 999px;
     background: color-mix(in srgb, var(--cms-hub-accent) 14%, white);
-    color: var(--cms-hub-accent);
+    color: var(--cms-hub-accent-ink);
     font-size: 0.68rem;
     font-weight: 700;
     letter-spacing: 0.08em;

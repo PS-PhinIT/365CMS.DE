@@ -106,7 +106,7 @@ final class PublicRouter
             'remote_addr' => Security::getClientIp(),
         ]);
 
-        $this->router->redirect('/member/media', 302);
+        $this->router->redirect($this->getLocalizedPublicPath('/member/media'), 302);
     }
 
     public function handleLegacyMediaProxyUpload(): void
@@ -242,7 +242,7 @@ final class PublicRouter
         if ($action === 'ldap_login') {
             // 4.3.0 (W4.5): Anmeldung mit Firmenkonto. Fehlschläge führen zurück auf die LDAP-Variante des Formulars.
             $loginInput = $this->requestString($_POST['username'] ?? '', 254);
-            $password = $this->requestString($_POST['password'] ?? '', 4096, false);
+            $password = Auth::passwordInput($_POST['password'] ?? '');
             $result = Auth::instance()->loginViaLdap($loginInput, $password, !empty($_POST['remember']));
 
             if ($result === true) {
@@ -261,7 +261,7 @@ final class PublicRouter
         }
 
         $loginInput = $this->requestString($_POST['username'] ?? $_POST['email'] ?? '', 254);
-        $password = $this->requestString($_POST['password'] ?? '', 4096, false);
+        $password = Auth::passwordInput($_POST['password'] ?? '');
         $result = Auth::instance()->login($loginInput, $password, !empty($_POST['remember']));
 
         if ($result === true) {
@@ -390,6 +390,20 @@ final class PublicRouter
                 . '</div>'
                 . '<button type="submit" class="cms-mfa-submit">✅ Bestätigen</button>'
                 . '</form>';
+        }
+
+        // Eigenes Feld (4.4.6): Das Feld für die App nimmt nur sechs Ziffern an, ein Backup-Code hat acht Zeichen.
+        if ($showCode && !$codeOnlyBackup && !empty($methods['backup'])) {
+            echo '<details class="cms-mfa-backup"><summary>Kein Zugriff auf die App?</summary>'
+                . '<form method="POST" action="' . htmlspecialchars($mfaChallengePath, ENT_QUOTES, 'UTF-8') . '" autocomplete="off">'
+                . '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrfToken) . '">'
+                . '<p class="cms-mfa-hint">Gib einen deiner Backup-Codes ein. Jeder Code gilt nur einmal.</p>'
+                . '<div class="cms-mfa-field">'
+                . '<label class="cms-mfa-label" for="cms-mfa-backup-code">Backup-Code</label>'
+                . '<input type="text" id="cms-mfa-backup-code" name="totp_code" maxlength="12" required autocomplete="off" autocapitalize="characters" spellcheck="false" class="cms-mfa-input">'
+                . '</div>'
+                . '<button type="submit" class="cms-mfa-submit">Mit Backup-Code anmelden</button>'
+                . '</form></details>';
         }
 
         echo '<p class="cms-mfa-back"><a href="' . htmlspecialchars($loginPath, ENT_QUOTES, 'UTF-8') . '">← Zurück zum Login</a></p>'
@@ -525,6 +539,14 @@ JS;
         $this->redirectToSafeTarget($this->resolveAllowedRedirectParts($this->consumePostLoginRedirect()));
     }
 
+    /** So lange nach dem Anzeigen bleibt der QR-Code von `/mfa-setup` über weitere Aufrufe derselben Sitzung gleich. */
+    private const int MFA_SETUP_REUSE_SECONDS = 600;
+
+    private static function forgetMfaSetup(): void
+    {
+        unset($_SESSION['mfa_setup_secret'], $_SESSION['mfa_setup_user'], $_SESSION['mfa_setup_at']);
+    }
+
     public function renderMfaSetup(): void
     {
         if (!Auth::instance()->isLoggedIn()) {
@@ -535,23 +557,33 @@ JS;
         $userId = (int)$_SESSION['user_id'];
         if (Auth::instance()->isMfaEnabled($userId)) {
             $this->setMemberAlert('info', '2FA ist bereits aktiv.');
-            $this->router->redirect('/member/security');
+            $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
             return;
         }
 
         $auth = Auth::instance();
         $security = Security::instance();
         Services\FixedTextTranslator::bufferFor($this->router->getRequestLocale());
+        // Ein vertipptes Passwort oder ein falscher Code verwirft den schon gescannten QR-Code nicht (4.4.6).
+        $startedAt = (int) ($_SESSION['mfa_setup_at'] ?? 0);
+        $hadSetup = $startedAt > 0 && (int) ($_SESSION['mfa_setup_user'] ?? 0) === $userId;
         try {
-            $setup = $auth->setupMfaSecret($userId);
+            $setup = $hadSetup && time() - $startedAt <= self::MFA_SETUP_REUSE_SECONDS
+                ? $auth->setupMfaSecret($userId, (string) ($_SESSION['mfa_setup_secret'] ?? ''))
+                : $auth->setupMfaSecret($userId);
         } catch (Services\WeakEncryptionKeyException) {
             // Audit 4.3.6 (PRIV-06): ohne sicheren Schlüssel kein neues TOTP-Geheimnis; Meldung statt Fehlerseite.
-            unset($_SESSION['mfa_setup_secret']);
+            self::forgetMfaSetup();
             $this->renderMfaSetupUnavailable();
             return;
         }
         // Bestätigt wird nur das hier angezeigte Secret (nicht ein in einer anderen Sitzung erzeugtes).
-        $_SESSION['mfa_setup_secret'] = (string)$setup['secret'];
+        $newSecret = !hash_equals((string) ($_SESSION['mfa_setup_secret'] ?? ''), (string) $setup['secret']);
+        if ($newSecret || !$hadSetup) {
+            $_SESSION['mfa_setup_secret'] = (string) $setup['secret'];
+            $_SESSION['mfa_setup_user'] = $userId;
+            $_SESSION['mfa_setup_at'] = time();
+        }
         $csrfToken = $security->generateToken('mfa_setup');
         $mfaSetupPath = $this->getLocalizedPublicPath('/mfa-setup');
         $documentLang = htmlspecialchars($this->getCurrentDocumentLang(), ENT_QUOTES, 'UTF-8');
@@ -574,7 +606,7 @@ JS;
         if ($currentUser !== null && Services\Security\MfaEnforcementService::getInstance()->isRequiredFor($currentUser)) {
             echo '<div class="cms-mfa-alert cms-mfa-alert--info" role="status">'
                 . 'Für deine Rolle ist ein zweiter Faktor verpflichtend. Alternativ kannst du auf der '
-                . '<a href="/member/security">Sicherheitsseite</a> einen Passkey mit PIN oder Biometrie einrichten.'
+                . '<a href="' . htmlspecialchars($this->getLocalizedPublicPath('/member/security'), ENT_QUOTES, 'UTF-8') . '">Sicherheitsseite</a> einen Passkey mit PIN oder Biometrie einrichten.'
                 . '</div>';
             if ((int) ($_SESSION[\CMS\Auth\SSO\EntraSsoService::SESSION_SSO_USER] ?? 0) === $userId) {
                 // 4.1.0 (1c): SSO-Anmeldung ohne MFA-Nachweis im Token.
@@ -588,6 +620,9 @@ JS;
         if ($error) {
             echo '<div class="cms-mfa-alert cms-mfa-alert--error" role="alert">❌ '
                 . htmlspecialchars((string)$error) . '</div>';
+            if ($hadSetup && $newSecret) {
+                echo '<div class="cms-mfa-alert cms-mfa-alert--info" role="status">Der QR-Code ist neu. Entferne den alten Eintrag in deiner App und scanne noch einmal.</div>';
+            }
         }
 
         if ($success) {
@@ -611,6 +646,7 @@ JS;
             . '<div class="cms-mfa-field">'
             . '<label class="cms-mfa-label" for="cms-mfa-setup-password">Aktuelles Passwort</label>'
             . '<input type="password" id="cms-mfa-setup-password" name="current_password"' . ($ssoFresh ? '' : ' required') . ' autocomplete="current-password" class="cms-mfa-input">'
+            . (\CMS\Auth\AuthManager::instance()->directoryBinding($userId) !== null ? '<p class="cms-mfa-hint">Gib das Passwort deines Firmenkontos ein.</p>' : '')
             . ($ssoFresh ? '<p class="cms-mfa-hint">Du hast dich eben mit Microsoft angemeldet – das Passwort kannst du leer lassen.</p>' : '')
             . '</div>'
             . '<div class="cms-mfa-field">'
@@ -620,7 +656,7 @@ JS;
             . '</div>'
             . '<button type="submit" class="cms-mfa-submit">✅ 2FA aktivieren</button>'
             . '</form>'
-            . '<p class="cms-mfa-back"><a href="/member/security">← Zurück zur Sicherheitsseite</a></p>'
+            . '<p class="cms-mfa-back"><a href="' . htmlspecialchars($this->getLocalizedPublicPath('/member/security'), ENT_QUOTES, 'UTF-8') . '">← Zurück zur Sicherheitsseite</a></p>'
             . '</div></body></html>';
     }
 
@@ -657,21 +693,21 @@ JS;
         try {
             $confirmed = $sessionSecret !== '' && Auth::instance()->confirmMfaSetup($userId, $code, $sessionSecret);
         } catch (Services\WeakEncryptionKeyException) {
-            unset($_SESSION['mfa_setup_secret']);
+            self::forgetMfaSetup();
             $_SESSION['error'] = Services\WeakEncryptionKeyException::MFA_USER_MESSAGE;
             $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
             return;
         }
         if (!$confirmed) {
-            $_SESSION['error'] = 'Ungültiger Code. Bitte erneut scannen und Code eingeben.';
+            $_SESSION['error'] = 'Ungültiger Code. Gib den aktuellen Code aus deiner App ein.';
             $this->router->redirect($this->getLocalizedPublicPath('/mfa-setup'));
             return;
         }
 
-        unset($_SESSION['mfa_setup_secret']);
+        self::forgetMfaSetup();
         $codes = \CMS\Auth\MFA\BackupCodesManager::instance()->generate($userId);
         $this->setMemberAlert('success', '2FA wurde erfolgreich aktiviert.', ['backup_codes' => $codes]);
-        $this->router->redirect('/member/security');
+        $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
     }
 
     /** Audit 4.3.6 (PRIV-06): /mfa-setup ohne sicheren Schlüssel – Hinweis statt QR-Code und Formular. */
@@ -688,7 +724,7 @@ JS;
             . '<h2 class="cms-mfa-title">🔐 Zwei-Faktor-Authentifizierung einrichten</h2>'
             . '<div class="cms-mfa-alert cms-mfa-alert--error" role="alert">❌ '
             . htmlspecialchars(Services\WeakEncryptionKeyException::MFA_USER_MESSAGE) . '</div>'
-            . '<p class="cms-mfa-back"><a href="/member/security">← Zurück zur Sicherheitsseite</a></p>'
+            . '<p class="cms-mfa-back"><a href="' . htmlspecialchars($this->getLocalizedPublicPath('/member/security'), ENT_QUOTES, 'UTF-8') . '">← Zurück zur Sicherheitsseite</a></p>'
             . '</div></body></html>';
     }
 
@@ -716,14 +752,14 @@ JS;
         $security = Security::instance();
         if (!$security->verifyToken($_POST['csrf_token'] ?? '', 'mfa_disable')) {
             $this->setMemberAlert('danger', 'Sicherheitsüberprüfung fehlgeschlagen.');
-            $this->router->redirect('/member/security');
+            $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
             return;
         }
 
         $reauth = Auth::instance()->verifyCurrentPassword((int)$_SESSION['user_id'], (string)($_POST['current_password'] ?? ''));
         if ($reauth !== true) {
             $this->setMemberAlert('danger', (string)$reauth);
-            $this->router->redirect('/member/security');
+            $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
             return;
         }
 
@@ -731,14 +767,14 @@ JS;
         if ($currentUser !== null && !Services\Security\MfaEnforcementService::getInstance()->canRemoveFactor($currentUser, 'totp')) {
             // 4.1.0: Bei MFA-Zwang bleibt mindestens ein Faktor (zuerst Passkey mit PIN/Biometrie hinzufügen).
             $this->setMemberAlert('danger', 'Für deine Rolle ist 2FA verpflichtend. Richte zuerst einen Passkey ein, bevor du die App-Bestätigung abschaltest.');
-            $this->router->redirect('/member/security');
+            $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
             return;
         }
 
         Auth::instance()->disableMfa((int)$_SESSION['user_id']);
-        unset($_SESSION['mfa_setup_secret']);
+        self::forgetMfaSetup();
         $this->setMemberAlert('warning', '2FA wurde deaktiviert.');
-        $this->router->redirect('/member/security');
+        $this->router->redirect($this->getLocalizedPublicPath('/member/security'));
     }
 
     public function renderRegister(): void
@@ -782,8 +818,8 @@ JS;
             $token = $this->requestString($_POST['reset_token'] ?? '', 200);
             $result = $authPageService->resetPassword(
                 $token,
-                $this->requestString($_POST['new_password'] ?? '', 4096, false),
-                $this->requestString($_POST['new_password2'] ?? '', 4096, false)
+                Auth::passwordInput($_POST['new_password'] ?? ''),
+                Auth::passwordInput($_POST['new_password2'] ?? '')
             );
 
             if ($result['success'] ?? false) {
@@ -851,8 +887,8 @@ JS;
             return;
         }
 
-        $registerPassword = $this->requestString($_POST['password'] ?? '', 4096, false);
-        $registerPassword2 = $this->requestString($_POST['password2'] ?? '', 4096, false);
+        $registerPassword = Auth::passwordInput($_POST['password'] ?? '');
+        $registerPassword2 = Auth::passwordInput($_POST['password2'] ?? '');
 
         if (array_key_exists('password2', $_POST) && $registerPassword !== $registerPassword2) {
             $_SESSION['error'] = 'Die Passwörter stimmen nicht überein.';
@@ -959,7 +995,7 @@ JS;
     {
         if (Auth::instance()->isLoggedIn()) {
             $this->setMemberAlert($result['success'] ? 'success' : 'danger', $result['message']);
-            $this->router->redirect('/member/profile', 303);
+            $this->router->redirect($this->getLocalizedPublicPath('/member/profile'), 303);
             return;
         }
 
@@ -1337,11 +1373,12 @@ JS;
 
     /**
      * Audit 4.3.6 REFS-19: `/member` leitet nur weiter (MemberRouter::renderMember). Als Ziel einer Weiterleitung steht
-     * deshalb gleich die Startseite des Mitgliederbereichs (`/member/dashboard` oder `/member/profile`); andere Ziele bleiben.
+     * deshalb gleich die Startseite des Mitgliederbereichs (`/member/dashboard` oder `/member/profile`) in der Sprache der
+     * Anfrage (4.4.6, `/en/member/dashboard`); andere Ziele bleiben.
      */
     private function memberEntryTarget(string $target): string
     {
-        return $target === '/member' ? MemberRouter::memberHomePath() : $target;
+        return $target === '/member' ? $this->getLocalizedPublicPath(MemberRouter::memberHomePath()) : $target;
     }
 
     private function findUserForLoginInput(string $loginInput): ?object
@@ -1382,14 +1419,20 @@ JS;
 
         if ($postId > 0) {
             $db = Database::instance();
-            $post = $db->get_row("SELECT slug, published_at, created_at FROM {$db->getPrefix()}posts WHERE id = ? LIMIT 1", [$postId]);
+            $post = $db->get_row(
+                // Nur öffentliche Beiträge (4.4.6): Das Ziel steht schon vor der Token-Prüfung fest und verriete sonst Slugs von Entwürfen.
+                "SELECT slug, slug_en, published_at, created_at FROM {$db->getPrefix()}posts WHERE id = ? AND " . \cms_post_publication_where() . ' LIMIT 1',
+                [$postId]
+            );
             $slug = trim((string)($post->slug ?? ''));
             if ($slug !== '') {
+                [$locale, $slug] = $this->commentLocale($postId, $post, $slug);
                 $path = class_exists('CMS\\Services\\PermalinkService')
                     ? \CMS\Services\PermalinkService::getInstance()->buildPostPathFromValues(
                         $slug,
                         (string)($post->published_at ?? ''),
-                        (string)($post->created_at ?? '')
+                        (string)($post->created_at ?? ''),
+                        $locale
                     )
                     : '/blog/' . rawurlencode($slug);
                 return $path . '#comments';
@@ -1397,6 +1440,30 @@ JS;
         }
 
         return '/blog';
+    }
+
+    /**
+     * Sprache des Kommentarformulars (Feld `lang`) mit dem Slug dieser Fassung; ohne eigene Fassung die deutsche Adresse (4.4.6).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function commentLocale(int $postId, object $post, string $slug): array
+    {
+        $locale = $this->requestString($_POST['lang'] ?? '', 10);
+        $localization = Services\ContentLocalizationService::getInstance();
+        if ($locale === '' || $locale === 'de' || !in_array($locale, $localization->getContentLocales(), true)) {
+            return ['de', $slug];
+        }
+        $db = Database::instance();
+        // Eine Fassung gibt es auch ohne eigenen Slug, dann gilt der deutsche.
+        if ($db->get_var("SELECT 1 FROM {$db->getPrefix()}posts p WHERE p.id = ? AND " . $localization->buildPostAvailabilitySql('p', $locale) . ' LIMIT 1', [$postId]) === null) {
+            return ['de', $slug];
+        }
+        $localized = $locale === 'en'
+            ? trim((string) ($post->slug_en ?? ''))
+            : (Services\Content\Translation\TranslationRepository::getInstance()->publishedSlugs('post', $postId)[$locale] ?? '');
+
+        return [$locale, $localized !== '' ? $localized : $slug];
     }
 
     private function flashCommentFormState(int $postId, string $type, string $message, array $values = []): void

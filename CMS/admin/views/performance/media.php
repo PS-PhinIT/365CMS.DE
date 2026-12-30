@@ -140,7 +140,7 @@ $rollbackConfirmMessage = sprintf(
                             <?php endif; ?>
                         </div>
                         <div class="col-md-4 d-flex gap-2 justify-content-md-end align-items-md-end">
-                            <button type="submit" name="webp_mode" value="dry_run" class="btn btn-outline-primary" <?php echo $webpCanStart ? '' : 'disabled'; ?>>Dry-Run prüfen</button>
+                            <button type="submit" name="webp_mode" value="dry_run" data-confirm-skip class="btn btn-outline-primary" <?php echo $webpCanStart ? '' : 'disabled'; ?>>Dry-Run prüfen</button>
                             <button type="submit" name="webp_mode" value="convert" class="btn btn-success" <?php echo $webpCanStart ? '' : 'disabled'; ?>>Batch konvertieren</button>
                         </div>
                     </div>

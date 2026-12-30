@@ -309,6 +309,31 @@ class CMS_Importer_Admin
         };
     }
 
+    /** Wirksame Grenze für einen Upload: die kleinste aus Plugin, upload_max_filesize und post_max_size. */
+    private function max_upload_bytes(): int
+    {
+        return min(array_filter([
+            self::MAX_UPLOAD_MB * 1048576,
+            $this->ini_bytes((string) ini_get('upload_max_filesize')),
+            $this->ini_bytes((string) ini_get('post_max_size')),
+        ], static fn (int $limit): bool => $limit > 0));
+    }
+
+    /**
+     * Über post_max_size verwirft PHP Felder und Dateien, die Anfrage kommt leer an. Ohne diese Prüfung hieß es
+     * „Unbekannte Aktion“ (4.4.6). null = Anfrage vollständig.
+     */
+    private function oversized_request_message(): ?string
+    {
+        $limit = $this->ini_bytes((string) ini_get('post_max_size'));
+        if ($limit <= 0 || $_POST !== [] || $_FILES !== [] || (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) <= $limit) {
+            return null;
+        }
+
+        return 'Die Datei ist zu groß für einen Upload: Der Server nimmt höchstens ' . $this->format_bytes($limit) . ' je Anfrage an (post_max_size). '
+            . 'Lege die Datei per FTP in den Import-Ordner und starte den Import dort.';
+    }
+
     public function render_import_page(): void
     {
         // ── AJAX-Dispatch: vor jedem HTML-Output abhandeln ────────────────────
@@ -331,6 +356,14 @@ class CMS_Importer_Admin
             // Bereits gepufferten Admin-Layout-HTML verwerfen
             while (ob_get_level() > 0) {
                 ob_end_clean();
+            }
+
+            $tooLarge = $this->oversized_request_message();
+            if ($tooLarge !== null) {
+                header('Content-Type: application/json; charset=utf-8');
+                http_response_code(413);
+                echo json_encode(['success' => false, 'error' => $tooLarge]);
+                exit;
             }
 
             $action = $_POST['cms_action'] ?? '';
@@ -368,7 +401,10 @@ class CMS_Importer_Admin
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $adminAction = (string) ($_POST['cms_admin_action'] ?? '');
-            if ($adminAction !== '') {
+            $tooLarge = $this->oversized_request_message();
+            if ($tooLarge !== null) {
+                [$message, $msg_type] = [$tooLarge, 'error'];
+            } elseif ($adminAction !== '') {
                 [$message, $msg_type, $result] = $this->process_admin_request($adminAction);
             } elseif (isset($_POST['continue_log_id'])) {
                 [$message, $msg_type, $result] = $this->is_valid_request_token((string) ($_POST['_nonce'] ?? ''), 'cms-importer-upload')
@@ -392,10 +428,11 @@ class CMS_Importer_Admin
         $available_authors = $this->get_available_authors();
         $selected_author_id = max(0, (int) ($_POST['assigned_author_id'] ?? 0));
         $selected_author_display_name = trim((string) ($_POST['author_display_name'] ?? ''));
+        $max_upload_bytes = $this->max_upload_bytes();
 
         $this->render_in_workspace(self::PAGE_IMPORT, static function () use (
             $message, $msg_type, $result, $nonce, $nonce_download, $nonce_cleanup, $log_entries, $import_files,
-            $import_dir_url, $cleanup_stats, $available_authors, $selected_author_id, $selected_author_display_name
+            $import_dir_url, $cleanup_stats, $available_authors, $selected_author_id, $selected_author_display_name, $max_upload_bytes
         ): void {
             include CMS_IMPORTER_PLUGIN_DIR . 'admin/page.php';
         });
@@ -1095,6 +1132,11 @@ class CMS_Importer_Admin
         $settings_items = !empty($parsed['seo_settings']['settings']) && is_array($parsed['seo_settings']['settings']) ? 1 : 0;
         $total_items = $settings_items + count($parsed['posts']) + count($parsed['pages']) + count($parsed['tables']) + count($parsed['redirects'] ?? []) + count($parsed['others']);
         if ($total_items === 0) {
+            $excluded = (array) ($parsed['excluded_types'] ?? []);
+            if ($excluded !== []) {
+                return ['Die Datei enthält nur interne WordPress-Einträge, die nicht übernommen werden: ' . implode(', ', array_keys($excluded)) . '.', 'warning', null];
+            }
+
             return ['Keine importierbaren Inhalte (SEO-Settings, Beiträge, Seiten, Tabellen, Weiterleitungen oder weitere Post-Types) gefunden.', 'warning', null];
         }
 
@@ -1190,10 +1232,21 @@ class CMS_Importer_Admin
                 $msg .= ' | Rank-Math-SEO-Defaults würden in die globalen 365CMS-SEO-Einstellungen übernommen.';
             }
 
-            return [$msg, 'success', $result];
+            return [$msg . $this->notices_message($result), 'success', $result];
         }
 
         return $this->import_step_response($result);
+    }
+
+    /** Hinweise (Passwortschutz, unbekannte und interne Typen, SEO-Platzhalter) als Anhang der Meldung. */
+    private function notices_message(array $result): string
+    {
+        $parts = [];
+        foreach ((array) ($result['notices'] ?? []) as $notice => $count) {
+            $parts[] = $notice . ': ' . (int) $count;
+        }
+
+        return $parts === [] ? '' : ' | Hinweise: ' . implode('; ', $parts) . '.';
     }
 
     /**
@@ -1296,6 +1349,7 @@ class CMS_Importer_Admin
         if ($result['meta_keys'] > 0) {
             $msg .= sprintf(' | %d unbekannte Meta-Keys → Bericht gespeichert.', $result['meta_keys']);
         }
+        $msg .= $this->notices_message($result);
 
         return [$msg, $result['errors'] > 0 ? 'warning' : 'success', $result];
     }
@@ -1722,7 +1776,7 @@ class CMS_Importer_Admin
     private function upload_error_message(int $code): string
     {
         $messages = [
-            UPLOAD_ERR_INI_SIZE   => 'Datei überschreitet php.ini upload_max_filesize.',
+            UPLOAD_ERR_INI_SIZE   => 'Datei überschreitet php.ini upload_max_filesize (' . (string) ini_get('upload_max_filesize') . '). Lege sie per FTP in den Import-Ordner und starte den Import dort.',
             UPLOAD_ERR_FORM_SIZE  => 'Datei überschreitet MAX_FILE_SIZE des Formulars.',
             UPLOAD_ERR_PARTIAL    => 'Datei wurde nur teilweise hochgeladen.',
             UPLOAD_ERR_NO_FILE    => 'Keine Datei wurde hochgeladen.',

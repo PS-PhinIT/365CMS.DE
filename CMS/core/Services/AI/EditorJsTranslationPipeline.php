@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\AI;
 
+use CMS\Services\Content\Translation\ContentTexts;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -121,6 +123,10 @@ final class EditorJsTranslationPipeline
             }
 
             $path = is_array($segment['path'] ?? null) ? $segment['path'] : [];
+            if (!empty($segment['plain'])) {
+                $text = trim(\CMS\PlainText::stripTags($translatedText));
+                $translatedText = html_entity_decode($text !== '' ? $text : (string) $segment['text'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            }
             if ($path !== []) {
                 $this->setNestedValue($translatedEditorData, $path, $translatedText);
             }
@@ -137,9 +143,13 @@ final class EditorJsTranslationPipeline
             'editor_json' => $editorJson,
             'warnings' => $segments === []
                 ? ['Keine unterstützten Textsegmente für die Übersetzung gefunden. Nicht unterstützte Blöcke wurden unverändert übernommen.']
-                : ($callStats['unretried'] > 0
-                    ? [sprintf('Die Obergrenze von %d Provider-Aufrufen für diese Übersetzung ist erreicht; %d Textsegment(e) wurden nicht erneut angefragt und können unübersetzt sein.', $callStats['limit'], $callStats['unretried'])]
-                    : []),
+                : [
+                    ...($callStats['unretried'] > 0
+                        ? [sprintf('Die Obergrenze von %d Provider-Aufrufen für diese Übersetzung ist erreicht; %d Textsegment(e) wurden nicht erneut angefragt und können unübersetzt sein.', $callStats['limit'], $callStats['unretried'])]
+                        : []),
+                    // Beginnt mit der Zahl: Die Editoren zählen sie bei blockweiser Übersetzung zusammen.
+                    ...($callStats['kept'] > 0 ? [sprintf('%d Textstelle(n) kamen leer zurück; dort steht weiter der Ausgangstext.', $callStats['kept'])] : []),
+                ],
             'stats' => [
                 'total_blocks' => count($blocks),
                 'translated_blocks' => count($translatedBlockIndexes),
@@ -165,12 +175,12 @@ final class EditorJsTranslationPipeline
      *
      * @param list<array<string, mixed>> $segments
      * @param array<string, mixed> $context
-     * @return array{0:list<string>,1:int,2:array{planned:int,limit:int,unretried:int}}
+     * @return array{0:list<string>,1:int,2:array{planned:int,limit:int,unretried:int,kept:int}}
      */
     private function translateSegmentsInBatches(array $segments, AiProviderInterface $provider, array $context): array
     {
         if ($segments === []) {
-            return [[], 0, ['planned' => 0, 'limit' => 0, 'unretried' => 0]];
+            return [[], 0, ['planned' => 0, 'limit' => 0, 'unretried' => 0, 'kept' => 0]];
         }
 
         $batches = $this->planBatches($segments);
@@ -192,6 +202,8 @@ final class EditorJsTranslationPipeline
             'calls' => 0,
             'limit' => min($available, self::MAX_CALLS_PER_PLANNED_BATCH * $plannedBatches),
             'unretried' => 0,
+            // Leere Antworten, für die der Ausgangstext bleibt (4.4.6).
+            'kept' => 0,
             // Noch nicht begonnene geplante Batches: ihre Aufrufe bleiben für sie reserviert, Wiederholungen nehmen sie nicht weg.
             'pending' => $plannedBatches,
         ];
@@ -214,7 +226,7 @@ final class EditorJsTranslationPipeline
             }
         }
 
-        return [$translatedTexts, $state['calls'], ['planned' => $plannedBatches, 'limit' => $state['limit'], 'unretried' => $state['unretried']]];
+        return [$translatedTexts, $state['calls'], ['planned' => $plannedBatches, 'limit' => $state['limit'], 'unretried' => $state['unretried'], 'kept' => $state['kept']]];
     }
 
     /**
@@ -259,7 +271,7 @@ final class EditorJsTranslationPipeline
     /**
      * @param list<string> $texts
      * @param array<string, mixed> $context
-     * @param array{calls:int,limit:int,unretried:int,pending:int} $state
+     * @param array{calls:int,limit:int,unretried:int,kept:int,pending:int} $state
      * @return list<string>
      */
     private function callProvider(array $texts, AiProviderInterface $provider, array $context, array &$state): array
@@ -281,7 +293,7 @@ final class EditorJsTranslationPipeline
      *
      * @param list<string> $texts
      * @param array<string, mixed> $context
-     * @param array{calls:int,limit:int,unretried:int,pending:int} $state
+     * @param array{calls:int,limit:int,unretried:int,kept:int,pending:int} $state
      * @return list<string>
      */
     private function translateTextsWithRecovery(array $texts, AiProviderInterface $provider, array $context, array &$state): array
@@ -340,7 +352,9 @@ final class EditorJsTranslationPipeline
         $output = [];
         foreach ($texts as $index => $source) {
             $translation = $result[$index] ?? '';
-            $output[] = trim($translation) !== '' ? $translation : $source;
+            $empty = trim($translation) === '';
+            $output[] = $empty ? $source : $translation;
+            $state['kept'] += $empty && ContentTexts::hasWords($source) ? 1 : 0;
         }
 
         return $output;
@@ -457,6 +471,9 @@ final class EditorJsTranslationPipeline
                 return;
 
             case 'mediaText':
+                foreach (['heading', 'alt'] as $field) {
+                    $this->appendSegment($segments, ['blocks', $blockIndex, 'data', $field], (string) ($data[$field] ?? ''), true);
+                }
                 $this->appendSegment($segments, ['blocks', $blockIndex, 'data', 'text'], (string) ($data['text'] ?? ''));
                 return;
         }
@@ -498,8 +515,9 @@ final class EditorJsTranslationPipeline
     /**
      * @param array<int, array<string, mixed>> $segments
      * @param array<int|string> $path
+     * @param bool $plain reiner Text ohne HTML (4.4.6): geht maskiert an den Anbieter und kommt ohne Tags zurück
      */
-    private function appendSegment(array &$segments, array $path, string $text): void
+    private function appendSegment(array &$segments, array $path, string $text, bool $plain = false): void
     {
         if (trim($text) === '') {
             return;
@@ -508,7 +526,8 @@ final class EditorJsTranslationPipeline
         $segments[] = [
             'scope' => 'block',
             'path' => $path,
-            'text' => $text,
+            'text' => $plain ? htmlspecialchars($text, ENT_NOQUOTES | ENT_HTML5, 'UTF-8') : $text,
+            'plain' => $plain,
         ];
     }
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Weiterleitungen & 404-Monitor
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Routen:** `/admin/redirect-manager`, `/admin/not-found-monitor` | **Capability:** `manage_settings` | **Core-Modul:** `seo`
 
 ## English (summary)
@@ -30,6 +30,8 @@ Redirect rules are managed at `/admin/redirect-manager` (`CMS/admin/redirect-man
 Pro Kombination aus Quelle und Site-Scope ist nur **eine** Regel erlaubt. Jede Regel zählt Treffer (`hits`) und den letzten Aufruf (`last_hit_at`).
 
 Seit 4.3.6 lehnen Formular, Bearbeiten, CSV-Import und das Aktivieren einer pausierten Regel (Schaltfläche *Aktivieren* in der Liste) eine aktive Regel ab, deren Ziel über bestehende aktive Regeln (höchstens 20 Schritte, gleiche Site oder global) zurück auf die Quelle führt: „Die Weiterleitung würde eine Schleife bilden …“. Absolute Ziele auf der eigenen Domain (mit oder ohne `www.`) zählen dabei als lokaler Pfad, fremde Domains nie. Eine pausierte Regel darf zurückzeigen; aktivieren lässt sie sich erst, wenn die Gegenregel pausiert oder gelöscht ist („Die Weiterleitung würde eine Schleife bilden und bleibt pausiert …“). 302-Weiterleitungen tragen `Cache-Control: private, no-store`, damit ein vorgeschalteter Cache eine vorübergehende Weiterleitung nicht für alle Besucher speichert.
+
+Die Datenbank vergleicht Quellpfade ohne Rücksicht auf Groß- und Kleinschreibung und Akzente. Eine Regel wie `/Kontakt` → `/kontakt` oder `/café` → `/cafe` ist erlaubt; seit 4.4.6 greift sie nicht mehr auf der Zieladresse selbst (vorher leitete die Zielseite endlos auf sich weiter). Ketten, die nur in anderer Schreibweise zur Quelle zurückführen, werden als Schleife abgelehnt.
 
 `delete_redirects_by_slug` entfernt alle Regeln, die auf einen bestimmten Slug zeigen (z. B. nach dem Löschen eines Beitrags).
 

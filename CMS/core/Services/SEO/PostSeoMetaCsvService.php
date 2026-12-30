@@ -16,6 +16,7 @@ namespace CMS\Services\SEO;
 use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Community\Support\Transaction;
 use CMS\Services\CsvExchange;
 use CMS\Services\PermalinkService;
 use CMS\Services\SEOService;
@@ -253,17 +254,24 @@ final class PostSeoMetaCsvService
                 }
 
                 try {
-                    if ($postFieldsChanged) {
-                        // updated_at bewusst beibehalten: Es ändern sich nur SEO-Metadaten, nicht der Inhalt.
-                        $this->db->execute(
-                            "UPDATE {$this->prefix}posts SET meta_title = ?, meta_description = ?, updated_at = updated_at WHERE id = ?",
-                            [$newPostFields['meta_title'], $newPostFields['meta_description'], $postId]
-                        );
-                    }
-                    if ($metaChanged) {
-                        $this->seoService->saveContentMeta('post', $postId, $newMeta);
-                    }
+                    // Je Zeile alles oder nichts: Eine als fehlerhaft gemeldete Zeile hat nichts geändert (4.4.6).
+                    Transaction::run($this->db, function () use ($postFieldsChanged, $newPostFields, $postId, $metaChanged, $newMeta): void {
+                        if ($postFieldsChanged) {
+                            // updated_at bewusst beibehalten: Es ändern sich nur SEO-Metadaten, nicht der Inhalt.
+                            $this->db->execute(
+                                "UPDATE {$this->prefix}posts SET meta_title = ?, meta_description = ?, updated_at = updated_at WHERE id = ?",
+                                [$newPostFields['meta_title'], $newPostFields['meta_description'], $postId]
+                            );
+                        }
+                        if ($metaChanged) {
+                            $this->seoService->saveContentMeta('post', $postId, $newMeta);
+                        }
+                    });
                 } catch (\Throwable $e) {
+                    // Ein Deadlock verwirft die ganze Transaktion: Auch die schon gezählten Zeilen sind weg (4.4.6).
+                    if (Transaction::isRetryable($e)) {
+                        throw $e;
+                    }
                     $summary['failed']++;
                     $errors[] = sprintf('Zeile %d (%s): Speichern fehlgeschlagen.', $line, $label);
                     Logger::instance()->withChannel('seo')->warning('SEO-Metadaten aus CSV konnten nicht gespeichert werden.', [
@@ -280,6 +288,16 @@ final class PostSeoMetaCsvService
         } catch (\Throwable $e) {
             if ($ownsTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
+            }
+            if ($ownsTransaction && Transaction::isRetryable($e)) {
+                Logger::instance()->withChannel('seo')->warning('SEO-Import wegen gleichzeitiger Änderungen abgebrochen.', ['exception' => $e->getMessage()]);
+
+                return [
+                    'success' => false,
+                    'error' => 'Der Import wurde abgebrochen, weil gleichzeitig jemand gespeichert hat. Es wurde nichts geändert, bitte starte ihn noch einmal.',
+                    'details' => [],
+                    'summary' => ['updated' => 0, 'unchanged' => 0, 'failed' => 0],
+                ];
             }
             throw $e;
         }

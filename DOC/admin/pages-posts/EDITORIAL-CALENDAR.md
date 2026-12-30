@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Redaktionskalender
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/editorial-calendar` | **Capability:** `view_editorial_calendar` | **CSRF-Aktion:** `admin_editorial_calendar` | **JSON-Endpunkt:** `/admin/editorial-calendar-api`
 
 ## English (summary)
@@ -28,7 +28,7 @@ Im Panel *Veröffentlichung* von Beitrags- und Seiteneditor und in der Seitenspa
 
 - **Ablaufdatum** (`expires_at`): Der stündliche Cron stuft abgelaufene, veröffentlichte Inhalte auf *Entwurf* (Wissensdatenbank: inaktiv) zurück oder markiert sie nur. Einstellung *Einstellungen → Beiträge & Sites → Bei Ablauf* (`setting_content_expiry_action` = `draft` | `mark`). Das Frontend antwortet danach mit 404 oder, Einstellung *Antwort für zurückgestufte Inhalte* (`setting_content_expiry_response`), mit **410 Gone** (nur Beiträge und Seiten). Der Autor erhält einen Hinweis; Hook `cms_content_expired`.
 - **Wiedervorlage** (`review_due_at`): keine Statusänderung. Der tägliche Cron meldet fällige Inhalte einmal an den Autor (Hook `cms_content_review_due`); „Als geprüft markieren“ setzt den nächsten Termin (Intervall `setting_content_review_interval` in Monaten, Standard 12).
-- Die Spalten `expiry_notified_at` und `review_notified_at` verhindern Mehrfachmeldungen. Je Lauf werden höchstens 100 Inhalte je Typ verarbeitet.
+- Die Spalten `expiry_notified_at` und `review_notified_at` verhindern Mehrfachmeldungen; beim Zurückstufen zählt seit 4.4.6 allein das Ablaufdatum. Ein Termin nach dem Ablaufdatum wird beim Verschieben abgelehnt. Je Lauf werden höchstens 100 Inhalte je Typ verarbeitet.
 - Das Dashboard zeigt die Karte „Fällige Prüfungen“, der Kalender die Wiedervorlagen.
 
 Details und Seitenbezug: [POSTS.md](POSTS.md#gültigkeit-ablauf-und-wiedervorlage), [PAGES.md](PAGES.md), [KNOWLEDGEBASE.md](KNOWLEDGEBASE.md).

@@ -35,6 +35,9 @@ final class SsoRouter
 {
     public const PATH_PREFIX = '/cms-login/sso/';
 
+    /** Sprache der Seite, auf der die Anmeldung begann; der Rückruf von Microsoft kennt sie nicht (4.4.6). */
+    private const SESSION_LOCALE = 'sso_locale';
+
     public function __construct(private readonly Router $router)
     {
     }
@@ -50,10 +53,11 @@ final class SsoRouter
         $this->sendNoStoreHeaders();
         $service = EntraSsoService::getInstance();
         $publicRouter = new PublicRouter($this->router);
+        self::rememberLocale($_GET['lang'] ?? '');
         $target = $publicRouter->safeRedirectTarget($_GET['redirect'] ?? null);
 
         if (Auth::instance()->isLoggedIn()) {
-            $this->router->redirect($publicRouter->successfulLoginTarget($target), 303);
+            $this->router->redirect($this->localized($publicRouter->successfulLoginTarget($target)), 303);
             return;
         }
         if (!$service->isAvailable()) {
@@ -92,16 +96,16 @@ final class SsoRouter
         $publicRouter = new PublicRouter($this->router);
 
         if ($result['type'] === 'login') {
-            $this->router->redirect($publicRouter->successfulLoginTarget($publicRouter->safeRedirectTarget($result['target'])), 303);
+            $this->router->redirect($this->localized($publicRouter->successfulLoginTarget($publicRouter->safeRedirectTarget($result['target']))), 303);
             return;
         }
         if ($result['type'] === 'mfa') {
-            $this->router->redirect('/mfa-challenge', 303);
+            $this->router->redirect($this->localized('/mfa-challenge'), 303);
             return;
         }
         if ($result['type'] === 'linked') {
             $this->memberAlert((string) ($result['alert'] ?? 'success'), $result['message']);
-            $this->router->redirect('/member/security', 303);
+            $this->router->redirect($this->localized('/member/security'), 303);
             return;
         }
 
@@ -113,7 +117,7 @@ final class SsoRouter
         }
         if ($result['purpose'] === 'link') {
             $this->memberAlert('danger', $result['message']);
-            $this->router->redirect('/member/security', 303);
+            $this->router->redirect($this->localized('/member/security'), 303);
             return;
         }
 
@@ -189,6 +193,21 @@ final class SsoRouter
             . '</div></body></html>';
     }
 
+    public static function rememberLocale(mixed $locale): void
+    {
+        $_SESSION[self::SESSION_LOCALE] = is_string($locale) && in_array($locale, Services\ContentLocalizationService::getInstance()->getContentLocales(), true) ? $locale : 'de';
+    }
+
+    /** Mitgliederbereich und Anmeldung in der gemerkten Sprache; andere Ziele (`/admin`, eigene Rücksprungadresse) bleiben. */
+    private function localized(string $path): string
+    {
+        $locale = $_SESSION[self::SESSION_LOCALE] ?? 'de';
+
+        return is_string($locale) && $locale !== 'de' && preg_match('#^/(?:member|mfa-challenge)(?:/|$)#', $path) === 1
+            ? Services\ContentLocalizationService::getInstance()->buildLocalizedPath($path, $locale)
+            : $path;
+    }
+
     private function sendNoStoreHeaders(): void
     {
         if (!headers_sent()) {
@@ -205,7 +224,7 @@ final class SsoRouter
     private function loginPath(): string
     {
         try {
-            return Services\CmsAuthPageService::getInstance()->getPublicPath('login', $this->router->getRequestLocale());
+            return Services\CmsAuthPageService::getInstance()->getPublicPath('login', is_string($_SESSION[self::SESSION_LOCALE] ?? null) ? $_SESSION[self::SESSION_LOCALE] : $this->router->getRequestLocale());
         } catch (\Throwable) {
             return '/cms-login';
         }

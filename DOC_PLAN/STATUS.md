@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-29 | **Letzter Stand auf `main`:** 4.4 in Entwicklung | **Paket:** 4.4.0 (Schema v30), gebaut, noch nicht veröffentlicht
+> **Stand:** 2026-12-30 | **Letzter Stand auf `main`:** 4.4.5 | **Paket:** 4.4.6 (Schema v30)
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -27,7 +27,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
 | Zwischenaudit je Version | 🟡 läuft für 4.4 ([ZWISCHENAUDIT.md](ZWISCHENAUDIT.md)) | Läufe Z1 bis Z10 |
-| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 bis A9 fertig ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
+| Audit-Läufe zu 4.4 | 🟡 je Thema ein Lauf, A1 bis A10 fertig ([v4/4.4-AUDIT-PLAN.md](v4/4.4-AUDIT-PLAN.md)) | Korrekturen erscheinen mit 4.4.x |
 | Mehrsprachigkeit (Inhaltsplattform C) | ✅ in 4.4.0 | Formulare, Newsletter und Feeds nur bei Bedarf |
 | Live Editor Preview | ✅ in 4.4.0 | – |
 | Managed Public API | ✅ in 4.4.0, nur lesend | Schreibende Endpunkte nach Bedarf |
@@ -132,6 +132,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] 4.4.3 Sicherheit: Fehlerschutz mit abgesichertem Modus, Dateiprüfung, bekannte Geräte und geleakte Passwörter, Stückliste, KI-Hilfe für weitere Rollen, LDAP-Verzögerung (V50-54, V50-55, V50-56, V50-61, F8-8, 30.12.2026, Suiten `plugin-guard`, `file-integrity`, `known-devices`, `sbom`, `ai-role-access`). Offen: Einstufung nach dem Cyber Resilience Act (rechtlich), Abfrage bei Have I Been Pwned an einer echten Installation, LDAP-Anmeldung gegen ein echtes Verzeichnis.
 - [x] 4.4.4 Audit A3 bis A5: Funktionen, Lücken, Verweise (30.12.2026, Suite `release-4.4.4`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a3-bis-a5)).
 - [x] 4.4.5 Audit A6 bis A8: Variablen und Konfiguration, Leistung, Best Practice (30.12.2026, Suite `release-4.4.5`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a6-bis-a8)).
+- [x] 4.4.6 Audit A10: zweiter Durchgang über alle Bereiche, 160 bestätigte Funde (30.12.2026, Suite `release-4.4.6`, [Ergebnis](v4/4.4-AUDIT-PLAN.md#ergebnis-a10)).
 
 ### Releases 4.5 bis 5.0
 

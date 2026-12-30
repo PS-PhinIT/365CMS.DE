@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bestellungen & Zuweisung
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/orders` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_orders`
 
 ## English (summary)
@@ -10,7 +10,7 @@ Orders come from the public checkout `CMS/orders.php`, which the web server serv
 - Status filter: `pending`, `paid`, `cancelled`, `refunded`, `failed` (aliases `confirmed`/`completed` → `paid`).
 - Actions: `assign_subscription` (user, plan, cycle `monthly|yearly|lifetime`), `update_status`, `delete`. Since 4.3.3 a manual change to `paid` records `paid_at` once.
 - CSV export: `?export=orders` or `?export=usage` (respects the status filter).
-- Since 4.3.6 the order list is paged on the server (`?page=`, `?per_page=50|100|200`); before, only the newest 200 orders were shown.
+- Since 4.3.6 the order list is paged on the server (`?page=`, `?per_page=50|100|200`); before, only the newest 200 orders were shown. Since 4.4.6 the assignments are paged too (`?assignments_page=`), the assignment dialog can search all accounts and the CSV export has no row limit.
 
 ## Deutsch
 
@@ -20,12 +20,13 @@ Bestellungen entstehen im öffentlichen Checkout `CMS/orders.php` (Aufruf `/orde
 
 1. ist nur erreichbar, wenn die Core-Module `subscriptions` und `subscription_ordering` aktiv sind (sonst Weiterleitung auf `/`),
 2. lädt ausschließlich aktive Pakete,
-3. berechnet Netto/Steuer/Brutto aus `tax_rate` und `tax_included`,
+3. berechnet Netto/Steuer/Brutto aus `tax_rate` und `tax_included`; bei „Kleinunternehmer“ unter *Abos → Rechnungen* ohne Mehrwertsteuer und mit dem Hinweis auf § 19 UStG (seit 4.4.6),
 4. verlinkt AGB- und Widerrufsseite aus den Paketeinstellungen,
 5. prüft das CSRF-Token `checkout_process`,
-6. begrenzt Bestellungen auf fünf je IP-Adresse und Stunde (`login_attempts`, Aktion `checkout_order`),
-7. fügt die Bestellung mit Status `pending` zunächst unter einer eindeutigen vorläufigen `order_number` ein und ersetzt sie anschließend anhand der echten Zeilen-ID durch die endgültige Nummer,
-8. reiht eine Bestätigung an die eingegebene E-Mail-Adresse und eine Kopie an `ADMIN_EMAIL` in die Mail-Warteschlange ein (`cms_mail()`).
+6. verlangt Nachname, Straße, PLZ, Ort und E-Mail-Adresse (PLZ und Ort seit 4.4.6 auch auf dem Server; eine Rechnung über 250 € braucht sie),
+7. begrenzt Bestellungen auf fünf je IP-Adresse und Stunde (`login_attempts`, Aktion `checkout_order`),
+8. fügt die Bestellung mit Status `pending` zunächst unter einer eindeutigen vorläufigen `order_number` ein und ersetzt sie anschließend anhand der echten Zeilen-ID durch die endgültige Nummer,
+9. reiht eine Bestätigung an die eingegebene E-Mail-Adresse und eine Kopie an `ADMIN_EMAIL` in die Mail-Warteschlange ein (`cms_mail()`).
 
 ### Bestellbestätigung
 
@@ -63,20 +64,30 @@ Schlägt nur das nachträgliche Setzen der endgültigen Nummer fehl, bleibt die 
 - **Kennzahlen:** Umsätze, offene/bezahlte Bestellungen, aktive Abos, Ressourcen-Nutzung (Experten, Unternehmen, Events, Speaker, Speicher).
 - **Filter:** `?status=pending|paid|cancelled|refunded|failed`.
 - **Bestellliste:** Bestellnummer, Kunde, Paket, Zyklus, Betrag, Status, Datum. Seit 4.3.6 blättert die Liste auf dem Server: 50 Bestellungen je Seite (`?per_page=100` oder `200` wählbar), Seitenleiste mit Gesamtzahl unter der Tabelle, `?page=<n>`, der Statusfilter bleibt beim Blättern erhalten. Sortiert wird nach Bestelldatum, bei gleichem Zeitpunkt nach ID. Bis 4.3.5 zeigte die Liste fest die neuesten 200 Bestellungen; ältere waren dort nicht erreichbar. Das Aktionssymbol je Zeile kommt aus einem SVG-Sprite der Seite. Die Historie unten bezieht sich auf die Bestellungen der angezeigten Seite.
-- **Manuelle Zuweisung:** Benutzer + Paket + Abrechnungszyklus → aktives Abo ohne Bestellung (z. B. für Partner, Tests, Kulanz).
+- **Manuelle Zuweisung:** Benutzer + Paket + Abrechnungszyklus → aktives Abo ohne Bestellung (z. B. für Partner, Tests, Kulanz). Die Auswahl zeigt höchstens 500 Konten; gibt es mehr, steht darüber ein Suchfeld, das alle Konten nach Benutzername, Anzeigename und E-Mail-Adresse durchsucht (seit 4.4.6, `GET /admin/orders?users=1&q=…`, JSON, höchstens 50 Treffer).
+- **Zuweisungen:** 50 je Seite, neueste zuerst, `?assignments_page=<n>` (seit 4.4.6; vorher fest die neuesten 150). Filter und Seite beider Listen bleiben nach einer Aktion erhalten.
 
 ### Aktionen
 
 | `action` | Parameter | Wirkung |
 |---|---|---|
 | `assign_subscription` | `user_id`, `plan_id`, `billing_cycle` (`monthly`, `yearly`, `lifetime`) | `SubscriptionManager::assignSubscription()`: setzt ein bestehendes aktives Abo auf `cancelled` und legt ein neues aktives Abo an |
-| `update_status` | `id`, `status` | Bestellstatus ändern. Seit 4.3.3 hält ein manuelles „bezahlt“ (etwa nach Überweisung) einmalig die Zahlungszeit `paid_at` fest (Ortszeit); ein bereits gesetztes `paid_at` bleibt. Erstattungen und die Vorlage für Folgebestellungen ordnen nach dieser Zeit (siehe [PAYMENTS.md](PAYMENTS.md)) |
-| `delete` | `id` | Bestellung löschen; abgelehnt, solange eine gültige Rechnung dazu besteht (seit 4.4.4) |
+| `update_status` | `id`, `status` | Bestellstatus ändern. Seit 4.3.3 hält ein manuelles „bezahlt“ (etwa nach Überweisung) einmalig die Zahlungszeit `paid_at` fest (Ortszeit); ein bereits gesetztes `paid_at` bleibt. Fehlt es bei einer älteren bezahlten Bestellung, trägt der Wechsel weg von „bezahlt“ das Bestelldatum ein (seit 4.4.6). Erstattungen und die Vorlage für Folgebestellungen ordnen nach dieser Zeit (siehe [PAYMENTS.md](PAYMENTS.md)). „Erstattet“ und „storniert“ ändern nur die Bestellung; seit 4.4.6 nennt die Meldung, was offen bleibt (Rechnung stornieren, Abo beenden, Betrag beim Anbieter erstatten). Meldet der Anbieter danach die Erstattung, holt das CMS Stornorechnung und Abo-Ende selbst nach |
+| `delete` | `id` | Bestellung löschen; abgelehnt, solange eine gültige Rechnung dazu besteht (seit 4.4.4) oder der Checkout beim Anbieter noch bezahlt werden kann (seit 4.4.6): bis der Anbieter ihn als abgelaufen oder gescheitert meldet, längstens 14 Tage nach der Bestellung. Bis dahin stornieren statt löschen |
 | `end_subscription` | `id` der Zuweisung | Abo sofort beenden, auch die wiederkehrende Zahlung beim Anbieter. Scheitert das dort, bleibt das Abo aktiv (seit 4.4.4) |
 
 ### Export
 
-`GET /admin/orders?export=orders[&status=…]` bzw. `?export=usage` streamt eine CSV-Datei (Bestellungen bzw. Ressourcen-Nutzung je Benutzer). Fehler beim Export werden protokolliert (`orders.export_failed`).
+`GET /admin/orders?export=orders[&status=…]` bzw. `?export=usage` streamt eine CSV-Datei (Bestellungen bzw. Ressourcen-Nutzung je Benutzer). Seit 4.4.6 gibt es keine Obergrenze mehr (vorher 5.000 Zeilen): Der Export liest Blöcke von 1.000 Zeilen und gibt sie sofort aus, Bestellungen nach ID absteigend. Fehler werden protokolliert (`orders.export_failed`). Bricht der Export mitten in der Datei ab, endet sie mit der Zeile „EXPORT UNVOLLSTÄNDIG“.
+
+### Nie bezahlte Bestellungen
+
+Stornierte, fehlgeschlagene und abgebrochene Bestellungen enthalten Name und Anschrift, obwohl keine Aufbewahrungspflicht besteht. Seit 4.4.6 löscht `CMS\Services\Payments\UnpaidOrders` sie
+
+- bei einem ausgeführten Löschantrag und beim endgültigen Löschen eines Kontos ([DELETION-REQUESTS.md](../legal/DELETION-REQUESTS.md)): ohne begonnene Online-Zahlung sofort, sonst ab 14 Tagen,
+- nach der Frist der Aufbewahrungsregel `orders.unpaid`: ab Werk aus, einstellbar unter *Abos → Pakete* (*Nie bezahlte Bestellungen löschen*), mindestens 14 Tage seit der letzten Änderung.
+
+Nie gelöscht werden Bestellungen mit Zahlung (auch solche ohne Zahlungszeit, die laut Audit-Log einmal „bezahlt“ waren), mit Rechnung (auch einer stornierten), offene Käufe auf Rechnung und solche mit einem ungeklärten Zahlungsereignis (etwa einer Zahlung nach Storno, deren Erstattung aussteht).
 
 ### Datenmodell `cms_orders`
 

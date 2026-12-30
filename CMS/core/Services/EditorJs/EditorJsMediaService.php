@@ -64,8 +64,8 @@ final class EditorJsMediaService
 
             switch ($action) {
                 case 'list_images':
-                    $filenamePrefix = trim((string) ($_GET['filename_prefix'] ?? ''));
-                    $pathPrefix = trim((string) ($_GET['path_prefix'] ?? ''));
+                    $filenamePrefix = trim(\CMS\Http\Request::stringFromGet('filename_prefix'));
+                    $pathPrefix = trim(\CMS\Http\Request::stringFromGet('path_prefix'));
                     $this->json($this->imageLibraryService->listImages($filenamePrefix, $pathPrefix));
                     break;
 

@@ -352,7 +352,10 @@ final class FileUploadService
             }
 
             if (!preg_match(self::PATH_SEGMENT_PATTERN, $segment)) {
-                return null;
+                // 4.4.6: Vorhandene Ordner mit Umlaut oder Leerzeichen aus früheren Versionen lassen sich weiter befüllen.
+                $existing = Media\ManagedPath::normalize(implode('/', $segments), (string) UPLOAD_PATH);
+
+                return $existing !== '' && is_dir(rtrim((string) UPLOAD_PATH, '/\\') . DIRECTORY_SEPARATOR . $existing) ? $existing : null;
             }
 
             $normalized[] = $segment;

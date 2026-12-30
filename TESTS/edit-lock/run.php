@@ -68,7 +68,7 @@ $open = static function (string $kind, int $id, string $jar, string $lang = 'de'
     $response = $site->request("/admin/{$kind}?action=edit&id={$id}" . ($lang === 'en' ? '&lang=en' : ''), $jar);
     $form = (string) (explode('</form>', explode('id="' . ($kind === 'posts' ? 'postForm' : 'pageForm') . '"', $response['body'], 2)[1] ?? '', 2)[0]);
     $fields = [];
-    foreach (['csrf_token', 'editor_locale', 'edit_base_version', 'edit_session'] as $name) {
+    foreach (['csrf_token', 'editor_locale', 'edit_base_version', 'edit_session', 'seo_form_complete'] as $name) {
         preg_match('/name="' . $name . '" value="([^"]*)"/', $form, $match);
         $fields[$name] = html_entity_decode($match[1] ?? '', ENT_QUOTES);
     }

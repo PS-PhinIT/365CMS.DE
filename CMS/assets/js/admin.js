@@ -416,6 +416,11 @@ function initConfirmForms() {
         form.addEventListener('submit', function(event) {
             var submitter = event.submitter || form.__cmsConfirmSubmitter || null;
 
+            // Knopf ohne Folgen im selben Formular, etwa ein Probelauf (4.4.6).
+            if (submitter && submitter.hasAttribute('data-confirm-skip')) {
+                return;
+            }
+
             if (form.dataset.confirmAccepted === '1') {
                 form.dataset.confirmAccepted = '0';
                 form.__cmsConfirmSubmitter = submitter;
@@ -1000,7 +1005,102 @@ function restoreRejectedInput() {
     });
 }
 
+/**
+ * Tokens offener Formulare verlängern, solange die Seite offen ist (4.4.6). Ohne das lief beim Speichern nach einer Stunde das
+ * Token ab. Ist die Anmeldung selbst beendet, sagt es ein Hinweis, bevor jemand den Text absendet.
+ */
+function initFormTokenRenewal() {
+    var shell = document.querySelector('[data-cms-ui-endpoint]');
+    var endpoint = shell ? shell.dataset.cmsUiEndpoint : '';
+    var interval = 10 * 60 * 1000;
+    var last = Date.now();
+    var warned = false;
+    if (!endpoint) {
+        return;
+    }
+    var renew = function () {
+        var body = new URLSearchParams({ action: 'renew_tokens' });
+        document.querySelectorAll('input[name="csrf_token"]').forEach(function (field) {
+            if (field.value && !body.getAll('tokens[]').includes(field.value)) {
+                body.append('tokens[]', field.value);
+            }
+        });
+        if (!body.has('tokens[]')) {
+            return;
+        }
+        last = Date.now();
+        fetch(endpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: body
+        }).then(function (response) {
+            if (!warned && response.redirected && response.url.indexOf('login_error=session_required') !== -1 && typeof window.cmsToast === 'function') {
+                warned = true;
+                window.cmsToast('warning', 'Deine Anmeldung ist beendet. Melde dich in einem neuen Reiter wieder an und sende dann hier ab; deine Eingaben bleiben so erhalten.', { timeout: 0 });
+            } else if (response.ok && !response.redirected) {
+                warned = false;
+            }
+        }).catch(function () {
+            // Netzfehler: nächster Versuch beim nächsten Takt.
+        });
+    };
+    window.setInterval(renew, interval);
+    // Nach dem Aufwachen des Geräts oder Reiters nicht auf den nächsten Takt warten.
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible' && Date.now() - last > interval) {
+            renew();
+        }
+    });
+}
+
+/**
+ * Formulare über `post_max_size` nicht absenden (4.4.6): PHP verwirft sie vollständig, der Text wäre weg. Gemessen wird, was
+ * wirklich gesendet wird, also mit URL-Kodierung. Am Fenster, damit Editoren ihre versteckten Felder vorher füllen.
+ */
+function initPostSizeCheck() {
+    var limit = parseInt(document.body.dataset.cmsPostMax || '0', 10);
+    if (!(limit > 0) || typeof window.FormData !== 'function') {
+        return;
+    }
+    var bytes = function (form, submitter) {
+        var encoder = new TextEncoder();
+        var multipart = form.enctype === 'multipart/form-data';
+        var total = 0;
+        new FormData(form, submitter).forEach(function (value, name) {
+            if (value instanceof File) {
+                total += multipart ? value.size + 300 : encodeURIComponent(value.name).length;
+            } else if (multipart) {
+                total += encoder.encode(name + value).length + 150;
+            } else {
+                total += new URLSearchParams([[name, value.replace(/\r?\n/g, '\r\n')]]).toString().length + 1;
+            }
+        });
+        return total;
+    };
+    var megabytes = function (value) {
+        return (value / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB';
+    };
+    window.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.method !== 'post') {
+            return;
+        }
+        var size = bytes(form, event.submitter && event.submitter.form === form ? event.submitter : undefined);
+        if (size <= limit) {
+            return;
+        }
+        event.preventDefault();
+        if (typeof window.cmsToast === 'function') {
+            window.cmsToast('danger', 'Nicht gesendet: Der Inhalt ist mit ' + megabytes(size) + ' zu groß, dieser Server nimmt höchstens ' + megabytes(limit)
+                + ' an. Deine Eingaben bleiben stehen. Lade große Bilder in die Medienverwaltung hoch, statt sie in den Text einzufügen.', { timeout: 0 });
+        }
+    });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
+    initFormTokenRenewal();
+    initPostSizeCheck();
     cleanupStaleGlobalOverlays();
     restoreRejectedInput();
 

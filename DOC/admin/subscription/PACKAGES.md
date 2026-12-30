@@ -1,11 +1,11 @@
 # 365CMS Projektdokumentation | Admin: Abo-Pakete
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/packages` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_packages`
 
 ## English (summary)
 
-Subscription packages (plans) are managed at `/admin/packages` (`CMS/admin/packages.php` → `CMS/admin/modules/subscriptions/PackagesModule.php` → `CMS/admin/views/subscriptions/packages.php`). Plans live in `cms_subscription_plans`. Actions: `save`, `toggle`, `delete`, `seed_defaults`, `save_package_settings`. The same page also holds the billing/package settings (trial, renewal, invoice numbering, tax, legal pages) handled by `SubscriptionSettingsModule::savePackageSettings()`.
+Subscription packages (plans) are managed at `/admin/packages` (`CMS/admin/packages.php` → `CMS/admin/modules/subscriptions/PackagesModule.php` → `CMS/admin/views/subscriptions/packages.php`). Plans live in `cms_subscription_plans`. Actions: `save`, `toggle`, `delete`, `seed_defaults`, `save_package_settings`. The same page also holds the billing/package settings (renewal, tax, legal pages, retention of unpaid orders) handled by `SubscriptionSettingsModule::savePackageSettings()`.
 
 ## Deutsch
 
@@ -17,7 +17,7 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 |---|---|
 | `save` | Paket anlegen/ändern (Name Pflicht, Slug eindeutig) |
 | `toggle` | Aktiv/inaktiv umschalten |
-| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren) |
+| `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind, Probe- oder pausierte Abos bestehen, Gruppen das Paket nutzen (beides seit 4.4.6, die Meldung nennt die Gruppen), es als Standardpaket für neue Mitglieder eingestellt ist (seit 4.4.6) oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren) |
 | `seed_defaults` | Legt die sechs Standardpakete an bzw. ergänzt fehlende; „Professional“ wird als empfohlen markiert |
 | `save_package_settings` | Abrechnungseinstellungen speichern (siehe unten) |
 
@@ -37,8 +37,8 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 | Feld | Spalte | Hinweis |
 |---|---|---|
 | Name, Slug, Beschreibung | `name`, `slug`, `description` | Slug: Kleinbuchstaben, Ziffern, Bindestrich |
-| Preis monatlich / jährlich | `price_monthly`, `price_yearly` | Dezimal, Währung EUR |
-| Limits | `limit_experts`, `limit_companies`, `limit_events`, `limit_speakers`, `limit_storage_mb` | `-1` = unbegrenzt; Standard Speicher 1000 MB |
+| Preis monatlich / jährlich | `price_monthly`, `price_yearly` | Dezimal, Währung EUR. Beide 0 = kostenlos: Das Paket gilt dann für alle Konten ohne Abo ([SUBSCRIPTION-SYSTEM.md](SUBSCRIPTION-SYSTEM.md)). Ein leeres Preisfeld wird seit 4.4.6 abgewiesen |
+| Limits | `limit_experts`, `limit_companies`, `limit_events`, `limit_speakers`, `limit_storage_mb` | `-1` = unbegrenzt, `0` = gesperrt; Standard Speicher 1000 MB. Ein geleertes Feld behält den bisherigen Wert (seit 4.4.6) |
 | Plugin-Freigaben | `plugin_experts`, `plugin_companies`, `plugin_events`, `plugin_speakers` | Zugriff auf die jeweiligen Plugin-Bereiche |
 | Feature-Flags | `feature_analytics`, `feature_advanced_search`, `feature_api_access`, `feature_custom_branding`, `feature_priority_support`, `feature_export_data`, `feature_integrations`, `feature_custom_domains` | Werden von Plugins/Theme über `SubscriptionManager` abgefragt |
 | Aktiv, Sortierung, empfohlen | `is_active`, `sort_order`, Option „featured“ | Inaktive Pakete sind im Checkout nicht bestellbar |
@@ -48,15 +48,17 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 | Feld | Option | Standard |
 |---|---|---|
 | Abos aktiv | `subscription_enabled` | `1` |
-| Testphase / Tage | `trial_enabled`, `trial_days` | aus / 14 |
 | Automatische Verlängerung | `auto_renewal` | an |
 | Kulanzzeit nach Ablauf (Tage) | `grace_period_days` | 3 |
-| Kündigungsfrist (Tage) | `cancellation_period_days` | 0 |
 | Zahlungsarten | `payment_methods` | `invoice` (weitere: `stripe`, `mollie`, `paypal` über Mollie, `all`) |
-| Rechnungspräfix / nächste Nummer | `invoice_prefix`, `invoice_next_number` | `INV-` / 1001. Ältere Felder ohne Wirkung: Rechnungen nach § 14 UStG nutzen seit 4.1.0 den Nummernkreis unter *Abos → Rechnungen* ([INVOICES.md](INVOICES.md#nummernkreis)) |
-| Steuersatz / inkl. MwSt. | `tax_rate`, `tax_included` | 19 % / ja |
+| Steuersatz / inkl. MwSt. | `tax_rate`, `tax_included` | 19 % / ja. Gilt nicht, solange unter *Abos → Rechnungen* „Kleinunternehmer“ eingestellt ist (seit 4.4.6) |
 | Erinnerung vor Ablauf (Tage) / E-Mail | `notification_before_expiry`, `notification_email` | 7 / leer |
 | AGB-Seite / Widerrufsseite | `terms_page_id`, `cancellation_page_id` | keine (Seiten-ID aus `cms_pages`) |
+| Nie bezahlte Bestellungen löschen (Tage) | `order_unpaid_retention_days` | 0 = nie, sonst mindestens 14 (seit 4.4.6, siehe [ORDERS.md](ORDERS.md#nie-bezahlte-bestellungen)) |
+
+> **Leere Zahlenfelder (seit 4.4.6):** Ein leeres oder nicht lesbares Zahlenfeld behält den bisherigen Wert, und die Meldung nennt das Feld. Vorher galt es als 0. Eine eingetragene 0 gilt weiterhin.
+>
+> **Entfernte Felder (4.4.6):** Testphase, Kündigungsfrist, Rechnungspräfix und nächste Rechnungsnummer hatten nie eine Wirkung und stehen nicht mehr im Formular. Gespeicherte Werte bleiben unberührt. Den Nummernkreis der Rechnungen stellst Du unter *Abos → Rechnungen* ein ([INVOICES.md](INVOICES.md#nummernkreis)).
 
 > **Zahlungen:** Seit 4.1.0 bindet der Core **Stripe** und **Mollie** (PayPal läuft über Mollie) an, siehe [PAYMENTS.md](PAYMENTS.md). Bezahlt wird nur per verifiziertem Webhook. Bestellungen per Rechnung bleiben `pending`, bis sie in `/admin/orders` manuell auf `paid` gesetzt werden.
 >

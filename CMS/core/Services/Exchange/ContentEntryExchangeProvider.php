@@ -29,6 +29,7 @@ use CMS\Services\ContentTypes\ExportBatch;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\ContentTypes\PreviewsInBatches;
 use CMS\Services\PostRevisionService;
 use CMS\Slug;
 
@@ -36,7 +37,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExchangeAuthors
+final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExchangeAuthors, PreviewsInBatches
 {
     public const TYPE = 'content_entry';
     private const COLUMNS = ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image',
@@ -44,6 +45,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
     private Database $db;
     private string $table;
+    private ?SlugPreload $preload = null;
 
     public function __construct()
     {
@@ -110,10 +112,32 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         return new ExportBatch($records, [], $cursor, $done);
     }
 
+    public function preparePreview(array $records): void
+    {
+        $this->preload = $records !== [] ? new SlugPreload() : null;
+        $slugs = [];
+        foreach ($records as $record) {
+            $type = $this->typeFor($record);
+            if ($type !== null) {
+                $title = ExchangeSupport::text($record['title'] ?? '', 255) ?: ExchangeSupport::text($record['title_en'] ?? '', 255);
+                $slugs[$type->id][] = self::recordSlug($record, $title);
+            }
+        }
+        foreach ($slugs as $typeId => $own) {
+            $this->preload?->load($this->table, 'slug', $own, 'content_type_id = ' . (int) $typeId);
+        }
+    }
+
+    /** @param array<string, mixed> $record */
+    private static function recordSlug(array $record, string $title): string
+    {
+        return self::slug(is_string($record['slug'] ?? null) && trim($record['slug']) !== '' ? $record['slug'] : $title);
+    }
+
     public function preview(array $record, ImportContext $context): ImportPreview
     {
         $title = ExchangeSupport::text($record['title'] ?? '', 255) ?: ExchangeSupport::text($record['title_en'] ?? '', 255);
-        $slug = self::slug(is_string($record['slug'] ?? null) && trim($record['slug']) !== '' ? $record['slug'] : $title);
+        $slug = self::recordSlug($record, $title);
         if ($title === '' || $slug === '') {
             return new ImportPreview(ImportPreview::ACTION_INVALID, $title !== '' ? $title : '#' . (int) ($record['id'] ?? 0), '', (string) __('exchange.error.invalid_record'));
         }
@@ -219,6 +243,10 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
     private function idBySlug(ContentTypeDefinition $type, string $slug): ?int
     {
+        $scope = 'content_type_id = ' . $type->id;
+        if ($this->preload?->knows($slug, $scope)) {
+            return $this->preload->id($slug, $scope);
+        }
         $id = $this->db->get_var("SELECT id FROM {$this->table} WHERE content_type_id = ? AND slug = ? LIMIT 1", [$type->id, $slug]);
 
         return is_numeric($id) ? (int) $id : null;

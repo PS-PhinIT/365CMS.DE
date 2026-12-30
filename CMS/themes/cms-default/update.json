@@ -2,7 +2,7 @@
   "slug": "cms-default",
   "name": "Meridian CMS Default",
   "type": "theme",
-  "license": "free",
+  "license": "AGPL-3.0-or-later",
   "version": "1.3.2",
   "min_cms_version": "4.4.1",
   "released": "2026-12-30",

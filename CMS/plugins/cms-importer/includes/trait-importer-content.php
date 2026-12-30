@@ -471,10 +471,17 @@ trait CMS_Importer_Service_Content_Trait
      */
     private function convert_html_to_editorjs_blocks(string $html): array
     {
-        $html = trim($html);
+        $html = trim(str_replace(["\r\n", "\r"], "\n", $html));
         if ($html === '') {
             return [];
         }
+
+        // [caption] des klassischen Editors: Bild und Unterschrift gehören zusammen, 365CMS kennt den Shortcode nicht.
+        $html = preg_replace(
+            '#\[caption\b[^\]]*\]\s*((?:<a\b[^>]*>\s*)?<img\b[^>]*>(?:\s*</a>)?)(.*?)\[/caption\]#is',
+            '<figure>$1<figcaption>$2</figcaption></figure>',
+            $html
+        ) ?? $html;
 
         if (!class_exists('DOMDocument')) {
             return [[
@@ -510,10 +517,14 @@ trait CMS_Importer_Service_Content_Trait
     }
 
     /**
+     * Loser Text und Auszeichnungen (fett, Link …) nebeneinander ergeben einen Absatz. Mit `$looseText` trennen Leerzeilen
+     * Absätze und einfache Zeilenumbrüche werden <br>, wie im klassischen Editor von WordPress (4.4.6); innerhalb eines <p>
+     * sind Umbrüche dagegen nur Leerraum.
+     *
      * @param \DOMNodeList<int>|array<int, \DOMNode> $nodes
      * @return array<int, array<string, mixed>>
      */
-    private function convert_dom_nodes_to_editorjs_blocks(\DOMNodeList|array $nodes): array
+    private function convert_dom_nodes_to_editorjs_blocks(\DOMNodeList|array $nodes, bool $looseText = true): array
     {
         $nodeList = [];
         foreach ($nodes as $node) {
@@ -523,9 +534,27 @@ trait CMS_Importer_Service_Content_Trait
         }
 
         $blocks = [];
+        $inline = '';
 
         for ($index = 0, $total = count($nodeList); $index < $total; $index++) {
             $node = $nodeList[$index];
+
+            if ($node instanceof \DOMComment) {
+                continue;
+            }
+            if ($this->is_inline_node($node)) {
+                $parts = $looseText && $node instanceof \DOMText
+                    ? (preg_split('/\n[ \t]*(?:\n[ \t]*)+/', $this->serialize_node_html($node)) ?: [])
+                    : [$this->serialize_node_html($node)];
+                foreach ($parts as $number => $part) {
+                    if ($number > 0) {
+                        $this->flush_inline_paragraph($blocks, $inline, $looseText);
+                    }
+                    $inline .= $part;
+                }
+                continue;
+            }
+            $this->flush_inline_paragraph($blocks, $inline, $looseText);
 
             [$galleryUrls, $lastGalleryIndex] = $this->consume_gallery_sequence($nodeList, $index);
             if (count($galleryUrls) > 1) {
@@ -537,19 +566,6 @@ trait CMS_Importer_Service_Content_Trait
                 continue;
             }
 
-            if ($node instanceof \DOMText) {
-                $text = trim($node->textContent ?? '');
-                if ($text !== '') {
-                    $blocks[] = [
-                        'type' => 'paragraph',
-                        'data' => [
-                            'text' => nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'), false),
-                        ],
-                    ];
-                }
-                continue;
-            }
-
             if (!$node instanceof \DOMElement) {
                 continue;
             }
@@ -557,7 +573,7 @@ trait CMS_Importer_Service_Content_Trait
             if ($this->is_gallery_element($node)) {
                 $galleryBlock = $this->build_gallery_block($node);
                 if ($galleryBlock !== null) {
-                    $blocks[] = $galleryBlock;
+                    array_push($blocks, ...(isset($galleryBlock['type']) ? [$galleryBlock] : $galleryBlock));
                     continue;
                 }
             }
@@ -572,8 +588,9 @@ trait CMS_Importer_Service_Content_Trait
                 'ul', 'ol' => $this->build_list_block($node),
                 'table' => $this->build_table_block($node),
                 'figure' => $this->build_figure_block($node),
-                'img' => $this->build_image_block($node),
-                'iframe' => $this->build_embed_block_from_url((string) $node->getAttribute('src'), ''),
+                // Ohne übernehmbare Adresse (relativ, nachgeladen) bleibt das HTML stehen, statt zu verschwinden.
+                'img' => $this->build_image_block($node) ?? $this->build_fallback_block($node),
+                'iframe' => $this->build_embed_block_from_url((string) $node->getAttribute('src'), '') ?? $this->build_fallback_block($node),
                 'video' => $this->build_raw_block($this->get_outer_html($node)),
                 'audio' => $this->build_raw_block($this->get_outer_html($node)),
                 'div', 'section' => $this->build_container_block($node),
@@ -581,11 +598,53 @@ trait CMS_Importer_Service_Content_Trait
             };
 
             if ($block !== null) {
-                $blocks[] = $block;
+                array_push($blocks, ...(isset($block['type']) ? [$block] : $block));
+            }
+        }
+        $this->flush_inline_paragraph($blocks, $inline, $looseText);
+
+        return $blocks;
+    }
+
+    /** Text oder Auszeichnung ohne Medien und Blockelemente darin. */
+    private function is_inline_node(\DOMNode $node): bool
+    {
+        if ($node instanceof \DOMText) {
+            return true;
+        }
+        if (!$node instanceof \DOMElement || !in_array(strtolower($node->tagName), [
+            'a', 'abbr', 'acronym', 'b', 'bdi', 'bdo', 'big', 'br', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'mark',
+            'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var',
+        ], true)) {
+            return false;
+        }
+        foreach ($node->getElementsByTagName('*') as $child) {
+            if (!$this->is_inline_node($child)) {
+                return false;
             }
         }
 
-        return $blocks;
+        return true;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $blocks
+     */
+    private function flush_inline_paragraph(array &$blocks, string &$inline, bool $looseText): void
+    {
+        $text = $inline;
+        $inline = '';
+        // Scheitert ein Ausdruck an extrem viel Leerraum (null), bleibt der Text, wie er ist.
+        $text = preg_replace('#^(?:\s|<br\s*/?>)+|(?:\s|<br\s*/?>)+$#i', '', $text) ?? trim($text);
+        if ($text === '') {
+            return;
+        }
+        if ($looseText) {
+            // Zeilenumbrüche außerhalb der Tags; steht dort schon ein <br>, bleibt es bei einem.
+            $text = preg_replace('#(?:<br\s*/?>)?[ \t]*\n\s*(?![^<>]*>)#i', "<br>\n", $text) ?? $text;
+        }
+
+        $blocks[] = ['type' => 'paragraph', 'data' => ['text' => $text]];
     }
 
     /**
@@ -653,19 +712,31 @@ trait CMS_Importer_Service_Content_Trait
     }
 
     /**
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>|list<array<string, mixed>>|null
      */
     private function build_paragraph_like_block(\DOMElement $element): ?array
     {
         $images = $this->collect_image_urls_from_element($element);
-        if (count($images) > 1) {
+        $iframes = $element->getElementsByTagName('iframe');
+        $hasText = $this->get_text_outside_media($element) !== '';
+
+        if ($iframes->length === 1 && $element->getElementsByTagName('img')->length === 0 && !$hasText) {
+            return $this->build_embed_block_from_url((string) $iframes->item(0)->getAttribute('src'), '') ?? $this->build_fallback_block($element);
+        }
+
+        // Text neben mehreren Bildern oder einem iframe: jedes Stück als eigener Block, in der Reihenfolge des Originals (4.4.6).
+        if ($iframes->length > 0 || (count($images) > 1 && $hasText)) {
+            return $this->convert_dom_nodes_to_editorjs_blocks($element->childNodes, false);
+        }
+
+        if (count($images) > 1 && $this->contains_only_images($element)) {
             return [
                 'type' => 'imageGallery',
                 'data' => ['urls' => array_values($images)],
             ];
         }
 
-        if (count($images) === 1 && trim(strip_tags($this->get_inner_html_without_media($element))) === '') {
+        if (count($images) === 1 && $this->contains_only_images($element)) {
             $img = $this->find_first_descendant_tag($element, 'img');
             return $img instanceof \DOMElement ? $this->build_image_block($img) : null;
         }
@@ -673,12 +744,6 @@ trait CMS_Importer_Service_Content_Trait
         $link = $this->resolve_single_file_link($element);
         if ($link !== null) {
             return $link;
-        }
-
-        $iframe = $this->find_first_descendant_tag($element, 'iframe');
-        if ($iframe instanceof \DOMElement) {
-            $caption = trim($this->extract_caption_from_element($element));
-            return $this->build_embed_block_from_url((string) $iframe->getAttribute('src'), $caption);
         }
 
         $html = trim($this->get_inner_html($element));
@@ -846,7 +911,7 @@ trait CMS_Importer_Service_Content_Trait
     }
 
     /**
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>|list<array<string, mixed>>|null
      */
     private function build_figure_block(\DOMElement $element): ?array
     {
@@ -854,18 +919,18 @@ trait CMS_Importer_Service_Content_Trait
             return $this->build_gallery_block($element);
         }
 
-        $iframe = $this->find_first_descendant_tag($element, 'iframe');
-        if ($iframe instanceof \DOMElement) {
-            return $this->build_embed_block_from_url(
-                (string) $iframe->getAttribute('src'),
-                $this->extract_caption_from_element($element)
-            );
+        $iframes = $element->getElementsByTagName('iframe');
+        if ($iframes->length === 1 && $element->getElementsByTagName('img')->length === 0 && $this->get_text_outside_media($element) === '') {
+            return $this->build_embed_block_from_url((string) $iframes->item(0)->getAttribute('src'), $this->extract_caption_from_element($element))
+                ?? $this->build_fallback_block($element);
+        }
+        if ($iframes->length > 0) {
+            return $this->convert_dom_nodes_to_editorjs_blocks($element->childNodes);
         }
 
         $img = $this->find_first_descendant_tag($element, 'img');
-        if ($img instanceof \DOMElement) {
-            $caption = $this->extract_caption_from_element($element);
-            return $this->build_image_block($img, $caption);
+        if ($img instanceof \DOMElement && $this->contains_only_images($element)) {
+            return $this->build_image_block($img, $this->extract_caption_from_element($element));
         }
 
         return $this->build_fallback_block($element);

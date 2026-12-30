@@ -79,7 +79,7 @@ function cms_admin_backups_normalize_download_part(mixed $value): string
 {
     $part = strtolower(trim((string) $value));
 
-    return in_array($part, ['database', 'files'], true) ? $part : 'database';
+    return in_array($part, ['database', 'files', 'private'], true) ? $part : 'database';
 }
 
 function cms_admin_backups_flash(array $payload): void

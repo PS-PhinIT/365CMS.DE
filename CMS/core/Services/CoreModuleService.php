@@ -509,6 +509,8 @@ final class CoreModuleService
             $this->storeLegacySetting($legacySetting, !empty($effectiveStates[$slug]) ? '1' : '0');
         }
 
+        \CMS\Hooks::doAction('cms_modules_updated', $effectiveStates);
+
         return [
             'stored' => $normalizedStates,
             'effective' => $effectiveStates,

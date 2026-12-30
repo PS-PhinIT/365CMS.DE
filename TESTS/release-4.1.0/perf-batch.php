@@ -26,6 +26,11 @@ $perfBatchSqliteDb = static function (array $schema): Database {
             }
         }
 
+        public function getPdo(): PDO
+        {
+            return $this->sqlite;
+        }
+
         public function execute(string $sql, array $params = []): \PDOStatement
         {
             $stmt = $this->sqlite->prepare($sql);
@@ -104,7 +109,7 @@ T::run('PERF batch:1: Transaktionsmails vor Massenversand', static function () u
     T::check(str_contains($src('core/Services/Feed/DigestMailer.php'), "MAIL_SOURCE = 'cms-feed-digest';"), 'Quelle des Feed-Digests stimmt');
     T::check(str_contains($src('core/Services/Community/Service/NotificationDispatcher.php'), "MAIL_SOURCE = 'community';"), 'Quelle der Community-Benachrichtigungen stimmt (Vertrag DESIGN-2b §3.8)');
 
-    $db = $perfBatchSqliteDb(["CREATE TABLE cms_mail_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, status TEXT, available_at TEXT, created_at TEXT, recipient TEXT)"]);
+    $db = $perfBatchSqliteDb(["CREATE TABLE cms_mail_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, status TEXT, available_at TEXT, created_at TEXT, recipient TEXT, error_category TEXT, last_error TEXT, last_attempt_at TEXT)"]);
     $rows = [
         ['newsletter', '2020-01-01 08:00:00'],
         ['newsletter', '2020-01-01 08:00:01'],

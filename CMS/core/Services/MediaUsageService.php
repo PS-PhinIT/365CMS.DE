@@ -5,6 +5,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Json;
+use CMS\Services\Media\ManagedPath;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -560,7 +561,7 @@ final class MediaUsageService
         }
 
         if (preg_match('#^(?:/)?uploads/#i', $candidate) === 1) {
-            return $this->normalizeRelativeMediaPath((string) preg_replace('#^(?:/)?uploads/#i', '', $candidate));
+            return $this->normalizeRelativeMediaPath(rawurldecode((string) preg_replace('#^(?:/)?uploads/#i', '', $candidate)));
         }
 
         if (preg_match('#^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+$#', $candidate) === 1) {
@@ -612,7 +613,7 @@ final class MediaUsageService
 
         foreach ($uploadPrefixes as $uploadPrefix) {
             if (str_starts_with($normalizedPath, $uploadPrefix)) {
-                return $this->normalizeRelativeMediaPath(ltrim(substr($normalizedPath, strlen($uploadPrefix)), '/'));
+                return $this->normalizeRelativeMediaPath(rawurldecode(ltrim(substr($normalizedPath, strlen($uploadPrefix)), '/')));
             }
         }
 
@@ -636,15 +637,7 @@ final class MediaUsageService
 
     private function normalizeRelativeMediaPath(string $relativePath): string
     {
-        $relativePath = trim(str_replace('\\', '/', $relativePath));
-        $relativePath = preg_replace('#/+#', '/', $relativePath) ?? '';
-        $relativePath = trim($relativePath, '/');
-
-        if ($relativePath === '' || str_contains($relativePath, '..') || preg_match('/[\x00-\x1F\x7F]/', $relativePath) === 1) {
-            return '';
-        }
-
-        return preg_match('#^[A-Za-z0-9._\-/]+$#', $relativePath) === 1 ? $relativePath : '';
+        return ManagedPath::normalize($relativePath);
     }
 
     /**

@@ -457,7 +457,10 @@ final class EditorJsAssetService
                         saveStates[saveStateKey] = 'saving';
                         var submitter = e.submitter || lastSubmitter;
 
-                        editor.save().then(function(outputData) {
+                        // Vor dem Ende des Ladens gibt es save() noch nicht (4.4.6).
+                        Promise.resolve(editor.isReady).then(function() {
+                            return editor.save();
+                        }).then(function(outputData) {
                             syncHiddenValue(outputData);
                             saveStates[saveStateKey] = 'saved';
 

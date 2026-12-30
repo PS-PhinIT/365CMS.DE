@@ -278,7 +278,6 @@
         var maxColumns = Number(limits.maxColumns || 25);
         var maxRows = Number(limits.maxRows || 250);
         var maxColumnLabelLength = Number(limits.maxColumnLabelLength || 80);
-        var maxCellLength = Number(limits.maxCellLength || 5000);
         var columnsBody = document.getElementById('columnsBody');
         var rowsHeadContainer = document.querySelector('#rowsHead tr');
         var rowsBody = document.getElementById('rowsBody');
@@ -481,13 +480,13 @@
                     input.type = 'text';
                     input.className = 'form-control form-control-sm';
                     input.value = row[column.label] || '';
-                    input.maxLength = maxCellLength;
                     input.setAttribute('aria-label', (column.label || '') + ', Zeile ' + (rowIndex + 1));
                     if (currentLayout() && typeHints[column.type]) {
                         input.placeholder = typeHints[column.type];
                     }
+                    // Zu lange Zellen nicht kürzen (4.4.6): Der Server lehnt sie mit Zeile und Spalte ab.
                     input.addEventListener('change', function () {
-                        rows[rowIndex][column.label] = sanitizeText(input.value, maxCellLength);
+                        rows[rowIndex][column.label] = sanitizeText(input.value);
                         input.value = rows[rowIndex][column.label];
                         syncHiddenInputs();
                     });

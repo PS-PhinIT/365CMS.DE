@@ -1044,7 +1044,7 @@ class UsersModule
                 ];
             }
 
-            return ['success' => true, 'message' => 'Benutzer dauerhaft gelöscht.'];
+            return ['success' => true, 'message' => 'Benutzer dauerhaft gelöscht.' . \CMS\Services\Payments\PaymentService::getInstance()->openRecurringNotice($id)];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('admin.users')->error('Benutzer konnte nicht gelöscht werden.', [
                 'exception_class' => $e::class,
@@ -1173,7 +1173,8 @@ class UsersModule
         $result = $this->userService->bulkAction($action, $existingIds);
         $successCount = (int) ($result['success'] ?? 0);
         $failedCount = (int) ($result['failed'] ?? 0);
-        $message = $successCount . ' Benutzer verarbeitet.' . ($failedCount > 0 ? ' ' . $failedCount . ' fehlgeschlagen.' : '');
+        $message = $successCount . ' Benutzer verarbeitet.' . ($failedCount > 0 ? ' ' . $failedCount . ' fehlgeschlagen.' : '')
+            . \CMS\Services\Payments\PaymentService::getInstance()->openRecurringNotice(...$existingIds);
 
         return [
             'success' => $failedCount === 0 && $successCount > 0,

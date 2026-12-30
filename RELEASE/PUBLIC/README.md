@@ -50,32 +50,34 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Slug | Version |
 |---|---|
-| cms-365neteventsandspeaker | 4.2.8 |
-| cms-365netexpertsandcompanie | 2.2.7 |
-| cms-beratung | 3.2.6 |
-| cms-booking | 4.2.7 |
-| cms-projects | 4.1.6 |
-| cms-promos | 4.2.6 |
+| cms-365neteventsandspeaker | 4.2.9 |
+| cms-365netexpertsandcompanie | 2.2.8 |
+| cms-beratung | 3.2.7 |
+| cms-booking | 4.2.8 |
+| cms-projects | 4.1.7 |
+| cms-promos | 4.2.7 |
 
 ### Themes
 
 | Slug | Version |
 |---|---|
-| academy365 | 4.4.1 |
-| buildbase | 4.4.1 |
-| business | 4.4.2 |
-| cms-newspaper | 2.4.1 |
-| feder | 2.4.1 |
-| kompass | 2.4.1 |
-| kontor | 2.4.1 |
-| logilink | 2.5.1 |
-| medcarepro | 2.5.1 |
-| personalflow | 2.5.1 |
-| ptc | 4.4.2 |
-| rundschau | 2.4.1 |
-| technexus | 2.4.1 |
+| academy365 | 4.4.2 |
+| buildbase | 4.4.2 |
+| business | 4.4.3 |
+| cms-newspaper | 2.4.2 |
+| feder | 2.4.2 |
+| kompass | 2.4.2 |
+| kontor | 2.4.2 |
+| logilink | 2.5.2 |
+| medcarepro | 2.5.2 |
+| personalflow | 2.5.2 |
+| ptc | 4.4.3 |
+| rundschau | 2.4.2 |
+| technexus | 2.4.2 |
 
 Plugins und Themes sind mit 365CMS 4.3.8 geprüft (`tested_up_to`). Alle setzen 365CMS 4.0.0 sowie PHP 8.4.1 voraus.
+
+**Lizenz:** Alle Pakete stehen wie 365CMS unter der GNU Affero General Public License v3.0 oder später (`AGPL-3.0-or-later`). Der Text liegt jedem Paket als `LICENSE` bei, die Kennung steht in `update.json` und `plugin.json` bzw. `theme.json` und `style.css`.
 
 ## Neu bauen
 

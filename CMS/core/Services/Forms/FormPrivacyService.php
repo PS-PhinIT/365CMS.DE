@@ -28,21 +28,27 @@ final class FormPrivacyService
 {
     public const EXPORT_AREA = 'forms/privacy-exports';
     public const EXPORT_KEEP_DAYS = 30;
+    /** Höchstens so viele Eingänge je Auskunft; darüber steht der Abschnitt in `_truncated`. */
+    public const MAX_ENTRIES = 5000;
     private const FILE_PATTERN = '/^forms-\d{8}-\d{6}-[a-f0-9]{12}\.json$/';
 
     /**
-     * Strukturierte Auskunft über alle Eingänge einer Person.
+     * Strukturierte Auskunft über die Eingänge einer Person, höchstens MAX_ENTRIES.
      *
+     * @param bool $truncated wird true, wenn es mehr Eingänge gibt (4.4.6)
      * @return list<array<string, mixed>>
      */
-    public static function collect(int $userId, string $email): array
+    public static function collect(int $userId, string $email, bool &$truncated = false): array
     {
+        $truncated = false;
         if (!FormService::getInstance()->isAvailable()) {
             return [];
         }
 
+        $submissions = FormSubmissionService::getInstance()->findForPerson($userId, $email, self::MAX_ENTRIES + 1);
+        $truncated = count($submissions) > self::MAX_ENTRIES;
         $result = [];
-        foreach (FormSubmissionService::getInstance()->findForPerson($userId, $email) as $submission) {
+        foreach (array_slice($submissions, 0, self::MAX_ENTRIES) as $submission) {
             $fields = [];
             foreach ($submission['data'] as $entry) {
                 $fields[] = [
@@ -89,7 +95,7 @@ final class FormPrivacyService
         $userId = is_numeric($userId) ? (int) $userId : 0;
         $email = is_string($email) ? trim($email) : '';
         try {
-            $entries = self::collect($userId, $email);
+            $entries = self::collect($userId, $email, $truncated);
             if ($entries === []) {
                 return '';
             }
@@ -102,7 +108,7 @@ final class FormPrivacyService
                 'subject' => ['user_id' => $userId > 0 ? $userId : null, 'email' => $email],
                 'count' => count($entries),
                 'submissions' => $entries,
-            ];
+            ] + ($truncated ? ['_truncated' => ['submissions']] : []);
             $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
             if (!is_string($json) || file_put_contents($dir . $name, $json, LOCK_EX) === false) {
                 throw new \RuntimeException('Export-Datei konnte nicht geschrieben werden.');

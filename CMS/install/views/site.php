@@ -61,6 +61,10 @@ if (!defined('ABSPATH')) {
         </div>
         <?php endif; ?>
 
+        <?php if (!empty($errors)): ?>
+        <div class="error-box" role="alert" style="background:#fef2f2;border-left:4px solid #ef4444;padding:1rem;margin-bottom:1.5rem;border-radius:4px;color:#991b1b;"><?php echo implode('<br>', array_map($escape, $errors)); ?></div>
+        <?php endif; ?>
+
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?php echo $escape($csrfToken); ?>">
             <input type="hidden" name="site_config" value="1">

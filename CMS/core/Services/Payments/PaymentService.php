@@ -18,6 +18,8 @@
  * - Audit 4.2.0 (AP-20.5, INFO-6), seit 4.3.4: Webhooks, für die beim Anbieter nachgefragt wird (Mollie), belegen einen
  *   von {@see webhookSlots()} Plätzen (Konstante `CMS_PAYMENT_WEBHOOK_SLOTS`, Standard 4, 0 = ohne Begrenzung). Ist kein
  *   Platz frei oder der Anbieter nicht erreichbar, lautet die Antwort 503 („Später erneut.“); der Anbieter wiederholt.
+ * - 4.4.6: Als erledigt gilt ein Ereignis erst mit seinem Endstatus. Solange es auf `received` steht, lautet die Antwort 503;
+ *   nach {@see EVENT_TAKEOVER_SECONDS} übernimmt die nächste Zustellung ein liegengebliebenes Ereignis.
  *
  * @package CMSv2\Core\Services\Payments
  */
@@ -48,6 +50,18 @@ final class PaymentService
     /** Sperrnamen der Plätze: `payment-webhook-1` … `payment-webhook-<N>` ({@see \CMS\Ops\JobLock}). */
     public const WEBHOOK_SLOT_PREFIX = 'payment-webhook-';
     public const WEBHOOK_RETRY_AFTER_SECONDS = 60;
+    /** 4.4.6: So lange darf eine Verarbeitung dauern (Anbieteraufrufe, Rechnung), bevor eine Wiederholung sie übernimmt. */
+    public const EVENT_TAKEOVER_SECONDS = 300;
+    /** Längste übliche Laufzeit eines Checkouts bis zur Bestätigung (Überweisung, Lastschrift). */
+    public const CHECKOUT_OPEN_DAYS = 14;
+    /** Ereignisse, nach denen ein Checkout nicht mehr bezahlt werden kann. */
+    private const CHECKOUT_END_EVENTS = [
+        'checkout.session.expired', 'checkout.session.async_payment_failed', 'payment.expired', 'payment.canceled', 'payment.failed',
+    ];
+    /** Kennzeichen der Folgebestellungen aus Verlängerungen (`orders.notes`). */
+    private const RENEWAL_NOTE = 'Automatische Verlängerung';
+    /** Höchstzahl der Zahlungen, über die der Kunde eines Anbieter-Abos gesucht wird. */
+    private const CUSTOMER_LOOKUP_LIMIT = 50;
     private const TRANSITIONS = [
         'pending' => ['paid', 'failed', 'cancelled'],
         'failed' => ['paid', 'cancelled'],
@@ -65,6 +79,15 @@ final class PaymentService
     /** 4.3.1 (Audit 4.3 REST-02): Verlängerung eines unbekannten oder gekündigten Abos, nach dem Commit gemeldet. @var array<string, int|string>|null */
     private ?array $pendingUnexpectedRenewal = null;
 
+    /** 4.4.6: offene Fälle beim Anbieter, die nach dem Commit gemeldet werden. @var list<array{0: string, 1: array<string, int|string>}> */
+    private array $pendingOpenCases = [];
+
+    /** Ein Ereignis wird gerade verarbeitet: Meldungen warten bis nach dem Commit. */
+    private bool $processing = false;
+
+    /** 4.4.6: je Konto offen gebliebene Anbieter-Abos aus {@see endRecurringForUser()}. @var array<int, list<string>> */
+    private array $endedForUser = [];
+
     /** Release-Prüfung 4.1.0 (FUN-410-21): Anbieter-Abo, das gerade zugewiesen wird (nicht beenden). */
     public static string $assigningProviderSubscriptionId = '';
 
@@ -81,6 +104,8 @@ final class PaymentService
     private \Closure $afterCancel;
     /** @var \Closure(array<string, int|string>): void Verlängerung eines unbekannten oder gekündigten Abos melden (4.3.1) */
     private \Closure $unexpectedRenewal;
+    /** @var \Closure(string, array<string, int|string>): void offenen Fall beim Anbieter melden (4.4.6) */
+    private \Closure $openCase;
 
     /**
      * @param array<string, PaymentGatewayInterface>|null $gateways
@@ -92,8 +117,12 @@ final class PaymentService
         ?\Closure $clock = null,
         ?\Closure $assigner = null,
         ?\Closure $afterCancel = null,
-        ?\Closure $unexpectedRenewal = null
+        ?\Closure $unexpectedRenewal = null,
+        ?\Closure $openCase = null
     ) {
+        $this->openCase = $openCase ?? static function (string $case, array $data): void {
+            $case === 'refund_unmatched' ? self::raiseRefundUnmatched($data) : self::raiseRecurringOpen($data);
+        };
         $this->afterCancel = $afterCancel ?? static function (array $payment): void {
             self::raiseAfterCancel($payment);
         };
@@ -389,8 +418,14 @@ final class PaymentService
             return !empty($parsed['retry']) ? ['status' => 503, 'message' => 'Später erneut.'] : ['status' => 400, 'message' => 'Ungültig.'];
         }
         $retry = false;
+        $busy = false;
         foreach ($parsed['events'] ?? [] as $event) {
-            $retry = $this->receive($provider, $event, hash('sha256', $rawBody)) === 'error' || $retry;
+            $outcome = $this->receive($provider, $event, hash('sha256', $rawBody));
+            $retry = $outcome === 'error' || $retry;
+            $busy = $outcome === 'busy' || $busy;
+        }
+        if ($busy && !$retry) {
+            return ['status' => 503, 'message' => 'Später erneut.'];
         }
 
         // 500 = Anbieter wiederholt die Zustellung (Stripe/Mollie mit Backoff).
@@ -401,7 +436,8 @@ final class PaymentService
      * Ein Ereignis einmalig aufnehmen und verarbeiten.
      *
      * @param array<string, mixed> $event
-     * @return string received-Status: duplicate | processed | ignored | failed | error (interner Fehler, nicht gespeichert)
+     * @return string duplicate | processed | ignored | failed | error (interner Fehler, nicht gespeichert)
+     *                | busy (seit 4.4.6: Verarbeitung läuft oder ist abgebrochen, der Anbieter soll wiederholen)
      */
     public function receive(string $provider, array $event, string $payloadHash = ''): string
     {
@@ -409,12 +445,14 @@ final class PaymentService
         if ($eventId === '') {
             return 'failed';
         }
-        $exists = $this->db->get_var(
-            "SELECT id FROM {$this->prefix}payment_events WHERE provider = ? AND provider_event_id = ? LIMIT 1",
-            [$provider, $eventId]
-        );
-        if ($exists !== null && $exists !== false) {
-            return 'duplicate';
+        $receivedAt = $this->now();
+        $known = $this->storedEvent($provider, $eventId);
+        if ($known !== null) {
+            if ((string) $known['status'] !== 'received') {
+                return 'duplicate';
+            }
+
+            return $this->takeOverEvent($known, $receivedAt) ? $this->settle($provider, $event, (int) $known['id'], $receivedAt) : 'busy';
         }
         $rowId = $this->db->insert('payment_events', [
             'provider' => $provider,
@@ -423,12 +461,60 @@ final class PaymentService
             'order_id' => (int) ($event['order_id'] ?? 0) ?: null,
             'status' => 'received',
             'payload_hash' => $payloadHash !== '' ? $payloadHash : str_repeat('0', 64),
-            'received_at' => $this->now(),
+            'received_at' => $receivedAt,
         ]);
         if (!$rowId) {
-            // Eindeutiger Schlüssel griff (parallele Zustellung) – schon in Arbeit.
-            return 'duplicate';
+            // Entweder griff der eindeutige Schlüssel (parallele Zustellung), oder das Speichern scheiterte (4.4.6). Ohne
+            // Zeile ist nichts aufgenommen: Der Anbieter muss wiederholen, sonst bleibt eine bezahlte Bestellung offen.
+            $known = $this->storedEvent($provider, $eventId);
+
+            return $known === null ? 'error' : ((string) $known['status'] === 'received' ? 'busy' : 'duplicate');
         }
+
+        return $this->settle($provider, $event, (int) $rowId, $receivedAt);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function storedEvent(string $provider, string $eventId): ?array
+    {
+        $row = $this->db->get_row(
+            "SELECT id, status, received_at FROM {$this->prefix}payment_events WHERE provider = ? AND provider_event_id = ? LIMIT 1",
+            [$provider, $eventId]
+        );
+
+        return $row !== null ? (array) $row : null;
+    }
+
+    /**
+     * 4.4.6: ein nach einem Prozessabbruch auf `received` liegengebliebenes Ereignis übernehmen. Nur eine Zustellung
+     * gewinnt, weil `received_at` dabei neu gesetzt wird.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function takeOverEvent(array $row, string $receivedAt): bool
+    {
+        $since = strtotime((string) $row['received_at'] . ' UTC') ?: 0;
+        if (($this->clock)() - $since < self::EVENT_TAKEOVER_SECONDS) {
+            return false;
+        }
+
+        return $this->db->execute(
+            "UPDATE {$this->prefix}payment_events SET received_at = ? WHERE id = ? AND status = 'received' AND received_at = ?",
+            [$receivedAt, (int) $row['id'], (string) $row['received_at']]
+        )->rowCount() === 1;
+    }
+
+    /**
+     * Aufgenommenes Ereignis verarbeiten und abschließen. `$receivedAt` weist die eigene Aufnahme aus: Hat eine andere
+     * Zustellung das Ereignis inzwischen übernommen, wird hier nichts mehr verbucht.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function settle(string $provider, array $event, int $rowId, string $receivedAt): string
+    {
+        $eventId = (string) $event['event_id'];
         // SEC-410-04: Bestellstatus, Abo-Zuweisung und Folgeschritte (Rechnung, Webhooks) in einer Transaktion – bei einem
         // internen Fehler bleibt nichts halb verbucht, und die Wiederholung des Anbieters verarbeitet das Ereignis neu.
         $pdo = $this->transactionPdo();
@@ -437,8 +523,17 @@ final class PaymentService
         // W4.3: Vormerkung gilt nur für dieses Ereignis (auch nach einem Fehler im vorigen).
         $this->pendingAfterCancel = null;
         $this->pendingUnexpectedRenewal = null;
+        $this->pendingOpenCases = [];
+        $this->processing = true;
         try {
             $outcome = $this->process($provider, $event);
+            // 4.4.6: Endstatus in derselben Transaktion, sonst verbuchte eine Übernahme nach einem Abbruch zwischen Commit
+            // und Abschluss eine Verlängerung doppelt. Vorher prüfen, ob es sie noch gibt: Ohne Transaktion bliebe der
+            // Endstatus stehen, obwohl nichts verbucht ist.
+            if ($ownTransaction) {
+                self::assertTransactionAlive($pdo);
+            }
+            $this->closeEvent($outcome, $event, $rowId, $receivedAt);
             if ($ownTransaction) {
                 self::assertTransactionAlive($pdo);
                 $pdo->commit();
@@ -448,6 +543,7 @@ final class PaymentService
             $this->pendingRecurring = null;
             $this->pendingAfterCancel = null;
             $this->pendingUnexpectedRenewal = null;
+            $this->pendingOpenCases = [];
             if ($ownTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
@@ -456,30 +552,58 @@ final class PaymentService
             // entfernen, damit die Wiederholung des Anbieters (Antwort 500) erneut verarbeitet statt als Duplikat
             // verworfen wird – sonst bliebe eine bezahlte Bestellung dauerhaft offen.
             try {
-                $this->db->execute("DELETE FROM {$this->prefix}payment_events WHERE id = ?", [(int) $rowId]);
+                $this->db->execute("DELETE FROM {$this->prefix}payment_events WHERE id = ? AND status = 'received' AND received_at = ?", [$rowId, $receivedAt]);
             } catch (\Throwable $cleanup) {
-                // Audit 4.2.0 (AP-15): Bleibt der Eintrag stehen, verwirft die Wiederholung des Anbieters das Ereignis als
-                // Duplikat. Kritisch protokollieren (landet auch im Audit-Log), damit die Bestellung geprüft wird.
-                Logger::instance()->withChannel('payments')->critical('Zahlungsereignis bleibt als empfangen markiert; Wiederholung des Anbieters wird verworfen. Bestellung prüfen.', ['provider' => $provider, 'event' => $eventId, 'row' => (int) $rowId, 'exception' => $cleanup::class]);
+                // Audit 4.2.0 (AP-15): Bleibt der Eintrag stehen, greift erst eine Wiederholung nach EVENT_TAKEOVER_SECONDS.
+                // Kritisch protokollieren (landet auch im Audit-Log), damit die Bestellung geprüft wird.
+                Logger::instance()->withChannel('payments')->critical('Zahlungsereignis bleibt als empfangen markiert; erst eine spätere Wiederholung des Anbieters verarbeitet es. Bestellung prüfen.', ['provider' => $provider, 'event' => $eventId, 'row' => $rowId, 'exception' => $cleanup::class]);
             }
 
             return 'error';
+        } finally {
+            $this->processing = false;
         }
         $recurringError = $this->runPendingRecurring();
         $this->reportAfterCancel();
         $this->reportUnexpectedRenewal();
-        if ($recurringError !== '') {
-            $outcome['error'] = trim((string) ($outcome['error'] ?? '') . ' ' . $recurringError);
+        $openCases = $this->pendingOpenCases;
+        $this->pendingOpenCases = [];
+        foreach ($openCases as [$case, $data]) {
+            $this->reportOpenCase($case, $data);
         }
-        $this->db->update('payment_events', [
-            'status' => $outcome['status'],
-            // Audit 4.2.0 (AP-20.5, INFO-3): Fehlertexte der Anbieter (Stripe, Mollie) maskiert und ohne Steuerzeichen.
-            'error' => isset($outcome['error']) ? \CMS\Ops\Redactor::foreignText((string) $outcome['error'], 500) : null,
-            'order_id' => (int) ($outcome['order_id'] ?? $event['order_id'] ?? 0) ?: null,
-            'processed_at' => $this->now(),
-        ], ['id' => (int) $rowId]);
+        if ($recurringError !== '') {
+            $this->db->update('payment_events', ['error' => self::eventError(trim((string) ($outcome['error'] ?? '') . ' ' . $recurringError))], ['id' => $rowId]);
+        }
 
         return $outcome['status'];
+    }
+
+    /**
+     * @param array{status: string, error?: string, order_id?: int} $outcome
+     * @param array<string, mixed> $event
+     */
+    private function closeEvent(array $outcome, array $event, int $rowId, string $receivedAt): void
+    {
+        $closed = $this->db->execute(
+            "UPDATE {$this->prefix}payment_events SET status = ?, error = ?, order_id = ?, processed_at = ? WHERE id = ? AND status = 'received' AND received_at = ?",
+            [
+                $outcome['status'],
+                isset($outcome['error']) ? self::eventError((string) $outcome['error']) : null,
+                (int) ($outcome['order_id'] ?? $event['order_id'] ?? 0) ?: null,
+                $this->now(),
+                $rowId,
+                $receivedAt,
+            ]
+        )->rowCount();
+        if ($closed !== 1) {
+            throw new \RuntimeException('Zahlungsereignis wurde inzwischen von einer anderen Zustellung übernommen.');
+        }
+    }
+
+    /** Audit 4.2.0 (AP-20.5, INFO-3): Fehlertexte der Anbieter (Stripe, Mollie) maskiert und ohne Steuerzeichen. */
+    private static function eventError(string $error): string
+    {
+        return \CMS\Ops\Redactor::foreignText($error, 500);
     }
 
     /**
@@ -799,18 +923,35 @@ final class PaymentService
             Logger::instance()->withChannel('payments')->warning('Verlängerung mit abweichendem Betrag.', ['subscription' => (int) $subscription['id']]);
         }
         $baseNumber = preg_replace('/-V[0-9a-f]{6}$/', '', (string) $template['order_number']);
-        $id = $this->db->insert('orders', $copy + [
+        $id = $this->db->insert('orders', self::renewalAmounts($template) + $copy + [
             'order_number' => mb_substr($baseNumber, 0, 56) . '-V' . substr(hash('sha256', (string) $event['event_id']), 0, 6),
             'status' => 'paid',
             'provider' => $provider,
-            'provider_checkout_id' => mb_substr((string) $event['payment_ref'], 0, 255) ?: null,
+            // 4.4.6: Eine Folgebestellung hat keinen Checkout. Meldet Stripe den PaymentIntent, steht er hier; Erstattung und
+            // Rückbuchung nennen nur ihn, nicht die Rechnung aus `payment_ref`.
+            'provider_checkout_id' => mb_substr((string) (($event['intent_ref'] ?? '') ?: $event['payment_ref']), 0, 255) ?: null,
             'payment_ref' => mb_substr((string) $event['payment_ref'], 0, 200) ?: null,
             'paid_at' => self::localTime($now),
-            'notes' => 'Automatische Verlängerung',
+            'notes' => self::RENEWAL_NOTE,
             'created_at' => self::localTime($now),
         ]);
 
         return (int) $id;
+    }
+
+    /**
+     * Beträge der Folgebestellung, wenn der Betreiber seit der Vorlage zu oder von „Kleinunternehmer“ gewechselt hat (4.4.6).
+     *
+     * @param array<string, mixed> $template
+     * @return array{amount?: float, tax_amount?: float, total_amount?: float}
+     */
+    private static function renewalAmounts(array $template): array
+    {
+        try {
+            return InvoiceService::getInstance()->renewalAmounts($template);
+        } catch (\Throwable) {
+            return []; // Die Zahlung ist eingegangen; ohne lesbare Einstellungen gelten die Beträge der Vorlage.
+        }
     }
 
     /**
@@ -1044,32 +1185,34 @@ final class PaymentService
      * Seit 4.3.0 (W4.2, AP-08 INFO-4) nur, wenn die erstattete Bestellung die aktuelle Periode bezahlt hat: Gibt es eine
      * neuere bezahlte Bestellung desselben Kontos und Pakets (Verlängerung), läuft das Abo weiter. Seit 4.3.3 (Audit 4.3
      * F7-7) heißt „neuer“ später bezahlt, nicht größere ID ({@see newerPaidOrderExists()}).
+     * 4.4.6: Hat die Verwaltung eine bezahlte Bestellung schon von Hand auf erstattet oder storniert gesetzt, werden nur die
+     * fehlenden Schritte nachgeholt; der Status bleibt.
      *
      * @param array<string, mixed> $event
      * @return array{status: string, error?: string, order_id?: int}
      */
     private function refund(string $provider, array $event): array
     {
-        $order = null;
-        $paymentRef = (string) ($event['payment_ref'] ?? '');
-        if ($paymentRef !== '') {
-            $order = $this->findOrder('provider = ? AND (payment_ref = ? OR provider_checkout_id = ?)', [$provider, $paymentRef, $paymentRef]);
-        }
+        $found = $this->orderForRefund($provider, $event);
+        $order = $found['order'];
         if ($order === null) {
-            $found = $this->orderForEvent($provider, $event);
-            $order = $found['order'];
-            if ($order === null) {
-                return ['status' => 'failed', 'error' => (string) ($found['error'] ?? 'Bestellung unbekannt.')];
-            }
+            return ['status' => 'failed', 'error' => (string) ($found['error'] ?? 'Bestellung unbekannt.')];
         }
         $orderId = (int) $order['id'];
-        if (!self::canTransition((string) $order['status'], 'refunded') || !$this->transition($orderId, 'refunded')) {
+        $status = strtolower((string) $order['status']);
+        $catchUp = $status === 'refunded' || ($status === 'cancelled' && trim((string) ($order['paid_at'] ?? '')) !== '');
+        if (!$catchUp && (!self::canTransition($status, 'refunded') || !$this->transition($orderId, 'refunded'))) {
             return ['status' => 'ignored', 'order_id' => $orderId];
         }
 
+        $changed = !$catchUp;
         $reason = ($event['reason'] ?? '') === 'chargeback' ? 'Rückbuchung beim Zahlungsanbieter' : 'Erstattung beim Zahlungsanbieter';
         try {
-            InvoiceService::getInstance()->cancelForOrder($orderId, $reason);
+            $invoice = InvoiceService::getInstance()->cancelForOrder($orderId, $reason);
+            if (empty($invoice['success'])) {
+                Logger::instance()->withChannel('payments')->warning('Stornorechnung nach Erstattung nicht erstellt.', ['order_id' => $orderId, 'error' => (string) ($invoice['error'] ?? '')]);
+            }
+            $changed = $changed || (!empty($invoice['success']) && empty($invoice['skipped']));
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('payments')->warning('Stornorechnung nach Erstattung fehlgeschlagen.', ['order_id' => $orderId, 'exception' => $e->getMessage()]);
         }
@@ -1078,30 +1221,123 @@ final class PaymentService
         $planId = (int) ($order['plan_id'] ?? 0);
         // $order ist der Stand vor der Erstattung (paid_at, created_at unverändert).
         if ($this->newerPaidOrderExists($order)) {
+            if (!$changed) {
+                return ['status' => 'ignored', 'order_id' => $orderId];
+            }
             Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
 
             return ['status' => 'processed', 'order_id' => $orderId, 'error' => 'Erstattung einer früheren Periode: Das Abo läuft weiter, weil eine neuere Zahlung die aktuelle Periode deckt.'];
         }
+        // Beim Nachholen nur ein Abo, das aus einer Zahlung bei diesem Anbieter stammt: Ein inzwischen von Hand zugewiesenes
+        // Paket gehört nicht zu dieser Bestellung.
         $subscription = $userId > 0 ? $this->db->get_row(
-            "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND plan_id = ? ORDER BY id DESC LIMIT 1",
-            [$userId, $planId]
+            "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND status = 'active' AND plan_id = ?" . ($catchUp ? ' AND provider = ?' : '') . ' ORDER BY id DESC LIMIT 1',
+            $catchUp ? [$userId, $planId, $provider] : [$userId, $planId]
         ) : null;
         if ($subscription !== null) {
             $subscription = (array) $subscription;
-            if ((string) ($subscription['provider_subscription_id'] ?? '') !== '') {
-                $this->cancelRecurring($subscription, false);
-            }
-            $this->db->update('user_subscriptions', [
-                'status' => 'cancelled',
-                'cancelled_at' => self::localTime(($this->clock)()),
-                'end_date' => self::localTime(($this->clock)()),
-                'next_billing_date' => null,
-            ], ['id' => (int) $subscription['id']]);
+            // Bedingt, damit zwei gleichzeitige Meldungen (Erstattung und Rückbuchung) das Abo nur einmal beenden.
+            $now = self::localTime(($this->clock)());
+            $ended = $this->db->execute(
+                "UPDATE {$this->prefix}user_subscriptions SET status = 'cancelled', cancelled_at = ?, end_date = ?, next_billing_date = NULL WHERE id = ? AND status = 'active'",
+                [$now, $now, (int) $subscription['id']]
+            )->rowCount() === 1;
+            $subscription = $ended ? $subscription : null;
+        }
+        if (!$changed && $subscription === null) {
+            return ['status' => 'ignored', 'order_id' => $orderId];
+        }
+        if ($subscription !== null) {
+            $this->endRecurring($subscription, 'refund');
             Hooks::doAction('cms_subscription_ended', (int) $subscription['id'], $userId, $provider);
         }
         Hooks::doAction('cms_payment_refunded', $orderId, $provider, $event);
 
         return ['status' => 'processed', 'order_id' => $orderId];
+    }
+
+    /**
+     * 4.4.6: Bestellung zu einer Erstattung oder Rückbuchung. Abo-Zahlungen von Stripe stehen mit der Rechnungs-ID an der
+     * Bestellung, gemeldet wird der PaymentIntent; fehlt die Rechnung im Ereignis, wird sie beim Anbieter nachgeschlagen.
+     *
+     * @param array<string, mixed> $event
+     * @return array{order: ?array<string, mixed>, error?: string}
+     */
+    private function orderForRefund(string $provider, array $event): array
+    {
+        $paymentRef = (string) ($event['payment_ref'] ?? '');
+        $invoiceRef = (string) ($event['invoice_ref'] ?? '');
+        $order = $this->orderByReference($provider, [$paymentRef, $invoiceRef]);
+        if ($order !== null) {
+            return ['order' => $order];
+        }
+        $found = $this->orderForEvent($provider, $event);
+        if ($found['order'] !== null) {
+            // Bedient ein Stripe-Konto mehrere Shops, kann dieselbe Bestell-ID eine fremde Zahlung sein.
+            $ownRef = (string) ($found['order']['payment_ref'] ?? '');
+            if ($paymentRef === '' || $ownRef === '' || $ownRef === $paymentRef) {
+                return $found;
+            }
+        }
+        $gateway = $this->gateway($provider);
+        if (!$gateway instanceof StripeGateway) {
+            return ['order' => null, 'error' => (string) ($found['error'] ?? 'Bestellung unbekannt.')];
+        }
+        $denied = false;
+        if ($invoiceRef === '') {
+            $lookup = self::requireAnswer($gateway->invoiceForPayment($paymentRef));
+            $invoiceRef = $lookup['ref'];
+            $denied = $lookup['denied'];
+            $order = $this->orderByReference($provider, [$invoiceRef]);
+            if ($order !== null) {
+                return ['order' => $order];
+            }
+        }
+        $lookup = self::requireAnswer($gateway->subscriptionForInvoice($invoiceRef));
+        $subscriptionId = $lookup['ref'];
+        $denied = $denied || $lookup['denied'];
+        // Nur bei einem hier geführten Abo melden: Andere Zahlungen desselben Stripe-Kontos gehen diese Website nichts an.
+        if ($denied || $this->subscriptionFor($provider, $subscriptionId) !== null) {
+            $this->noteOpenCase('refund_unmatched', [
+                'provider' => $provider,
+                'reason' => $denied ? 'denied' : 'no_order',
+                'payment_ref' => $paymentRef,
+                'subscription_id' => $subscriptionId,
+                'amount_cents' => (int) ($event['amount_cents'] ?? 0),
+                'currency' => (string) ($event['currency'] ?? ''),
+            ]);
+        }
+
+        return ['order' => null, 'error' => $denied ? 'Bestellung unbekannt: Der Stripe-Schlüssel darf Zahlungen und Rechnungen nicht lesen.' : 'Bestellung unbekannt.'];
+    }
+
+    /**
+     * @param list<string> $references
+     * @return array<string, mixed>|null
+     */
+    private function orderByReference(string $provider, array $references): ?array
+    {
+        $references = array_values(array_unique(array_filter($references, static fn (string $ref): bool => $ref !== '')));
+        if ($references === []) {
+            return null;
+        }
+        $marks = implode(', ', array_fill(0, count($references), '?'));
+
+        return $this->findOrder("provider = ? AND (payment_ref IN ({$marks}) OR provider_checkout_id IN ({$marks}))", [$provider, ...$references, ...$references]);
+    }
+
+    /**
+     * @param array{ref: string, retry: bool, denied: bool} $lookup
+     * @return array{ref: string, retry: bool, denied: bool}
+     */
+    private static function requireAnswer(array $lookup): array
+    {
+        if ($lookup['retry']) {
+            // Führt zu Antwort 500, der Anbieter stellt das Ereignis erneut zu.
+            throw new \RuntimeException('Zahlungsanbieter beim Zuordnen der Erstattung nicht erreichbar.');
+        }
+
+        return $lookup;
     }
 
     /**
@@ -1138,9 +1374,11 @@ final class PaymentService
     /**
      * Release-Prüfung 4.1.0 (FUN-410-21): wiederkehrendes Abo beim Anbieter beenden (Tarifwechsel, Kündigung,
      * Erstattung). Ohne Anbieter-Abo gibt es nichts zu tun.
+     * 4.4.6: `not_found` heißt, der Anbieter kennt das Abo unter keinem Kunden des Kontos. Das gilt als beendet, damit sich
+     * ein dort schon gelöschtes Abo hier noch kündigen lässt, löst aber einen Alarm zum Nachprüfen aus.
      *
      * @param array<string, mixed> $subscription Zeile aus user_subscriptions
-     * @return array{success: bool, error?: string}
+     * @return array{success: bool, error?: string, not_found?: bool}
      */
     public function cancelRecurring(array $subscription, bool $atPeriodEnd): array
     {
@@ -1154,23 +1392,211 @@ final class PaymentService
             return ['success' => false, 'error' => 'Zahlungsanbieter nicht konfiguriert.'];
         }
         $context = ['at_period_end' => $atPeriodEnd];
-        // Mollie braucht die Kunden-ID; sie steckt in der letzten Zahlung des Kontos bei diesem Anbieter.
-        $paymentId = $this->db->get_var(
-            "SELECT COALESCE(NULLIF(payment_ref, ''), provider_checkout_id) FROM {$this->prefix}orders
-              WHERE user_id = ? AND provider = ? AND status IN ('paid', 'refunded') ORDER BY id DESC LIMIT 1",
-            [(int) ($subscription['user_id'] ?? 0), $provider]
-        );
-        if (is_string($paymentId) && $paymentId !== '') {
-            $context['payment_id'] = $paymentId;
+        $paymentIds = $this->paymentIdsFor($provider, $subscription);
+        if ($paymentIds !== []) {
+            $context['payment_id'] = $paymentIds[0];
+            $context['payment_ids'] = $paymentIds;
         }
         $result = $gateway->cancelRecurring($providerId, $context);
         if (empty($result['success'])) {
             Logger::instance()->withChannel('payments')->warning('Abo beim Anbieter nicht beendet.', [
                 'subscription_id' => (int) ($subscription['id'] ?? 0), 'provider' => $provider, 'error' => (string) ($result['error'] ?? ''),
             ]);
+        } elseif (!empty($result['not_found']) && self::expectsRenewal($subscription)) {
+            $this->noteOpenCase('recurring_open', ['provider' => $provider, 'subscription_id' => $providerId, 'reason' => 'not_found', 'occasion' => '']);
         }
 
         return $result;
+    }
+
+    /**
+     * Zahlungen des Kontos, aus denen Mollie den Kunden des Abos nennt. Jeder Checkout hat einen eigenen Kunden, und beim
+     * Tarifwechsel ist die neueste Bestellung schon die des neuen Abos (4.4.6). Erstbestellungen zuerst, dasselbe Paket
+     * zuerst; Verlängerungen nur als Ersatz, falls die Erstbestellung fehlt.
+     *
+     * @param array<string, mixed> $subscription
+     * @return list<string>
+     */
+    private function paymentIdsFor(string $provider, array $subscription): array
+    {
+        $rows = $this->db->get_results(
+            "SELECT COALESCE(NULLIF(payment_ref, ''), provider_checkout_id) AS reference FROM {$this->prefix}orders
+              WHERE user_id = ? AND provider = ? AND (status IN ('paid', 'refunded') OR paid_at IS NOT NULL)
+              ORDER BY CASE WHEN notes = ? THEN 1 ELSE 0 END, CASE WHEN plan_id = ? THEN 0 ELSE 1 END, id DESC LIMIT " . self::CUSTOMER_LOOKUP_LIMIT,
+            [(int) ($subscription['user_id'] ?? 0), $provider, self::RENEWAL_NOTE, (int) ($subscription['plan_id'] ?? 0)]
+        );
+        $ids = array_map(static fn (mixed $row): string => (string) (((array) $row)['reference'] ?? ''), $rows);
+
+        return array_values(array_unique(array_filter($ids, static fn (string $id): bool => $id !== '')));
+    }
+
+    /**
+     * Bucht der Anbieter dieses Abo nach hiesigem Stand noch ab?
+     *
+     * @param array<string, mixed> $subscription
+     */
+    private static function expectsRenewal(array $subscription): bool
+    {
+        return strtolower((string) ($subscription['status'] ?? '')) !== 'cancelled' && empty($subscription['cancelled_at']);
+    }
+
+    /**
+     * 4.4.6: Anbieter-Abo beenden, wenn der Vorgang hier in jedem Fall weiterläuft (Tarifwechsel, Erstattung,
+     * Kontolöschung). Scheitert das, bucht der Anbieter weiter ab; das meldet der Alarm `payment.recurring_open:<abo>`.
+     *
+     * @param array<string, mixed> $subscription Zeile aus user_subscriptions
+     * @param string $occasion plan_change | refund | user_deleted
+     */
+    public function endRecurring(array $subscription, string $occasion): bool
+    {
+        $providerId = (string) ($subscription['provider_subscription_id'] ?? '');
+        if ($providerId === '') {
+            return true;
+        }
+        try {
+            $success = !empty($this->cancelRecurring($subscription, false)['success']);
+        } catch (\Throwable $e) {
+            $success = false;
+            Logger::instance()->withChannel('payments')->warning('Abo beim Anbieter nicht beendet.', ['subscription_id' => (int) ($subscription['id'] ?? 0), 'exception' => $e::class]);
+        }
+        if (!$success && self::expectsRenewal($subscription)) {
+            $this->noteOpenCase('recurring_open', ['provider' => (string) ($subscription['provider'] ?? ''), 'subscription_id' => $providerId, 'reason' => 'failed', 'occasion' => $occasion]);
+        }
+
+        return $success;
+    }
+
+    /**
+     * 4.4.6: vor dem endgültigen Löschen eines Kontos alle Anbieter-Abos beenden, solange Bestellungen und Abo-ID noch
+     * zuzuordnen sind. Ein weiterer Aufruf für dasselbe Konto tut nichts mehr (Löschantrag, danach Kontolöschung). Wirft nie:
+     * Die Löschung läuft weiter, offene Abos meldet ein Alarm.
+     *
+     * @return list<string> Abos, die beim Anbieter noch laufen (`stripe sub_…`)
+     */
+    public function endRecurringForUser(int $userId): array
+    {
+        if (isset($this->endedForUser[$userId])) {
+            return $this->endedForUser[$userId];
+        }
+        $this->endedForUser[$userId] = [];
+        $failed = false;
+        try {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND provider IS NOT NULL AND provider_subscription_id IS NOT NULL AND provider_subscription_id <> ''
+                  ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC",
+                [$userId]
+            );
+            foreach ($rows as $row) {
+                $row = (array) $row;
+                $live = self::expectsRenewal($row);
+                // Hier schon gekündigte Abos nur nebenbei prüfen, nicht gegen einen gestörten Anbieter.
+                if (!$live && $failed) {
+                    continue;
+                }
+                $ended = $this->endRecurring($row, 'user_deleted');
+                $failed = $failed || !$ended;
+                if ($live && !$ended) {
+                    $this->endedForUser[$userId][] = $row['provider'] . ' ' . $row['provider_subscription_id'];
+                } elseif ($live) {
+                    // Scheitert die Löschung danach, stimmt das Abo mit dem Anbieter überein: läuft aus, keine Verlängerung.
+                    $this->db->update('user_subscriptions', ['cancelled_at' => self::localTime(($this->clock)()), 'next_billing_date' => null], ['id' => (int) $row['id']]);
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('payments')->warning('Anbieter-Abos vor der Kontolöschung nicht geprüft.', ['user_id' => $userId, 'exception' => $e::class]);
+        }
+
+        return $this->endedForUser[$userId];
+    }
+
+    /** Hinweis für die Verwaltung nach dem Löschen von Konten; '' ohne offene Anbieter-Abos. */
+    public function openRecurringNotice(int ...$userIds): string
+    {
+        $open = array_merge([], ...array_map(fn (int $userId): array => $this->endedForUser[$userId] ?? [], array_values($userIds)));
+
+        return $open === [] ? '' : ' Achtung: Beim Zahlungsanbieter läuft noch ' . implode(', ', $open) . '. Bitte dort von Hand beenden.';
+    }
+
+    /**
+     * @param array<string, int|string> $data
+     */
+    private function noteOpenCase(string $case, array $data): void
+    {
+        if ($this->processing) {
+            $this->pendingOpenCases[] = [$case, $data];
+
+            return;
+        }
+        $this->reportOpenCase($case, $data);
+    }
+
+    /**
+     * @param array<string, int|string> $data
+     */
+    private function reportOpenCase(string $case, array $data): void
+    {
+        try {
+            ($this->openCase)($case, $data);
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('payments')->warning('Alarm zu einem offenen Fall beim Zahlungsanbieter nicht ausgelöst.', ['case' => $case, 'provider' => (string) ($data['provider'] ?? ''), 'exception' => $e::class]);
+        }
+    }
+
+    /**
+     * Alarm `payment.recurring_open:<abo>` (warning, Quelle `payment`): Ein Abo wurde hier beendet, beim Anbieter ist das
+     * nicht gelungen (`failed`) oder nicht nachweisbar (`not_found`).
+     *
+     * @param array<string, int|string> $case provider, subscription_id, reason, occasion
+     */
+    public static function raiseRecurringOpen(array $case, ?\CMS\Services\Alerts\AlertService $alerts = null): \CMS\Services\Alerts\AlertOutcome
+    {
+        $subscriptionId = (string) $case['subscription_id'];
+        $occasion = match ((string) ($case['occasion'] ?? '')) {
+            'plan_change' => ' nach einem Paketwechsel',
+            'refund' => ' nach einer Erstattung',
+            'user_deleted' => ' beim Löschen des Kontos',
+            default => '',
+        };
+
+        return self::raiseOpen('recurring_open', $subscriptionId, 'Abo beim Zahlungsanbieter prüfen: ' . $subscriptionId, $case['reason'] === 'failed'
+            ? 'Das Abo ' . $subscriptionId . ' konnte' . $occasion . ' beim Zahlungsanbieter (' . $case['provider'] . ') nicht beendet werden und wird dort weiter abgebucht. Das Abo beim Anbieter von Hand beenden und den Alarm danach bestätigen.'
+            : 'Der Zahlungsanbieter (' . $case['provider'] . ') kennt das Abo ' . $subscriptionId . ' unter keinem Kunden des Kontos. Es kann dort schon beendet sein. Beim Anbieter nachsehen, ein laufendes Abo beenden und den Alarm danach bestätigen.', $case, $alerts);
+    }
+
+    /**
+     * Alarm `payment.refund_unmatched:<zahlung>` (warning, Quelle `payment`): vollständige Erstattung oder Rückbuchung ohne
+     * auffindbare Bestellung. Fehlt nur das Leserecht des Schlüssels, gilt ein gemeinsamer Alarm (`…:access`).
+     *
+     * @param array<string, int|string> $case provider, reason, payment_ref, subscription_id, amount_cents, currency
+     */
+    public static function raiseRefundUnmatched(array $case, ?\CMS\Services\Alerts\AlertService $alerts = null): \CMS\Services\Alerts\AlertOutcome
+    {
+        $reference = (string) $case['payment_ref'];
+        $amount = number_format(((int) $case['amount_cents']) / 100, 2, ',', '.') . ' ' . $case['currency'];
+        $denied = $case['reason'] === 'denied';
+
+        return self::raiseOpen('refund_unmatched', $denied ? 'access' : $reference, 'Erstattung ohne Bestellung: ' . $reference, $denied
+            ? 'Der Zahlungsanbieter (' . $case['provider'] . ') meldet eine Erstattung oder Rückbuchung über ' . $amount . ' (' . $reference . '). Sie lässt sich keiner Bestellung zuordnen, weil der hinterlegte Schlüssel Zahlungen und Rechnungen nicht lesen darf. Leserechte für PaymentIntents und Invoices ergänzen, Bestellung, Rechnung und Abo prüfen und den Alarm danach bestätigen.'
+            : 'Der Zahlungsanbieter (' . $case['provider'] . ') meldet eine Erstattung oder Rückbuchung über ' . $amount . ' (' . $reference . ') zum Abo ' . $case['subscription_id'] . ', zu der es hier keine Bestellung gibt. Rechnung und Abo prüfen und den Alarm danach bestätigen.', $case, $alerts);
+    }
+
+    /**
+     * @param array<string, int|string> $context
+     */
+    private static function raiseOpen(string $type, string $reference, string $title, string $message, array $context, ?\CMS\Services\Alerts\AlertService $alerts): \CMS\Services\Alerts\AlertOutcome
+    {
+        try {
+            Logger::instance()->withChannel('payments')->warning($title, ['case' => $type, 'provider' => (string) $context['provider'], 'reason' => (string) $context['reason']]);
+        } catch (\Throwable) {
+            // Protokoll darf den Alarm nicht verhindern.
+        }
+        $alerts ??= \CMS\Services\Alerts\AlertService::instance();
+        if (!$alerts->available()) {
+            return \CMS\Services\Alerts\AlertOutcome::Rejected;
+        }
+        $suffix = substr((string) preg_replace('/[^a-z0-9_.-]/u', '_', mb_strtolower($reference)), 0, 60);
+
+        return $alerts->raise(new \CMS\Services\Alerts\Alert('payment.' . $type . ':' . ($suffix !== '' ? $suffix : 'unknown'), 'payment', 'warning', mb_substr($title, 0, 150), $message, $context));
     }
 
     /**
@@ -1209,6 +1635,64 @@ final class PaymentService
     }
 
     // ── Admin ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * 4.4.6: Was nach einem von Hand gesetzten „erstattet“ oder „storniert“ einer bezahlten Bestellung noch offen ist. Die
+     * Verwaltung ändert nur den Status; Rechnung, Abo und Geld bleiben sonst unbemerkt stehen.
+     *
+     * @return list<string>
+     */
+    public function openStepsForOrder(int $orderId): array
+    {
+        $order = $this->findOrder('id = ?', [$orderId]);
+        if ($order === null) {
+            return [];
+        }
+        $steps = [];
+        $invoice = InvoiceService::getInstance()->activeInvoiceNumberForOrder($orderId);
+        if ($invoice !== null) {
+            $steps[] = 'Rechnung ' . $invoice . ' stornieren (Abos → Rechnungen)';
+        }
+        $userId = (int) ($order['user_id'] ?? 0);
+        $active = $userId > 0 && !$this->newerPaidOrderExists($order) && $this->db->get_var(
+            "SELECT id FROM {$this->prefix}user_subscriptions WHERE user_id = ? AND plan_id = ? AND status = 'active' LIMIT 1",
+            [$userId, (int) ($order['plan_id'] ?? 0)]
+        ) !== null;
+        if ($active) {
+            $steps[] = 'das aktive Abo des Kontos unter „Aktive Zuweisungen“ beenden';
+        }
+        $provider = (string) ($order['provider'] ?? '');
+        if ($provider !== '') {
+            $steps[] = 'den Betrag bei ' . (isset($this->gateways[$provider]) ? $this->gateways[$provider]->label() : $provider) . ' erstatten, falls noch nicht geschehen';
+        }
+
+        return $steps;
+    }
+
+    /**
+     * 4.4.6: Bis wann eine unbezahlte Bestellung noch bezahlt werden kann (Unix-Zeit), 0 = nicht (mehr). Ohne die Bestellung
+     * ließe sich eine späte Zahlung nicht zuordnen, und ein dabei angelegtes Abo liefe beim Anbieter weiter. Meldet der
+     * Anbieter das Ende des Checkouts, ist sie sofort frei, sonst nach {@see CHECKOUT_OPEN_DAYS} Tagen.
+     *
+     * @param array<string, mixed> $order Zeile aus orders
+     */
+    public function checkoutOpenUntil(array $order): int
+    {
+        if (trim((string) ($order['provider_checkout_id'] ?? '')) === '' || trim((string) ($order['paid_at'] ?? '')) !== '') {
+            return 0;
+        }
+        $until = (strtotime((string) ($order['created_at'] ?? '')) ?: 0) + self::CHECKOUT_OPEN_DAYS * 86400;
+        if ($until <= ($this->clock)()) {
+            return 0;
+        }
+        $marks = implode(', ', array_fill(0, count(self::CHECKOUT_END_EVENTS), '?'));
+        $ended = $this->db->get_var(
+            "SELECT id FROM {$this->prefix}payment_events WHERE order_id = ? AND provider = ? AND status IN ('processed', 'ignored') AND type IN ({$marks}) LIMIT 1",
+            [(int) ($order['id'] ?? 0), (string) ($order['provider'] ?? ''), ...self::CHECKOUT_END_EVENTS]
+        );
+
+        return $ended === null ? $until : 0;
+    }
 
     /**
      * @return list<array<string, mixed>>

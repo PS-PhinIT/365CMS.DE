@@ -1,13 +1,13 @@
 # 365CMS Projektdokumentation | Admin: Abo-System & Einstellungen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/subscription-settings` (Alt-Route `/admin/subscriptions` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_sub_settings`
 
 ## English (summary)
 
 The subscription system consists of `CMS\SubscriptionManager` (`CMS/core/SubscriptionManager.php`), the tables `cms_subscription_plans`, `cms_user_subscriptions`, `cms_subscription_usage`, `cms_orders`, group plans via `cms_user_groups.plan_id`, and a set of core modules (`subscriptions`, `subscription_limits`, `subscription_member_area`, `subscription_ordering`, `subscription_public_pricing`, plus the three admin page modules). The settings page `/admin/subscription-settings` (`SubscriptionSettingsModule`) stores the master switches and the default plan; those switches are the legacy settings behind the core modules.
 
-Resolution order of a user's plan: active direct subscription → plan of an active group → first plan in the table (fallback "free").
+Resolution order of a user's plan: active direct subscription → plan of an active group → free plan (active, both prices 0, slug `free` first). Without a free plan the account has no plan (since 4.4.6).
 
 ## Deutsch
 
@@ -54,7 +54,7 @@ Diese Schalter sind die *Legacy-Settings* der gleichnamigen Core-Module. Der Mod
 
 | Methode | Zweck |
 |---|---|
-| `getUserSubscription(int $userId)` | Aktives Paket ermitteln: direktes Abo (`active`, `end_date` leer oder in der Zukunft; Vergleich in der PHP-/Datenbank-Ortszeit) → Paket einer aktiven Gruppe (teuerstes zuerst) → erster Paket-Datensatz als Fallback |
+| `getUserSubscription(int $userId)` | Aktives Paket ermitteln: direktes Abo (`active`, `end_date` leer oder in der Zukunft; Vergleich in der PHP-/Datenbank-Ortszeit) → Paket einer aktiven Gruppe (teuerstes zuerst) → kostenloses Paket (aktiv, beide Preise 0; zuerst der Slug `free`, sonst nach Sortierung) → `null` |
 | `isLimitEnforcementEnabled()` | Modul `subscription_limits` aktiv? |
 | `canAccessPlugin($userId, $slug)` | Prüft `plugin_<slug>` des Pakets (z. B. `plugin_events`); ohne Limitdurchsetzung immer `true` |
 | `checkLimit($userId, $resource)` | Liest `limit_<resource>` des Pakets (`experts`, `companies`, `events`, `speakers`, `storage_mb`) und vergleicht mit der aktuellen Nutzung: `-1` = unbegrenzt, `0` = gesperrt, sonst `Nutzung < Limit` |
@@ -76,7 +76,7 @@ if (!$subs->canAccessPlugin($userId, 'events') || !$subs->checkLimit($userId, 'e
 ### Hinweise
 
 - Ist die Limitdurchsetzung aus, gelten keine Paketgrenzen: auch nicht für Free-Benutzer.
-- Der Fallback „erster Paket-Datensatz“ setzt voraus, dass das kostenlose Paket zuerst angelegt wurde (bei `seed_defaults` der Fall).
+- Konten ohne Abo und ohne Gruppenpaket erhalten nur ein kostenloses Paket (`seed_defaults` legt „Free“ an). Gibt es keines, haben sie kein Paket: Plugin-Freigaben und Limits verweigern dann den Zugriff. Bis 4.4.5 galt ersatzweise das günstigste kostenpflichtige Paket. Sollen solche Konten bestimmte Leistungen haben, ein Paket zum Preis 0 anlegen oder unter *Standardpaket* eines für neue Konten festlegen.
 - Zahlungen werden nicht aus dem Rücksprung, sondern erst nach einem verifizierten Anbieter-Webhook als bezahlt gebucht; siehe [PAYMENTS.md](PAYMENTS.md).
 - Zeitspalten von Abo, Bestellung und Zahlung folgen bewusst zwei Darstellungen: `current_period_end` und das Ereignisprotokoll stehen in UTC; `start_date`, `end_date`, `next_billing_date`, `cancelled_at`, `created_at` und `paid_at` in PHP-/Datenbank-Ortszeit. `NOW()`-Vergleiche greifen daher auf die Ortszeitspalten zu. Details und die Abgrenzung der Provider-Zeit stehen in [PAYMENTS.md](PAYMENTS.md).
 

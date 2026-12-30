@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -68,11 +68,11 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_prepare_page_save_payload` | Filter | `$payload, $post, $id, $userId` |
-| `cms_after_page_save` | Action | `$id, $payload, $post` |
+| `cms_after_page_save` | Action | `$id, $payload, $post`; seit 4.4.6 beim Speichern im Editor einzeln abgesichert: Eine Ausnahme bricht die übrigen Callbacks nicht ab und macht das Speichern nicht ungeschehen, die Meldung nennt die gescheiterte Folgeaktion |
 | `cms_after_page_copy_de_to_en` | Action | `$id, $payload, $userId` |
 | `page_deleted` | Action | `$id` |
 | `cms_prepare_post_save_payload` | Filter | `$payload, $post, $id, $userId` |
-| `cms_after_post_save` | Action | `$id, $payload, $post` |
+| `cms_after_post_save` | Action | `$id, $payload, $post`; seit 4.4.6 beim Speichern im Editor einzeln abgesichert: Eine Ausnahme bricht die übrigen Callbacks nicht ab und macht das Speichern nicht ungeschehen, die Meldung nennt die gescheiterte Folgeaktion |
 | `cms_after_post_copy_de_to_en` | Action | `$id, $data, $userId` |
 | `post_deleted` | Action | `$id` |
 | `cms_prepare_hub_settings_payload` | Filter | `$settings, $post, $id` |
@@ -141,6 +141,8 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
 | `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |
 | `plugin_activated`, `plugin_deactivated`, `plugin_before_delete`, `plugin_deleted` | Action | `$slug`; seit 4.3.0 entwarnen `plugin_deactivated` und `plugin_deleted` die offenen Alarme der Quelle `plugin:<slug>`. Die automatische Deaktivierung beim Laden (Startdatei fehlt, Ladefehler) feuert `plugin_deactivated` nicht; die Alarme entwarnt der Core dort selbst (seit 4.3.2) |
+| `cms_admin_oversized_post_message` | Filter | `string $message, int $limitBytes, string $path`; seit 4.4.6, Meldung in der Verwaltung, wenn eine Anfrage `post_max_size` überschreitet (reiner Text) |
+| `cms_modules_updated` | Action | `array<string, bool> $effective`; seit 4.4.6, nach dem Speichern der Modulschalter (`CoreModuleService::updateModuleStates()`); der Core verwirft dabei die gespeicherten Sitemaps |
 | `plugin_installed` | Action | – (wird seit 4.3.4 nicht mehr ausgelöst: der einzige Auslöser war der ungenutzte ZIP-Upload `PluginManager::installPlugin(array)`; der Marketplace löst ihn nie aus) |
 | `user_registered` | Action | `$userId` |
 | `user_email_verified` | Action | `$userId` (Adresse per Link aus `/cms-verify-email` bestätigt; seit 4.0.0) |
@@ -305,7 +307,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_payment_failed` | Action | `int $orderId` (bei fehlgeschlagener Abo-Verlängerung seit 4.1.9 die letzte Bestellung des Abos, nur ohne Vorlage 0), `string $provider, array $event` (bei Verlängerungen mit `renewal => true`, `subscription_row_id`) |
 | `cms_subscription_renewed` | Action | `int $subscriptionRowId, int $userId, int $renewalOrderId, int $periodEnd, bool $testMode` |
 | `cms_subscription_ended` | Action | `int $subscriptionRowId, int $userId, string $provider`; Abo beim Anbieter beendet |
-| `cms_payment_refunded` | Action | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. |
+| `cms_payment_refunded` | Action | `int $orderId, string $provider, array<string,mixed> $event` | Vollständige Erstattung oder Rückbuchung; nach Statuswechsel zu `refunded`, Storno-Rechnung und Beenden des zugehörigen Abos (`cms_subscription_ended` läuft vorher). Das normalisierte `$event` enthält die Anbieter-Ereignisdaten; Teilerstattungen lösen den Hook nicht aus. Seit 4.4.6 läuft er auch, wenn die Anbieter-Meldung für eine schon von Hand auf `refunded` oder `cancelled` gesetzte Bestellung fehlende Schritte nachholt. |
 | `cms_subscription_renewal_unbilled` | Action | `int $subscriptionRowId, int $userId, string $provider, array $event`; Verlängerung verbucht, aber keine Folgebestellung/Rechnung möglich (keine bezahlte oder erstattete Vorlagebestellung; seit 4.1.9) |
 | `cms_subscription_cancelled_by_member` | Action | `int $subscriptionRowId, int $userId`; Mitglied hat gekündigt, Zugang bis Periodenende (seit 4.1.7) |
 | `cms_subscription_ended` | Action | `int $subscriptionRowId, int $userId`; Admin hat das Abo unter *Bestellungen* sofort beendet (seit 4.4.4) |
@@ -318,7 +320,7 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_api_client_changed` | Action | `int $clientId, string $action`; 4.4.0: Integration angelegt, geändert, erneuert, widerrufen oder gelöscht (`created`, `updated`, `rotated`, `revoked`, `deleted`) |
 | `cms_cron_feeds` / `cms_cron_<name>` | Action | keine (über `cron.php --task=…`) |
 | `cms_cli_commands` | Filter | `array<string, Command> $commands` (beginnt leer), `array<string, Command> $core` (vorhandene Befehle, nur zum Lesen); seit 4.3.0: Konsolenbefehle `<namensraum>:<aktion>` aus Plugins. Core-Namensräume, ungültige Namen und Werte ohne `CMS\Cli\Command` werden verworfen, seit 4.3.2 auch Befehle mit unbekanntem oder werfendem `preflightProfile()` ([CLI.md](CLI.md#erweiterung-durch-plugins)) |
-| `cms_importer_content_reset` | Action | – | Plugin `cms-importer`: nach erfolgreicher globaler Bereinigung, nachdem Beiträge/Seiten und abhängige Daten sowie Cache und Sitemaps behandelt wurden. Keine Argumente; Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
+| `cms_importer_content_reset` | Action | `string $scope` (seit 4.4.6) | Plugin `cms-importer`: nach erfolgreicher Bereinigung, nachdem Inhalte und abhängige Daten sowie Cache und Sitemaps behandelt wurden. `$scope` nennt den Umfang: `content` (Beiträge und Seiten), seit 4.4.6 auch `posts` und `pages`; nur bei `content` sind beide Bereiche leer. Verbraucherfehler brechen den bereits abgeschlossenen Reset nicht ab. |
 | `cms_importer_step_seconds` | Filter | `float $seconds` | Plugin `cms-importer` (3.2.0, 365CMS 4.3.0): Zeitbudget eines Importschritts, Standard `20.0`, mindestens `1.0`. Nach Ablauf beginnt der Schritt keinen neuen Eintrag mehr (mindestens einer läuft immer); nach dem doppelten Budget bleiben weitere Bilder des laufenden Eintrags extern verlinkt. Den nächsten Schritt sendet die Oberfläche. Bleibt der Wert unter dem Timeout des Proxys (nginx: 60 s), endet kein Schritt mit 504. |
 | `cms_importer_image_budget_seconds` | Filter | `float $seconds` | Plugin `cms-importer`: Zeitbudget des Bildlade-Schritts je Importlauf, Standard `120.0`. Der Wert wird als `float` ausgewertet; `0` oder ein negativer Wert deaktiviert die Zeitbudget-Prüfung. Er läuft je Prüfung gegen die seit Beginn vergangene Zeit; getrennt davon gilt je Remote-Bild ein Timeout von 10 Sekunden. |
 

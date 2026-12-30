@@ -1,6 +1,6 @@
 <?php
 /**
- * Inhaltstyp-Provider „Downloads“ (`download`): Papierkorb.
+ * Inhaltstyp-Provider „Downloads“ (`download`): Papierkorb und Sitemap.
  *
  * In den Papierkorb verschiebt die Downloads-Verwaltung selbst (vorheriger Status, Zeitpunkt, Benutzer).
  * Endgültiges Löschen entfernt Versionen samt Dateien, Eigenschaften, Verwendungsindex und Statistik; ist der
@@ -13,6 +13,10 @@ declare(strict_types=1);
 
 namespace CMS\Services\Downloads;
 
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\ContentTypes\SitemapEntryProvider;
 use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashProvider;
 use CMS\Services\ContentTypes\TrashResult;
@@ -21,7 +25,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class DownloadContentProvider implements TrashProvider
+final class DownloadContentProvider implements TrashProvider, SitemapEntryProvider
 {
     public const TYPE = 'download';
 
@@ -38,6 +42,38 @@ final class DownloadContentProvider implements TrashProvider
     public function capability(): string
     {
         return 'manage_downloads';
+    }
+
+    /** Übersicht und Einzelseiten (4.4.6): nur veröffentlicht, ohne `noindex` und für alle freigegeben; andere Sprachen nur mit eigener Fassung. */
+    public function sitemapEntries(): iterable
+    {
+        $service = DownloadService::getInstance();
+        if (!$service->isAvailable()) {
+            return;
+        }
+        $repo = $service->repository();
+        $now = date('Y-m-d H:i:s');
+        $lastId = 0;
+        do {
+            $rows = $repo->fetchAll(
+                'SELECT id, slug, updated_at, published_at FROM ' . $repo->table('downloads_items')
+                . " WHERE id > ? AND status = 'published' AND access_level = 'public' AND seo_noindex = 0 AND (published_at IS NULL OR published_at <= ?) ORDER BY id ASC LIMIT 500",
+                [$lastId, $now]
+            );
+            if ($rows !== [] && $lastId === 0) {
+                yield ['url' => '/downloads', 'priority' => 0.6, 'changefreq' => 'weekly'];
+            }
+            $slugs = TranslationRepository::getInstance()->publishedSlugsFor(self::TYPE, array_map('intval', array_column($rows, 'id')));
+            foreach ($rows as $row) {
+                $lastId = (int) $row['id'];
+                foreach ([LocaleRegistry::SOURCE => (string) $row['slug']] + ($slugs[$lastId] ?? []) as $locale => $slug) {
+                    yield [
+                        'url' => FeatureTranslation::path(FeatureTranslation::DOWNLOAD, $slug !== '' ? $slug : (string) $row['slug'], $locale),
+                        'lastmod' => max((string) $row['updated_at'], (string) $row['published_at']), 'priority' => 0.6, 'changefreq' => 'monthly',
+                    ];
+                }
+            }
+        } while (count($rows) === 500);
     }
 
     public function countTrashed(string $search = ''): int

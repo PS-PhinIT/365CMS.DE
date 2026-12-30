@@ -245,6 +245,8 @@ class SettingsModule
      */
     public function saveSettings(array $post): array
     {
+        // Logo und Favicon im Verwendungsindex der Medien (läuft am Ende der Anfrage, 4.4.6).
+        \CMS\Services\Media\Usage\SiteReferenceExtractor::refreshLater(\CMS\Services\Media\Usage\SiteReferenceExtractor::SETTINGS);
         try {
             $existingConfig = $this->parseExistingConfig();
             if ($existingConfig === false) {
@@ -389,7 +391,7 @@ class SettingsModule
                 'timezone'             => is_string($post['timezone'] ?? null) && \CMS\Services\SiteTimeZone::isValid($post['timezone']) ? $post['timezone'] : (string) ($settings['timezone'] ?? 'Europe/Berlin'),
                 'date_format'          => in_array($post['date_format'] ?? 'long', ['long', 'd.m.Y', 'Y-m-d', 'm/d/Y', 'd/m/Y'], true) ? ($post['date_format'] ?? 'long') : 'long',
                 'time_format'          => in_array($post['time_format'] ?? 'H:i', ['H:i', 'H:i:s', 'g:i A'], true) ? ($post['time_format'] ?? 'H:i') : 'H:i',
-                'posts_per_page'       => (string)max(1, min(100, (int)($post['posts_per_page'] ?? 10))),
+                'posts_per_page'       => (string)$rejected->number('Beiträge pro Seite', $post['posts_per_page'] ?? null, 1, 100, (int)($settings['posts_per_page'] ?? 10)),
                 'comments_enabled'     => !empty($post['comments_enabled']) ? '1' : '0',
                 'maintenance_mode'     => !empty($post['maintenance_mode']) ? '1' : '0',
                 'maintenance_message'  => trim(strip_tags($post['maintenance_message'] ?? '', '<p><strong><em><br>')),
@@ -417,8 +419,8 @@ class SettingsModule
                 'setting_content_expiry_action' => \CMS\Services\Content\ContentExpiryService::normalizeAction((string) ($isContentSettingsSave ? ($post['content_expiry_action'] ?? 'draft') : ($settings['setting_content_expiry_action'] ?? 'draft'))),
                 'setting_content_expiry_response' => ($isContentSettingsSave ? (string) ($post['content_expiry_response'] ?? '404') : (string) ($settings['setting_content_expiry_response'] ?? '404')) === '410' ? '410' : '404',
                 'setting_content_review_interval' => (string) \CMS\Services\Content\ContentExpiryService::normalizeInterval($isContentSettingsSave ? ($post['content_review_interval'] ?? 12) : ($settings['setting_content_review_interval'] ?? 12)),
-                'setting_page_editor_width' => (string)max(320, min(1600, (int)($post['page_editor_width'] ?? 1050))),
-                'setting_post_editor_width' => (string)max(320, min(1600, (int)($post['post_editor_width'] ?? 750))),
+                'setting_page_editor_width' => (string)$rejected->number('Editorbreite für Seiten', $post['page_editor_width'] ?? null, 320, 1600, (int)($settings['setting_page_editor_width'] ?? 1050)),
+                'setting_post_editor_width' => (string)$rejected->number('Editorbreite für Beiträge', $post['post_editor_width'] ?? null, 320, 1600, (int)($settings['setting_post_editor_width'] ?? 750)),
                 'setting_post_permalink_structure' => $permalinkStructure,
                 'setting_post_permalink_custom' => $permalinkPreset === 'custom' ? $permalinkCustom : '',
                 'routing.category_base_de' => $categoryBaseDe,
@@ -870,6 +872,9 @@ class SettingsModule
             $preservedConstants .= "defined('{$constant}') || define('{$constant}', '" . $escape($value) . "');\n";
         }
 
+        // Von Hand gesetzter Unterordner: nicht auf „/“ zurücksetzen.
+        $siteUrlPath = defined('SITE_URL_PATH') && (string) SITE_URL_PATH !== '' ? (string) SITE_URL_PATH : '/';
+
         $content = <<<PHP
 <?php
 /**
@@ -923,7 +928,7 @@ if (!is_dir(\$cmsLogDir)) {
 defined('LOG_PATH') || define('LOG_PATH', \$cmsLogDir);
 defined('CMS_ERROR_LOG') || define('CMS_ERROR_LOG', rtrim(LOG_PATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'error.log');
 
-define('SITE_URL_PATH', '/');
+define('SITE_URL_PATH', '{$escape($siteUrlPath)}');
 define('ASSETS_URL',    SITE_URL . '/assets');
 define('UPLOAD_URL',    SITE_URL . '/uploads');
 

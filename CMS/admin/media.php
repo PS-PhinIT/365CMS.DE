@@ -302,6 +302,12 @@ function cms_admin_media_normalize_settings_payload(array $post): array
             continue;
         }
 
+        // Unbrauchbare Angaben unverändert weitergeben: MediaModule behält dann den bisherigen Wert und nennt das Feld (4.4.6).
+        if (filter_var($post[$field], FILTER_VALIDATE_INT) === false) {
+            $normalizedSettings[$field] = '';
+            continue;
+        }
+
         $normalizedSettings[$field] = match ($field) {
             'jpeg_quality' => cms_admin_media_normalize_int($post[$field] ?? 85, 60, 100, 85),
             'avif_quality' => cms_admin_media_normalize_int($post[$field] ?? 50, 1, 100, 50),
@@ -327,6 +333,14 @@ function cms_admin_media_normalize_settings_payload(array $post): array
     return $normalizedSettings;
 }
 
+/** Zielordner; ein ungültiger Pfad bleibt stehen, damit ihn die Aktion ablehnt statt die Hauptebene zu nehmen. */
+function cms_admin_media_normalize_parent_path(MediaModule $module, mixed $path): string
+{
+    $path = is_scalar($path) ? (string) $path : '';
+
+    return $module->isInvalidParentPath($path) ? $path : $module->normalizePath($path);
+}
+
 /**
  * @return array<string, mixed>
  */
@@ -334,7 +348,7 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
 {
     return match ($action) {
         'upload' => [
-            'target_path' => $module->normalizePath((string) ($post['target_path'] ?? '')),
+            'target_path' => cms_admin_media_normalize_parent_path($module, $post['target_path'] ?? ''),
         ],
         'replace_item' => [
             'item_path' => $module->normalizePath((string) ($post['item_path'] ?? '')),
@@ -343,7 +357,7 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
             'item_paths' => cms_admin_media_normalize_ordered_paths($module, $post['item_paths'] ?? []),
         ],
         'create_folder' => [
-            'parent_path' => $module->normalizePath((string) ($post['parent_path'] ?? '')),
+            'parent_path' => cms_admin_media_normalize_parent_path($module, $post['parent_path'] ?? ''),
             'folder_name' => cms_admin_media_normalize_text($post['folder_name'] ?? '', 120),
         ],
         'delete_item' => [
@@ -355,12 +369,12 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
         ],
         'move_item' => [
             'old_path' => $module->normalizePath((string) ($post['old_path'] ?? '')),
-            'target_parent_path' => $module->normalizePath((string) ($post['target_parent_path'] ?? '')),
+            'target_parent_path' => cms_admin_media_normalize_parent_path($module, $post['target_parent_path'] ?? ''),
         ],
         'bulk_items' => [
             'bulk_action' => cms_admin_media_normalize_text($post['bulk_action'] ?? '', 40),
             'item_paths' => cms_admin_media_normalize_paths($module, cms_admin_media_json_list($post, 'item_paths')),
-            'target_parent_path' => $module->normalizePath((string) ($post['target_parent_path'] ?? '')),
+            'target_parent_path' => cms_admin_media_normalize_parent_path($module, $post['target_parent_path'] ?? ''),
             'category_slug' => $module->normalizeCategory((string) ($post['category_slug'] ?? '')),
             'tag_list' => $module->normalizeTags($post['tag_list'] ?? ''),
             'alt_texts' => cms_admin_media_normalize_alt_text_map($module, cms_admin_media_json_list($post, 'alt_texts')),
@@ -484,6 +498,14 @@ function cms_admin_media_redirect_params(MediaModule $module, string $tab, strin
     }
     if ((string)($_GET['confirm_member'] ?? '') === '1') {
         $redirectParams['confirm_member'] = '1';
+    }
+    $perPage = \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null, MediaModule::LIBRARY_PAGE_SIZES);
+    if ($perPage !== MediaModule::LIBRARY_PAGE_SIZES[0]) {
+        $redirectParams['per_page'] = (string) $perPage;
+    }
+    $page = \CMS\Http\ListPagination::page($_GET['page'] ?? 1);
+    if ($page > 1) {
+        $redirectParams['page'] = (string) $page;
     }
 
     return $redirectParams;
@@ -690,7 +712,7 @@ function cms_admin_media_handle_action(MediaModule $module, string $action, stri
     $uploadFlash = null;
 
     if ($action === 'upload') {
-        $uploadFlash = cms_admin_media_handle_upload($module, $path);
+        $uploadFlash = cms_admin_media_handle_upload($module, (string) ($post['target_path'] ?? $path));
         $redirectPath = is_string($uploadFlash['redirect_path'] ?? null)
             ? (string) $uploadFlash['redirect_path']
             : $redirectPath;

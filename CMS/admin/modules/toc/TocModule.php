@@ -90,6 +90,8 @@ class TocModule
      */
     public function saveSettings(array $input): array
     {
+        $current = $this->getSettings();
+        $rejected = new \CMS\Http\RejectedInput();
         $settings = self::DEFAULTS;
 
         // Booleans
@@ -98,18 +100,25 @@ class TocModule
         }
 
         // Strings
-        foreach (['position', 'header_label', 'width', 'alignment', 'theme', 'custom_bg_color', 'custom_border_color', 'custom_title_color', 'custom_link_color', 'exclude_headings', 'limit_path', 'anchor_prefix'] as $key) {
+        foreach (['position', 'header_label', 'width', 'alignment', 'theme', 'exclude_headings', 'limit_path'] as $key) {
             if (isset($input[$key])) {
                 $settings[$key] = trim((string)$input[$key]);
             }
         }
 
-        // Integers
-        foreach (['show_limit', 'smooth_scroll_offset', 'mobile_scroll_offset'] as $key) {
-            if (isset($input[$key])) {
-                $settings[$key] = (int)$input[$key];
-            }
+        // Zahlen und Farben: Unbrauchbare Eingaben behalten den bisherigen Wert, die Meldung nennt das Feld (4.4.6).
+        foreach (['show_limit' => ['Anzeigelimit', 1, 20], 'smooth_scroll_offset' => ['Scroll-Offset (Desktop)', 0, 200], 'mobile_scroll_offset' => ['Scroll-Offset (Mobil)', 0, 200]] as $key => [$label, $min, $max]) {
+            $settings[$key] = $rejected->number($label, $input[$key] ?? null, $min, $max, (int)$current[$key]);
         }
+        foreach (['custom_bg_color' => 'Hintergrundfarbe', 'custom_border_color' => 'Rahmenfarbe', 'custom_title_color' => 'Titelfarbe', 'custom_link_color' => 'Linkfarbe'] as $key => $label) {
+            $settings[$key] = $rejected->color($label, $input[$key] ?? null, (string)$current[$key]);
+        }
+        $settings['anchor_prefix'] = $rejected->keep(
+            'Sprungziel-Präfix',
+            $input['anchor_prefix'] ?? '',
+            $this->normalizeAnchorPrefix((string)($input['anchor_prefix'] ?? '')),
+            (string)$current['anchor_prefix']
+        );
 
         // Arrays (Checkboxen)
         $settings['support_types']     = $input['support_types'] ?? [];
@@ -137,7 +146,7 @@ class TocModule
                     [$json]
                 );
             }
-            return ['success' => true, 'message' => 'Einstellungen gespeichert.'];
+            return $rejected->result('Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             \CMS\Logger::instance()->withChannel('toc')->error(
                 'Inhaltsverzeichnis-Einstellungen konnten nicht gespeichert werden.',

@@ -58,7 +58,7 @@ final class RetentionRunCommand extends AbstractCommand
             $failed = array_keys(array_filter($counts, static fn (?int $count): bool => $count === null));
             $due = array_sum(array_filter($counts, 'is_int'));
 
-            return RunResult::ok('Trockenlauf: ' . $due . ' Einträge wären fällig; nichts gelöscht.', ['dry_run' => true, 'due' => $counts],
+            return RunResult::ok('Trockenlauf: ' . $due . ' Einträge wären fällig; nichts gelöscht.', ['dry_run' => true, 'due' => $counts, 'rules' => self::ruleCounts($counts)],
                 $failed === [] ? [] : ['Zählung fehlgeschlagen für: ' . implode(', ', $failed) . '.']);
         }
 
@@ -71,10 +71,10 @@ final class RetentionRunCommand extends AbstractCommand
                 return self::busy();
             }
             if (!empty($result['error'])) {
-                return RunResult::failure(RunResult::ERROR, 'rule_failed', 'Die Regel „' . $rule . '“ ist fehlgeschlagen; Details im Log-Kanal retention.', ['deleted' => [$rule => 0]]);
+                return RunResult::failure(RunResult::ERROR, 'rule_failed', 'Die Regel „' . $rule . '“ ist fehlgeschlagen; Details im Log-Kanal retention.', ['deleted' => [$rule => 0], 'rules' => self::ruleCounts([$rule => 0])]);
             }
 
-            return RunResult::ok('Regel „' . $rule . '“: ' . (int) ($result['count'] ?? 0) . ' Einträge entfernt.', ['deleted' => [$rule => (int) ($result['count'] ?? 0)]]);
+            return RunResult::ok('Regel „' . $rule . '“: ' . (int) ($result['count'] ?? 0) . ' Einträge entfernt.', ['deleted' => [$rule => (int) ($result['count'] ?? 0)], 'rules' => self::ruleCounts([$rule => (int) ($result['count'] ?? 0)])]);
         }
 
         try {
@@ -86,12 +86,24 @@ final class RetentionRunCommand extends AbstractCommand
             return self::busy();
         }
         $errors = (array) ($service->getLastRun()['errors'] ?? []);
-        $data = ['deleted' => $result, 'total' => array_sum($result)];
+        $data = ['deleted' => $result, 'total' => array_sum($result), 'rules' => self::ruleCounts($result)];
         if ($errors !== []) {
             return RunResult::failure(RunResult::ERROR, 'rule_failed', 'Fehlgeschlagen: ' . implode(', ', $errors) . '; die übrigen Regeln liefen (Details im Log-Kanal retention).', $data);
         }
 
         return RunResult::ok($data['total'] . ' Einträge entfernt.', $data);
+    }
+
+    /**
+     * 4.4.6: Zähler als Liste. In `due` und `deleted` ist der Regelname der Schlüssel; Namen wie `password_resets` sehen für die
+     * Schwärzung der Ausgabe wie Geheimnisse aus, statt der Zahl stand dort „[entfernt]“.
+     *
+     * @param array<string, int|null> $counts
+     * @return list<array{rule: string, count: int|null}>
+     */
+    private static function ruleCounts(array $counts): array
+    {
+        return array_map(static fn (string $rule, ?int $count): array => ['rule' => $rule, 'count' => $count], array_map('strval', array_keys($counts)), array_values($counts));
     }
 
     private static function busy(): RunResult

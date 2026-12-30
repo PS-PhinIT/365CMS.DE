@@ -94,7 +94,7 @@ final class PublicController
             'limit' => $perPage,
             'offset' => ($currentPage - 1) * $perPage,
         ]), $contentLocale);
-        $categories = $repository->getCategories();
+        $categories = $this->publicCategories($repository);
         $archiveHeroEyebrow = $uiText['archive_eyebrow_knowledgebase'];
         $archiveIntro = $this->resolvePublicI18nText(
             $settings,
@@ -152,7 +152,7 @@ final class PublicController
             'limit' => $perPage,
             'offset' => ($currentPage - 1) * $perPage,
         ]), $contentLocale);
-        $categories = $repository->getCategories();
+        $categories = $this->publicCategories($repository);
         $archiveVariant = 'glossary';
         $archiveBasePath = $this->publicPath('glossar', $contentLocale);
         $archiveUrl = $this->publicUrl('glossar', $contentLocale);
@@ -351,9 +351,19 @@ final class PublicController
         return null;
     }
 
+    /**
+     * Kategorien mit mindestens einem sichtbaren Eintrag (4.4.6); die Verwaltung braucht aus getCategories() auch leere.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function publicCategories(EntryRepository $repository): array
+    {
+        return array_values(array_filter($repository->getCategories(), static fn (array $category): bool => (int) ($category['entry_count'] ?? 0) > 0));
+    }
+
     private function sanitizeSearchTerm(mixed $value): string
     {
-        $value = trim(\CMS\PlainText::stripTags((string) $value));
+        $value = trim(\CMS\PlainText::stripTags(is_scalar($value) ? (string) $value : ''));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 
@@ -362,7 +372,7 @@ final class PublicController
 
     private function sanitizeCategoryFilter(mixed $value): string
     {
-        $value = trim(\CMS\PlainText::stripTags((string) $value));
+        $value = trim(\CMS\PlainText::stripTags(is_scalar($value) ? (string) $value : ''));
         $value = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $value) ?? '';
         $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 
@@ -376,7 +386,7 @@ final class PublicController
 
     private function sanitizeSearchMode(mixed $value): string
     {
-        $mode = strtolower(trim((string) $value));
+        $mode = strtolower(trim(is_scalar($value) ? (string) $value : ''));
 
         return in_array($mode, ['default', 'strict'], true) ? $mode : 'default';
     }

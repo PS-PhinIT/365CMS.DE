@@ -36,7 +36,7 @@ $module    = new SecurityAuditModule();
 $alert     = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Security::instance()->verifyToken($_POST['csrf_token'] ?? '', 'admin_sec_audit')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_sec_audit')) {
         $alert = ['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.'];
     } else {
         $action = cms_admin_security_audit_normalize_action($_POST['action'] ?? '');
