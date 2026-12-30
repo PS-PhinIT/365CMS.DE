@@ -1,5 +1,5 @@
 /**
- * Editor.js-Block „Formular“ (`form`): bindet ein Formular aus Inhalte → Formulare ein.
+ * Editor.js-Block „Formular“ (`form`): bindet ein Formular aus Formulare → Formulare ein.
  *
  * Blockdaten: { form: "<schlüssel>", showHeading: true, showIntro: true } – nur der Verweis, nie Felder oder HTML.
  * Die Auswahlliste kommt von GET /admin/post-editor-api?action=form_choices, die Vorschau rendert der Server

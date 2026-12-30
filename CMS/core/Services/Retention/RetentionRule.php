@@ -4,7 +4,7 @@
  *
  * Funktionsbereiche registrieren Regeln über `DataRetentionService::registerRule()` (typisch in ihrer
  * Klasse unter `CMS\Services\FeatureHooks`). Der tägliche Cron ruft `prune()` auf, die Übersicht
- * *System → Datenaufbewahrung* zeigt Frist, Trockenlauf und letzten Lauf.
+ * *Einstellungen → Löschfristen* zeigt Frist, Trockenlauf und letzten Lauf.
  *
  * @package CMSv2\Core\Services
  */

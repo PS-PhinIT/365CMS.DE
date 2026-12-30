@@ -95,7 +95,7 @@ final class SchemaPendingCheck implements AlertCheck
         } elseif ($schema !== SchemaManager::SCHEMA_VERSION) {
             $title = 'Datenbank-Update ausstehend';
             $message = sprintf(
-                'Das Datenbank-Update auf %s steht seit %d Minuten aus (installiert: %s). Bis dahin fehlen neue Tabellen und Spalten, Funktionen der neuen Version können scheitern. Das Update unter System → Updates oder mit „php cli.php schema:update“ starten.',
+                'Das Datenbank-Update auf %s steht seit %d Minuten aus (installiert: %s). Bis dahin fehlen neue Tabellen und Spalten, Funktionen der neuen Version können scheitern. Das Update unter Updates oder mit „php cli.php schema:update“ starten.',
                 SchemaManager::SCHEMA_VERSION,
                 $minutes,
                 $schema
@@ -103,7 +103,7 @@ final class SchemaPendingCheck implements AlertCheck
         } elseif ($missing !== []) {
             $title = 'Datenbank-Update ausstehend';
             $message = sprintf(
-                'Das Datenbank-Schema %s ist seit %d Minuten unvollständig (%d Element(e) fehlen, z. B. %s). Funktionen der neuen Version können scheitern. Das Update unter System → Updates oder mit „php cli.php schema:update“ starten.',
+                'Das Datenbank-Schema %s ist seit %d Minuten unvollständig (%d Element(e) fehlen, z. B. %s). Funktionen der neuen Version können scheitern. Das Update unter Updates oder mit „php cli.php schema:update“ starten.',
                 SchemaManager::SCHEMA_VERSION,
                 $minutes,
                 count($missing),
@@ -112,7 +112,7 @@ final class SchemaPendingCheck implements AlertCheck
         } else {
             $title = 'Datenbank-Update ausstehend';
             $message = sprintf(
-                'Das Datenbank-Update auf Version %s steht seit %d Minuten aus (installiert: %s, Schema %s). Das Schema ist bereits angehoben, offen ist der Abschluss des Updates. Das Update unter System → Updates oder mit „php cli.php schema:update“ abschließen.',
+                'Das Datenbank-Update auf Version %s steht seit %d Minuten aus (installiert: %s, Schema %s). Das Schema ist bereits angehoben, offen ist der Abschluss des Updates. Das Update unter Updates oder mit „php cli.php schema:update“ abschließen.',
                 Version::CURRENT,
                 $minutes,
                 $version,

@@ -360,7 +360,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                     </div>
                                     <p class="cms-admin-info-box__text">
                                         Mail-Transport, Azure OAuth2, Microsoft Graph und Versand-Logs werden zentral unter
-                                        <a href="<?php echo htmlspecialchars($mailSettingsUrl); ?>">System → Mail &amp; Azure OAuth2</a>
+                                        <a href="<?php echo htmlspecialchars($mailSettingsUrl); ?>">Einstellungen → E-Mail &amp; OAuth2</a>
                                         verwaltet.
                                     </p>
                                 </div>
@@ -388,7 +388,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                         </div>
                                         <p class="cms-admin-info-box__text">
                                             Benutzer-, Registrierungs- und Authentifizierungsoptionen werden unter
-                                            <a href="<?php echo htmlspecialchars($userSettingsUrl); ?>">Benutzer &amp; Gruppen → Einstellungen</a>
+                                            <a href="<?php echo htmlspecialchars($userSettingsUrl); ?>">Benutzer → Einstellungen</a>
                                             verwaltet.
                                         </p>
                                     </div>

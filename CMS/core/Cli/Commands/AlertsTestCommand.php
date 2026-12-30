@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `alerts:test` (4.3.0, W3.6): Testalarm `system.test` wie die Schaltfläche auf *Monitoring → Alarme*, optional nur über
+ * `alerts:test` (4.3.0, W3.6): Testalarm `system.test` wie die Schaltfläche auf *Website-Zustand → Alarme*, optional nur über
  * die gewählten Kanäle. Mindestschwere je Kanal und Mail-Budget gelten; der Alarm wird sofort entwarnt.
  */
 final class AlertsTestCommand extends AbstractCommand

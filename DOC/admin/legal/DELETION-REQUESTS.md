@@ -39,7 +39,7 @@ Erasure requests (`type = deletion` in `cms_privacy_requests`) are handled by `C
 | Bestellungen (`cms_orders`) | bleiben wegen handels-/steuerrechtlicher Aufbewahrungspflichten bestehen |
 | Bestätigte Alarme (seit 4.3.0) | der Alarm bleibt, der Bezug zum bestätigenden Konto wird entfernt |
 | Logs (Audit, 404, Mail) | werden nach ihren eigenen Aufbewahrungsregeln bereinigt |
-| Protokolle als Nachweis (Sicherheitsprotokoll, Audit-Protokoll, Freigabe-Verlauf des Redaktions-Workflows) | bleiben bis zu ihrer Frist unter *Recht → Löschfristen*; sie belegen Sicherheitsereignisse und Entscheidungen und werden nicht je Person gelöscht |
+| Protokolle als Nachweis (Sicherheitsprotokoll, Audit-Protokoll, Freigabe-Verlauf des Redaktions-Workflows) | bleiben bis zu ihrer Frist unter *Einstellungen → Löschfristen*; sie belegen Sicherheitsereignisse und Entscheidungen und werden nicht je Person gelöscht |
 
 Vor der Ausführung prüfen, ob weitere Daten (Kommentartexte mit Personenbezug, Plugin-Daten, Uploads außerhalb der Mitgliedsordner) manuell entfernt werden müssen.
 

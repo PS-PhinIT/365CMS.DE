@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.0.0: *Content → Newsletter* (`/admin/newsletter`, capability `manage_newsletter`). Subscribers sign up on `/newsletter` (also `/en/newsletter`) with double opt-in; confirming and unsubscribing require a POST so that link scanners cannot trigger them. Campaigns are sent in batches by cron (mail queue run and hourly), every mail has a footer with web and unsubscribe links and the RFC 8058 headers `List-Unsubscribe` / `List-Unsubscribe-Post`. GDPR export/deletion, a member-area section with a dashboard widget (subscribe, confirm resend, change topic/language, unsubscribe; consent history in the audit log) and a retention rule for unconfirmed signups are included. Data of the former plugin stays in its tables and is upgraded automatically.
+The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.0.0: *Forms → Newsletter* (`/admin/newsletter`, capability `manage_newsletter`). Subscribers sign up on `/newsletter` (also `/en/newsletter`) with double opt-in; confirming and unsubscribing require a POST so that link scanners cannot trigger them. Campaigns are sent in batches by cron (mail queue run and hourly), every mail has a footer with web and unsubscribe links and the RFC 8058 headers `List-Unsubscribe` / `List-Unsubscribe-Post`. GDPR export/deletion, a member-area section with a dashboard widget (subscribe, confirm resend, change topic/language, unsubscribe; consent history in the audit log) and a retention rule for unconfirmed signups are included. Data of the former plugin stays in its tables and is upgraded automatically.
 
 ## Deutsch
 
@@ -68,10 +68,10 @@ Bestätigen und Abmelden passieren bewusst erst per POST: Mailfilter wie Microso
 - **Einwilligungsnachweis:** Zeitpunkt, Quelle und Wortlaut des Einwilligungstextes je Abonnent; IP-Adressen werden in der Abonnententabelle nicht gespeichert.
 - **Einwilligungsverlauf:** Die Abonnententabelle hält nur die letzte Einwilligung. Jede Anmeldung, Änderung und Abmeldung im Mitgliederbereich sowie jede Bestätigung und Abmeldung über die Links der Mails landet zusätzlich im Audit-Log (Tabelle `audit_log`, angezeigt in der Abonnenten-Detailansicht unter „Einwilligungsverlauf“): Kategorie `newsletter`, Aktionen `newsletter.subscribe`, `newsletter.confirm`, `newsletter.unsubscribe`, `newsletter.preferences`, `newsletter.resend`, Entität `newsletter_subscriber` mit ID, Metadaten Quelle (`member`, `public`, `block` …), Status, Sprache, Thema, Einwilligungstext und -zeitpunkt (ohne E-Mail-Adresse; das Audit-Log selbst speichert wie bei allen Einträgen Konto, IP und User-Agent). Keine eigene Tabelle, keine Schemaänderung.
 - **Token:** Das Empfänger-Token (`optin_token`) wird beim Bestätigen neu erzeugt. Bis dahin steckt es nur in Bestätigungsmails; Ausgaben gehen erst an aktive Abonnenten und enthalten schon das neue Token, ihre Abmelde- und Weblinks bleiben gültig. Ein zweiter Klick auf den Link einer Bestätigungsmail zeigt danach „Link ungültig oder abgelaufen“.
-- **DSGVO-Auskunft:** Beim Abschließen einer Auskunftsanfrage (*Recht & Datenschutz → Auskunft & Löschen*) entsteht eine JSON-Datei (Abonnement, Einwilligung, erhaltene Ausgaben) in `private/newsletter/privacy-exports/`; Download unter Newsletter → Abonnenten, automatische Löschung nach 30 Tagen.
+- **DSGVO-Auskunft:** Beim Abschließen einer Auskunftsanfrage (*Einstellungen → Auskunft & Löschen*) entsteht eine JSON-Datei (Abonnement, Einwilligung, erhaltene Ausgaben) in `private/newsletter/privacy-exports/`; Download unter Newsletter → Abonnenten, automatische Löschung nach 30 Tagen.
 - **DSGVO-Löschung:** Löschanfragen entfernen das Abonnement samt Versandzeilen.
 - **Selbstauskunft:** Der Datenexport im Mitgliederbereich enthält das Abonnement (Filter `cms_member_export_data`).
-- **Löschfrist:** Regel „Newsletter: unbestätigte Anmeldungen“ (`newsletter.pending`) unter *Recht & Datenschutz → Löschfristen*; Frist = Einstellung „Unbestätigte Anmeldungen löschen nach“ (Standard 14 Tage).
+- **Löschfrist:** Regel „Newsletter: unbestätigte Anmeldungen“ (`newsletter.pending`) unter *Einstellungen → Löschfristen*; Frist = Einstellung „Unbestätigte Anmeldungen löschen nach“ (Standard 14 Tage).
 
 ### Mitgliederbereich
 

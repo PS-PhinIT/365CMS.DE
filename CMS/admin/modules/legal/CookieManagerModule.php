@@ -1101,7 +1101,7 @@ class CookieManagerModule
     }
 
     /**
-     * Audit 4.3.6 (REFS-18): Leer (oder ungültig) = '' = Link auf die unter Recht → Rechtstexte zugeordnete
+     * Audit 4.3.6 (REFS-18): Leer (oder ungültig) = '' = Link auf die unter Einstellungen → Rechtstexte zugeordnete
      * Datenschutzerklärung (Legal\LegalPageLinks), kein festes /datenschutz mehr.
      */
     private function normalizePolicyUrl(string $url): string

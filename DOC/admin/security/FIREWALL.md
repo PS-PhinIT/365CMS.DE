@@ -62,7 +62,7 @@ Die Client-IP ermittelt `Security::getClientIp()`; hinter Proxys/CDN muss die We
 ### Tabellen
 
 - `cms_firewall_rules` (`rule_type`, `rule_mode`, `value`, `reason`, `is_active`, `expires_at`)
-- `cms_security_log` (`action` z. B. `blocked`, `simulated`, `allowed`, `ip_address`, `request_uri`, `user_agent`, `rule_matched`, `user_id`, `extra`). Das Protokoll enthält volle IP-Adressen und Browserkennungen, auch von Abweisungen durch Antispam, Formulare und Community. Seit 4.2.17 löscht der tägliche Löschlauf Einträge nach 7 Tagen (Regel `security_log`, Filter `cms_data_retention_days`, sichtbar unter *Rechtliches → Löschfristen*), unabhängig davon, ob die Firewall eingeschaltet ist. Die Zählzeilen des Rate-Limits (`allowed` ohne Regel, eine je Seitenaufruf) löscht die Firewall seit 4.3.9 schon nach 2 Stunden; das größte Zeitfenster ist eine Stunde.
+- `cms_security_log` (`action` z. B. `blocked`, `simulated`, `allowed`, `ip_address`, `request_uri`, `user_agent`, `rule_matched`, `user_id`, `extra`). Das Protokoll enthält volle IP-Adressen und Browserkennungen, auch von Abweisungen durch Antispam, Formulare und Community. Seit 4.2.17 löscht der tägliche Löschlauf Einträge nach 7 Tagen (Regel `security_log`, Filter `cms_data_retention_days`, sichtbar unter *Einstellungen → Löschfristen*), unabhängig davon, ob die Firewall eingeschaltet ist. Die Zählzeilen des Rate-Limits (`allowed` ohne Regel, eine je Seitenaufruf) löscht die Firewall seit 4.3.9 schon nach 2 Stunden; das größte Zeitfenster ist eine Stunde.
 
 Auswertung im Admin über die Kachel *Sicherheits-Audit-Log* (Kategorie Protokolle) auf *Website-Zustand* bzw. *Berichte* (`/admin/logs/security-audit`, siehe [../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md#protokolle-adminlogs)).
 

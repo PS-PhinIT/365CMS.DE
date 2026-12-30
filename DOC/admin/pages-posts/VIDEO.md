@@ -30,7 +30,7 @@ Google Maps, CodePen und andere Inhalte ohne Video laufen weiter über *Embed*.
 | PeerTube | Videos und Playlists eingetragener Server | ohne P2P |
 | Microsoft Stream (SharePoint) | Einbettungscode aus Microsoft 365 | nur mit Berechtigung in Microsoft 365 sichtbar |
 
-PeerTube- und SharePoint-Server trägt ein Admin unter *Performance → Einstellungen → Ladeverhalten* ein (`embed_peertube_hosts`,
+PeerTube- und SharePoint-Server trägt ein Admin unter *Einstellungen → Performance → Einstellungen → Ladeverhalten* ein (`embed_peertube_hosts`,
 `embed_sharepoint_hosts`, je Zeile einer). Kurzadressen wie `vm.tiktok.com` und `fb.watch` nennen das Video nicht; sie erscheinen als Link.
 Dasselbe gilt für jede andere Adresse.
 

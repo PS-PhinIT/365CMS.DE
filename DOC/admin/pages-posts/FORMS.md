@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-Forms are part of the core. *Content → Forms* (`/admin/forms`, capability `manage_forms`) offers a builder with 15
+Forms are part of the core. *Forms → Forms* (`/admin/forms`, capability `manage_forms`) offers a builder with 15
 field types (DE/EN labels, width, validation rules, conditional display, sorting by drag & drop or keyboard), ten templates and
 per-form settings (recipients, also by a selection field, notification text, HTML emails, subject, confirmation mail, success message or redirect, spam level, storage, retention). *Content →
 Submissions* (`/admin/form-submissions`, `view_form_submissions`) lists submissions with filters, detail view, status,
@@ -17,7 +17,7 @@ no login, immediate receipt with case number and time, linked to the order. Lega
 
 ### Formular anlegen
 
-1. *Inhalte → Formulare → Neues Formular*: Vorlage wählen, auf Wunsch eigener Titel und Schlüssel (Adresse
+1. *Formulare → Formulare → Neues Formular*: Vorlage wählen, auf Wunsch eigener Titel und Schlüssel (Adresse
    `/contact/<schlüssel>`). Jedes neue Formular startet inaktiv.
 2. Felder im Baukasten hinzufügen: Text, E-Mail, Telefon, URL, Zahl, Datum, Textbereich, Auswahl, Radio, Checkbox,
    Einwilligung, versteckt, Datei, Überschrift, Absatz. Je Feld Beschriftung DE/EN, Platzhalter, Hilfe, Pflicht,
@@ -100,14 +100,14 @@ Detailansicht mit allen Angaben, Anhängen und Einwilligung. Endgültiges Lösch
 ### Datenschutz
 
 - **Datenschutz-Link der Einwilligung (seit 4.3.6):** Das Feld *Datenschutz-Link* ist standardmäßig leer; dann verlinkt die
-  Einwilligung die unter *Recht → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`).
+  Einwilligung die unter *Einstellungen → Rechtstexte* zugeordnete, veröffentlichte Datenschutzerklärung (`privacy_page_id`).
   Eine eingetragene Adresse gilt, wenn sie extern ist oder auf eine veröffentlichte Seite zeigt. Ohne beides steht der
   Einwilligungstext ohne Link (vorher fest `/datenschutz`, auf frischen Installationen eine 404-Seite). Die Zuordnung der
   Datenschutzerklärung trägt ihre Adresse auch hier ein. Newsletter-Anmeldung, Cookie-Banner und Registrierung nutzen
   denselben Helfer (`Legal\LegalPageLinks::privacyUrl()`).
 - Keine IP-Adressen und User-Agents in Eingängen.
 - Löschfrist global (Standard 365 Tage, 7–3650) und je Formular; der tägliche Cron löscht ältere Eingänge samt
-  Dateien (Regel `forms.submissions` unter *Recht & Datenschutz → Löschfristen*, [DATA-RETENTION.md](../legal/DATA-RETENTION.md)).
+  Dateien (Regel `forms.submissions` unter *Einstellungen → Löschfristen*, [DATA-RETENTION.md](../legal/DATA-RETENTION.md)).
 - DSGVO-Auskunft und -Löschung beziehen Eingänge über die E-Mail-Adresse ein; Mitglieder sehen ihre Anfragen unter
   *Kontaktanfragen*.
 

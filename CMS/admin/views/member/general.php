@@ -51,7 +51,7 @@ $settings = $data['settings'] ?? [];
                             <?php
                             $alertData = [
                                 'type' => 'info',
-                                'message' => 'Öffentliche Registrierung, Standardrolle und Authentifizierungsoptionen werden zentral unter Benutzer & Gruppen → Einstellungen verwaltet.',
+                                'message' => 'Öffentliche Registrierung, Standardrolle und Authentifizierungsoptionen werden zentral unter Benutzer → Einstellungen verwaltet.',
                                 'details' => ['/admin/user-settings'],
                             ];
                             $alertDismissible = false;

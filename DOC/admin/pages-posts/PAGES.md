@@ -121,7 +121,7 @@ Bei `ThemeManager::render('page', …)` löst `PageTemplateService` die gespeich
 - **Block „Video“:** Videos fremder Anbieter und eigene Dateien mit Untertiteln ([VIDEO.md](VIDEO.md)).
 - **Block „Zeitleiste“:** Chronologie mit bis zu 25 Einträgen (Jahr/Monat, Text, Bild oder Video) und Hover-Effekten ([TIMELINE.md](TIMELINE.md)).
 - **Block „Vorfallsanzeige“:** Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken, Wartungen und Updates eines Anbieters (Cloud, On-Premises, hybrid) mit Zeitraum, Schweregrad, Status, betroffenen Diensten, Ursache laut Hersteller und Behörde, CVE/CVSS, Links und Verlauf; Filter im Frontend ([INCIDENTS.md](INCIDENTS.md)).
-- **Rechtstext-Seiten:** Seiten, die unter *Recht & Datenschutz → Rechtstexte* einem Bereich (Impressum, Datenschutz, AGB, Widerruf) zugeordnet sind, erhalten beim Speichern dieses Bereichs dessen Text als Inhalt (seit 4.2.22; Titel, Adresse und Status bleiben, vorher entsteht eine Revision). Änderungen am Inhalt solcher Seiten deshalb im Rechtstext vornehmen, sonst überschreibt das nächste Speichern sie ([../legal/LEGAL.md](../legal/LEGAL.md)).
+- **Rechtstext-Seiten:** Seiten, die unter *Einstellungen → Rechtstexte* einem Bereich (Impressum, Datenschutz, AGB, Widerruf) zugeordnet sind, erhalten beim Speichern dieses Bereichs dessen Text als Inhalt (seit 4.2.22; Titel, Adresse und Status bleiben, vorher entsteht eine Revision). Änderungen am Inhalt solcher Seiten deshalb im Rechtstext vornehmen, sonst überschreibt das nächste Speichern sie ([../legal/LEGAL.md](../legal/LEGAL.md)).
 
 ### Fehlerbilder
 

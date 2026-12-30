@@ -31,7 +31,7 @@ final class RedirectService
     public const CSV_IMPORT_MAX_ROWS = 5000;
     /** Notiz neuer Regeln aus dem CSV-Import, wenn die Notizzelle leer ist. */
     public const CSV_IMPORT_DEFAULT_NOTE = 'Per CSV-Import angelegt';
-    /** Regeln je Seite in „SEO → Weiterleitungen“ (die Seite lädt nie alle Regeln, auch wenn es Zehntausende gibt). */
+    /** Regeln je Seite in „Werkzeuge → Weiterleitungen“ (die Seite lädt nie alle Regeln, auch wenn es Zehntausende gibt). */
     public const REDIRECTS_PER_PAGE = 250;
     public const CSV_EXPORT_MAX_ROWS = 20000;
 

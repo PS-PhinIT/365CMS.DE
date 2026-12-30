@@ -57,7 +57,7 @@ final class MediaFeatureHooks
             }
         }, 61);
 
-        // 4.3.7: Auch die WebP-Massenkonvertierung (Performance → Medien-Optimierung) läuft im Cron weiter.
+        // 4.3.7: Auch die WebP-Massenkonvertierung (Einstellungen → Performance → Medien-Optimierung) läuft im Cron weiter.
         Hooks::addAction('cms_cron_hourly', static function (): void {
             try {
                 \CMS\Services\Media\WebpConversionService::getInstance()->continueInCron();

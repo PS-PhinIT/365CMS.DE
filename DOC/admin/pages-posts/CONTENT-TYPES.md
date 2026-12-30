@@ -34,7 +34,7 @@ Für Konten mit nur `edit_content_<schlüssel>` gilt:
 - Ein geplanter Eintrag ist noch nicht erschienen: Jede Änderung daran geht wieder in die Freigabe.
 - Aus dem Papierkorb holen sie nur Einträge zurück, die sie selbst hineingelegt haben.
 
-Beide stehen unter *Benutzer & Gruppen → Rollen*. Administratoren haben sie immer. Bilder kann im Block-Editor hochladen, wer Administrator ist oder Beiträge schreiben darf; andere Konten wählen aus der Mediathek.
+Beide stehen unter *Benutzer → Rollen & Rechte*. Administratoren haben sie immer. Bilder kann im Block-Editor hochladen, wer Administrator ist oder Beiträge schreiben darf; andere Konten wählen aus der Mediathek.
 
 ### Einträge
 

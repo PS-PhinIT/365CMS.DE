@@ -147,7 +147,7 @@ final class EmbedConsent
     }
 
     /**
-     * Gibt die Website Einbettungen dieses Anbieters nur als Link aus (Performance → Einstellungen, 4.4.0, V44-08)? Gespeicherte
+     * Gibt die Website Einbettungen dieses Anbieters nur als Link aus (Einstellungen → Performance → Einstellungen, 4.4.0, V44-08)? Gespeicherte
      * Inhalte bleiben unverändert; nach dem Zurückstellen erscheint wieder der Zwei-Klick-Platzhalter.
      */
     public static function isLinkOnly(string $provider): bool

@@ -4,7 +4,7 @@
  *
  * Verantwortlich für:
  * - Hinzufügen fehlender Spalten / Indizes zu bestehenden Tabellen (ALTER TABLE)
- * - Öffentliche repairTables()-Methode (Diagnose → Tabellen-Reparatur)
+ * - Öffentliche repairTables()-Methode (Website-Zustand → Diagnose (Datenbank))
  * - Audit 4.3 F7-2 (4.3.3): Migration und Reparatur nur unter der Betriebssperre `schema` ({@see runUnderSchemaLock()}),
  *   dieselbe wie Datenbank-Update und Wiederherstellung. Belegt: Die automatische Migration beim Start überspringt,
  *   die Reparatur meldet „läuft bereits“. `CMS_SCHEMA_BOOTSTRAP_LOCK` = false (config/app.php) schaltet die Sperre nur

@@ -88,7 +88,7 @@ final class InvoiceService
         'footer_note' => '',
     ];
 
-    /** Absenderfeld → Schlüssel im Rechtstexte-Profil (Admin → Rechtstexte). */
+    /** Absenderfeld → Schlüssel im Rechtstexte-Profil (Einstellungen → Rechtstexte). */
     public const LEGAL_PROFILE_FALLBACK = [
         'sender_street' => 'legal_profile_street',
         'sender_zip' => 'legal_profile_postal_code',

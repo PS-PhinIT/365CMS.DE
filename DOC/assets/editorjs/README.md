@@ -16,7 +16,7 @@
 
 - Asset-Management in `CMS/core/Services/EditorJsService.php` und `CMS/core/Services/EditorJs/EditorJsAssetService.php`
 - Rendering in `CMS/core/Services/EditorJsRenderer.php`
-- Editoren: Seiten, Beiträge, Hub-Sites, Wissensdatenbank, EditorJS Block Vorlagen und seit 4.2.17 die Rechtstexte unter *Rechtliches → Rechtstexte* (seit 4.2.22 mit denselben Blöcken wie Seiten)
+- Editoren: Seiten, Beiträge, Hub-Sites, Wissensdatenbank, EditorJS Block Vorlagen und seit 4.2.17 die Rechtstexte unter *Einstellungen → Rechtstexte* (seit 4.2.22 mit denselben Blöcken wie Seiten)
 - Ausgabe über Theme-/Frontend-Integration
 
 ## Verfügbare Tools

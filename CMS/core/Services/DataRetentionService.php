@@ -7,7 +7,7 @@
  * `cms_data_retention_days` anpassen (Wert 0 = Aufbewahrung ohne Löschung).
  *
  * Aktivitäts- und Audit-Protokoll werden standardmäßig nicht gelöscht (Nachweispflicht). Eine Frist
- * lässt sich unter Sicherheit → Sicherheits-Audit setzen (Optionen `data_retention_activity_log_days`
+ * lässt sich unter Website-Zustand → Sicherheits-Audit setzen (Optionen `data_retention_activity_log_days`
  * und `data_retention_audit_log_days`); der Filter hat Vorrang.
  *
  * @package CMSv2\Core\Services

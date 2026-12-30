@@ -1,5 +1,5 @@
 /**
- * Formular-Baukasten (Admin → Inhalte → Formulare → Bearbeiten).
+ * Formular-Baukasten (Formulare → Formulare → Bearbeiten).
  *
  * Verwaltet die Feldliste eines Formulars im Browser: hinzufügen, bearbeiten, duplizieren, löschen und
  * sortieren (Ziehen und Ablegen, Pfeil-Schaltflächen, Alt + Pfeiltasten). Beim Speichern gehen die Felder als

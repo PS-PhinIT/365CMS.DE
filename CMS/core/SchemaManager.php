@@ -120,7 +120,7 @@ class SchemaManager
 
     /**
      * v29 (Release 4.3.6): Tabellen, die bis 4.3.5 nur zur Laufzeit entstanden (`spam_blacklist` beim ersten Öffnen von
-     * Sicherheit → Antispam, `monitoring_trends` beim ersten Cron-Snapshot). Auf frischen Installationen fehlten sie, und jede
+     * Einstellungen → Anti-Spam, `monitoring_trends` beim ersten Cron-Snapshot). Auf frischen Installationen fehlten sie, und jede
      * Kommentar- und Formulareinsendung bzw. jeder Aufruf der Monitor-Seiten schrieb einen Datenbankfehler ins Protokoll
      * (RACE-06, REFS-25). Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
      *

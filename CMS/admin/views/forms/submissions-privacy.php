@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Formulareingänge – DSGVO-Exportdateien (Auskunft nach Art. 15/20, erzeugt über Admin → DSGVO-Anfragen).
+ * Formulareingänge – DSGVO-Exportdateien (Auskunft nach Art. 15/20, erzeugt über Einstellungen → Auskunft & Löschen).
  *
  * @var array<string, mixed> $fsData
  * @var string $csrfToken

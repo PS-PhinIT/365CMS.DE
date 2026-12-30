@@ -84,7 +84,7 @@ final class EventSources
             'cron',
             'error',
             'Cron-Lauf „' . $task . '“ fehlgeschlagen',
-            'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Monitoring → Cron-Status.',
+            'Der Cron-Lauf „' . $task . '“ ist mit einem Fehler beendet worden. Details stehen im Log-Kanal „cron“ und unter Website-Zustand → Cron-Job-Status.',
             ['task' => $task]
         ));
     }
@@ -139,7 +139,7 @@ final class EventSources
             'backup',
             'error',
             'Sicherung „' . $type . '“ fehlgeschlagen',
-            'Die Sicherung vom Typ „' . $type . '“ ist gescheitert (Fehlercode ' . self::part($errorCode, 'failed') . '). Details stehen unter System → Backup und im Log-Kanal „backup“.',
+            'Die Sicherung vom Typ „' . $type . '“ ist gescheitert (Fehlercode ' . self::part($errorCode, 'failed') . '). Details stehen unter Werkzeuge → Backups und im Log-Kanal „backup“.',
             ['type' => $type, 'error_code' => self::part($errorCode, 'failed')]
         ));
     }
@@ -169,7 +169,7 @@ final class EventSources
             'backup',
             'error',
             'Sicherung nicht einspielbar',
-            'Die wöchentliche Prüfung einer geplanten Sicherung ist gescheitert. Unter System → Backups die Sicherung prüfen und eine neue erstellen; Details stehen im Log-Kanal „backup“.',
+            'Die wöchentliche Prüfung einer geplanten Sicherung ist gescheitert. Unter Werkzeuge → Backups die Sicherung prüfen und eine neue erstellen; Details stehen im Log-Kanal „backup“.',
             ['backup' => self::part($backupName, 'unknown')]
         ));
     }
@@ -181,7 +181,7 @@ final class EventSources
             'offsite',
             'error',
             'Offsite-Kopie fehlgeschlagen',
-            'Eine Sicherung konnte nicht an das Offsite-Ziel übertragen werden. Der tägliche Cron versucht es erneut; Details stehen unter System → Backup und im Log-Kanal „backup.offsite“.',
+            'Eine Sicherung konnte nicht an das Offsite-Ziel übertragen werden. Der tägliche Cron versucht es erneut; Details stehen unter Werkzeuge → Backups und im Log-Kanal „backup.offsite“.',
             ['backup' => self::part($backupName, 'unknown')]
         ));
     }
@@ -209,7 +209,7 @@ final class EventSources
             'update',
             'critical',
             'Kritisches Core-Update ' . $latest . ' verfügbar',
-            'Für 365CMS ist ein als kritisch markiertes Update auf Version ' . $latest . ' verfügbar (installiert: ' . $current . '). Bitte zeitnah unter System → Updates installieren.',
+            'Für 365CMS ist ein als kritisch markiertes Update auf Version ' . $latest . ' verfügbar (installiert: ' . $current . '). Bitte zeitnah unter Updates installieren.',
             ['latest_version' => $latest, 'current_version' => $current]
         ));
     }
@@ -239,7 +239,7 @@ final class EventSources
             'schema',
             'critical',
             'Datenbank-Update fehlgeschlagen',
-            'Das Datenbank-Update ist gescheitert; die Installation läuft mit einem älteren Schema. Details stehen im Audit-Log (system.schema.update_failed). Das Update lässt sich unter System → Updates oder mit „php cli.php db:upgrade“ erneut starten.',
+            'Das Datenbank-Update ist gescheitert; die Installation läuft mit einem älteren Schema. Details stehen im Audit-Log (system.schema.update_failed). Das Update lässt sich unter Updates oder mit „php cli.php db:upgrade“ erneut starten.',
             ['exception' => self::className($exceptionClass)]
         ));
     }
@@ -261,7 +261,7 @@ final class EventSources
             'webhook',
             'warning',
             'Webhook-Empfänger #' . $id . ' abgeschaltet',
-            'Der Webhook-Empfänger #' . $id . ' wurde nach wiederholten Fehlschlägen abgeschaltet; offene Zustellungen wurden aufgegeben. Unter System → Webhooks lässt er sich prüfen und wieder einschalten.',
+            'Der Webhook-Empfänger #' . $id . ' wurde nach wiederholten Fehlschlägen abgeschaltet; offene Zustellungen wurden aufgegeben. Unter Einstellungen → Webhooks lässt er sich prüfen und wieder einschalten.',
             ['endpoint_id' => $id, 'reason' => mb_substr(trim((string) (is_scalar($reason) ? $reason : '')), 0, 120)]
         ));
     }
@@ -293,7 +293,7 @@ final class EventSources
             'security',
             'warning',
             $id > 0 ? 'API-Integration #' . $id . ' abgelehnt' : 'Fehlgeschlagene Anmeldungen an der API',
-            $reasons[$reason] . ' Einzelheiten stehen unter System → API-Integrationen.',
+            $reasons[$reason] . ' Einzelheiten stehen unter Einstellungen → API-Integrationen.',
             ['client_id' => $id, 'reason' => $reason]
         ));
     }

@@ -4511,7 +4511,7 @@ class PostsModule
     /**
      * @param array<string, string> $postDates
      */
-    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technik); Standard an. */
+    /** FUN-410-47: Schalter „Weiterleitung bei Slug-Änderung automatisch“ (SEO → Technisches SEO); Standard an. */
     private static function autoSlugRedirectEnabled(): bool
     {
         return !function_exists('get_option') || (string) get_option('seo_technical_auto_redirect_slug', '1') !== '0';

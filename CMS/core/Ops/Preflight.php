@@ -458,7 +458,7 @@ final class Preflight
     {
         $latestAt ??= (int) (BackupService::getInstance()->getBackupOverview()['latest']['timestamp'] ?? 0);
         $now ??= time();
-        $instruction = 'Vorher ein Backup erstellen (System → Backups).';
+        $instruction = 'Vorher ein Backup erstellen (Werkzeuge → Backups).';
 
         if ($latestAt <= 0) {
             return self::row('backup', 'Letzte Sicherung', 'keine', 'jünger als 24 h', 'warning', $instruction, 'backup_missing');

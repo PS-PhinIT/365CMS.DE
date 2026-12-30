@@ -28,11 +28,11 @@ Nötig, nachdem die Bildgrößen unter *Medien → Einstellungen* geändert wurd
 5. Ergebnis: erzeugt, übersprungen, fehlgeschlagen; Fehler mit Dateipfad aufklappbar.
 
 Originale bleiben unverändert. Start und Abbruch stehen im Audit-Log (`media.thumbnails.*`). Fehlt GD oder Imagick, ist
-die Funktion gesperrt (siehe *Systeminfo → PHP-Erweiterungen*). Die ältere Stapelverarbeitung unter
+die Funktion gesperrt (siehe *Website-Zustand → Systeminfo → PHP-Erweiterungen*). Die ältere Stapelverarbeitung unter
 *Medien → Einstellungen* (auch „nur WebP“) bleibt erhalten und verweist auf diese Seite.
 
 JSON-Endpunkt: `/admin/media-tools-api` (POST, Token `admin_media_tools_api`): `start` (`webp=0|1`; `job=avif` für AVIF),
-`step`, `cancel`, `status` (`job=avif`). Seit 4.3.7 auch `job=webp` für die WebP-Massenkonvertierung aus *Performance → Medien-Optimierung* (zusätzlich `manage_settings`; `start` nimmt nur einen offenen Auftrag wieder auf). Schritte und Abbruch ordnet der Server über den Typ des gespeicherten Auftrags zu.
+`step`, `cancel`, `status` (`job=avif`). Seit 4.3.7 auch `job=webp` für die WebP-Massenkonvertierung aus *Einstellungen → Performance → Medien-Optimierung* (zusätzlich `manage_settings`; `start` nimmt nur einen offenen Auftrag wieder auf). Schritte und Abbruch ordnet der Server über den Typ des gespeicherten Auftrags zu.
 
 ### Verwendungsindex neu aufbauen
 

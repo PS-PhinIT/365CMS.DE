@@ -52,7 +52,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 					</div>
 					<div class="card-body">
 						<?php if (!$alertAvailable): ?>
-							<div class="alert alert-info mb-0">Alarme sind nach dem Datenbank-Update auf Schema v28 verfügbar (<em>System → Updates</em> oder <code>php cli.php schema:update</code>).</div>
+							<div class="alert alert-info mb-0">Alarme sind nach dem Datenbank-Update auf Schema v28 verfügbar (<em>Updates</em> oder <code>php cli.php schema:update</code>).</div>
 						<?php else: ?>
 							<?php if (!empty($alertOverview['quiet_until'])): ?>
 								<div class="alert alert-info">Schonfrist nach dem Upgrade bis <?php echo $alertEsc($alertOverview['quiet_until']); ?>: Zustände wie ein stehender Cron oder eine alte Sicherung erscheinen bis dahin nur hier und als Admin-Hinweis, nicht per Mail oder Webhook.</div>

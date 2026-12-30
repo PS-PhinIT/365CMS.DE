@@ -63,11 +63,11 @@ final class AlertService
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
-    /** Schlüssel des Testalarms (*Monitoring → Alarme*, `alerts:test`). */
+    /** Schlüssel des Testalarms (*Website-Zustand → Alarme*, `alerts:test`). */
     public const TEST_KEY = 'system.test';
     /** Audit 4.3 ALERT-05: Text der Entwarnungsmail beim Entwarnen von Hand (Herkunft → Text). */
     public const MANUAL_RESOLVE_MESSAGES = [
-        'admin' => 'Von Hand entwarnt auf Monitoring → Alarme. Der Zustand wurde dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut.',
+        'admin' => 'Von Hand entwarnt auf Website-Zustand → Alarme. Der Zustand wurde dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut.',
         'cli' => 'Von Hand entwarnt über die Konsole (alerts:resolve). Der Zustand wurde dabei nicht geprüft; besteht er weiter, meldet die Quelle ihn erneut.',
     ];
 
@@ -141,7 +141,7 @@ final class AlertService
     }
 
     /**
-     * Eingestellte Schwelle eines Plugin-Alarmtyps (W3.7): Wert aus *Monitoring → Alarme* in den Grenzen des Typs, sonst
+     * Eingestellte Schwelle eines Plugin-Alarmtyps (W3.7): Wert aus *Website-Zustand → Alarme* in den Grenzen des Typs, sonst
      * dessen Standard; null für unbekannte Typen oder Schwellen.
      */
     public function threshold(string $key, string $name): ?int
@@ -560,7 +560,7 @@ final class AlertService
             'Testalarm',
             $origin === 'cli'
                 ? 'Testalarm von der Konsole (php cli.php alerts:test). Kommt diese Nachricht an, funktioniert der Kanal; der Alarm wird sofort entwarnt.'
-                : 'Testalarm aus Monitoring → Alarme. Kommt diese Nachricht an, funktioniert der Kanal; der Alarm wird sofort entwarnt.',
+                : 'Testalarm aus Website-Zustand → Alarme. Kommt diese Nachricht an, funktioniert der Kanal; der Alarm wird sofort entwarnt.',
             ['origin' => $origin]
         ));
         $this->resolve(self::TEST_KEY, 'Testalarm beendet.');

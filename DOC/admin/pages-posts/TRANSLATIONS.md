@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-*Content → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts, pages, entries of
+*Tools → Translations* (`/admin/translations`, capability `manage_translations`) shows a matrix of posts, pages, entries of
 custom content types, downloads and knowledge base entries with the status of each content language: **missing**, **current** or **outdated** (the German source changed after the last sync).
 
 German and English are always on; their texts stay in the content columns. *Content languages* switches on further languages

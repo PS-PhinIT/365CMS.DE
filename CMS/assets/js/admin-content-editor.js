@@ -4950,7 +4950,7 @@
                 return;
             }
 
-            // Sprung aus Inhalte → Übersetzungen (?ai_translate=1): Übersetzung starten; das Ergebnis erscheint als
+            // Sprung aus Werkzeuge → Übersetzungen (?ai_translate=1): Übersetzung starten; das Ergebnis erscheint als
             // Vorschau und wird erst nach „Übernehmen“ und Speichern wirksam (keine automatische Veröffentlichung).
             try {
                 if (!aiTranslation.label && new URLSearchParams(window.location.search).get('ai_translate') === '1') {

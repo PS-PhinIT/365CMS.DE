@@ -146,11 +146,11 @@ Seit 4.3.5. Im Panel *Veröffentlichung* direkt unter dem Aktualisierungsdatum s
 **Ausgabe.**
 
 - **Theme cms-default:** Badge „Anzeige“ (bzw. gewähltes Label) an allen Stellen des Update-Badges (Blogliste, Kachelansicht, Startseite) und über dem Titel der Einzelansicht, kompakt in Seitenleiste, verwandten Beiträgen und auf der 404-Seite; Teaser sind farbig abgesetzt; Hinweiskasten am Inhaltsanfang. Gestaltung siehe [COMPONENTS.md](../../theme/COMPONENTS.md#kennzeichnung-anzeige).
-- **Links:** externe Links eines gekennzeichneten Beitrags erhalten beim Ausgeben `rel="sponsored"` und, Einstellung *SEO → Technisch*, `nofollow` (Standard an). Das gespeicherte JSON bleibt unverändert.
+- **Links:** externe Links eines gekennzeichneten Beitrags erhalten beim Ausgeben `rel="sponsored"` und, Einstellung *SEO → Technisches SEO*, `nofollow` (Standard an). Das gespeicherte JSON bleibt unverändert.
 - **Strukturierte Daten:** `sponsor` (Organization mit Name und Website), sobald ein Auftraggeber eingetragen ist.
 - **RSS:** Titel mit Präfix „Anzeige: “ und zusätzliches `<category>` mit dem Label.
-- **`news.xml`:** gekennzeichnete Beiträge sind standardmäßig ausgeschlossen (*SEO → Sitemap*); die Hauptsitemap enthält sie weiter.
-- **Werbehinweis an Links** (Einstellung *SEO → Technisch*, Standard aus): hinter Links mit `rel="sponsored"` in **nicht** gekennzeichneten Inhalten erscheint „(Werbung)“.
+- **`news.xml`:** gekennzeichnete Beiträge sind standardmäßig ausgeschlossen (*SEO → Sitemap & robots.txt*); die Hauptsitemap enthält sie weiter.
+- **Werbehinweis an Links** (Einstellung *SEO → Technisches SEO*, Standard aus): hinter Links mit `rel="sponsored"` in **nicht** gekennzeichneten Inhalten erscheint „(Werbung)“.
 
 Einstellungen: [SEO.md](../seo/SEO.md#kennzeichnung-anzeige-und-werbelinks).
 

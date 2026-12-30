@@ -991,6 +991,39 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
 // Teil 5: Unit-Tests mit Fakes (keine Datenbank, keine Rechteänderung)
 // ─────────────────────────────────────────────────────────────────────────────
 
+T::run('Teil 4b: Menüpfade in Texten und Doku', static function (): void {
+    // Die Gruppen kommen aus den Menüprofilen; Einträge und Gruppen von früher dürfen in keinem Text mehr stehen.
+    $labels = [];
+    foreach (ProfileLayouts::PROFILES as $profile) {
+        foreach (ProfileLayouts::get($profile)['nodes'] as $node) {
+            $labels[] = (string) ($node['label'] ?? '');
+        }
+    }
+    $former = ['System', 'Monitoring', 'Recht', 'Rechtliches', 'Recht & Datenschutz', 'Diagnose', 'Entwickler', 'Benutzer & Gruppen', 'Aboverwaltung'];
+    T::same([], array_values(array_intersect($former, $labels)), 'frühere Gruppen gibt es in keinem Menüprofil');
+    $root = dirname(__DIR__, 2);
+    $found = [];
+    foreach (['CMS', 'DOC'] as $base) {
+        $files = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
+            new RecursiveDirectoryIterator($root . '/' . $base, FilesystemIterator::SKIP_DOTS),
+            static fn (SplFileInfo $file): bool => !in_array($file->getFilename(), ['cache', 'audits', 'DEVLIST.md', 'HosterCatalog.php', 'uploads', 'dompdf', 'suneditor'], true)
+        ));
+        foreach ($files as $file) {
+            if (preg_match('/(?<!\.min)\.(php|js|yaml|md)$/', $file->getFilename()) !== 1) {
+                continue;
+            }
+            foreach (file($file->getPathname(), FILE_IGNORE_NEW_LINES) ?: [] as $number => $line) {
+                // Kommentarzeile in den .htaccess-Dateien bestehender Installationen: bleibt, wie sie geschrieben wurde.
+                if (str_contains($line, '→') && !str_contains($line, 'BLOCK_NOTE')
+                    && preg_match('/(?<![\w→&-])(?<!→ )(?:' . implode('|', array_map('preg_quote', $former)) . ') → \p{Lu}/u', str_replace('&amp;', '&', $line), $match) === 1) {
+                    $found[] = substr($file->getPathname(), strlen($root) + 1) . ':' . ($number + 1) . ' ' . $match[0];
+                }
+            }
+        }
+    }
+    T::same([], $found, 'keine Verweise auf frühere Menügruppen');
+});
+
 T::run('Teil 5a: LayoutValidator', static function (): void {
     $known = ['dashboard' => true, 'people.users' => true, 'a' => true, 'b' => true, 'c' => true];
     $locked = ['dashboard', 'people.users'];

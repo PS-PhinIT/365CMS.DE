@@ -118,7 +118,7 @@ final class ContentEntryService
         }
         $blocked = $this->redirectedPath($type, $existing, ['title' => $title, 'slug' => $slug, 'slug_en' => $slugEn]);
         if ($blocked !== null) {
-            return self::error(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Anderen Slug wählen oder die Weiterleitung unter „SEO → Weiterleitungen“ entfernen lassen.', $blocked));
+            return self::error(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Anderen Slug wählen oder die Weiterleitung unter „Werkzeuge → Weiterleitungen“ entfernen lassen.', $blocked));
         }
 
         $publishedAt = ContentExpiryService::normalizeInput($text('published_date'), $text('published_time'), 'Veröffentlichung');

@@ -120,7 +120,7 @@ final class FeatureUsageService
 
     /**
      * Audit 4.2.0 (AP-17, INFO-6): Abschnitt der Datenschutzerklärung zur Funktionsnutzungsstatistik (Vorlage unter
-     * Rechtliches → Rechtstexte). Rein: `$active` und `$retentionDays` kommen vom Aufrufer; inaktiv ergibt einen leeren Text.
+     * Einstellungen → Rechtstexte). Rein: `$active` und `$retentionDays` kommen vom Aufrufer; inaktiv ergibt einen leeren Text.
      */
     public static function privacySection(bool $active, int $retentionDays): string
     {

@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-The knowledge base (formerly the plugin cms-knowledgebase) is part of the core since 4.0.0. It is managed under *Content → Knowledgebase* (`/admin/knowledgebase`, capability `manage_knowledgebase`). Entries define a focus term and synonyms that are linked automatically in posts and pages (with an optional tooltip), and have eight structured content sections edited with Editor.js. Public pages: `/kb`, `/kb/<slug>`, `/glossar`, `/glossar-sitemap.xml` (also under `/en/…`). Deleting an entry moves it to the trash. Data of the former plugin stays in its tables (`kb_entries`, `kb_categories`, `kb_settings`); older plugin schemas are upgraded automatically.
+The knowledge base (formerly the plugin cms-knowledgebase) is part of the core since 4.0.0. It is managed under *Building blocks → Knowledgebase* (`/admin/knowledgebase`, capability `manage_knowledgebase`). Entries define a focus term and synonyms that are linked automatically in posts and pages (with an optional tooltip), and have eight structured content sections edited with Editor.js. Public pages: `/kb`, `/kb/<slug>`, `/glossar`, `/glossar-sitemap.xml` (also under `/en/…`). Deleting an entry moves it to the trash. Data of the former plugin stays in its tables (`kb_entries`, `kb_categories`, `kb_settings`); older plugin schemas are upgraded automatically.
 
 ## Deutsch
 
@@ -22,7 +22,7 @@ Ohne ID legt der Editor einen neuen Eintrag an. Schlägt das Speichern fehl (z. 
 
 ### Eigene Felder und Sprachen
 
-Gilt eine Feldgruppe für die Wissensdatenbank, zeigt der Editor die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)); die Eintragsseite gibt öffentliche Felder unter dem Inhalt aus. Übersetzungen entstehen unter *Inhalte → Übersetzungen* ([TRANSLATIONS.md](TRANSLATIONS.md)).
+Gilt eine Feldgruppe für die Wissensdatenbank, zeigt der Editor die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)); die Eintragsseite gibt öffentliche Felder unter dem Inhalt aus. Übersetzungen entstehen unter *Werkzeuge → Übersetzungen* ([TRANSLATIONS.md](TRANSLATIONS.md)).
 
 Automatisch verlinkte Begriffe zeigen beim Überfahren oder Fokussieren den Tooltip-Text, ersatzweise die Kurzbeschreibung. Escape blendet ihn aus. Skript und Stylesheet lädt nur eine Seite, die solche Links enthält.
 
@@ -46,7 +46,7 @@ Je Formular werden nur die Felder des jeweiligen Tabs gespeichert.
 - **Papierkorb:** Löschen setzt `trashed_at`; der Eintrag verschwindet aus `/kb`, Glossar, Sitemap, Auto-Verlinkung und Suche. Wiederherstellen und endgültiges Löschen unter *Papierkorb* (`/admin/trash?type=kb_entry`); die allgemeine Löschfrist des Papierkorbs gilt.
 - **Suche:** Aktive Einträge stehen im Suchindex (Typ `kb_entry`, DE `/kb/<slug>`, EN `/en/kb/<slug>`). Speichern, Papierkorb und Löschen aktualisieren den Index sofort; CSV-Importe und der Hardreset ebenfalls. Der stündliche Abgleich erfasst zusätzlich Änderungen ohne Hook (z. B. Kategorie umbenannt).
 - **Auto-Verlinkung (Leistung, seit 4.3.6):** Die aktiven Einträge für die Verlinkung liegen im Cache (`kb_linking_entries_*`, 24 Stunden). Der Schlüssel enthält einen Stand aus Anzahl, IDs, letzter Änderung und einer Prüfsumme der verlinkungsrelevanten Felder. Diesen Stand bestimmt eine Abfrage über alle aktiven Einträge; ihr Ergebnis liegt bis zu 60 Sekunden im Cache (`kb_linking_version_*`, Filter `cms_kb_linking_version_ttl`, `0` = bei jeder Anfrage neu). Anlegen, Bearbeiten, Deaktivieren, Papierkorb, Wiederherstellen, Löschen und Import über Admin oder Import verwerfen ihn und wirken beim nächsten Seitenaufruf, auch ohne „Cache leeren“; Änderungen direkt in der Datenbank wirken nach höchstens 60 Sekunden. Plugins mit eigenem SQL rufen danach `EntryRepository::instance()->invalidateLinkingVersion()` auf. Je Seite prüft der Linker nur Einträge, deren Fokusbegriff oder Synonym im Text vorkommt; tausend Einträge kosten so kaum mehr als zehn.
-- **Import/Export:** Typ „Knowledgebase-Eintrag“ unter *System → Import/Export*; Kategorien werden beim Import bei Bedarf angelegt.
+- **Import/Export:** Typ „Knowledgebase-Eintrag“ unter *Werkzeuge → Import/Export*; Kategorien werden beim Import bei Bedarf angelegt.
 
 ### Öffentliche Seiten und Theme-Overrides
 

@@ -2,7 +2,7 @@
 /**
  * Meridian CMS Default – Kontaktseite
  *
- * Das Formular stellt der Core bereit (Inhalte → Formulare, FormService): Prüfung, Antispam, Einwilligung,
+ * Das Formular stellt der Core bereit (Formulare → Formulare, FormService): Prüfung, Antispam, Einwilligung,
  * Speicherung und Mails laufen dort. Diese Vorlage ordnet nur Überschrift, Formular und Kontaktdaten an.
  *
  * Vom Router bereitgestellte Variablen:

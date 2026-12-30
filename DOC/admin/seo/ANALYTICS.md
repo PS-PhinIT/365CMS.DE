@@ -24,8 +24,8 @@ Beiträge mit Veröffentlichungsdatum in der Zukunft werden in Auswertungen nich
 
 - **Seitenaufrufe:** `TrackingService::trackPageView()` speichert Seite, Slug, Titel, Benutzer-ID, Session, Referrer, User-Agent und eine **anonymisierte IP** (IPv4: letztes Oktett genullt; IPv6: nur die ersten 48 Bit).
 - **Web Vitals:** `CoreWebVitalsService::renderTrackingScript()` bindet ein kleines Skript ein, das Messwerte an `POST /api/v1/analytics/web-vitals` sendet. Stichprobenrate 1–100 % (`web_vitals_sample_rate`).
-- **Einwilligung:** Beides läuft nur, wenn der Besucher im Consent-Banner die Kategorie `analytics` gewählt hat (`TrackingService::hasAnalyticsConsent()`, Cookie `cc_cookie`), für Gäste und Angemeldete gleich. Ist der Consent-Banner aus (*Recht & Datenschutz → Cookie-Manager*), wird nichts erfasst. Bis 4.2.0 galten Angemeldete pauschal als eingewilligt.
-- **Funktionsnutzung:** `FeatureUsageService::trackFeatureUsage()` zählt aufgerufene Admin- und Mitglieder-Funktionen (Funktion, Bereich, Pfad, Datum, Anzahl, Sitzung, Benutzer-ID) ebenfalls nur mit Einwilligung in `analytics`, für Gäste und Angemeldete gleich. Bis 4.2.0 wurden Angemeldete ohne Einwilligung erfasst. Die Vorlage der Datenschutzerklärung (*Recht & Datenschutz → Rechtstexte*) enthält bei aktivem Consent-Banner den Abschnitt „9a. Statistik zur Nutzung von Funktionen“ mit der wirksamen Löschfrist (Standard 180 Tage, Filter `cms_feature_usage_retention_days`).
+- **Einwilligung:** Beides läuft nur, wenn der Besucher im Consent-Banner die Kategorie `analytics` gewählt hat (`TrackingService::hasAnalyticsConsent()`, Cookie `cc_cookie`), für Gäste und Angemeldete gleich. Ist der Consent-Banner aus (*Einstellungen → Cookie-Manager*), wird nichts erfasst. Bis 4.2.0 galten Angemeldete pauschal als eingewilligt.
+- **Funktionsnutzung:** `FeatureUsageService::trackFeatureUsage()` zählt aufgerufene Admin- und Mitglieder-Funktionen (Funktion, Bereich, Pfad, Datum, Anzahl, Sitzung, Benutzer-ID) ebenfalls nur mit Einwilligung in `analytics`, für Gäste und Angemeldete gleich. Bis 4.2.0 wurden Angemeldete ohne Einwilligung erfasst. Die Vorlage der Datenschutzerklärung (*Einstellungen → Rechtstexte*) enthält bei aktivem Consent-Banner den Abschnitt „9a. Statistik zur Nutzung von Funktionen“ mit der wirksamen Löschfrist (Standard 180 Tage, Filter `cms_feature_usage_retention_days`).
 
 ### Einstellungen (`save_analytics_settings`)
 
@@ -58,7 +58,7 @@ Geladen werden GA4 und Tag Manager weiterhin erst nach der Einwilligung; vorher 
 ### Datenschutz
 
 - Externe Dienste werden von `SeoAnalyticsRenderer` **consent-gesteuert** und CSP-konform eingebunden: Matomo und GA4 gehören zur Kategorie *Analyse*, GTM und Meta-Pixel zur Kategorie *Marketing*. Ohne Zustimmung im Cookie-Banner wird nichts geladen (siehe [../legal/COOKIES.md](../legal/COOKIES.md)).
-- Die interne Seitenaufruf-Statistik arbeitet mit anonymisierten IPs. Alte Einträge löscht der tägliche Löschlauf: Seitenaufrufe nach 365 Tagen, Web-Vitals nach 90 Tagen (Regeln `page_views` und `core_web_vitals`, *Recht & Datenschutz → Löschfristen*, [../legal/DATA-RETENTION.md](../legal/DATA-RETENTION.md)); zusätzlich bereinigt *Performance → Datenbank-Wartung* ([../performance/PERFORMANCE.md](../performance/PERFORMANCE.md)).
+- Die interne Seitenaufruf-Statistik arbeitet mit anonymisierten IPs. Alte Einträge löscht der tägliche Löschlauf: Seitenaufrufe nach 365 Tagen, Web-Vitals nach 90 Tagen (Regeln `page_views` und `core_web_vitals`, *Einstellungen → Löschfristen*, [../legal/DATA-RETENTION.md](../legal/DATA-RETENTION.md)); zusätzlich bereinigt *Einstellungen → Performance → Datenbank* ([../performance/PERFORMANCE.md](../performance/PERFORMANCE.md)).
 - Die Datenschutzerklärung muss die eingesetzten Dienste nennen ([../legal/LEGAL.md](../legal/LEGAL.md)).
 
 ### Verwandte Dokumente

@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `alerts:ack` (4.3.0, W3.6): bestätigt einen Alarm wie *Monitoring → Alarme* (offen, oder entwarnt mit `error`/`critical`);
+ * `alerts:ack` (4.3.0, W3.6): bestätigt einen Alarm wie *Website-Zustand → Alarme* (offen, oder entwarnt mit `error`/`critical`);
  * der Admin-Hinweis für ihn endet. Auf der Konsole ohne Konto (`acknowledged_by` leer), der Audit-Eintrag nennt den
  * Betriebssystem-Benutzer.
  */

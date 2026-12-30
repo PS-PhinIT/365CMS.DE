@@ -32,7 +32,7 @@ final class SeoSettingsStore
     }
 
     /**
-     * X-/Twitter-Handle ohne "@" aus SEO → Social (Fallback: früherer Schlüssel twitter_site).
+     * X-/Twitter-Handle ohne "@" aus SEO → Soziale Medien (Fallback: früherer Schlüssel twitter_site).
      * Akzeptiert "@name", "name" und Profil-URLs von x.com bzw. twitter.com.
      */
     public function getTwitterHandle(): string

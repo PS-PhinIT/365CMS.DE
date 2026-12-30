@@ -1,6 +1,6 @@
 <?php
 /**
- * Inhalts-Export/-Import als ZIP (System → Import/Export).
+ * Inhalts-Export/-Import als ZIP (Werkzeuge → Import/Export).
  *
  * Archiv: `manifest.json` (Format, CMS- und Schema-Version, Quell-Website, Anzahl je Typ, Autoren, SHA-256 je Datei),
  * `data/<typ>.jsonl` (ein Datensatz je Zeile) und `files/…` (Mediendateien). Grundlage sind die `ExchangeProvider`

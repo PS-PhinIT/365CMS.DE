@@ -1,6 +1,6 @@
 <?php
 /**
- * WebP-Massenkonvertierung (4.3.7) unter Performance → Medien-Optimierung, als `BatchJobService`-Auftrag (`media_webp`).
+ * WebP-Massenkonvertierung (4.3.7) unter Einstellungen → Performance → Medien-Optimierung, als `BatchJobService`-Auftrag (`media_webp`).
  *
  * Bis 4.3.6 verarbeitete „Batch konvertieren“ immer die ersten N Dateien des Upload-Ordners. Bereits konvertierte zählten
  * ins Limit, deshalb kam ab dem zweiten Aufruf kein Bild mehr dazu, und „Konvertierbare Bilder“ zählte jede JPG-, PNG- und

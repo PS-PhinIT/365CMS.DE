@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * `search:reindex` (4.3.0): Neuaufbau des Suchindex wie *System → Suchindex* (`startRebuild()` und `step()` in einer
+ * `search:reindex` (4.3.0): Neuaufbau des Suchindex wie *Werkzeuge → Suchindex* (`startRebuild()` und `step()` in einer
  * Schleife). Ein laufender Neuaufbau wird fortgesetzt, nie ein zweiter gestartet. Mit `--max-seconds` endet der Befehl
  * nach dem Budget mit Exit 0 und `budget_exhausted`; der nächste Aufruf (oder die Admin-Seite) macht weiter.
  * Ein fortgesetzter Lauf übernimmt die Aufbau-Dateien des Auftrags; nur ein neuer Auftrag verwirft Reste abgebrochener Läufe.
@@ -64,7 +64,7 @@ final class SearchReindexCommand extends AbstractCommand
         $budget = self::maxSeconds($input);
         $service = SearchIndexService::getInstance();
         if (!$service->isAvailable()) {
-            return RunResult::failure(RunResult::ERROR, 'search_unavailable', 'Der Suchindex ist nicht verfügbar (Verzeichnis oder SQLite prüfen, System → Suchindex).');
+            return RunResult::failure(RunResult::ERROR, 'search_unavailable', 'Der Suchindex ist nicht verfügbar (Verzeichnis oder SQLite prüfen, Werkzeuge → Suchindex).');
         }
         $started = $service->startRebuild(null);
         $job = $started['job'];

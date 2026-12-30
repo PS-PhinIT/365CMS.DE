@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/** `sitemap:regenerate` (4.3.0): Sitemap-Bundle neu schreiben wie *SEO → Sitemap → Neu generieren*. */
+/** `sitemap:regenerate` (4.3.0): Sitemap-Bundle neu schreiben wie *SEO → Sitemap & robots.txt → Neu generieren*. */
 final class SitemapRegenerateCommand extends AbstractCommand
 {
     public function description(): string

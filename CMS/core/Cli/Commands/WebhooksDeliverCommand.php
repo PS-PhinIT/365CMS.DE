@@ -79,7 +79,7 @@ final class WebhooksDeliverCommand extends AbstractCommand
             $warnings[] = $totals['failed'] . ' Zustellung(en) fehlgeschlagen; sie werden später erneut versucht.';
         }
         if ($totals['dead'] > 0) {
-            $warnings[] = $totals['dead'] . ' Zustellung(en) endgültig aufgegeben (System → Webhooks).';
+            $warnings[] = $totals['dead'] . ' Zustellung(en) endgültig aufgegeben (Einstellungen → Webhooks).';
         }
         if ($exhausted) {
             $warnings[] = self::BUDGET_EXHAUSTED;

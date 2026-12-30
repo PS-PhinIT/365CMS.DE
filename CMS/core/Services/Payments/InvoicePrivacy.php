@@ -2,7 +2,7 @@
 /**
  * DSGVO-Auskunft für Rechnungen (4.1.0, Bereich 5b).
  *
- * - `dsgvo_export_data($userId, $email)` (Admin → DSGVO-Anfragen → „Abschließen & exportieren“): schreibt alle
+ * - `dsgvo_export_data($userId, $email)` (Einstellungen → Auskunft & Löschen → „Abschließen & exportieren“): schreibt alle
  *   Rechnungen der Person (auch gesperrte, inkl. Rechnungsdaten) als JSON in den privaten Speicher
  *   `invoices/privacy-exports/`; herunterladbar unter *Abos → Rechnungen*. Exporte werden nach 30 Tagen gelöscht.
  * - Selbstauskunft im Mitgliederbereich (`cms_member_export_data`): Schlüssel `invoices`.

@@ -50,7 +50,7 @@ final class AlertSettings
     ];
 
     /** @var array<string, string>|null */
-    /** Einstellungen der Seite *Monitoring → Alarme* mit Grenzen (Minimum, Maximum) bzw. erlaubten Werten. */
+    /** Einstellungen der Seite *Website-Zustand → Alarme* mit Grenzen (Minimum, Maximum) bzw. erlaubten Werten. */
     public const FORM_LIMITS = [
         'alerts.cooldown_minutes.critical' => [5, 10080],
         'alerts.cooldown_minutes.error' => [5, 10080],

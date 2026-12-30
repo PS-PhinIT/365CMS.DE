@@ -83,7 +83,7 @@ return [
                     'menu' => 'Sekundäres Menü',
                 ],
                 'default' => 'categories',
-                'description' => 'Bei "Sekundäres Menü" muss ein Menü der Position "Sekundäres Menü" (Admin → Menüs) zugewiesen sein.',
+                'description' => 'Bei "Sekundäres Menü" muss ein Menü der Position "Sekundäres Menü" (Design → Menüs) zugewiesen sein.',
             ],
             'nav_font_size' => [
                 'label' => 'Navigation Schriftgröße (px)',

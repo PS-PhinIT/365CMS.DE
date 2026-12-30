@@ -54,7 +54,7 @@ final class FormSettings
             'from_name' => '',
             'from_email' => '',
             'retention_days' => self::DEFAULT_RETENTION_DAYS,
-            // Audit 4.3.6 (REFS-18): leer = zugeordnete Datenschutzerklärung (Recht → Rechtstexte), siehe privacyUrl().
+            // Audit 4.3.6 (REFS-18): leer = zugeordnete Datenschutzerklärung (Einstellungen → Rechtstexte), siehe privacyUrl().
             'privacy_url' => '',
             'consent_text_de' => '',
             'consent_text_en' => '',

@@ -1169,7 +1169,7 @@ T::run('Audit 4.3 OPS-03: Steuerzeichen in der Textausgabe, Version aus der Upda
     T::same(['ok', '', 0, null, false], $pick($noUpdate), 'ungültige Version ohne Update: ok, Version leer');
     T::same(['Die Update-Quelle meldet keine gültige Versionsnummer (x.y.z).'], $noUpdate->warnings, 'ungültige Version ohne Update: Hinweis');
     T::same('Kein Core-Update verfügbar (installiert 4.3.1).', $check('4.3.1', false)->message, 'gleiche Version: kein Update');
-    T::same(['Kritisches Update: zeitnah installieren (System → Updates).'], $check('4.4.0', true, true)->warnings, 'kritisches Update weiter mit Hinweis');
+    T::same(['Kritisches Update: zeitnah installieren (Updates).'], $check('4.4.0', true, true)->warnings, 'kritisches Update weiter mit Hinweis');
     $updateService = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/UpdateService.php');
     T::check(str_contains($updateService, "ltrim(\$release['tag_name'] ?? \$currentVersion, 'vV')"), 'GitHub-Weg: Tags mit großem V (V4.2.0) werden wie v behandelt');
 });

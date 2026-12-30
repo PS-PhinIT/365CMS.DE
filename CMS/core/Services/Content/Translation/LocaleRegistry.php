@@ -3,7 +3,7 @@
  * Inhaltssprachen der Website (4.4.0, V44-02).
  *
  * Deutsch und Englisch sind fest eingebaut und stehen in eigenen Spalten (`title`, `title_en` …). Jede weitere Sprache wird unter
- * *Inhalte → Übersetzungen* eingeschaltet; ihre Texte stehen ausschließlich in `content_translations`.
+ * *Werkzeuge → Übersetzungen* eingeschaltet; ihre Texte stehen ausschließlich in `content_translations`.
  *
  * @package CMSv2\Core\Services
  */

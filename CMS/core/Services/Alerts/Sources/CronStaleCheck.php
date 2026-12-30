@@ -90,7 +90,7 @@ final class CronStaleCheck implements AlertCheck
             'error',
             'Cron läuft nicht',
             sprintf(
-                'Seit %d Minuten kein Cron-Lauf (letzter Lauf %s UTC, Grenze %d Minuten). Ohne Cron bleiben Mail-Warteschlange, Webhooks, Offsite-Kopien und die stündlichen Prüfungen liegen. Crontab bzw. Aufgabenplanung für „php cron.php“ prüfen; Stand unter Monitoring → Cron-Status.',
+                'Seit %d Minuten kein Cron-Lauf (letzter Lauf %s UTC, Grenze %d Minuten). Ohne Cron bleiben Mail-Warteschlange, Webhooks, Offsite-Kopien und die stündlichen Prüfungen liegen. Crontab bzw. Aufgabenplanung für „php cron.php“ prüfen; Stand unter Website-Zustand → Cron-Job-Status.',
                 intdiv($age, 60),
                 gmdate('Y-m-d H:i:s', $lastRunAt),
                 intdiv($threshold, 60)

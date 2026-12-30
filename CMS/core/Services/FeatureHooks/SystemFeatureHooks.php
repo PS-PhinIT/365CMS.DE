@@ -4,13 +4,13 @@
  *
  * Die Aufbewahrungsregeln `comment_ips` (Kommentar-IP-Adressen kürzen oder entfernen) sowie `mail_queue` und
  * `mail_log` (erledigte Mail-Jobs und Mail-Protokoll, siehe Retention\MailRetention) erscheinen in der
- * Übersicht Recht → Löschfristen und laufen im täglichen Lauf von `DataRetentionService` mit. Registriert
+ * Übersicht Einstellungen → Löschfristen und laufen im täglichen Lauf von `DataRetentionService` mit. Registriert
  * werden sie erst im Admin (`cms_init_admin`) und vor dem täglichen Lauf (`cms_cron_daily`, Priorität 1 –
  * der Lauf selbst hängt an Priorität 40), damit Frontend- und API-Anfragen den Übersetzungsdienst nicht
  * allein für die Regelbezeichnung laden müssen. Seit 4.3.4 zusätzlich an `DataRetentionService::REGISTER_ACTION`
  * (einmal je Prozess vor dem ersten Lesen der Regeln, z. B. durch `retention:run` auf der Konsole).
  *
- * Die jährliche Prüf-Erinnerung der Erklärung zur Barrierefreiheit (Recht → Legal Sites) hängt als Prüfung an
+ * Die jährliche Prüf-Erinnerung der Erklärung zur Barrierefreiheit (Einstellungen → Rechtstexte) hängt als Prüfung an
  * `AdminNoticeService`; sie wird erst ausgewertet, wenn das Admin-Dashboard die Systemhinweise abruft.
  *
  * @package CMSv2\Core\Services

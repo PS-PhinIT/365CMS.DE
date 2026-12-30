@@ -1,5 +1,5 @@
 /**
- * System → Import/Export: Export und Import starten und mit dem gemeinsamen Batch-Runner abarbeiten.
+ * Werkzeuge → Import/Export: Export und Import starten und mit dem gemeinsamen Batch-Runner abarbeiten.
  * Ergebnis: Download-Link des Exports bzw. Bericht des Imports.
  */
 (function () {

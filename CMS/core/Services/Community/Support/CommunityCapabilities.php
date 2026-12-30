@@ -115,7 +115,7 @@ final class CommunityCapabilities
      * Update-Schritt `capabilities_v27`: einmalig die Standardrechte eintragen und die Rolle „moderator“ anlegen.
      *
      * - Läuft nur, solange der Marker `capabilities_v27` in `settings` fehlt; er wird erst nach dem erfolgreichen
-     *   Eintragen gesetzt. Bei einem Fehler fehlt der Marker: *Admin → Updates → Datenbank-Update* meldet ihn dann als
+     *   Eintragen gesetzt. Bei einem Fehler fehlt der Marker: *Updates → Datenbank-Update* meldet ihn dann als
      *   fehlend (`option:capabilities_v27`) und führt den Schritt über `MigrationManager::run(true)` erneut aus.
      * - Legt `role_permissions` an, falls die Tabelle fehlt (z. B. 4.0.0, wo sie erst beim ersten Lesen entsteht, oder
      *   `update.php`, das `roles.php` nicht lädt); die Definition entspricht `cms_ensure_role_permissions_table()`.

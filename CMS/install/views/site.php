@@ -90,7 +90,7 @@ if (!defined('ABSPATH')) {
 
             <div class="form-group">
                 <label>Core-Module aktivieren</label>
-                <div class="help-text" style="margin-bottom: 0.75rem;">Nur die hier ausgewählten Core-Module werden in der neuen Installation direkt aktiviert. Nicht ausgewählte Module bleiben deaktiviert, bis sie später unter <strong>System → Module</strong> eingeschaltet werden.</div>
+                <div class="help-text" style="margin-bottom: 0.75rem;">Nur die hier ausgewählten Core-Module werden in der neuen Installation direkt aktiviert. Nicht ausgewählte Module bleiben deaktiviert, bis sie später unter <strong>Plugins → Module</strong> eingeschaltet werden.</div>
                 <div class="module-grid">
                     <?php foreach (($availableCoreModules ?? []) as $module): ?>
                         <?php

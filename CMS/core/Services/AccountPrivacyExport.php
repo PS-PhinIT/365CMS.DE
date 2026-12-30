@@ -1,6 +1,6 @@
 <?php
 /**
- * Admin-Auskunft (Rechtliches → Auskunft & Löschen, „Abschließen“): Kern-Datei mit Konto, Profilfeldern, Einstellungen
+ * Admin-Auskunft (Einstellungen → Auskunft & Löschen, „Abschließen“): Kern-Datei mit Konto, Profilfeldern, Einstellungen
  * und den Kern-Tabellen aus `UserDataExporter` – dieselben Daten wie die Selbstauskunft unter `/member/privacy`, ohne
  * die Funktionsbereiche (Community, Formulare, Newsletter, Rechnungen schreiben eigene Dateien über `dsgvo_export_data`).
  *

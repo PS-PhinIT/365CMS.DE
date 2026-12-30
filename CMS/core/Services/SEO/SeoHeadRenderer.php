@@ -174,7 +174,7 @@ final class SeoHeadRenderer
             $description = $this->settings->getMetaDescription('');
             $genericTitle = (string) SITE_NAME;
             if ($uri === '/' || LocaleRegistry::isLocaleHome($uri)) {
-                // Unter SEO → Meta gepflegte Startseiten-Angaben.
+                // Unter SEO → Meta-Daten gepflegte Startseiten-Angaben.
                 $genericTitle = trim($this->settings->getHomepageTitle('')) ?: $genericTitle;
                 $description = trim($this->settings->getHomepageDescription('')) ?: $description;
             }
@@ -335,14 +335,14 @@ final class SeoHeadRenderer
             $payload['robots_index'] = false;
         }
 
-        // FUN-410-46: SEO → Meta „Self-referencing Canonical automatisch setzen“ aus = nur redaktionell gesetzte Canonicals.
+        // FUN-410-46: SEO → Meta-Daten „Self-referencing Canonical automatisch setzen“ aus = nur redaktionell gesetzte Canonicals.
         if ($this->settings->getSetting('self_referencing_canonical', '1') === '0'
             && $this->selfCanonicalUrl !== ''
             && (string) ($payload['canonical_url'] ?? '') === $this->selfCanonicalUrl) {
             $payload['canonical_url'] = '';
         }
 
-        // FUN-410-47: SEO → Technik „Kategorie-/Schlagwort-Archive auf noindex“ (bisher gespeichert, aber ohne Wirkung).
+        // FUN-410-47: SEO → Technisches SEO „Kategorie-/Schlagwort-Archive auf noindex“ (bisher gespeichert, aber ohne Wirkung).
         foreach (['category' => 'technical_noindex_archives', 'tag' => 'technical_noindex_tags'] as $archiveType => $settingKey) {
             if ($this->settings->getSetting($settingKey, '0') === '1' && $this->isArchivePath($path, $archiveType)) {
                 $payload['robots_index'] = false;
@@ -446,7 +446,7 @@ final class SeoHeadRenderer
      */
     private function buildPaginationQuery(): string
     {
-        // FUN-410-47: Schalter „Pagination-SEO aktiv“ (SEO → Technik); aus = Canonical ohne Seitenparameter.
+        // FUN-410-47: Schalter „Pagination-SEO aktiv“ (SEO → Technisches SEO); aus = Canonical ohne Seitenparameter.
         if ($this->settings->getSetting('technical_pagination_rel', '1') === '0') {
             return '';
         }

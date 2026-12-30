@@ -6,7 +6,7 @@
  * Jede Adresse wird aus geprüften Bestandteilen neu zusammengesetzt, nie durchgereicht: Kennung, Startzeit und die
  * datensparsamste Variante des Anbieters (YouTube ohne Cookies, Vimeo `dnt`, Wistia `doNotTrack`, PeerTube ohne P2P).
  *
- * PeerTube und SharePoint laufen auf eigenen Hosts. Sie gelten nur, wenn sie unter *Performance → Einstellungen →
+ * PeerTube und SharePoint laufen auf eigenen Hosts. Sie gelten nur, wenn sie unter *Einstellungen → Performance → Einstellungen →
  * Ladeverhalten* eingetragen sind; ihre Hosts kommen erst dann in `frame-src`.
  *
  * @package CMSv2\Services

@@ -38,7 +38,7 @@ POST-Anfragen werden unter beiden Pfaden verarbeitet. Für englische Aufrufe wer
 | Login-Formular | Beschriftungen und Platzhalter, „Angemeldet bleiben“ (`login_show_remember`), **Passkey-Button** (`login_show_passkey`, Text `login_passkey_button_text`) |
 | Registrierung | Beschriftungen, Pflicht-Checkbox für Bedingungen (`register_require_terms`, Text `register_terms_label`), Meldung bei deaktivierter Registrierung |
 | Passwort vergessen | Beschriftungen, Erfolgsmeldungen, Gültigkeit des Reset-Links (`password_reset_expiry_minutes`, Standard 60), Betreff und Text der Reset-E-Mail mit Platzhaltern `{site_name}`, `{reset_url}`, `{expires_minutes}`, `{brand_name}` |
-| Rechtliche Seiten | `privacy_page_id`, `terms_page_id`, `imprint_page_id`: werden im Footer der Auth-Seiten verlinkt. Zusätzlich erscheint die Erklärung zur Barrierefreiheit, sobald unter *Recht & Datenschutz → Rechtstexte* eine Seite zugeordnet ist (`accessibility_page_id`, seit 4.2.17) |
+| Rechtliche Seiten | `privacy_page_id`, `terms_page_id`, `imprint_page_id`: werden im Footer der Auth-Seiten verlinkt. Zusätzlich erscheint die Erklärung zur Barrierefreiheit, sobald unter *Einstellungen → Rechtstexte* eine Seite zugeordnet ist (`accessibility_page_id`, seit 4.2.17) |
 | Registrierung erlaubt | gemeinsam genutzt mit `registration_enabled` / `member_registration_enabled` ([../users-groups/AUTH-SETTINGS.md](../users-groups/AUTH-SETTINGS.md)) |
 | Showcase | siehe [Login-Showcase](#login-showcase) |
 

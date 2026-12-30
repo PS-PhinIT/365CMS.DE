@@ -69,7 +69,7 @@ final class PublicRouter
     }
 
     /**
-     * Minimaler Health-Endpunkt für Monitoring (Diagnose → Health-Check).
+     * Minimaler Health-Endpunkt für Monitoring (Website-Zustand → Systemprüfung).
      * Nur aktiv, wenn `monitor_health_endpoint_enabled` = 1; gibt keine Systemdetails preis.
      */
     public function renderHealth(): void

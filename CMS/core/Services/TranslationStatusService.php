@@ -1,6 +1,6 @@
 <?php
 /**
- * Übersetzungsstatus von Beiträgen und Seiten (Inhalte → Übersetzungen).
+ * Übersetzungsstatus von Beiträgen und Seiten (Werkzeuge → Übersetzungen).
  *
  * Quelle ist die deutsche Fassung (`title`, `content`, `excerpt`), Ziel die Spalten der Inhaltssprache
  * (`title_en`, `content_en`, `excerpt_en`). Der Status je Inhalt und Sprache:

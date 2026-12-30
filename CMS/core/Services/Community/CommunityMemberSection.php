@@ -388,7 +388,9 @@ final class CommunityMemberSection
             . '<textarea class="form-control" id="cc-signature" name="signature" rows="3" maxlength="' . ProfileService::SIGNATURE_MAX . '" aria-describedby="cc-signature-help">' . $e($signature) . '</textarea>'
             . '<div class="form-text" id="cc-signature-help">' . $e(I18n::t('community.member.signature_help', ['max' => ProfileService::SIGNATURE_MAX, 'lines' => ProfileService::SIGNATURE_LINES])) . '</div></div>'
             . '<div><button type="submit" class="btn">' . $e(I18n::t('community.member.signature_save')) . '</button>'
-            . ' <a class="btn btn-link" href="' . $e(Urls::member($userId, I18n::requestLocale())) . '">' . $e(I18n::t('community.member.view_profile')) . '</a></div></form>';
+            // Ohne Beiträge gibt es kein öffentliches Profil (404), dann auch keinen Link.
+            . (ProfileService::instance()->profile($userId, $userId) === null ? '' : ' <a class="btn btn-link" href="' . $e(Urls::member($userId, I18n::requestLocale())) . '">' . $e(I18n::t('community.member.view_profile')) . '</a>')
+            . '</div></form>';
     }
 
     private static function renderModeration(int $userId, \Closure $e): void

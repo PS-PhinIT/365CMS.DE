@@ -99,7 +99,7 @@ final class SponsoredLinkPolicy
         );
     }
 
-    /** Einstellung `seo_sponsored_link_marker` (SEO → Technisch), Standard aus. */
+    /** Einstellung `seo_sponsored_link_marker` (SEO → Technisches SEO), Standard aus. */
     public static function linkMarkerEnabled(): bool
     {
         try {
@@ -123,7 +123,7 @@ final class SponsoredLinkPolicy
         }
     }
 
-    /** Einstellung `seo_sponsored_add_nofollow` (SEO → Technisch), Standard an. */
+    /** Einstellung `seo_sponsored_add_nofollow` (SEO → Technisches SEO), Standard an. */
     public static function addNofollow(): bool
     {
         try {

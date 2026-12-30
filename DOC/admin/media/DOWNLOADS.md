@@ -25,7 +25,7 @@ Jeder Download hat genau eine aktuelle Version (eindeutiger Index). SHA-256 und 
 
 ### Eigene Felder und Sprachen
 
-Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](../pages-posts/CUSTOM-FIELDS.md)); die Einzelseite gibt öffentliche Felder unter der Beschreibung aus, bei Besuchern ohne Zugriff auf den Download nicht. Übersetzungen entstehen unter *Inhalte → Übersetzungen* ([TRANSLATIONS.md](../pages-posts/TRANSLATIONS.md)).
+Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](../pages-posts/CUSTOM-FIELDS.md)); die Einzelseite gibt öffentliche Felder unter der Beschreibung aus, bei Besuchern ohne Zugriff auf den Download nicht. Übersetzungen entstehen unter *Werkzeuge → Übersetzungen* ([TRANSLATIONS.md](../pages-posts/TRANSLATIONS.md)).
 
 ### Zugriff
 

@@ -64,7 +64,7 @@ final class KnowledgebaseHooks
             self::guard('Menüpunkt', static fn () => PublicController::instance()->renderNavItem(is_string($context) ? $context : 'desktop'));
         }, 30);
 
-        // Suchindex aktuell halten (Neuaufbau unter System → Suchindex erfasst alles).
+        // Suchindex aktuell halten (Neuaufbau unter Werkzeuge → Suchindex erfasst alles).
         Hooks::addAction('cms_knowledgebase_entry_saved', static function (mixed $id = 0): void {
             self::guard('Suchindex', static fn () => \CMS\Services\Search\SearchIndexService::getInstance()->refresh(KnowledgebaseContentProvider::TYPE, (int) $id));
         }, 50);

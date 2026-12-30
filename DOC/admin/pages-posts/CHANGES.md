@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-*Content → Recent changes* (`/admin/content-changes`) lists every change to posts and pages in one timeline: created,
+*Tools → Recent changes* (`/admin/content-changes`) lists every change to posts and pages in one timeline: created,
 updated, status changed, revision restored and autosaves. Filters: type, user, kind of change and date range (50 per
 page). Each row links to the editor and to the revision comparison. Rights: `edit_all_posts` (posts) and/or
 `manage_pages` (pages); only the types you may edit are shown. No site filter, hub sites are not included.

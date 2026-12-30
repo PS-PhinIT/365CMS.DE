@@ -492,7 +492,7 @@ class SecurityAuditModule
         }
 
         $incompleteHint = $overview['incomplete'] > 0
-            ? ' ' . $overview['incomplete'] . ' unvollständige(s) Backup(s) unter System → Backup & Restore prüfen bzw. löschen.'
+            ? ' ' . $overview['incomplete'] . ' unvollständige(s) Backup(s) unter Werkzeuge → Backups prüfen bzw. löschen.'
             : '';
         $latest = $overview['latest'];
 
@@ -500,7 +500,7 @@ class SecurityAuditModule
             return $this->buildCheck(
                 'Letztes Backup',
                 'critical',
-                'Kein vollständiges lokales Backup im Backup-Verzeichnis gefunden. Unter System → Backup & Restore ein Backup erstellen (externe Hoster-Backups kann das Audit nicht erkennen).' . $incompleteHint
+                'Kein vollständiges lokales Backup im Backup-Verzeichnis gefunden. Unter Werkzeuge → Backups ein Backup erstellen (externe Hoster-Backups kann das Audit nicht erkennen).' . $incompleteHint
             );
         }
 
@@ -554,7 +554,7 @@ class SecurityAuditModule
         // Audit 4.3 F7-4: Arbeitsverzeichnisse abgebrochener Datei-Wiederherstellungen im CMS-Verzeichnis.
         $restoreLeftovers = (int) ($storage['restore_leftovers'] ?? 0);
         if ($restoreLeftovers > 0) {
-            $legacyHint .= ' ' . $restoreLeftovers . ' Restore-Arbeitsverzeichnis(se) einer abgebrochenen Wiederherstellung liegen im CMS-Verzeichnis – prüfen und löschen (siehe System → Backup & Restore).';
+            $legacyHint .= ' ' . $restoreLeftovers . ' Restore-Arbeitsverzeichnis(se) einer abgebrochenen Wiederherstellung liegen im CMS-Verzeichnis – prüfen und löschen (siehe Werkzeuge → Backups).';
         }
 
         if ($storage['encryption_enabled'] && $storage['weak_key']) {
@@ -562,11 +562,11 @@ class SecurityAuditModule
         }
 
         if ($storage['inside_webroot'] && !$storage['encryption_enabled']) {
-            return $this->buildCheck($name, 'warning', 'Backups liegen unverschlüsselt im Webroot und sind nur per .htaccess geschützt (nginx/IIS ignorieren sie). CMS_BACKUP_PATH außerhalb des Webroots setzen oder unter System → Backup & Restore die Verschlüsselung aktivieren.' . $legacyHint);
+            return $this->buildCheck($name, 'warning', 'Backups liegen unverschlüsselt im Webroot und sind nur per .htaccess geschützt (nginx/IIS ignorieren sie). CMS_BACKUP_PATH außerhalb des Webroots setzen oder unter Einstellungen → Backup-Einstellungen die Verschlüsselung aktivieren.' . $legacyHint);
         }
 
         if ($storage['inside_webroot'] && $storage['unencrypted_backups'] > 0) {
-            return $this->buildCheck($name, 'warning', 'Neue Backups werden verschlüsselt, ' . $storage['unencrypted_backups'] . ' ältere(s) Backup(s) liegen aber unverschlüsselt im Webroot – unter System → Backup & Restore löschen oder außerhalb des Webroots verschieben.' . $legacyHint);
+            return $this->buildCheck($name, 'warning', 'Neue Backups werden verschlüsselt, ' . $storage['unencrypted_backups'] . ' ältere(s) Backup(s) liegen aber unverschlüsselt im Webroot – unter Werkzeuge → Backups löschen oder außerhalb des Webroots verschieben.' . $legacyHint);
         }
 
         $keyHint = $storage['encryption_enabled'] ? ' (Schlüssel ' . $storage['key_id'] . ' getrennt von den Backups sichern)' : '';
@@ -652,12 +652,12 @@ class SecurityAuditModule
                 'exception' => $e::class,
             ]);
 
-            return $this->buildCheck($name, 'warning', 'Firewall-Schalter konnte nicht gelesen werden – Einstellungen unter Sicherheit → Firewall prüfen.');
+            return $this->buildCheck($name, 'warning', 'Firewall-Schalter konnte nicht gelesen werden – Einstellungen unter Einstellungen → Firewall prüfen.');
         }
 
         return $enabled
             ? $this->buildCheck($name, 'ok', 'Firewall ist aktiviert; Regeln und Request-Rate-Limit greifen im Bootstrap-Runtime-Pfad.')
-            : $this->buildCheck($name, 'warning', 'Firewall ist deaktiviert: Firewall-Regeln und das Request-Rate-Limit greifen nicht. Unter Sicherheit → Firewall aktivieren; Login-Sperren bleiben unabhängig davon aktiv.');
+            : $this->buildCheck($name, 'warning', 'Firewall ist deaktiviert: Firewall-Regeln und das Request-Rate-Limit greifen nicht. Unter Einstellungen → Firewall aktivieren; Login-Sperren bleiben unabhängig davon aktiv.');
     }
 
     /**
@@ -689,7 +689,7 @@ class SecurityAuditModule
                 'exception' => $e::class,
             ]);
 
-            return $this->buildCheck('AntiSpam Runtime aktiv', 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Sicherheit → Anti-Spam prüfen.');
+            return $this->buildCheck('AntiSpam Runtime aktiv', 'warning', 'AntiSpam-Einstellungen konnten nicht gelesen werden – Einstellungen unter Einstellungen → Anti-Spam prüfen.');
         }
 
         return $this->evaluateAntispamCheck(true, $formsRuntime, $settings, $commentsEnabled);
@@ -730,7 +730,7 @@ class SecurityAuditModule
             return $this->buildCheck(
                 $name,
                 'warning',
-                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne die zentralen Regeln (Mindestzeit, User-Agent-, Link- und Blacklist-Prüfung) angenommen. Unter Sicherheit → Anti-Spam aktivieren.' . $formsDetail
+                'AntiSpam ist deaktiviert: ' . implode(' und ', $targets) . ' werden ohne die zentralen Regeln (Mindestzeit, User-Agent-, Link- und Blacklist-Prüfung) angenommen. Unter Einstellungen → Anti-Spam aktivieren.' . $formsDetail
             );
         }
 

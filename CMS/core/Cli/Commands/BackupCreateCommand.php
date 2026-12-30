@@ -115,7 +115,7 @@ final class BackupCreateCommand extends AbstractCommand
     {
         $offsite = OffsiteBackupService::getInstance();
         if (!$offsite->isConfigured()) {
-            return ['success' => false, 'error_code' => 'offsite_not_configured', 'error' => 'Das Offsite-Ziel ist nicht vollständig eingerichtet (System → Backups → Offsite).'];
+            return ['success' => false, 'error_code' => 'offsite_not_configured', 'error' => 'Das Offsite-Ziel ist nicht vollständig eingerichtet (Einstellungen → Backup-Einstellungen → Offsite).'];
         }
         try {
             $lock = JobLock::acquire('backup', 7200, 'cli:offsite');
