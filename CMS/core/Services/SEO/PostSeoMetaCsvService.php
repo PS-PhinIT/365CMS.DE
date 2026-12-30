@@ -17,6 +17,7 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\CsvExchange;
 use CMS\Services\PermalinkService;
 use CMS\Services\SEOService;
@@ -165,6 +166,14 @@ final class PostSeoMetaCsvService
      * @return array{success: bool, message?: string, error?: string, details: array<int, string>, summary: array<string, int>}
      */
     public function importFromCsv(string $csvContent): array
+    {
+        return ChangeSource::during(ChangeSource::IMPORT, fn (): array => $this->importRecords($csvContent));
+    }
+
+    /**
+     * @return array{success: bool, message?: string, error?: string, details: array<int, string>, summary: array<string, int>}
+     */
+    private function importRecords(string $csvContent): array
     {
         $summary = ['updated' => 0, 'unchanged' => 0, 'failed' => 0];
 

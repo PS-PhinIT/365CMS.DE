@@ -66,7 +66,7 @@ $siConfig = [
 <?php if ($siAvailable): ?>
 <div class="card mb-4" data-search-index="<?= $siE(json_encode($siConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>">
     <div class="card-header">
-        <h3 class="card-title"><?= $siT('search_index.rebuild_title') ?></h3>
+        <h2 class="card-title"><?= $siT('search_index.rebuild_title') ?></h2>
     </div>
     <div class="card-body">
         <p class="text-secondary"><?= $siT('search_index.rebuild_intro') ?></p>
@@ -107,7 +107,7 @@ $siConfig = [
 
 <div class="card">
     <div class="card-header">
-        <h3 class="card-title"><?= $siT('search_index.status_title') ?></h3>
+        <h2 class="card-title"><?= $siT('search_index.status_title') ?></h2>
     </div>
     <div class="table-responsive">
         <table class="table table-vcenter card-table">

@@ -51,14 +51,14 @@ $editorJson = json_encode(
                 <div class="page-pretitle">
                     <a href="<?= $esc($overviewUrl) ?>">Einstellungen › Admin-Menü</a>
                 </div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <i class="ti ti-layout-sidebar-left-expand icon me-2" aria-hidden="true"></i>
                     Menü-Editor
                     <span class="cms-am-chip cms-am-chip--scope"><?= $esc($scopeName) ?></span>
                     <span class="cms-unsaved-indicator" data-am-dirty hidden>
                         <span class="cms-unsaved-indicator__dot" aria-hidden="true"></span><span>Ungespeicherte Änderungen</span>
                     </span>
-                </h2>
+                </h1>
                 <p class="cms-am-editor__subtitle">
                     <?php if ($hasStored): ?>
                         Eigenes Layout, Version <?= (int) ($adminMenuStored['version'] ?? 0) ?><?= $storedStand !== '' ? ' · ' . $esc($storedStand) : '' ?>.
@@ -147,7 +147,7 @@ $editorJson = json_encode(
         <div class="cms-am-workspace">
             <section class="card cms-am-pane cms-am-pane--available" aria-labelledby="cms-am-available-title">
                 <div class="card-header">
-                    <h3 class="card-title" id="cms-am-available-title">Verfügbare Einträge</h3>
+                    <h2 class="card-title" id="cms-am-available-title">Verfügbare Einträge</h2>
                     <div class="card-actions"><span class="cms-am-count" data-am-available-count></span></div>
                 </div>
                 <div class="card-body cms-am-pane__body">
@@ -171,7 +171,7 @@ $editorJson = json_encode(
 
             <section class="card cms-am-pane cms-am-pane--layout" aria-labelledby="cms-am-layout-title">
                 <div class="card-header">
-                    <h3 class="card-title" id="cms-am-layout-title">Layout</h3>
+                    <h2 class="card-title" id="cms-am-layout-title">Layout</h2>
                     <div class="card-actions cms-am-pane__actions">
                         <span class="cms-am-count" data-am-layout-count></span>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-am-expand-all hidden>
@@ -214,14 +214,14 @@ $editorJson = json_encode(
             <div class="cms-am-side">
                 <section class="card cms-am-pane cms-am-pane--inspector" aria-labelledby="cms-am-inspector-title">
                     <div class="card-header">
-                        <h3 class="card-title" id="cms-am-inspector-title">Eigenschaften</h3>
+                        <h2 class="card-title" id="cms-am-inspector-title">Eigenschaften</h2>
                     </div>
                     <div class="card-body" data-am-inspector></div>
                 </section>
 
                 <section class="card cms-am-pane cms-am-pane--preview" aria-labelledby="cms-am-preview-title">
                     <div class="card-header">
-                        <h3 class="card-title" id="cms-am-preview-title">Vorschau</h3>
+                        <h2 class="card-title" id="cms-am-preview-title">Vorschau</h2>
                         <div class="card-actions"><span class="cms-am-preview-state" data-am-preview-state aria-live="polite"></span></div>
                     </div>
                     <div class="card-body cms-am-pane__preview">

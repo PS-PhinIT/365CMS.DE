@@ -19,7 +19,7 @@ if (!\CMS\Auth::instance()->isAdmin() || !\CMS\Services\CoreModuleService::getIn
     data-type="<?= htmlspecialchars($linkSuggestions['type'], ENT_QUOTES) ?>" data-id="<?= (int) $linkSuggestions['id'] ?>" data-locale="<?= htmlspecialchars($linkSuggestions['locale'], ENT_QUOTES) ?>"
     data-editor="<?= htmlspecialchars($linkSuggestions['editor'], ENT_QUOTES) ?>" data-token="<?= htmlspecialchars(\CMS\Security::instance()->generateToken('admin_link_suggestions'), ENT_QUOTES) ?>">
     <summary class="card-header d-flex justify-content-between align-items-center cms-collapsible-card__summary">
-        <h3 class="card-title mb-0">Passende interne Links</h3>
+        <h2 class="card-title mb-0">Passende interne Links</h2>
         <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
     </summary>
     <div class="card-body">

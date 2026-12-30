@@ -27,7 +27,7 @@ $calendarSelected = static fn (bool $selected): string => $selected ? ' selected
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?php echo $calendarEsc(__('calendar.pretitle')); ?></div>
-                <h2 class="page-title"><?php echo $calendarEsc(__('calendar.page_title')); ?></h2>
+                <h1 class="page-title"><?php echo $calendarEsc(__('calendar.page_title')); ?></h1>
                 <div class="text-secondary mt-1 small">
                     <?php echo $calendarEsc(sprintf(__('calendar.timezone_note'), (string) ($data['timezone'] ?? ''))); ?>
                 </div>
@@ -56,7 +56,7 @@ $calendarSelected = static fn (bool $selected): string => $selected ? ' selected
                         <i class="ti ti-chevron-right" aria-hidden="true"></i>
                     </button>
                 </div>
-                <h3 class="card-title cms-ecal__period" id="cmsEcalPeriod" aria-live="polite"></h3>
+                <h2 class="card-title cms-ecal__period" id="cmsEcalPeriod" aria-live="polite"></h2>
                 <div class="btn-group ms-auto" role="group" aria-label="<?php echo $calendarEsc(__('calendar.view.label')); ?>">
                     <button type="button" class="btn" data-ecal-view="month" aria-pressed="false" hidden><?php echo $calendarEsc(__('calendar.view.month')); ?></button>
                     <button type="button" class="btn" data-ecal-view="week" aria-pressed="false" hidden><?php echo $calendarEsc(__('calendar.view.week')); ?></button>
@@ -145,7 +145,7 @@ $calendarSelected = static fn (bool $selected): string => $selected ? ' selected
 
         <div class="cms-ecal-popover card shadow" id="cmsEcalPopover" role="dialog" aria-modal="false" aria-labelledby="cmsEcalPopoverTitle" hidden>
             <form class="card-body p-3" id="cmsEcalPopoverForm" novalidate>
-                <h4 class="mb-1" id="cmsEcalPopoverTitle"><?php echo $calendarEsc(__('calendar.move.popover_title')); ?></h4>
+                <h3 class="h4 mb-1" id="cmsEcalPopoverTitle"><?php echo $calendarEsc(__('calendar.move.popover_title')); ?></h3>
                 <p class="text-secondary small mb-2" id="cmsEcalPopoverItem"></p>
                 <label class="form-label" for="cmsEcalPopoverDate"><?php echo $calendarEsc(__('calendar.move.new_date')); ?></label>
                 <input type="date" class="form-control mb-3" id="cmsEcalPopoverDate" required>

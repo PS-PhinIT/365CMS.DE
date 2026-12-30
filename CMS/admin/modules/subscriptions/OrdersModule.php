@@ -91,6 +91,8 @@ class OrdersModule
     ];
     private const array ALLOWED_BILLING_CYCLES = ['monthly', 'yearly', 'lifetime'];
     private const int ASSIGNMENTS_PER_PAGE = 50;
+    private const string LIST_ORDER = 'o.created_at DESC, o.id DESC';
+    private const string ASSIGNMENT_ORDER = 'us.created_at DESC, us.id DESC';
     private const int MAX_USERS = 500;
     private const int USER_SEARCH_LIMIT = 50;
     private const int EXPORT_BLOCK = 1000;
@@ -541,7 +543,7 @@ class OrdersModule
              LEFT JOIN {$this->prefix}users u ON o.user_id = u.id
              {$planJoin}
              {$where}
-             ORDER BY o.created_at DESC, o.id DESC
+             ORDER BY " . self::LIST_ORDER . "
              LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset),
             $params
         ) ?: [];
@@ -579,7 +581,7 @@ class OrdersModule
              FROM {$this->prefix}user_subscriptions us
              LEFT JOIN {$this->prefix}users u ON us.user_id = u.id
              LEFT JOIN {$this->prefix}subscription_plans sp ON us.plan_id = sp.id
-             ORDER BY us.created_at DESC, us.id DESC
+             ORDER BY " . self::ASSIGNMENT_ORDER . "
              LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset)
         ) ?: [];
     }

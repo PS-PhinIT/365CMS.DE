@@ -31,7 +31,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title mb-1">Analytics Übersicht</h2>
+                <h1 class="page-title mb-1">Analytics Übersicht</h1>
                 <div class="content-listing-header__meta">
                     <span>Page Views 30 Tage: <?= number_format((int)($stats['total'] ?? 0)) ?></span>
                     <span>Unique: <?= number_format((int)($stats['unique'] ?? 0)) ?></span>
@@ -59,7 +59,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                         <svg xmlns="http://www.w3.org/2000/svg" class="icon alert-icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"/><path d="M12 9h.01"/><path d="M11 12h1v4h1"/></svg>
                     </div>
                     <div>
-                        <h4 class="alert-title">Page-View-Tracking nicht aktiv</h4>
+                        <h2 class="h4 alert-title">Page-View-Tracking nicht aktiv</h2>
                         <div class="text-secondary">Die Tabelle <code>page_views</code> existiert noch nicht. Aktivieren Sie das interne Tracking, um Besucherstatistiken zu erfassen.</div>
                     </div>
                 </div>
@@ -120,7 +120,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
         <div class="row g-4">
             <div class="col-lg-8">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Ranking-/Traffic-Verlauf (30 Tage)</h3></div>
+                    <div class="card-header"><h2 class="card-title">Ranking-/Traffic-Verlauf (30 Tage)</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead><tr><th>Tag</th><th class="text-end">Views</th></tr></thead>
@@ -137,7 +137,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                     </div>
                 </div>
                 <div class="card mt-4">
-                    <div class="card-header"><h3 class="card-title">Top-Seiten (30 Tage)</h3></div>
+                    <div class="card-header"><h2 class="card-title">Top-Seiten (30 Tage)</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead>
@@ -160,7 +160,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                 </div>
                 <div class="card mt-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">Top-Features (30 Tage)</h3>
+                        <h2 class="card-title mb-0">Top-Features (30 Tage)</h2>
                         <span class="badge bg-blue-lt"><?= number_format((int)($featureTotals['unique_actors'] ?? 0)) ?> aktive Akteure</span>
                     </div>
                     <div class="table-responsive">
@@ -201,7 +201,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
 
             <div class="col-lg-4">
                 <div class="card mb-3">
-                    <div class="card-header"><h3 class="card-title">Feature-Mix</h3></div>
+                    <div class="card-header"><h2 class="card-title">Feature-Mix</h2></div>
                     <div class="list-group list-group-flush">
                         <?php if (empty($featureAreas)): ?>
                             <div class="list-group-item text-secondary text-center small">Noch keine Bereichsdaten vorhanden.</div>
@@ -220,7 +220,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                 </div>
                 <div class="card mb-3">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">Core Web Vitals (Felddaten)</h3>
+                        <h2 class="card-title mb-0">Core Web Vitals (Felddaten)</h2>
                         <div class="d-inline-flex align-items-center gap-2">
                             <span class="badge bg-blue-lt"><?= number_format((int)($coreWebVitals['sample_count'] ?? 0)) ?> Samples</span>
                             <i
@@ -255,7 +255,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
                     </div>
                 </div>
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Backlink-/Referrer-Monitoring</h3></div>
+                    <div class="card-header"><h2 class="card-title">Backlink-/Referrer-Monitoring</h2></div>
                     <div class="list-group list-group-flush">
                         <?php if (empty($backlinks)): ?>
                             <div class="list-group-item text-secondary text-center small">Keine Daten</div>
@@ -275,7 +275,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
         <div class="row g-4 mt-1">
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Langsamste Seiten (Felddaten)</h3></div>
+                    <div class="card-header"><h2 class="card-title">Langsamste Seiten (Felddaten)</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead><tr><th>Pfad</th><th class="text-end">Samples</th><th class="text-end">Ø LCP</th><th class="text-end">Ø INP</th></tr></thead>
@@ -299,7 +299,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
             </div>
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Tracking</h3></div>
+                    <div class="card-header"><h2 class="card-title">Tracking</h2></div>
                     <div class="card-body">
                         <form method="post" class="row g-3">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
@@ -337,7 +337,7 @@ $hasTable = $analytics['has_page_views'] ?? false;
         <div class="row g-4 mt-1">
             <div class="col-lg-12">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Internal-Linking-Ideen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Internal-Linking-Ideen</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead><tr><th>Inhalt</th><th>Typ</th><th>Score</th></tr></thead>

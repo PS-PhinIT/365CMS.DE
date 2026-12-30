@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Admin Partial: Topbar (Navigation öffnen < 992px, Brotkrümel, Hilfe, Kontextaktion)
+ * Admin Partial: Topbar (Navigation öffnen < 992px, Brotkrümel, Suche, Hilfe, Kontextaktion)
  *
  * Wird von sidebar.php eingebunden und nutzt dessen Kontext
  * ($topbarSiteName, $topbarSectionLabel, $topbarCurrentPageLabel, $activePage).
@@ -63,6 +63,11 @@ if ($topbarSectionLabel !== '' && $topbarSectionLabel !== $topbarCurrentPageLabe
         </ol>
     </nav>
     <div class="cms-topbar__actions">
+        <button type="button" class="cms-topbar__help cms-topbar__search" data-cms-command-open title="<?= $topbarT('command_palette.button') ?>" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
+            <i class="ti ti-search" aria-hidden="true"></i>
+            <span class="cms-topbar__action-label"><?= $topbarT('command_palette.button') ?></span>
+            <kbd class="cms-topbar__keys" data-cms-command-keys aria-hidden="true"><?= $topbarT('command_palette.shortcut') ?></kbd>
+        </button>
         <?php if ($topbarCanSystem): ?>
             <div class="dropdown cms-topbar__tool" data-cms-toolbar
                  data-label-maintenance-on-title="<?= $topbarT('toolbar.maintenance.confirm_on_title') ?>"
@@ -74,7 +79,7 @@ if ($topbarSectionLabel !== '' && $topbarSectionLabel !== $topbarCurrentPageLabe
                  data-label-maintenance-switch-on="<?= $topbarT('toolbar.maintenance.switch_on') ?>"
                  data-label-maintenance-switch-off="<?= $topbarT('toolbar.maintenance.switch_off') ?>"
                  data-label-busy="<?= $topbarT('toolbar.busy') ?>">
-                <button type="button" class="cms-topbar__help" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">
+                <button type="button" class="cms-topbar__help" data-bs-toggle="dropdown" title="<?= $topbarT('toolbar.label') ?>" aria-expanded="false" aria-haspopup="true">
                     <i class="ti ti-bolt" aria-hidden="true"></i>
                     <span class="cms-topbar__action-label"><?= $topbarT('toolbar.label') ?></span>
                     <span class="cms-topbar__badge<?= $topbarMaintenance ? '' : ' d-none' ?>" data-cms-maintenance-badge><?= $topbarT('toolbar.maintenance.badge') ?></span>

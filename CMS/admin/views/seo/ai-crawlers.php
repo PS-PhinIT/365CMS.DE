@@ -16,7 +16,7 @@ $aiEsc = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTE
 ?>
 <div class="card mb-4" id="ai-crawlers">
     <div class="card-header">
-        <h3 class="card-title">KI-Crawler</h3>
+        <h2 class="card-title">KI-Crawler</h2>
     </div>
     <div class="card-body">
         <form method="post" action="/admin/seo-sitemap">

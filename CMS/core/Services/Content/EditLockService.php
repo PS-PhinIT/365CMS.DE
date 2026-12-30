@@ -41,7 +41,6 @@ final class EditLockService
     public const LOCK_TTL = 150;
     public const PING_SECONDS = 45;
     private const KEEP_SECONDS = 604800;
-    private const SAVE_WAIT_SECONDS = 10;
 
     /** Spalten je Teil der Version: Sprachteile getrennt, damit DE und EN nebeneinander bearbeitet werden können. */
     private const COLUMNS = [
@@ -292,12 +291,7 @@ final class EditLockService
             return $save();
         }
 
-        $lockName = substr('365cms_edit_' . hash('sha256', DB_NAME . $this->prefix . $type . $id), 0, 60);
-        if ((int) $this->db->get_var('SELECT GET_LOCK(?, ?)', [$lockName, self::SAVE_WAIT_SECONDS]) !== 1) {
-            return ['success' => false, 'error' => 'Der Inhalt wird gerade von einer anderen Anfrage gespeichert. Bitte gleich noch einmal versuchen – deine Eingaben sind noch da.'];
-        }
-
-        try {
+        return ContentLock::run($type . $id, function () use ($type, $id, $post, $userId, $base, $save, $beforeOverwrite): array {
             $session = self::text($post, self::FIELD_SESSION);
             $locale = self::text($post, 'editor_locale') === 'en' ? 'en' : 'de';
             $current = $this->version($type, $id);
@@ -326,9 +320,7 @@ final class EditLockService
             }
 
             return $result;
-        } finally {
-            $this->db->get_var('SELECT RELEASE_LOCK(?)', [$lockName]);
-        }
+        });
     }
 
     /**

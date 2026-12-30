@@ -1387,6 +1387,13 @@
     }
 
     /**
+     * Neue Blöcke (Daten noch ohne Adressfeld) beginnen mit `nofollow` (4.5.0); gespeicherte behalten ihren Wert, auch „ohne“.
+     */
+    function initialBlockRel(data, urlKey) {
+        return data && Object.prototype.hasOwnProperty.call(data, urlKey) ? normalizeBlockRel(data.rel) : 'nofollow';
+    }
+
+    /**
      * Auswahl „Linkbeziehung“ (Kontrollkästchen nofollow, sponsored, ugc) für Blöcke mit eigener URL.
      * Gibt { element, value() } zurück; onChange wird bei jeder Änderung aufgerufen.
      */
@@ -1437,7 +1444,7 @@
         var CmsLinkTool = class extends LinkToolClass {
             constructor(options) {
                 super(options);
-                this.cmsRel = normalizeBlockRel(options && options.data ? options.data.rel : '');
+                this.cmsRel = initialBlockRel(options ? options.data : null, 'link');
                 this.cmsBlock = options && options.block ? options.block : null;
                 this.cmsRelHost = null;
             }
@@ -1500,7 +1507,7 @@
             save(wrapper) {
                 var data = Object.assign({}, super.save(wrapper));
 
-                if (this.cmsRel !== '') {
+                if (this.cmsRel !== '' && data.link) {
                     data.rel = this.cmsRel;
                 } else {
                     delete data.rel;
@@ -4668,7 +4675,7 @@
     class ButtonTool {
         constructor(options) {
             options = options || {};
-            this.data = normalizeButtonData(options.data || {});
+            this.data = normalizeButtonData(Object.assign({}, options.data, { rel: initialBlockRel(options.data, 'url') }));
             this.api = options.api || null;
             this.readOnly = !!options.readOnly;
             this.nodes = {};
@@ -4689,7 +4696,7 @@
                     return normalized.text || '';
                 },
                 import: function (text) {
-                    return normalizeButtonData({ text: stripTags(text || '') });
+                    return normalizeButtonData({ text: stripTags(text || ''), rel: 'nofollow' });
                 }
             };
         }

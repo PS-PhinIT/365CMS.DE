@@ -57,7 +57,7 @@ $resolvePreviewColor = static function (array $theme): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Themes</div>
-                <h2 class="page-title mb-1">Theme-Verwaltung</h2>
+                <h1 class="page-title mb-1">Theme-Verwaltung</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int) $totalThemes; ?> installiert</span>
                     <span>Aktiv: <?php echo $escape($activeSlug !== '' ? $activeSlug : 'unbekannt'); ?></span>
@@ -84,7 +84,7 @@ $resolvePreviewColor = static function (array $theme): string {
 
     <div class="cms-admin-info-box mb-3" role="note">
         <div class="cms-admin-info-box__head">
-            <h3 class="cms-admin-info-box__title">Theme-Runtime und Verwaltung</h3>
+            <h2 class="h3 cms-admin-info-box__title">Theme-Runtime und Verwaltung</h2>
             <div class="cms-admin-info-box__actions">
                 <a href="/admin/theme-editor" class="btn btn-sm btn-outline-secondary">Theme-Editor</a>
                 <a href="/admin/theme-explorer" class="btn btn-sm btn-outline-secondary">Theme-Explorer</a>
@@ -146,7 +146,7 @@ $resolvePreviewColor = static function (array $theme): string {
                     </div>
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-2">
-                            <h3 class="card-title mb-0"><?php echo $escape($themeName); ?></h3>
+                            <h2 class="card-title mb-0"><?php echo $escape($themeName); ?></h2>
                             <?php if (!empty($theme['isActive'])): ?>
                                 <span class="badge bg-primary ms-2">Aktiv</span>
                             <?php endif; ?>

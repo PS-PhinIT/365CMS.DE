@@ -29,6 +29,7 @@ class TablesModule
      */
     private const TABLE_SCOPE = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') <> 'hub' AND trashed_at IS NULL";
 
+    private const LIST_ORDER = 'updated_at DESC, id DESC';
     private const MAX_TABLE_NAME_LENGTH = 150;
     private const MAX_DESCRIPTION_LENGTH = 1000;
     private const MAX_COLUMNS = 25;
@@ -115,7 +116,7 @@ class TablesModule
                     created_at, updated_at
              FROM {$this->prefix}site_tables
              {$where}
-             ORDER BY updated_at DESC, id DESC
+             ORDER BY " . self::LIST_ORDER . "
              LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];

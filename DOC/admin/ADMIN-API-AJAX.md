@@ -50,6 +50,8 @@ Diese Endpunkte senden `Cache-Control: private`, `X-Robots-Tag: noindex` und ver
 |---|---|---|
 | `GET /admin/admin-ui?action=notices` | `read` + `manage_system` | Systemhinweise für den Sidebar-Footer (Cron-Fehler, Backup-Alter, Core-/Plugin-Updates, seit 4.3.0 unbestätigte Alarme); serverseitig 5 Minuten gecacht, Antwort mit `Cache-Control: private, max-age=300` |
 | `GET /admin/admin-ui?action=token` | `read` | frisches Token für `admin_ui` |
+| `GET /admin/admin-ui?action=commands` | Anmeldung und mindestens eine Seite der Verwaltung | seit 4.5.0: Seiten und Aktionen der Befehlspalette (`pages`, `actions`), auch für delegierte Rollen; `recent` = bis zu acht Kennungen wie `post:12` liefert deren aktuelle Titel. Nur Anfragen derselben Herkunft (`Sec-Fetch-Site`) |
+| `GET /admin/admin-ui?action=command_search&q=…` | wie `commands` | seit 4.5.0: Beiträge, Seiten, eigene Einträge und Wissensdatenbank nach Titel, Adresse oder `#Nummer`; 2 bis 80 Zeichen, fünf Treffer je Typ, 60 Anfragen je Minute und Konto (danach 429) |
 | `POST /admin/admin-ui` `action=prefs` | `read` + `admin_ui` | Sidebar-Zustand je Benutzer speichern: `sidebar_collapsed` (0/1) und/oder `groups` (JSON `{id: bool}`) |
 | `POST /admin/admin-ui` `action=switch_site` | `read` + `admin_ui` | Site-Kontext wechseln (`site` = Schlüssel aus `AdminSiteContextService`) |
 | `GET /admin/post-editor-api?action=revisions` | `posts.view` oder Bearbeiten-Capability | Revisionsliste eines Beitrags (`post_id`) |

@@ -62,7 +62,7 @@ if ($editorPayload === false) {
             </div>
             <div class="col">
                 <div class="page-pretitle">Hub-Site Templates</div>
-                <h2 class="page-title"><?php echo $isNew ? 'Neues Template' : 'Template bearbeiten'; ?></h2>
+                <h1 class="page-title"><?php echo $isNew ? 'Neues Template' : 'Template bearbeiten'; ?></h1>
             </div>
         </div>
     </div>

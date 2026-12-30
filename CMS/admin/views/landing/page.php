@@ -23,7 +23,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
     <!-- Header -->
     <div class="page-header d-flex align-items-center mb-4">
         <div>
-            <h2 class="page-title">Landing Page</h2>
+            <h1 class="page-title">Landing Page</h1>
             <div class="text-muted mt-1">Startseite konfigurieren</div>
         </div>
     </div>
@@ -129,7 +129,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                 </form>
 
                 <hr class="my-4">
-                <h3 class="mb-3">Features / Kacheln</h3>
+                <h2 class="h3 mb-3">Features / Kacheln</h2>
 
                 <?php if (!empty($featureCards)): ?>
                     <div class="row row-cards mb-3">
@@ -140,7 +140,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                                         <div class="d-flex align-items-start gap-3">
                                             <div class="fs-1 lh-1"><?php echo $escape($feature['icon'] ?? '🧩'); ?></div>
                                             <div>
-                                                <h4 class="mb-1"><?php echo $escape($feature['title'] ?? ''); ?></h4>
+                                                <h3 class="h4 mb-1"><?php echo $escape($feature['title'] ?? ''); ?></h3>
                                                 <p class="text-muted small mb-2"><?php echo $escape($feature['description'] ?? ''); ?></p>
                                                 <span class="badge bg-azure-lt">Reihenfolge <?php echo (int)($feature['sort_order'] ?? 0); ?></span>
                                             </div>
@@ -196,7 +196,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                 <?php endif; ?>
 
                 <div class="card bg-light">
-                    <div class="card-header"><h4 class="card-title">Neues Feature hinzufügen</h4></div>
+                    <div class="card-header"><h3 class="card-title">Neues Feature hinzufügen</h3></div>
                     <div class="card-body">
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
@@ -276,7 +276,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                     <input type="hidden" name="action" value="save_design">
                     <input type="hidden" name="active_tab" value="design">
 
-                    <h4 class="mb-3">Landing-Farben</h4>
+                    <h2 class="h4 mb-3">Landing-Farben</h2>
                     <div class="row mb-4">
                         <div class="col-md-3 mb-3">
                             <label for="fld-hero_gradient_start" class="form-label">Hero-Verlauf Start</label>
@@ -312,7 +312,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                         </div>
                     </div>
 
-                    <h4 class="mb-3">Layout & Karten</h4>
+                    <h2 class="h4 mb-3">Layout & Karten</h2>
                     <div class="row mb-4">
                         <div class="col-md-6">
                             <label for="fld-card_icon_layout" class="form-label">Icon-Ausrichtung</label>
@@ -415,7 +415,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                         <div class="card mb-3">
                             <div class="card-header">
                                 <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <h4 class="card-title mb-0"><?php echo $escape($plugin['title'] ?? $plugin['id'] ?? ''); ?></h4>
+                                    <h2 class="card-title mb-0"><?php echo $escape($plugin['title'] ?? $plugin['id'] ?? ''); ?></h2>
                                     <?php if (!empty($plugin['version'])): ?>
                                         <span class="badge bg-azure-lt">v<?php echo $escape($plugin['version']); ?></span>
                                     <?php endif; ?>

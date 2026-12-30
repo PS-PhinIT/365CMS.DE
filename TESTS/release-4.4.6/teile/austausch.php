@@ -343,6 +343,7 @@ T::run('Import: Überschreiben behält Kategorien und Schlagwörter und legt ein
     T::check(str_contains((string) $value('SELECT content FROM cms_posts WHERE id = ?', [$post]), 'Alter Stand'), 'Inhalt überschrieben');
     T::same($revisions + 1, (int) $value('SELECT COUNT(*) FROM cms_post_revisions WHERE post_id = ?', [$post]), 'eine Revision mit dem bisherigen Stand');
     T::check(str_contains((string) $value('SELECT content FROM cms_post_revisions WHERE post_id = ? ORDER BY id DESC LIMIT 1', [$post]), 'Stand des Ziels'), 'Revision enthält den Text des Ziels');
+    T::same('import', $value('SELECT source FROM cms_post_revisions WHERE post_id = ? ORDER BY id DESC LIMIT 1', [$post]), 'Quelle der Revision: Import (4.5.0)');
     T::check((int) $value('SELECT COUNT(*) FROM cms_page_revisions WHERE page_id = ?', [$before]) >= 1, 'auch bei Seiten');
 
     // Keine der genannten Kategorien bekannt: Bestand bleibt.

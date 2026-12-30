@@ -23,7 +23,7 @@ $txTerms = (int) $data['glossary_terms'];
 <div class="card mt-4" id="translationGlossary">
     <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
-            <h3 class="card-title mb-1">Fachglossar</h3>
+            <h2 class="card-title mb-1">Fachglossar</h2>
             <p class="text-secondary mb-0"><?= $txTerms === 0 ? 'Noch keine Begriffe.' : ($txTerms === 1 ? 'Ein Begriff.' : $txTerms . ' Begriffe.') ?> Hier legst Du fest, wie Fachwörter und Namen übersetzt werden.</p>
         </div>
         <a class="btn btn-outline-primary" href="<?= $trsEsc(TranslationsModule::glossaryUrl()) ?>">Glossar öffnen</a>
@@ -33,7 +33,7 @@ $txTerms = (int) $data['glossary_terms'];
 <details class="card cms-collapsible-card mt-4" id="translationXliff">
     <summary class="card-header cms-collapsible-card__summary"><span class="card-title">Übersetzungsbüros (XLIFF)</span><span class="cms-collapsible-card__chevron" aria-hidden="true"></span></summary>
     <div class="card-body border-bottom">
-        <h4>Texte ausgeben</h4>
+        <h3 class="h4">Texte ausgeben</h3>
         <form method="get" action="<?= $trsEsc(TranslationsModule::ROUTE) ?>" class="row g-3 align-items-end">
             <input type="hidden" name="action" value="xliff">
             <div class="col-sm-6 col-lg-3">
@@ -64,7 +64,7 @@ $txTerms = (int) $data['glossary_terms'];
         <p class="form-hint mb-0 mt-2">Eine Datei enthält höchstens <?= XliffExchangeService::MAX_CONTENTS ?> Inhalte, die zuletzt geänderten zuerst. Vorhandene Übersetzungen und passende Begriffe aus dem Glossar stehen dabei.</p>
     </div>
     <div class="card-body">
-        <h4>Übersetzungen einlesen</h4>
+        <h3 class="h4">Übersetzungen einlesen</h3>
         <form method="post" action="<?= $trsEsc(TranslationsModule::ROUTE) ?>" enctype="multipart/form-data">
             <?= $trsCsrf ?>
             <input type="hidden" name="action" value="import_xliff">

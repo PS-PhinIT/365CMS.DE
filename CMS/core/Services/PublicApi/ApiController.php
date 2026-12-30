@@ -14,6 +14,7 @@ use CMS\Logger;
 use CMS\Router;
 use CMS\Routing\ThemeRouter;
 use CMS\Security;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\JwtService;
@@ -57,7 +58,7 @@ final class ApiController
                     throw ApiException::invalidRequest('Zugangsdaten dürfen nicht in der Adresse stehen. Bitte die Kopfzeile „Authorization“ verwenden.');
                 }
             }
-            $body = $action();
+            $body = ChangeSource::during(ChangeSource::API, $action);
         } catch (ApiException $e) {
             [$status, $headers, $body] = [$e->status, $e->headers, ['error' => $e->error, 'error_description' => $e->getMessage()]];
         } catch (\Throwable $e) {

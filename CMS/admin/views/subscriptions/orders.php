@@ -288,7 +288,7 @@ $assignCycleOptions = array_map(
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Aboverwaltung</div>
-                <h2 class="page-title">Bestellungen &amp; Zuweisung</h2>
+                <h1 class="page-title">Bestellungen &amp; Zuweisung</h1>
             </div>
             <div class="col-auto ms-auto">
                 <div class="btn-list">
@@ -334,7 +334,7 @@ $assignCycleOptions = array_map(
 
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title">Ablaufwarnungen &amp; Renewal-Hinweise</h3>
+                <h2 class="card-title">Ablaufwarnungen &amp; Renewal-Hinweise</h2>
             </div>
             <div class="card-body">
                 <div class="row g-3">
@@ -411,7 +411,7 @@ $assignCycleOptions = array_map(
 
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title">Historie für Bestellungen &amp; Zuweisungen</h3>
+                <h2 class="card-title">Historie für Bestellungen &amp; Zuweisungen</h2>
             </div>
             <div class="card-body">
                 <p class="text-secondary mb-0">Read-only Auszug aus dem Audit-Log für sichtbare Bestellungen, Paketzuweisungen und Exporte. Es werden keine rohen Metadaten, Tokens oder Kontakt-Payloads ausgegeben.</p>
@@ -520,7 +520,7 @@ $assignCycleOptions = array_map(
 
         <div class="card" id="assignments">
             <div class="card-header">
-                <h3 class="card-title">Aktive Zuweisungen</h3>
+                <h2 class="card-title">Aktive Zuweisungen</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">

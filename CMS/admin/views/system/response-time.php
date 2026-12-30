@@ -88,7 +88,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 		<div class="row g-2 align-items-center">
 			<div class="col">
 				<div class="page-pretitle">Diagnose</div>
-				<h2 class="page-title">Response-Time Monitoring</h2>
+				<h1 class="page-title">Response-Time Monitoring</h1>
 				<div class="text-secondary mt-1">Misst die aktuelle Antwortzeit der Hauptseite gegen die gespeicherte Schwelle und zeigt zusätzlich eine stündlich verdichtete Trendhistorie.</div>
 				<?php /* Release-Prüfung 4.1.0 (PERF, blocking:0): Herkunft der Messung und explizite Live-Messung. */ ?>
 				<?php if ((string)($response['note'] ?? '') !== ''): ?>
@@ -144,7 +144,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 			<div class="card mb-4">
 				<div class="card-header">
 					<div>
-						<h3 class="card-title mb-1">Trendhistorie</h3>
+						<h2 class="card-title mb-1">Trendhistorie</h2>
 						<div class="text-secondary small">
 							<?php echo htmlspecialchars($trendNote); ?>
 							<?php if ($trendLastCapturedAt !== ''): ?>
@@ -190,7 +190,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 		<?php endif; ?>
 
 		<div class="card">
-			<div class="card-header"><h3 class="card-title">Messdetails</h3></div>
+			<div class="card-header"><h2 class="card-title">Messdetails</h2></div>
 			<div class="table-responsive">
 				<table class="table table-vcenter card-table">
 					<tbody>

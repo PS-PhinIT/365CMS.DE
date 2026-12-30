@@ -189,7 +189,7 @@
             meta.appendChild(createElement('span', 'hub-template-preview__meta-token', card.meta_right || getValue('template_card_meta_right_label', 'Meta rechts')));
 
             body.appendChild(createElement('span', 'hub-template-preview__card-badge', card.badge || getValue('template_card_badge_label', 'Badge')));
-            body.appendChild(createElement('h5', 'hub-template-preview__card-title', card.title || ('Beispiel ' + (index + 1))));
+            body.appendChild(createElement('h4', 'h5 hub-template-preview__card-title', card.title || ('Beispiel ' + (index + 1))));
             body.appendChild(createElement('p', 'hub-template-preview__card-text', card.summary || 'Beispieltext für die Kachel-Vorschau im Template-Editor.'));
             body.appendChild(meta);
             body.appendChild(createElement('span', 'hub-template-preview__button', card.button_text || getValue('template_card_button_text_label', 'Button-Text')));
@@ -214,7 +214,7 @@
             });
 
             sectionCard.appendChild(head);
-            sectionCard.appendChild(createElement('h5', 'hub-template-preview__section-title', section.title || templateProfile.sectionTitle));
+            sectionCard.appendChild(createElement('h4', 'h5 hub-template-preview__section-title', section.title || templateProfile.sectionTitle));
             sectionCard.appendChild(createElement('p', 'hub-template-preview__section-text', section.text || templateProfile.sectionText));
             sectionCard.appendChild(list);
             sectionCard.appendChild(createElement('div', 'hub-template-preview__section-note', (templateProfile.sectionNotes || [])[index] || ''));

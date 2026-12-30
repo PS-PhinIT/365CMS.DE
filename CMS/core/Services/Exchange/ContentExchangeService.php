@@ -24,6 +24,7 @@ use CMS\Database;
 use CMS\Logger;
 use CMS\MigrationManager;
 use CMS\Services\BatchJobService;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
@@ -436,6 +437,12 @@ final class ContentExchangeService
 
     /** @return array<string, mixed> */
     public function stepImport(int $jobId): array
+    {
+        return ChangeSource::during(ChangeSource::IMPORT, fn (): array => $this->importStep($jobId));
+    }
+
+    /** @return array<string, mixed> */
+    private function importStep(int $jobId): array
     {
         return BatchJobService::getInstance()->step($jobId, function (array $job): array {
             $state = $job['state'];

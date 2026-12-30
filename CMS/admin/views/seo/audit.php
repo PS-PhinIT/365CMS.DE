@@ -21,7 +21,7 @@ $twitterCardOptions = ['summary_large_image', 'summary'];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">SEO Audit</h2>
+                <h1 class="page-title">SEO Audit</h1>
             </div>
         </div>
     </div>
@@ -47,7 +47,7 @@ $twitterCardOptions = ['summary_large_image', 'summary'];
 
         <div class="card">
             <div class="card-header flex-wrap gap-2">
-                <h3 class="card-title">Inhalte & Metadaten</h3>
+                <h2 class="card-title">Inhalte & Metadaten</h2>
                 <form method="get" action="/admin/seo-audit" class="ms-auto d-flex gap-2" role="search">
                     <select name="rating" class="form-select form-select-sm w-auto" aria-label="Bewertung">
                         <option value="">Alle Bewertungen</option>

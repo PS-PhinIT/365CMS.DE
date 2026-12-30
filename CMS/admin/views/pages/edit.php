@@ -185,7 +185,7 @@ $isEnglishEditorView = $editorLocale === 'en';
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Seiten & Beiträge</div>
-                <h2 class="page-title"><?= $isNew ? 'Neue Seite' : 'Seite bearbeiten' ?></h2>
+                <h1 class="page-title"><?= $isNew ? 'Neue Seite' : 'Seite bearbeiten' ?></h1>
             </div>
             <div class="col-auto ms-auto">
                 <button type="button" class="btn btn-outline-secondary" id="livePreviewToggle" aria-expanded="false" aria-controls="livePreview" title="Vorschau neben dem Editor, aktualisiert sich beim Schreiben" hidden>
@@ -385,7 +385,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                         <div class="col-12 d-flex">
                             <div class="card cms-edit-card cms-edit-top-card w-100">
                                 <div class="card-header">
-                                    <h3 class="card-title">Aktionen</h3>
+                                    <h2 class="card-title">Aktionen</h2>
                                 </div>
                                 <div class="card-body d-flex flex-column gap-2">
                                     <button type="submit" name="_action" value="save" class="btn btn-primary w-100">
@@ -420,7 +420,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                         <div class="col-12 d-flex">
                             <div class="card cms-edit-card cms-edit-top-card w-100">
                                 <div class="card-header">
-                                    <h3 class="card-title">Contentheader Bild</h3>
+                                    <h2 class="card-title">Contentheader Bild</h2>
                                 </div>
                                 <div class="card-body d-flex flex-column gap-2">
                                     <div class="small text-secondary mb-2">Erscheint links vom Seitentitel im Content-Header.</div>
@@ -445,7 +445,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <div class="col-lg-4 d-flex cms-editor-sidebar-slot">
                     <div class="card cms-edit-card cms-edit-top-card h-100 w-100 cms-publication-card">
                         <div class="card-header">
-                            <h3 class="card-title">Veröffentlichung</h3>
+                            <h2 class="card-title">Veröffentlichung</h2>
                         </div>
                         <div class="card-body flex-fill">
                             <div class="mb-3">
@@ -504,7 +504,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <div class="col-12 cms-editor-primary">
                     <div class="card cms-edit-card cms-editor-card mb-3">
                         <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                            <h3 class="card-title"><?= $isEnglishEditorView ? 'Inhalt · English' : 'Inhalt · Deutsch' ?></h3>
+                            <h2 class="card-title"><?= $isEnglishEditorView ? 'Inhalt · English' : 'Inhalt · Deutsch' ?></h2>
                             <div class="btn-group" role="group" aria-label="Inhaltssprache wählen">
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
@@ -583,7 +583,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                         <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
                             <details class="card cms-edit-card h-100 w-100 cms-collapsible-card cms-collapsible-card--seo">
                                 <summary class="card-header cms-collapsible-card__summary">
-                                    <h3 class="card-title mb-0">SEO-Card</h3>
+                                    <h2 class="card-title mb-0">SEO-Card</h2>
                                     <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
                                 </summary>
                                 <div class="card-body">
@@ -717,7 +717,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                             <details class="card cms-edit-card">
                                 <summary class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap cms-summary-plain">
                                     <div>
-                                        <h3 class="card-title mb-0">Revisionen & Vergleich</h3>
+                                        <h2 class="card-title mb-0">Revisionen & Vergleich</h2>
                                         <div class="text-secondary small mt-1">Gespeicherte Snapshots zeigen Unterschiede zwischen aktuellem Stand und früheren Versionen der Seite – inklusive DE/EN-Titel, Slugs und Inhalte.</div>
                                     </div>
                                     <span class="badge bg-blue-lt text-blue"><?= (int) ($revisionHistory['total'] ?? 0) ?> Revision(en)</span>
@@ -739,6 +739,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                     <summary class="d-flex flex-wrap align-items-center gap-2 cms-summary-plain">
                                                         <strong><?= htmlspecialchars((string) ($revision['created_at_label'] ?? 'Unbekanntes Datum')) ?></strong>
                                                         <span class="text-secondary">von <?= htmlspecialchars((string) ($revision['author_label'] ?? 'Unbekannt')) ?></span>
+                                                        <?php if (($revision['source_label'] ?? '') !== ''): ?><span class="text-secondary">· <?= htmlspecialchars((string) $revision['source_label']) ?></span><?php endif; ?>
                                                         <?php if ($revisionChangedFields !== []): ?>
                                                             <span class="text-secondary">· geändert:</span>
                                                             <?php foreach ($revisionChangedFields as $fieldLabel): ?>
@@ -755,7 +756,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                                 <div class="col-xl-6 d-flex">
                                                                     <div class="card card-sm w-100">
                                                                         <div class="card-header">
-                                                                            <h4 class="card-title mb-0"><?= htmlspecialchars((string) ($fieldDiff['label'] ?? 'Unterschied')) ?></h4>
+                                                                            <h3 class="card-title mb-0"><?= htmlspecialchars((string) ($fieldDiff['label'] ?? 'Unterschied')) ?></h3>
                                                                         </div>
                                                                         <div class="card-body">
                                                                             <div class="row g-3">

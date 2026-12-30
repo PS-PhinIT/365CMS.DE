@@ -27,6 +27,7 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJsService;
 use CMS\Services\PermalinkService;
@@ -51,6 +52,7 @@ final class TranslationEditorService
     ];
 
     private const SLUG_MAX = 190;
+    private const NO_ENGLISH = 'Es gibt noch keine englische Fassung.';
 
     private static ?self $instance = null;
 
@@ -140,7 +142,7 @@ final class TranslationEditorService
     // ── Schreiben ───────────────────────────────────────────────────────────
 
     /**
-     * Formular speichern.
+     * Formular speichern: `clean()`, `prepare()`, `apply()` und `announce()` nacheinander.
      *
      * @param array<string, mixed> $input title, slug, excerpt, content, status, meta (Feld => Wert)
      * @param string|null $sourceVersion Stand der deutschen Fassung, zu dem der Text passt; null = der heutige
@@ -148,41 +150,87 @@ final class TranslationEditorService
      */
     public function save(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null): array
     {
+        $change = $this->clean($type, $id, $locale, $input, $userId, $method, $sourceVersion);
+        if ($change['error'] !== null) {
+            return self::error($change['error']);
+        }
+        $change = $this->prepare($change);
+        try {
+            $change = $this->apply($change);
+        } catch (\DomainException $e) {
+            return self::error($e->getMessage());
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('translations')->error('Übersetzung konnte nicht gespeichert werden.', ['type' => $type, 'id' => $id, 'locale' => $locale, 'exception' => $e->getMessage()]);
+
+            return self::error('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        }
+        $this->announce($change);
+
+        return $change['meta_only']
+            ? ['success' => true, 'message' => 'SEO-Angaben gespeichert.']
+            : ['success' => true, 'status' => $change['values']['status'], 'message' => 'Übersetzung gespeichert.' . $change['notice']];
+    }
+
+    /**
+     * Felder der Arbeitsfassung und ihre Gruppe (4.5.0). Eine Sprachfassung hat nur eine Gruppe, `shared`; bei der englischen Fassung
+     * mit eigenen Inhaltsspalten gehören die SEO-Angaben zu `en`. Der Status fehlt, er gilt immer sofort.
+     *
+     * @return array<string, string>
+     */
+    public static function fields(string $type, string $locale): array
+    {
+        return $locale === 'en' && !TranslationRepository::isTableOnly($type)
+            ? ['meta' => 'en']
+            : array_fill_keys(['title', 'slug', 'excerpt', 'content', 'meta'], 'shared');
+    }
+
+    /**
+     * Phase 1: Eingaben prüfen und bereinigen, ohne etwas zu schreiben. Das Recht am Inhalt prüft der Aufrufer (`canEdit()`).
+     *
+     * Die Rückgabe durchläuft `prepare()`, `apply()` und `announce()`. `values` enthält die bereinigten Felder.
+     *
+     * @param array<string, mixed> $input wie bei `save()`
+     * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Der Status bleibt, Freigaberecht und fehlenden Inhalt prüft erst die Veröffentlichung
+     * @return array{error:?string, type:string, id:int, locale:string, entity:array<string, mixed>, existing:?array<string, mixed>,
+     *     values:array<string, mixed>, meta_only:bool, notice:string, old_path:string, path:string, user_id:int}
+     */
+    public function clean(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null, bool $fieldsOnly = false): array
+    {
         $entity = $this->entity($type, $id);
         if ($entity === null) {
-            return self::error('Diesen Inhalt gibt es nicht mehr.');
+            return self::rejected('Diesen Inhalt gibt es nicht mehr.');
         }
         $text = static fn (string $key): string => is_string($input[$key] ?? null) ? $input[$key] : '';
         $meta = $this->cleanMeta($type, is_array($input['meta'] ?? null) ? $input['meta'] : []);
         if (isset($meta['error'])) {
-            return self::error($meta['error']);
+            return self::rejected($meta['error']);
         }
         if ($locale === 'en' && !TranslationRepository::isTableOnly($type)) {
-            return $this->saveEnglishMeta($type, $id, $entity, $meta['values'], $userId);
+            return $this->cleanEnglishMeta($type, $id, $entity, $meta['values'], $userId, $fieldsOnly);
         }
         if (!TranslationRepository::storesLocale($type, $locale)) {
-            return self::error('Diese Sprache ist nicht eingeschaltet.');
+            return self::rejected('Diese Sprache ist nicht eingeschaltet.');
         }
 
         $existing = $this->repository->find($type, $id, $locale);
-        $canPublish = $this->canPublish($type, $entity, $userId);
+        $canPublish = $fieldsOnly || $this->canPublish($type, $entity, $userId);
         if (!$canPublish && ($existing['status'] ?? '') === TranslationRepository::PUBLISHED) {
-            return self::error('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
+            return self::rejected('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
 
         $title = mb_substr(trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', PlainText::stripTags($text('title')))), 0, 255);
         if ($title === '') {
-            return self::error('Bitte einen Titel angeben.');
+            return self::rejected('Bitte einen Titel angeben.');
         }
         $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''));
-        $status = $text('status') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
+        $status = ($fieldsOnly ? (string) ($existing['status'] ?? '') : $text('status')) === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
         $notice = '';
         if ($status === TranslationRepository::PUBLISHED && !$canPublish) {
             $status = TranslationRepository::DRAFT;
             $notice = ' Veröffentlichen braucht das Freigaberecht, die Fassung bleibt ein Entwurf.';
         }
-        if ($status === TranslationRepository::PUBLISHED && $content === '' && TranslationStatusService::hasBody((string) ($entity['content'] ?? ''))) {
-            return self::error('Zum Veröffentlichen fehlt der übersetzte Inhalt.');
+        if (!$fieldsOnly && $status === TranslationRepository::PUBLISHED && $content === '' && TranslationStatusService::hasBody((string) ($entity['content'] ?? ''))) {
+            return self::rejected('Zum Veröffentlichen fehlt der übersetzte Inhalt.');
         }
 
         $scope = TranslationRepository::TYPES[$type]['scope'];
@@ -191,20 +239,20 @@ final class TranslationEditorService
         // Schriften, die sich nicht umschreiben lassen, ergeben keinen Slug: Es gilt die deutsche Adresse.
         $slug = self::slug($slugInput !== '' ? $slugInput : $title);
         if ($slugInput !== '' && $slug === '') {
-            return self::error('Der Slug darf nur Buchstaben von a bis z, Ziffern und Bindestriche enthalten.');
+            return self::rejected('Der Slug darf nur Buchstaben von a bis z, Ziffern und Bindestriche enthalten.');
         }
         if ($slugInput !== '' && !FeatureTranslation::slugAllowed($type, $slug)) {
-            return self::error(sprintf('Den Slug „%s“ braucht das CMS selbst. Bitte einen anderen wählen.', $slug));
+            return self::rejected(sprintf('Den Slug „%s“ braucht das CMS selbst. Bitte einen anderen wählen.', $slug));
         }
         if ($slugInput === '') {
             $slug = $this->freeSlug($type, $slug, $id, $locale, $scopeId);
         } elseif ($this->slugInUse($type, $slug, $id, $locale, $scopeId)) {
-            return self::error(sprintf('Den Slug „%s“ verwendet auf %s schon ein anderer Inhalt.', $slug, LocaleRegistry::label($locale)) . $this->repository->trashNote($type, $slug, $id, $scopeId));
+            return self::rejected(sprintf('Den Slug „%s“ verwendet auf %s schon ein anderer Inhalt.', $slug, LocaleRegistry::label($locale)) . $this->repository->trashNote($type, $slug, $id, $scopeId));
         }
         $path = $this->path($type, $entity, $locale, $slug);
         $oldPath = $existing !== null ? $this->path($type, $entity, $locale, (string) ($existing['slug'] ?? '')) : '';
         if ($path !== $oldPath && RedirectService::getInstance()->hasManualRule($path)) {
-            return self::error(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Bitte einen anderen Slug wählen.', $path));
+            return self::rejected(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Bitte einen anderen Slug wählen.', $path));
         }
 
         $values = [
@@ -221,21 +269,75 @@ final class TranslationEditorService
             'method' => $method,
             'updated_by' => $userId,
         ];
-        try {
-            if ($existing !== null) {
-                $this->repository->addRevision($type, $id, $locale, self::snapshot($existing), $userId);
+
+        return [
+            'error' => null, 'type' => $type, 'id' => $id, 'locale' => $locale, 'entity' => $entity, 'existing' => $existing, 'values' => $values,
+            'meta_only' => false, 'notice' => $notice, 'old_path' => $oldPath, 'path' => $path, 'user_id' => $userId,
+        ];
+    }
+
+    /**
+     * Phase 2, vor einer Transaktion: Dienste mit eigenem Tabellenaufbau erzeugen.
+     *
+     * @param array<string, mixed> $change aus `clean()`
+     * @return array<string, mixed>
+     */
+    public function prepare(array $change): array
+    {
+        RedirectService::getInstance();
+
+        return $change;
+    }
+
+    /**
+     * Phase 3: Fassung und Version schreiben. Nur Datenbank, läuft auch in einer äußeren Transaktion.
+     *
+     * @param array<string, mixed> $change aus `prepare()`
+     * @return array<string, mixed>
+     * @throws \DomainException wenn es die englische Fassung inzwischen nicht mehr gibt (Meldung für die Oberfläche)
+     * @throws \Throwable bei einem Fehler der Datenbank
+     */
+    public function apply(array $change): array
+    {
+        ['type' => $type, 'id' => $id, 'locale' => $locale, 'existing' => $existing, 'values' => $values] = $change;
+        if ($change['meta_only']) {
+            TranslationMirror::getInstance()->sync($type, $id);
+            if ($this->repository->find($type, $id, $locale) === null) {
+                throw new \DomainException(self::NO_ENGLISH);
             }
-            $this->repository->save($type, $id, $locale, $values);
-        } catch (\Throwable $e) {
-            Logger::instance()->withChannel('translations')->error('Übersetzung konnte nicht gespeichert werden.', ['type' => $type, 'id' => $id, 'locale' => $locale, 'exception' => $e->getMessage()]);
+            $this->repository->saveMeta($type, $id, $locale, $values['meta']);
 
-            return self::error('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+            return $change;
         }
+        if ($existing !== null) {
+            if (self::unchanged($existing, $values)) {
+                // Derselbe Text, höchstens mit neuen Block-Kennungen: keine Version, das Änderungsdatum bleibt. Der Stand der
+                // deutschen Fassung wird trotzdem übernommen, sonst bliebe die Übersetzung „veraltet“.
+                $values['updated_at'] = (string) $existing['updated_at'];
+            } else {
+                $this->repository->addRevision($type, $id, $locale, self::snapshot($existing), $change['user_id']);
+            }
+        }
+        $this->repository->save($type, $id, $locale, $values);
 
-        $this->syncRedirects($entity, $existing, $status, $oldPath, $path);
+        return $change;
+    }
+
+    /**
+     * Phase 4, nach dem Commit: Weiterleitungen, `cms_after_translation_save` (Suchindex, Cache) und Audit.
+     *
+     * @param array<string, mixed> $change aus `apply()`
+     */
+    public function announce(array $change): void
+    {
+        ['type' => $type, 'id' => $id, 'locale' => $locale, 'existing' => $existing, 'user_id' => $userId] = $change;
+        if ($change['meta_only']) {
+            $this->finish($type, $id, $locale, 'translations.saved', 'SEO-Angaben gespeichert', $userId);
+
+            return;
+        }
+        $this->syncRedirects($change['entity'], $existing, $change['values']['status'], $change['old_path'], $change['path']);
         $this->finish($type, $id, $locale, $existing === null ? 'translations.created' : 'translations.saved', $existing === null ? 'Übersetzung angelegt' : 'Übersetzung gespeichert', $userId);
-
-        return ['success' => true, 'status' => $status, 'message' => 'Übersetzung gespeichert.' . $notice];
     }
 
     /**
@@ -302,24 +404,50 @@ final class TranslationEditorService
     // ── Intern ──────────────────────────────────────────────────────────────
 
     /**
+     * Englisch mit eigenen Inhaltsspalten: nur die SEO-Angaben. Die Zeile dafür gleicht `apply()` an die Spalten an; hier zählt, was
+     * danach dort stünde.
+     *
+     * @param array<string, mixed> $entity
      * @param array<string, string> $meta
-     * @return array{success: bool, error?: string, message?: string}
+     * @return array<string, mixed>
      */
-    private function saveEnglishMeta(string $type, int $id, array $entity, array $meta, int $userId): array
+    private function cleanEnglishMeta(string $type, int $id, array $entity, array $meta, int $userId, bool $fieldsOnly): array
     {
-        TranslationMirror::getInstance()->sync($type, $id);
-        $existing = $this->repository->find($type, $id, 'en');
-        if ($existing === null) {
-            return self::error('Es gibt noch keine englische Fassung.');
+        if (trim((string) ($entity['title_en'] ?? '')) === '' && trim((string) ($entity['content_en'] ?? '')) === '') {
+            return self::rejected(self::NO_ENGLISH);
         }
         // Wie bei den übrigen Sprachen: noindex und Canonical einer öffentlichen Fassung ändert nur, wer veröffentlichen darf (4.4.6).
-        if ($existing['status'] === TranslationRepository::PUBLISHED && !$this->canPublish($type, $entity, $userId)) {
-            return self::error('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
+        // Englische Spalten gelten immer als veröffentlicht.
+        if (!$fieldsOnly && !$this->canPublish($type, $entity, $userId)) {
+            return self::rejected('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
-        $this->repository->saveMeta($type, $id, 'en', $meta);
-        $this->finish($type, $id, 'en', 'translations.saved', 'SEO-Angaben gespeichert', $userId);
 
-        return ['success' => true, 'message' => 'SEO-Angaben gespeichert.'];
+        return [
+            'error' => null, 'type' => $type, 'id' => $id, 'locale' => 'en', 'entity' => $entity, 'existing' => $this->repository->find($type, $id, 'en'),
+            'values' => ['meta' => $meta], 'meta_only' => true, 'notice' => '', 'old_path' => '', 'path' => '', 'user_id' => $userId,
+        ];
+    }
+
+    /**
+     * Unterscheiden sich die neuen Angaben höchstens in Block-Kennungen vom gespeicherten Stand (4.5.0)?
+     *
+     * @param array<string, mixed> $existing @param array<string, mixed> $values
+     */
+    private static function unchanged(array $existing, array $values): bool
+    {
+        $before = self::snapshot($existing);
+        foreach (['title', 'slug', 'excerpt', 'status'] as $field) {
+            if ($before[$field] !== (string) $values[$field]) {
+                return false;
+            }
+        }
+
+        // Reihenfolge der Angaben egal, Werte genau: „1000“ und „1e3“ gelten bei == als gleich.
+        [$old, $new] = [(array) $before['meta'], (array) $values['meta']];
+        ksort($old);
+        ksort($new);
+
+        return $old === $new && EditorJsBlockIdentity::same($before['content'], $values['content']);
     }
 
     /**
@@ -445,27 +573,13 @@ final class TranslationEditorService
     /** Kopierte Blöcke bekommen im Editor neue Kennungen. */
     public static function withoutBlockIds(string $content): string
     {
-        $decoded = json_decode($content, true);
-        if (!is_array($decoded) || !is_array($decoded['blocks'] ?? null)) {
-            return $content;
-        }
-        $strip = static function (array $blocks) use (&$strip): array {
-            foreach ($blocks as $index => $block) {
-                if (!is_array($block)) {
-                    continue;
-                }
-                unset($block['id']);
-                if (is_array($block['data']['blocks'] ?? null)) {
-                    $block['data']['blocks'] = $strip($block['data']['blocks']);
-                }
-                $blocks[$index] = $block;
-            }
+        return EditorJsBlockIdentity::stripJson($content);
+    }
 
-            return $blocks;
-        };
-        $decoded['blocks'] = $strip($decoded['blocks']);
-
-        return (string) json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    /** @return array{error: string} */
+    private static function rejected(string $message): array
+    {
+        return ['error' => $message];
     }
 
     /** @return array{success: false, error: string} */

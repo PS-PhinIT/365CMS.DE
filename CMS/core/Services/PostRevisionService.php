@@ -27,7 +27,10 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 
 final class PostRevisionService
 {
@@ -367,6 +370,7 @@ final class PostRevisionService
      */
     public function prune(int $postId): void
     {
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             $oldestKeptId = (int) $this->db->get_var(
                 "SELECT id FROM {$this->table} WHERE post_id = ? ORDER BY id DESC LIMIT 1 OFFSET " . (self::MAX_REVISIONS_PER_POST - 1),
@@ -379,6 +383,7 @@ final class PostRevisionService
                 );
             }
         } catch (\Throwable $e) {
+            self::rethrowInTransaction($e, $inTransaction);
             Logger::instance()->withChannel('admin.posts')->warning('Alte Beitragsrevisionen konnten nicht bereinigt werden.', [
                 'post_id' => $postId,
                 'exception' => $e->getMessage(),
@@ -389,7 +394,7 @@ final class PostRevisionService
     // ── Lesen ──────────────────────────────────────────────────────────────
 
     /**
-     * @return list<array{id:int,type:string,type_label:string,created_at:string,created_at_label:string,author_label:string}>
+     * @return list<array{id:int,type:string,type_label:string,created_at:string,created_at_label:string,author_label:string,source_label:string}>
      */
     public function listRevisions(int $postId, int $limit = self::MAX_REVISIONS_PER_POST): array
     {
@@ -398,10 +403,11 @@ final class PostRevisionService
         }
 
         $limit = max(1, min(100, $limit));
+        $source = ChangeSource::available($this->db, 'post_revisions') ? ', pr.source' : '';
         $rows = $this->db->get_results(
             "SELECT pr.id, pr.revision_type, pr.created_at, pr.created_by, pr.author_id,
                     cu.display_name AS creator_display_name, cu.username AS creator_username,
-                    au.display_name AS author_user_display_name, au.username AS author_username
+                    au.display_name AS author_user_display_name, au.username AS author_username{$source}
              FROM {$this->table} pr
              LEFT JOIN {$this->prefix}users cu ON cu.id = pr.created_by
              LEFT JOIN {$this->prefix}users au ON au.id = pr.author_id
@@ -457,7 +463,7 @@ final class PostRevisionService
 
     /**
      * @param array<string,mixed> $row
-     * @return array{id:int,type:string,type_label:string,created_at:string,created_at_label:string,author_label:string}
+     * @return array{id:int,type:string,type_label:string,created_at:string,created_at_label:string,author_label:string,source_label:string}
      */
     public function buildRevisionMeta(array $row): array
     {
@@ -472,6 +478,8 @@ final class PostRevisionService
             'created_at' => $timestamp !== false ? date('c', $timestamp) : '',
             'created_at_label' => $timestamp !== false ? date('d.m.Y, H:i', $timestamp) . ' Uhr' : 'Unbekanntes Datum',
             'author_label' => $this->resolveAuthorLabel($row),
+            // Ein Ausgangsstand ist der Text vor der Änderung; die Quelle hat ihn ersetzt.
+            'source_label' => ChangeSource::note($row['source'] ?? null, $type === self::TYPE_BASELINE),
         ];
     }
 
@@ -564,8 +572,7 @@ final class PostRevisionService
         $after = $this->extractBlocks($afterRaw);
         $stats = ['added' => 0, 'removed' => 0, 'changed' => 0, 'unchanged' => 0];
 
-        $keysBefore = array_map(static fn(array $block): string => $block['key'], $before);
-        $keysAfter = array_map(static fn(array $block): string => $block['key'], $after);
+        [$keysBefore, $keysAfter] = self::blockKeys($before, $after);
         $ops = $this->diffSequences($keysBefore, $keysAfter);
 
         $result = [];
@@ -768,7 +775,24 @@ final class PostRevisionService
     }
 
     /**
-     * @return list<array{key:string,type:string,text:string}>
+     * Vergleichsschlüssel je Block. Eine Kennung hilft beim Zuordnen, wenn beide Fassungen sie genau einmal enthalten; sonst zählen
+     * Art und Text. Neue Kennungen allein ergeben so keinen Unterschied (4.5.0).
+     *
+     * @param list<array{key:string,id:string,type:string,text:string}> $before
+     * @param list<array{key:string,id:string,type:string,text:string}> $after
+     * @return array{0:list<string>,1:list<string>}
+     */
+    private static function blockKeys(array $before, array $after): array
+    {
+        $single = static fn (array $blocks): array => array_filter(array_count_values(array_filter(array_column($blocks, 'id'), static fn (string $id): bool => $id !== '')), static fn (int $count): bool => $count === 1);
+        $shared = array_intersect_key($single($before), $single($after));
+        $keys = static fn (array $blocks): array => array_map(static fn (array $block): string => isset($shared[$block['id']]) ? 'id:' . $block['id'] : $block['key'], $blocks);
+
+        return [$keys($before), $keys($after)];
+    }
+
+    /**
+     * @return list<array{key:string,id:string,type:string,text:string}>
      */
     private function extractBlocks(string $raw): array
     {
@@ -781,7 +805,7 @@ final class PostRevisionService
         if (!isset($decoded['blocks']) || !is_array($decoded['blocks'])) {
             $text = $this->normalizeBlockText(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>'], "\n", $raw)));
 
-            return $text === '' ? [] : [['key' => 'tx:' . sha1('html' . "\0" . $text), 'type' => 'html', 'text' => $text]];
+            return $text === '' ? [] : [['key' => 'tx:' . sha1('html' . "\0" . $text), 'id' => '', 'type' => 'html', 'text' => $text]];
         }
 
         $blocks = [];
@@ -800,7 +824,8 @@ final class PostRevisionService
 
             $id = is_scalar($block['id'] ?? null) ? trim((string) $block['id']) : '';
             $blocks[] = [
-                'key' => $id !== '' ? 'id:' . $id : 'tx:' . sha1($type . "\0" . $text),
+                'key' => 'tx:' . sha1($type . "\0" . $text),
+                'id' => $id,
                 'type' => $type,
                 'text' => $text,
             ];
@@ -907,7 +932,7 @@ final class PostRevisionService
 
         $decoded = Json::decodeArray($trimmed, []);
         if (isset($decoded['blocks']) && is_array($decoded['blocks'])) {
-            return (string) json_encode($decoded['blocks'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            return (string) json_encode(EditorJsBlockIdentity::strip($decoded['blocks']), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
 
         return $trimmed;
@@ -956,9 +981,11 @@ final class PostRevisionService
         }
 
         $fingerprint = $this->computeFingerprint($this->normalizeSnapshot($revision));
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             $this->db->execute("UPDATE {$this->table} SET fingerprint = ? WHERE id = ?", [$fingerprint, (int) $row->id]);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            self::rethrowInTransaction($e, $inTransaction);
             // Nur Cache – Fehler sind unkritisch.
         }
 
@@ -979,13 +1006,15 @@ final class PostRevisionService
      */
     private function insertRevision(int $postId, string $type, ?int $userId, array $snapshot, string $fingerprint): int
     {
+        $source = ChangeSource::values($this->db, 'post_revisions');
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             $this->db->execute(
                 "INSERT INTO {$this->table} (
                     post_id, revision_type, title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en,
                     status, category_id, category_name, tags, featured_image, meta_title, meta_description,
-                    author_id, author_display_name, author_display_url, created_by, published_at, content_updated_at, fingerprint, custom_fields_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    author_id, author_display_name, author_display_url, created_by, published_at, content_updated_at, fingerprint, custom_fields_json" . ($source !== [] ? ', source' : '') . "
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($source !== [] ? ', ?' : '') . ')',
                 [
                     $postId,
                     $type,
@@ -1012,11 +1041,13 @@ final class PostRevisionService
                     $this->nullableString($snapshot['content_updated_at'] ?? null),
                     $fingerprint,
                     (string) $snapshot['custom_fields_json'], // '' = erfasst, ohne Werte; NULL = Revision vor 4.4.0
+                    ...array_values($source),
                 ]
             );
 
             return (int) $this->db->lastInsertId();
         } catch (\Throwable $e) {
+            self::rethrowInTransaction($e, $inTransaction);
             Logger::instance()->withChannel('admin.posts')->warning('Beitragsrevision konnte nicht gespeichert werden.', [
                 'post_id' => $postId,
                 'revision_type' => $type,
@@ -1024,6 +1055,19 @@ final class PostRevisionService
             ]);
 
             return 0;
+        }
+    }
+
+    /**
+     * Ein Deadlock hat die umgebende Transaktion schon verworfen: Weiterschreiben speicherte nur noch die Hälfte (4.5.0).
+     * Ohne Transaktion bleibt ein Fehler an einer Version folgenlos für das Speichern.
+     *
+     * @internal auch für ContentEntryRevisions
+     */
+    public static function rethrowInTransaction(\Throwable $e, bool $inTransaction): void
+    {
+        if ($inTransaction && Transaction::isRetryable($e)) {
+            throw $e;
         }
     }
 

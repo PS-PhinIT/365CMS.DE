@@ -13,7 +13,7 @@
  *
  * Rechte (S-03, D435-14): Setzen und Ändern mit Bearbeitungsrecht (prüft `PostsModule::save()`). Entfernen bei einem
  * veröffentlichten Beitrag (Status `published`, auch geplant) nur mit Veröffentlichungsrecht
- * (`ContentWorkflow::canPublishWith`, ohne Vier-Augen-Regel); sonst bleibt der alte Zustand und `consumeNotice()` liefert
+ * (`ContentWorkflow::canChangePublished`, ohne Vier-Augen-Regel); sonst bleibt der alte Zustand und `consumeNotice()` liefert
  * eine Meldung für die Speicherantwort.
  *
  * Nachweis (S-03, D435-13): Jede Änderung (an, aus, Kennzeichnung, Sponsor, Hinweistext) schreibt nach erfolgreichem
@@ -247,7 +247,7 @@ final class SponsoredContentHooks
             }
         };
 
-        return ContentWorkflow::canPublishWith(ContentWorkflow::TYPE_POST, $userId, $authorId, $resolver, false);
+        return ContentWorkflow::canChangePublished(ContentWorkflow::TYPE_POST, $userId, $authorId, $resolver);
     }
 
     /**

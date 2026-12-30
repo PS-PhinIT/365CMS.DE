@@ -73,7 +73,7 @@ class DeletionRequestsModule
             "SELECT r.*, u.username FROM {$this->prefix}privacy_requests r
              LEFT JOIN {$this->prefix}users u ON r.user_id = u.id
              WHERE r.type = '" . self::REQUEST_TYPE . "'
-             ORDER BY r.created_at DESC"
+             ORDER BY r.created_at DESC, r.id DESC"
         ) ?: [];
 
         $pending = 0;

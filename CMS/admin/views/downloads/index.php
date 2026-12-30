@@ -40,7 +40,7 @@ $dlTabs = $dlCanManage
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $dlT('downloads.admin.pretitle') ?></div>
-                <h2 class="page-title"><?= $dlView === 'edit' ? $dlE((string) ($dlData['item']['title'] ?? '')) : $dlT($dlView === 'new' ? 'downloads.admin.new_title' : 'downloads.admin.page_title') ?></h2>
+                <h1 class="page-title"><?= $dlView === 'edit' ? $dlE((string) ($dlData['item']['title'] ?? '')) : $dlT($dlView === 'new' ? 'downloads.admin.new_title' : 'downloads.admin.page_title') ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex gap-2">
                 <?php if ($dlView === 'edit' || $dlView === 'new'): ?>

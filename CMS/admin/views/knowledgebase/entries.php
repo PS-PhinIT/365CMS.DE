@@ -60,7 +60,7 @@ $kbBase = ['section' => 'entries', 'q' => $kbFilters['search'] ?? '', 'category'
 
 <div class="card">
     <div class="card-header">
-        <h3 class="card-title"><?= $kbT('knowledgebase.admin.entries_count', $kbNumber($kbTotal)) ?></h3>
+        <h2 class="card-title"><?= $kbT('knowledgebase.admin.entries_count', $kbNumber($kbTotal)) ?></h2>
     </div>
     <?php if ($kbEntries === []): ?>
         <div class="card-body text-secondary"><?= $kbT($kbTotal === 0 && ($kbFilters['search'] ?? '') === '' && ($kbFilters['category'] ?? '') === '' && ($kbFilters['status'] ?? '') === '' ? 'knowledgebase.admin.empty_entries' : 'knowledgebase.admin.empty_filtered') ?></div>

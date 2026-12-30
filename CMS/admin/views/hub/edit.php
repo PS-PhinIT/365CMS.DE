@@ -35,7 +35,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
             </div>
             <div class="col">
                 <div class="page-pretitle">Hub-Sites</div>
-                <h2 class="page-title"><?php echo $isNew ? 'Neue Hub-Site' : 'Hub-Site bearbeiten'; ?></h2>
+                <h1 class="page-title"><?php echo $isNew ? 'Neue Hub-Site' : 'Hub-Site bearbeiten'; ?></h1>
             </div>
             <?php if (!$isNew): ?>
                 <div class="col-auto">
@@ -119,7 +119,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                     </div>
 
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Basisdaten</h3></div>
+                        <div class="card-header"><h2 class="card-title">Basisdaten</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label for="fld-site_name" class="form-label required">Name</label>
@@ -146,7 +146,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                     </div>
 
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Hero / Einstieg</h3></div>
+                        <div class="card-header"><h2 class="card-title">Hero / Einstieg</h2></div>
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-4">
@@ -335,7 +335,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
 
                     <div class="card mb-3">
                         <div class="card-header d-flex align-items-center justify-content-between">
-                            <h3 class="card-title mb-0">Hub-Kacheln</h3>
+                            <h2 class="card-title mb-0">Hub-Kacheln</h2>
                             <button type="button" class="btn btn-outline-primary btn-sm" id="addCard">Kachel hinzufügen</button>
                         </div>
                         <div class="card-body border-bottom bg-body-secondary">
@@ -350,7 +350,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
 
                 <div class="col-lg-4">
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Template-Varianten</h3></div>
+                        <div class="card-header"><h2 class="card-title">Template-Varianten</h2></div>
                         <div class="card-body">
                             <ul class="list-unstyled mb-0 d-flex flex-column gap-2">
                                 <li><strong>IT Themen Allgemein</strong><br><span class="text-secondary small">Breit, neutral, editorial.</span></li>
@@ -364,7 +364,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                     </div>
 
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Theme-Optionen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Theme-Optionen</h2></div>
                         <div class="card-body">
                             <label class="form-check form-switch mb-0">
                                 <input class="form-check-input" type="checkbox" name="hub_show_author_box" value="1" <?php echo !empty($settings['hub_show_author_box']) ? 'checked' : ''; ?>>

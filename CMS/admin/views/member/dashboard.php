@@ -53,7 +53,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard</h2>
+                <h1 class="page-title">Member Dashboard</h1>
                 <div class="text-muted mt-1">Mitgliederbereich konfigurieren</div>
             </div>
             <div class="col-auto ms-auto d-print-none">
@@ -83,7 +83,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
         <div class="card mb-4">
             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
-                    <h3 class="card-title mb-0">Member-Dashboard-Vorschau</h3>
+                    <h2 class="card-title mb-0">Member-Dashboard-Vorschau</h2>
                     <div class="text-secondary small">Simulation der wichtigsten `/member/dashboard`-Sektionen für ein Beispielmitglied.</div>
                 </div>
                 <span class="badge <?php echo !empty($dashboardPreview['dashboard_enabled']) ? 'bg-success-lt text-success' : 'bg-danger-lt text-danger'; ?>">
@@ -114,7 +114,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                     <div class="card mb-3" style="background: <?php echo htmlspecialchars($previewCardBg, ENT_QUOTES); ?>; border-left: 4px solid <?php echo htmlspecialchars($previewPrimary, ENT_QUOTES); ?>;">
                         <div class="card-body">
                             <div class="page-pretitle">Persönlicher Überblick</div>
-                            <h3 class="mb-2"><?php echo htmlspecialchars(str_replace('{name}', 'Max Mitglied', (string)($dashboardPreview['greeting'] ?? 'Guten Tag, {name}!'))); ?></h3>
+                            <h2 class="h3 mb-2"><?php echo htmlspecialchars(str_replace('{name}', 'Max Mitglied', (string)($dashboardPreview['greeting'] ?? 'Guten Tag, {name}!'))); ?></h2>
                             <p class="text-secondary mb-0"><?php echo htmlspecialchars((string)($dashboardPreview['welcome_text'] ?? '')); ?></p>
                         </div>
                     </div>
@@ -157,7 +157,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                     <div class="col-lg-8">
                         <?php if (!empty($previewModules['show_onboarding_panel']) && !empty($dashboardPreview['onboarding']['enabled'])): ?>
                             <div class="card mb-3" style="background: <?php echo htmlspecialchars($previewCardBg, ENT_QUOTES); ?>;">
-                                <div class="card-header"><h4 class="card-title mb-0"><?php echo htmlspecialchars((string)($dashboardPreview['onboarding']['title'] ?? 'Onboarding')); ?></h4></div>
+                                <div class="card-header"><h3 class="card-title mb-0"><?php echo htmlspecialchars((string)($dashboardPreview['onboarding']['title'] ?? 'Onboarding')); ?></h3></div>
                                 <div class="card-body">
                                     <p class="text-secondary"><?php echo htmlspecialchars((string)($dashboardPreview['onboarding']['intro'] ?? '')); ?></p>
                                     <?php if (!empty($dashboardPreview['onboarding']['steps']) && is_array($dashboardPreview['onboarding']['steps'])): ?>
@@ -179,7 +179,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                                             <div class="card-body">
                                                 <div class="d-flex align-items-center gap-2 mb-2">
                                                     <span class="avatar avatar-sm"><?php echo htmlspecialchars((string)($previewWidget['icon'] ?? '✨')); ?></span>
-                                                    <h4 class="card-title mb-0"><?php echo htmlspecialchars((string)($previewWidget['title'] ?? 'Widget')); ?></h4>
+                                                    <h3 class="card-title mb-0"><?php echo htmlspecialchars((string)($previewWidget['title'] ?? 'Widget')); ?></h3>
                                                 </div>
                                                 <div class="text-secondary small"><?php echo htmlspecialchars((string)($previewWidget['content'] ?? '')); ?></div>
                                             </div>
@@ -199,7 +199,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                                                 <div class="d-flex justify-content-between gap-2">
                                                     <div>
                                                         <div class="text-secondary small">Plugin</div>
-                                                        <h4 class="card-title mb-1"><?php echo htmlspecialchars((string)($pluginWidget['label'] ?? 'Plugin')); ?></h4>
+                                                        <h3 class="card-title mb-1"><?php echo htmlspecialchars((string)($pluginWidget['label'] ?? 'Plugin')); ?></h3>
                                                         <p class="text-secondary small mb-0"><?php echo htmlspecialchars((string)($pluginWidget['description'] ?? '')); ?></p>
                                                     </div>
                                                     <span class="avatar" style="background: <?php echo htmlspecialchars($pluginColor, ENT_QUOTES); ?>; color: #fff;"><?php echo htmlspecialchars((string)($pluginWidget['icon'] ?? '🔌')); ?></span>
@@ -214,7 +214,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
 
                     <div class="col-lg-4">
                         <div class="card mb-3" style="background: <?php echo htmlspecialchars($previewCardBg, ENT_QUOTES); ?>;">
-                            <div class="card-header"><h4 class="card-title mb-0">Aktive Kern-Widgets</h4></div>
+                            <div class="card-header"><h3 class="card-title mb-0">Aktive Kern-Widgets</h3></div>
                             <div class="card-body">
                                 <?php if (empty($dashboardPreview['core_widgets']) || !is_array($dashboardPreview['core_widgets'])): ?>
                                     <div class="text-secondary">Keine Kern-Widgets aktiv.</div>
@@ -228,7 +228,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                             </div>
                         </div>
                         <div class="card mb-3" style="background: <?php echo htmlspecialchars($previewCardBg, ENT_QUOTES); ?>;">
-                            <div class="card-header"><h4 class="card-title mb-0">Profil-Felder</h4></div>
+                            <div class="card-header"><h3 class="card-title mb-0">Profil-Felder</h3></div>
                             <div class="card-body">
                                 <?php if (empty($dashboardPreview['profile_fields']) || !is_array($dashboardPreview['profile_fields'])): ?>
                                     <div class="text-secondary">Keine zusätzlichen Profilfelder aktiv.</div>
@@ -243,7 +243,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
                         </div>
                         <?php if (!empty($previewModules['show_notifications_panel']) && !empty($dashboardPreview['notifications']['center_enabled'])): ?>
                             <div class="card" style="background: <?php echo htmlspecialchars($previewCardBg, ENT_QUOTES); ?>;">
-                                <div class="card-header"><h4 class="card-title mb-0">Benachrichtigungen</h4></div>
+                                <div class="card-header"><h3 class="card-title mb-0">Benachrichtigungen</h3></div>
                                 <div class="card-body text-secondary"><?php echo htmlspecialchars((string)($dashboardPreview['notifications']['empty_text'] ?? 'Aktuell gibt es keine neuen Meldungen.')); ?></div>
                             </div>
                         <?php endif; ?>
@@ -285,7 +285,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
         <div class="col-12">
             <div class="card h-100">
                 <div class="card-header">
-                    <h3 class="card-title">Aktueller Dashboard-Status</h3>
+                    <h2 class="card-title">Aktueller Dashboard-Status</h2>
                 </div>
                 <div class="card-body">
                     <div class="list-group list-group-flush">
@@ -329,7 +329,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
         <div class="col-lg-6">
             <div class="card h-100">
                 <div class="card-header">
-                    <h3 class="card-title">Widget-Vorschau</h3>
+                    <h2 class="card-title">Widget-Vorschau</h2>
                 </div>
                 <div class="card-body">
                     <?php if (empty($settings['widgets'])): ?>
@@ -349,7 +349,7 @@ foreach ((array)($dashboardPreview['section_order'] ?? []) as $previewSectionKey
         <div class="col-lg-6">
             <div class="card h-100">
                 <div class="card-header">
-                    <h3 class="card-title">Profil-Vorschau</h3>
+                    <h2 class="card-title">Profil-Vorschau</h2>
                 </div>
                 <div class="card-body">
                     <?php if (empty($settings['profile_fields'])): ?>

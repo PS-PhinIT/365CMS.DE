@@ -2,7 +2,7 @@
  * Link-Eigenschaften im Editor.js-Editor (4.3.5, Pakete L-03 … L-06).
  *
  * Ein Eigenschaftsbereich (Panel) für Links in Inline-Texten: Adresse, Titel, Ziel (gleicher oder neuer Tab) und
- * Beziehung (`rel`: Standard/folgen, `nofollow`, `sponsored`, `ugc`, unter „Erweitert“ die übrigen erlaubten Werte).
+ * Beziehung (`rel`: folgen, `nofollow`, `sponsored`, `ugc`, unter „Erweitert“ die übrigen erlaubten Werte).
  *
  * Auslöser:
  *   - Maus: etwa 300 ms über einem Link im Editor öffnet das Panel ohne Fokuswechsel; es schließt etwa 200 ms nachdem
@@ -29,6 +29,8 @@
     var HOVER_OPEN_DELAY = 300;
     var HOVER_CLOSE_DELAY = 200;
     var SEO_TOKENS = ['nofollow', 'sponsored', 'ugc'];
+    /** Vorauswahl für neue Links (4.5.0), im Panel abwählbar; vorhandene Links behalten ihre Werte. */
+    var NEW_LINK_TOKENS = ['nofollow'];
     var BLANK_TOKENS = ['noopener', 'noreferrer'];
     var ADVANCED_TOKENS = ['noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
     var FALLBACK_ALLOWED_REL = ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
@@ -45,7 +47,7 @@
         tag: 'tag'
     };
     var PRESETS = [
-        { key: 'follow', label: 'Standard (folgen)', tokens: [] },
+        { key: 'follow', label: 'Folgen', tokens: [] },
         { key: 'nofollow', label: 'Nicht folgen', tokens: ['nofollow'] },
         { key: 'sponsored', label: 'Bezahlt / Werbung', tokens: ['sponsored'] },
         { key: 'ugc', label: 'Nutzerinhalt', tokens: ['ugc'] }
@@ -677,7 +679,7 @@
             // Ohne ausdrückliches Ziel öffnen http(s)-Links nach dem Speichern in einem neuen Tab (Sanitizer); das Panel zeigt das an.
             ui.blank.checked = target === '_blank' || (target === '' && /^https?:\/\//i.test(href)) || (!link);
             SEO_TOKENS.forEach(function (token) {
-                ui.seo[token].input.checked = state.originalTokens.indexOf(token) !== -1;
+                ui.seo[token].input.checked = (link ? state.originalTokens : NEW_LINK_TOKENS).indexOf(token) !== -1;
             });
             Object.keys(ui.advanced).forEach(function (token) {
                 ui.advanced[token].input.checked = state.originalTokens.indexOf(token) !== -1;

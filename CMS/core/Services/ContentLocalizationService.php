@@ -19,6 +19,7 @@ use CMS\Services\Content\Translation\HubTranslationService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TermTranslationService;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Schema\LocaleColumnWatch;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -104,7 +105,7 @@ final class ContentLocalizationService
             return TranslationRepository::availabilitySql('post', $alias, $locale);
         }
 
-        return self::postLocaleAvailabilityExpression($locale, $alias);
+        return LocaleColumnWatch::mark(self::postLocaleAvailabilityExpression($locale, $alias));
     }
 
     /**
@@ -164,7 +165,7 @@ final class ContentLocalizationService
 
         return LocaleRegistry::isTableLocale($locale)
             ? TranslationRepository::availabilitySql('page', $alias, $locale)
-            : self::pageLocaleAvailabilityExpression($locale, $alias);
+            : LocaleColumnWatch::mark(self::pageLocaleAvailabilityExpression($locale, $alias));
     }
 
     /**

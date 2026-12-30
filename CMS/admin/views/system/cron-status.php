@@ -97,7 +97,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 		<div class="row g-2 align-items-center">
 			<div class="col">
 				<div class="page-pretitle">Diagnose</div>
-				<h2 class="page-title">Cron-Job Status</h2>
+				<h1 class="page-title">Cron-Job Status</h1>
 				<div class="text-secondary mt-1">Erkennt registrierte Cron-Hooks im Codebestand, zeigt den letzten stündlichen Lauf und ergänzt jetzt eine Trendhistorie für den Cron-Lag.</div>
 			</div>
 		</div>
@@ -167,7 +167,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 			<div class="card mb-4">
 				<div class="card-header">
 					<div>
-						<h3 class="card-title mb-1">Trendhistorie</h3>
+						<h2 class="card-title mb-1">Trendhistorie</h2>
 						<div class="text-secondary small">
 							<?php echo htmlspecialchars($trendNote); ?>
 							<?php if ($trendLastCapturedAt !== ''): ?>
@@ -214,7 +214,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 
 		<div class="card mb-4">
 			<div class="card-header">
-				<h3 class="card-title">Zentrale Cron-Schnittstelle</h3>
+				<h2 class="card-title">Zentrale Cron-Schnittstelle</h2>
 			</div>
 			<div class="card-body">
 				<p class="text-secondary mb-3">Die zentrale Cron-Datei ist <code>cron.php</code> im CMS-Webroot, läuft standardmäßig still und eignet sich für Webhosting-Cronjobs ohne störenden Output. Verwende bevorzugt <code>task=all</code>.</p>
@@ -261,7 +261,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 				<form method="post" class="card" data-cron-runner-form data-cron-runner-endpoint="<?php echo htmlspecialchars($cronRunnerEndpoint, ENT_QUOTES); ?>" data-cron-runner-token="<?php echo htmlspecialchars($cronRunnerToken, ENT_QUOTES); ?>">
 					<input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars((string) $csrfToken, ENT_QUOTES); ?>">
 					<div class="card-header">
-						<h3 class="card-title">Cron im CMS ausführen</h3>
+						<h2 class="card-title">Cron im CMS ausführen</h2>
 					</div>
 					<div class="card-body">
 						<p class="text-secondary mb-3">Der Systembereich kann den vorhandenen Cron jetzt auf mehreren Wegen starten: direkt im Core ohne HTTP/TLS, per Loopback gegen <code>/cron.php</code> oder via Admin-Ajax ohne Seitenreload.</p>
@@ -304,7 +304,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 			<div class="col-12 col-xl-5">
 				<div class="card h-100">
 					<div class="card-header">
-						<h3 class="card-title">Ajax-Ergebnis</h3>
+						<h2 class="card-title">Ajax-Ergebnis</h2>
 					</div>
 					<div class="card-body">
 						<p class="text-secondary small mb-3">Der Ajax-Runner ruft den Cron-Mechanismus aus dem Systembereich heraus an und zeigt die strukturierte Antwort direkt hier an.</p>
@@ -316,7 +316,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
 
 		<div class="card">
 			<div class="card-header">
-				<h3 class="card-title">Gefundene Cron-Hooks</h3>
+				<h2 class="card-title">Gefundene Cron-Hooks</h2>
 			</div>
 			<div class="table-responsive">
 				<table class="table table-vcenter card-table table-striped">

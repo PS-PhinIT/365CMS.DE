@@ -17,7 +17,7 @@ $groups = is_array($data['groups'] ?? null) ? $data['groups'] : [];
         <div class="row align-items-center g-3">
             <div class="col">
                 <div class="page-pretitle">System</div>
-                <h2 class="page-title">Module</h2>
+                <h1 class="page-title">Module</h1>
                 <div class="text-secondary mt-1">Kernmodule sind fest in 365CMS integriert und werden zentral verwaltet.</div>
             </div>
         </div>
@@ -35,7 +35,7 @@ $groups = is_array($data['groups'] ?? null) ? $data['groups'] : [];
             <div class="card-body">
                 <div class="d-flex flex-column flex-lg-row gap-3 justify-content-between align-items-lg-center">
                     <div>
-                        <h3 class="card-title mb-1">Core statt Plugin</h3>
+                        <h2 class="card-title mb-1">Core statt Plugin</h2>
                         <div class="text-secondary">Hier sind nur die zentralen Core-Module schaltbar. Interne Untermodule und Abhängigkeiten bleiben ausgeblendet, damit pro Bereich ein verlässlicher Hauptschalter ausreicht.</div>
                     </div>
                     <button type="submit" class="btn btn-primary">Module speichern</button>
@@ -59,7 +59,7 @@ $groups = is_array($data['groups'] ?? null) ? $data['groups'] : [];
                         <div class="card">
                             <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
                                 <div>
-                                    <h3 class="card-title mb-1"><?php echo htmlspecialchars((string) ($group['label'] ?? 'Modulgruppe')); ?></h3>
+                                    <h2 class="card-title mb-1"><?php echo htmlspecialchars((string) ($group['label'] ?? 'Modulgruppe')); ?></h2>
                                     <div class="text-secondary">Aktiv: <?php echo $enabledCount; ?> von <?php echo $totalCount; ?> Modulen</div>
                                 </div>
                                 <span class="badge bg-<?php echo $enabledCount === $totalCount ? 'success' : ($enabledCount > 0 ? 'warning' : 'secondary'); ?>-lt">

@@ -8,6 +8,7 @@ use CMS\Hooks;
 use CMS\Ops\JobLock;
 use CMS\Ops\JobLockException;
 use CMS\Ops\OpsContext;
+use CMS\Services\Content\ChangeSource;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -119,6 +120,16 @@ final class CronRunnerService
         * @return array{success:bool,task:string,mode:string,source:string,result:array<string,mixed>,error?:string,error_code?:string}
      */
     public function run(array $options = []): array
+    {
+        // Auch „Jetzt ausführen“ in der Verwaltung ist ein Lauf des Systems, nicht der angemeldeten Person (4.5.0).
+        return ChangeSource::during(ChangeSource::SYSTEM, fn (): array => $this->runTask($options));
+    }
+
+    /**
+     * @param array{task?:mixed,limit?:mixed,force?:mixed,mode?:mixed,source?:mixed} $options
+     * @return array{success:bool,task:string,mode:string,source:string,result:array<string,mixed>,error?:string,error_code?:string}
+     */
+    private function runTask(array $options): array
     {
         $task = $this->normalizeTask($options['task'] ?? 'all');
         $limit = $this->normalizeLimit($options['limit'] ?? null);

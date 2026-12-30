@@ -46,7 +46,7 @@ $nlDis = $nlEditable ? '' : ' disabled';
         <form method="post" action="<?= $nlAction ?>" class="card" id="nlCampaignForm">
             <?= $nlHidden ?>
             <input type="hidden" name="action" value="save_campaign">
-            <div class="card-header"><h3 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_campaign' : 'newsletter.admin.edit_campaign') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_campaign' : 'newsletter.admin.edit_campaign') ?></h2></div>
             <div class="card-body row g-3">
                 <?php if (!$nlEditable): ?><div class="col-12"><div class="alert alert-info mb-0"><?= $nlT('newsletter.admin.campaign_locked') ?></div></div><?php endif; ?>
                 <div class="col-md-6"><label class="form-label required" for="nlName"><?= $nlT('newsletter.admin.field_name') ?></label><input type="text" class="form-control" id="nlName" name="name" maxlength="180" required value="<?= $nlE($nlC['name'] ?? '') ?>"<?= $nlRo ?>></div>
@@ -76,7 +76,7 @@ $nlDis = $nlEditable ? '' : ' disabled';
     <div class="col-xl-5">
         <?php if (!$nlNew): ?>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.send_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.send_title') ?></h2></div>
                 <div class="card-body">
                     <p class="text-secondary"><?= $nlT('newsletter.admin.recipients_now', (int) ($nlData['recipients'] ?? 0)) ?></p>
                     <form method="post" action="<?= $nlAction ?>" class="mb-3"><?= $nlHidden ?><input type="hidden" name="action" value="test_campaign">
@@ -112,14 +112,14 @@ $nlDis = $nlEditable ? '' : ' disabled';
             </div>
             <?php if (!empty($nlData['failed'])): ?>
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.failed_title') ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.failed_title') ?></h2></div>
                     <div class="list-group list-group-flush">
                         <?php foreach ((array) $nlData['failed'] as $nlF): ?><div class="list-group-item small"><div><?= $nlE($nlF['email'] ?? '–') ?></div><div class="text-danger text-break"><?= $nlE(mb_substr((string) ($nlF['last_error'] ?? ''), 0, 200)) ?></div></div><?php endforeach; ?>
                     </div>
                 </div>
             <?php endif; ?>
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.preview_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.preview_title') ?></h2></div>
                 <div class="card-body p-0"><iframe class="admin-newsletter-preview" title="<?= $nlT('newsletter.admin.preview_title') ?>" sandbox="" src="<?= $nlE(NewsletterModule::url(['preview' => $nlId])) ?>" loading="lazy"></iframe></div>
             </div>
         <?php else: ?>

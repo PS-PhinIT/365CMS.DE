@@ -1213,6 +1213,45 @@ button.cms-site-switcher__toggle[aria-expanded="true"] {
     font-size: 1.125rem;
 }
 
+/* Knopf „Suchen“ (Befehlspalette). Unter 1200px zeigen er und „Cache & Wartung“ nur das Symbol, sonst verdrängen sie den Seitennamen. */
+.cms-topbar__search {
+    border: 0;
+    background: transparent;
+}
+
+.cms-topbar__keys {
+    padding: 1px 6px;
+    border: 1px solid var(--cms-border-strong);
+    border-radius: 4px;
+    background: var(--cms-surface-soft);
+    color: var(--cms-text-muted);
+    font-family: inherit;
+    font-size: 0.75rem;
+}
+
+@media (max-width: 1199.98px) {
+    .cms-topbar__search,
+    .cms-topbar__tool > .cms-topbar__help {
+        justify-content: center;
+        min-width: var(--cms-target-size);
+        padding: 0;
+    }
+
+    .cms-topbar__search .cms-topbar__action-label,
+    .cms-topbar__tool .cms-topbar__action-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .cms-topbar__keys {
+        display: none;
+    }
+}
+
 body.admin-body .cms-topbar__cta {
     display: inline-flex;
     align-items: center;
@@ -1221,7 +1260,7 @@ body.admin-body .cms-topbar__cta {
     padding: 0 16px;
 }
 
-@media (max-width: 575.98px) {
+@media (max-width: 767.98px) {
     .cms-topbar {
         gap: 6px;
     }
@@ -1251,6 +1290,23 @@ body.admin-body .cms-topbar__cta {
         clip: rect(0, 0, 0, 0) !important;
         white-space: nowrap !important;
         border: 0 !important;
+    }
+}
+
+/* Sehr schmale Geräte: Platz für den Seitennamen aus Rand und Abständen, die Knöpfe bleiben 44px groß. */
+@media (max-width: 399.98px) {
+    .cms-topbar {
+        gap: 4px;
+        padding-right: 12px;
+        padding-left: 12px;
+    }
+
+    .cms-topbar__menu {
+        margin-left: 0;
+    }
+
+    .cms-topbar__actions {
+        gap: 0;
     }
 }
 
@@ -1459,4 +1515,195 @@ html.cms-focus-mode body.admin-body .page > .page-wrapper {
 .cms-maintenance-banner a {
     color: #fff;
     text-decoration: underline;
+}
+
+/* ── Befehlspalette (4.5.0) ─────────────────────────────────────────────── */
+.cms-command {
+    --cms-command-bg: var(--cms-bg);
+    --cms-command-text: var(--cms-text);
+    --cms-command-muted: var(--cms-text-muted);
+    --cms-command-border: var(--cms-border);
+    --cms-command-active: var(--cms-accent-soft);
+    --cms-command-accent: var(--cms-accent);
+    width: min(640px, calc(100vw - 32px));
+    max-width: none;
+    max-height: min(560px, 76vh);
+    margin: 10vh auto auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--cms-command-border);
+    border-radius: var(--cms-radius-card);
+    background: var(--cms-command-bg);
+    color: var(--cms-command-text);
+    box-shadow: var(--cms-shadow-lg);
+}
+
+:is([data-bs-theme="dark"], .theme-dark) .cms-command {
+    --cms-command-bg: #1c1917;
+    --cms-command-text: #f5f5f4;
+    --cms-command-muted: #c4beb8;
+    --cms-command-border: #57534e;
+    --cms-command-active: #37345c;
+    --cms-command-accent: #a5b4fc;
+}
+
+.cms-command[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.cms-command::backdrop {
+    background: rgba(28, 25, 23, 0.5);
+}
+
+.cms-command__head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 16px;
+    border-bottom: 1px solid var(--cms-command-border);
+}
+
+.cms-command__icon {
+    color: var(--cms-command-muted);
+    font-size: 1.25rem;
+}
+
+.cms-command__input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--cms-target-size);
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1rem;
+}
+
+.cms-command__input::placeholder {
+    color: var(--cms-command-muted);
+    opacity: 1;
+}
+
+.cms-command__close {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: var(--cms-target-size);
+    height: var(--cms-target-size);
+    border: 0;
+    border-radius: var(--cms-radius);
+    background: transparent;
+    color: var(--cms-command-muted);
+    font-size: 1.25rem;
+}
+
+.cms-command__close:hover {
+    background: var(--cms-command-active);
+    color: var(--cms-command-text);
+}
+
+body.admin-body .cms-command :focus-visible {
+    outline-color: var(--cms-command-accent) !important;
+    outline-offset: -2px;
+}
+
+.cms-command__list {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 8px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.cms-command__group {
+    padding: 12px 8px 4px;
+    color: var(--cms-command-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.cms-command__option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--cms-target-size);
+    padding: 6px 10px;
+    border-radius: var(--cms-radius);
+    color: inherit;
+    text-decoration: none;
+    scroll-margin: 8px;
+}
+
+.cms-command__option:hover {
+    color: inherit;
+    text-decoration: none;
+}
+
+.cms-command__option[aria-selected="true"] {
+    background: var(--cms-command-active);
+    box-shadow: inset 3px 0 0 var(--cms-command-accent);
+}
+
+.cms-command__option .ti {
+    flex: 0 0 auto;
+    color: var(--cms-command-muted);
+    font-size: 1.125rem;
+}
+
+.cms-command__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cms-command__hint {
+    flex: 0 1 auto;
+    max-width: 45%;
+    color: var(--cms-command-muted);
+    font-size: 0.8125rem;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.cms-command__foot {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--cms-command-border);
+    color: var(--cms-command-muted);
+    font-size: 0.8125rem;
+}
+
+.cms-command__foot p {
+    margin: 0;
+}
+
+.cms-command__status {
+    color: var(--cms-command-text);
+}
+
+@media (max-width: 575.98px) {
+    .cms-command {
+        width: calc(100vw - 16px);
+        max-height: calc(100vh - 16px);
+        max-height: calc(100dvh - 16px);
+        margin: 8px auto auto;
+    }
+
+    .cms-command__keys {
+        display: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .cms-command__option[aria-selected="true"] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
 }

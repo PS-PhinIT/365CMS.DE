@@ -51,7 +51,7 @@ $tableHints = [
     'redirect_rules' => ['/admin/redirect-manager', 'Weiterleitungen'],
 ];
 ?>
-<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="row g-2 align-items-center"><div class="col"><div class="page-pretitle">Performance</div><h2 class="page-title">Datenbank-Wartung</h2><div class="text-secondary mt-1">Tabellengrößen, Revisionen und Wartungsaktionen für die Datenbank.</div></div></div></div></div>
+<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="row g-2 align-items-center"><div class="col"><div class="page-pretitle">Performance</div><h1 class="page-title">Datenbank-Wartung</h1><div class="text-secondary mt-1">Tabellengrößen, Revisionen und Wartungsaktionen für die Datenbank.</div></div></div></div></div>
 <div class="page-body admin-redesign-page"><div class="container-xl admin-redesign-shell">
     <?php if (!empty($alert)): ?><div class="alert alert-<?php echo htmlspecialchars($alert['type'] ?? 'info'); ?> mb-4"><?php echo htmlspecialchars($alert['message'] ?? ''); ?></div><?php endif; ?>
     <?php require __DIR__ . '/subnav.php'; ?>
@@ -70,7 +70,7 @@ $tableHints = [
     <div class="row row-cards mb-4">
         <div class="col-lg-6" id="revisionen">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Alte Revisionen bereinigen</h3></div>
+                <div class="card-header"><h2 class="card-title">Alte Revisionen bereinigen</h2></div>
                 <div class="card-body">
                     <p class="text-secondary">Beim Speichern bleiben je Beitrag und Seite bis zu <?php echo \CMS\Services\PostRevisionService::MAX_REVISIONS_PER_POST; ?> Revisionen. Hier lässt sich der Bestand einmalig verkleinern, die neuesten bleiben immer erhalten.</p>
                     <?php if (array_sum($removable) === 0): ?>
@@ -92,7 +92,7 @@ $tableHints = [
         </div>
         <div class="col-lg-6">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Tabellen optimieren</h3></div>
+                <div class="card-header"><h2 class="card-title">Tabellen optimieren</h2></div>
                 <div class="card-body">
                     <?php if ($optimizeTables === []): ?>
                         <div class="alert alert-success mb-0">Nichts zu optimieren. Freier Platz bis etwa 7 MB je Tabelle ist bei InnoDB normal und entsteht nach jeder Optimierung wieder.</div>
@@ -119,7 +119,7 @@ $tableHints = [
 
     <form method="post" class="card mb-4" id="regelmaessig">
         <?php echo $hiddenFields('save_retention_settings'); ?>
-        <div class="card-header"><h3 class="card-title">Regelmäßig bereinigen</h3></div>
+        <div class="card-header"><h2 class="card-title">Regelmäßig bereinigen</h2></div>
         <div class="card-body">
             <p class="text-secondary">Läuft einmal täglich mit der <a href="/admin/data-retention">Datenaufbewahrung</a>, ohne Backup davor.</p>
             <label for="fld-perf_retention_revisions" class="form-label">Revisionen je Inhalt behalten</label>
@@ -137,7 +137,7 @@ $tableHints = [
     <?php if (!empty($safety['available'])): ?>
         <div class="card mb-4">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title mb-0">Backup der letzten Wartung</h3>
+                <h2 class="card-title mb-0">Backup der letzten Wartung</h2>
                 <?php if (!empty($safety['rolled_back_at'])): ?>
                     <span class="badge bg-success-lt">Zurückgespielt am <?php echo htmlspecialchars((string) $safety['rolled_back_at']); ?></span>
                 <?php elseif (!$hasRollback): ?>
@@ -162,7 +162,7 @@ $tableHints = [
     <?php endif; ?>
 
     <div class="card">
-        <div class="card-header"><h3 class="card-title">Größte Tabellen</h3></div>
+        <div class="card-header"><h2 class="card-title">Größte Tabellen</h2></div>
         <div class="table-responsive"><table class="table table-vcenter card-table table-striped">
             <thead><tr><th>Tabelle</th><th>Zeilen (ca.)</th><th>Größe</th><th>Freier Platz</th><th>Engine</th><th>Aufräumen</th></tr></thead>
             <tbody>

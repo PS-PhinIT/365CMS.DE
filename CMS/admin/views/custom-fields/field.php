@@ -50,7 +50,7 @@ $cfFlags = [
             <input type="hidden" name="action" value="save_field">
             <input type="hidden" name="id" value="<?= $cfFieldId ?>">
             <input type="hidden" name="group_id" value="<?= (int) $cfGroup['id'] ?>">
-            <div class="card-header"><h3 class="card-title">Feld in „<?= $cfE($cfGroup['name'] ?? '') ?>“</h3></div>
+            <div class="card-header"><h2 class="card-title">Feld in „<?= $cfE($cfGroup['name'] ?? '') ?>“</h2></div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -220,7 +220,7 @@ $cfFlags = [
     <?php if ($cfFieldId > 0): ?>
         <div class="col-lg-4">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Verwendung</h3></div>
+                <div class="card-header"><h2 class="card-title">Verwendung</h2></div>
                 <div class="card-body">
                     <p><?= $cfUsage === 0 ? 'Noch kein Inhalt hat einen Wert für dieses Feld.' : ($cfUsage === 1 ? 'Ein Inhalt hat' : $cfUsage . ' Inhalte haben') . ' einen Wert für dieses Feld.' ?></p>
                     <p class="mb-1">Im Theme:</p>

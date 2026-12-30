@@ -22,7 +22,7 @@ $cookieManagerConfig = [
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Recht &amp; Sicherheit</div>
-                <h2 class="page-title mb-1">Cookie-Manager</h2>
+                <h1 class="page-title mb-1">Cookie-Manager</h1>
                 <div class="content-listing-header__meta">
                     <span>Kategorien: <?= count($categories) ?></span>
                     <span>Services: <?= count($services) ?></span>
@@ -74,7 +74,7 @@ $cookieManagerConfig = [
             <div class="col-lg-6">
                 <div class="card admin-content-card">
                     <div class="card-header">
-                        <h3 class="card-title">Consent &amp; Banner</h3>
+                        <h2 class="card-title">Consent &amp; Banner</h2>
                     </div>
                     <div class="card-body">
                         <form method="post">
@@ -174,7 +174,7 @@ $cookieManagerConfig = [
 
                             <div class="row g-3">
                                 <div class="col-12">
-                                    <h4 class="card-title mb-1">Matomo Self-Hosted</h4>
+                                    <h3 class="card-title mb-1">Matomo Self-Hosted</h3>
                                     <div class="text-secondary small">Optional für DSGVO-Transparenz auf der öffentlichen Consent-Seite. Ideal, wenn Matomo auf eigener Infrastruktur betrieben wird.</div>
                                 </div>
                                 <div class="col-12">
@@ -254,7 +254,7 @@ $cookieManagerConfig = [
             <div class="col-lg-6">
                 <div class="card h-100 admin-content-card">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title">Cookie-Scanner</h3>
+                        <h2 class="card-title">Cookie-Scanner</h2>
                         <form method="post" class="d-inline">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
                             <input type="hidden" name="action" value="run_scan">
@@ -315,7 +315,7 @@ $cookieManagerConfig = [
             <div class="col-lg-6">
                 <div class="card">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title">Standard-Services</h3>
+                        <h2 class="card-title">Standard-Services</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
@@ -362,7 +362,7 @@ $cookieManagerConfig = [
             <div class="col-lg-6">
                 <div class="card">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title">Kategorien</h3>
+                        <h2 class="card-title">Kategorien</h2>
                         <button type="button" class="btn btn-primary btn-sm js-cookie-category-create">Kategorie hinzufügen</button>
                     </div>
                     <div class="table-responsive">
@@ -412,7 +412,7 @@ $cookieManagerConfig = [
             <div class="col-12 col-xxl-9">
                 <div class="card admin-content-card">
                     <div class="card-header d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                        <h3 class="card-title">Konfigurierte Services</h3>
+                        <h2 class="card-title">Konfigurierte Services</h2>
                         <button type="button" class="btn btn-primary btn-sm js-cookie-service-create">Service hinzufügen</button>
                     </div>
                     <div class="table-responsive">
@@ -474,7 +474,7 @@ $cookieManagerConfig = [
             <div class="col-12 col-xxl-3">
                 <div class="card h-100 admin-content-card">
                     <div class="card-header">
-                        <h3 class="card-title">Arbeitsweise</h3>
+                        <h2 class="card-title">Arbeitsweise</h2>
                     </div>
                     <div class="card-body">
                         <div class="text-secondary small mb-3">

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Translation;
 
 use CMS\AuditLogger;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -117,6 +118,15 @@ final class XliffExchangeService
      * @throws \InvalidArgumentException wenn die Datei nicht lesbar ist
      */
     public function import(string $xml, bool $live, array $columnWriters, int $userId): array
+    {
+        return ChangeSource::during(ChangeSource::IMPORT, fn (): array => $this->importFiles($xml, $live, $columnWriters, $userId));
+    }
+
+    /**
+     * @param array<string, callable(int, array{title: string, content: string, excerpt: string}, int): array<string, mixed>> $columnWriters
+     * @return array{saved: int, messages: list<string>}
+     */
+    private function importFiles(string $xml, bool $live, array $columnWriters, int $userId): array
     {
         $started = microtime(true);
         $saved = 0;

@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace CMS\Services\Exchange;
 
 use CMS\Services\ContentTypes\ImportContext;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 
 if (!defined('ABSPATH')) {
@@ -52,7 +53,8 @@ final class ExchangeSupport
         }
 
         try {
-            return (new EditorJsSanitizer())->sanitize($value);
+            // Kennungen gehören zum Original: Notizen der einen Website dürfen sich nicht an die Kopie hängen (4.5.0).
+            return EditorJsBlockIdentity::stripJson((new EditorJsSanitizer())->sanitize($value));
         } catch (\Throwable) {
             return '';
         }

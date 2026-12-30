@@ -27,7 +27,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title mb-1">Weiterleitungen</h2>
+                <h1 class="page-title mb-1">Weiterleitungen</h1>
                 <div class="content-listing-header__meta">
                     <span>Regeln: <?= (int)($stats['redirects_total'] ?? 0) ?></span>
                     <span>Aktiv: <?= (int)($stats['redirects_active'] ?? 0) ?></span>
@@ -74,7 +74,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
         <div class="card mb-4">
             <div class="card-header">
                 <div>
-                    <h3 class="card-title mb-1">Neue Weiterleitung</h3>
+                    <h2 class="card-title mb-1">Neue Weiterleitung</h2>
                     <div class="text-secondary small">Schnell eine Regel anlegen – ideal für direkte Korrekturen oder bekannte Alt-URLs.</div>
                 </div>
             </div>
@@ -116,7 +116,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
         <div class="card mb-4">
             <div class="card-header">
                 <div>
-                    <h3 class="card-title mb-1">CSV-Import</h3>
+                    <h2 class="card-title mb-1">CSV-Import</h2>
                     <div class="text-secondary small">Weiterleitungen massenweise anlegen oder anpassen – z. B. mit dem CSV-Export des 404-Monitors oder dem Export dieser Seite.</div>
                 </div>
             </div>
@@ -142,7 +142,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
 
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title">Weiterleitungen per Slug löschen</h3>
+                <h2 class="card-title">Weiterleitungen per Slug löschen</h2>
             </div>
             <div class="card-body">
                 <form
@@ -181,7 +181,7 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
         <div class="card">
             <div class="card-header d-flex align-items-center justify-content-between gap-3 flex-wrap">
                 <div>
-                    <h3 class="card-title mb-1">Aktive Regeln</h3>
+                    <h2 class="card-title mb-1">Aktive Regeln</h2>
                     <div class="text-secondary small">Site-spezifische Regeln werden zuerst geprüft, globale Regeln dienen als Fallback.</div>
                 </div>
                 <a href="<?= htmlspecialchars('/admin/not-found-monitor') ?>" class="btn btn-outline-secondary btn-sm">404-Einträge prüfen</a>

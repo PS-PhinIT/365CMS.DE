@@ -32,6 +32,8 @@ class CommentService
     private const MAX_LIST_LIMIT = 200;
     /** Kommentare je Seite unter einem Beitrag (`?cpage=N`), Audit 4.3.6 PERF-07. */
     public const COMMENTS_PER_PAGE = 50;
+    /** Audit 4.3.6 (PERF-03): c.id als Gleichstand-Regel, damit Seiten mit gleichem Datum stabil bleiben. */
+    private const LIST_ORDER = 'c.post_date DESC, c.id DESC';
     private const MAX_FILTER_SEARCH_LENGTH = 80;
     /** Unsichtbare Lockfelder des Kommentarformulars (ausgefüllt = Bot). */
     public const HONEYPOT_FIELDS = ['comment_hp', 'url'];
@@ -326,7 +328,6 @@ class CommentService
         $params[] = $limit;
         $params[] = $offset;
 
-        // Audit 4.3.6 (PERF-03): c.id als Gleichstand-Regel, damit Seiten mit gleichem Datum stabil bleiben.
         return $this->db->get_results(
             "SELECT c.id, c.post_id, c.author, c.author_email, c.content, c.status, c.post_date,
                 c.user_id, c.edited_at, c.edited_by,
@@ -336,7 +337,7 @@ class CommentService
              FROM {$this->prefix}comments c
              LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id
              {$whereSql}
-             ORDER BY c.post_date DESC, c.id DESC
+             ORDER BY " . self::LIST_ORDER . "
              LIMIT ? OFFSET ?",
             $params
         ) ?: [];

@@ -191,6 +191,17 @@ final class ContentWorkflow
     }
 
     /**
+     * Darf $userId an einem freigegebenen Inhalt ändern, was die Website zeigt, etwa den Termin einer geplanten Veröffentlichung?
+     * Verlangt das Freigaberecht, aber keine zweite Person: Freigegeben ist der Inhalt schon (4.5.0, eine Stelle für Editor und Kalender).
+     *
+     * @param callable(string): bool|null $can Standard: Capability-Abfrage des angemeldeten Kontos
+     */
+    public static function canChangePublished(string $type, int $userId, int $authorId, ?callable $can = null): bool
+    {
+        return self::canPublishWith($type, $userId, $authorId, $can ?? static fn (string $capability): bool => Auth::instance()->hasCapability($capability), false);
+    }
+
+    /**
      * Status, der beim Speichern tatsächlich geschrieben wird.
      *
      * @return array{status: string, downgraded: bool}

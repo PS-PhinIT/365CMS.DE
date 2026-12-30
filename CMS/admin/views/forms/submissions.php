@@ -39,7 +39,7 @@ $fsShowPrivacyTab = $fsTab === 'privacy' || (int) ($fsData['privacy_exports'] ??
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $fsT('forms.admin.pretitle') ?></div>
-                <h2 class="page-title"><?= $fsT('forms.inbox.page_title') ?></h2>
+                <h1 class="page-title"><?= $fsT('forms.inbox.page_title') ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex gap-2">
                 <?php if ($fsView === 'detail'): ?>

@@ -357,6 +357,9 @@ class Database implements DatabaseInterface
         }
         
         $this->noteWrite($sql);
+        if (str_contains($sql, '_en')) {
+            $this->watchLocaleColumns($sql);
+        }
         $this->ensureConnection();
 
         try {
@@ -393,6 +396,9 @@ class Database implements DatabaseInterface
         }
 
         $this->noteWrite($sql);
+        if (str_contains($sql, '_en')) {
+            $this->watchLocaleColumns($sql);
+        }
         $this->ensureConnection();
 
         $startedAt = microtime(true);
@@ -412,19 +418,75 @@ class Database implements DatabaseInterface
         return $statement;
     }
 
+    /** Erstes Schlüsselwort einer Anweisung in Großbuchstaben, ohne führende Kommentare und Klammern; '' = nicht erkennbar (4.5.0). */
+    public static function statementKeyword(string $sql): string
+    {
+        $offset = strspn($sql, " \t\r\n\f\v(;");
+        $first = $sql[$offset] ?? '';
+        // `/*!…*/` und `/*M!…*/` führt der Server aus; sie bleiben stehen und gelten damit als nicht erkennbar.
+        if (($first === '/' || $first === '#' || $first === '-')
+            && preg_match('~\G(?:[\s(;]++|/\*(?!M?!)(?:[^*]++|\*(?!/))*+\*/|(?:\#|--(?=\s|\z))[^\n]*+)++~', $sql, $m, 0, $offset) === 1) {
+            $offset += strlen($m[0]);
+        }
+
+        return strtoupper(substr($sql, $offset, strspn($sql, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_', $offset)));
+    }
+
+    /**
+     * Kann die Anweisung Daten, Schema oder Servereinstellungen ändern (4.5.0)? Im Zweifel ja: Als lesend gilt nur, was hier
+     * eindeutig als lesend erkannt wird. Sitzungswerte (`SET NAMES`, `SET time_zone`) und Transaktionsgrenzen zählen nicht als
+     * Schreiben. Ein `SELECT`, das eine gespeicherte Funktion mit Schreibzugriff aufruft, ist von außen nicht zu erkennen.
+     */
+    public static function isWriteStatement(string $sql): bool
+    {
+        // Werte und Bezeichner werden zu „?“, Kommentare zu einem Leerzeichen: Ein Titel „; DELETE“ ist keine zweite Anweisung.
+        $code = preg_replace_callback(
+            '~\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+"|`[^`]*+`|(/\*(?!M?!)(?:[^*]++|\*(?!/))*+\*/|(?:\#|--(?=\s|\z))[^\n]*+)~s',
+            static fn (array $match): string => isset($match[1]) ? ' ' : ' ? ',
+            $sql
+        );
+        if ($code === null || preg_match('~;[\s?]*[^\s;?]|/\*|\bINTO\s+(?:OUTFILE|DUMPFILE)\b~i', $code) === 1) {
+            return true;
+        }
+
+        return match (self::statementKeyword($sql)) {
+            'SELECT', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'VALUES', 'TABLE',
+            'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE' => false,
+            // `START SLAVE` und Ähnliches steuert den Server.
+            'START' => preg_match('/^[\s(;]*START\s+TRANSACTION\b/i', $code) !== 1,
+            // `INSERT(…)` ist auch eine Textfunktion, `UPDATE (a, b) SET` dagegen eine Anweisung.
+            'WITH' => preg_match('/(?<!\bFOR )\b(?:UPDATE|DELETE|INSERT\b(?!\s*\())\b/i', $code) === 1,
+            'SET' => preg_match('/^[\s;]*SET\s+STATEMENT\b.*?\bFOR\s+(.+)$/is', $code, $m) === 1
+                ? self::isWriteStatement($m[1])
+                : preg_match('/\b(?:GLOBAL|PERSIST|PERSIST_ONLY|PASSWORD|ROLE)\b/i', $code) === 1,
+            default => true,
+        };
+    }
+
+    /** Meldet Plugins und Themes, die Spalten wie `title_en` selbst ansprechen (4.5.0). Ein Fehler hier darf keine Abfrage stören. */
+    private function watchLocaleColumns(string $sql): void
+    {
+        try {
+            Services\Schema\LocaleColumnWatch::inspect($sql, $this->prefix);
+        } catch (\Throwable) {
+        }
+    }
+
     /**
      * Leert den Options-Cache, sobald eine Anweisung in die Tabelle `settings` schreibt.
      */
     private function noteWrite(string $sql): void
     {
-        $head = strtoupper(substr(ltrim($sql), 0, 7));
+        $keyword = self::statementKeyword($sql);
+
         // Release-Prüfung 4.1.0 (PERF, db:3): Schemaänderungen verwerfen den Request-Cache der Existenzprüfungen.
-        if (preg_match('/^(?:CREATE|ALTER|DROP|RENAME)\b/', $head) === 1) {
+        if (in_array($keyword, ['CREATE', 'ALTER', 'DROP', 'RENAME'], true)) {
             $this->forgetSchemaAfterDdl($sql);
+
             return;
         }
-        if (!str_starts_with($head, 'INSERT') && !str_starts_with($head, 'UPDATE')
-            && !str_starts_with($head, 'DELETE') && !str_starts_with($head, 'REPLACE')) {
+
+        if (!in_array($keyword, ['INSERT', 'UPDATE', 'DELETE', 'REPLACE'], true)) {
             return;
         }
 

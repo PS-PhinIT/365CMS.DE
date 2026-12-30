@@ -59,7 +59,7 @@ $siTabs = [
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $siT('search_index.pretitle') ?></div>
-                <h2 class="page-title"><?= $siT('search_index.page_title') ?></h2>
+                <h1 class="page-title"><?= $siT('search_index.page_title') ?></h1>
             </div>
         </div>
     </div>

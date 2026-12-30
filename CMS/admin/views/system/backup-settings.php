@@ -35,7 +35,7 @@ $bsDisabled = $bsCanOffsite ? '' : ' disabled';
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">System</div>
-                <h2 class="page-title">Backup-Einstellungen</h2>
+                <h1 class="page-title">Backup-Einstellungen</h1>
             </div>
             <div class="col-auto ms-auto">
                 <a class="btn" href="/admin/backups"><i class="ti ti-database-export me-1" aria-hidden="true"></i>Zu den Backups</a>
@@ -53,7 +53,7 @@ $bsDisabled = $bsCanOffsite ? '' : ' disabled';
         <div class="row g-4">
             <div class="col-xl-8">
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title">Verschlüsselung</h3></div>
+                    <div class="card-header"><h2 class="card-title">Verschlüsselung</h2></div>
                     <div class="card-body">
                         <form method="post" action="/admin/backup-settings">
                             <input type="hidden" name="csrf_token" value="<?= $bsE($csrfToken) ?>">
@@ -74,7 +74,7 @@ $bsDisabled = $bsCanOffsite ? '' : ' disabled';
                 <form method="post" action="/admin/backup-settings" class="card mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $bsE($csrfToken) ?>">
                     <input type="hidden" name="action" value="save_offsite">
-                    <div class="card-header"><h3 class="card-title">Offsite-Ziel (S3-kompatibel)</h3></div>
+                    <div class="card-header"><h2 class="card-title">Offsite-Ziel (S3-kompatibel)</h2></div>
                     <div class="card-body">
                         <p class="form-hint mt-0">AWS S3, Cloudflare R2, Hetzner Object Storage, MinIO und andere S3-kompatible Speicher. Nach jedem erfolgreichen Backup werden die verschlüsselten Dateien kopiert; fehlgeschlagene Uploads holt der tägliche Cron nach (höchstens 3 Versuche).</p>
                         <?php if (!$bsCanOffsite): ?>
@@ -173,7 +173,7 @@ $bsDisabled = $bsCanOffsite ? '' : ' disabled';
 
             <div class="col-xl-4">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Offsite-Status</h3></div>
+                    <div class="card-header"><h2 class="card-title">Offsite-Status</h2></div>
                     <?php if ($bsBackups === []): ?>
                         <div class="card-body"><p class="text-secondary mb-0">Noch keine Backups vorhanden.</p></div>
                     <?php else: ?>

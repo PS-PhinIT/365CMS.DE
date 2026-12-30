@@ -23,7 +23,7 @@ CMS/admin/
 │   └── system/  tables/  themes/  toc/  translations/  trash/  users/
 ├── partials/                  # header.php, sidebar.php, topbar.php, footer.php,
 │                              # sidebar-nav.php, section-page-shell.php, redirect-alias-shell.php,
-│                              # post-action-shell.php,
+│                              # post-action-shell.php, command-palette.php (4.5.0),
 │                              # plugin-workspace.php (Plugin-Layout-Vertrag, siehe ../plugins/PLUGIN-DEVELOPMENT.md)
 ├── settings-tabs/             # Erweiterungs-Tabs von /admin/settings: admin-menu.php, feeds.php, security.php, sso.php (Entra ID)
 └── views/                     # Darstellung je Bereich (+ views/partials/ für gemeinsame Bausteine)
@@ -46,7 +46,7 @@ CMS/admin/
 |---|---|
 | `design-settings.php`, `theme-settings.php`, `privacy-requests.php`, `deletion-requests.php`, `support.php`, `system-info.php`, `cms-logs.php` (→ `/admin/logs`) | Weiterleitungen über `redirect-alias-shell.php`; `member-dashboard.php` leitet alte `?section=`-Aufrufe auf die Unterseiten um |
 | `ai-translate-editorjs.php`, `ai-generate-seo-metadata.php` | JSON-Endpunkte für den Editor |
-| `admin-ui.php` | JSON-Endpunkt der Admin-Shell (`/admin/admin-ui`): Sidebar-Präferenzen, Site-Wechsel, Systemhinweise |
+| `admin-ui.php` | JSON-Endpunkt der Admin-Shell (`/admin/admin-ui`): Sidebar-Präferenzen, Site-Wechsel, Systemhinweise, Befehlspalette (4.5.0) |
 | `post-editor-api.php` | JSON-Endpunkt des Beitragseditors (`/admin/post-editor-api`): Autosave, Revisionen, Vergleich, Wiederherstellen, Bearbeitungssperre |
 | `plugin-assignment.php` | *Einstellungen › Plugins › Plugin-Zuweisung* (`/admin/plugin-assignment`), View `views/settings/plugin-assignment.php` |
 | `reusable-blocks.php` | *EditorJS Block Vorlagen* (`/admin/reusable-blocks`, Recht `blocks.reusable`), Modul `modules/reusable-blocks/ReusableBlocksModule.php`, Views `views/reusable-blocks/{index,list,edit}.php` |

@@ -61,14 +61,14 @@ $rbEditor = static function (string $name, string $value, string $label): string
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Inhalt · Deutsch</h3></div>
+                <div class="card-header"><h2 class="card-title">Inhalt · Deutsch</h2></div>
                 <div class="card-body">
                     <?= $rbEditor('content', (string) ($rbBlock['content'] ?? ''), 'Inhalt der Vorlage (Deutsch)') ?>
                 </div>
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Inhalt · English</h3></div>
+                <div class="card-header"><h2 class="card-title">Inhalt · English</h2></div>
                 <div class="card-body">
                     <p class="form-hint mt-0">Optional. Leer gelassen, erscheint auf englischen Seiten die deutsche Fassung.</p>
                     <?= $rbEditor('content_en', (string) ($rbBlock['content_en'] ?? ''), 'Inhalt der Vorlage (English)') ?>
@@ -84,7 +84,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
 
     <div class="col-xl-4">
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title">So wird sie eingebunden</h3></div>
+            <div class="card-header"><h2 class="card-title">So wird sie eingebunden</h2></div>
             <div class="card-body">
                 <p class="mb-0">Im Beitrags- oder Seiteneditor den Block <strong>„Vorlagen“</strong> einfügen und diese Vorlage wählen. Gespeichert wird nur der Verweis; Änderungen hier erscheinen sofort überall.</p>
             </div>
@@ -92,7 +92,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
 
         <?php if (!$rbIsNew): ?>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Verwendet in</h3></div>
+                <div class="card-header"><h2 class="card-title">Verwendet in</h2></div>
                 <?php if ($rbUsages === []): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Noch nirgends eingebunden.</p></div>
                 <?php else: ?>
@@ -112,7 +112,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Verlauf</h3></div>
+                <div class="card-header"><h2 class="card-title">Verlauf</h2></div>
                 <?php if ($rbRevisions === []): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Noch keine früheren Fassungen. Bei jedem Speichern wird der vorherige Stand gesichert (die letzten 20).</p></div>
                 <?php else: ?>
@@ -137,7 +137,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Aktionen</h3></div>
+                <div class="card-header"><h2 class="card-title">Aktionen</h2></div>
                 <div class="card-body d-flex flex-column gap-3">
                     <form method="post" action="<?= $rbE(ReusableBlocksModule::ROUTE) ?>">
                         <input type="hidden" name="csrf_token" value="<?= $rbE($csrfToken) ?>">

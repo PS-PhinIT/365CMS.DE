@@ -22,7 +22,7 @@ $siRetentionUrl = (string) ($siData['data_retention_url'] ?? '');
     <input type="hidden" name="csrf_token" value="<?= $siE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_settings">
     <div class="card-header">
-        <h3 class="card-title"><?= $siT('search_index.settings_title') ?></h3>
+        <h2 class="card-title"><?= $siT('search_index.settings_title') ?></h2>
     </div>
     <div class="card-body">
         <?php if (empty($siData['stats_available'])): ?>

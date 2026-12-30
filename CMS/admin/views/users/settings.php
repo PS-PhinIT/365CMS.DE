@@ -50,7 +50,7 @@ $passwordPolicyTesterConfig = [
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Benutzer &amp; Gruppen</div>
-                <h2 class="page-title mb-1">Einstellungen</h2>
+                <h1 class="page-title mb-1">Einstellungen</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($stats['total_users'] ?? 0); ?> Benutzer gesamt</span>
                     <span><?php echo (int)($stats['mfa_users'] ?? 0); ?> mit MFA</span>
@@ -70,7 +70,7 @@ $passwordPolicyTesterConfig = [
 
         <div class="cms-admin-info-box mb-4" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Auth- und Registrierungssteuerung</h3>
+                <h2 class="h3 cms-admin-info-box__title">Auth- und Registrierungssteuerung</h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/users" class="btn btn-sm btn-outline-secondary">Benutzer</a>
                     <a href="/admin/groups" class="btn btn-sm btn-outline-secondary">Gruppen</a>
@@ -92,10 +92,10 @@ $passwordPolicyTesterConfig = [
 
             <div class="row row-cards">
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Kernkonfiguration</h3>
+                    <h2 class="h3 cms-settings-section-heading">Kernkonfiguration</h2>
                     <div class="card mb-4">
                         <div class="card-header d-flex justify-content-between align-items-center">
-                            <h3 class="card-title mb-0">Registrierung &amp; Konten</h3>
+                            <h2 class="card-title mb-0">Registrierung &amp; Konten</h2>
                             <span class="badge bg-primary-lt">DB-gestützt</span>
                         </div>
                         <div class="card-body">
@@ -139,7 +139,7 @@ $passwordPolicyTesterConfig = [
 
                     <div class="card mb-4">
                         <div class="card-header d-flex justify-content-between align-items-center">
-                            <h3 class="card-title mb-0">Login-Schutz &amp; Passwort-Policy</h3>
+                            <h2 class="card-title mb-0">Login-Schutz &amp; Passwort-Policy</h2>
                             <span class="badge bg-secondary-lt">config/app.php</span>
                         </div>
                         <div class="card-body">
@@ -209,7 +209,7 @@ $passwordPolicyTesterConfig = [
 
                     <div class="card mb-4">
                         <div class="card-header d-flex justify-content-between align-items-center">
-                            <h3 class="card-title mb-0">Auth-Provider</h3>
+                            <h2 class="card-title mb-0">Auth-Provider</h2>
                             <span class="badge bg-secondary-lt">Statusübersicht</span>
                         </div>
                         <div class="card-body">
@@ -231,12 +231,12 @@ $passwordPolicyTesterConfig = [
 
                     <div class="row row-cards">
                         <div class="col-12">
-                            <h3 class="cms-settings-section-heading">Technischer Status</h3>
+                            <h2 class="h3 cms-settings-section-heading">Technischer Status</h2>
                         </div>
                         <div class="col-12">
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h3 class="card-title mb-0">LDAP</h3>
+                                    <h2 class="card-title mb-0">LDAP</h2>
                                     <?php echo $renderStatusBadge(!empty($ldap['enabled']), 'Aktiv', 'Nicht aktiv'); ?>
                                 </div>
                                 <div class="card-body">
@@ -285,7 +285,7 @@ $passwordPolicyTesterConfig = [
                         <div class="col-12">
                             <div class="card h-100">
                                 <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h3 class="card-title mb-0">JWT &amp; API</h3>
+                                    <h2 class="card-title mb-0">JWT &amp; API</h2>
                                     <?php echo $renderStatusBadge(!empty($jwt['configured']), 'Konfiguriert', 'Fallback aktiv'); ?>
                                 </div>
                                 <div class="card-body">
@@ -310,7 +310,7 @@ $passwordPolicyTesterConfig = [
                 <div class="col-12">
                     <div class="card">
                         <div class="card-header">
-                            <h3 class="card-title">Speichern &amp; Hinweise</h3>
+                            <h2 class="card-title">Speichern &amp; Hinweise</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">

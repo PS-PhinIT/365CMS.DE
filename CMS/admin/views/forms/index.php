@@ -46,9 +46,9 @@ $fmInboxNew = $fmInboxUrl !== '' && !empty($fmData['available']) ? \CMS\Services
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $fmT('forms.admin.pretitle') ?></div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <?= $fmView === 'edit' ? $fmE((string) ($fmData['form']['title'] ?? '')) : $fmT('forms.admin.page_title') ?>
-                </h2>
+                </h1>
             </div>
             <div class="col-auto ms-auto d-flex gap-2">
                 <?php if ($fmView === 'edit'): ?>

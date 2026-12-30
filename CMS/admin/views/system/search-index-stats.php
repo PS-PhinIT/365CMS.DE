@@ -99,7 +99,7 @@ $siZero = is_array($siStats['zero'] ?? null) ? $siStats['zero'] : [];
         <div class="row row-cards mb-4">
             <div class="<?= $siZero !== [] ? 'col-lg-6' : 'col-12' ?>">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title"><?= $siT('search_index.top_terms') ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?= $siT('search_index.top_terms') ?></h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead>
@@ -127,7 +127,7 @@ $siZero = is_array($siStats['zero'] ?? null) ? $siStats['zero'] : [];
             <?php if ($siZero !== []): ?>
                 <div class="col-lg-6">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title"><?= $siT('search_index.zero_terms') ?></h3></div>
+                        <div class="card-header"><h2 class="card-title"><?= $siT('search_index.zero_terms') ?></h2></div>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table">
                                 <thead>

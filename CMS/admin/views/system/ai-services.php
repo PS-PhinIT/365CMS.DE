@@ -142,7 +142,7 @@ $renderPromptTemplateForm = static function (string $action, array $template, st
         <?php $renderFormContext($action); ?>
         <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div>
-                <h3 class="card-title mb-1"><?php echo htmlspecialchars($title); ?></h3>
+                <h2 class="card-title mb-1"><?php echo htmlspecialchars($title); ?></h2>
                 <div class="text-secondary small"><?php echo htmlspecialchars($description); ?></div>
             </div>
             <button type="submit" class="btn btn-primary">Vorlage speichern</button>
@@ -221,7 +221,7 @@ if (empty($summary['translation_ready'])) {
                 <?php if ($showAiSubtitle): ?>
                     <div class="page-pretitle">KI-Dienste</div>
                 <?php endif; ?>
-                <h2 class="page-title"><?php echo htmlspecialchars((string) ($navItems[$currentSection]['label'] ?? 'AI Services')); ?></h2>
+                <h1 class="page-title"><?php echo htmlspecialchars((string) ($navItems[$currentSection]['label'] ?? 'AI Services')); ?></h1>
                 <?php if ($showAiSubtitle): ?>
                     <div class="text-secondary mt-1">Eigener Admin-Bereich für KI-Workflows, Provider-Leitplanken und produktive Übergaben zwischen Übersetzung, Inhalts- und SEO-Assistenten.</div>
                 <?php endif; ?>
@@ -285,7 +285,7 @@ if (empty($summary['translation_ready'])) {
             <div class="col-12 col-xl-7">
                 <div class="card h-100">
                     <div class="card-header d-flex align-items-center justify-content-between gap-2">
-                        <h3 class="card-title mb-0">Aktueller Umsetzungsstand</h3>
+                        <h2 class="card-title mb-0">Aktueller Umsetzungsstand</h2>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#aiImplementationStatus" aria-expanded="false" aria-controls="aiImplementationStatus">Details</button>
                     </div>
                     <div class="card-body collapse show" id="aiImplementationStatus">
@@ -308,7 +308,7 @@ if (empty($summary['translation_ready'])) {
             </div>
             <div class="col-12 col-xl-5">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Bereitschaftsprüfung</h3></div>
+                    <div class="card-header"><h2 class="card-title">Bereitschaftsprüfung</h2></div>
                     <div class="card-body">
                         <dl class="row mb-0 small">
                             <dt class="col-7">Master-Schalter</dt>
@@ -326,7 +326,7 @@ if (empty($summary['translation_ready'])) {
             <div class="col-12">
                 <div class="card">
                     <div class="card-header d-flex align-items-center justify-content-between gap-2">
-                        <h3 class="card-title mb-0">Kanonische Doku</h3>
+                        <h2 class="card-title mb-0">Kanonische Doku</h2>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#aiCanonicalDocs" aria-expanded="false" aria-controls="aiCanonicalDocs">Ein-/ausklappen</button>
                     </div>
                     <div class="card-body text-secondary small collapse show" id="aiCanonicalDocs">
@@ -340,7 +340,7 @@ if (empty($summary['translation_ready'])) {
             <div class="row row-cards mt-4">
                 <div class="col-12 col-xl-5">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">Nutzungsmonitoring & Kontingente</h3></div>
+                        <div class="card-header"><h2 class="card-title">Nutzungsmonitoring & Kontingente</h2></div>
                         <div class="card-body">
                             <dl class="row mb-4 small">
                                 <dt class="col-7">Dein Tagesbudget · UTC</dt>
@@ -399,7 +399,7 @@ if (empty($summary['translation_ready'])) {
                 </div>
                 <div class="col-12 col-xl-7">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">Letzte AI-Läufe</h3></div>
+                        <div class="card-header"><h2 class="card-title">Letzte AI-Läufe</h2></div>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table table-striped">
                                 <thead>
@@ -471,7 +471,7 @@ if (empty($summary['translation_ready'])) {
                 <form method="post" class="card h-100">
                     <?php $renderFormContext('save_translation'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                        <h3 class="card-title mb-0">Übersetzungsprofil</h3>
+                        <h2 class="card-title mb-0">Übersetzungsprofil</h2>
                         <button type="submit" class="btn btn-primary">Übersetzungs-Einstellungen speichern</button>
                     </div>
                     <div class="card-body">
@@ -515,7 +515,7 @@ if (empty($summary['translation_ready'])) {
             </div>
             <div class="col-12 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Editor-Workflow</h3></div>
+                    <div class="card-header"><h2 class="card-title">Editor-Workflow</h2></div>
                     <div class="card-body text-secondary small">
                         <p>Die bestehende Übersetzungspipeline bedient aktuell Editor.js-Inhalte und führt DE-Inhalte nach EN in lokalisierte Felder zurück.</p>
                         <ul class="mb-0 ps-3">
@@ -545,7 +545,7 @@ if (empty($summary['translation_ready'])) {
                     <?php $renderFormContext('generate_content_draft'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
                         <div>
-                            <h3 class="card-title mb-1">Inhaltsentwurf erstellen</h3>
+                            <h2 class="card-title mb-1">Inhaltsentwurf erstellen</h2>
                             <div class="text-secondary small">Erstellt einen redaktionellen Vorschlag ausschließlich für die manuelle Prüfung.</div>
                         </div>
                         <button type="submit" class="btn btn-primary" <?php echo $contentCreatorTasks === [] ? 'disabled' : ''; ?>>Entwurf erstellen</button>
@@ -589,7 +589,7 @@ if (empty($summary['translation_ready'])) {
             </div>
             <div class="col-12 col-xl-5">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Status</h3></div>
+                    <div class="card-header"><h2 class="card-title">Status</h2></div>
                     <div class="card-body text-secondary small">
                         <?php if ($contentCreatorTasks !== []): ?>
                             Der aktive Provider <strong><?php echo htmlspecialchars((string) ($activeProvider['label'] ?? '')); ?></strong> ist für <?php echo htmlspecialchars(implode(' und ', array_values($contentCreatorTasks))); ?> freigegeben. Alle Ergebnisse bleiben bis zur manuellen Übernahme reine Admin-Entwürfe.
@@ -604,7 +604,7 @@ if (empty($summary['translation_ready'])) {
                     <div class="card border-primary">
                         <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
                             <div>
-                                <h3 class="card-title mb-1">Content-Entwurf · <?php echo htmlspecialchars((string) ($contentDraftTaskLabels[$contentDraft['task'] ?? ''] ?? 'Vorschlag')); ?></h3>
+                                <h2 class="card-title mb-1">Content-Entwurf · <?php echo htmlspecialchars((string) ($contentDraftTaskLabels[$contentDraft['task'] ?? ''] ?? 'Vorschlag')); ?></h2>
                                 <div class="text-secondary small">Provider: <?php echo htmlspecialchars((string) ($contentDraft['provider']['label'] ?? '—')); ?> · Nicht gespeichert, nicht veröffentlicht</div>
                             </div>
                             <button type="button" class="btn btn-outline-primary btn-sm" id="copyAiContentDraftButton">Entwurf kopieren</button>
@@ -617,7 +617,7 @@ if (empty($summary['translation_ready'])) {
             <?php endif; ?>
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Assist-fähige Provider</h3></div>
+                    <div class="card-header"><h2 class="card-title">Assist-fähige Provider</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -661,7 +661,7 @@ if (empty($summary['translation_ready'])) {
         <div class="row row-cards">
             <div class="col-12 col-xl-7">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Aktiver SEO-Workflow</h3></div>
+                    <div class="card-header"><h2 class="card-title">Aktiver SEO-Workflow</h2></div>
                     <div class="card-body text-secondary small">
                         <ul class="mb-0 ps-3">
                             <li>Aktion „SEO mit AI füllen“ direkt im Page-/Post-Editor</li>
@@ -674,7 +674,7 @@ if (empty($summary['translation_ready'])) {
             </div>
             <div class="col-12 col-xl-5">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Status</h3></div>
+                    <div class="card-header"><h2 class="card-title">Status</h2></div>
                     <div class="card-body text-secondary small">
                         Der SEO Creator ist produktiv an die Page-/Post-Editoren angebunden. Ein Ergebnis füllt nur den lokalen, noch ungespeicherten Formulardraft; die redaktionelle Prüfung und der normale Speichervorgang bleiben zwingend.
                     </div>
@@ -682,7 +682,7 @@ if (empty($summary['translation_ready'])) {
             </div>
             <div class="col-12">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">SEO-fähige Provider</h3></div>
+                    <div class="card-header"><h2 class="card-title">SEO-fähige Provider</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -721,7 +721,7 @@ if (empty($summary['translation_ready'])) {
                 <form method="post" class="card mb-4">
                     <?php $renderFormContext('save_features'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                        <h3 class="card-title mb-0">Globale Feature-Gates</h3>
+                        <h2 class="card-title mb-0">Globale Feature-Gates</h2>
                         <button type="submit" class="btn btn-primary">Feature-Gates speichern</button>
                     </div>
                     <div class="card-body">
@@ -767,7 +767,7 @@ if (empty($summary['translation_ready'])) {
                     <?php $renderFormContext('save_providers'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
                         <div>
-                            <h3 class="card-title mb-1">Globale Provider-Verwaltung</h3>
+                            <h2 class="card-title mb-1">Globale Provider-Verwaltung</h2>
                             <div class="text-secondary small">Alle AI-Features nutzen ausschließlich diesen aktiven Provider über <code>AiService</code> und <code>AiProviderFactory</code>.</div>
                         </div>
                         <button type="submit" class="btn btn-primary">Provider speichern</button>
@@ -899,7 +899,7 @@ if (empty($summary['translation_ready'])) {
                 <form method="post" class="card h-100">
                     <?php $renderFormContext('save_logging'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                        <h3 class="card-title mb-0">Logging & Audit</h3>
+                        <h2 class="card-title mb-0">Logging & Audit</h2>
                         <button type="submit" class="btn btn-primary">Logging speichern</button>
                     </div>
                     <div class="card-body">
@@ -921,7 +921,7 @@ if (empty($summary['translation_ready'])) {
                 <form method="post" class="card h-100">
                     <?php $renderFormContext('save_quotas'); ?>
                     <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
-                        <h3 class="card-title mb-0">Quotas & technische Limits</h3>
+                        <h2 class="card-title mb-0">Quotas & technische Limits</h2>
                         <button type="submit" class="btn btn-primary">Quotas speichern</button>
                     </div>
                     <div class="card-body">
@@ -961,7 +961,7 @@ if (empty($summary['translation_ready'])) {
                             </div>
                         </div>
                         <?php $quotaRoles = (array) ($data['quota_roles'] ?? []); if ($quotaRoles !== []): ?>
-                        <h4 class="mt-4 mb-1" id="ai-role-quotas">KI für weitere Rollen</h4>
+                        <h3 class="h4 mt-4 mb-1" id="ai-role-quotas">KI für weitere Rollen</h3>
                         <p class="text-secondary">Administratoren nutzen die Werte oben. Andere Rollen sehen die KI-Hilfe im Editor eigener Inhaltstypen erst, wenn hier Anfragen eingetragen sind und die Rolle das passende Recht hat. Das Kontingent gilt je Konto und Tag.</p>
                         <div class="table-responsive">
                             <table class="table table-vcenter" aria-labelledby="ai-role-quotas">

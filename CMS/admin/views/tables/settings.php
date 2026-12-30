@@ -22,7 +22,7 @@ $siteTablesCreateUrl = $siteTablesBaseUrl . '?action=edit';
                 </a>
                 <div>
                     <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                    <h2 class="page-title mb-1">Tabellen-Einstellungen</h2>
+                    <h1 class="page-title mb-1">Tabellen-Einstellungen</h1>
                     <div class="content-listing-header__meta">
                         <span>Globale Vorgaben für Site Tables</span>
                     </div>
@@ -82,10 +82,10 @@ $siteTablesCreateUrl = $siteTablesBaseUrl . '?action=edit';
 
             <div class="row">
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Primäre Anzeigeeinstellungen</h3>
+                    <h2 class="h3 cms-settings-section-heading">Primäre Anzeigeeinstellungen</h2>
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Anzeige &amp; Meta-Infos</h3>
+                            <h2 class="card-title">Anzeige &amp; Meta-Infos</h2>
                         </div>
                         <div class="card-body">
                             <div class="row">
@@ -112,7 +112,7 @@ $siteTablesCreateUrl = $siteTablesBaseUrl . '?action=edit';
 
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Verfügbare Styles</h3>
+                            <h2 class="card-title">Verfügbare Styles</h2>
                         </div>
                         <div class="card-body">
                             <p class="text-secondary mb-3">Hier legst du fest, welche der maximal vier Tabellen-Stile im Editor auswählbar sind und welcher Stil als Standard verwendet wird.</p>
@@ -134,10 +134,10 @@ $siteTablesCreateUrl = $siteTablesBaseUrl . '?action=edit';
                 </div>
 
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Sekundäre Vorgaben</h3>
+                    <h2 class="h3 cms-settings-section-heading">Sekundäre Vorgaben</h2>
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Standard-Style</h3>
+                            <h2 class="card-title">Standard-Style</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">

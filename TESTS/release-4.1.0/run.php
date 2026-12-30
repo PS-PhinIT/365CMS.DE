@@ -89,7 +89,7 @@ T::run('PR #4: Beitrags-Editor und Freigabe (SEC-410-27/28, FUN-410-42/43/44)', 
     $copy = strpos($posts, 'public function copyGermanToEnglish(');
     T::check($copy !== false && strpos($posts, '$this->canAccessPost($id)', $copy) < strpos($posts, 'buildSnapshotFromPost', $copy), 'DE→EN-Kopie prüft den Zugriff auf den Beitrag');
     T::check(str_contains($src('admin/posts.php'), "if (\$action === 'copy_de_to_en') {"), 'DE→EN-Kopie verlangt Schreibrecht');
-    T::check(str_contains($posts, "\$publishedAtInput['value'] = (string) \$existing->published_at;"), 'geplanter Termin bleibt ohne Veröffentlichungsrecht unverändert');
+    T::check(str_contains($posts, "\$save->payload['published_at'] = (string) \$existing->published_at;"), 'geplanter Termin bleibt ohne Veröffentlichungsrecht unverändert');
     T::check(str_contains($posts, 'if (!$isAutosave && $wasLive) {'), 'Slug-Weiterleitung nur für öffentliche Beiträge und nicht beim Autosave');
     T::check(substr_count($posts, "'content' =>") >= 2 && str_contains($posts, 'p.content, p.content_en'), 'Checkliste erhält den Inhalt (Prüfpunkt Downloads)');
     T::check(str_contains($src('core/Services/EditorialCalendarService.php'), 'p.content, p.content_en'), 'Redaktionskalender: Checkliste mit Inhalt');

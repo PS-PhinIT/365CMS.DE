@@ -22,7 +22,7 @@ $dlSources = (array) ($dlData['sources'] ?? []);
 ?>
 <div class="card mb-4">
     <div class="card-header">
-        <h3 class="card-title"><?= $dlT('downloads.admin.stats_period', $dlPeriod) ?></h3>
+        <h2 class="card-title"><?= $dlT('downloads.admin.stats_period', $dlPeriod) ?></h2>
         <div class="card-actions btn-group">
             <?php foreach (\CMS\Services\Downloads\DownloadStatsService::PERIODS as $dlP): ?>
                 <a class="btn btn-sm<?= $dlP === $dlPeriod ? ' active' : '' ?>"<?= $dlP === $dlPeriod ? ' aria-current="true"' : '' ?> href="<?= $dlE(DownloadsModule::url(['tab' => 'stats', 'period' => $dlP])) ?>"><?= $dlT('downloads.admin.days', $dlP) ?></a>
@@ -43,7 +43,7 @@ $dlSources = (array) ($dlData['sources'] ?? []);
 <div class="row g-4">
     <div class="col-lg-6">
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.top_downloads') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.top_downloads') ?></h2></div>
             <?php if ($dlTop === []): ?>
                 <div class="card-body text-secondary"><?= $dlT('downloads.admin.no_hits') ?></div>
             <?php else: ?>

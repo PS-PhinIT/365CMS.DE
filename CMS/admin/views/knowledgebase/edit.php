@@ -57,7 +57,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
     <div class="row g-4">
         <div class="col-xl-8">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.edit_basics') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.edit_basics') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-6">
                         <label class="form-label required" for="kbTitle"><?= $kbT('knowledgebase.admin.field_title') ?></label>
@@ -106,7 +106,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.edit_sections') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.edit_sections') ?></h2></div>
                 <div class="card-body">
                     <p class="text-secondary"><?= $kbT('knowledgebase.admin.edit_sections_hint') ?></p>
                     <?php foreach ((array) ($kbData['sections'] ?? []) as $kbSectionKey => $kbSection): ?>
@@ -118,8 +118,8 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
                         $kbHelp = (string) __($kbLabelKey . '_help');
                         $kbHelp = $kbHelp !== $kbLabelKey . '_help' ? $kbHelp : (string) $kbSection['help'];
                         ?>
-                        <section class="admin-knowledgebase-section mb-4" id="kb-section-<?= $kbE($kbSectionKey) ?>" aria-labelledby="kb-section-<?= $kbE($kbSectionKey) ?>-title">
-                            <h4 class="mb-1" id="kb-section-<?= $kbE($kbSectionKey) ?>-title"><?= $kbE($kbLabel) ?></h4>
+                        <section class="admin-knowledgebase-section mb-4" id="kb-section-<?= $kbE($kbSectionKey) ?>">
+                            <h3 class="h4 mb-1" id="kb-section-<?= $kbE($kbSectionKey) ?>-title"><?= $kbE($kbLabel) ?></h3>
                             <p class="small text-secondary mb-2"><?= $kbE($kbHelp) ?></p>
                             <?= $kbEditor($kbColumn, $kbV($kbColumn), $kbLabel, (int) ($kbSection['height'] ?? 200)) ?>
                         </section>
@@ -131,7 +131,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
 
         <div class="col-xl-4">
             <div class="card mb-4 admin-knowledgebase-sticky">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.edit_linking') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.edit_linking') ?></h2></div>
                 <div class="card-body">
                     <input type="hidden" name="is_active" value="0">
                     <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="is_active" value="1"<?= $kbChecked('is_active', '1') ?>><span class="form-check-label"><?= $kbT('knowledgebase.admin.field_active') ?></span></label>

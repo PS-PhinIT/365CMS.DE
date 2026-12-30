@@ -59,7 +59,7 @@ $fdCategorySelect = static function (string $id) use ($fdCategories, $feedsT, $f
                 <input type="hidden" name="action" value="import_catalog">
                 <input type="hidden" name="catalog_key" value="<?= $feedsEscape((string) $fdKey) ?>">
                 <div class="card-header">
-                    <h3 class="card-title"><span aria-hidden="true"><?= $feedsEscape((string) $fdTemplate['icon']) ?></span> <?= $feedsEscape((string) $fdTemplate['name']) ?></h3>
+                    <h2 class="card-title"><span aria-hidden="true"><?= $feedsEscape((string) $fdTemplate['icon']) ?></span> <?= $feedsEscape((string) $fdTemplate['name']) ?></h2>
                 </div>
                 <div class="card-body">
                     <p class="text-secondary small"><?= $feedsEscape((string) $fdTemplate['description']) ?></p>

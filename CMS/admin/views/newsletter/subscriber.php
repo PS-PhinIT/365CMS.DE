@@ -27,7 +27,7 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'subscriber', 'id' => $nlNe
             <?= $nlCsrf ?>
             <input type="hidden" name="action" value="save_subscriber">
             <input type="hidden" name="id" value="<?= $nlId ?>">
-            <div class="card-header"><h3 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_subscriber' : 'newsletter.admin.edit_subscriber') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_subscriber' : 'newsletter.admin.edit_subscriber') ?></h2></div>
             <div class="card-body row g-3">
                 <div class="col-12"><label class="form-label required" for="nlEmail"><?= $nlT('newsletter.admin.col_email') ?></label><input type="email" class="form-control" id="nlEmail" name="email" maxlength="190" required value="<?= $nlE($nlS['email'] ?? '') ?>"></div>
                 <div class="col-sm-6"><label class="form-label" for="nlFirst"><?= $nlT('newsletter.admin.field_first_name') ?></label><input type="text" class="form-control" id="nlFirst" name="first_name" maxlength="120" value="<?= $nlE($nlS['first_name'] ?? '') ?>"></div>
@@ -53,7 +53,7 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'subscriber', 'id' => $nlNe
     <?php if (!$nlNew): ?>
         <div class="col-lg-5">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.consent_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.consent_title') ?></h2></div>
                 <div class="card-body">
                     <dl class="row mb-0 small">
                         <?php $nlAccount = is_array($nlData['account'] ?? null) ? $nlData['account'] : null; ?>
@@ -77,7 +77,7 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'subscriber', 'id' => $nlNe
                 </div>
             </div>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.member.admin_consent_log_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.member.admin_consent_log_title') ?></h2></div>
                 <?php $nlLog = is_array($nlData['consent_log'] ?? null) ? $nlData['consent_log'] : []; ?>
                 <?php if ($nlLog === []): ?>
                     <div class="card-body text-secondary"><?= $nlT('newsletter.member.admin_consent_log_empty') ?></div>
@@ -94,7 +94,7 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'subscriber', 'id' => $nlNe
                 <?php endif; ?>
             </div>
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.history_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.history_title') ?></h2></div>
                 <?php if (empty($nlData['history'])): ?>
                     <div class="card-body text-secondary"><?= $nlT('newsletter.admin.history_empty') ?></div>
                 <?php else: ?>

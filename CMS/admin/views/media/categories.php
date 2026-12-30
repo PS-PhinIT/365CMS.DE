@@ -30,7 +30,7 @@ $mediaCategoriesConfig = [
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Medienverwaltung</div>
-                <h2 class="page-title mb-1">Kategorien</h2>
+                <h1 class="page-title mb-1">Kategorien</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo count($categories); ?> Kategorien</span>
                     <span><?php echo count($systemSlugs); ?> geschützte System-Slugs</span>
@@ -49,7 +49,7 @@ $mediaCategoriesConfig = [
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Regeln für Medienkategorien</h3>
+                <h2 class="h3 cms-admin-info-box__title">Regeln für Medienkategorien</h2>
             </div>
             <p class="cms-admin-info-box__text">
                 Kategorienamen sind bis <?php echo (int)($constraints['category_name_max_length'] ?? 80); ?> Zeichen,
@@ -74,7 +74,7 @@ $mediaCategoriesConfig = [
         <div class="content-entity-layout">
             <div class="content-entity-layout__aside">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Neue Kategorie</h3></div>
+                    <div class="card-header"><h2 class="card-title">Neue Kategorie</h2></div>
                     <div class="card-body">
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
@@ -96,7 +96,7 @@ $mediaCategoriesConfig = [
 
             <div class="content-entity-layout__main">
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Kategorien</h3></div>
+                    <div class="card-header"><h2 class="card-title">Kategorien</h2></div>
                     <?php if (empty($categories)): ?>
                         <div class="card-body">
                             <div class="empty">

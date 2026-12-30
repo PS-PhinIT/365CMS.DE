@@ -19,7 +19,7 @@ $formatBytes = static function (int $bytes): string {
     return $bytes . ' B';
 };
 ?>
-<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="row g-2 align-items-center"><div class="col"><div class="page-pretitle">Performance</div><h2 class="page-title">Session-Verwaltung</h2><div class="text-secondary mt-1">Aktive Sitzungen, abgelaufene Sessions und Timeout-Konfiguration an einem Ort.</div></div></div></div></div>
+<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="row g-2 align-items-center"><div class="col"><div class="page-pretitle">Performance</div><h1 class="page-title">Session-Verwaltung</h1><div class="text-secondary mt-1">Aktive Sitzungen, abgelaufene Sessions und Timeout-Konfiguration an einem Ort.</div></div></div></div></div>
 <div class="page-body admin-redesign-page"><div class="container-xl admin-redesign-shell">
     <?php if (!empty($alert)): ?><div class="alert alert-<?php echo htmlspecialchars($alert['type'] ?? 'info'); ?> mb-4"><?php echo htmlspecialchars($alert['message'] ?? ''); ?></div><?php endif; ?>
     <?php require __DIR__ . '/subnav.php'; ?>
@@ -34,7 +34,7 @@ $formatBytes = static function (int $bytes): string {
     <div class="row row-cards mb-4">
         <div class="col-lg-4">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Pflege</h3></div>
+                <div class="card-header"><h2 class="card-title">Pflege</h2></div>
                 <div class="card-body d-flex flex-column gap-3">
                     <form method="post" data-confirm-title="Abgelaufene Sessions bereinigen" data-confirm-message="Abgelaufene Sessions wirklich bereinigen? Veraltete DB- und Dateisessions werden sofort entfernt." data-confirm-text="Sessions bereinigen" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
@@ -46,7 +46,7 @@ $formatBytes = static function (int $bytes): string {
         </div>
         <div class="col-lg-8">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Timeout-Konfiguration</h3></div>
+                <div class="card-header"><h2 class="card-title">Timeout-Konfiguration</h2></div>
                 <div class="card-body">
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
@@ -74,7 +74,7 @@ $formatBytes = static function (int $bytes): string {
         </div>
     </div>
 
-    <div class="card"><div class="card-header"><h3 class="card-title">Zuletzt aktive Sessions</h3></div><div class="table-responsive"><table class="table table-vcenter card-table table-striped"><thead><tr><th>User ID</th><th>IP</th><th>User Agent</th><th>Letzte Aktivität</th><th>Läuft ab</th></tr></thead><tbody><?php if (empty($recentSessions)): ?><tr><td colspan="5" class="text-center text-secondary py-4">Keine Session-Daten verfügbar.</td></tr><?php else: ?><?php foreach ($recentSessions as $session): ?><tr><td><?php echo (int)$session['user_id']; ?></td><td><?php echo htmlspecialchars((string)$session['ip_address']); ?></td><td class="text-break"><?php echo htmlspecialchars(cms_truncate_text((string)$session['user_agent'], 90)); ?></td><td><?php echo htmlspecialchars((string)$session['last_activity']); ?></td><td><?php echo htmlspecialchars((string)$session['expires_at']); ?></td></tr><?php endforeach; ?><?php endif; ?></tbody></table></div></div>
+    <div class="card"><div class="card-header"><h2 class="card-title">Zuletzt aktive Sessions</h2></div><div class="table-responsive"><table class="table table-vcenter card-table table-striped"><thead><tr><th>User ID</th><th>IP</th><th>User Agent</th><th>Letzte Aktivität</th><th>Läuft ab</th></tr></thead><tbody><?php if (empty($recentSessions)): ?><tr><td colspan="5" class="text-center text-secondary py-4">Keine Session-Daten verfügbar.</td></tr><?php else: ?><?php foreach ($recentSessions as $session): ?><tr><td><?php echo (int)$session['user_id']; ?></td><td><?php echo htmlspecialchars((string)$session['ip_address']); ?></td><td class="text-break"><?php echo htmlspecialchars(cms_truncate_text((string)$session['user_agent'], 90)); ?></td><td><?php echo htmlspecialchars((string)$session['last_activity']); ?></td><td><?php echo htmlspecialchars((string)$session['expires_at']); ?></td></tr><?php endforeach; ?><?php endif; ?></tbody></table></div></div>
 </div></div>
 <script <?= \CMS\Security::instance()->nonceAttr() ?>>
 (() => {

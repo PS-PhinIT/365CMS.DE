@@ -24,7 +24,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Aboverwaltung</div>
-                <h2 class="page-title">Einstellungen</h2>
+                <h1 class="page-title">Einstellungen</h1>
             </div>
         </div>
     </div>
@@ -37,7 +37,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
 
         <div class="cms-admin-info-box mb-4" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Abo-Steuerung und Standardzuweisung</h3>
+                <h2 class="h3 cms-admin-info-box__title">Abo-Steuerung und Standardzuweisung</h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/packages" class="btn btn-sm btn-outline-secondary">Pakete</a>
                     <a href="/admin/orders" class="btn btn-sm btn-outline-secondary">Bestellungen</a>
@@ -57,11 +57,11 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
 
             <div class="row g-4">
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Kernsteuerung</h3>
+                    <h2 class="h3 cms-settings-section-heading">Kernsteuerung</h2>
                 </div>
                 <div class="col-12">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Betriebsmodus</h3></div>
+                        <div class="card-header"><h2 class="card-title">Betriebsmodus</h2></div>
                         <div class="card-body">
                             <label class="form-check form-switch mb-3">
                                 <input type="checkbox" name="subscription_limits_enabled" class="form-check-input" <?= $isChecked('subscription_limits_enabled') ?>>
@@ -89,7 +89,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
 
                 <div class="col-12">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Standard-Zuweisung</h3></div>
+                        <div class="card-header"><h2 class="card-title">Standard-Zuweisung</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label for="fld-subscription_default_plan_id" class="form-label">Standardpaket für neue Mitglieder</label>
@@ -104,7 +104,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
                             </div>
                             <div class="cms-admin-info-box cms-admin-info-box--warning mb-0" role="note">
                                 <div class="cms-admin-info-box__head">
-                                    <h3 class="cms-admin-info-box__title">Fachbereiche bleiben getrennt</h3>
+                                    <h2 class="h3 cms-admin-info-box__title">Fachbereiche bleiben getrennt</h2>
                                 </div>
                                 <p class="cms-admin-info-box__text">Paketdetails, Preise, Testphase, Steuern und Bestellprozesse werden weiterhin direkt in den Bereichen Pakete &amp; Abo-Einstellungen sowie Bestellungen &amp; Zuweisung gepflegt.</p>
                             </div>
@@ -114,7 +114,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
 
                 <div class="col-12">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Hinweis bei Deaktivierung</h3></div>
+                        <div class="card-header"><h2 class="card-title">Hinweis bei Deaktivierung</h2></div>
                         <div class="card-body">
                             <label for="fld-subscription_disabled_notice" class="form-label">Hinweis für Mitglieder</label>
                             <textarea id="fld-subscription_disabled_notice" name="subscription_disabled_notice" class="form-control" rows="5"><?= htmlspecialchars($disabledNotice) ?></textarea>
@@ -125,7 +125,7 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
 
                 <div class="col-12">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Orientierung</h3></div>
+                        <div class="card-header"><h2 class="card-title">Orientierung</h2></div>
                         <div class="card-body">
                             <ul class="mb-0 text-secondary">
                                 <li><strong>Pakete &amp; Abo-Einstellungen</strong>: Preise, Limits, Trial, Steuern, AGB-Links.</li>

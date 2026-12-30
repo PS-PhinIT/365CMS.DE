@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
  */
 ?>
 <div class="card">
-    <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.top_sources') ?></h3></div>
+    <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.top_sources') ?></h2></div>
     <?php if ($dlSources === []): ?>
         <div class="card-body text-secondary"><?= $dlT('downloads.admin.no_sources') ?></div>
     <?php else: ?>

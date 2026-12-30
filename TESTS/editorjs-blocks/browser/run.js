@@ -764,6 +764,7 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         await page.locator('.cms-editor-selection-bubble button[aria-label="Link setzen"]').click();
         check(await sPanel.isVisible() && !prompted, 'Knopf „Link“ der Auswahl-Leiste öffnet das Panel statt window.prompt');
         check(/Ohne Link:/.test(await sPanel.locator('.cms-link-props__text').textContent()) && await sPanel.locator('.cms-link-props__remove').isHidden(), 'Panel zeigt die Auswahl, ohne „Link entfernen“');
+        check(await sPanel.locator('[data-rel-token="nofollow"]').isChecked() && await sPanel.locator('[data-preset="nofollow"]').getAttribute('aria-pressed') === 'true', 'neuer Link: nofollow vorausgewählt (4.5.0)');
         await sPanel.locator('.cms-link-props__url').fill('example.org/angebot');
         await sPanel.locator('[data-preset="ugc"]').click();
         await sPanel.locator('.cms-link-props__blank').uncheck();
@@ -773,6 +774,33 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         check(created.includes('<a href="https://example.org/angebot" title="Angebot" target="_self" rel="ugc">Ohne Link:</a>'), 'neuer Link mit https://, Titel, target="_self", rel="ugc": ' + created);
         linkBlocks = await savedBlocks(page);
         check(/rel=\\"ugc\\"/.test(JSON.stringify(linkBlocks[linkBlocks.length - 1].data)), 'neuer Link mit ugc gespeichert');
+        // 4.5.0: ohne weitere Auswahl bleibt nofollow, „Folgen“ nimmt es zurück; vorhandene Links behalten ihren Wert.
+        const linkLastText = async (preset, url) => {
+            await target.evaluate((node) => {
+                const range = document.createRange();
+                node.focus();
+                range.setStart(node.lastChild, node.lastChild.length - 5);
+                range.setEnd(node.lastChild, node.lastChild.length - 1);
+                window.getSelection().removeAllRanges();
+                window.getSelection().addRange(range);
+            });
+            await page.keyboard.press('Control+k');
+            await sPanel.locator('.cms-link-props__url').fill(url);
+            if (preset) {
+                await sPanel.locator('[data-preset="' + preset + '"]').click();
+            }
+            await sPanel.locator('.cms-link-props__apply').click();
+            const rel = await target.locator('a[href="' + url + '"]').getAttribute('rel');
+            await target.locator('a[href="' + url + '"]').evaluate((node) => { node.replaceWith(node.textContent); });
+            await target.evaluate((node) => node.normalize());
+            return rel;
+        };
+        check(await linkLastText('', 'https://example.org/std') === 'nofollow noopener noreferrer', 'neuer Link ohne Auswahl: rel="nofollow noopener noreferrer"');
+        check(await linkLastText('follow', 'https://example.org/folgen') === 'noopener noreferrer', '„Folgen“: neuer Link ohne nofollow');
+        await page.locator('#editorjs a', { hasText: 'Partnerlink' }).click();
+        await page.keyboard.press('Control+k');
+        check(!(await sPanel.locator('[data-rel-token="nofollow"]').isChecked()), 'vorhandener Link ohne nofollow: keine Vorauswahl');
+        await page.keyboard.press('Escape');
         check(page.errors.length === 0, 'keine JavaScript-Fehler (Auswahl-Leiste)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
 
@@ -884,6 +912,24 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         }
         check(relBlocks[1].data.rel === 'sponsored', 'Link-Karte: Schalter im Block-Menü speichert data.rel');
         check(await page.locator('#editorjs .ce-block').nth(1).locator('[data-cms-block-rel="sponsored"]').count() === 1, 'Link-Karte: Linkbeziehung als data-cms-block-rel am Block (Hinweis „Anzeige“)');
+        // 4.5.0: neue Blöcke beginnen mit nofollow, abwählbar.
+        const addBlock = async (name) => {
+            await page.locator('#editorjs .ce-block').last().hover();
+            await page.locator('.ce-toolbar__plus').click({ force: true });
+            await page.waitForSelector('.ce-popover--opened .ce-popover-item');
+            await page.locator('.ce-popover--opened .ce-popover-item[data-item-name="' + name + '"]').click();
+        };
+        await addBlock('button');
+        const newButton = page.locator('.cms-editorjs-tool--button').last();
+        check(await page.locator('.cms-editorjs-tool--button').count() === 2 && await newButton.locator('[data-block-rel="nofollow"]').isChecked(), 'neuer Button: nofollow vorausgewählt');
+        await newButton.locator('input[type="text"]').first().fill('Neu', { force: true });
+        await newButton.locator('input[type="url"]').first().fill('https://partner.example/neu', { force: true });
+        const newData = async () => (await savedBlocks(page)).find((block) => block.type === 'button' && block.data.text === 'Neu');
+        check((await newData()).data.rel === 'nofollow', 'neuer Button: rel="nofollow" gespeichert');
+        await newButton.locator('[data-block-rel="nofollow"]').uncheck({ force: true });
+        check((await newData()).data.rel === undefined, 'neuer Button: nofollow abwählbar');
+        await addBlock('linkTool');
+        check(await page.locator('#editorjs [data-cms-block-rel="nofollow"]').count() === 1, 'neue Link-Karte: nofollow vorausgewählt');
         check(page.errors.length === 0, 'keine JavaScript-Fehler (Blöcke)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
 

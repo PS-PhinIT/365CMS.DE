@@ -110,7 +110,7 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title mb-1">SEO Dashboard</h2>
+                <h1 class="page-title mb-1">SEO Dashboard</h1>
                 <div class="content-listing-header__meta">
                     <span>Inhalte geprüft: <?= (int)$total ?></span>
                     <span>Kritisch: <?= (int)($scores['bad'] ?? 0) ?></span>
@@ -251,7 +251,7 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
         <div class="row row-cards mb-4">
             <div class="col-lg-6">
                 <div class="card h-100 admin-content-card">
-                    <div class="card-header"><h3 class="card-title">Content-Status</h3></div>
+                    <div class="card-header"><h2 class="card-title">Content-Status</h2></div>
                     <div class="card-body">
                         <div class="list-group list-group-flush">
                             <div class="list-group-item d-flex justify-content-between"><span>Veröffentlichbar</span><strong class="text-success"><?= (int)($contentBuckets['publish_ready'] ?? 0) ?></strong></div>
@@ -264,7 +264,7 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
             </div>
             <div class="col-lg-6">
                 <div class="card h-100 admin-content-card">
-                    <div class="card-header"><h3 class="card-title">Häufigste SEO-Probleme</h3></div>
+                    <div class="card-header"><h2 class="card-title">Häufigste SEO-Probleme</h2></div>
                     <div class="card-body">
                         <?php if (empty($topIssues)): ?>
                             <div class="text-success">✓ Keine häufigen Probleme erkannt.</div>
@@ -290,7 +290,7 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
         <div class="row g-4">
             <div class="col-12 col-xxl-8">
                 <div class="card h-100 admin-content-card">
-                    <div class="card-header"><h3 class="card-title">Kritische Inhalte</h3></div>
+                    <div class="card-header"><h2 class="card-title">Kritische Inhalte</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead><tr><th>Inhalt</th><th>Score</th><th>Offene Punkte</th></tr></thead>
@@ -330,7 +330,7 @@ $normalizeIssueFilter = static function (string $issueLabel): string {
             </div>
             <div class="col-12 col-xxl-4">
                 <div class="card h-100 admin-content-card">
-                    <div class="card-header"><h3 class="card-title">Schnellzugriffe</h3></div>
+                    <div class="card-header"><h2 class="card-title">Schnellzugriffe</h2></div>
                     <div class="list-group list-group-flush">
                         <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-audit') ?>">SEO Audit & Bulk-Editor</a>
                         <a class="list-group-item list-group-item-action" href="<?= htmlspecialchars('/admin/seo-meta') ?>">Meta-Templates & Variablen</a>

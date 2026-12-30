@@ -7,6 +7,8 @@
 
 declare(strict_types=1);
 
+use CMS\Services\Content\Translation\EnglishTextReader;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -853,8 +855,8 @@ trait CMS_Importer_Admin_Cleanup_Trait
             }
         }
 
-        // Sprachfassungen (365CMS ab 4.4.0) führen Typ und ID als entity_type/entity_id.
-        foreach (['content_translations', 'content_translation_revisions'] as $dependent) {
+        // Sprachfassungen (365CMS ab 4.4.0) und Arbeitsfassungen (ab 4.5.0) führen Typ und ID als entity_type/entity_id.
+        foreach (['content_translations', 'content_translation_revisions', 'content_drafts'] as $dependent) {
             if ($this->has_table($db, $p . $dependent)) {
                 $removed[$dependent] = (int) ($db->execute("DELETE FROM {$p}{$dependent} WHERE entity_type IN ({$placeholders})", $contentTypes)?->rowCount() ?? 0);
             }
@@ -1210,46 +1212,19 @@ trait CMS_Importer_Admin_Cleanup_Trait
      */
     private function find_existing_content_match(\CMS\Database $db, string $p, string $targetType, string $desiredSlug, string $title, string $sourceDate): ?array
     {
-        $table = $targetType === 'post' ? 'posts' : 'pages';
-        $hasTitleEn = $this->has_column($db, $p . $table, 'title_en');
-
-        if ($desiredSlug !== '' && $this->has_table($db, $p . $table)) {
-            $slugCondition = 'slug = ?';
-            $params = [$desiredSlug];
-
-            if ($this->has_column($db, $p . $table, 'slug_en')) {
-                $slugCondition .= ' OR slug_en = ?';
-                $params[] = $desiredSlug;
-            }
-
-            $row = $db->get_row(
-                "SELECT id, slug, created_at, published_at FROM {$p}{$table} WHERE {$slugCondition} LIMIT 1",
-                $params
-            );
-            if ($row !== null) {
-                return (array) $row;
-            }
-        }
-
-        $title = trim($title);
-        if ($title === '' || !$this->has_table($db, $p . $table)) {
+        $type = $targetType === 'post' ? 'post' : 'page';
+        if (!$this->has_table($db, $p . $type . 's')) {
             return null;
         }
-
-        if ($hasTitleEn) {
-            $rows = $db->get_results(
-                "SELECT id, slug, created_at, published_at FROM {$p}{$table} WHERE title = ? OR title_en = ? ORDER BY id ASC LIMIT 10",
-                [$title, $title]
-            ) ?: [];
-        } else {
-            $rows = $db->get_results(
-                "SELECT id, slug, created_at, published_at FROM {$p}{$table} WHERE title = ? ORDER BY id ASC LIMIT 10",
-                [$title]
-            ) ?: [];
+        $columns = ['slug', 'created_at', 'published_at'];
+        $row = EnglishTextReader::match($type, 'slug', $desiredSlug, $columns)[0] ?? null;
+        if ($row !== null) {
+            return $row;
         }
 
+        $rows = EnglishTextReader::match($type, 'title', trim($title), $columns, 10);
         if (count($rows) === 1) {
-            return (array) $rows[0];
+            return $rows[0];
         }
 
         if ($sourceDate !== '') {
@@ -1257,10 +1232,10 @@ trait CMS_Importer_Admin_Cleanup_Trait
             $sameDay = [];
             foreach ($rows as $row) {
                 $candidateDate = $targetType === 'post'
-                    ? (string) ($row->published_at ?? $row->created_at ?? '')
-                    : (string) ($row->created_at ?? '');
+                    ? (string) ($row['published_at'] ?? $row['created_at'] ?? '')
+                    : (string) ($row['created_at'] ?? '');
                 if ($candidateDate !== '' && substr($candidateDate, 0, 10) === $sourceDay) {
-                    $sameDay[] = (array) $row;
+                    $sameDay[] = $row;
                 }
             }
 

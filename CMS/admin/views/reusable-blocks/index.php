@@ -29,13 +29,13 @@ $rbBlock = (array) ($rbData['block'] ?? []);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Inhalte</div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <?php if ($rbView === 'edit'): ?>
                         <?= !empty($rbData['is_new']) ? 'Neue Vorlage' : $rbE((string) ($rbBlock['title'] ?? '')) ?>
                     <?php else: ?>
                         EditorJS Block Vorlagen
                     <?php endif; ?>
-                </h2>
+                </h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($rbView === 'edit'): ?>

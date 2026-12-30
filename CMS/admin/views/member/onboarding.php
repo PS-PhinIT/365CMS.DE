@@ -21,7 +21,7 @@ $completionTitle = $completionMode === 'activity_fallback' ? 'Aktivitätsquote (
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Mitglieder-Onboarding</h2>
+                <h1 class="page-title">Member Dashboard – Mitglieder-Onboarding</h1>
                 <div class="text-muted mt-1">Lege Checkliste, Einführungstext und Call-to-Action für neue Mitglieder fest.</div>
             </div>
         </div>
@@ -88,7 +88,7 @@ $completionTitle = $completionMode === 'activity_fallback' ? 'Aktivitätsquote (
         <div class="card mb-4">
             <div class="card-header d-flex flex-wrap justify-content-between gap-2 align-items-center">
                 <div>
-                    <h3 class="card-title mb-0">Onboarding-Analytics</h3>
+                    <h2 class="card-title mb-0">Onboarding-Analytics</h2>
                     <div class="text-secondary small mt-1">Aggregierte Kennzahlen ohne personenbezogene Einzeldaten, Tokens oder neue Schreibroute.</div>
                 </div>
                 <span class="badge <?php echo !empty($onboardingAnalytics['require_profile_completion']) ? 'bg-primary-lt text-primary' : 'bg-secondary-lt text-secondary'; ?>">
@@ -155,7 +155,7 @@ $completionTitle = $completionMode === 'activity_fallback' ? 'Aktivitätsquote (
             <div class="row row-cards">
                 <div class="col-lg-8">
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">Onboarding-Inhalt</h3></div>
+                        <div class="card-header"><h2 class="card-title">Onboarding-Inhalt</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-check form-switch">
@@ -181,7 +181,7 @@ $completionTitle = $completionMode === 'activity_fallback' ? 'Aktivitätsquote (
 
                 <div class="col-lg-4">
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">Aktion</h3></div>
+                        <div class="card-header"><h2 class="card-title">Aktion</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-label" for="onboarding_cta_label">CTA-Label</label>

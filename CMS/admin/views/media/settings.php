@@ -28,7 +28,7 @@ $s = is_array($settings) ? $settings : [];
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle">Medienverwaltung</div>
-                <h2 class="page-title">Einstellungen</h2>
+                <h1 class="page-title">Einstellungen</h1>
             </div>
         </div>
     </div>
@@ -43,7 +43,7 @@ $s = is_array($settings) ? $settings : [];
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Grenzwerte für Upload und Verarbeitung</h3>
+                <h2 class="h3 cms-admin-info-box__title">Grenzwerte für Upload und Verarbeitung</h2>
             </div>
             <p class="cms-admin-info-box__text">
                 Upload-Größen liegen zwischen <?php echo (int)($constraints['min_upload_size_mb'] ?? 1); ?> und <?php echo (int)($constraints['max_upload_size_mb'] ?? 256); ?> MB,
@@ -65,11 +65,11 @@ $s = is_array($settings) ? $settings : [];
             <div class="row">
                 <!-- Hauptbereich -->
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Kernkonfiguration</h3>
+                    <h2 class="h3 cms-settings-section-heading">Kernkonfiguration</h2>
 
                     <!-- Upload-Einstellungen -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Upload-Einstellungen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Upload-Einstellungen</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-label" for="maxUploadSize">Maximale Upload-Größe (MB)</label>
@@ -124,7 +124,7 @@ $s = is_array($settings) ? $settings : [];
 
                     <!-- Bild-Verarbeitung -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Bild-Verarbeitung</h3></div>
+                        <div class="card-header"><h2 class="card-title">Bild-Verarbeitung</h2></div>
                         <div class="card-body">
                             <div class="row mb-3">
                                 <div class="col-sm-6">
@@ -193,7 +193,7 @@ $s = is_array($settings) ? $settings : [];
                     <!-- Thumbnails -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Thumbnails</h3>
+                            <h2 class="card-title">Thumbnails</h2>
                             <div class="card-actions">
                                 <label class="form-check form-switch m-0">
                                     <input type="checkbox" class="form-check-input" name="generate_thumbnails" value="1" <?php echo !empty($s['generate_thumbnails']) ? 'checked' : ''; ?>>
@@ -230,7 +230,7 @@ $s = is_array($settings) ? $settings : [];
                     <!-- Member-Uploads -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Member-Uploads</h3>
+                            <h2 class="card-title">Member-Uploads</h2>
                             <div class="card-actions">
                                 <label class="form-check form-switch m-0">
                                     <input type="checkbox" class="form-check-input" name="member_uploads_enabled" value="1" <?php echo !empty($s['member_uploads_enabled']) ? 'checked' : ''; ?>>
@@ -272,10 +272,10 @@ $s = is_array($settings) ? $settings : [];
 
                 <!-- Sidebar -->
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Betrieb und Kontrolle</h3>
+                    <h2 class="h3 cms-settings-section-heading">Betrieb und Kontrolle</h2>
                     <!-- Hintergrundverarbeitung -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">WebP-/Thumbnail-Job</h3></div>
+                        <div class="card-header"><h2 class="card-title">WebP-/Thumbnail-Job</h2></div>
                         <div class="card-body">
                             <?php
                             $jobExists = !empty($processingJob['exists']);
@@ -348,7 +348,7 @@ $s = is_array($settings) ? $settings : [];
 
                     <!-- Sicherheit -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Sicherheit</h3></div>
+                        <div class="card-header"><h2 class="card-title">Sicherheit</h2></div>
                         <div class="card-body">
                             <label class="form-check form-switch mb-2">
                                 <input type="checkbox" class="form-check-input" name="block_dangerous_types" value="1" <?php echo !empty($s['block_dangerous_types']) ? 'checked' : ''; ?>>
@@ -370,7 +370,7 @@ $s = is_array($settings) ? $settings : [];
 
                     <!-- Speicher-Info -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Speicherplatz</h3></div>
+                        <div class="card-header"><h2 class="card-title">Speicherplatz</h2></div>
                         <div class="card-body">
                             <div class="mb-2 d-flex justify-content-between">
                                 <span>Dateien</span>

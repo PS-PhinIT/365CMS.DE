@@ -33,7 +33,7 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Benutzer & Gruppen</div>
-                <h2 class="page-title mb-1">Gruppen</h2>
+                <h1 class="page-title mb-1">Gruppen</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo count($groups); ?> Gruppen</span>
                     <span><?php echo count($planOptions); ?> Paketoptionen</span>
@@ -58,7 +58,7 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Gruppen und Mitgliedschaften</h3>
+                <h2 class="h3 cms-admin-info-box__title">Gruppen und Mitgliedschaften</h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/users" class="btn btn-sm btn-outline-secondary">Benutzer</a>
                     <a href="/admin/roles" class="btn btn-sm btn-outline-secondary">Rollen</a>
@@ -164,7 +164,7 @@ $groupField = static function (mixed $group, string $key, mixed $default = ''): 
                                         <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1"/><path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M17 10h2a2 2 0 0 1 2 2v1"/><path d="M5 5a2 2 0 1 0 4 0a2 4 0 0 0 -4 0"/><path d="M3 13v-1a2 2 0 0 1 2 -2h2"/></svg>
                                     </span>
                                     <div>
-                                        <h3 class="card-title mb-0"><?php echo htmlspecialchars($groupName); ?></h3>
+                                        <h2 class="card-title mb-0"><?php echo htmlspecialchars($groupName); ?></h2>
                                         <div class="text-secondary small d-flex flex-wrap gap-2 align-items-center">
                                             <span><?php echo $groupMemberCount; ?> Mitglieder</span>
                                             <span class="badge <?php echo $groupIsActive ? 'bg-green-lt text-green' : 'bg-secondary-lt text-secondary'; ?>"><?php echo $groupIsActive ? 'Aktiv' : 'Inaktiv'; ?></span>

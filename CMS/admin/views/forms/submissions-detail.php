@@ -53,7 +53,7 @@ $fsAction = static function (string $action, string $label, string $class, array
     <div class="col-lg-8">
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title"><?= $fsE($fsSubject !== '' ? $fsSubject : (string) ($fsItem['form_title'] ?? '')) ?></h3>
+                <h2 class="card-title"><?= $fsE($fsSubject !== '' ? $fsSubject : (string) ($fsItem['form_title'] ?? '')) ?></h2>
                 <div class="card-actions"><span class="badge <?= $fsE($fsStatusBadge[$fsStatus] ?? 'bg-secondary-lt') ?>"><?= $fsT('forms.status.' . $fsStatus) ?></span></div>
             </div>
             <div class="card-body">
@@ -83,7 +83,7 @@ $fsAction = static function (string $action, string $label, string $class, array
             </div>
             <?php if ($fsFiles !== []): ?>
                 <div class="card-body border-top">
-                    <h4><?= $fsT('forms.inbox.files') ?></h4>
+                    <h3 class="h4"><?= $fsT('forms.inbox.files') ?></h3>
                     <ul class="list-unstyled mb-0">
                         <?php foreach ($fsFiles as $fsFile): ?>
                             <li class="mb-1">
@@ -134,7 +134,7 @@ $fsAction = static function (string $action, string $label, string $class, array
         <?php if ($fsCase !== null): ?>
             <?php $fsMatch = in_array($fsCase['match'] ?? '', ['verified', 'number', 'account', 'none'], true) ? (string) $fsCase['match'] : 'none'; ?>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $fsT('forms.case.' . (($fsCase['type'] ?? '') === 'cancellation' ? 'cancellation' : 'withdrawal')) ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $fsT('forms.case.' . (($fsCase['type'] ?? '') === 'cancellation' ? 'cancellation' : 'withdrawal')) ?></h2></div>
                 <div class="card-body">
                     <dl class="mb-0">
                         <dt><?= $fsT('forms.case.number') ?></dt>
@@ -157,7 +157,7 @@ $fsAction = static function (string $action, string $label, string $class, array
             </div>
         <?php endif; ?>
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $fsT('forms.inbox.details') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $fsT('forms.inbox.details') ?></h2></div>
             <div class="card-body">
                 <dl class="mb-0">
                     <dt><?= $fsT('forms.admin.col_form') ?></dt>

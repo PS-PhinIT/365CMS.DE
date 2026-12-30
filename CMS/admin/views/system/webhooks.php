@@ -45,7 +45,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
         <div class="page-pretitle">System</div>
-        <h2 class="page-title">Webhooks</h2>
+        <h1 class="page-title">Webhooks</h1>
     </div>
 </div>
 
@@ -64,7 +64,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                     <?php $whId = (int) $whEndpoint['id']; ?>
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title"><?= $whE($whEndpoint['name']) ?></h3>
+                            <h2 class="card-title"><?= $whE($whEndpoint['name']) ?></h2>
                             <div class="card-actions">
                                 <span class="badge <?= $whEndpoint['is_active'] ? 'bg-green-lt text-green' : 'bg-secondary-lt' ?>"><?= $whEndpoint['is_active'] ? 'Aktiv' : 'Deaktiviert' ?></span>
                             </div>
@@ -112,7 +112,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                 <?php endforeach; ?>
 
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Zustellprotokoll</h3><span class="card-subtitle ms-2 text-secondary">letzte 50, ohne Inhalt der Antworten</span></div>
+                    <div class="card-header"><h2 class="card-title">Zustellprotokoll</h2><span class="card-subtitle ms-2 text-secondary">letzte 50, ohne Inhalt der Antworten</span></div>
                     <?php if ($whDeliveries === []): ?>
                         <div class="card-body"><p class="text-secondary mb-0">Noch keine Zustellungen.</p></div>
                     <?php else: ?>
@@ -145,7 +145,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                 <form method="post" action="/admin/webhooks" class="card mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $whE($csrfToken) ?>">
                     <input type="hidden" name="action" value="create">
-                    <div class="card-header"><h3 class="card-title">Neuer Empfänger</h3></div>
+                    <div class="card-header"><h2 class="card-title">Neuer Empfänger</h2></div>
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="whNewName">Name</label>
@@ -161,7 +161,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                 </form>
 
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">So prüft der Empfänger die Signatur</h3></div>
+                    <div class="card-header"><h2 class="card-title">So prüft der Empfänger die Signatur</h2></div>
                     <div class="card-body small">
                         <p>Jede Zustellung ist ein <code>POST</code> mit JSON (<code>id</code>, <code>event</code>, <code>created_at</code>, <code>data</code>) und den Kopfzeilen <code>X-365CMS-Event</code>, <code>X-365CMS-Delivery</code>, <code>X-365CMS-Timestamp</code> und <code>X-365CMS-Signature</code>.</p>
                         <p class="mb-1">Signatur: <code>v1=</code> + HMAC-SHA256 (hex) über <code>Zeitstempel + "." + Body</code> mit dem Geheimnis. Zeitstempel älter als 5 Minuten ablehnen, Vergleich zeitkonstant.</p>

@@ -68,7 +68,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Themes</div>
-                <h2 class="page-title mb-1">CMS Loginpage</h2>
+                <h1 class="page-title mb-1">CMS Loginpage</h1>
                 <div class="content-listing-header__meta">
                     <span>Registrierung: <?php echo $registrationEnabled ? 'aktiv' : 'deaktiviert'; ?></span>
                     <span>Passkey: <?php echo $passkeyEnabled ? 'sichtbar' : 'ausgeblendet'; ?></span>
@@ -173,7 +173,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
                             <?php if ($themeColors !== []): ?>
                                 <div class="border rounded p-3 mt-4 cms-loginpage-theme-colors" aria-labelledby="cms-loginpage-theme-colors-title" role="group">
-                                    <h4 class="h6 mb-2" id="cms-loginpage-theme-colors-title">Farben aus dem aktiven Theme übernehmen</h4>
+                                    <h3 class="h6 mb-2" id="cms-loginpage-theme-colors-title">Farben aus dem aktiven Theme übernehmen</h3>
                                     <p class="text-secondary mb-3">Das aktive Theme <code><?php echo $esc($activeTheme); ?></code> schlägt in seiner <code>theme.json</code> (<code>login_page.colors</code>) folgende Farben vor. Beim Übernehmen werden nur diese Farbwerte gespeichert; nicht gespeicherte Änderungen in anderen Feldern gehen dabei verloren.</p>
                                     <ul class="cms-loginpage-theme-colors__list list-unstyled mb-3">
                                         <?php foreach ($themeColors as $colorKey => $colorValue): ?>
@@ -206,7 +206,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                                 <div class="col-12"><label class="form-label" for="subheadline_forgot">Subheadline Passwort-Reset</label><textarea class="form-control" id="subheadline_forgot" name="subheadline_forgot" rows="2"><?php echo htmlspecialchars((string) ($settings['subheadline_forgot'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea></div>
                             </div>
                             <div class="border rounded p-3 mb-4">
-                                <h4 class="h6 mb-3">Login Labels</h4>
+                                <h3 class="h6 mb-3">Login Labels</h3>
                                 <div class="row g-3">
                                     <div class="col-md-6"><label class="form-label" for="login_label_identifier">Label Benutzerfeld</label><input class="form-control" id="login_label_identifier" name="login_label_identifier" type="text" value="<?php echo htmlspecialchars((string) ($settings['login_label_identifier'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
                                     <div class="col-md-6"><label class="form-label" for="login_label_password">Label Passwortfeld</label><input class="form-control" id="login_label_password" name="login_label_password" type="text" value="<?php echo htmlspecialchars((string) ($settings['login_label_password'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
@@ -221,7 +221,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                                 </div>
                             </div>
                             <div class="border rounded p-3">
-                                <h4 class="h6 mb-3">Recht &amp; Footer-Links</h4>
+                                <h3 class="h6 mb-3">Recht &amp; Footer-Links</h3>
                                 <div class="row g-3">
                                     <?php $renderSelect('privacy_page_id', 'Datenschutzerklärung', $pageOptions, (string) ($settings['privacy_page_id'] ?? '0')); ?>
                                     <?php $renderSelect('terms_page_id', 'Nutzungsbedingungen', $pageOptions, (string) ($settings['terms_page_id'] ?? '0')); ?>
@@ -240,7 +240,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
 
                         <div class="cms-loginpage-tab-panel" id="cms-login-tab-registration">
                             <div class="border rounded p-3">
-                                <h4 class="h6 mb-3">Registrierung</h4>
+                                <h3 class="h6 mb-3">Registrierung</h3>
                                 <div class="row g-3">
                                     <div class="col-md-6 d-flex align-items-end"><div class="form-check"><input class="form-check-input" id="registration_enabled" name="registration_enabled" type="checkbox" value="1" <?php echo ($settings['registration_enabled'] ?? '1') === '1' ? 'checked' : ''; ?>><label class="form-check-label" for="registration_enabled">Globale Registrierung aktivieren</label></div></div>
                                     <div class="col-md-6 d-flex align-items-end"><div class="form-check"><input class="form-check-input" id="member_registration_enabled" name="member_registration_enabled" type="checkbox" value="1" <?php echo ($settings['member_registration_enabled'] ?? '1') === '1' ? 'checked' : ''; ?>><label class="form-check-label" for="member_registration_enabled">Mitglieder-Registrierung erlauben</label></div></div>
@@ -265,7 +265,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
 
                         <div class="cms-loginpage-tab-panel" id="cms-login-tab-forgot">
                             <div class="border rounded p-3">
-                                <h4 class="h6 mb-3">Passwort vergessen</h4>
+                                <h3 class="h6 mb-3">Passwort vergessen</h3>
                                 <div class="row g-3">
                                     <div class="col-md-6"><label class="form-label" for="forgot_label_email">Label E-Mail</label><input class="form-control" id="forgot_label_email" name="forgot_label_email" type="text" value="<?php echo htmlspecialchars((string) ($settings['forgot_label_email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
                                     <div class="col-md-6"><label class="form-label" for="forgot_email_placeholder">Placeholder E-Mail</label><input class="form-control" id="forgot_email_placeholder" name="forgot_email_placeholder" type="text" value="<?php echo htmlspecialchars((string) ($settings['forgot_email_placeholder'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"></div>
@@ -317,7 +317,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
 
                             <div class="border rounded p-3 mt-4">
-                                <h4 class="h6 mb-3">Bild</h4>
+                                <h3 class="h6 mb-3">Bild</h3>
                                 <div class="row g-3">
                                     <div class="col-12">
                                         <label class="form-label" for="showcase_image_url">Bild aus der Mediathek</label>
@@ -352,7 +352,7 @@ $renderSelect = static function (string $name, string $label, array $options, st
                             </div>
 
                             <div class="border rounded p-3 mt-4">
-                                <h4 class="h6 mb-3">Text</h4>
+                                <h3 class="h6 mb-3">Text</h3>
                                 <div class="row g-3">
                                     <div class="col-md-4">
                                         <label class="form-label" for="showcase_eyebrow">Eyebrow (Dachzeile)</label>

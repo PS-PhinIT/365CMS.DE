@@ -21,7 +21,7 @@ $redirectStats = $technical['redirect_stats'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">Technisches SEO</h2>
+                <h1 class="page-title">Technisches SEO</h1>
             </div>
         </div>
     </div>
@@ -67,7 +67,7 @@ $redirectStats = $technical['redirect_stats'] ?? [];
         <div class="col-lg-5">
             <div class="card h-100">
                 <div class="card-header">
-                    <h3 class="card-title">Technische Standards</h3>
+                    <h2 class="card-title">Technische Standards</h2>
                 </div>
                 <div class="card-body">
                     <form method="post" class="row g-3">
@@ -156,7 +156,7 @@ $redirectStats = $technical['redirect_stats'] ?? [];
 
             <div class="card">
                 <div class="card-header">
-                    <h3 class="card-title">hreflang &amp; Bild-SEO</h3>
+                    <h2 class="card-title">hreflang &amp; Bild-SEO</h2>
                 </div>
                 <div class="card-body">
                     <div class="mb-3"><strong>hreflang-Gruppen:</strong> <?= count($hreflangGroups) ?></div>

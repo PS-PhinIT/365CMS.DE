@@ -33,7 +33,7 @@ usort($sortedLogs, static function (array $left, array $right): int {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">404-Monitor</h2>
+                <h1 class="page-title">404-Monitor</h1>
             </div>
             <div class="col-auto ms-auto d-flex gap-2">
                 <form
@@ -88,7 +88,7 @@ usort($sortedLogs, static function (array $left, array $right): int {
         <div class="card mb-4">
             <div class="card-header d-flex align-items-center justify-content-between gap-3 flex-wrap">
                 <div>
-                    <h3 class="card-title mb-1">Erkannte 404-Fehler</h3>
+                    <h2 class="card-title mb-1">Erkannte 404-Fehler</h2>
                     <div class="text-secondary small">Einträge sind hostbezogen protokolliert und können direkt in eine Weiterleitung übernommen werden.</div>
                 </div>
                 <label class="form-check form-switch mb-0">

@@ -54,7 +54,7 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Beiträge</h2>
+                <h1 class="page-title mb-1">Beiträge</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($counts['total'] ?? 0); ?> Einträge</span>
                     <span>Veröffentlicht: <?php echo (int)($counts['published'] ?? 0); ?></span>
@@ -142,7 +142,7 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                             <span class="input-group-text">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-sm" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="10" cy="10" r="7"/><path d="M21 21l-6 -6"/></svg>
                             </span>
-                            <input type="text" class="form-control form-control-sm" id="searchInput" name="q" placeholder="Titel, Slug oder Autor suchen"
+                            <input type="text" class="form-control form-control-sm" id="searchInput" name="q" placeholder="Titel oder Slug suchen"
                                    value="<?php echo htmlspecialchars($search, ENT_QUOTES, 'UTF-8'); ?>"
                                    data-cms-enter-call="applyFilters">
                             <button type="button" class="btn btn-outline-secondary" data-cms-call="applyFilters">Suchen</button>

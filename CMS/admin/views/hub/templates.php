@@ -18,7 +18,7 @@ $buildHubTemplateEditUrl = static fn (string $key): string => $hubBaseUrl . '?ac
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle">Hub-Site Verwaltung</div>
-                <h2 class="page-title">Templates</h2>
+                <h1 class="page-title">Templates</h1>
             </div>
             <div class="col-auto ms-auto">
                 <a href="<?php echo htmlspecialchars($hubTemplateCreateUrl); ?>" class="btn btn-primary">
@@ -44,7 +44,7 @@ $buildHubTemplateEditUrl = static fn (string $key): string => $hubBaseUrl . '?ac
         <div class="card">
             <div class="card-header">
                 <div>
-                    <h3 class="card-title mb-1">Template-Bibliothek</h3>
+                    <h2 class="card-title mb-1">Template-Bibliothek</h2>
                     <div class="text-secondary small">Hier passt du zentrale Layout-, Meta-, Link- und Design-Vorgaben an. Diese Konfiguration gehört bewusst nicht in die Hub-Site-Erstellung.</div>
                 </div>
             </div>

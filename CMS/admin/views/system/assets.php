@@ -26,7 +26,7 @@ $modifiedCount = count(array_filter($assets, static fn(array $asset): bool => !e
 <div class="page-header d-print-none">
     <div class="container-xl">
         <div class="page-pretitle">Diagnose</div>
-        <h2 class="page-title">Assets</h2>
+        <h1 class="page-title">Assets</h1>
         <div class="text-secondary mt-1">Mitgelieferte Bibliotheken und eigene Editor.js-Module mit ihrem Stand in 365CMS.</div>
     </div>
 </div>

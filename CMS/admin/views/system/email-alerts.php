@@ -20,7 +20,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 		<div class="row g-2 align-items-center">
 			<div class="col">
 				<div class="page-pretitle">Monitoring</div>
-				<h2 class="page-title">Alarme</h2>
+				<h1 class="page-title">Alarme</h1>
 				<div class="text-secondary mt-1">Offene Alarme bestätigen, Alarm-Einstellungen festlegen und einen Testalarm auslösen; dazu Empfänger, Monitoring-Schwellen und Security-Alarmierung.</div>
 			</div>
 		</div>
@@ -47,7 +47,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 			<div class="col-12">
 				<div class="card">
 					<div class="card-header">
-						<h3 class="card-title">Offene Alarme</h3>
+						<h2 class="card-title">Offene Alarme</h2>
 						<div class="card-actions text-secondary small">Zeiten in UTC</div>
 					</div>
 					<div class="card-body">
@@ -126,7 +126,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 			<div class="col-12 col-xl-8">
 				<div class="card h-100">
-					<div class="card-header"><h3 class="card-title">Alarm-Einstellungen</h3></div>
+					<div class="card-header"><h2 class="card-title">Alarm-Einstellungen</h2></div>
 					<div class="card-body">
 						<div class="text-secondary small mb-4">Gilt für alle Alarme. Empfänger und Mail-Schalter stehen unten bei der E-Mail-Konfiguration.<?php if (!$alertCanManage): ?> Ändern erfordert das Recht <code>manage_alerts</code>.<?php endif; ?></div>
 						<form method="post">
@@ -187,7 +187,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 			<div class="col-12 col-xl-4">
 				<div class="card h-100">
-					<div class="card-header"><h3 class="card-title">Testalarm</h3></div>
+					<div class="card-header"><h2 class="card-title">Testalarm</h2></div>
 					<div class="card-body">
 						<p class="text-secondary small">Löst den Alarm <code>system.test</code> aus und entwarnt ihn sofort. Er läuft über alle Kanäle wie ein echter Alarm, mit Mindestschwere und Mail-Budget; bei Fehler und Kritisch folgt eine Entwarnungsmail, der Admin-Hinweis bleibt bis zur Bestätigung.</p>
 						<form method="post" class="d-flex flex-column gap-3">
@@ -215,7 +215,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 		<div class="row row-cards mb-4">
 			<div class="col-12">
 				<div class="card">
-					<div class="card-header"><h3 class="card-title">Plugin-Alarmtypen</h3></div>
+					<div class="card-header"><h2 class="card-title">Plugin-Alarmtypen</h2></div>
 					<div class="card-body">
 						<?php if ($alertPluginTypes === []): ?>
 							<div class="text-secondary">Kein aktives Plugin meldet Alarmtypen an (Filter <code>cms_alert_types</code>).</div>
@@ -226,7 +226,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 								<input type="hidden" name="action" value="save_plugin_alert_types">
 								<fieldset<?php echo $alertCanManage ? '' : ' disabled'; ?>>
 									<?php foreach ($alertPluginTypes as $alertSlug => $alertTypes): ?>
-										<h4 class="mb-2">Plugin <code><?php echo $alertEsc($alertSlug); ?></code></h4>
+										<h3 class="h4 mb-2">Plugin <code><?php echo $alertEsc($alertSlug); ?></code></h3>
 										<div class="table-responsive mb-4">
 											<table class="table table-vcenter card-table">
 												<thead><tr><th>Ein</th><th>Alarmtyp</th><th>Schwere</th><th>Schwellen</th></tr></thead>
@@ -282,7 +282,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 		<div class="row row-cards">
 			<div class="col-12 col-xl-8">
 				<div class="card h-100">
-					<div class="card-header"><h3 class="card-title">E-Mail und Schwellen</h3></div>
+					<div class="card-header"><h2 class="card-title">E-Mail und Schwellen</h2></div>
 					<div class="card-body">
 						<div class="text-secondary small mb-4">Monitoring- und Security-Mails verwenden dieselbe Zieladresse und dieselbe bestehende Queue-/Mail-Infrastruktur. Die Auslösung bleibt read-only über den stündlichen Cron-Pfad; es werden keine Tokens in URLs eingebaut.<?php if (!$alertCanManage): ?> Ändern erfordert das Recht <code>manage_alerts</code>.<?php endif; ?></div>
 						<form method="post">
@@ -331,7 +331,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 								<div class="d-flex align-items-start justify-content-between gap-3 flex-wrap mb-3">
 									<div>
-										<h3 class="card-title mb-1">Security-Alarmierung</h3>
+										<h2 class="card-title mb-1">Security-Alarmierung</h2>
 										<div class="text-secondary small">Schwellenwert-basierte Mails für Login-Brute-Force, AntiSpam-Spitzen und Firewall-Blocks. Der Lauf verwendet die vorhandene Monitoring-Mail-Pipeline und den stündlichen Core-Cron.</div>
 									</div>
 									<span class="badge <?php echo !empty($securityAlerts['enabled']) ? 'bg-green-lt text-green' : 'bg-secondary-lt text-secondary'; ?>">
@@ -389,7 +389,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 
 			<div class="col-12 col-xl-4">
 				<div class="card mb-4">
-					<div class="card-header"><h3 class="card-title">Test-E-Mail</h3></div>
+					<div class="card-header"><h2 class="card-title">Test-E-Mail</h2></div>
 					<div class="card-body">
 						<p class="text-secondary small">Prüft direkt im Backend, ob die zentrale Mail-Implementierung des CMS Nachrichten an die konfigurierte Monitoring-Adresse versenden kann.</p>
 
@@ -408,7 +408,7 @@ $securityLastSent = is_array($securityAlerts['last_sent'] ?? null) ? $securityAl
 				</div>
 
 				<div class="card h-100">
-					<div class="card-header"><h3 class="card-title">Security-Alert-Status</h3></div>
+					<div class="card-header"><h2 class="card-title">Security-Alert-Status</h2></div>
 					<div class="card-body">
 						<div class="small text-secondary mb-3">Aktuelles Fenster: <?php echo (int)($securityAlerts['window_minutes'] ?? 60); ?> Minuten</div>
 						<div class="list-group list-group-flush">

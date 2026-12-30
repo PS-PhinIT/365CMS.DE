@@ -49,7 +49,7 @@ $encodeTableJson = static function (mixed $value): string {
                 </a>
                 <div>
                     <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                    <h2 class="page-title mb-1"><?php echo $isNew ? 'Neue Tabelle' : 'Tabelle bearbeiten'; ?></h2>
+                    <h1 class="page-title mb-1"><?php echo $isNew ? 'Neue Tabelle' : 'Tabelle bearbeiten'; ?></h1>
                     <?php if (!$isNew): ?>
                         <div class="content-listing-header__meta">
                             <span>Shortcodes: <code>[site-table id="<?php echo (int)$table['id']; ?>"]</code></span>
@@ -106,7 +106,7 @@ $encodeTableJson = static function (mixed $value): string {
                     <!-- Spalten-Editor -->
                     <div class="card mb-3" data-manual-table-editor>
                         <div class="card-header">
-                            <h3 class="card-title">Spalten</h3>
+                            <h2 class="card-title">Spalten</h2>
                             <div class="card-actions">
                                 <button type="button" class="btn btn-outline-primary btn-sm" id="addColumn">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14"/><path d="M5 12l14 0"/></svg>
@@ -137,7 +137,7 @@ $encodeTableJson = static function (mixed $value): string {
                     <!-- Zeilen-Editor -->
                     <div class="card mb-3" data-manual-table-editor>
                         <div class="card-header">
-                            <h3 class="card-title">Daten</h3>
+                            <h2 class="card-title">Daten</h2>
                             <div class="card-actions">
                                 <button type="button" class="btn btn-outline-primary btn-sm" id="addRow">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 5l0 14"/><path d="M5 12l14 0"/></svg>
@@ -171,7 +171,7 @@ $encodeTableJson = static function (mixed $value): string {
                     <!-- Darstellung -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Einstellungen</h3>
+                            <h2 class="card-title">Einstellungen</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3 pb-3 border-bottom">
@@ -316,7 +316,7 @@ $encodeTableJson = static function (mixed $value): string {
                     <!-- Export -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Export</h3>
+                            <h2 class="card-title">Export</h2>
                         </div>
                         <div class="card-body">
                             <?php
@@ -347,7 +347,7 @@ $encodeTableJson = static function (mixed $value): string {
                     <!-- CSV-Import -->
                     <div class="card mb-3" data-manual-table-editor>
                         <div class="card-header">
-                            <h3 class="card-title">CSV-Import</h3>
+                            <h2 class="card-title">CSV-Import</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">

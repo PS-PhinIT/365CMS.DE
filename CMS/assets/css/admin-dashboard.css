@@ -50,7 +50,7 @@
 }
 
 .dashboard-section .card-title,
-.dashboard-section h3 {
+.dashboard-section :is(h3, .h3) {
 	font-size: 12px;
 	font-weight: 400;
 	letter-spacing: 0.05em;

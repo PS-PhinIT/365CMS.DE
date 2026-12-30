@@ -40,6 +40,8 @@ if (!defined('ABSPATH')) {
 
 final class InvoiceService
 {
+    /** Feste Reihenfolge von listInvoices() (4.5.0). */
+    private const LIST_ORDER = 'issued_at DESC, id DESC';
     public const TYPE_INVOICE = 'invoice';
     public const TYPE_CANCELLATION = 'cancellation';
 
@@ -771,7 +773,7 @@ final class InvoiceService
         [$where, $params] = $this->invoiceFilter($filter);
         $rows = $this->db->get_results(
             "SELECT * FROM {$this->prefix}invoices{$where}"
-            . ' ORDER BY issued_at DESC, id DESC LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
+            . ' ORDER BY ' . self::LIST_ORDER . ' LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
             $params
         ) ?: [];
         $cancelled = $this->cancelledIds(array_map(static fn (object $row): int => (int) $row->id, $rows));

@@ -33,7 +33,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $trsT('translations_status.pretitle'); ?></div>
-                <h2 class="page-title mb-1"><?php echo $trsT('translations_status.title'); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $trsT('translations_status.title'); ?></h1>
                 <div class="content-listing-header__meta">
                     <?php foreach (['missing', 'outdated', 'current'] as $trsStatus): ?>
                         <a class="<?php echo ($trsFilters['status'] ?? '') === $trsStatus ? 'fw-bold' : 'text-reset'; ?>" href="<?php echo $trsEsc('/admin/translations?' . http_build_query(['status' => $trsStatus] + array_diff_key($trsQuery, ['status' => 1]))); ?>">

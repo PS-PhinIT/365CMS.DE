@@ -19,6 +19,9 @@ if (!defined('ABSPATH')) {
 
 final class ContentEntryRepository
 {
+    /** Feste Reihenfolge der Verwaltungsliste, die Nummer hält Seiten bei gleichen Werten stabil (4.5.0). */
+    private const ADMIN_ORDER = 'e.updated_at DESC, e.id DESC';
+
     private static ?self $instance = null;
 
     private Database $db;
@@ -145,7 +148,7 @@ final class ContentEntryRepository
             "SELECT e.id, e.title, e.title_en, e.slug, e.slug_en, e.status, e.author_id, e.published_at, e.updated_at, e.trashed_at, e.trash_slug,
                     COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
              FROM {$this->table} e LEFT JOIN {$this->prefix}users u ON u.id = e.author_id
-             WHERE {$where} ORDER BY e.updated_at DESC, e.id DESC LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
+             WHERE {$where} ORDER BY " . self::ADMIN_ORDER . " LIMIT {$perPage} OFFSET " . (($page - 1) * $perPage),
             $params
         ) ?: [];
 

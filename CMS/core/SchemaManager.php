@@ -52,8 +52,11 @@ class SchemaManager
      *
      * v30 (Release 4.4.0, Entwicklungsstand, nur hinzufügend): Tabellen FEATURE_TABLES_V30 (eigene Felder und Inhaltstypen) und die Spalte
      * `custom_fields_json` an `posts`, `pages`, `post_revisions`, `page_revisions`, `downloads_items` und `kb_entries` (Services\Content\CustomFields, V44-01).
+     *
+     * v31 (Release 4.5.0, nur hinzufügend): Tabelle `content_drafts` (Arbeitsfassungen, FEATURE_TABLES_V31) und die Spalten aus
+     * Services\Schema\SchemaV31::COLUMNS (Quelle einer Version, Vorschau-Links auf Arbeitsfassungen).
      */
-    public const SCHEMA_VERSION = 'v30';
+    public const SCHEMA_VERSION = 'v31';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -140,6 +143,14 @@ class SchemaManager
     public const FEATURE_TABLES_V30 = ['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions',
         'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'];
 
+    /**
+     * v31 (Release 4.5.0): Arbeitsfassungen neben der veröffentlichten Fassung. Neuinstallation, Update und Laufzeitprüfung nutzen
+     * dieselbe Liste und dieselbe Definition.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V31 = ['content_drafts'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -167,8 +178,9 @@ class SchemaManager
         'community_badges' => ['description_en'],
         'community_posts' => ['deleted_at'],
         'mail_queue' => ['content_type', 'source', 'max_attempts', 'locked_at', 'last_attempt_at', 'error_category'],
-        'post_revisions' => ['revision_type', 'created_by', 'fingerprint', 'custom_fields_json'],
-        'page_revisions' => ['created_by', 'custom_fields_json'],
+        'post_revisions' => ['revision_type', 'created_by', 'fingerprint', 'custom_fields_json', 'source'],
+        'page_revisions' => ['created_by', 'custom_fields_json', 'source'],
+        'content_preview_links' => ['draft', 'locale'],
         'roles' => ['member_dashboard_access', 'sort_order'],
         'ai_quota_usage' => ['scope_name', 'period_key', 'user_id', 'provider_id', 'request_count', 'character_count'],
         'alert_state' => ['alert_key', 'source', 'severity', 'title', 'message', 'context_json', 'first_raised_at', 'last_raised_at', 'last_sent_at', 'last_channels', 'occurrences', 'suppressed_count', 'acknowledged_at', 'acknowledged_by', 'resolved_at'],
@@ -179,14 +191,15 @@ class SchemaManager
         'custom_fields' => ['id', 'group_id', 'name', 'field_key', 'type', 'help_text', 'rules_json', 'options_json', 'settings_json', 'parent_id', 'sort_order', 'is_public', 'is_searchable', 'is_exportable', 'is_active', 'created_at', 'updated_at'],
         'content_types' => ['id', 'slug', 'label', 'settings_json', 'route_prefix', 'field_schema_version', 'is_active', 'created_at', 'updated_at'],
         'content_entries' => ['id', 'content_type_id', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at', 'previous_status', 'trash_slug', 'trash_slug_en', 'trashed_at', 'trashed_by', 'created_at', 'updated_at'],
-        'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at'],
+        'content_entry_revisions' => ['id', 'entry_id', 'revision_type', 'fingerprint', 'title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'custom_fields_json', 'created_by', 'created_at', 'source'],
         'content_translations' => ['id', 'site_id', 'entity_type', 'entity_id', 'scope_id', 'locale', 'slug', 'title', 'content_json', 'excerpt', 'status', 'meta_json', 'source_locale', 'source_version', 'method', 'updated_by', 'created_at', 'updated_at', 'published_at'],
-        'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at'],
+        'content_translation_revisions' => ['id', 'entity_type', 'entity_id', 'locale', 'snapshot_json', 'created_by', 'created_at', 'source'],
         'link_targets' => ['id', 'url_hash', 'kind', 'url', 'host', 'status', 'http_status', 'reason', 'final_url', 'fail_count', 'first_failed_at', 'checked_at', 'next_check_at', 'ignored_at', 'created_at'],
         'link_usages' => ['id', 'target_id', 'source_type', 'source_id', 'locale', 'source_title', 'source_status', 'edit_url', 'link_text', 'occurrences', 'seen_at'],
         'content_edit_locks' => ['id', 'content_type', 'content_id', 'user_id', 'locked_at', 'heartbeat_at', 'saved_by', 'saved_at', 'saved_version', 'saved_session'],
         'api_clients' => ['id', 'client_id', 'name', 'description', 'kind', 'secret_hash', 'secret_version', 'scopes_json', 'types_json', 'locales_json', 'allowed_ips_json', 'rate_limit', 'window_start', 'window_count', 'status', 'expires_at', 'last_used_at', 'last_failed_at', 'last_failure', 'created_by', 'created_at', 'updated_at', 'rotated_at', 'revoked_at'],
         'api_client_usage' => ['id', 'api_client_id', 'day', 'request_count', 'rejected_count'],
+        'content_drafts' => ['id', 'site_id', 'entity_type', 'entity_id', 'locale', 'format', 'title', 'fields_json', 'base_json', 'base_version', 'version', 'status', 'source', 'editors_json', 'created_by', 'updated_by', 'submitted_by', 'created_at', 'updated_at', 'submitted_at'],
     ];
 
     /**
@@ -257,6 +270,10 @@ class SchemaManager
         'alert_state' => [
             'idx_open' => ['resolved_at', 'severity', 'last_raised_at'],
             'idx_source' => ['source', 'last_raised_at'],
+        ],
+        'content_drafts' => [
+            'idx_content_draft_status' => ['status', 'submitted_at'],
+            'idx_content_draft_updated' => ['updated_at'],
         ],
     ];
 
@@ -451,6 +468,7 @@ class SchemaManager
                 created_by INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 custom_fields_json LONGTEXT DEFAULT NULL,
+                source VARCHAR(20) DEFAULT NULL,
                 INDEX idx_page_id (page_id),
                 INDEX idx_author (author_id),
                 INDEX idx_created_at (created_at)
@@ -729,6 +747,7 @@ class SchemaManager
                 fingerprint CHAR(40) DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 custom_fields_json LONGTEXT DEFAULT NULL,
+                source VARCHAR(20) DEFAULT NULL,
                 INDEX idx_post_id (post_id),
                 INDEX idx_author_id (author_id),
                 INDEX idx_created_at (created_at)
@@ -1742,6 +1761,8 @@ class SchemaManager
                 expires_at DATETIME NOT NULL,
                 created_by INT UNSIGNED DEFAULT NULL,
                 created_at DATETIME NOT NULL,
+                draft TINYINT(1) NOT NULL DEFAULT 0,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
                 UNIQUE KEY uq_content_preview_token (token_hash),
                 KEY idx_content_preview_content (content_type, content_id),
                 KEY idx_content_preview_expires (expires_at)
@@ -2519,6 +2540,7 @@ class SchemaManager
                 custom_fields_json LONGTEXT DEFAULT NULL,
                 created_by INT UNSIGNED DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                source VARCHAR(20) DEFAULT NULL,
                 KEY idx_entry (entry_id, id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigene Inhaltstypen: Revisionen der Einträge'",
 
@@ -2557,6 +2579,7 @@ class SchemaManager
                 snapshot_json LONGTEXT NOT NULL,
                 created_by INT UNSIGNED DEFAULT NULL,
                 created_at DATETIME NOT NULL,
+                source VARCHAR(20) DEFAULT NULL,
                 KEY idx_entity_locale (entity_type, entity_id, locale, id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Sprachfassungen: frühere Versionen'",
 
@@ -2656,6 +2679,34 @@ class SchemaManager
                 UNIQUE KEY uniq_client_day (api_client_id, day),
                 KEY idx_day (day)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Anfragen je Integration und Tag, ohne IP-Adressen'",
+
+            // ── v31 (Release 4.5.0): Arbeitsfassungen (Services\Content\Drafts). `locale` leer = Deutsch, Englisch und gemeinsame
+            // Angaben, sonst eine Fassung aus content_translations; `format` unterscheidet spätere Editoren. Zeiten in Ortszeit.
+            'content_drafts' => "CREATE TABLE IF NOT EXISTS {$p}content_drafts (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                entity_type VARCHAR(40) NOT NULL,
+                entity_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                format SMALLINT NOT NULL DEFAULT 1,
+                title VARCHAR(255) NOT NULL DEFAULT '',
+                fields_json LONGTEXT NOT NULL,
+                base_json LONGTEXT NOT NULL,
+                base_version VARCHAR(190) NOT NULL DEFAULT '',
+                version VARCHAR(190) NOT NULL DEFAULT '',
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                source VARCHAR(20) NOT NULL DEFAULT 'human',
+                editors_json TEXT NOT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                updated_by INT UNSIGNED DEFAULT NULL,
+                submitted_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                submitted_at DATETIME DEFAULT NULL,
+                UNIQUE KEY uq_content_draft (site_id, entity_type, entity_id, locale),
+                KEY idx_content_draft_status (status, submitted_at),
+                KEY idx_content_draft_updated (updated_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Arbeitsfassungen neben der veröffentlichten Fassung'",
         ];
     }
 
@@ -3556,7 +3607,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3651,6 +3702,17 @@ class SchemaManager
         // v30 (4.4.0, V44-09): nur für Installationen mit einem Zwischenstand von 4.4.0; sonst kommen die Spalten aus dem CREATE.
         foreach (['settings_json' => 'TEXT DEFAULT NULL AFTER options_json', 'parent_id' => 'INT UNSIGNED DEFAULT NULL AFTER settings_json'] as $column => $definition) {
             $this->ensureColumnExists($this->prefix . 'custom_fields', $column, "ALTER TABLE {$this->prefix}custom_fields ADD COLUMN {$column} {$definition}");
+        }
+
+        // v31 (4.5.0): Quelle einer Version, Sprache und Arbeitsfassung am Vorschau-Link; große Tabellen erst im Datenbank-Update.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV31::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v31) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).

@@ -29,7 +29,7 @@ $socialImageVisible = !empty($previewCard['socialImageVisible']);
 ?>
 <details class="card cms-edit-card h-100 w-100 cms-seo-preview-card cms-collapsible-card">
     <summary class="card-header cms-collapsible-card__summary">
-        <h3 class="card-title mb-0">SERP- &amp; Social-Vorschau</h3>
+        <h2 class="card-title mb-0">SERP- &amp; Social-Vorschau</h2>
         <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
     </summary>
     <div class="card-body d-flex flex-column gap-4">

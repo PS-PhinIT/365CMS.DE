@@ -72,7 +72,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Beitrags-Tags</h2>
+                <h1 class="page-title mb-1">Beitrags-Tags</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int) ($counts['total'] ?? 0); ?> Tags</span>
                     <span><?php echo (int) ($counts['assigned_posts'] ?? 0); ?> Tag-Zuweisungen</span>
@@ -122,7 +122,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                           data-confirm-status-class="bg-danger"></form>
                     <div class="card-header">
                         <div>
-                            <h3 class="card-title content-entity-card-title mb-0">Vorhandene Tags</h3>
+                            <h2 class="card-title content-entity-card-title mb-0">Vorhandene Tags</h2>
                             <p class="content-entity-card-subtitle">Ausgewählte Tags können gesammelt gelöscht werden; bei Beitragsbezug ist ein Ersatztag Pflicht.</p>
                         </div>
                         <form method="get" action="/admin/post-tags" class="ms-auto d-flex gap-2" role="search">
@@ -199,7 +199,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
         <input type="hidden" name="action" value="save_tag">
         <input type="hidden" name="tag_id" value="<?php echo $editTagId; ?>" data-taxonomy-field="tag_id">
         <div class="taxonomy-slide-panel__header">
-            <h3 class="card-title mb-0" data-taxonomy-title><?php echo $isEditing ? 'Tag bearbeiten' : 'Neues Tag anlegen'; ?></h3>
+            <h2 class="card-title mb-0" data-taxonomy-title><?php echo $isEditing ? 'Tag bearbeiten' : 'Neues Tag anlegen'; ?></h2>
             <button type="button" class="btn btn-icon btn-ghost-secondary" data-taxonomy-close aria-label="Schließen">
                 <i class="ti ti-x" style="font-size:18px;" aria-hidden="true"></i>
             </button>

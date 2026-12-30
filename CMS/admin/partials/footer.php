@@ -63,6 +63,8 @@ $inlineJs   = $inlineJs ?? '';
     </script>
     <?php endif; ?>
 
+    <?php require __DIR__ . '/command-palette.php'; ?>
+
     <!-- Confirm Modal (global) -->
     <div class="modal modal-blur fade" id="confirmModal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalMessage" aria-hidden="true">
         <div class="modal-dialog modal-sm modal-dialog-centered">

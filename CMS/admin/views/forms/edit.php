@@ -200,7 +200,7 @@ $fmPanes = [
 
                     <?= $fmBilingual('notification_body', 'forms.admin.setting_notification_body', true, 10000, 'forms.admin.setting_notification_body_hint') ?>
 
-                    <h4 class="mt-4"><?= $fmT('forms.admin.routing_title') ?></h4>
+                    <h2 class="h4 mt-4"><?= $fmT('forms.admin.routing_title') ?></h2>
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label" for="fmRoutingField"><?= $fmT('forms.admin.routing_field') ?></label>
@@ -221,7 +221,7 @@ $fmPanes = [
                         </div>
                     </div>
 
-                    <h4 class="mt-4"><?= $fmT('forms.admin.confirmation_title') ?></h4>
+                    <h2 class="h4 mt-4"><?= $fmT('forms.admin.confirmation_title') ?></h2>
                     <label class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" name="settings[confirmation][enabled]" value="1"<?= $fmChecked(!empty($fmConfirmation['enabled'])) ?>>
                         <span class="form-check-label"><?= $fmT('forms.admin.confirmation_enabled') ?></span>
@@ -260,7 +260,7 @@ $fmPanes = [
                         </div>
                     </div>
 
-                    <h4 class="mt-4"><?= $fmT('forms.admin.storage_title') ?></h4>
+                    <h2 class="h4 mt-4"><?= $fmT('forms.admin.storage_title') ?></h2>
                     <label class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" name="settings[store_submissions]" value="1"<?= $fmChecked(!empty($fmSettings['store_submissions'])) ?>>
                         <span class="form-check-label"><?= $fmT('forms.admin.setting_store') ?></span>

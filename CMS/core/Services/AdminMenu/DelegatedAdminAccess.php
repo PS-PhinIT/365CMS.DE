@@ -34,6 +34,8 @@ final class DelegatedAdminAccess
     public const CONTENT_ENTRIES_PAGE = 'content-entries';
     public const AI_ASSIST_PAGE = 'ai-assist';
     public const ADMIN_UI_PAGE = 'admin-ui';
+    /** Lesende Aktionen der Befehlspalette (4.5.0); sie liefern nur, was das Konto selbst öffnen darf. */
+    public const COMMAND_ACTIONS = ['commands', 'command_search'];
 
     public static function capabilityFor(string $page): ?string
     {
@@ -70,11 +72,22 @@ final class DelegatedAdminAccess
             return array_any(array_keys(AiRoleAccess::TASKS), AiRoleAccess::allows(...)) && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
-        // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens; alles andere an diesem Endpunkt bleibt Admins vorbehalten.
+        // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens, seit 4.5.0 laden sie die Befehlspalette; alles andere an
+        // diesem Endpunkt bleibt Admins vorbehalten.
         if ($page === self::ADMIN_UI_PAGE) {
-            return Auth::instance()->isLoggedIn() && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'renew_tokens';
+            return match ($_SERVER['REQUEST_METHOD'] ?? 'GET') {
+                'POST' => Auth::instance()->isLoggedIn() && ($_POST['action'] ?? '') === 'renew_tokens',
+                'GET' => in_array($_GET['action'] ?? '', self::COMMAND_ACTIONS, true) && self::hasDelegatedPage(),
+                default => false,
+            };
         }
 
         return isset(self::PAGES[$page]) && self::canAccess($page);
+    }
+
+    /** Darf das Konto wenigstens eine delegierte Seite der Verwaltung öffnen? */
+    public static function hasDelegatedPage(): bool
+    {
+        return array_any(array_keys(self::PAGES), self::routerAllows(...)) || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
     }
 }

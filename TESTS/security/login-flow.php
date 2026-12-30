@@ -157,7 +157,9 @@ T::run('AP-01 / 01.1: Rollenwechsel erneuert die Sitzung und setzt die Höchstda
     T::check(str_contains($body, 'self::sessionRoleDecision($role, $currentRole, $sessionStart, time(), $this->getConfiguredSessionLifetimes())'), 'checkSession() vergleicht Sitzungsrolle und Kontorolle');
     $rotate = strpos($body, "if (\$roleDecision === 'rotate') {");
     $rotateBody = $rotate !== false ? substr($body, $rotate, 600) : '';
-    T::check(str_contains($rotateBody, 'session_regenerate_id(true);') && str_contains($rotateBody, "\$_SESSION['user_role'] = \$currentRole;"), 'Rotation: neue ID (alte gelöscht) und neue Rolle in der Sitzung');
+    $helper = strpos($source, 'public function rotateCurrentSession(');
+    $helperBody = $helper !== false ? substr($source, $helper, 700) : '';
+    T::check(str_contains($rotateBody, '$this->rotateCurrentSession();') && str_contains($helperBody, 'session_regenerate_id(true);') && str_contains($rotateBody, "\$_SESSION['user_role'] = \$currentRole;"), 'Rotation: neue ID (alte gelöscht) und neue Rolle in der Sitzung');
     T::check(preg_match("/if \\(\\\$roleDecision === 'expire'\\) \\{\\s*\\\$this->forceExpireSession\\(\\);\\s*return;/", $body) === 1, 'zu alte Sitzung für die neue Rolle wird beendet');
 });
 

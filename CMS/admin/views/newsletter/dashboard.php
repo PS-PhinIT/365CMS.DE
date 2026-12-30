@@ -43,7 +43,7 @@ $nlCards = [
 <div class="row g-4">
     <div class="col-lg-8">
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.latest_campaigns') ?></h3><div class="card-actions"><a href="<?= $nlE(NewsletterModule::url(['section' => 'campaigns'])) ?>"><?= $nlT('newsletter.admin.show_all') ?></a></div></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.latest_campaigns') ?></h2><div class="card-actions"><a href="<?= $nlE(NewsletterModule::url(['section' => 'campaigns'])) ?>"><?= $nlT('newsletter.admin.show_all') ?></a></div></div>
             <?php if (empty($nlData['campaigns'])): ?>
                 <div class="card-body text-secondary"><?= $nlT('newsletter.admin.campaigns_empty') ?></div>
             <?php else: ?>
@@ -65,7 +65,7 @@ $nlCards = [
     </div>
     <div class="col-lg-4">
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.segments_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.segments_title') ?></h2></div>
             <div class="list-group list-group-flush">
                 <?php foreach ((array) $nlData['segments'] as $nlSlug => $nlLabels): ?>
                     <a class="list-group-item list-group-item-action d-flex justify-content-between" href="<?= $nlE(NewsletterModule::url(['section' => 'subscribers', 'segment' => $nlSlug, 'status' => 'active'])) ?>">
@@ -75,7 +75,7 @@ $nlCards = [
             </div>
         </div>
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.recent_subscribers') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.recent_subscribers') ?></h2></div>
             <?php if (empty($nlData['recent'])): ?>
                 <div class="card-body text-secondary"><?= $nlT('newsletter.admin.subscribers_empty') ?></div>
             <?php else: ?>

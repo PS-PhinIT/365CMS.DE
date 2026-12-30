@@ -248,7 +248,7 @@ export function initRevisions(form, { client, announce = null }) {
         metaBox.append(
             time,
             ' ',
-            createElement('span', 'cms-revision-list__author', joinParts([revision?.author_label || 'Unbekannt', revision?.type_label]))
+            createElement('span', 'cms-revision-list__author', joinParts([revision?.author_label || 'Unbekannt', revision?.type_label, revision?.source_label]))
         );
 
         const button = createElement('button', 'btn btn-sm btn-outline-secondary cms-revision-list__compare', 'Vergleichen');
@@ -297,9 +297,10 @@ export function initRevisions(form, { client, announce = null }) {
                 'Revision vom ' + String(revision.created_at_label || 'unbekannten Datum'),
                 revision.author_label,
                 revision.type_label,
+                revision.source_label,
             ])),
             createElement('span', 'cms-editor-dialog__subtitle-line', previous
-                ? 'Verglichen mit der Version vom ' + joinParts([previous.created_at_label, previous.author_label, previous.type_label])
+                ? 'Verglichen mit der Version vom ' + joinParts([previous.created_at_label, previous.author_label, previous.type_label, previous.source_label])
                 : 'Älteste gespeicherte Version – verglichen mit einem leeren Stand.')
         );
     }

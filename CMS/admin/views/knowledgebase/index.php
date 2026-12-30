@@ -42,13 +42,13 @@ $kbEntry = (array) ($kbData['entry'] ?? []);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $kbT('knowledgebase.admin.pretitle') ?></div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <?php if ($kbView === 'edit'): ?>
                         <?= !empty($kbData['is_new']) ? $kbT('knowledgebase.admin.new_title') : $kbE((string) ($kbEntry['title'] ?? '')) ?>
                     <?php else: ?>
                         <?= $kbT('knowledgebase.admin.page_title') ?>
                     <?php endif; ?>
-                </h2>
+                </h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($kbView === 'edit'): ?>

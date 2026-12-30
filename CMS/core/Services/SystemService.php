@@ -186,6 +186,7 @@ class SystemService {
             'settings' => 'Einstellungen',
             'pages' => 'Seiten',
             'page_revisions' => 'Seiten-Revisionen',
+            'content_drafts' => 'Arbeitsfassungen',
             'landing_sections' => 'Landing Sections',
             'activity_log' => 'Aktivitätslog',
             'cache' => 'Cache',

@@ -24,6 +24,8 @@ class HubSitesModule
      */
     private ?array $hubDomainAssignmentsCache = null;
 
+    private const LIST_ORDER = 'updated_at DESC, id DESC';
+
     /** @var string[] */
     private const ALLOWED_CARD_LAYOUTS = ['standard', 'feature', 'compact'];
     /** @var string[] */
@@ -113,7 +115,7 @@ class HubSitesModule
                     created_at, updated_at
              FROM {$this->prefix}site_tables
              WHERE {$scope}
-             ORDER BY updated_at DESC, id DESC
+             ORDER BY " . self::LIST_ORDER . "
              LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             $params
         ) ?: [];

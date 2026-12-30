@@ -53,7 +53,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Warnzentrale</h2>
+                <h1 class="page-title">Warnzentrale</h1>
                 <div class="text-secondary mt-1">Bündelt aktive Warnungen aus Performance, Security, Diagnose, Updates und Recht an einer Stelle — ohne neue GET-Mutationen und ohne Token-Gymnastik in URLs.</div>
             </div>
             <div class="col-auto d-flex gap-2 flex-wrap">
@@ -110,7 +110,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
             <div class="col-12 col-xl-8">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title mb-0">Aktive Warnungen</h3>
+                        <h2 class="card-title mb-0">Aktive Warnungen</h2>
                     </div>
                     <div class="card-body">
                         <?php if ($warnings === []): ?>
@@ -138,7 +138,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
                                                         <span class="badge bg-<?php echo htmlspecialchars($badgeClass, ENT_QUOTES, 'UTF-8'); ?>-lt text-<?php echo htmlspecialchars($badgeClass, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string)($warning['severity_label'] ?? 'Warnung'), ENT_QUOTES, 'UTF-8'); ?></span>
                                                         <span class="badge bg-secondary-lt text-secondary"><?php echo htmlspecialchars((string)($warning['source_label'] ?? 'System'), ENT_QUOTES, 'UTF-8'); ?></span>
                                                     </div>
-                                                    <h3 class="card-title mb-1"><?php echo htmlspecialchars((string)($warning['title'] ?? 'Warnung'), ENT_QUOTES, 'UTF-8'); ?></h3>
+                                                    <h2 class="card-title mb-1"><?php echo htmlspecialchars((string)($warning['title'] ?? 'Warnung'), ENT_QUOTES, 'UTF-8'); ?></h2>
                                                     <div class="text-secondary"><?php echo htmlspecialchars((string)($warning['detail'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                                                 </div>
                                                 <?php if (!empty($warning['action_url'])): ?>
@@ -213,7 +213,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
             <div class="col-12 col-xl-4">
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h3 class="card-title mb-0">Bereiche im Überblick</h3>
+                        <h2 class="card-title mb-0">Bereiche im Überblick</h2>
                     </div>
                     <div class="list-group list-group-flush">
                         <?php if ($sourceSummary === []): ?>
@@ -238,7 +238,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
 
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title mb-0">Hinweise</h3>
+                        <h2 class="card-title mb-0">Hinweise</h2>
                     </div>
                     <div class="card-body">
                         <ul class="mb-0 small ps-3">
@@ -253,7 +253,7 @@ if (!function_exists('cms_admin_warning_center_suppression_label')) {
 
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title mb-0">Unterdrückte Warnungen</h3>
+                <h2 class="card-title mb-0">Unterdrückte Warnungen</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table table-striped">

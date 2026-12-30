@@ -21,7 +21,7 @@ $esc_nonce_cleanup = htmlspecialchars($nonce_cleanup ?? '');
 
     <div class="admin-page-header">
         <div>
-            <h2>Import-Protokoll</h2>
+            <h1>Import-Protokoll</h1>
             <p>Übersicht aller WordPress-Imports inklusive Meta-Berichte, Laufzeiten und Ergebniszahlen.</p>
         </div>
         <div class="header-actions">

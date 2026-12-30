@@ -41,10 +41,10 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
     <div class="page-header d-print-none mb-4">
         <div class="row align-items-center">
             <div class="col">
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-database-export me-2" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 6c0 1.657 3.582 3 8 3s8 -1.343 8 -3s-3.582 -3 -8 -3s-8 1.343 -8 3"/><path d="M4 6v6c0 1.657 3.582 3 8 3c1.118 0 2.183 -.086 3.15 -.241"/><path d="M20 12v-6"/><path d="M4 12v6c0 1.657 3.582 3 8 3c.157 0 .312 -.002 .466 -.005"/><path d="M16 19h6"/><path d="M19 16l3 3l-3 3"/></svg>
                     Backup & Restore
-                </h2>
+                </h1>
             </div>
             <div class="col-auto d-flex gap-2">
                 <form method="post" class="d-inline">
@@ -73,7 +73,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
 
     <?php if ($serviceError !== ''): ?>
         <div class="alert alert-danger mb-4" role="alert">
-            <h4 class="alert-title">Backup-Verzeichnis nicht nutzbar</h4>
+            <h2 class="h4 alert-title">Backup-Verzeichnis nicht nutzbar</h2>
             <div><?php echo htmlspecialchars($serviceError); ?></div>
             <div class="small mt-1">In <code>config/app.php</code> <code>CMS_BACKUP_PATH</code> prüfen: eigenes, für PHP beschreibbares Verzeichnis außerhalb des Webroots – absolut oder relativ zum CMS-Verzeichnis (z. B. <code>../365cms-backups</code>).</div>
         </div>
@@ -88,7 +88,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
         ?>
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title">Speicherort &amp; Verschlüsselung</h3>
+                <h2 class="card-title">Speicherort &amp; Verschlüsselung</h2>
                 <div class="card-actions d-flex gap-2">
                     <a class="btn btn-sm btn-outline-secondary" href="/admin/backup-settings"><i class="ti ti-cloud-upload me-1" aria-hidden="true"></i>Backup-Einstellungen</a>
                     <?php if (!empty($storage['inside_webroot'])): ?>
@@ -175,7 +175,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
         ?>
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title">Backup-Validierungsbericht</h3>
+                <h2 class="card-title">Backup-Validierungsbericht</h2>
                 <div class="card-actions d-flex gap-2 align-items-center">
                     <?php echo cms_admin_backups_render_status_badge((string) ($validationSummary['status'] ?? 'warning')); ?>
                     <span class="badge bg-blue-lt"><?php echo htmlspecialchars((string) ($validationBackup['name'] ?? 'Backup')); ?></span>
@@ -221,7 +221,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                 </div>
 
                 <?php if ($validationTables !== []): ?>
-                    <h4 class="mb-3">Probe-Lesen wichtiger Tabellen</h4>
+                    <h3 class="h4 mb-3">Probe-Lesen wichtiger Tabellen</h3>
                     <div class="table-responsive mb-4">
                         <table class="table table-vcenter card-table">
                             <thead>
@@ -251,7 +251,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                 <?php endif; ?>
 
                 <?php if (!empty($restoreDryRun['requested'])): ?>
-                    <h4 class="mb-3">Restore-Dry-Run</h4>
+                    <h3 class="h4 mb-3">Restore-Dry-Run</h3>
                     <div class="mb-3 d-flex gap-2 align-items-center flex-wrap">
                         <?php echo cms_admin_backups_render_status_badge((string) ($restoreDryRun['status'] ?? 'warning')); ?>
                         <span class="text-secondary small"><?php echo htmlspecialchars((string) ($restoreDryRun['message'] ?? '')); ?></span>
@@ -295,7 +295,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
     <!-- Vorhandene Backups -->
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">Vorhandene Backups</h3>
+            <h2 class="card-title">Vorhandene Backups</h2>
             <div class="card-actions">
                 <span class="badge bg-blue-lt"><?php echo count($backups); ?> Backup(s)</span>
             </div>
@@ -460,7 +460,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
     <?php if (!empty($history)): ?>
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title">Backup-Historie</h3>
+                <h2 class="card-title">Backup-Historie</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">

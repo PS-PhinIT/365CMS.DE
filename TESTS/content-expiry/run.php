@@ -230,7 +230,7 @@ T::run('Einbindung (Quelltext)', static function (): void {
     T::check(str_contains(exSource('assets/js/admin-editorial-calendar.js'), "'review'"), 'Kalender-Skript kennt die Art „review“');
     T::check(str_contains(exSource('core/Services/DashboardService.php'), "dueReviews(8)") && str_contains(exSource('admin/views/dashboard/index.php'), 'Fällige Prüfungen'), 'Dashboard-Karte „Fällige Prüfungen“');
     T::check(str_contains(exSource('core/Routing/ThemeRouter.php'), 'frontendStatusFor($postRow) === 410') && str_contains(exSource('core/Router.php'), 'frontendStatusFor($page) === 410'), '410 für Beiträge und Seiten');
-    T::check(str_contains(exSource('admin/modules/knowledgebase/KnowledgebaseModule.php'), "ContentExpiryHooks::persist('kb'"), 'Wissensdatenbank speichert die Felder');
+    T::check(str_contains(exSource('core/Services/Knowledgebase/Service/EntryEditorService.php'), "->saveDates('kb'"), 'Wissensdatenbank speichert die Felder');
     T::check(str_contains(exSource('admin/views/knowledgebase/edit.php'), 'partials/content-expiry-fields.php'), 'Wissensdatenbank-Editor zeigt die Felder');
     T::check(str_contains((string) \CMS\SchemaManager::getSchemaQueries('cms_', 'utf8mb4')['kb_entries'], 'KEY idx_kb_expires (is_active, expires_at)'), 'kb_entries: Spalten und Index');
     T::check(str_contains(exSource('core/Services/Content/ContentExpiryService.php'), "'cms_content_expired'") && str_contains(exSource('core/Services/Content/ContentExpiryService.php'), "'cms_content_review_due'"), 'Hooks cms_content_expired und cms_content_review_due');

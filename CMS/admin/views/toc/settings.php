@@ -22,7 +22,7 @@ $s = $settings;
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Inhaltsverzeichnis</h2>
+                <h1 class="page-title mb-1">Inhaltsverzeichnis</h1>
                 <div class="content-listing-header__meta">
                     <span>Zentrale TOC-Standards</span>
                     <span>Darstellung, Scroll-Verhalten und Sonderregeln</span>
@@ -57,12 +57,12 @@ $s = $settings;
             <div class="row">
                 <!-- Hauptbereich -->
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Primäre Einstellungen</h3>
+                    <h2 class="h3 cms-settings-section-heading">Primäre Einstellungen</h2>
 
                     <!-- Allgemein -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Allgemeine Einstellungen</h3>
+                            <h2 class="card-title">Allgemeine Einstellungen</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
@@ -122,7 +122,7 @@ $s = $settings;
                     <!-- Darstellung -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Darstellung</h3>
+                            <h2 class="card-title">Darstellung</h2>
                         </div>
                         <div class="card-body">
                             <div class="row">
@@ -184,7 +184,7 @@ $s = $settings;
                     <!-- Custom Colors (wenn theme = custom) -->
                     <div class="card mb-3" id="customColorsCard">
                         <div class="card-header">
-                            <h3 class="card-title">Benutzerdefinierte Farben</h3>
+                            <h2 class="card-title">Benutzerdefinierte Farben</h2>
                         </div>
                         <div class="card-body">
                             <div class="row">
@@ -216,12 +216,12 @@ $s = $settings;
 
                 <!-- Sidebar -->
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Erweiterte Optionen</h3>
+                    <h2 class="h3 cms-settings-section-heading">Erweiterte Optionen</h2>
 
                     <!-- Scroll -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Scroll-Verhalten</h3>
+                            <h2 class="card-title">Scroll-Verhalten</h2>
                         </div>
                         <div class="card-body">
                             <label class="form-check mb-3">
@@ -243,7 +243,7 @@ $s = $settings;
                     <!-- Erweitert -->
                     <div class="card mb-3">
                         <div class="card-header">
-                            <h3 class="card-title">Erweitert</h3>
+                            <h2 class="card-title">Erweitert</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">

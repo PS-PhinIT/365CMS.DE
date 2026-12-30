@@ -14,6 +14,7 @@ namespace CMS\Services\Content\Types;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\PostRevisionService;
 
 if (!defined('ABSPATH')) {
@@ -51,6 +52,7 @@ final class ContentEntryRevisions
         if ($entryId <= 0) {
             return false;
         }
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             $fingerprint = PostRevisionService::getInstance()->computeFingerprint($entry);
             $latest = $this->db->get_row("SELECT fingerprint, status FROM {$this->table} WHERE entry_id = ? ORDER BY id DESC LIMIT 1", [$entryId]);
@@ -62,9 +64,12 @@ final class ContentEntryRevisions
             foreach (self::FIELDS as $field) {
                 $values[$field] = $entry[$field] ?? ($field === 'title' ? '' : null);
             }
-            if ((int) $this->db->insert('content_entry_revisions', $values) <= 0) {
-                return false;
-            }
+            $values += ChangeSource::values($this->db, 'content_entry_revisions');
+            // execute() statt insert(): Ein Deadlock muss hier ankommen, insert() meldete nur false (4.5.0).
+            $this->db->execute(
+                "INSERT INTO {$this->table} (" . implode(', ', array_keys($values)) . ') VALUES (' . implode(', ', array_fill(0, count($values), '?')) . ')',
+                array_values($values)
+            );
             $oldestKept = (int) $this->db->get_var("SELECT id FROM {$this->table} WHERE entry_id = ? ORDER BY id DESC LIMIT 1 OFFSET " . (self::MAX_REVISIONS - 1), [$entryId]);
             if ($oldestKept > 0) {
                 $this->db->execute("DELETE FROM {$this->table} WHERE entry_id = ? AND id < ?", [$entryId, $oldestKept]);
@@ -72,23 +77,27 @@ final class ContentEntryRevisions
 
             return true;
         } catch (\Throwable $e) {
+            PostRevisionService::rethrowInTransaction($e, $inTransaction);
             Logger::instance()->withChannel('content.types')->warning('Revision eines Eintrags konnte nicht gespeichert werden.', ['entry_id' => $entryId, 'exception' => $e->getMessage()]);
 
             return false;
         }
     }
 
-    /** @return list<array{id:int, label:string, created_at:string, user_name:string, title:string}> neueste zuerst */
+    /** @return list<array{id:int, label:string, created_at:string, user_name:string, title:string, source_label:string}> neueste zuerst */
     public function list(int $entryId): array
     {
+        $source = ChangeSource::available($this->db, 'content_entry_revisions') ? ', r.source' : '';
+
         return array_map(static fn (object $row): array => [
             'id' => (int) $row->id,
             'label' => self::LABELS[(string) $row->revision_type] ?? (string) $row->revision_type,
             'created_at' => (string) $row->created_at,
             'user_name' => (string) $row->user_name,
             'title' => (string) $row->title,
+            'source_label' => ChangeSource::note($row->source ?? null, (string) $row->revision_type === PostRevisionService::TYPE_BASELINE),
         ], $this->db->get_results(
-            "SELECT r.id, r.revision_type, r.created_at, r.title, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS user_name
+            "SELECT r.id, r.revision_type, r.created_at, r.title, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS user_name{$source}
              FROM {$this->table} r LEFT JOIN {$this->db->getPrefix()}users u ON u.id = r.created_by
              WHERE r.entry_id = ? ORDER BY r.id DESC LIMIT " . self::MAX_REVISIONS,
             [$entryId]

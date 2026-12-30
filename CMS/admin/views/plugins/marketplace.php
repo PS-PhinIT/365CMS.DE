@@ -33,7 +33,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
     <div class="container-xl">
         <div class="row align-items-center">
             <div class="col-auto">
-                <h2 class="page-title"><?php echo htmlspecialchars($pageTitle); ?></h2>
+                <h1 class="page-title"><?php echo htmlspecialchars($pageTitle); ?></h1>
                 <div class="text-secondary mt-1">Verfügbare Plugins durchsuchen und installieren</div>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
@@ -238,7 +238,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                                     <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7l0 10"/><path d="M20 7l0 10"/><path d="M12 3l0 18"/><path d="M3 17l4 -4l-4 -4"/><path d="M21 17l-4 -4l4 -4"/><path d="M11 7l2 -4l2 4"/></svg>
                                 </div>
                                 <div>
-                                    <h3 class="card-title mb-0"><?php echo $name; ?></h3>
+                                    <h2 class="card-title mb-0"><?php echo $name; ?></h2>
                                     <?php if ($category): ?>
                                         <span class="badge bg-azure-lt"><?php echo $category; ?></span>
                                     <?php endif; ?>

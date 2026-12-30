@@ -73,7 +73,7 @@ $renderFileTree = static function (array $items, string $currentFile, string $ba
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Themes</div>
-                <h2 class="page-title mb-1">Theme Explorer</h2>
+                <h1 class="page-title mb-1">Theme Explorer</h1>
                 <div class="content-listing-header__meta">
                     <span>Aktiv: <?php echo htmlspecialchars($themeSlug); ?></span>
                     <span>Dateibaum: <?php echo (int) ($treeSummary['items'] ?? 0); ?> Einträge</span>
@@ -118,7 +118,7 @@ $renderFileTree = static function (array $items, string $currentFile, string $ba
         <div class="card-header">
             <div class="admin-section-toolbar mb-0">
                 <div>
-                    <h3 class="card-title mb-1">Dateien und Editor</h3>
+                    <h2 class="card-title mb-1">Dateien und Editor</h2>
                     <div class="admin-section-toolbar__meta">Links Dateibaum und Suche, rechts Bearbeitung mit klarer Statusanzeige.</div>
                 </div>
             </div>
@@ -130,7 +130,7 @@ $renderFileTree = static function (array $items, string $currentFile, string $ba
             <div class="card">
                 <div class="card-header">
                     <div class="w-100">
-                        <h3 class="card-title mb-2">Dateien</h3>
+                        <h2 class="card-title mb-2">Dateien</h2>
                         <input type="search" class="form-control form-control-sm" id="themeExplorerSearch" aria-label="Dateien filtern" placeholder="Dateien filtern …" maxlength="120" autocomplete="off" spellcheck="false">
                         <div class="small text-muted mt-2">
                             <?php echo (int) ($treeSummary['items'] ?? 0); ?> Einträge geladen
@@ -174,9 +174,9 @@ $renderFileTree = static function (array $items, string $currentFile, string $ba
                     <div class="card">
                         <div class="card-header d-flex align-items-center justify-content-between">
                             <div>
-                                <h3 class="card-title mb-1">
+                                <h2 class="card-title mb-1">
                                     <code><?php echo htmlspecialchars($currentFile); ?></code>
-                                </h3>
+                                </h2>
                                 <div class="d-flex flex-wrap gap-2 text-secondary small">
                                     <?php if (!empty($fileMeta['extension'])): ?>
                                         <span class="badge bg-secondary-lt text-secondary">.<?php echo htmlspecialchars((string) $fileMeta['extension']); ?></span>
@@ -229,7 +229,7 @@ $renderFileTree = static function (array $items, string $currentFile, string $ba
                 <div class="card">
                     <div class="card-body text-center py-5">
                         <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-file-code mb-3" width="48" height="48" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3;"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M10 13l-1 2l1 2"/><path d="M14 13l1 2l-1 2"/></svg>
-                        <h3>Wähle eine Datei aus</h3>
+                        <h2 class="h3">Wähle eine Datei aus</h2>
                         <p class="text-muted">Klicke auf eine Datei im Dateibaum, um sie zu bearbeiten.</p>
                     </div>
                 </div>

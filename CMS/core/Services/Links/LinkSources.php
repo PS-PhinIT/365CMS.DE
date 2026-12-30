@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * @phpstan-type LinkSource array{title: string, status: string, edit_url: string, parts: list<array{locale: string, field: string, value: string, mode: string}>}
+ * @phpstan-type LinkSource array{title: string, status: string, edit_url: string, parts: list<array{locale: string, field: string, value: string, mode: string, status?: string}>} `status` der Teile nur bei weiteren Sprachfassungen
  */
 final class LinkSources
 {
@@ -117,9 +117,9 @@ final class LinkSources
             'edit_url' => self::editUrl($type, $id, (int) ($row['menu_id'] ?? 0)),
             'parts' => [],
         ];
-        $add = static function (string $locale, string $field, mixed $value, string $mode = LinkWalker::CONTENT) use (&$source): void {
+        $add = static function (string $locale, string $field, mixed $value, string $mode = LinkWalker::CONTENT, ?string $status = null) use (&$source): void {
             if (is_string($value) && trim($value) !== '') {
-                $source['parts'][] = ['locale' => $locale, 'field' => $field, 'value' => $value, 'mode' => $mode];
+                $source['parts'][] = ['locale' => $locale, 'field' => $field, 'value' => $value, 'mode' => $mode] + ($status !== null ? ['status' => $status] : []);
             }
         };
 
@@ -130,8 +130,8 @@ final class LinkSources
                 array_walk_recursive($values, static fn (mixed $value) => $add($locale, 'custom_fields_json', $value, self::LOOSE));
             }
             foreach ($this->translations($type, $id) as $translation) {
-                $add((string) $translation['locale'], 'content_json', $translation['content_json']);
-                $add((string) $translation['locale'], 'excerpt', $translation['excerpt']);
+                $add((string) $translation['locale'], 'content_json', $translation['content_json'], LinkWalker::CONTENT, (string) $translation['status']);
+                $add((string) $translation['locale'], 'excerpt', $translation['excerpt'], LinkWalker::CONTENT, (string) $translation['status']);
             }
         };
 
@@ -223,7 +223,7 @@ final class LinkSources
         return LinkWalker::walk($value, $visit, $mode === LinkWalker::SETTINGS ? LinkWalker::SETTINGS : LinkWalker::CONTENT);
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<array<string, mixed>> je Fassung `locale`, `status`, `content_json`, `excerpt` */
     private function translations(string $type, int $id): array
     {
         if (!isset(TranslationRepository::TYPES[$type])) {
@@ -231,7 +231,7 @@ final class LinkSources
         }
         try {
             return $this->db->execute(
-                "SELECT locale, content_json, excerpt FROM {$this->prefix}content_translations WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN ('de', ?)",
+                "SELECT locale, status, content_json, excerpt FROM {$this->prefix}content_translations WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN ('de', ?)",
                 // Englisch steht bei Beiträgen, Seiten und Einträgen in den Spalten und ist hier nur gespiegelt.
                 [TranslationRepository::SITE_ID, $type, $id, TranslationRepository::isTableOnly($type) ? 'de' : 'en']
             )->fetchAll(\PDO::FETCH_ASSOC) ?: [];

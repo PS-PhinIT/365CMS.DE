@@ -16,6 +16,9 @@
 
 declare(strict_types=1);
 
+use CMS\Services\Content\Translation\EnglishTextReader;
+use CMS\Services\Content\Translation\EnglishTextWriter;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -501,6 +504,17 @@ class CMS_Importer_Service
      */
     public function step(array|\Closure $parsed, int $log_id, ?float $seconds = null): array
     {
+        $work = fn (): array => $this->run_step($parsed, $log_id, $seconds);
+
+        // Ab 365CMS 4.5.0 nennen Versionen ihre Quelle.
+        return class_exists('CMS\\Services\\Content\\ChangeSource')
+            ? \CMS\Services\Content\ChangeSource::during(\CMS\Services\Content\ChangeSource::IMPORT, $work)
+            : $work();
+    }
+
+    /** @return array<string, mixed> siehe step() */
+    private function run_step(array|\Closure $parsed, int $log_id, ?float $seconds): array
+    {
         if (!class_exists('CMS\Database')) {
             return ['error' => 'CMS\\Database nicht verfügbar'];
         }
@@ -842,13 +856,9 @@ class CMS_Importer_Service
 
         $data = [
             'title'            => $locale === 'de' ? $this->sanitize_title($item['title']) : '',
-            'title_en'         => $locale !== 'de' ? $this->sanitize_title((string) ($item['title'] ?? '')) : '',
             'slug'             => $slug,
-            'slug_en'          => $locale !== 'de' ? $slug : null,
             'content'          => $locale === 'de' ? $prepared['content'] : '',
-            'content_en'       => $locale !== 'de' ? $prepared['content'] : '',
             'excerpt'          => $locale === 'de' ? $prepared['excerpt'] : '',
-            'excerpt_en'       => $locale !== 'de' ? $prepared['excerpt'] : '',
             'featured_image'   => $prepared['featured_image'],
             'status'           => $status,
             'author_id'        => $author_id,
@@ -861,13 +871,12 @@ class CMS_Importer_Service
             'updated_at'       => $updatedAt,
             'published_at'     => $publishedAt,
         ];
+        $english = $this->english_texts($item, $prepared, $slug, $locale);
 
         try {
-            // Schemaänderung vor der Transaktion (DDL beendet sie unter MySQL/MariaDB implizit).
-            $this->ensure_localized_content_columns($db, $p, 'post');
             // Audit 4.3 REST-06 (B): Beitrag, Schlagwörter, SEO-Metadaten und Zuordnung ganz oder gar nicht.
-            $post_id = $this->run_item_transaction($db, function () use ($db, $p, $data, $tagNames, $prepared, $sourceType, $sourceReference, $item, $slug, $locale): int {
-                $post_id = $db->insert('posts', $data);
+            $post_id = $this->run_item_transaction($db, function () use ($db, $p, $data, $english, $tagNames, $prepared, $sourceType, $sourceReference, $item, $slug, $locale): int {
+                $post_id = EnglishTextWriter::insert('post', $data, $english);
                 if ($post_id === false) {
                     throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in posts fehlgeschlagen.');
                 }
@@ -954,11 +963,8 @@ class CMS_Importer_Service
 
         $data = [
             'slug'         => $slug,
-            'slug_en'      => $locale !== 'de' ? $slug : null,
             'title'        => $locale === 'de' ? $this->sanitize_title($item['title']) : '',
-            'title_en'     => $locale !== 'de' ? $this->sanitize_title((string) ($item['title'] ?? '')) : '',
             'content'      => $locale === 'de' ? $prepared['content'] : '',
-            'content_en'   => $locale !== 'de' ? $prepared['content'] : '',
             'excerpt'      => $locale === 'de' ? $prepared['excerpt'] : '',
             'status'       => $status,
             'hide_title'   => 0,
@@ -970,12 +976,12 @@ class CMS_Importer_Service
             'updated_at'   => $updatedAt,
             'published_at' => $publishedAt,
         ];
+        $english = $this->english_texts($item, $prepared, $slug, $locale);
 
         try {
-            $this->ensure_localized_content_columns($db, $p, 'page');
             // Audit 4.3 REST-06 (B): Seite, SEO-Metadaten und Zuordnung in einer Transaktion.
-            $this->run_item_transaction($db, function () use ($db, $p, $data, $prepared, $sourceReference, $item, $slug, $locale): int {
-                $page_id = $db->insert('pages', $data);
+            $this->run_item_transaction($db, function () use ($db, $p, $data, $english, $prepared, $sourceReference, $item, $slug, $locale): int {
+                $page_id = EnglishTextWriter::insert('page', $data, $english);
                 if ($page_id === false) {
                     throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Insert in pages fehlgeschlagen.');
                 }
@@ -2508,8 +2514,8 @@ class CMS_Importer_Service
     private function resolve_mapping_target(\CMS\Database $db, string $p, string $targetType, int $targetId, string $targetSlug): ?array
     {
         return match ($targetType) {
-            'post' => $this->resolve_content_target($db, $p . 'posts', 'slug', $targetId, $targetSlug, 'slug_en'),
-            'page' => $this->resolve_content_target($db, $p . 'pages', 'slug', $targetId, $targetSlug, 'slug_en'),
+            'post' => $this->resolve_content_target('post', $targetId, $targetSlug),
+            'page' => $this->resolve_content_target('page', $targetId, $targetSlug),
             'comment' => $this->resolve_comment_target($db, $p, $targetId),
             'site_table' => $this->resolve_site_table_target($db, $p, $targetId, $targetSlug),
             'redirect' => $this->resolve_redirect_target($db, $p, $targetId, $targetSlug),
@@ -2520,101 +2526,19 @@ class CMS_Importer_Service
     /**
      * @return array{target_id:int,target_slug:string}|null
      */
-    private function resolve_content_target(\CMS\Database $db, string $table, string $slugColumn, int $targetId, string $targetSlug, ?string $localizedSlugColumn = null): ?array
+    private function resolve_content_target(string $type, int $targetId, string $targetSlug): ?array
     {
-        $localizedSlugColumn = $this->normalize_optional_slug_column($db, $table, $localizedSlugColumn);
-        $slugSelect = $this->build_content_target_slug_select($slugColumn, $localizedSlugColumn);
-
-        if ($targetId > 0) {
-            $row = $db->get_row(
-                "SELECT {$slugSelect} FROM {$table} WHERE id = ? LIMIT 1",
-                [$targetId]
-            );
-            if ($row !== null) {
-                $resolvedTargetSlug = $this->resolve_content_target_slug_from_row($row, $slugColumn, $localizedSlugColumn, $targetSlug);
-                return [
-                    'target_id' => (int) ($row->id ?? 0),
-                    'target_slug' => $resolvedTargetSlug,
-                ];
-            }
-        }
-
-        if ($targetSlug !== '') {
-            $query = "SELECT {$slugSelect} FROM {$table} WHERE {$slugColumn} = ?";
-            $params = [$targetSlug];
-
-            if ($localizedSlugColumn !== null) {
-                $query .= " OR {$localizedSlugColumn} = ?";
-                $params[] = $targetSlug;
-            }
-
-            $query .= ' LIMIT 1';
-
-            $row = $db->get_row($query, $params);
-            if ($row !== null) {
-                $resolvedTargetSlug = $this->resolve_content_target_slug_from_row($row, $slugColumn, $localizedSlugColumn, $targetSlug);
-                return [
-                    'target_id' => (int) ($row->id ?? 0),
-                    'target_slug' => $resolvedTargetSlug,
-                ];
-            }
-        }
-
-        return null;
-    }
-
-    private function normalize_optional_slug_column(\CMS\Database $db, string $table, ?string $localizedSlugColumn): ?string
-    {
-        $localizedSlugColumn = trim((string) $localizedSlugColumn);
-        if ($localizedSlugColumn === '') {
+        $row = EnglishTextReader::find($type, $targetId, ['slug'], ['slug'])
+            ?? EnglishTextReader::match($type, 'slug', $targetSlug, ['slug'])[0]
+            ?? null;
+        if ($row === null) {
             return null;
         }
+        $slug = trim((string) $row['slug']);
+        $slugEnglish = trim($row['english']['slug']);
+        $useEnglish = $slugEnglish !== '' && ($slug === '' || strcasecmp($slugEnglish, trim($targetSlug)) === 0);
 
-        try {
-            $stmt = $db->query("SHOW COLUMNS FROM {$table} LIKE '{$localizedSlugColumn}'");
-            if ($stmt instanceof \PDOStatement && $stmt->fetch()) {
-                return $localizedSlugColumn;
-            }
-        } catch (\Throwable) {
-        }
-
-        return null;
-    }
-
-    private function build_content_target_slug_select(string $slugColumn, ?string $localizedSlugColumn = null): string
-    {
-        $select = "id, {$slugColumn} AS target_slug";
-
-        if ($localizedSlugColumn !== null) {
-            $select .= ", {$localizedSlugColumn} AS target_localized_slug";
-        }
-
-        return $select;
-    }
-
-    private function resolve_content_target_slug_from_row(object $row, string $slugColumn, ?string $localizedSlugColumn, string $desiredSlug = ''): string
-    {
-        $primarySlug = trim((string) ($row->target_slug ?? $row->{$slugColumn} ?? ''));
-        $localizedSlug = $localizedSlugColumn !== null
-            ? trim((string) ($row->target_localized_slug ?? $row->{$localizedSlugColumn} ?? ''))
-            : '';
-        $desiredSlug = trim($desiredSlug);
-
-        if ($desiredSlug !== '') {
-            if ($localizedSlug !== '' && strcasecmp($localizedSlug, $desiredSlug) === 0) {
-                return $localizedSlug;
-            }
-
-            if ($primarySlug !== '' && strcasecmp($primarySlug, $desiredSlug) === 0) {
-                return $primarySlug;
-            }
-        }
-
-        if ($primarySlug !== '') {
-            return $primarySlug;
-        }
-
-        return $localizedSlug;
+        return ['target_id' => $row['id'], 'target_slug' => $useEnglish ? $slugEnglish : $slug];
     }
 
     /**
@@ -3215,23 +3139,14 @@ class CMS_Importer_Service
         $updatedAt = $this->resolve_original_updated_at($item, $this->resolve_original_created_at($item));
 
         try {
-            $this->ensure_localized_content_columns($db, $p, 'post');
             \CMS\Services\PostRevisionService::getInstance(); // wie bei Seiten: Schemaprüfung vor der Transaktion
             // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
             $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceType, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
                 // Eine vorhandene englische Fassung bleibt als Revision erhalten, bevor sie überschrieben wird (4.4.6).
-                if ($this->has_english_version($db, $p . 'posts', $targetId) && !\CMS\Services\PostRevisionService::getInstance()->captureBaseline($targetId, null, false)) {
+                if ($this->has_english_version('post', $targetId) && !\CMS\Services\PostRevisionService::getInstance()->captureBaseline($targetId, null, false)) {
                     throw new \RuntimeException('Revision der vorhandenen englischen Fassung nicht möglich.');
                 }
-                $updated = $db->update('posts', [
-                    'slug_en' => $baseSlug,
-                    'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
-                    'content_en' => $prepared['content'],
-                    'excerpt_en' => $prepared['excerpt'],
-                    'updated_at' => $updatedAt,
-                ], [
-                    'id' => $targetId,
-                ]);
+                $updated = EnglishTextWriter::update('post', $targetId, $this->english_texts($item, $prepared, $baseSlug, $locale), ['updated_at' => $updatedAt]);
 
                 if ($updated === false) {
                     throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Post-Inhalte fehlgeschlagen.');
@@ -3280,23 +3195,15 @@ class CMS_Importer_Service
         $updatedAt = $this->resolve_original_updated_at($item, $this->resolve_original_created_at($item));
 
         try {
-            $this->ensure_localized_content_columns($db, $p, 'page');
             // Der erste Aufruf nach einem Update prüft das Schema; DDL in der Transaktion würde sie beenden.
             \CMS\PageManager::instance();
             // Audit 4.3 REST-06 (B): Übersetzung und Zuordnung in einer Transaktion.
             $this->run_item_transaction($db, function () use ($db, $p, $item, $sourceReference, $targetId, $baseSlug, $locale, $prepared, $updatedAt): int {
                 // Eine vorhandene englische Fassung bleibt als Revision erhalten, bevor sie überschrieben wird (4.4.6).
-                if ($this->has_english_version($db, $p . 'pages', $targetId) && !\CMS\PageManager::instance()->captureRevision($targetId)) {
+                if ($this->has_english_version('page', $targetId) && !\CMS\PageManager::instance()->captureRevision($targetId)) {
                     throw new \RuntimeException('Revision der vorhandenen englischen Fassung nicht möglich.');
                 }
-                $updated = $db->update('pages', [
-                    'slug_en' => $baseSlug,
-                    'title_en' => $this->sanitize_title((string) ($item['title'] ?? '')),
-                    'content_en' => $prepared['content'],
-                    'updated_at' => $updatedAt,
-                ], [
-                    'id' => $targetId,
-                ]);
+                $updated = EnglishTextWriter::update('page', $targetId, $this->english_texts($item, $prepared, $baseSlug, $locale), ['updated_at' => $updatedAt]);
 
                 if ($updated === false) {
                     throw new \RuntimeException($db->last_error !== '' ? $db->last_error : 'Update lokalisierter Seiten-Inhalte fehlgeschlagen.');
@@ -3330,11 +3237,30 @@ class CMS_Importer_Service
         }
     }
 
-    private function has_english_version(\CMS\Database $db, string $table, int $id): bool
+    private function has_english_version(string $type, int $id): bool
     {
-        $row = $db->get_row("SELECT title_en, content_en FROM {$table} WHERE id = ? LIMIT 1", [$id]);
+        return $this->is_english_filled(EnglishTextReader::find($type, $id, ['title', 'content'])['english'] ?? []);
+    }
 
-        return $row !== null && (trim((string) ($row->title_en ?? '')) !== '' || !$this->is_empty_content((string) ($row->content_en ?? '')));
+    /** @param array<string, string> $english */
+    private function is_english_filled(array $english): bool
+    {
+        return trim($english['title'] ?? '') !== '' || !$this->is_empty_content($english['content'] ?? '');
+    }
+
+    /**
+     * Englische Fassung eines Eintrags; leer, wenn er deutsch ist.
+     *
+     * @return array{title: string, slug: string|null, content: string, excerpt: string}
+     */
+    private function english_texts(array $item, array $prepared, string $slug, string $locale): array
+    {
+        return $locale === 'de' ? ['title' => '', 'slug' => null, 'content' => '', 'excerpt' => ''] : [
+            'title' => $this->sanitize_title((string) ($item['title'] ?? '')),
+            'slug' => $slug,
+            'content' => $prepared['content'],
+            'excerpt' => $prepared['excerpt'],
+        ];
     }
 
     private function build_locale_specific_slug(string $slug, string $locale): string
@@ -3446,35 +3372,6 @@ class CMS_Importer_Service
         }
 
         return (string) end($segments);
-    }
-
-    private function ensure_localized_content_columns(\CMS\Database $db, string $p, string $targetType): void
-    {
-        $definitions = $targetType === 'post'
-            ? [
-                'slug_en' => "ALTER TABLE {$p}posts ADD COLUMN slug_en VARCHAR(255) DEFAULT NULL AFTER slug",
-                'title_en' => "ALTER TABLE {$p}posts ADD COLUMN title_en VARCHAR(255) DEFAULT NULL AFTER title",
-                'content_en' => "ALTER TABLE {$p}posts ADD COLUMN content_en LONGTEXT DEFAULT NULL AFTER content",
-                'excerpt_en' => "ALTER TABLE {$p}posts ADD COLUMN excerpt_en TEXT DEFAULT NULL AFTER excerpt",
-            ]
-            : [
-                'slug_en' => "ALTER TABLE {$p}pages ADD COLUMN slug_en VARCHAR(200) DEFAULT NULL AFTER slug",
-                'title_en' => "ALTER TABLE {$p}pages ADD COLUMN title_en VARCHAR(255) DEFAULT NULL AFTER title",
-                'content_en' => "ALTER TABLE {$p}pages ADD COLUMN content_en LONGTEXT DEFAULT NULL AFTER content",
-            ];
-
-        $table = $targetType === 'post' ? $p . 'posts' : $p . 'pages';
-
-        foreach ($definitions as $column => $sql) {
-            try {
-                $stmt = $db->query("SHOW COLUMNS FROM {$table} LIKE '{$column}'");
-                if ($stmt instanceof \PDOStatement && !$stmt->fetch()) {
-                    $db->query($sql);
-                }
-            } catch (\Throwable $e) {
-                error_log(sprintf('CMS_Importer: ensure_localized_content_columns(%s.%s) warning: %s', $table, $column, $e->getMessage()));
-            }
-        }
     }
 
     private function safe_substr(string $value, int $start, int $length): string

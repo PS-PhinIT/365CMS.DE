@@ -23,7 +23,7 @@ $pageNumber = (int) ($report['pagination']['page'] ?? 1);
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title mb-1">Interne Links</h2>
+                <h1 class="page-title mb-1">Interne Links</h1>
                 <div class="content-listing-header__meta">
                     <?php if (!empty($report['available'])): ?>
                         <span>Veröffentlicht: <?= (int) $report['total'] ?></span>
@@ -54,7 +54,7 @@ $pageNumber = (int) ($report['pagination']['page'] ?? 1);
             <?php if (is_array($detail)): ?>
                 <div class="card mb-4" id="link-places">
                     <div class="card-header">
-                        <h3 class="card-title text-break">Stellen für einen Link auf „<?= $e($detail['content']['title']) ?>“</h3>
+                        <h2 class="card-title text-break">Stellen für einen Link auf „<?= $e($detail['content']['title']) ?>“</h2>
                         <div class="card-actions"><a class="btn btn-outline-secondary btn-sm" href="<?= $e($baseUrl . '?' . http_build_query(['locale' => $locale, 'page' => $pageNumber])) ?>">Zurück zur Liste</a></div>
                     </div>
                     <div class="card-body">
@@ -86,7 +86,7 @@ $pageNumber = (int) ($report['pagination']['page'] ?? 1);
             <div class="card">
                 <div class="card-header">
                     <div>
-                        <h3 class="card-title">Inhalte ohne eingehenden Link</h3>
+                        <h2 class="card-title">Inhalte ohne eingehenden Link</h2>
                         <p class="card-subtitle mb-0">Auf diese Inhalte verweist kein anderer Text und kein Menü. Automatische Listen wie Blog und Archive zählen nicht.</p>
                     </div>
                     <?php if (count($report['locales']) > 1): ?>

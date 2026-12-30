@@ -44,7 +44,7 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
             <input type="hidden" name="id" value="<?= $ctId ?>">
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Bezeichnung und Adresse</h3></div>
+                <div class="card-header"><h2 class="card-title">Bezeichnung und Adresse</h2></div>
                 <div class="card-body">
                     <div class="row g-3">
                         <div class="col-md-6"><?= $ctInput('label', 'Mehrzahl', 'Name im Menü und Überschrift der Übersicht, z. B. „Referenzen“.', true) ?></div>
@@ -66,7 +66,7 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Bereiche</h3></div>
+                <div class="card-header"><h2 class="card-title">Bereiche</h2></div>
                 <div class="card-body">
                     <div class="row g-3">
                         <?php foreach ($ctFlags as $ctLegend => $ctItems): ?>
@@ -86,7 +86,7 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
             </div>
 
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Übersicht und Darstellung</h3></div>
+                <div class="card-header"><h2 class="card-title">Übersicht und Darstellung</h2></div>
                 <div class="card-body">
                     <div class="row g-3">
                         <div class="col-md-6"><?= $ctInput('description', 'Einleitung der Übersicht', 'Auch Meta-Beschreibung der Übersicht.', false, 500) ?></div>
@@ -109,7 +109,7 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
 
             <?php if ($ctId > 0): ?>
                 <div class="card mb-4 ct-schema" id="schema">
-                    <div class="card-header"><h3 class="card-title">Strukturierte Daten</h3></div>
+                    <div class="card-header"><h2 class="card-title">Strukturierte Daten</h2></div>
                     <div class="card-body">
                         <label class="form-label" for="ctSchemaType">Art der Einträge</label>
                         <select class="form-select" id="ctSchemaType" name="schema[type]" aria-describedby="ctSchemaTypeHint">
@@ -174,14 +174,14 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
     <?php if ($ctId > 0): ?>
         <div class="col-lg-4">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Eigene Felder</h3></div>
+                <div class="card-header"><h2 class="card-title">Eigene Felder</h2></div>
                 <div class="card-body">
                     <p class="mb-2"><?= $ctGroups === [] ? 'Noch keine Feldgruppe zugeordnet.' : 'Feldgruppen: ' . $ctE(implode(', ', $ctGroups)) ?></p>
                     <a href="/admin/custom-fields">Eigene Felder verwalten</a>
                 </div>
             </div>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Rechte</h3></div>
+                <div class="card-header"><h2 class="card-title">Rechte</h2></div>
                 <div class="card-body">
                     <p>Unter „Rollen“ vergibst du:</p>
                     <ul class="mb-0">
@@ -191,7 +191,7 @@ $ctSchemaFields = (array) ($ctData['schema_fields'] ?? []);
                 </div>
             </div>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Löschen</h3></div>
+                <div class="card-header"><h2 class="card-title">Löschen</h2></div>
                 <div class="card-body">
                     <?php if ($ctEntries > 0): ?>
                         <p class="mb-0">Der Typ hat noch <?= $ctEntries ?> <?= $ctEntries === 1 ? 'Eintrag' : 'Einträge' ?>, auch im Papierkorb. Lösche sie zuerst endgültig, oder schalte den Typ ab.</p>

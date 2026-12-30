@@ -26,6 +26,7 @@ use CMS\Services\CronExpressionAdapter;
 use CMS\Services\MailQueueService;
 use CMS\Services\MailService;
 use CMS\Services\MonitoringTrendService;
+use CMS\Services\Schema\LocaleColumnWatch;
 use CMS\Services\SecurityAlertService;
 use CMS\Services\SettingsService;
 use CMS\Services\ErrorReportService;
@@ -184,6 +185,7 @@ class SystemInfoModule
             'permissions' => $this->getPermissionsSafe(),
             'runtime' => $this->getRuntimeTelemetrySafe(),
             'error_reports' => ErrorReportService::getInstance()->getRecentReports(15),
+            'locale_column_sites' => LocaleColumnWatch::sites(),
         ];
     }
 

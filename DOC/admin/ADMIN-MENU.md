@@ -25,6 +25,7 @@ To add a core page: add a catalog row, place the ID in both profiles, update the
 | `LayoutRepository` | `…/AdminMenu/LayoutRepository.php` | Tabelle `admin_menu_layouts`: eine Zeile je Bereich (`''` = global, sonst Site-Schlüssel) mit Versionszähler |
 | `MenuBuilder` | `…/AdminMenu/MenuBuilder.php` | Erzeugt aus Registry, Layout, Rechten, Modulen und Seitendateien den Baum; rein funktional und ohne Datenbank testbar |
 | `BadgeProvider` | `…/AdminMenu/BadgeProvider.php` | Zähler für Badges; nie gecacht |
+| `CommandCatalog`, `CommandSearchService` | `…/AdminMenu/` | Befehlspalette: Seiten und Aktionen aus dem Baum, Suche in Inhalten (4.5.0) |
 | `AdminMenuService` | `…/AdminMenu/AdminMenuService.php` | Fassade für Profil, Layouts, Cache, Audit-Log sowie Export und Import |
 | `AdminNavigationService` | `CMS/core/Services/AdminNavigationService.php` | Sidebar-Modell: URLs, aktiver Eintrag, Brotkrumen, Badges, Aufklappzustand, Kachelseiten |
 | Sidebar | `CMS/admin/partials/sidebar.php`, `sidebar-nav.php` | Ausgabe; `sidebar-nav.php` rendert auch die Vorschau |
@@ -272,3 +273,26 @@ Automatische Prüfungen ohne Datenbank (PHP ≥ 8.4.1):
 | 6 | Installer-Schritt im eigenen PHP-Prozess ohne Autoloader |
 
 Der Test ändert nie Rollen oder Rechte in der Datenbank.
+
+### 13. Befehlspalette
+
+Seit 4.5.0 öffnet **Strg+K** (macOS **⌘K**) oder der Knopf **Suchen** in der Kopfzeile eine Suche über die ganze Verwaltung. Im Editor behält das Linkfeld
+Vorrang, wenn der Cursor in einem Link steht oder Text markiert ist.
+
+- **Zuletzt genutzt:** die letzten fünf Ziele aus der Palette. Der Browser merkt sich nur Kennungen, die Titel kommen jedes Mal frisch und nach Rechten geprüft vom Server.
+- **Aktionen:** zum Beispiel „Neuer Beitrag“ oder „Medien hochladen“. Jeder Eintrag öffnet nur eine Seite, nichts wird direkt geändert.
+- **Seiten der Verwaltung:** die Einträge des aktiven Menüs. Ausgeblendete Einträge fehlen auch hier.
+- **Inhalte:** ab zwei Zeichen in Titel und Adresse, auch in übersetzten Titeln; `#123` findet eine Nummer. Es erscheinen höchstens fünf Treffer je Art und nur Inhalte, die Du
+  in der Verwaltung öffnen darfst. Der Papierkorb bleibt außen vor.
+
+Bedienung: Pfeiltasten wählen, Enter öffnet, Strg+Enter öffnet in einem neuen Tab, Esc schließt. Fällt der Server aus, bleiben die Seiten erreichbar.
+
+Plugins mit einem Menüeintrag stehen von selbst in der Palette. Weitere Einträge ergänzt der Filter `cms_admin_commands`:
+
+```php
+\CMS\Hooks::addFilter('cms_admin_commands', static function (array $commands): array {
+    $commands[] = ['id' => 'shop.new-product', 'label' => 'Neues Produkt', 'url' => '/admin/plugins/shop/products?new=1', 'icon' => 'plus', 'keywords' => 'product artikel'];
+
+    return $commands;
+});
+```

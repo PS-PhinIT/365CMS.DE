@@ -83,10 +83,10 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle"><?php echo htmlspecialchars($settingsPretitle, ENT_QUOTES, 'UTF-8'); ?></div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-settings me-2" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.066 2.573c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.573 1.066c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.066 -2.573c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065z"/><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></svg>
                     <?php echo htmlspecialchars($settingsHeading, ENT_QUOTES, 'UTF-8'); ?>
-                </h2>
+                </h1>
             </div>
         </div>
     </div>
@@ -129,7 +129,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                 <div class="tab-content">
                     <div class="tab-pane fade show active" id="pane-website-url" role="tabpanel" aria-labelledby="tab-website-url" tabindex="0">
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Website</h3></div>
+                            <div class="card-header"><h2 class="card-title">Website</h2></div>
                             <div class="card-body">
                                 <div class="mb-3">
                                     <label for="fld-site_name" class="form-label required">Website-Name</label>
@@ -258,7 +258,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                             </div>
                         </div>
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Kontaktangaben</h3></div>
+                            <div class="card-header"><h2 class="card-title">Kontaktangaben</h2></div>
                             <div class="card-body">
                                 <p class="text-secondary small" id="fld-contact-hint">Erscheinen auf der Kontaktseite des Standard-Themes. Die Empfänger-Adresse erhält Kontaktformulare ohne eigenen Empfänger und steht im Sperrhinweis der Community; leer bedeutet: Rückfall auf die Standard-Empfängeradresse der Formulare bzw. die Admin-E-Mail.</p>
                                 <div class="row">
@@ -289,7 +289,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
                     <div class="tab-pane fade" id="pane-localization" role="tabpanel" aria-labelledby="tab-localization" tabindex="0">
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Lokalisierung</h3></div>
+                            <div class="card-header"><h2 class="card-title">Lokalisierung</h2></div>
                             <div class="card-body">
                                 <div class="mb-3">
                                     <label for="fld-language" class="form-label">Sprache</label>
@@ -335,7 +335,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                     <div class="tab-pane fade" id="pane-mail-system" role="tabpanel" aria-labelledby="tab-mail-system" tabindex="0">
                         <div class="card h-100 mb-4">
                             <div class="card-header d-flex justify-content-between align-items-center">
-                                <h3 class="card-title mb-0">Mail-System</h3>
+                                <h2 class="card-title mb-0">Mail-System</h2>
                                 <span class="text-secondary small"><?php echo htmlspecialchars((string)($mail['transport_label'] ?? 'Mailversand')); ?></span>
                             </div>
                             <div class="card-body">
@@ -356,7 +356,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
                                 <div class="cms-admin-info-box mb-3" role="note">
                                     <div class="cms-admin-info-box__head">
-                                        <h3 class="cms-admin-info-box__title">Mail- und OAuth2-Steuerung</h3>
+                                        <h2 class="h3 cms-admin-info-box__title">Mail- und OAuth2-Steuerung</h2>
                                     </div>
                                     <p class="cms-admin-info-box__text">
                                         Mail-Transport, Azure OAuth2, Microsoft Graph und Versand-Logs werden zentral unter
@@ -375,7 +375,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
                     <div class="tab-pane fade" id="pane-content-options" role="tabpanel" aria-labelledby="tab-content-options" tabindex="0">
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Inhalte</h3></div>
+                            <div class="card-header"><h2 class="card-title">Inhalte</h2></div>
                             <div class="card-body">
                                 <div class="mb-3">
                                     <label for="fld-posts_per_page" class="form-label">Beiträge pro Seite</label>
@@ -384,7 +384,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                 <div class="mb-3">
                                     <div class="cms-admin-info-box mb-0" role="note">
                                         <div class="cms-admin-info-box__head">
-                                            <h3 class="cms-admin-info-box__title">Benutzer- und Auth-Optionen</h3>
+                                            <h2 class="h3 cms-admin-info-box__title">Benutzer- und Auth-Optionen</h2>
                                         </div>
                                         <p class="cms-admin-info-box__text">
                                             Benutzer-, Registrierungs- und Authentifizierungsoptionen werden unter
@@ -411,11 +411,11 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
                     <div class="tab-pane fade" id="pane-marketplace-updates" role="tabpanel" aria-labelledby="tab-marketplace-updates" tabindex="0">
                         <div class="card h-100 mb-4">
-                            <div class="card-header"><h3 class="card-title">Marketplace &amp; Updates</h3></div>
+                            <div class="card-header"><h2 class="card-title">Marketplace &amp; Updates</h2></div>
                             <div class="card-body">
                                 <div class="cms-admin-info-box mb-3" role="note">
                                     <div class="cms-admin-info-box__head">
-                                        <h3 class="cms-admin-info-box__title">Offizielle 365CMS-Endpunkte</h3>
+                                        <h2 class="h3 cms-admin-info-box__title">Offizielle 365CMS-Endpunkte</h2>
                                     </div>
                                     <p class="cms-admin-info-box__text">Empfohlene produktive Standardwerte für Marketplace-Übersicht, Plugin- und Theme-Feeds, Einreichung und Core-Updates.</p>
                                 </div>
@@ -442,7 +442,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                                 <?php endforeach; ?>
                                 <div class="cms-admin-info-box mb-0" role="note">
                                     <div class="cms-admin-info-box__head">
-                                        <h3 class="cms-admin-info-box__title">Fallback bleibt aktiv</h3>
+                                        <h2 class="h3 cms-admin-info-box__title">Fallback bleibt aktiv</h2>
                                     </div>
                                     <p class="cms-admin-info-box__text">Diese Felder zeigen die aktuell verwendeten zentralen Marketplace-Endpunkte. Leere oder ungültige Werte fallen beim Speichern automatisch auf die offiziellen 365CMS-Defaults zurück. Wird nur eine Basis- oder nur eine Index-URL angepasst, leitet das System das Gegenstück automatisch ab.</p>
                                 </div>
@@ -452,7 +452,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
                     <div class="tab-pane fade" id="pane-advanced" role="tabpanel" aria-labelledby="tab-advanced" tabindex="0">
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Wartungsmodus</h3></div>
+                            <div class="card-header"><h2 class="card-title">Wartungsmodus</h2></div>
                             <div class="card-body">
                                 <div class="mb-3">
                                     <label class="form-check form-switch">
@@ -468,7 +468,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                             </div>
                         </div>
                         <div class="card mb-4">
-                            <div class="card-header"><h3 class="card-title">Erweitert</h3></div>
+                            <div class="card-header"><h2 class="card-title">Erweitert</h2></div>
                             <div class="card-body">
                                 <p class="text-secondary small mb-3">Google Analytics, Tag Manager und Pixel werden unter <a href="/admin/analytics">SEO › Analytics</a> gepflegt.</p>
                                 <div>
@@ -492,18 +492,18 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
             <div class="col-12 mb-4">
                 <div class="cms-admin-info-box mb-0" role="status">
                     <div class="cms-admin-info-box__head">
-                        <h3 class="cms-admin-info-box__title">Inhalts-Standardwerte</h3>
+                        <h2 class="h3 cms-admin-info-box__title">Inhalts-Standardwerte</h2>
                     </div>
                     <p class="cms-admin-info-box__text">Diese Einstellungen steuern Standard-Editor, Veröffentlichungs-Defaults und die öffentlichen URL-Basen für neue Seiten, Beiträge und Archive. Bei Validierungsfehlern bleiben Eingaben nach dem Redirect erhalten.</p>
                 </div>
             </div>
             <div class="col-12">
-                <h3 class="cms-settings-section-heading">Kernoptionen für Inhalte</h3>
+                <h2 class="h3 cms-settings-section-heading">Kernoptionen für Inhalte</h2>
             </div>
 
             <div class="col-12 mb-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Editor</h3></div>
+                    <div class="card-header"><h2 class="card-title">Editor</h2></div>
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="settingsEditorType">Standard-Editor</label>
@@ -527,7 +527,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
             <div class="col-12 mb-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Standard beim Speichern</h3></div>
+                    <div class="card-header"><h2 class="card-title">Standard beim Speichern</h2></div>
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="settingsPostDefaultStatus">Neue Beiträge</label>
@@ -581,7 +581,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
             <div class="col-12 mb-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Seiten-Editor</h3></div>
+                    <div class="card-header"><h2 class="card-title">Seiten-Editor</h2></div>
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="settingsPageEditorWidth">Seiten-Editorbreite</label>
@@ -597,7 +597,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
 
             <div class="col-12 mb-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">URL-Struktur &amp; Archive</h3></div>
+                    <div class="card-header"><h2 class="card-title">URL-Struktur &amp; Archive</h2></div>
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="settingsPostPermalinkPreset">Beitrags-URL-Struktur</label>
@@ -648,7 +648,7 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                         <div id="settingsArchiveBaseHint" class="form-hint mb-3">Die Archive werden sprachabhängig auf dieselben Theme-Templates <code>category.php</code> und <code>tag.php</code> geleitet. Beispiel: <code>/<?php echo htmlspecialchars((string)($s['category_base_de'] ?? 'kategorie')); ?>/azure</code> bzw. <code>/en/<?php echo htmlspecialchars((string)($s['category_base_en'] ?? 'category')); ?>/azure</code>.</div>
                         <div class="cms-admin-info-box mb-3" role="status">
                             <div class="cms-admin-info-box__head">
-                                <h3 class="cms-admin-info-box__title">Aktive Beispiel-URL</h3>
+                                <h2 class="h3 cms-admin-info-box__title">Aktive Beispiel-URL</h2>
                             </div>
                             <p class="cms-admin-info-box__text">
                                 <code><?php echo htmlspecialchars((string)($s['post_permalink_example'] ?? '/blog/beispielbeitrag')); ?></code><br>
@@ -667,11 +667,11 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
             </div>
 
             <div class="col-12">
-                <h3 class="cms-settings-section-heading">Hinweise und Kontext</h3>
+                <h2 class="h3 cms-settings-section-heading">Hinweise und Kontext</h2>
             </div>
             <div class="col-12 mb-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Hinweise</h3></div>
+                    <div class="card-header"><h2 class="card-title">Hinweise</h2></div>
                     <div class="card-body">
                         <ul class="mb-0 text-secondary small ps-3">
                             <li class="mb-2">Die Editor-Auswahl greift global für Seiten und Beiträge.</li>

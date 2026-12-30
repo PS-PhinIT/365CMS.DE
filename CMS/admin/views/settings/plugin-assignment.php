@@ -26,10 +26,10 @@ $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle">Einstellungen › Plugins</div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <svg xmlns="http://www.w3.org/2000/svg" class="icon me-2" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1"/></svg>
                     Plugin-Zuweisung
-                </h2>
+                </h1>
             </div>
         </div>
     </div>
@@ -49,7 +49,7 @@ $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
     <?php if ($assignmentPlugins === []): ?>
         <div class="card">
             <div class="card-body cms-assignment-empty">
-                <h3 class="card-title">Keine Plugins installiert</h3>
+                <h2 class="card-title">Keine Plugins installiert</h2>
                 <p class="text-secondary">Sobald Plugins installiert sind, lässt sich hier festlegen, in welcher Site-Administration ihre Menüeinträge erscheinen.</p>
                 <a class="btn btn-outline-primary" href="/admin/plugins">Zur Plugin-Verwaltung</a>
             </div>
@@ -59,7 +59,7 @@ $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
             <input type="hidden" name="csrf_token" value="<?= $esc($assignmentCsrfToken) ?>">
 
             <div class="card-header">
-                <h3 class="card-title" id="cms-assignment-title">Plugin-Menüs je Site</h3>
+                <h2 class="card-title" id="cms-assignment-title">Plugin-Menüs je Site</h2>
             </div>
             <div class="card-body cms-assignment__intro">
                 <p class="mb-2">Legt fest, in welcher Site-Administration die Menüeinträge eines Plugins in der Seitenleiste erscheinen. Plugins ohne gespeicherte Zuweisung sind allen Sites zugewiesen. Die Sites selbst werden unter <a href="<?= $esc(\CMS\Services\AdminSiteContextService::ADMIN_PATH) ?>">Einstellungen › MultiSites</a> verwaltet.</p>

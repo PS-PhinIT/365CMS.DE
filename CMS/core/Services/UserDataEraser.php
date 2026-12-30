@@ -48,7 +48,8 @@ final class UserDataEraser
     ];
 
     /**
-     * Tabellen ohne Präfix => Spalte mit der Konto-ID, die beim Löschen auf NULL gesetzt wird; die Zeile bleibt.
+     * Tabellen ohne Präfix => Spalte oder Liste von Spalten mit der Konto-ID, die beim Löschen auf NULL gesetzt werden; die Zeile
+     * bleibt.
      * 4.3.0 (Schema v28): `alert_state.acknowledged_by` (wer einen Alarm bestätigt hat; DOC_PLAN/v4/4.3-DATA-MODEL.md).
      */
     public const NULLIFY = [
@@ -57,6 +58,8 @@ final class UserDataEraser
         'page_views' => 'user_id',
         'core_web_vitals' => 'user_id',
         'feature_usage' => 'user_id',
+        // 4.5.0: Arbeitsfassungen gehören zum Inhalt und bleiben; `editors_json` leert eraseDraftEditor().
+        'content_drafts' => ['created_by', 'updated_by', 'submitted_by'],
     ];
 
     /**
@@ -114,7 +117,7 @@ final class UserDataEraser
     /**
      * @param list<string> $identifiers E-Mail-Adresse und Benutzername des Kontos (seit 4.3.6 accountIdentifiers()) (seit 4.3.6, für BY_IDENTIFIER); leere Werte
      *                                  werden ignoriert
-     * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen (bei NULLIFY: geänderte Zeilen); fehlende
+     * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen (bei NULLIFY: geleerte Felder); fehlende
      *                            Tabellen fehlen im Ergebnis
      */
     public static function erase(\PDO $pdo, string $prefix, int $userId, array $identifiers = []): array
@@ -133,15 +136,18 @@ final class UserDataEraser
                 // Tabelle fehlt (Altinstallation, Funktion nicht aktiv) oder ist durch eine Fremdschlüssel-Regel gesperrt.
             }
         }
-        foreach (self::NULLIFY as $table => $column) {
-            try {
-                $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL WHERE ' . $column . ' = ?');
-                $statement->execute([$userId]);
-                $deleted[$table] = $statement->rowCount();
-            } catch (\PDOException) {
-                // Tabelle fehlt (Installation vor v28).
+        foreach (self::NULLIFY as $table => $columns) {
+            foreach ((array) $columns as $column) {
+                try {
+                    $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL WHERE ' . $column . ' = ?');
+                    $statement->execute([$userId]);
+                    $deleted[$table] = ($deleted[$table] ?? 0) + $statement->rowCount();
+                } catch (\PDOException) {
+                    // Tabelle fehlt (Installation vor v28).
+                }
             }
         }
+        self::eraseDraftEditor($pdo, $prefix, $userId);
 
         $identifiers = array_values(array_unique(array_filter(
             array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value)), $identifiers),
@@ -161,6 +167,38 @@ final class UserDataEraser
         }
 
         return $deleted;
+    }
+
+    /**
+     * Nimmt das Konto aus der Liste der Bearbeiter aller Arbeitsfassungen (`content_drafts.editors_json`, 4.5.0). Geschrieben wird
+     * nur, wenn die Liste noch die gelesene ist; hat dazwischen jemand gespeichert, beginnt der Schritt von vorn.
+     */
+    private static function eraseDraftEditor(\PDO $pdo, string $prefix, int $userId): void
+    {
+        try {
+            for ($attempt = 0; $attempt < 5; $attempt++) {
+                $select = $pdo->prepare("SELECT id, editors_json FROM {$prefix}content_drafts WHERE editors_json LIKE ?");
+                $select->execute(['%' . $userId . '%']);
+                $update = $pdo->prepare("UPDATE {$prefix}content_drafts SET editors_json = ? WHERE id = ? AND editors_json = ?");
+                $changedMeanwhile = false;
+                foreach ($select->fetchAll(\PDO::FETCH_NUM) as [$id, $json]) {
+                    $editors = json_decode((string) $json, true);
+                    if (!is_array($editors)) {
+                        continue;
+                    }
+                    $kept = array_values(array_filter($editors, static fn (mixed $editor): bool => !is_scalar($editor) || (int) $editor !== $userId));
+                    if (count($kept) !== count($editors)) {
+                        $update->execute([(string) json_encode($kept), $id, $json]);
+                        $changedMeanwhile = $changedMeanwhile || $update->rowCount() === 0;
+                    }
+                }
+                if (!$changedMeanwhile) {
+                    return;
+                }
+            }
+        } catch (\PDOException) {
+            // Tabelle fehlt (Installation vor v31).
+        }
     }
 
     /**

@@ -35,7 +35,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
     <?php if ($nlTab === 'general'): ?>
         <div class="row g-4">
             <div class="col-lg-6"><div class="card h-100">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_sender') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_sender') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-12"><?= $nlInput('sender_name', 'newsletter.admin.set_sender_name', 'text', ' maxlength="120"') ?></div>
                     <div class="col-12"><?= $nlInput('sender_email', 'newsletter.admin.set_sender_email', 'email', ' maxlength="190"') ?><div class="form-hint"><?= $nlT('newsletter.admin.set_sender_email_hint', (string) ($nlData['sender'] ?? '–')) ?></div></div>
@@ -43,7 +43,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 </div>
             </div></div>
             <div class="col-lg-6"><div class="card h-100">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_signup') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_signup') ?></h2></div>
                 <div class="card-body">
                     <?= $nlSwitch('require_double_opt_in', 'newsletter.admin.set_double_opt_in') ?>
                     <div class="form-hint mb-2"><?= $nlT('newsletter.admin.set_double_opt_in_hint') ?></div>
@@ -55,7 +55,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 </div>
             </div></div>
             <div class="col-12"><div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_segments') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_segments') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-8"><?= $nlArea('segments', 'newsletter.admin.set_segments', 5) ?><div class="form-hint"><?= $nlT('newsletter.admin.set_segments_hint') ?></div></div>
                     <div class="col-md-4"><?= $nlInput('default_segment', 'newsletter.admin.set_default_segment', 'text', ' maxlength="80" pattern="[a-z0-9\-]+"') ?></div>
@@ -65,7 +65,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
     <?php elseif ($nlTab === 'content'): ?>
         <div class="row g-4">
             <div class="col-12"><div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_page') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_page') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-6"><?= $nlInput('archive_title', 'newsletter.admin.set_title', 'text', ' maxlength="120"') ?></div>
                     <div class="col-md-6"><?= $nlInput('archive_title_en', 'newsletter.admin.set_title_en', 'text', ' maxlength="120"') ?></div>
@@ -81,7 +81,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 </div>
             </div></div>
             <div class="col-12"><div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_nav') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_nav') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-12"><?= $nlSwitch('show_nav_link', 'newsletter.admin.set_nav_link') ?></div>
                     <div class="col-sm-6"><?= $nlInput('nav_label', 'newsletter.admin.set_nav_label', 'text', ' maxlength="40"') ?></div>
@@ -92,7 +92,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
     <?php else: ?>
         <div class="row g-4">
             <div class="col-lg-7"><div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.set_group_delivery') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_delivery') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-sm-6"><?= $nlInput('batch_size', 'newsletter.admin.set_batch_size', 'number', ' min="5" max="1000"') ?><div class="form-hint"><?= $nlT('newsletter.admin.set_batch_size_hint') ?></div></div>
                     <div class="col-12"><?= $nlArea('mail_footer', 'newsletter.admin.set_mail_footer', 4) ?><div class="form-hint"><?= $nlT('newsletter.admin.set_mail_footer_hint') ?></div></div>
@@ -100,7 +100,7 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 </div>
             </div></div>
             <div class="col-lg-5"><div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.dns_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.dns_title') ?></h2></div>
                 <?php if (empty($nlData['dns'])): ?>
                     <div class="card-body text-secondary"><?= $nlT('newsletter.admin.dns_unavailable') ?></div>
                 <?php else: ?>

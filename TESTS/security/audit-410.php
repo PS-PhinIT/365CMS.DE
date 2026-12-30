@@ -39,7 +39,7 @@ T::run('SEC-410-13/14: Freigaberecht für private und geplante Inhalte', static 
     T::same('published', ContentWorkflow::resolveSaveStatus('published', 'private', true)['status'], 'mit Recht: veröffentlicht');
     T::same('private', ContentWorkflow::resolveSaveStatus('private', 'published', false)['status'], 'veröffentlicht → privat bleibt ohne neue Freigabe möglich');
     $calendar = $auditSource('core/Services/EditorialCalendarService.php');
-    $guard = strpos($calendar, 'ContentWorkflow::canPublishWith($type, $userId');
+    $guard = strpos($calendar, 'ContentWorkflow::canChangePublished($type, $userId');
     T::check($guard !== false && $guard < strpos($calendar, '$checklistError = $this->checkPublishChecklist($row, $newValue);'), 'Kalender: Termin ändern/sofort veröffentlichen erst nach Freigaberecht');
 });
 

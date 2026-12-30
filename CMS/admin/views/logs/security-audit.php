@@ -26,7 +26,7 @@ usort($checks, static function (array $left, array $right): int {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Logs &amp; Audit</div>
-                <h2 class="page-title">Sicherheits-Audit</h2>
+                <h1 class="page-title">Sicherheits-Audit</h1>
                 <div class="text-secondary mt-1">19 Prüfpunkte für Sicherheits-Baseline und Systemhärtung.</div>
             </div>
             <div class="col-auto d-flex flex-wrap gap-2">
@@ -57,7 +57,7 @@ usort($checks, static function (array $left, array $right): int {
         </div>
 
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title mb-0">Sicherheitsprüfungen</h3></div>
+            <div class="card-header"><h2 class="card-title mb-0">Sicherheitsprüfungen</h2></div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table security-table-modern">
                     <thead><tr><th>Prüfung</th><th>Status</th><th>Details</th></tr></thead>
@@ -81,7 +81,7 @@ usort($checks, static function (array $left, array $right): int {
 
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <h3 class="card-title mb-0">Audit-Log (letzte 50 Einträge)</h3>
+                <h2 class="card-title mb-0">Audit-Log (letzte 50 Einträge)</h2>
                 <div class="d-flex gap-2 flex-wrap">
                     <input type="search" class="form-control form-control-sm" id="securityAuditSearch" aria-label="Audit-Log durchsuchen" placeholder="Suche..." style="min-width: 180px;">
                     <select class="form-select form-select-sm" id="securityAuditType" aria-label="Nach Aktionstyp filtern">

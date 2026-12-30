@@ -16,7 +16,7 @@ $marketplaceEnabled = \CMS\Services\AdminMenu\AdminMenuService::getInstance()->i
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Plugins</div>
-                <h2 class="page-title mb-1">Plugin-Verwaltung</h2>
+                <h1 class="page-title mb-1">Plugin-Verwaltung</h1>
                 <div class="content-listing-header__meta">
                     <span>Installiert: <?php echo (int)($stats['total'] ?? 0); ?></span>
                     <span>Aktiv: <?php echo (int)($stats['active'] ?? 0); ?></span>
@@ -81,7 +81,7 @@ require __DIR__ . '/../partials/flash-alert.php';
     <div class="col-12 col-xxl-9">
         <div class="card admin-content-card">
             <div class="card-header">
-                <h3 class="card-title">Installierte Plugins</h3>
+                <h2 class="card-title">Installierte Plugins</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
@@ -199,7 +199,7 @@ require __DIR__ . '/../partials/flash-alert.php';
     <div class="col-12 col-xxl-3">
         <div class="card h-100 admin-content-card">
             <div class="card-header">
-                <h3 class="card-title">Schnellzugriff</h3>
+                <h2 class="card-title">Schnellzugriff</h2>
             </div>
             <div class="card-body d-flex flex-column gap-3">
                 <?php if ($marketplaceEnabled): ?>

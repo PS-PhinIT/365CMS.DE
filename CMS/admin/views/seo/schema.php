@@ -20,7 +20,7 @@ $renderer = $schema['renderer'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">Strukturierte Daten</h2>
+                <h1 class="page-title">Strukturierte Daten</h1>
             </div>
         </div>
     </div>
@@ -41,7 +41,7 @@ $renderer = $schema['renderer'] ?? [];
             <div class="col-lg-7">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Schema-Standards</h3>
+                        <h2 class="card-title">Schema-Standards</h2>
                     </div>
                     <div class="card-body">
                         <form method="post" class="row g-3">
@@ -60,7 +60,7 @@ $renderer = $schema['renderer'] ?? [];
             <div class="col-lg-5">
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">Renderer &amp; Migration</h3>
+                        <h2 class="card-title mb-0">Renderer &amp; Migration</h2>
                         <span class="badge <?= (($renderer['status'] ?? '') === 'aktiv') ? 'bg-success' : 'bg-danger' ?>">
                             <?= htmlspecialchars((string) ($renderer['status'] ?? 'unbekannt')) ?>
                         </span>
@@ -75,7 +75,7 @@ $renderer = $schema['renderer'] ?? [];
 
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Unterstützte Typen</h3>
+                        <h2 class="card-title">Unterstützte Typen</h2>
                     </div>
                     <div class="card-body d-flex flex-wrap gap-2">
                         <?php foreach ($supportedTypes as $type): ?>
@@ -90,7 +90,7 @@ $renderer = $schema['renderer'] ?? [];
             <div class="col-lg-6">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Typ-Verteilung</h3>
+                        <h2 class="card-title">Typ-Verteilung</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table card-table table-vcenter">
@@ -115,7 +115,7 @@ $renderer = $schema['renderer'] ?? [];
             <div class="col-lg-6">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Migration-Hinweise</h3>
+                        <h2 class="card-title">Migration-Hinweise</h2>
                     </div>
                     <div class="card-body">
                         <div class="mb-3">

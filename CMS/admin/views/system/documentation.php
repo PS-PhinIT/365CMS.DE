@@ -260,7 +260,7 @@ if (!function_exists('cms_admin_documentation_view_render_sync_card')) {
         <div class="card mb-3">
             <div class="card-body">
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                    <h3 class="card-title mb-0"><?= $escape($title) ?></h3>
+                    <h2 class="card-title mb-0"><?= $escape($title) ?></h2>
                     <span class="badge <?= $canSync ? 'bg-success-lt' : 'bg-secondary-lt' ?>"><?= $escape($syncStatus['label'] ?? '') ?></span>
                 </div>
                 <?php if (!$installed): ?>
@@ -300,7 +300,7 @@ if (!function_exists('cms_admin_documentation_view_render_tree')) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">System &amp; Doku</div>
-                <h2 class="page-title">Dokumentation</h2>
+                <h1 class="page-title">Dokumentation</h1>
                 <div class="text-secondary mt-1">Handbuch und Entwicklerdokumentation zu 365CMS aus dem Ordner <code>/DOC</code>.</div>
             </div>
         </div>
@@ -358,7 +358,7 @@ if (!function_exists('cms_admin_documentation_view_render_tree')) {
                     <div class="card">
                         <div class="card-header">
                             <div>
-                                <h3 class="card-title mb-1"><?= htmlspecialchars($selectedTitle, ENT_QUOTES, 'UTF-8') ?></h3>
+                                <h2 class="card-title mb-1"><?= htmlspecialchars($selectedTitle, ENT_QUOTES, 'UTF-8') ?></h2>
                                 <?php if ($selectedPath !== ''): ?>
                                     <div class="text-secondary small"><code><?= htmlspecialchars($selectedPath, ENT_QUOTES, 'UTF-8') ?></code></div>
                                 <?php endif; ?>

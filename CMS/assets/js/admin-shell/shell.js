@@ -13,6 +13,7 @@ import { initSiteSwitcher } from 'cms-admin/site-switcher.js';
 import { initUserMenu } from 'cms-admin/user-menu.js';
 import { recordRecentLink } from 'cms-admin/recent-links.js';
 import { initToolbar } from 'cms-admin/toolbar.js';
+import { initCommandPalette } from 'cms-admin/command-palette.js';
 
 function run(name, callback) {
     try {
@@ -35,6 +36,7 @@ if (sidebar) {
     run('Site-Wechsler', () => initSiteSwitcher(sidebar, client));
     run('Benutzermenü', () => initUserMenu(sidebar, client));
     run('Toolbar', () => initToolbar(document.querySelector('[data-cms-toolbar]'), client));
+    run('Befehlspalette', () => initCommandPalette(document.querySelector('[data-cms-command-palette]'), client));
 }
 
 run('Zuletzt genutzt', recordRecentLink);

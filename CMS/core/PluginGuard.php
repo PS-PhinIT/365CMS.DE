@@ -211,16 +211,40 @@ final class PluginGuard
     /** Plugin, zu dem eine Datei gehört, sonst null. */
     public static function slugFromPath(string $file): ?string
     {
-        if (!defined('PLUGIN_PATH') || $file === '') {
+        return defined('PLUGIN_PATH') ? (self::locate($file, (string) PLUGIN_PATH)['slug'] ?? null) : null;
+    }
+
+    /**
+     * Plugin oder Theme, zu dem eine Datei gehört, sonst null (4.5.0). `file` ist der Pfad innerhalb seines Ordners.
+     *
+     * @return array{type: 'plugin'|'theme', slug: string, file: string}|null
+     */
+    public static function ownerFromPath(string $file): ?array
+    {
+        foreach (['plugin' => 'PLUGIN_PATH', 'theme' => 'THEME_PATH'] as $type => $constant) {
+            $found = defined($constant) ? self::locate($file, (string) constant($constant)) : null;
+            if ($found !== null) {
+                return ['type' => $type] + $found;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{slug: string, file: string}|null */
+    private static function locate(string $file, string $path): ?array
+    {
+        if ($file === '') {
             return null;
         }
         $file = str_replace('\\', '/', $file);
-        foreach (array_unique([(string) PLUGIN_PATH, (string) realpath((string) PLUGIN_PATH)]) as $root) {
+        foreach (array_unique([$path, (string) realpath($path)]) as $root) {
             $root = rtrim(str_replace('\\', '/', $root), '/');
             if ($root !== '' && str_starts_with($file, $root . '/')) {
-                $slug = strtolower(explode('/', substr($file, strlen($root) + 1), 2)[0]);
+                [$folder, $rest] = array_pad(explode('/', substr($file, strlen($root) + 1), 2), 2, '');
+                $slug = strtolower($folder);
 
-                return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $slug) === 1 ? $slug : null;
+                return preg_match('/^[a-z0-9][a-z0-9_-]*$/', $slug) === 1 ? ['slug' => $slug, 'file' => $rest] : null;
             }
         }
 

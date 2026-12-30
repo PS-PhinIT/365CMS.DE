@@ -7,7 +7,7 @@ if (!defined('ABSPATH')) {
 ?>
 <div class="col-lg-8">
     <div class="card mb-3">
-        <div class="card-header"><h3 class="card-title">Basisdaten</h3></div>
+        <div class="card-header"><h2 class="card-title">Basisdaten</h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-7">
@@ -32,7 +32,7 @@ if (!defined('ABSPATH')) {
     </div>
 
     <div class="card mb-3">
-        <div class="card-header"><h3 class="card-title">Template-Meta & Beschriftungen</h3></div>
+        <div class="card-header"><h2 class="card-title">Template-Meta & Beschriftungen</h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-6">
@@ -80,7 +80,7 @@ if (!defined('ABSPATH')) {
     </div>
 
     <div class="card mb-3">
-        <div class="card-header"><h3 class="card-title">Farben & Flächen</h3></div>
+        <div class="card-header"><h2 class="card-title">Farben & Flächen</h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-6"><label for="fld-template_color_hero_start" class="form-label">Hero Verlauf Start</label><input id="fld-template_color_hero_start" type="color" class="form-control form-control-color" name="template_color_hero_start" value="<?php echo htmlspecialchars((string)($templateColors['hero_start'] ?? '#1f2937')); ?>"></div>
@@ -97,7 +97,7 @@ if (!defined('ABSPATH')) {
     </div>
 
     <div class="card mb-3">
-        <div class="card-header"><h3 class="card-title">Navigation & TOC</h3></div>
+        <div class="card-header"><h2 class="card-title">Navigation & TOC</h2></div>
         <div class="card-body">
             <label class="form-check form-switch mb-2">
                 <input class="form-check-input" type="checkbox" name="template_toc_enabled" value="1" <?php echo !empty($template['navigation']['toc_enabled']) ? 'checked' : ''; ?>>
@@ -108,7 +108,7 @@ if (!defined('ABSPATH')) {
     </div>
 
     <div class="card mb-3">
-        <div class="card-header"><h3 class="card-title">Kachel-Schema</h3></div>
+        <div class="card-header"><h2 class="card-title">Kachel-Schema</h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-4">
@@ -219,7 +219,7 @@ if (!defined('ABSPATH')) {
 
     <div class="card mb-3">
         <div class="card-header d-flex align-items-center justify-content-between">
-            <h3 class="card-title mb-0">Starter-Kacheln</h3>
+            <h2 class="card-title mb-0">Starter-Kacheln</h2>
             <button type="button" class="btn btn-outline-primary btn-sm" id="addStarterCard">Starter-Kachel hinzufügen</button>
         </div>
         <div class="card-body p-0">
@@ -230,7 +230,7 @@ if (!defined('ABSPATH')) {
 
     <div class="card mb-3">
         <div class="card-header d-flex align-items-center justify-content-between">
-            <h3 class="card-title mb-0">Header-Links</h3>
+            <h2 class="card-title mb-0">Header-Links</h2>
             <button type="button" class="btn btn-outline-primary btn-sm" id="addTemplateLink">Link hinzufügen</button>
         </div>
         <div class="card-body p-0">
@@ -241,7 +241,7 @@ if (!defined('ABSPATH')) {
 
     <div class="card mb-3">
         <div class="card-header d-flex align-items-center justify-content-between">
-            <h3 class="card-title mb-0">Designbereiche</h3>
+            <h2 class="card-title mb-0">Designbereiche</h2>
             <button type="button" class="btn btn-outline-primary btn-sm" id="addTemplateSection">Bereich hinzufügen</button>
         </div>
         <div class="card-body p-0">

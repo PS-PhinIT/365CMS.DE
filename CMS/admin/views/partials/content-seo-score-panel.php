@@ -24,7 +24,7 @@ $hintBadgeContainerId = trim((string) ($seoScorePanel['hintBadgeContainerId'] ??
 <details class="card cms-edit-card cms-seo-score-panel cms-collapsible-card">
     <summary class="card-header cms-collapsible-card__summary">
         <div class="d-flex align-items-center justify-content-between w-100">
-            <h3 class="card-title mb-0">SEO-Score &amp; Checkliste</h3>
+            <h2 class="card-title mb-0">SEO-Score &amp; Checkliste</h2>
             <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-danger-lt text-danger" id="<?php echo htmlspecialchars((string)($seoScorePanel['badgeId'] ?? '')); ?>">Rot</span>
                 <strong class="h2 mb-0" id="<?php echo htmlspecialchars((string)($seoScorePanel['scoreLabelId'] ?? '')); ?>">0</strong>

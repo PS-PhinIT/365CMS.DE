@@ -41,7 +41,7 @@ $exConfig = [
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $exT('exchange.pretitle'); ?></div>
-                <h2 class="page-title mb-1"><?php echo $exT('exchange.title'); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $exT('exchange.title'); ?></h1>
                 <div class="content-listing-header__meta"><span><?php echo $exT('exchange.intro'); ?></span></div>
             </div>
         </div>
@@ -60,7 +60,7 @@ $exConfig = [
         <div class="row row-cards">
             <div class="col-lg-6">
                 <form class="card h-100" id="exchange-export-form" data-exchange-export>
-                    <div class="card-header"><h3 class="card-title"><?php echo $exT('exchange.export.title'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?php echo $exT('exchange.export.title'); ?></h2></div>
                     <div class="card-body">
                         <fieldset class="mb-3">
                             <legend class="form-label"><?php echo $exT('exchange.export.types'); ?></legend>
@@ -109,7 +109,7 @@ $exConfig = [
                     <form class="card h-100" method="post" action="/admin/content-exchange" enctype="multipart/form-data">
                         <input type="hidden" name="csrf_token" value="<?php echo $exEsc($csrfToken); ?>">
                         <input type="hidden" name="action" value="upload">
-                        <div class="card-header"><h3 class="card-title"><?php echo $exT('exchange.import.title'); ?></h3></div>
+                        <div class="card-header"><h2 class="card-title"><?php echo $exT('exchange.import.title'); ?></h2></div>
                         <div class="card-body">
                             <p class="text-secondary"><?php echo $exT('exchange.import.intro'); ?></p>
                             <label class="form-label required" for="exArchive"><?php echo $exT('exchange.import.file', (int) ($data['max_mb'] ?? 256)); ?></label>
@@ -123,7 +123,7 @@ $exConfig = [
                 <?php else: ?>
                     <form class="card h-100" data-exchange-import>
                         <div class="card-header">
-                            <h3 class="card-title"><?php echo $exT('exchange.import.preview_title'); ?></h3>
+                            <h2 class="card-title"><?php echo $exT('exchange.import.preview_title'); ?></h2>
                         </div>
                         <div class="card-body">
                             <p class="small text-secondary mb-2"><?php echo $exT('exchange.import.source', (string) ($exManifest['site_url'] ?? '?'), (string) ($exManifest['cms_version'] ?? '?'), (string) ($exManifest['schema_version'] ?? '?'), (string) date('d.m.Y H:i', (int) strtotime((string) ($exManifest['created_at'] ?? 'now')))); ?></p>

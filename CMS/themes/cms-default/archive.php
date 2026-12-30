@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 $posts        = $posts        ?? [];
-// Audit 4.3.6 (CORE-04): Titel, Auszug und Slug in der Sprache der Seite (unter /en aus title_en, excerpt_en, slug_en).
+// Audit 4.3.6 (CORE-04): Titel, Auszug und Slug in der Sprache der Seite.
 $posts = meridian_localize_post_rows(is_array($posts) ? array_values($posts) : []);
 $total        = $total        ?? 0;
 $currentPage  = $currentPage  ?? 1;

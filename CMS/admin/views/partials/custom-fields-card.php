@@ -79,7 +79,7 @@ $cfConfig = [
 ?>
 <details class="card cms-edit-card cms-collapsible-card cms-custom-fields-card" id="customFieldsCard">
     <summary class="card-header cms-collapsible-card__summary">
-        <h3 class="card-title mb-0">Eigene Felder</h3>
+        <h2 class="card-title mb-0">Eigene Felder</h2>
         <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
     </summary>
     <div class="card-body">
@@ -116,7 +116,7 @@ $cfConfig = [
                                 <summary><?= $cfE($cfSection->name) ?></summary>
                         <?php elseif ($cfSection !== null): ?>
                             <section class="cms-cf-tab" data-cf-section data-cf-tab="<?= $cfE($cfSection->name) ?>">
-                                <h4 class="cms-cf-tab__title"><?= $cfE($cfSection->name) ?></h4>
+                                <h3 class="h4 cms-cf-tab__title"><?= $cfE($cfSection->name) ?></h3>
                         <?php endif; ?>
                         <?php if ($cfSection !== null && $cfSection->helpText !== ''): ?><p class="form-hint mt-0"><?= $cfE($cfSection->helpText) ?></p><?php endif; ?>
                         <div class="row g-3<?= $cfSection === null ? ' mb-3' : '' ?>">

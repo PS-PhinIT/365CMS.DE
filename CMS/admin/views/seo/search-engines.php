@@ -73,7 +73,7 @@ if ($indexNowReady) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">Suchmaschinen</h2>
+                <h1 class="page-title">Suchmaschinen</h1>
             </div>
         </div>
     </div>
@@ -133,7 +133,7 @@ if ($indexNowReady) {
             <div class="col-lg-5">
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Einstellungen</h3>
+                        <h2 class="card-title">Einstellungen</h2>
                     </div>
                     <div class="card-body">
                         <form method="post" class="row g-3">
@@ -279,7 +279,7 @@ if ($indexNowReady) {
             <div class="col-lg-7">
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">IndexNow-Key erzeugen</h3>
+                        <h2 class="card-title mb-0">IndexNow-Key erzeugen</h2>
                         <span class="badge <?= !empty($indexNow['key_file_directory_writable']) ? 'bg-success' : 'bg-warning' ?>">
                             Root <?= !empty($indexNow['key_file_directory_writable']) ? 'beschreibbar' : 'schreibgeschützt' ?>
                         </span>
@@ -329,7 +329,7 @@ if ($indexNowReady) {
 
                 <div class="card">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">IndexNow-Prüfung</h3>
+                        <h2 class="card-title mb-0">IndexNow-Prüfung</h2>
                         <div class="d-flex flex-wrap gap-2 justify-content-end">
                             <span class="badge <?= !empty($indexNow['key_available']) ? 'bg-success' : 'bg-warning' ?>">
                                 API-Key <?= !empty($indexNow['key_available']) ? 'vorhanden' : 'fehlt' ?>
@@ -489,7 +489,7 @@ if ($indexNowReady) {
             <div class="col-lg-7">
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">URLs manuell melden</h3>
+                        <h2 class="card-title mb-0">URLs manuell melden</h2>
                         <div class="d-flex flex-wrap gap-2 justify-content-end">
                             <span class="badge <?= $indexNowKeyValid ? 'bg-success' : 'bg-warning' ?>">
                                 IndexNow <?= $indexNowKeyValid ? 'bereit' : 'ohne Key' ?>
@@ -537,7 +537,7 @@ if ($indexNowReady) {
 
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h3 class="card-title">Kürzlich veröffentlichte Inhalte melden</h3>
+                        <h2 class="card-title">Kürzlich veröffentlichte Inhalte melden</h2>
                     </div>
                     <div class="card-body">
                         <?php $recentContentAnyTargetAvailable = $indexNowKeyValid || $googleTokenAvailable; ?>
@@ -583,7 +583,7 @@ if ($indexNowReady) {
 
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Google: URL aus dem Index entfernen</h3>
+                        <h2 class="card-title">Google: URL aus dem Index entfernen</h2>
                     </div>
                     <div class="card-body">
                         <form method="post" class="row g-3" data-cms-confirm="URL wirklich bei Google zur Entfernung aus dem Index melden?">
@@ -609,7 +609,7 @@ if ($indexNowReady) {
             <div class="col-lg-5">
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">Automatische Meldung</h3>
+                        <h2 class="card-title mb-0">Automatische Meldung</h2>
                         <span class="badge <?= $autoSubmitEnabled ? 'bg-success' : 'bg-secondary' ?>"><?= $autoSubmitEnabled ? 'aktiv' : 'aus' ?></span>
                     </div>
                     <div class="card-body">
@@ -669,7 +669,7 @@ if ($indexNowReady) {
 
                 <div class="card mb-4">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0">Google Indexing API</h3>
+                        <h2 class="card-title mb-0">Google Indexing API</h2>
                         <span class="badge <?= $googleTokenAvailable ? 'bg-success' : 'bg-secondary' ?>">Token <?= $googleTokenAvailable ? 'gespeichert' : 'fehlt' ?></span>
                     </div>
                     <div class="card-body">
@@ -702,7 +702,7 @@ if ($indexNowReady) {
 
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h3 class="card-title">Suchmaschinen im Überblick</h3>
+                        <h2 class="card-title">Suchmaschinen im Überblick</h2>
                     </div>
                     <div class="card-body">
                         <div class="table-responsive mb-3">
@@ -756,7 +756,7 @@ if ($indexNowReady) {
 
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">IndexNow-Protokoll</h3>
+                        <h2 class="card-title">IndexNow-Protokoll</h2>
                     </div>
                     <div class="card-body">
                         <ul class="small mb-3 ps-3">

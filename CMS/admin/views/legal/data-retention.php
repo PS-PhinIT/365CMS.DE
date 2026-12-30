@@ -40,7 +40,7 @@ $retentionFormatDays = static function (int $days): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $retentionEsc(__('retention.pretitle')); ?></div>
-                <h2 class="page-title mb-1"><?php echo $retentionEsc(__('retention.page_title')); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $retentionEsc(__('retention.page_title')); ?></h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo $retentionEsc(sprintf(__('retention.meta.rules'), (int) ($retentionSummary['total'] ?? 0))); ?></span>
                     <span><?php echo $retentionEsc(sprintf(__('retention.meta.active'), (int) ($retentionSummary['active'] ?? 0))); ?></span>
@@ -178,7 +178,7 @@ $retentionFormatDays = static function (int $days): string {
 
         <div class="card mb-4" id="<?php echo $retentionEsc($retentionCommentIpAnchor); ?>">
             <div class="card-header">
-                <h3 class="card-title"><?php echo $retentionEsc(__('retention.comment_ips.title')); ?></h3>
+                <h2 class="card-title"><?php echo $retentionEsc(__('retention.comment_ips.title')); ?></h2>
             </div>
             <div class="card-body">
                 <p class="text-secondary"><?php echo $retentionEsc(__('retention.comment_ips.help')); ?></p>

@@ -861,7 +861,7 @@ class MemberService
         $table = $this->prefix . 'sessions';
         try {
             $rows = $this->db->get_results(
-                "SELECT id, user_id, ip_address, user_agent, last_activity, expires_at FROM {$table} WHERE user_id = ? AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY last_activity DESC LIMIT 50",
+                "SELECT id, user_id, ip_address, user_agent, last_activity, expires_at FROM {$table} WHERE user_id = ? AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY last_activity DESC, id DESC LIMIT 50",
                 [$userId]
             );
             return (array)$rows;

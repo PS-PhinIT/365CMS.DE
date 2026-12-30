@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
         <div class="row align-items-center">
             <div class="col">
                 <div class="page-pretitle">Themes &amp; Design</div>
-                <h2 class="page-title">🎨 Theme Customizer</h2>
+                <h1 class="page-title">🎨 Theme Customizer</h1>
                 <div class="text-secondary mt-1">Passe das Aussehen deines Themes an.</div>
             </div>
             <div class="col-auto ms-auto d-print-none">
@@ -53,7 +53,7 @@ if (!defined('ABSPATH')) {
                     <?php if (isset($config[$activeTab])): ?>
                         <?php $currentSection = $config[$activeTab]; ?>
                         <div class="admin-card">
-                            <h3><?php echo htmlspecialchars((string) $currentSection['title']); ?></h3>
+                            <h2 class="h3"><?php echo htmlspecialchars((string) $currentSection['title']); ?></h2>
 
                             <?php foreach ($currentSection['sections'] as $fieldKey => $field): ?>
                                 <?php

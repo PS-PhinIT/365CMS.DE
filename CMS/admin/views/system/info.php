@@ -89,7 +89,7 @@ $normalizeSecurityValue = static function (string $value): string {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Übersicht</h2>
+                <h1 class="page-title">Übersicht</h1>
                 <div class="text-secondary mt-1">Versionsstand, Infrastruktur, Sicherheitsüberblick und Systemkennzahlen auf einen Blick.</div>
             </div>
         </div>
@@ -119,7 +119,7 @@ $normalizeSecurityValue = static function (string $value): string {
         <div class="row row-deck row-cards mb-4">
             <div class="col-md-6 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Laufzeit &amp; Server</h3></div>
+                    <div class="card-header"><h2 class="card-title">Laufzeit &amp; Server</h2></div>
                     <div class="card-body">
                         <div class="datagrid">
                             <div class="datagrid-item"><div class="datagrid-title">Webserver</div><div class="datagrid-content"><?php echo htmlspecialchars((string)($system['server_software'] ?? ($_SERVER['SERVER_SOFTWARE'] ?? '-'))); ?></div></div>
@@ -135,7 +135,7 @@ $normalizeSecurityValue = static function (string $value): string {
 
             <div class="col-md-6 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">PHP-Konfiguration</h3></div>
+                    <div class="card-header"><h2 class="card-title">PHP-Konfiguration</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-sm">
                             <tbody>
@@ -153,7 +153,7 @@ $normalizeSecurityValue = static function (string $value): string {
 
             <div class="col-md-6 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Datenbank-Überblick</h3></div>
+                    <div class="card-header"><h2 class="card-title">Datenbank-Überblick</h2></div>
                     <div class="card-body">
                         <div class="datagrid">
                             <div class="datagrid-item"><div class="datagrid-title">Status</div><div class="datagrid-content"><span class="badge bg-<?php echo !empty($database['connected']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($database['connected']) ? 'Verbunden' : 'Offline'; ?></span></div></div>
@@ -172,7 +172,7 @@ $normalizeSecurityValue = static function (string $value): string {
             <?php if (!empty($statistics)): ?>
                 <div class="col-md-6 col-xl-4">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">CMS-Statistiken</h3></div>
+                        <div class="card-header"><h2 class="card-title">CMS-Statistiken</h2></div>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table table-sm">
                                 <tbody>
@@ -192,7 +192,7 @@ $normalizeSecurityValue = static function (string $value): string {
             <?php if (!empty($security)): ?>
                 <div class="col-md-6 col-xl-4">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">Sicherheitsstatus</h3></div>
+                        <div class="card-header"><h2 class="card-title">Sicherheitsstatus</h2></div>
                         <div class="card-body">
                             <div class="list-group list-group-flush">
                                 <?php foreach ($securityHighlights as $label => $value): ?>
@@ -216,7 +216,7 @@ $normalizeSecurityValue = static function (string $value): string {
             <?php if (!empty($permissions)): ?>
                 <div class="col-md-6 col-xl-4">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">Dateiberechtigungen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Dateiberechtigungen</h2></div>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table table-sm">
                                 <thead><tr><th>Verzeichnis</th><th>Lesbar</th><th>Schreibbar</th></tr></thead>
@@ -244,7 +244,7 @@ $normalizeSecurityValue = static function (string $value): string {
             <?php if (!empty($directories)): ?>
                 <div class="col-md-6 col-xl-4">
                     <div class="card h-100">
-                        <div class="card-header"><h3 class="card-title">Verzeichnisgrößen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Verzeichnisgrößen</h2></div>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table table-sm">
                                 <thead><tr><th>Verzeichnis</th><th>Größe</th></tr></thead>
@@ -280,7 +280,7 @@ $normalizeSecurityValue = static function (string $value): string {
                 <div class="col-lg-8">
                     <div class="card">
                         <div class="card-header">
-                            <h3 class="card-title"><?php echo $envE(__('environment.extensions_title')); ?></h3>
+                            <h2 class="card-title"><?php echo $envE(__('environment.extensions_title')); ?></h2>
                             <div class="card-actions text-secondary small">
                                 <?php if ($envMissing['required'] > 0): ?>
                                     <span class="badge bg-red-lt"><?php echo $envE(sprintf(__('environment.missing_required'), $envMissing['required'])); ?></span>
@@ -327,7 +327,7 @@ $normalizeSecurityValue = static function (string $value): string {
                     <div class="row row-cards">
                         <div class="col-12">
                             <div class="card">
-                                <div class="card-header"><h3 class="card-title"><?php echo $envE(__('environment.database_title')); ?></h3></div>
+                                <div class="card-header"><h2 class="card-title"><?php echo $envE(__('environment.database_title')); ?></h2></div>
                                 <div class="card-body">
                                     <div class="datagrid">
                                         <div class="datagrid-item"><div class="datagrid-title"><?php echo $envE(__('environment.db_product')); ?></div><div class="datagrid-content"><?php echo $envE(($envDb['product'] ?? '') !== '' ? $envDb['product'] : '–'); ?></div></div>
@@ -340,7 +340,7 @@ $normalizeSecurityValue = static function (string $value): string {
                         </div>
                         <div class="col-12">
                             <div class="card">
-                                <div class="card-header"><h3 class="card-title">OPcache</h3></div>
+                                <div class="card-header"><h2 class="card-title">OPcache</h2></div>
                                 <div class="card-body">
                                     <div class="datagrid">
                                         <div class="datagrid-item"><div class="datagrid-title"><?php echo $envE(__('environment.col_status')); ?></div><div class="datagrid-content">

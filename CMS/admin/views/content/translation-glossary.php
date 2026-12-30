@@ -27,7 +27,7 @@ $tgPage = static fn (int $page): string => $tgE(TranslationsModule::glossaryUrl(
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
                 <div class="page-pretitle"><a href="<?= $tgRoute ?>">Übersetzungen</a></div>
-                <h2 class="page-title mb-0">Fachglossar</h2>
+                <h1 class="page-title mb-0">Fachglossar</h1>
             </div>
             <?php if ($data['total'] > 0): ?><a class="btn btn-outline-secondary" href="<?= $tgE(TranslationsModule::glossaryUrl(['export' => 'csv'])) ?>">Als CSV laden</a><?php endif; ?>
         </div>
@@ -46,7 +46,7 @@ $tgPage = static fn (int $page): string => $tgE(TranslationsModule::glossaryUrl(
             <input type="hidden" name="action" value="save_glossary">
             <input type="hidden" name="term" value="<?= $tgE($tgId) ?>">
             <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::glossaryUrl(['id' => $tgId])) ?>
-            <div class="card-header"><h3 class="card-title"><?= $tgId !== '' ? 'Begriff bearbeiten' : 'Neuer Begriff' ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $tgId !== '' ? 'Begriff bearbeiten' : 'Neuer Begriff' ?></h2></div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-6">
@@ -78,7 +78,7 @@ $tgPage = static fn (int $page): string => $tgE(TranslationsModule::glossaryUrl(
 
         <div class="card mb-4">
             <div class="card-header d-flex flex-wrap justify-content-between gap-2">
-                <h3 class="card-title"><?= (int) $data['total'] ?> von höchstens <?= TranslationGlossary::MAX_TERMS ?> Begriffen</h3>
+                <h2 class="card-title"><?= (int) $data['total'] ?> von höchstens <?= TranslationGlossary::MAX_TERMS ?> Begriffen</h2>
                 <form method="get" action="<?= $tgRoute ?>" class="d-flex gap-2">
                     <input type="hidden" name="action" value="glossary">
                     <input class="form-control form-control-sm" type="search" name="q" maxlength="100" value="<?= $tgE($data['search']) ?>" aria-label="Begriff suchen">
@@ -135,7 +135,7 @@ $tgPage = static fn (int $page): string => $tgE(TranslationsModule::glossaryUrl(
         <form method="post" action="<?= $tgRoute ?>" enctype="multipart/form-data" class="card">
             <?= $tgCsrf ?>
             <input type="hidden" name="action" value="import_glossary">
-            <div class="card-header"><h3 class="card-title">Aus CSV einlesen</h3></div>
+            <div class="card-header"><h2 class="card-title">Aus CSV einlesen</h2></div>
             <div class="card-body">
                 <label class="form-label required" for="tgFile">CSV-Datei</label>
                 <input class="form-control" type="file" id="tgFile" name="glossary_csv" accept=".csv,.txt" required>

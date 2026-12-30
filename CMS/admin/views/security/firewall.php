@@ -46,7 +46,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Sicherheit</div>
-                <h2 class="page-title">Firewall</h2>
+                <h1 class="page-title">Firewall</h1>
             </div>
         </div>
     </div>
@@ -124,7 +124,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Härtung</p>
-                            <h3 class="card-title">Sicherheitsbaseline & Firewall-Diagnose</h3>
+                            <h2 class="card-title">Sicherheitsbaseline & Firewall-Diagnose</h2>
                             <div class="card-title-meta">Profile für Entwicklung, Staging und Produktion mit read-only Diff gegen den aktuellen Zustand. Anwendung ist optional und POST-geschützt.</div>
                         </div>
                     </div>
@@ -224,7 +224,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Runtime</p>
-                            <h3 class="card-title">Firewall-Einstellungen</h3>
+                            <h2 class="card-title">Firewall-Einstellungen</h2>
                             <div class="card-title-meta">Globale Limits, Logging und das Vorschaufenster für Simulationsregeln.</div>
                         </div>
                     </div>
@@ -283,7 +283,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Regelpflege</p>
-                            <h3 class="card-title">Neue Regel hinzufügen</h3>
+                            <h2 class="card-title">Neue Regel hinzufügen</h2>
                             <div class="card-title-meta">Block- und Allow-Regeln mit sauber getrenntem Modus für Simulation oder Enforce.</div>
                         </div>
                     </div>
@@ -362,7 +362,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Client-IP</p>
-                            <h3 class="card-title">Proxy / CDN & Client-IP</h3>
+                            <h2 class="card-title">Proxy / CDN & Client-IP</h2>
                             <div class="card-title-meta">Hinter einem CDN oder Reverse Proxy (Cloudflare, Hoster-CDN wie Hostinger, Load Balancer) sieht der Server nur die Proxy-Adresse. Ohne vertrauenswürdigen Proxy teilen sich Besucher Rate-Limits und Sperren.</div>
                         </div>
                     </div>
@@ -416,7 +416,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                             </div>
                             <div class="col-lg-7">
                                 <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
-                                    <h4 class="mb-0">Erkannte, nicht vertrauenswürdige Proxys</h4>
+                                    <h3 class="h4 mb-0">Erkannte, nicht vertrauenswürdige Proxys</h3>
                                     <?php if ($proxyCandidates !== []): ?>
                                         <form method="post">
                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? '', ENT_QUOTES, 'UTF-8'); ?>">
@@ -487,7 +487,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Vorschau</p>
-                            <h3 class="card-title mb-0">Treffervorschau für Simulationsregeln</h3>
+                            <h2 class="card-title mb-0">Treffervorschau für Simulationsregeln</h2>
                             <div class="card-title-meta">Read-only Auswertung der letzten <?php echo $simulationWindowHours; ?> Stunden.</div>
                         </div>
                     </div>
@@ -557,7 +557,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Runtime-Log</p>
-                            <h3 class="card-title">Letzte geblockte Requests</h3>
+                            <h2 class="card-title">Letzte geblockte Requests</h2>
                             <div class="card-title-meta">Geblockte oder rate-limitierte Requests als schnelle Betriebsübersicht.</div>
                         </div>
                     </div>
@@ -599,7 +599,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Regelbestand</p>
-                            <h3 class="card-title">Aktive Regeln</h3>
+                            <h2 class="card-title">Aktive Regeln</h2>
                             <div class="card-title-meta">Modus, Treffer, Ablauf und direkte Aktionen pro Firewall-Regel.</div>
                         </div>
                     </div>

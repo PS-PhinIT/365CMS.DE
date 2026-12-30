@@ -250,6 +250,10 @@ final class ContentExpiryService
 
             return true;
         } catch (\Throwable $e) {
+            // In einer Transaktion muss der Aufrufer davon erfahren, sonst schriebe er nur die Hälfte (4.5.0).
+            if ($this->db->getPdo()->inTransaction()) {
+                throw $e;
+            }
             $this->logWarning('Ablauf-/Prüfdatum konnte nicht gespeichert werden.', $e);
 
             return false;
