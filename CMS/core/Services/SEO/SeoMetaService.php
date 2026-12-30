@@ -38,6 +38,17 @@ final class SeoMetaService
         $this->repository->saveContentMeta($contentType, $contentId, $data);
     }
 
+    /** @return array<string, mixed> geprüfte Werte, ohne zu schreiben (4.5.0) */
+    public function cleanValues(string $contentType, array $data): array
+    {
+        return $this->repository->cleanValues($contentType, $data);
+    }
+
+    public function forgetContentMeta(string $contentType, int $contentId): void
+    {
+        $this->repository->forgetContentMeta($contentType, $contentId);
+    }
+
     public function renderCurrentHeadTags(): string
     {
         return $this->headRenderer->renderCurrentHeadTags();

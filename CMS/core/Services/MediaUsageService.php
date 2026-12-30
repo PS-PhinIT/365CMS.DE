@@ -5,6 +5,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Json;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Media\ManagedPath;
 
 if (!defined('ABSPATH')) {
@@ -65,6 +66,14 @@ final class MediaUsageService
             'Beitrag',
             '/admin/posts?action=edit&id='
         );
+
+        // 4.5.0: Ein Bild, das bisher nur in der Arbeitsfassung steht, wird gebraucht.
+        $db = \CMS\Database::instance();
+        if (ContentDraftRepository::available($db)) {
+            $drafts = new ContentDraftRepository($db);
+            $this->collectUsagesForRows($usageMap, $lookup, $drafts->contentRows('post'), 'post', 'Beitrag', '/admin/posts?action=edit&id=');
+            $this->collectUsagesForRows($usageMap, $lookup, $drafts->contentRows('page'), 'page', 'Seite', '/admin/pages?action=edit&id=');
+        }
 
         $this->collectUsagesForRows(
             $usageMap,

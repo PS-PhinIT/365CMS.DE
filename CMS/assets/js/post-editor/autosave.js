@@ -4,8 +4,8 @@
  * Nur für gespeicherte Beiträge (ID > 0) und nur, wenn seit dem letzten Lauf etwas geändert wurde:
  * - Entwürfe: höchstens jede Minute wird der Entwurf selbst gespeichert (Server: TYPE_AUTOSAVE);
  *   der Server legt daraus höchstens alle 10 Minuten eine Revision an.
- * - Veröffentlichte/geplante/private Beiträge bleiben unverändert; höchstens alle 10 Minuten wird
- *   der Zwischenstand als Revision gesichert.
+ * - Veröffentlichte/geplante/private Beiträge bleiben unverändert; höchstens jede Minute landet der
+ *   Zwischenstand in der Arbeitsfassung (4.5.0), ohne deren Tabelle alle 10 Minuten als Revision.
  * Die Statusanzeige in der Kopfleiste zeigt „Gespeichert um HH:MM“ bzw. den Zwischenstand; sie ist
  * bewusst keine Live-Region (kein minütliches Vorlesen) – nur Fehler werden einmalig angesagt.
  */
@@ -18,6 +18,7 @@ const REVISION_INTERVAL_MS = 600000;
  * @param {HTMLFormElement} form
  * @param {{
  *   client: {post: Function},
+ *   contentDraft?: {texts: Record<string, string>, update: (result: object) => void}|null,
  *   guard?: {canAutosave: () => boolean, setVersion: (version: string) => void, refresh: () => Promise<void>}|null,
  *   statusText?: HTMLElement|null,
  *   statusContainer?: HTMLElement|null,
@@ -25,14 +26,14 @@ const REVISION_INTERVAL_MS = 600000;
  *   announce?: (message: string) => void,
  * }} options
  */
-export function initAutosave(form, { client, guard = null, statusText = null, statusContainer = null, onRevisions = null, announce = null }) {
+export function initAutosave(form, { client, contentDraft = null, guard = null, statusText = null, statusContainer = null, onRevisions = null, announce = null }) {
     const postId = Number.parseInt(form.dataset.postId || '0', 10) || 0;
     if (postId <= 0 || !client) {
         return null;
     }
 
     const isDraft = String(form.dataset.storedStatus || '') === 'draft';
-    const interval = isDraft ? DRAFT_INTERVAL_MS : REVISION_INTERVAL_MS;
+    const interval = isDraft || contentDraft ? DRAFT_INTERVAL_MS : REVISION_INTERVAL_MS;
     let pendingSince = 0;
     let changeSeq = 0;
     let lastRunAt = Date.now();
@@ -40,6 +41,8 @@ export function initAutosave(form, { client, guard = null, statusText = null, st
     let submitting = false;
     let controller = null;
     let failureAnnounced = false;
+    // Rückfrage offen: Erst das nächste Speichern von Hand kann sie beantworten.
+    let blocked = false;
     let submitResetTimer = 0;
     // Letzte zutreffende Statuszeile (vom Server gerendert bzw. nach erfolgreichem Autosave).
     let lastGoodText = statusText ? String(statusText.textContent || '') : '';
@@ -84,7 +87,7 @@ export function initAutosave(form, { client, guard = null, statusText = null, st
         pendingSince = 0;
         controller = new AbortController();
         statusContainer?.classList.add('is-saving');
-        setStatus(isDraft ? 'Speichert …' : 'Sichert Zwischenstand …');
+        setStatus(contentDraft ? contentDraft.texts.saving : (isDraft ? 'Speichert …' : 'Sichert Zwischenstand …'));
 
         const showLastGoodStatus = () => {
             setStatus(lastGoodText);
@@ -133,6 +136,15 @@ export function initAutosave(form, { client, guard = null, statusText = null, st
             return;
         }
 
+        if (contentDraft && ['draft_conflict', 'draft_changed', 'draft_missing'].includes(result.code)) {
+            keepPending();
+            blocked = true;
+            const reason = result.code === 'draft_missing' ? contentDraft.texts.missing : contentDraft.texts.conflict;
+            setStatus(reason, 'error');
+            announce?.(reason);
+            return;
+        }
+
         if (!result.success) {
             keepPending();
             const message = 'Autosave fehlgeschlagen: ' + String(result.error || 'Unbekannter Fehler.');
@@ -148,7 +160,16 @@ export function initAutosave(form, { client, guard = null, statusText = null, st
         const label = String(result.saved_at_label || '');
         guard?.setVersion(result.edit_version);
 
-        if (result.mode === 'saved') {
+        if (result.mode === 'draft' && contentDraft) {
+            contentDraft.update(result);
+            if (changeSeq === sequenceAtStart) {
+                window.cmsContentEditor?.markSaved?.();
+            }
+            lastGoodText = result.draft ? contentDraft.texts.saved.replace('%s', label) : contentDraft.texts.unchanged;
+            if (statusText && typeof result.saved_at === 'string') {
+                statusText.dataset.savedAt = result.saved_at;
+            }
+        } else if (result.mode === 'saved') {
             if (changeSeq === sequenceAtStart) {
                 window.cmsContentEditor?.markSaved?.();
             }
@@ -178,7 +199,7 @@ export function initAutosave(form, { client, guard = null, statusText = null, st
     }
 
     function tick() {
-        if (running || submitting || pendingSince === 0 || (guard && !guard.canAutosave())) {
+        if (running || submitting || blocked || pendingSince === 0 || (guard && !guard.canAutosave())) {
             return;
         }
         if (Date.now() - lastRunAt < interval) {

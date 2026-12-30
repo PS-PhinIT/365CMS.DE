@@ -324,6 +324,45 @@ final class EditLockService
     }
 
     /**
+     * Prüft vor dem Schreiben einer Arbeitsfassung (4.5.0), ob ein anderes Konto den Inhalt gerade bearbeitet. Änderungen am gespeicherten
+     * Stand sind dabei kein Grund zur Rückfrage, die gleicht ContentDraftService ab.
+     *
+     * @param array<string,mixed> $post nach „Trotzdem speichern“ mit FIELD_CONFIRM; dann geht die Bearbeitung auf dieses Konto über
+     * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null
+     */
+    public function lockConflict(string $type, int $id, array $post, int $userId): ?array
+    {
+        $lock = $this->acquire($type, $id, $userId);
+        if ($lock['state'] !== 'foreign') {
+            return null;
+        }
+        $current = $this->version($type, $id);
+        if (self::text($post, self::FIELD_CONFIRM) === $current) {
+            $this->takeOver($type, $id, $userId);
+
+            return null;
+        }
+
+        return $this->conflict($type, $id, $post, self::text($post, 'editor_locale') === 'en' ? 'en' : 'de', $current, false, $lock);
+    }
+
+    /**
+     * Rückfrage, weil sich der gespeicherte Stand seit dem Öffnen des Formulars geändert hat (4.5.0). Ob das der Eingabe widerspricht,
+     * entscheidet der Aufrufer.
+     *
+     * @param array<string,mixed> $post nach „Meine Fassung speichern“ mit FIELD_CONFIRM
+     * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null, wenn er schon bestätigt ist
+     */
+    public function changeConflict(string $type, int $id, array $post, int $userId): ?array
+    {
+        $current = $this->version($type, $id);
+
+        return self::text($post, self::FIELD_CONFIRM) === $current
+            ? null
+            : $this->conflict($type, $id, $post, self::text($post, 'editor_locale') === 'en' ? 'en' : 'de', $current, true, $this->describe($this->safeRow($type, $id), $userId));
+    }
+
+    /**
      * @param array<string,mixed> $post
      * @param array<string,mixed> $lock
      * @return array<string,mixed>

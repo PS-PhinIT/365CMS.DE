@@ -108,9 +108,29 @@ final class SeoMetaRepository
             throw new \InvalidArgumentException($tooLong);
         }
 
-        $payload = [
-            'content_type' => $contentType,
-            'content_id' => $contentId,
+        $payload = ['content_type' => $contentType, 'content_id' => $contentId] + $this->cleanValues($contentType, $data);
+
+        $existing = $this->db->get_row(
+            "SELECT id, og_image, twitter_image FROM {$this->prefix}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1",
+            [$contentType, $contentId]
+        );
+
+        $this->write($payload, (int) ($existing->id ?? 0));
+
+        if ((string) ($existing->og_image ?? '') !== $payload['og_image'] || (string) ($existing->twitter_image ?? '') !== $payload['twitter_image']) {
+            $this->refreshMediaUsage($contentType, $contentId);
+        }
+    }
+
+    /**
+     * Werte, wie sie gespeichert würden, ohne zu schreiben (4.5.0): Eine Arbeitsfassung enthält nur geprüfte Angaben.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed> Spalte => Wert
+     */
+    public function cleanValues(string $contentType, array $data): array
+    {
+        return [
             'canonical_url' => $this->sanitizeOptionalUrl((string) ($data['canonical_url'] ?? '')),
             'robots_index' => array_key_exists('robots_index', $data) ? (!empty($data['robots_index']) ? 1 : 0) : 1,
             'robots_follow' => array_key_exists('robots_follow', $data) ? (!empty($data['robots_follow']) ? 1 : 0) : 1,
@@ -130,17 +150,12 @@ final class SeoMetaRepository
             'sitemap_changefreq' => $this->sanitizeChangefreq((string) ($data['sitemap_changefreq'] ?? '')),
             'hreflang_group' => $this->sanitizeText((string) ($data['hreflang_group'] ?? ''), 120),
         ];
+    }
 
-        $existing = $this->db->get_row(
-            "SELECT id, og_image, twitter_image FROM {$this->prefix}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1",
-            [$contentType, $contentId]
-        );
-
-        $this->write($payload, (int) ($existing->id ?? 0));
-
-        if ((string) ($existing->og_image ?? '') !== $payload['og_image'] || (string) ($existing->twitter_image ?? '') !== $payload['twitter_image']) {
-            $this->refreshMediaUsage($contentType, $contentId);
-        }
+    /** Angaben beim nächsten Lesen neu laden: Ein anderer Prozess kann sie inzwischen geändert haben (4.5.0). */
+    public function forgetContentMeta(string $contentType, int $contentId): void
+    {
+        unset($this->contentMetaCache[$contentType . ':' . $contentId]);
     }
 
     /**

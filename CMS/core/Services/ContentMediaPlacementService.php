@@ -268,19 +268,33 @@ final class ContentMediaPlacementService
     private function extractTemporaryRelativePaths(string $content, string $baseFolder): array
     {
         $seen = [];
-        $this->collectRelativeMediaPathsFromValue($content, $seen, $baseFolder);
+        $this->collectRelativeMediaPathsFromValue($content, $seen, $baseFolder . '/temp/');
 
         return array_keys($seen);
     }
 
     /**
-     * @param array<string,bool> $seen
+     * Temporäre Dateien aller Bereiche, auf die ein Wert verweist (4.5.0), in derselben Lesart wie beim Verschieben.
+     *
+     * @return list<string> Pfade relativ zu uploads/
      */
-    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, string $baseFolder): void
+    public function temporaryFiles(mixed $value): array
+    {
+        $seen = [];
+        $this->collectRelativeMediaPathsFromValue($value, $seen, '/temp/');
+
+        return array_map('strval', array_keys($seen));
+    }
+
+    /**
+     * @param array<string,bool> $seen
+     * @param string $folder Anfang des Pfads, z. B. „articles/temp/“; mit „/“ vorn an beliebiger Stelle
+     */
+    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, string $folder): void
     {
         if (is_array($value)) {
             foreach ($value as $nestedValue) {
-                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $baseFolder);
+                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $folder);
             }
 
             return;
@@ -297,12 +311,12 @@ final class ContentMediaPlacementService
 
         $decoded = Json::decode($trimmedValue, true, null);
         if (is_array($decoded)) {
-            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $baseFolder);
+            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $folder);
         }
 
         foreach ($this->collectPotentialCandidatesFromString($trimmedValue) as $candidate) {
             $relativePath = $this->extractRelativeMediaPath($candidate);
-            if ($relativePath !== '' && str_starts_with($relativePath, $baseFolder . '/temp/')) {
+            if ($relativePath !== '' && (str_starts_with($folder, '/') ? str_contains('/' . $relativePath, $folder) : str_starts_with($relativePath, $folder))) {
                 $seen[$relativePath] = true;
             }
         }

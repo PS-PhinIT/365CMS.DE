@@ -5,6 +5,7 @@
  *   (Titel/Metadaten als Textdiff, EditorJS-Inhalt Block für Block).
  * - „Diese Version wiederherstellen“ legt serverseitig eine neue Revision an (Historie bleibt
  *   vollständig) und lädt den Editor danach neu.
+ * - „In die Arbeitsfassung laden“ lässt die veröffentlichte Fassung unverändert (4.5.0).
  * Alle Inhalte werden per textContent/createElement aufgebaut (kein innerHTML).
  */
 
@@ -107,7 +108,7 @@ function buildContentSection(entry) {
 
     const blocks = Array.isArray(entry?.blocks) ? entry.blocks : [];
     if (blocks.length === 0) {
-        section.appendChild(createElement('p', 'cms-revision-compare__empty', 'Kein Inhalt vorhanden.'));
+        section.appendChild(createElement('p', 'cms-revision-compare__empty', String(entry?.note || 'Kein Inhalt vorhanden.')));
         return section;
     }
 
@@ -151,6 +152,16 @@ function buildFieldsSection(fields) {
     return section;
 }
 
+/** Vergleich zweier Stände, auch für die Arbeitsfassung (content-draft.js). */
+export function appendComparison(container, comparison) {
+    const fields = Array.isArray(comparison?.fields) ? comparison.fields : [];
+    const content = Array.isArray(comparison?.content) ? comparison.content : [];
+    if (fields.length > 0) {
+        container.appendChild(buildFieldsSection(fields));
+    }
+    content.forEach((entry) => container.appendChild(buildContentSection(entry)));
+}
+
 /**
  * @param {HTMLFormElement} form
  * @param {{client: {get: Function, post: Function}, announce?: (message: string) => void}} options
@@ -176,6 +187,11 @@ export function initRevisions(form, { client, announce = null }) {
     const confirmButton = document.getElementById('postRevisionRestoreConfirmButton');
     const actions = document.getElementById('postRevisionDialogActions');
     const restoreButton = document.getElementById('postRevisionRestoreButton');
+    // Nur bei veröffentlichten, geplanten und privaten Beiträgen (4.5.0): dieselbe Rückfrage mit eigenem Text.
+    const draftButton = document.getElementById('postRevisionDraftButton');
+    const confirmText = document.getElementById('postRevisionRestoreConfirmText');
+    const restoreTexts = { text: String(confirmText?.textContent || ''), label: String(confirmButton?.textContent || '') };
+    let intoDraft = false;
 
     let currentRevisionId = 0;
     let compareController = null;
@@ -309,16 +325,10 @@ export function initRevisions(form, { client, announce = null }) {
         clearChildren(body);
         renderMeta(comparison);
 
-        const fields = Array.isArray(comparison?.fields) ? comparison.fields : [];
-        const content = Array.isArray(comparison?.content) ? comparison.content : [];
-
         if (!comparison?.has_changes) {
             body.appendChild(createElement('p', 'cms-revision-compare__nochange', 'Keine Unterschiede zur vorherigen Version.'));
         }
-        if (fields.length > 0) {
-            body.appendChild(buildFieldsSection(fields));
-        }
-        content.forEach((entry) => body.appendChild(buildContentSection(entry)));
+        appendComparison(body, comparison);
     }
 
     async function openCompare(revisionId, trigger) {
@@ -334,9 +344,9 @@ export function initRevisions(form, { client, announce = null }) {
         clearChildren(body);
         body.setAttribute('aria-busy', 'true');
         body.appendChild(createElement('p', 'cms-revision-compare__loading', 'Vergleich wird geladen …'));
-        if (restoreButton) {
-            restoreButton.disabled = true;
-        }
+        [restoreButton, draftButton].forEach((button) => {
+            button?.toggleAttribute('disabled', true);
+        });
         dialogController.open(trigger);
 
         compareController?.abort();
@@ -357,9 +367,9 @@ export function initRevisions(form, { client, announce = null }) {
         }
 
         renderComparison(result.comparison || result);
-        if (restoreButton) {
-            restoreButton.disabled = false;
-        }
+        [restoreButton, draftButton].forEach((button) => {
+            button?.toggleAttribute('disabled', false);
+        });
         setStatus('Vergleich geladen.');
     }
 
@@ -375,9 +385,14 @@ export function initRevisions(form, { client, announce = null }) {
         }
     });
 
-    restoreButton?.addEventListener('click', () => {
+    function askRestore(draft) {
         if (currentRevisionId <= 0 || !confirmBox) {
             return;
+        }
+        intoDraft = draft;
+        if (confirmText && confirmButton) {
+            confirmText.textContent = draft ? draftButton.dataset.confirmText : restoreTexts.text;
+            confirmButton.textContent = draft ? draftButton.dataset.confirmLabel : restoreTexts.label;
         }
 
         if (dirtyWarning) {
@@ -388,11 +403,14 @@ export function initRevisions(form, { client, announce = null }) {
             actions.hidden = true;
         }
         cancelButton?.focus();
-    });
+    }
+
+    restoreButton?.addEventListener('click', () => askRestore(false));
+    draftButton?.addEventListener('click', () => askRestore(true));
 
     cancelButton?.addEventListener('click', () => {
         resetConfirm();
-        restoreButton?.focus();
+        (intoDraft ? draftButton : restoreButton)?.focus();
     });
 
     confirmButton?.addEventListener('click', async () => {
@@ -405,9 +423,9 @@ export function initRevisions(form, { client, announce = null }) {
         if (cancelButton) {
             cancelButton.disabled = true;
         }
-        setStatus('Version wird wiederhergestellt …');
+        setStatus(intoDraft ? 'Version wird geladen …' : 'Version wird wiederhergestellt …');
 
-        const result = await client.post('restore', { post_id: postId, revision_id: currentRevisionId });
+        const result = await client.post('restore', { post_id: postId, revision_id: currentRevisionId, target: intoDraft ? 'draft' : '' });
         restoring = false;
 
         if (result.success && !result.unchanged) {
@@ -425,7 +443,7 @@ export function initRevisions(form, { client, announce = null }) {
             : String(result.error || 'Die Version konnte nicht wiederhergestellt werden.');
         setStatus(message);
         announce?.(message);
-        restoreButton?.focus();
+        (intoDraft ? draftButton : restoreButton)?.focus();
     });
 
     // Sprung aus „Letzte Änderungen“: ?revision=<id> öffnet das Panel und den Vergleich dieser Revision.

@@ -89,19 +89,27 @@ final class EditorJsBlockIdentity
         if ($a === $b) {
             return true;
         }
-        $documents = [];
-        foreach ([$a, $b] as $json) {
-            $document = self::document($json);
-            if ($document === null) {
-                return false;
-            }
-            $document = array_diff_key($document, self::VOLATILE);
-            $document['blocks'] = self::strip($document['blocks']);
-            ksort($document);
-            $documents[] = $document;
-        }
+        $first = self::content($a);
 
-        return $documents[0] === $documents[1];
+        return $first !== null && $first === self::content($b);
+    }
+
+    /**
+     * Inhalt ohne Kennungen, Zeitstempel und Editor-Version, zum Vergleichen; null, wenn der Text kein Editor.js-Dokument ist.
+     *
+     * @return array<array-key, mixed>|null
+     */
+    public static function content(string $json): ?array
+    {
+        $document = self::document($json);
+        if ($document === null) {
+            return null;
+        }
+        $document = array_diff_key($document, self::VOLATILE);
+        $document['blocks'] = self::strip($document['blocks']);
+        ksort($document);
+
+        return $document;
     }
 
     /**

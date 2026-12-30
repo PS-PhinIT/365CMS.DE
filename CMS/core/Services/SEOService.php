@@ -87,6 +87,17 @@ class SEOService
         $this->metaService->saveContentMeta($contentType, $contentId, $data);
     }
 
+    /** @return array<string, mixed> geprüfte Werte, ohne zu schreiben (4.5.0) */
+    public function cleanValues(string $contentType, array $data): array
+    {
+        return $this->metaService->cleanValues($contentType, $data);
+    }
+
+    public function forgetContentMeta(string $contentType, int $contentId): void
+    {
+        $this->metaService->forgetContentMeta($contentType, $contentId);
+    }
+
     public function getAuditRows(int $limitPerType = self::DEFAULT_AUDIT_ROW_LIMIT_PER_TYPE): array
     {
         return $this->auditService->getAuditRows($limitPerType);

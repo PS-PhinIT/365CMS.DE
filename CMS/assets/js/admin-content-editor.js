@@ -572,6 +572,8 @@
         var editorMutationState = {};
         var editorUiState = {};
         var editorInitWatchdogs = {};
+        // Ausgabe des Editors für den geladenen Text, je Sprache (Arbeitsfassung, 4.5.0)
+        var editorBaselines = {};
         var editorRuntimeRetryQueue = {};
         var EDITOR_INIT_WATCHDOG_MS = 5000;
 
@@ -3935,6 +3937,7 @@
                     }
                     if (editors[definition.key] === entry) {
                         entry.ready = true;
+                        captureEditorBaseline(definition.key, entry);
                         clearHolderFallbackUi(definition);
                         ensureHolderVisible(holder);
                         setEditorStateMarker(definition, 'editor', 'ready-resolved');
@@ -3969,6 +3972,44 @@
             ensureEditorUi(definition, editors[definition.key]);
 
             return editors[definition.key];
+        }
+
+        // Editor.js schreibt älteren Text schon beim Laden um. Ohne diesen Vergleich gälte er als bearbeitet, obwohl niemand etwas geändert hat.
+        function getUntouchedField(key) {
+            var definition = getDefinition(key);
+            var input = definition ? getElement(definition.inputId) : null;
+
+            return input && input.name ? getNamedFormField(input.name + '_untouched') : null;
+        }
+
+        function getEditorFingerprint(output) {
+            return JSON.stringify((output && Array.isArray(output.blocks) ? output.blocks : []).map(function (block) {
+                return [block.type, block.data, block.tunes || {}];
+            }));
+        }
+
+        function captureEditorBaseline(key, entry) {
+            if (!getUntouchedField(key) || Object.prototype.hasOwnProperty.call(editorBaselines, key)) {
+                return;
+            }
+
+            editorBaselines[key] = null;
+            waitForNextPaint().then(function () {
+                return editorMutationState[key] || editors[key] !== entry ? null : entry.instance.save();
+            }).then(function (output) {
+                // Wer schneller tippt, als der Editor lädt, hat den Text bearbeitet.
+                if (output && !editorMutationState[key]) {
+                    editorBaselines[key] = getEditorFingerprint(normalizeEditorData(output));
+                }
+            }).catch(function () {});
+        }
+
+        function markEditorTouched(key, output) {
+            var field = getUntouchedField(key);
+
+            if (field) {
+                field.value = editorBaselines[key] && output && editorBaselines[key] === getEditorFingerprint(output) ? '1' : '';
+            }
         }
 
         function getEditorSaveLabel(definition) {
@@ -4020,6 +4061,7 @@
 
                 if (activeEntry && activeEntry.input) {
                     activeEntry.input.value = JSON.stringify(normalizedOutput);
+                    markEditorTouched(key, normalizedOutput);
                     if (!silent) {
                         emitChangeEvents(activeEntry.input);
                     }

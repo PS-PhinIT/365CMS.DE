@@ -12,7 +12,9 @@ if (!defined('ABSPATH')) {
  * GET  ?action=compare&post_id=…&revision_id=…    Vergleich mit der Vorgängerversion
  * GET  ?action=token                               frisches CSRF-Token (nach Ablauf)
  * POST action=autosave (Formulardaten des Editors) Autosave
- * POST action=restore, post_id, revision_id        Version wiederherstellen
+ * POST action=restore, post_id, revision_id[, target=draft]
+ *                                                  Version wiederherstellen; mit target=draft in die Arbeitsfassung laden (4.5.0)
+ * GET  ?action=draft_compare&post_id=…             Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0)
  * POST action=block_preview, type, data, tunes      Server-Vorschau eines registrierten Core-Blocks
  *                                                  (EditorJsBlockRegistry, Kontext „preview“); data/tunes als JSON
  * POST action=lock_ping|lock_takeover|lock_release, content_type, content_id, edit_base_version, edit_session, editor_locale
@@ -67,7 +69,7 @@ $canRead = $canWrite || $auth->hasCapability('posts.view');
 // Seiteneditor: nur Token-Erneuerung und Block-Vorschau.
 $canEditPages = $auth->hasCapability('manage_pages');
 
-$readActions = ['revisions', 'compare', 'token', 'form_choices', 'download_search', 'reusable_block_choices', 'reusable_block_content'];
+$readActions = ['revisions', 'compare', 'draft_compare', 'token', 'form_choices', 'download_search', 'reusable_block_choices', 'reusable_block_content'];
 $writeActions = ['autosave', 'restore', 'block_preview', 'download_upload', 'lock_ping', 'lock_takeover', 'lock_release'];
 $pageEditorActions = ['token', 'lock_ping', 'lock_takeover', 'lock_release', 'block_preview', 'form_choices', 'download_search', 'download_upload', 'reusable_block_choices', 'reusable_block_content'];
 // Download-Block: Auswählen und Hochladen erfordern zusätzlich upload_downloads (oder manage_downloads).
@@ -344,6 +346,10 @@ try {
             $result = $module->comparePostRevision($postId, (int) ($_GET['revision_id'] ?? 0));
             $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : 404, $result);
 
+        case 'draft_compare':
+            $result = (new \CMS\Services\Content\Drafts\DraftEditor())->compare(new \CMS\Services\Content\Drafts\DraftKey('post', $postId), $userId);
+            $cmsPostEditorApiRespond($result['success'] ? 200 : 404, $result);
+
         case 'autosave':
             $post = $_POST;
             unset($post['action'], $post['csrf_token'], $post['_action'], $post['post_id']);
@@ -356,13 +362,15 @@ try {
             }
             // Der Vergleich gehört in den Konfliktdialog nach dem Speichern, nicht in jede Autosave-Antwort.
             unset($result['edit_conflict']['comparison']);
-            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : (($result['code'] ?? '') === 'edit_conflict' ? 409 : 422), $result);
+            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : (in_array($result['code'] ?? '', ['edit_conflict', 'draft_conflict', 'draft_changed', 'draft_missing'], true) ? 409 : 422), array_diff_key($result, $result['success'] ?? false ? [] : ['draft' => true]));
 
         case 'restore':
-            $result = $module->restorePostRevision($postId, (int) ($_POST['revision_id'] ?? 0), $userId);
+            $result = ($_POST['target'] ?? '') === 'draft'
+                ? $module->loadRevisionIntoDraft($postId, (int) ($_POST['revision_id'] ?? 0), $userId)
+                : $module->restorePostRevision($postId, (int) ($_POST['revision_id'] ?? 0), $userId);
             if (!empty($result['success']) && empty($result['unchanged'])) {
                 // Der Editor lädt nach der Wiederherstellung neu; die Meldung erscheint dann als Admin-Hinweis.
-                $_SESSION['admin_alert'] = ['type' => 'success', 'message' => (string) ($result['message'] ?? 'Version wiederhergestellt.')];
+                $_SESSION['admin_alert'] = ['type' => 'success', 'message' => (string) ($result['message'] ?? 'Version wiederhergestellt.'), 'details' => $result['details'] ?? []];
             }
             $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : 422, $result);
     }

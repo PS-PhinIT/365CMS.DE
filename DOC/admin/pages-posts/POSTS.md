@@ -10,7 +10,7 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 - Access: `edit_all_posts` (all posts), `edit_own_posts` (own posts only), or `posts.view` (read). Categories and tags require `edit_all_posts`.
 - List filters: `status=published|scheduled|pending|draft|private|trash`, `category`, `q`.
 - Four-eyes review: status `pending`, "Zur Prüfung einreichen", approve/return with history, preview links, see [REVIEW.md](REVIEW.md).
-- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `save_category`, `delete_category`, `switch_locale`, `copy_de_to_en`, `workflow`.
+- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `save_category`, `delete_category`, `switch_locale`, `copy_de_to_en`, `draft_discard`, `draft_revision`, `workflow`.
 - Bulk actions: `delete`/`trash` (move to trash), `restore`, `delete_permanently`, `publish`, `draft`, `set_category`, `clear_category`, `set_author_display_name`, `clear_author_display_name`.
 - Scheduling: a published post with `published_at` in the future is listed as *scheduled* and stays hidden from the frontend, archives, search and sitemap until that time (`cms_post_publication_where()`).
 - Post templates and their meta fields come from `post_templates` in the active theme's `theme.json`.
@@ -18,9 +18,10 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 - Publish checklist: featured image set, meta description with 120–160 characters, category set. While an item is missing, "Veröffentlichen" and "Planen" stay focusable with `aria-disabled="true"` and open a dialog listing the gaps. The server (`PostPublishChecklistService`) enforces the same rules on publish/schedule, on the bulk action `publish` and when restoring a revision of a scheduled post. Drafts, private posts and updates of already live posts are exempt.
 - Focus mode: Ctrl+Shift+F (macOS ⌘+Shift+F) or the header button hides sidebar, topbar and settings column; Escape exits. The state is kept in `sessionStorage` per post.
 - Revisions (`cms_post_revisions`, schema v24, `PostRevisionService`): created on manual save, by autosave at most every 10 minutes, on restore and as a baseline; the last 30 per post are kept. "Vergleichen" diffs a revision against its predecessor (title/meta word by word, EditorJS block by block); "Diese Version wiederherstellen" creates a new revision and never deletes history.
+- Working copies (4.5.0, `cms_content_drafts`): changes to published, scheduled and private posts can be saved without going live. `save_target=draft` stores the working copy, `save_target=publish` ("Aktualisieren" / "Änderungen veröffentlichen") publishes it. Autosave writes to the working copy. Status, dates and review fields are not part of it.
 - Edit lock and conflict check (since 4.4.0, `EditLockService`, also for pages): the editor shows who else has the item open and warns before a newer version is overwritten; see [Gleichzeitiges Bearbeiten](#gleichzeitiges-bearbeiten).
 - Live preview (since 4.4.0, `LivePreviewService`, also for pages): the unsaved text next to the editor, rendered by the active theme; see [Live-Vorschau](#live-vorschau).
-- JSON endpoint `/admin/post-editor-api` (autosave, edit lock, revision list, compare, restore; CSRF action `admin_post_editor`).
+- JSON endpoint `/admin/post-editor-api` (autosave, edit lock, revision list, compare, working copy compare, restore; CSRF action `admin_post_editor`).
 - "Anzeige" disclosure (since 4.3.5): panel *Veröffentlichung*, group "Gesponserter Beitrag (Anzeige)" with label (Anzeige/Werbung/Gesponsert), sponsor name and URL, own disclosure text. Stored in `post_meta_json` under `_cms.sponsored`. Removing it from a published post requires `posts.publish`; every change is written to the audit log (`post.sponsored_changed`). The list has the filter `?sponsored=1`. Output: badge in all post lists and above the title, notice at the start of the content, `rel="sponsored"` (+ `nofollow`) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, excluded from `news.xml` by default.
 
 ## Deutsch
@@ -35,7 +36,7 @@ Blog posts are managed at `/admin/posts` (`CMS/admin/posts.php` → `CMS/admin/m
 | Fachlogik | `CMS/admin/modules/posts/PostsModule.php`, `PostsCategoryViewModelBuilder.php` |
 | Checkliste & Revisionen | `CMS/core/Services/PostPublishChecklistService.php`, `CMS/core/Services/PostRevisionService.php` |
 | Editor-API (JSON) | `CMS/admin/post-editor-api.php` |
-| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `revisions.js`, `sponsored.js`, `edit-guard.js`, `live-preview.js`, `announcer.js`), `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css` |
+| Editor-Oberfläche | `CMS/assets/js/post-editor/` (`editor.js`, `checklist.js`, `dialog.js`, `focus-mode.js`, `autosave.js`, `content-draft.js`, `revisions.js`, `sponsored.js`, `edit-guard.js`, `live-preview.js`, `announcer.js`), `CMS/assets/css/admin-post-editor.css`, `admin-editor-tools.css` |
 | Bearbeitungssperre | `CMS/core/Services/Content/EditLockService.php`, `CMS/admin/views/partials/edit-guard.php` |
 | Live-Vorschau | `CMS/core/Services/Content/LivePreviewService.php`, `CMS/admin/views/partials/live-preview.php` |
 | Frontend | `CMS/core/Routing/PublicRouter.php`, `ThemeArchiveRepository.php`, `PermalinkService.php` |
@@ -208,9 +209,36 @@ Linkbeziehung bei Blöcken mit eigener Adresse: Der Block **Button** hat unter s
 - Eine Revision enthält Titel, Slugs, Inhalte (Editor.js-JSON) und Auszüge DE/EN, Beitragsbild, Meta-Titel und -Beschreibung, Kategorie, Tags, Autor-Anzeige, Status und Datumswerte des Beitrags sowie Bearbeiter (`created_by`) und Zeitpunkt (`created_at`). Identische Stände werden über einen SHA-1-Fingerabdruck erkannt und nicht doppelt gespeichert.
 - Pro Beitrag bleiben die **letzten 30** Revisionen erhalten; ältere werden beim Speichern entfernt. Das gilt auch für Revisionen aus Versionen vor 4.0.0 (bis dahin unbegrenzt): Die erste neue Revision nach dem Update (Speichern, Autosave oder Wiederherstellung) kürzt den Verlauf des Beitrags auf 30 Einträge.
 - Seit 4.5.0 steht bei einer Revision ihre Quelle, wenn sie nicht von einer Person stammt: *Quelle: Import*, *API*, *KI* oder *System* (Cron, Konsole). Beim Ausgangsstand vor einem Import heißt es *Ersetzt durch Import*. Ältere Revisionen haben keine Angabe. Seiten, Einträge eigener Inhaltstypen und Sprachfassungen zeigen dieselbe Angabe.
-- **Autosave** läuft nur für gespeicherte Beiträge und nur nach Änderungen: Entwürfe werden höchstens jede Minute selbst gespeichert, veröffentlichte, geplante und private Beiträge bleiben unverändert, ihr Zwischenstand landet nur als Revision. Die Kopfleiste zeigt danach „Gespeichert um HH:MM“.
+- **Autosave** läuft nur für gespeicherte Beiträge und nur nach Änderungen, höchstens jede Minute. Entwürfe werden selbst gespeichert, die Kopfleiste zeigt „Gespeichert um HH:MM“. Bei veröffentlichten, geplanten und privaten Beiträgen landet der Zwischenstand seit 4.5.0 in der [Arbeitsfassung](#arbeitsfassung) („Arbeitsfassung gesichert um HH:MM“) und nicht mehr als Revision; der Beitrag bleibt unverändert.
 - Das Panel **Revisionen** listet Zeitpunkt, Autor und Typ. **Vergleichen** stellt die Revision ihrer Vorgängerversion gegenüber: Titel und Meta-Felder als Wort-Diff, der Editor.js-Inhalt Block für Block mit markierten Ergänzungen und Löschungen.
 - **Diese Version wiederherstellen** übernimmt Titel, Inhalte, Auszüge, Beitragsbild, Meta-Felder, Kategorie, Tags und Autor-Anzeige der Revision. Status, Slugs und Datumswerte bleiben unverändert. Vorher wird der aktuelle Stand gesichert; die Wiederherstellung wird als neue Revision abgelegt, es wird nie Historie gelöscht. Existiert die damalige Kategorie nicht mehr, bleibt die aktuelle erhalten. Weitere Kategorien und die Angaben für Suchmaschinen und soziale Netze (Canonical, Robots, OG, Twitter/X, Fokus-Keyphrase) gehören nicht zur Revision und bleiben auf dem aktuellen Stand; das steht vor dem Wiederherstellen in der Rückfrage und danach in der Meldung. War ein Beitrag früher auf `noindex` gestellt, ist er es nach dem Wiederherstellen also nicht wieder.
+- **In die Arbeitsfassung laden** (4.5.0) übernimmt dieselben Angaben bei veröffentlichten, geplanten und privaten Beiträgen in die Arbeitsfassung; Besucher sehen davon nichts, bis du sie veröffentlichst.
+
+### Arbeitsfassung
+
+Seit 4.5.0 lassen sich Änderungen an veröffentlichten, geplanten und privaten Beiträgen speichern, ohne dass Besucher sie sehen. Entwürfe und eingereichte Beiträge speichern wie bisher direkt.
+
+| Beitrag | Schaltflächen |
+|---|---|
+| ohne Arbeitsfassung | **Aktualisieren** (sofort sichtbar, wie bisher), **Als Arbeitsfassung speichern** |
+| öffentlich, mit Arbeitsfassung | **Änderungen veröffentlichen**, **Arbeitsfassung speichern** |
+| geplant oder privat, mit Arbeitsfassung | **Änderungen übernehmen** (Status und Termin bleiben), **Arbeitsfassung speichern**, **Planen**, **Veröffentlichen** |
+| abgelaufen und zum Entwurf zurückgestuft, mit Arbeitsfassung | **Übernehmen und als Entwurf speichern**, **Arbeitsfassung speichern** |
+
+- Gibt es eine Arbeitsfassung, zeigt der Editor sie; ein Hinweis nennt Zeitpunkt und Person. Dort stehen **Unterschiede ansehen**, **Veröffentlichte Fassung ansehen** und **Verwerfen** (mit Rückfrage). „Vorschau“ entfällt so lange, weil sie die veröffentlichte Fassung zeigt; die **Live-Vorschau** zeigt deine Eingaben. Die Beitragsliste zeigt neben dem Status „Arbeitsfassung“.
+- Ohne Änderung gegenüber der veröffentlichten Fassung entsteht keine Arbeitsfassung. Dass der Editor älteren Text beim Laden umschreibt, zählt nicht als Änderung.
+- Status, Veröffentlichungsdatum, geplanter Termin im Redaktionskalender, „Als neu behandeln“ und die Angaben zur Freigabe gehören nicht dazu. Beim Speichern der Arbeitsfassung bleiben sie unverändert, ein Hinweis sagt es; beim Veröffentlichen werden sie in einem Schritt mit gespeichert. Es zählt nur, was du selbst geändert hast: Hat inzwischen jemand den Beitrag zurückgezogen oder den Termin verschoben, bleibt es dabei.
+- Bei geplanten Beiträgen erscheint zum Termin die gespeicherte Fassung, nicht die Arbeitsfassung.
+- Fehlt eine gewählte Kategorie inzwischen, fällt sie beim Veröffentlichen weg; neue Schlagwörter werden erst dann angelegt. Beides steht vorher im Hinweis.
+- **Zu zweit:** Wer die deutsche Ansicht speichert, ersetzt nur deutsche und gemeinsame Angaben, die englische entsprechend. Haben zwei Personen dieselbe Angabe geändert, fragt der Editor je Feld, welcher Text gilt; vorausgewählt ist nichts.
+- **Ungesehene Änderungen:** Stehen in der Arbeitsfassung Änderungen, die dein Editor noch nicht gezeigt hat, auch in der anderen Sprache, wird nicht veröffentlicht. Der Editor nennt sie und klappt die Unterschiede auf; der nächste Klick veröffentlicht.
+- **Veröffentlichte Fassung geändert:** Andere Angaben werden still übernommen. Wurde dasselbe Feld auf beiden Seiten geändert, wählst du zwischen „Arbeitsfassung“ und „Veröffentlichte Fassung“; vorher wird nichts veröffentlicht.
+- Lehnt der Server das Veröffentlichen ab, etwa wegen der Checkliste, bleiben die Eingaben in der Arbeitsfassung.
+- „DE nach EN kopieren“ schreibt in die Arbeitsfassung, wenn es eine gibt.
+
+Alles funktioniert ohne JavaScript. Die Eingabetaste in einem Textfeld speichert die Arbeitsfassung, sie veröffentlicht nicht.
+
+Für Erweiterungen: Das Formular schickt `draft_version` (gelesene Fassung), `draft_read` (Prüfsumme je Feld, daran erkennt der Server eigene Änderungen), `draft_controls` (Status und Termine beim Öffnen) und `save_target` (`draft` oder `publish`). Fehlt `draft_version`, speichert der Editor direkt. Die Anfragen verarbeitet `DraftEditor`, die Speicherung `ContentDraftService` ([SERVICES.md](../../core/SERVICES.md)), Hooks stehen in [HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md).
 
 ### Gleichzeitiges Bearbeiten
 
@@ -232,11 +260,12 @@ Seit 4.4.6 prüfen auch Tabellen, Hub-Sites und ihre Templates, Theme-Menüs, Wi
 | GET | `revisions&post_id=…` | Revisionsliste |
 | GET | `compare&post_id=…&revision_id=…` | Vergleich mit der Vorgängerversion |
 | GET | `token` | frisches CSRF-Token (nur bei gleicher Herkunft) |
+| GET | `draft_compare&post_id=…` | Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0) |
 | POST | `autosave` | Autosave mit den Formulardaten des Editors |
-| POST | `restore` (`post_id`, `revision_id`) | Version wiederherstellen |
+| POST | `restore` (`post_id`, `revision_id`, optional `target=draft`) | Version wiederherstellen oder in die Arbeitsfassung laden |
 | POST | `lock_ping`, `lock_takeover`, `lock_release` (`content_type`, `content_id`) | Bearbeitungssperre verlängern, übernehmen, freigeben |
 
-Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_posts`, `edit_all_posts` oder `posts.edit`, schreiben nur mit einer der Bearbeiten-Capabilities. POST-Aktionen verlangen das CSRF-Token der Aktion `admin_post_editor`. Mit `edit_own_posts` gelten wie im Editor nur eigene Beiträge. Antworten sind JSON (`success`, `error`, ggf. `code: "csrf"`). Ein Autosave auf einer überholten Fassung antwortet mit HTTP 409 und `code: "edit_conflict"`.
+Voraussetzungen: angemeldet und `isAdmin()`; lesen mit `posts.view`, `edit_own_posts`, `edit_all_posts` oder `posts.edit`, schreiben nur mit einer der Bearbeiten-Capabilities. POST-Aktionen verlangen das CSRF-Token der Aktion `admin_post_editor`. Mit `edit_own_posts` gelten wie im Editor nur eigene Beiträge. Antworten sind JSON (`success`, `error`, ggf. `code: "csrf"`). Ein Autosave auf einer überholten Fassung antwortet mit HTTP 409 und `code: "edit_conflict"`; hat jemand dieselbe Angabe der Arbeitsfassung geändert oder sie verworfen, mit `code: "draft_conflict"`, `"draft_changed"` oder `"draft_missing"`.
 
 ### Kategorien (`/admin/post-categories`)
 

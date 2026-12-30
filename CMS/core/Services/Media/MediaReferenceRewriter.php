@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace CMS\Services\Media;
 
 use CMS\Database;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -39,6 +40,8 @@ final class MediaReferenceRewriter
         'content_entry_revisions' => ['columns' => ['featured_image', 'content', 'content_en', 'excerpt', 'excerpt_en', 'custom_fields_json'], 'type' => ''],
         'content_translations' => ['columns' => ['content_json', 'excerpt', 'meta_json'], 'type' => '@entity'],
         'content_translation_revisions' => ['columns' => ['snapshot_json'], 'type' => ''],
+        // 4.5.0: Arbeitsfassungen; umgestellt wird je Text über ContentDraftRepository::rewriteTexts().
+        'content_drafts' => ['columns' => ['fields_json', 'base_json'], 'type' => '@entity'],
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],
@@ -126,6 +129,15 @@ final class MediaReferenceRewriter
             if ($columns === []) {
                 continue;
             }
+            if ($table === ContentDraftRepository::TABLE) {
+                $result = (new ContentDraftRepository($this->db))->rewriteTexts($id, fn (string $value): array => $this->rewriteValue($value, $oldRelative, $newRelative));
+                $updated += $result['count'];
+                $leftover = $result['leftover'] ? $table : $leftover;
+                if ($result['count'] > 0) {
+                    $changed[] = $this->entity($table, $id);
+                }
+                continue;
+            }
             $row = $this->db->get_row('SELECT ' . implode(', ', $columns) . " FROM {$prefix}{$table} WHERE id = ? LIMIT 1", [$id]);
             if ($row === null) {
                 continue;
@@ -156,14 +168,21 @@ final class MediaReferenceRewriter
             $params[] = $id;
             $this->db->execute("UPDATE {$prefix}{$table} SET " . implode(', ', $set) . ' WHERE id = ?', $params);
             if ($target['type'] === '@entity') {
-                $entity = $this->db->get_row("SELECT entity_type, entity_id FROM {$prefix}{$table} WHERE id = ? LIMIT 1", [$id]);
-                $changed[] = [(string) ($entity->entity_type ?? ''), (int) ($entity->entity_id ?? 0)];
+                $changed[] = $this->entity($table, $id);
             } elseif ($target['type'] !== '') {
                 $changed[] = [$target['type'], $target['type'] === 'theme' ? 0 : $id];
             }
         }
 
         return ['updated' => $updated, 'leftover' => $leftover, 'changed' => $changed];
+    }
+
+    /** @return array{0: string, 1: int} Inhaltsart und ID, zu denen die Zeile gehört */
+    private function entity(string $table, int $id): array
+    {
+        $entity = $this->db->get_row("SELECT entity_type, entity_id FROM {$this->db->getPrefix()}{$table} WHERE id = ? LIMIT 1", [$id]);
+
+        return [(string) ($entity->entity_type ?? ''), (int) ($entity->entity_id ?? 0)];
     }
 
     /**

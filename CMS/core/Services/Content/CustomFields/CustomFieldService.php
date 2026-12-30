@@ -32,6 +32,8 @@ final class CustomFieldService
     public const FIELD_PRESENT = 'custom_fields_present';
     /** Vorlage des Inhalts, wenn das Formular selbst keine Vorlagenauswahl hat. */
     public const FIELD_TEMPLATE = 'custom_fields_template';
+    /** Rolle für `applyInput()`: Felder aller Rollen, etwa wenn die Werte schon geprüft in einer Arbeitsfassung stehen (4.5.0) */
+    public const ALL_ROLES = '*';
 
     private static ?self $instance = null;
 
@@ -77,7 +79,7 @@ final class CustomFieldService
      * @param array<string, mixed> $post
      * @param bool $enforceRequired Pflichtfelder prüfen (Einreichen/Veröffentlichen, nicht im Entwurf)
      * @param bool $lenient         ungültige Eingaben überspringen statt ablehnen (Autosave)
-     * @param ?string $role         Rolle des Kontos; Vorgabe: angemeldetes Konto
+     * @param ?string $role         Rolle des Kontos; Vorgabe: angemeldetes Konto; `ALL_ROLES`: ohne Beschränkung auf eine Rolle
      * @return array{json: ?string, error: ?string}
      */
     public function applyInput(string $contentType, array $post, ?string $storedJson, bool $enforceRequired = false, bool $lenient = false, ?string $role = null): array
@@ -88,7 +90,7 @@ final class CustomFieldService
         }
 
         $input = is_array($post[self::FIELD_VALUES] ?? null) ? $post[self::FIELD_VALUES] : [];
-        $fields = array_merge(...array_column($this->editorGroups($contentType, $role ?? self::currentRole()), 'fields'));
+        $fields = array_merge(...array_column($this->editorGroups($contentType, $role === self::ALL_ROLES ? null : ($role ?? self::currentRole())), 'fields'));
         $fields = array_values(array_filter($fields, static fn (CustomFieldDefinition $field): bool => CustomFieldTypes::hasValue($field->type)));
         $before = $bag->all();
         $errors = [];
@@ -153,6 +155,75 @@ final class CustomFieldService
     public function formValues(?string $json, ?array $submitted = null): array
     {
         return array_replace(CustomFieldValueBag::fromJson($json)->all(), $submitted ?? []);
+    }
+
+    /**
+     * Feldwerte zum Vergleichen (4.5.0): Eingabe und gespeicherter Wert ergeben dasselbe, leere Felder entfallen.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function comparable(string $contentType, array $values): array
+    {
+        foreach ($values === [] ? [] : $this->valueFields($contentType) as $field) {
+            if (array_key_exists($field->key, $values)) {
+                $result = CustomFieldValidator::normalize($field, $values[$field->key]);
+                $values[$field->key] = $result['error'] === null ? $result['value'] : $values[$field->key];
+            }
+        }
+
+        return array_filter($values, static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
+    }
+
+    /**
+     * Eingaben ohne Felder, die das angemeldete Konto nicht bearbeiten darf (4.5.0).
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function permittedInput(string $contentType, array $input): array
+    {
+        return array_intersect_key($input, array_column($this->valueFields($contentType, self::currentRole()), 'key', 'key'));
+    }
+
+    /**
+     * Geprüfte Werte samt Leerungen (4.5.0): Ein geleertes Feld steht mit leerem Wert da, sonst gälte es als „nicht angefasst“.
+     *
+     * @param array<string, mixed> $touched Felder, die Eingabe oder früherer Stand nennen
+     * @return array<string, mixed>
+     */
+    public function valuesWithBlanks(string $contentType, ?string $json, array $touched): array
+    {
+        $values = $this->formValues($json);
+        $known = array_column($this->valueFields($contentType), 'key', 'key');
+
+        return $values + array_fill_keys(array_keys(array_intersect_key($touched, $known)), '');
+    }
+
+    /**
+     * Gespeicherter Stand mit anderen Werten; leere entfernen das Feld. Unlesbarer Bestand bleibt, wie er ist.
+     *
+     * @param array<string, mixed> $values
+     */
+    public function withValues(?string $json, array $values): ?string
+    {
+        $bag = CustomFieldValueBag::fromJson($json);
+        if (!$bag->readable()) {
+            return $json;
+        }
+        foreach ($values as $key => $value) {
+            $bag->set((string) $key, $value === '' || $value === [] ? null : $value);
+        }
+
+        return $bag->toJson();
+    }
+
+    /** @return list<CustomFieldDefinition> aktive Felder mit Wert, mit `$role` nur die dieser Rolle */
+    private function valueFields(string $contentType, ?string $role = null): array
+    {
+        $fields = array_merge(...array_column($this->editorGroups($contentType, $role), 'fields'));
+
+        return array_values(array_filter($fields, static fn (CustomFieldDefinition $field): bool => CustomFieldTypes::hasValue($field->type)));
     }
 
     /** @return array<string, string> Standardwerte für einen neuen Inhalt */

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content;
 
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\SEOService;
 
 if (!defined('ABSPATH')) {
@@ -30,8 +31,9 @@ final class ContentFormFields
      * Felder, die nicht zum Inhalt gehören: Status, Termine, Aktionen, Bearbeitungsstand. Eine Arbeitsfassung enthält sie nie.
      */
     public const CONTROL = [
-        'csrf_token', '_action', 'action', 'id', 'editor_locale', 'content_original', 'content_en_original', 'status', 'publish_intent', 'publish_date', 'publish_time',
+        'csrf_token', '_action', 'action', 'id', 'editor_locale', 'content_original', 'content_en_original', 'content_untouched', 'content_en_untouched', 'status', 'publish_intent', 'publish_date', 'publish_time',
         'treat_update_as_new', 'planned_date', 'planned_time', 'review_done', 'workflow_comment', CustomFieldService::FIELD_TEMPLATE, EditLockService::FIELD_VERSION, EditLockService::FIELD_SESSION, EditLockService::FIELD_CONFIRM,
+        ...DraftEditor::FORM_FIELDS,
     ];
 
     /** @return array{string, string} Tag und Uhrzeit für Datumsfelder, leer ohne Zeitpunkt */
