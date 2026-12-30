@@ -63,7 +63,7 @@ final class FileIntegrityService
     private const EXECUTABLE = '/\.(?:php\d?|phtml|pht|phar|phps|inc|cgi|pl|py|rb|sh|asp|aspx|jsp|so)$/i';
     private const CORE_DIRS = ['admin', 'assets', 'core', 'includes', 'install', 'lang', 'licenses', 'member', 'views'];
     /** Anweisungen, mit denen eine `.htaccess` im Upload-Ordner Dateien ausführbar macht */
-    private const HTACCESS_EXECUTES = '/^\s*(?:(?:Add|Set)Handler\s+(?!none\b|default-handler\b)|(?:AddType|ForceType)\s+\S*(?:php|cgi|server-parsed)|php_(?:value|admin)|php_flag\s+(?!engine\s+(?:off|0)\b)|Action\s|Options\b.*(?:ExecCGI|(?<!-)Includes))/mi';
+    private const HTACCESS_EXECUTES = '/^\s*(?:(?:Add|Set)Handler\s+(?!none\b|default-handler\b)|(?:AddType|ForceType)\s+\S*(?:php|cgi|server-parsed)|php_(?:value|admin)|php_flag\s+(?!engine\s+(?:off|0)\b)|Action\s|Options\b.*(?<!-)(?:ExecCGI|Includes))/mi';
 
     private static ?self $instance = null;
     private readonly string $root;

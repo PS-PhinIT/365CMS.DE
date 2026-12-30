@@ -125,8 +125,12 @@ T::run('Getarnte Änderungen', static function () use ($work): void {
     T::same([0, 1], array_slice(array_values($service->scan(['.user.ini' => hash('sha256', 'auto_prepend_file=uploads/x.jpg'), 'core/x' => 'link:' . sys_get_temp_dir(), 'uploads/y' => 'link:/anderswo', 'uploads/2026/.htaccess' => hash_file('sha256', $root . '/uploads/2026/.htaccess')])['counts']), 2), 'übernommen; anderes Ziel der Verknüpfung zählt neu');
     unlink($root . '/core/x');
     unlink($root . '/uploads/y');
-    file_put_contents($root . '/uploads/2026/.htaccess', (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/uploads/.htaccess') . "\nphp_flag engine off\nSetHandler none\n");
+    file_put_contents($root . '/uploads/2026/.htaccess', (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/uploads/.htaccess') . "\nOptions -Indexes -MultiViews -ExecCGI\nphp_flag engine off\nSetHandler none\n");
     T::same([], $service->scan()['items']['uploads'], 'Schutzregeln des CMS sind unauffällig');
+    foreach (['Options +ExecCGI', 'options ExecCGI', 'SetHandler application/x-httpd-php', 'AddType application/x-httpd-php .png', 'php_value auto_prepend_file x.jpg'] as $line) {
+        file_put_contents($root . '/uploads/2026/.htaccess', $line . "\n");
+        T::same(['uploads/2026/.htaccess'], $service->scan()['items']['uploads'], $line);
+    }
 });
 
 T::run('Prüfsummenliste gegen den veröffentlichten Wert', static function () use ($work): void {
