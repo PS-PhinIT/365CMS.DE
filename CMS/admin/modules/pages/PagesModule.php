@@ -1079,7 +1079,7 @@ class PagesModule
         // Seiten im Papierkorb bleiben von Status- und Kategorieaktionen unberührt.
         $ids = $this->withoutTrashedPages($ids);
         if ($ids === []) {
-            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.only_trashed')];
+            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -1097,6 +1097,19 @@ class PagesModule
                             ? ['success' => true, 'message' => $submittedCount . ' Seite(n) zur Prüfung eingereicht – eine zweite Person muss freigeben.']
                             : ['success' => false, 'error' => 'Keine Seiten veröffentlicht – Ihnen fehlt für die Auswahl das Freigaberecht.'];
                     }
+                    // Pflichtfelder wie im Editor: Seiten mit leerem Pflichtfeld bleiben unverändert (4.4.4).
+                    $skippedTitles = [];
+                    $rows = $this->db->get_results("SELECT * FROM {$this->prefix}pages WHERE status <> 'published' AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) ?: [];
+                    foreach ($rows as $row) {
+                        if (CustomFieldService::getInstance()->missingRequired('page', (array) $row) !== null) {
+                            $skippedTitles[(int) $row->id] = '„' . trim((string) ($row->title ?? '')) . '“';
+                        }
+                    }
+                    $ids = array_values(array_diff($ids, array_keys($skippedTitles)));
+                    $skippedNote = $skippedTitles !== [] ? ' Nicht veröffentlicht, weil ein Pflichtfeld leer ist: ' . implode(', ', array_slice($skippedTitles, 0, 5)) . (count($skippedTitles) > 5 ? ' …' : '') . '.' : '';
+                    if ($ids === []) {
+                        return ['success' => false, 'error' => trim('Keine Seiten veröffentlicht.' . $skippedNote)];
+                    }
                     $placeholders = implode(',', array_fill(0, count($ids), '?'));
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'published');
                     $previousStatuses = $workflow->statusMap(ContentWorkflow::TYPE_PAGE, $changedIds);
@@ -1107,7 +1120,7 @@ class PagesModule
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_PAGE, $previousStatuses, 'published', $workflowUserId);
                     $this->clearContentCacheIfEnabled('page_bulk_publish', (int) $ids[0]);
-                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '')];
+                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . $skippedNote . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '')];
 
                 case 'draft':
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'draft');

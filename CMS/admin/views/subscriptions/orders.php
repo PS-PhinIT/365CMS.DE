@@ -177,8 +177,20 @@ $assignmentUserLabel = static fn (array $assignment): string => (string) ($assig
 $assignmentEmailLabel = static fn (array $assignment): string => (string) ($assignment['email'] ?? '');
 $assignmentPlanLabel = static fn (array $assignment): string => (string) ($assignment['plan_name'] ?? '–');
 $assignmentStatusClass = static fn (array $assignment): string => ((string) ($assignment['status'] ?? 'active')) === 'active' ? 'bg-success' : 'bg-secondary';
-$assignmentStatusLabel = static fn (array $assignment): string => (string) ($assignment['status'] ?? 'active');
-$assignmentBillingLabel = static fn (array $assignment): string => (string) ($assignment['billing_cycle'] ?? 'monthly');
+$assignmentStatusLabel = static fn (array $assignment): string => match (strtolower((string) ($assignment['status'] ?? 'active'))) {
+    'active' => 'Aktiv',
+    'trial' => 'Testphase',
+    'cancelled' => 'Gekündigt',
+    'expired' => 'Abgelaufen',
+    'suspended' => 'Pausiert',
+    default => (string) $assignment['status'],
+};
+$assignmentBillingLabel = static fn (array $assignment): string => match (strtolower((string) ($assignment['billing_cycle'] ?? 'monthly'))) {
+    'monthly' => 'Monatlich',
+    'yearly' => 'Jährlich',
+    'lifetime' => 'Einmalig',
+    default => (string) $assignment['billing_cycle'],
+};
 $assignmentRangeLabel = static function (array $assignment) use ($formatDate): array {
     $startDate = $formatDate(isset($assignment['start_date']) ? (string) $assignment['start_date'] : null);
     $endDate = !empty($assignment['end_date']) ? 'bis ' . $formatDate((string) $assignment['end_date']) : '';
@@ -514,11 +526,12 @@ $assignCycleOptions = array_map(
                             <th>Status</th>
                             <th>Abrechnung</th>
                             <th>Laufzeit</th>
+                            <th class="w-1"><span class="visually-hidden">Aktionen</span></th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($assignments)): ?>
-                            <?php $renderEmptyTableRow(5, 'Noch keine Zuweisungen vorhanden.'); ?>
+                            <?php $renderEmptyTableRow(6, 'Noch keine Zuweisungen vorhanden.'); ?>
                         <?php else: ?>
                             <?php foreach ($assignments as $assignment): ?>
                                 <?php $assignmentRange = $assignmentRangeLabel($assignment); ?>
@@ -533,6 +546,16 @@ $assignCycleOptions = array_map(
                                         <?= htmlspecialchars($assignmentRange['start'], ENT_QUOTES, 'UTF-8') ?>
                                         <?php if ($assignmentRange['end'] !== ''): ?>
                                             <div class="small"><?= htmlspecialchars($assignmentRange['end'], ENT_QUOTES, 'UTF-8') ?></div>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ((string) ($assignment['status'] ?? '') === 'active'): ?>
+                                            <form method="post" data-confirm-title="Abo beenden" data-confirm-message="Das Abo endet sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Bereits bezahlte Beträge werden nicht erstattet." data-confirm-text="Abo beenden" data-confirm-class="btn-danger">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                                                <input type="hidden" name="action" value="end_subscription">
+                                                <input type="hidden" name="id" value="<?= (int) ($assignment['id'] ?? 0) ?>">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap">Abo beenden</button>
+                                            </form>
                                         <?php endif; ?>
                                     </td>
                                 </tr>

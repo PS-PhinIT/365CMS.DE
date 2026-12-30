@@ -75,11 +75,16 @@ class LandingPageModule
 
         try {
             $this->ensureDefaultsLoaded();
-            if (!$this->service->updateHeader($this->sanitizeHeaderPayload($post))) {
+            $rejected = new \CMS\Http\RejectedInput();
+            $payload = $this->sanitizeHeaderPayload($post);
+            $current = $this->service->getHeader();
+            $payload['cta_url'] = $rejected->keep('Button-URL', $post['cta_url'] ?? '', (string) $payload['cta_url'], (string) ($current['cta_url'] ?? ''));
+            $payload['bg_image'] = $rejected->keep('Hintergrundbild', $post['bg_image'] ?? '', (string) $payload['bg_image'], (string) ($current['bg_image'] ?? ''));
+            if (!$this->service->updateHeader($payload)) {
                 return ['success' => false, 'error' => 'Header konnte nicht gespeichert werden.'];
             }
 
-            return ['success' => true, 'message' => 'Header gespeichert.'];
+            return $rejected->result('Header gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('Header konnte nicht gespeichert werden.', 'save_header', $e);
         }

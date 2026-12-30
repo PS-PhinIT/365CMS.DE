@@ -159,6 +159,23 @@ final class TranslationService
         return $translated;
     }
 
+    /**
+     * Text in der Sprache der Anfrage (4.4.4): unter `/en/…` Englisch, ohne Sprachpräfix die Sprache der Website wie `__()`.
+     */
+    public static function forRequest(string $key): string
+    {
+        $locale = null;
+        try {
+            if (class_exists(\CMS\Router::class, false) && defined('DB_NAME')) {
+                $context = \CMS\Router::instance()->getRequestContext();
+                $locale = !empty($context['is_localized']) ? (string) $context['locale'] : null;
+            }
+        } catch (\Throwable) {
+        }
+
+        return $locale !== null ? self::getInstance()->translate($key, 'default', [], $locale) : (string) __($key);
+    }
+
     public function translatePlural(string $single, string $plural, int $number, string $domain = 'default'): string
     {
         $key = $single . '|' . $plural;

@@ -107,7 +107,7 @@ $errorContext = is_array($errorContext) ? $errorContext : [];
                 </div>
             <?php endif; ?>
 
-            <?php if ($reportPayload !== []): ?>
+            <?php if ($reportPayload !== [] && in_array($alertClass, ['danger', 'warning'], true)): ?>
                 <form method="post" action="<?php echo htmlspecialchars($reportTarget, ENT_QUOTES, 'UTF-8'); ?>" class="mt-3 d-flex flex-wrap gap-2 align-items-center">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($reportToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="back_to" value="<?php echo htmlspecialchars($backTo, ENT_QUOTES, 'UTF-8'); ?>">

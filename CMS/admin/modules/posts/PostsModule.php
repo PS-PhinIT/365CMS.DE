@@ -1874,7 +1874,7 @@ class PostsModule
         // Beiträge im Papierkorb bleiben von Status-, Kategorie- und Autorenaktionen unberührt.
         $ids = $this->withoutTrashedPosts($ids);
         if ($ids === []) {
-            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.only_trashed')];
+            return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -1899,7 +1899,7 @@ class PostsModule
                     if ($publishIds === []) {
                         return [
                             'success' => false,
-                            'error' => 'Keine Beiträge veröffentlicht – die Veröffentlichungs-Checkliste ist unvollständig (Beitragsbild, Meta-Beschreibung mit 120–160 Zeichen, Kategorie): ' . $this->formatTitleList($skippedTitles) . '.',
+                            'error' => 'Keine Beiträge veröffentlicht – die Veröffentlichungs-Checkliste ist unvollständig (Beitragsbild, Meta-Beschreibung mit 120–160 Zeichen, Kategorie, Pflichtfelder): ' . $this->formatTitleList($skippedTitles) . '.',
                         ];
                     }
 
@@ -1910,7 +1910,9 @@ class PostsModule
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_POST, $previousStatuses, 'published', $workflowUserId);
                     $this->clearContentCacheIfEnabled('post_bulk_publish', (int) $publishIds[0]);
-                    $message = count($publishIds) . ' Beitrag/Beiträge veröffentlicht.';
+                    $scheduled = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}posts WHERE id IN ({$publishPlaceholders}) AND published_at > NOW()", $publishIds);
+                    $message = (count($publishIds) - $scheduled) . ' Beitrag/Beiträge veröffentlicht.'
+                        . ($scheduled > 0 ? ' ' . $scheduled . ' geplant: Sie erscheinen zum eingestellten Termin.' : '');
                     if ($skippedTitles !== []) {
                         $message .= ' Nicht veröffentlicht, weil die Checkliste unvollständig ist: ' . $this->formatTitleList($skippedTitles) . '.';
                     }
@@ -3213,6 +3215,7 @@ class PostsModule
             : 'NULL';
         $rows = $this->db->get_results(
             "SELECT p.id, p.title, p.title_en, p.status, p.featured_image, p.meta_description, p.category_id, p.content, p.content_en,
+                    p.post_template, p.custom_fields_json,
                     {$relationSelect} AS rel_category_id
              FROM {$this->prefix}posts p
              WHERE p.id IN ({$placeholders})",
@@ -3240,7 +3243,7 @@ class PostsModule
                 'category_id' => $categoryId,
                 'content' => [(string) ($row->content ?? ''), (string) ($row->content_en ?? '')], // FUN-410-42
             ]);
-            if ($result['passed']) {
+            if ($result['passed'] && CustomFieldService::getInstance()->missingRequired('post', (array) $row) === null) {
                 $publishIds[] = $postId;
                 continue;
             }

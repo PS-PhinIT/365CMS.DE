@@ -11,6 +11,15 @@ require __DIR__ . '/includes/bootstrap.php';
 
 if (class_exists('\CMS\Services\CoreModuleService')
     && !\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('subscription_member_area')) {
+    // 4.4.4: Hinweis aus den Abo-Einstellungen; er wurde gespeichert, aber nirgends angezeigt.
+    if (!\CMS\Services\CoreModuleService::getInstance()->isModuleEnabled('subscriptions')) {
+        $notice = trim((string) (\CMS\Database::instance()->get_var(
+            'SELECT option_value FROM ' . \CMS\Database::instance()->getPrefix() . "settings WHERE option_name = 'subscription_disabled_notice'"
+        ) ?? ''));
+        if ($notice !== '') {
+            $controller->flash('info', $notice);
+        }
+    }
     $controller->redirect($controller->getHomePath());
 }
 
@@ -55,7 +64,7 @@ include __DIR__ . '/partials/header.php';
                 <?php if ($subscription !== null): ?>
                     <p class="display-6 mb-2"><?= $e($subscription->package_name ?? $subscription->name ?? '') ?></p>
                     <?php if (!empty($subscription->status)): ?>
-                        <div class="badge bg-primary-lt mb-3"><?= $e($subscription->status) ?></div>
+                        <div class="badge bg-primary-lt mb-3"><?= $e(in_array($subscription->status, ['active', 'trial', 'cancelled', 'expired', 'suspended'], true) ? $t('member.subscription.state_' . $subscription->status) : $subscription->status) ?></div>
                     <?php endif; ?>
                     <?php if (!empty($renewalNotice['due_label'])): ?>
                         <p class="text-secondary mb-3">

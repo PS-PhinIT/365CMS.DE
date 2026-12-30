@@ -69,6 +69,12 @@ final class UpdateCheckCommand extends AbstractCommand
 
             return RunResult::failure(RunResult::ERROR, 'update_version_invalid', 'Die Update-Quelle meldet keine gültige Versionsnummer (erwartet x.y.z); bitte die Update-Quelle unter Updates prüfen.', $data);
         }
+        if (!empty($update['check_failed'])) {
+            $data['latest_version'] = null;
+            $data['update_available'] = false;
+
+            return RunResult::failure(RunResult::ERROR, 'update_source_unreachable', 'Die Update-Quelle ist nicht erreichbar; ob es eine neuere Version gibt, ist nicht bekannt.', $data);
+        }
         $latest = $data['latest_version'] ?? null;
         if ($latest !== null) {
             $latest = is_string($latest) ? ltrim(trim($latest), 'vV') : $latest;

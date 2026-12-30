@@ -47,10 +47,17 @@ $showPluginWidgets = $moduleOn('show_plugin_widgets');
 $showNotifications = $moduleOn('show_notifications_panel') && $widgetOn('notifications') && !empty($notificationCenter['center_enabled']);
 $onboarding = is_array($settings['onboarding'] ?? null) ? $settings['onboarding'] : [];
 $showOnboarding = $moduleOn('show_onboarding_panel') && !empty($onboarding['enabled']);
+foreach (['title', 'cta_label'] as $onboardingText) {
+    $onboarding[$onboardingText] = \CMS\Member\MemberI18n::fixed(trim((string) ($onboarding[$onboardingText] ?? '')));
+}
+// 4.4.4: Die frühere Vorgabe war ein Hinweis an die Verwaltung und stand so im Dashboard der Mitglieder.
+if (str_starts_with((string) ($onboarding['intro'] ?? ''), 'Begleite neue Mitglieder mit einer klaren Checkliste')) {
+    $onboarding['intro'] = $t('member.onboarding.intro_default');
+}
 $onboardingSteps = array_values(array_filter(array_map('strval', (array) ($onboarding['steps'] ?? []))));
 $onboardingCtaHref = MemberSanitizer::link($onboarding['cta_url'] ?? '/member/profile', '/member/profile');
 $isAdminViewer = $controller->canAccessAdminPortal();
-$greetingTemplate = trim((string) ($settings['dashboard_greeting'] ?? ''));
+$greetingTemplate = \CMS\Member\MemberI18n::fixed(trim((string) ($settings['dashboard_greeting'] ?? '')));
 $greeting = str_replace('{name}', $controller->getDisplayName(), $greetingTemplate !== '' ? $greetingTemplate : $t('member.dashboard.greeting_default'));
 $twoFactorEnabled = !empty($data['two_factor_enabled']);
 
@@ -138,7 +145,7 @@ include __DIR__ . '/partials/header.php';
                     <?php
                     $renderKpi((string) (int) ($data['login_count_30d'] ?? 0), $t('member.kpi.logins'), $t('member.kpi.logins_hint'), '/member/security', '👋', 'primary');
                     $score = (int) ($security['score'] ?? 0);
-                    $renderKpi($score . '/100', $t('member.kpi.security_score'), (string) ($security['score_message'] ?? ''), '/member/security', '🛡️', $score >= 85 ? 'success' : ($score >= 50 ? 'warning' : 'danger'));
+                    $renderKpi($score . '/100', $t('member.kpi.security_score'), \CMS\Member\MemberI18n::fixed((string) ($security['score_message'] ?? '')), '/member/security', '🛡️', $score >= 85 ? 'success' : ($score >= 50 ? 'warning' : 'danger'));
                     $renderKpi((string) (int) ($data['unread_messages'] ?? 0), $t('member.kpi.unread_messages'), $t('member.kpi.unread_messages_hint'), '/member/messages', '✉️', 'info');
                     $renderKpi((string) (int) ($data['active_sessions'] ?? 0), $t('member.kpi.sessions'), $t('member.kpi.sessions_hint', ['time' => (string) ($data['last_login_relative'] ?? '–')]), '/member/security', '💻', 'secondary');
                     ?>
@@ -235,12 +242,12 @@ include __DIR__ . '/partials/header.php';
                     <div class="card-header"><h2 class="card-title" id="member-onboarding-title"><?= $e(($onboarding['title'] ?? '') !== '' ? $onboarding['title'] : $t('member.onboarding.title_default')) ?></h2></div>
                     <div class="card-body">
                         <?php if (trim((string) ($onboarding['intro'] ?? '')) !== ''): ?>
-                            <p class="text-secondary"><?= $e($onboarding['intro']) ?></p>
+                            <p class="text-secondary"><?= $e(\CMS\Member\MemberI18n::fixed((string) $onboarding['intro'])) ?></p>
                         <?php endif; ?>
                         <?php if ($onboardingSteps !== []): ?>
                             <ol class="mb-3 member-checklist">
                                 <?php foreach ($onboardingSteps as $step): ?>
-                                    <li><?= $e($step) ?></li>
+                                    <li><?= $e(\CMS\Member\MemberI18n::fixed($step)) ?></li>
                                 <?php endforeach; ?>
                             </ol>
                         <?php endif; ?>
@@ -373,7 +380,7 @@ include __DIR__ . '/partials/header.php';
                             <a href="/member/notifications" class="btn btn-sm btn-outline-primary"><?= $e($t('member.common.manage')) ?><span class="visually-hidden">: <?= $e($t('member.dashboard.notifications')) ?></span></a>
                         </div>
                         <?php if ($notifications === []): ?>
-                            <div class="card-body"><?php $renderEmpty('🔔', (string) ($notificationCenter['empty_text'] ?? $t('member.notifications.empty'))); ?></div>
+                            <div class="card-body"><?php $renderEmpty('🔔', \CMS\Member\MemberI18n::fixed((string) ($notificationCenter['empty_text'] ?? $t('member.notifications.empty')))); ?></div>
                         <?php else: ?>
                             <ul class="list-group list-group-flush">
                                 <?php foreach ($notifications as $notification): ?>

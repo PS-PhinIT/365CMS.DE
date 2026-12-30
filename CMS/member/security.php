@@ -62,7 +62,7 @@ include __DIR__ . '/partials/header.php';
             </div>
             <div class="card-body text-center">
                 <p class="display-4 fw-bold text-primary mb-2"><?= $score ?><span class="visually-hidden"> / 100</span></p>
-                <p class="text-secondary mb-3"><?= $e($security['score_message'] ?? '') ?></p>
+                <p class="text-secondary mb-3"><?= $e(\CMS\Member\MemberI18n::fixed((string) ($security['score_message'] ?? ''))) ?></p>
                 <div class="progress progress-sm">
                     <div class="progress-bar bg-primary member-progress" data-member-progress="<?= $score ?>" role="progressbar" aria-valuenow="<?= $score ?>" aria-valuemin="0" aria-valuemax="100" aria-labelledby="member-security-score-title"></div>
                 </div>
@@ -86,7 +86,7 @@ include __DIR__ . '/partials/header.php';
                                 <span aria-hidden="true"><?= $done ? '✓' : '!' ?></span>
                                 <span class="visually-hidden"><?= $e($t($done ? 'member.security.done' : 'member.security.open')) ?></span>
                             </span>
-                            <div><?= $e($recommendation['text'] ?? '') ?></div>
+                            <div><?= $e(\CMS\Member\MemberI18n::fixed((string) ($recommendation['text'] ?? ''))) ?></div>
                         </li>
                     <?php endforeach; ?>
                 </ul>

@@ -19,6 +19,7 @@ $whEndpoints = (array) ($whData['endpoints'] ?? []);
 $whDeliveries = (array) ($whData['deliveries'] ?? []);
 $whEvents = (array) ($whData['events'] ?? []);
 $whE = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+$whDraft = is_array($whDraft ?? null) ? $whDraft : [];
 $whNames = [];
 foreach ($whEndpoints as $whEndpoint) {
     $whNames[(int) $whEndpoint['id']] = (string) $whEndpoint['name'];
@@ -148,13 +149,13 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                     <div class="card-body">
                         <div class="mb-3">
                             <label class="form-label" for="whNewName">Name</label>
-                            <input type="text" class="form-control" id="whNewName" name="name" maxlength="100" required>
+                            <input type="text" class="form-control" id="whNewName" name="name" maxlength="100" required value="<?= $whE($whDraft['name'] ?? '') ?>">
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="whNewUrl">URL (HTTPS)</label>
-                            <input type="url" class="form-control" id="whNewUrl" name="url" maxlength="500" required placeholder="https://hooks.example.com/365cms">
+                            <input type="url" class="form-control" id="whNewUrl" name="url" maxlength="500" required value="<?= $whE($whDraft['url'] ?? '') ?>" placeholder="https://hooks.example.com/365cms">
                         </div>
-                        <?= $whEventFields('whNew_', []) ?>
+                        <?= $whEventFields('whNew_', (array) ($whDraft['events'] ?? [])) ?>
                     </div>
                     <div class="card-footer"><button type="submit" class="btn btn-primary">Anlegen</button></div>
                 </form>

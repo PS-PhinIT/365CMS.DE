@@ -599,6 +599,7 @@ final class CmsAuthPageService
             throw new \RuntimeException('CMS Auth View fehlt: ' . $viewFile);
         }
 
+        FixedTextTranslator::bufferFor($requestLocale);
         require $viewFile;
         exit;
     }

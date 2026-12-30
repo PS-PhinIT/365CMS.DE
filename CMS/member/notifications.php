@@ -117,7 +117,7 @@ include __DIR__ . '/partials/header.php';
                 <div class="card-body">
                     <div class="member-empty">
                         <span class="member-empty__icon" aria-hidden="true">🔔</span>
-                        <p class="member-empty__text mb-0"><?= $e($notificationCenter['empty_text'] ?? $t('member.notifications.empty')) ?></p>
+                        <p class="member-empty__text mb-0"><?= $e(\CMS\Member\MemberI18n::fixed((string) ($notificationCenter['empty_text'] ?? $t('member.notifications.empty')))) ?></p>
                     </div>
                 </div>
             <?php else: ?>

@@ -262,6 +262,9 @@ class UpdateService
                 'changelog' => [],
                 'release_date' => '',
                 'download_url' => '',
+                // 4.4.4: Ohne Antwort ist „kein Update“ keine Aussage; Update-Seite und `update:check` nennen den Ausfall.
+                'check_failed' => true,
+                'error' => 'Die Update-Quelle ist nicht erreichbar. Ob es eine neuere Version gibt, ist deshalb nicht bekannt.',
             ];
             // Release-Prüfung 4.1.0 (PERF, blocking:1): Ausfall beider Quellen kurz merken, statt bei jedem
             // Seitenaufruf erneut Marketplace und GitHub abzufragen.
@@ -577,6 +580,9 @@ class UpdateService
             'install_supported' => $downloadUrl !== '' && $sha256 !== '',
             'manual_reason' => $this->buildIntegrityAwareMarketplaceReason($downloadUrl, $sha256, $purchaseUrl, $isPaid, 'Theme'),
         ];
+        if ($this->remoteFetchFailed && !$updateAvailable) {
+            $result['check_failed'] = true;
+        }
 
         $this->setCache(
             $cacheKey,

@@ -549,6 +549,7 @@ final class DownloadService
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.status', 'Status von Downloads geändert', 'download', null, [
                 'status' => $status,
                 'count' => $changed,
+                'ids' => array_slice(array_map('intval', $ids), 0, 200),
             ]);
         }
 
@@ -567,6 +568,13 @@ final class DownloadService
         $count = $this->repo->updateItems($ids, ['category_id' => $categoryId > 0 ? $categoryId : null, 'updated_by' => $userId > 0 ? $userId : null]);
         foreach ($ids as $id) {
             $this->afterSave($id, 'category', $userId, false);
+        }
+        if ($count > 0) {
+            AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.category', 'Kategorie von Downloads geändert', 'download', null, [
+                'category_id' => $categoryId,
+                'count' => $count,
+                'ids' => array_slice($ids, 0, 200),
+            ]);
         }
 
         return $count;
@@ -587,7 +595,9 @@ final class DownloadService
             return 0;
         }
         $plans = $access === 'member' ? $this->validPlans($plans) : [];
-        $ids = array_keys(array_filter($this->repo->findItemsByIds($ids), static fn (array $row): bool => (string) $row['status'] !== 'trash'));
+        $ids = array_keys(array_filter($this->repo->findItemsByIds($ids), static fn (array $row): bool => (string) $row['status'] !== 'trash'
+            // 4.4.4: Schon auf Mitglieder begrenzt und keine Pakete angegeben: eine Beschränkung auf Pakete bleibt bestehen.
+            && !($access === 'member' && $plans === [] && (string) ($row['access_level'] ?? '') === 'member')));
         $count = $this->repo->updateItems($ids, [
             'access_level' => $access,
             'access_roles' => self::encodeList($roles),
@@ -601,6 +611,7 @@ final class DownloadService
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.access', 'Zugriff von Downloads geändert', 'download', null, [
                 'access' => $access,
                 'count' => $count,
+                'ids' => array_slice($ids, 0, 200),
             ]);
         }
 

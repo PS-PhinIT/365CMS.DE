@@ -354,7 +354,7 @@ final class AiSettingsService
 
         $payload = [
             'active_provider_id' => $activeProviderId,
-            'fallback_provider_id' => $this->normalizeSelectedProviderId((string) ($meta['fallback_provider_id'] ?? ''), $entryIds, $sanitizedEntries, $activeProviderId),
+            'fallback_provider_id' => $this->normalizeFallbackProviderId((string) ($meta['fallback_provider_id'] ?? ''), $sanitizedEntries, $activeProviderId),
             'entries' => $sanitizedEntries,
         ];
 
@@ -583,9 +583,8 @@ final class AiSettingsService
             $entryIds,
             $entries
         );
-        $fallbackProviderId = $this->normalizeSelectedProviderId(
+        $fallbackProviderId = $this->normalizeFallbackProviderId(
             (string) ($stored['fallback_provider_id'] ?? $stored['fallback_provider'] ?? $defaults['fallback_provider_id']),
-            $entryIds,
             $entries,
             $activeProviderId
         );
@@ -691,17 +690,10 @@ final class AiSettingsService
     private function normalizeLogging(array $stored): array
     {
         $defaults = $this->defaultLogging();
-        $mode = (string) ($stored['logging_mode'] ?? $defaults['logging_mode']);
-        if (!in_array($mode, ['minimal', 'technical', 'debug-no-content'], true)) {
-            $mode = (string) $defaults['logging_mode'];
-        }
-
         return [
-            'logging_mode' => $mode,
-            'retention_days' => max(1, (int) ($stored['retention_days'] ?? $defaults['retention_days'])),
+            'retention_days' => max(AiRetention::MIN_DAYS, min(AiRetention::MAX_DAYS, (int) ($stored['retention_days'] ?? $defaults['retention_days']))),
             'store_content_hashes' => (bool) ($stored['store_content_hashes'] ?? $defaults['store_content_hashes']),
             'store_request_metrics' => (bool) ($stored['store_request_metrics'] ?? $defaults['store_request_metrics']),
-            'store_error_context' => (bool) ($stored['store_error_context'] ?? $defaults['store_error_context']),
             'store_prompt_preview' => false,
         ];
     }
@@ -807,7 +799,6 @@ final class AiSettingsService
                 && $translationReadyProviders > 0,
             'translation_ready_provider_count' => $translationReadyProviders,
             'target_locale_count' => count((array) ($translation['allowed_target_locales'] ?? [])),
-            'logging_mode' => (string) ($logging['logging_mode'] ?? 'minimal'),
             'quota_chars' => (int) ($quotas['max_chars_per_request'] ?? 0),
         ];
     }
@@ -1020,11 +1011,9 @@ final class AiSettingsService
     private function defaultLogging(): array
     {
         return [
-            'logging_mode' => 'technical',
-            'retention_days' => 30,
+            'retention_days' => AiRetention::MIN_DAYS,
             'store_content_hashes' => true,
             'store_request_metrics' => true,
-            'store_error_context' => true,
             'store_prompt_preview' => false,
         ];
     }
@@ -1288,6 +1277,24 @@ final class AiSettingsService
             $entryId = $this->sanitizeProviderId((string) $entryId);
             if ($entryId !== '' && $entryId !== $exclude) {
                 return $entryId;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Ersatz-Provider nur, wenn er ausdrücklich gewählt ist (4.4.4). Der Mock-Provider ist nie Ersatz: Sein Platzhaltertext
+     * erschiene bei einem Ausfall des echten Anbieters als Ergebnis. Früher automatisch gesetzte Mock-Werte entfallen beim Lesen.
+     *
+     * @param list<array<string, mixed>> $entries
+     */
+    private function normalizeFallbackProviderId(string $candidate, array $entries, string $activeProviderId): string
+    {
+        $candidate = $this->sanitizeProviderId($candidate);
+        foreach ($entries as $entry) {
+            if ($candidate !== '' && $candidate !== $activeProviderId && $candidate === (string) ($entry['id'] ?? '')) {
+                return (string) ($entry['type'] ?? '') === 'mock' ? '' : $candidate;
             }
         }
 

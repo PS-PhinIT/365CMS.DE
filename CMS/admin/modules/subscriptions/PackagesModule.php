@@ -250,6 +250,12 @@ class PackagesModule
                 return ['success' => false, 'error' => 'Das Paket ist noch aktiven Benutzern zugewiesen.'];
             }
 
+            // 4.4.4: Bestellungen zeigen den Paketnamen über die Verknüpfung; nach dem Löschen stünde dort nur noch „–“.
+            $orders = (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}orders WHERE plan_id = ?", [$id]);
+            if ($orders > 0) {
+                return ['success' => false, 'error' => 'Zu diesem Paket gibt es ' . $orders . ' Bestellung(en). Bitte das Paket deaktivieren statt löschen, damit die Bestellungen ihren Paketnamen behalten.'];
+            }
+
             $statement = $this->db->execute(
                 "DELETE FROM {$this->prefix}subscription_plans WHERE id = ? LIMIT 1",
                 [$id]

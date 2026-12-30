@@ -101,7 +101,7 @@ final class DownloadFrontendController
             if (!headers_sent()) {
                 header('Retry-After: ' . $retryAfter);
             }
-            Router::instance()->renderError(429, __('downloads.error.rate_limit_title'), __('downloads.error.rate_limit'));
+            Router::instance()->renderError(429, \CMS\Services\TranslationService::forRequest('downloads.error.rate_limit_title'), \CMS\Services\TranslationService::forRequest('downloads.error.rate_limit'));
 
             return;
         }
@@ -169,7 +169,7 @@ final class DownloadFrontendController
                     't' => DownloadSecurity::externalToken($downloadId, $versionId, $expires),
                     'src' => is_string($_GET['src'] ?? null) ? (string) $_GET['src'] : '',
                 ]));
-            $this->renderPage('external', __('downloads.external.title'), [
+            $this->renderPage('external', \CMS\Services\TranslationService::forRequest('downloads.external.title'), [
                 'item' => $item,
                 'host' => (string) parse_url($url, PHP_URL_HOST),
                 'continue_url' => $continueUrl,
@@ -308,8 +308,8 @@ final class DownloadFrontendController
 
         Router::instance()->renderError(
             403,
-            __('downloads.error.forbidden_title'),
-            $state === DownloadService::ACCESS_MEMBERSHIP ? __('downloads.lock.membership') : __('downloads.lock.role')
+            \CMS\Services\TranslationService::forRequest('downloads.error.forbidden_title'),
+            $state === DownloadService::ACCESS_MEMBERSHIP ? \CMS\Services\TranslationService::forRequest('downloads.lock.membership') : \CMS\Services\TranslationService::forRequest('downloads.lock.role')
         );
     }
 

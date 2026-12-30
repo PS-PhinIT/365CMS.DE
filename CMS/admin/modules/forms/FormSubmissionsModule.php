@@ -242,7 +242,7 @@ class FormSubmissionsModule
             foreach ($ids as $id) {
                 $done += $this->apply($bulk, $id, $userId) ? 1 : 0;
             }
-            $this->audit('forms.submissions.bulk', 'Sammelaktion für Formulareingänge', ['action' => $bulk, 'count' => $done], in_array($bulk, ['trash', 'delete'], true) ? 'warning' : 'info');
+            $this->audit('forms.submissions.bulk', 'Sammelaktion für Formulareingänge', ['action' => $bulk, 'count' => $done, 'ids' => array_slice($ids, 0, 200)], in_array($bulk, ['trash', 'delete'], true) ? 'warning' : 'info');
 
             return ['success' => true, 'message' => sprintf(__('forms.inbox.bulk_done'), $done), '__redirect' => $listUrl];
         }

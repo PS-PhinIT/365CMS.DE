@@ -560,7 +560,6 @@ final class SeoSitemapService
             }
             $this->clearFailureMarker();
             $this->deleteDirectory($this->lastValidDirectory());
-            $this->pingSearchEngines();
 
             return true;
         } catch (\Throwable $e) {
@@ -719,19 +718,6 @@ final class SeoSitemapService
     public function getLastSitemapError(): ?string
     {
         return $this->lastSitemapError;
-    }
-
-    /**
-     * Google (seit 2023) und Bing (seit 2022) haben den anonymen Sitemap-Ping abgeschaltet; die
-     * Endpunkte liefern 404/410 und kosteten bei jedem Speichern bis zu 2×5 s. Suchmaschinen finden
-     * die Sitemap über robots.txt bzw. Search Console; für sofortige Benachrichtigung dient IndexNow.
-     */
-    private function pingSearchEngines(): void
-    {
-        $settings = $this->metaService->getSitemapSettings();
-        if (!empty($settings['ping_google']) || !empty($settings['ping_bing'])) {
-            $this->logger->info('Sitemap-Ping übersprungen: Google und Bing unterstützen den Ping-Endpunkt nicht mehr.');
-        }
     }
 
     /**

@@ -542,6 +542,14 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
                             <div class="col-md-6 d-grid">
                                 <?php $renderActionButton('release_queue_stale', 'Verwaiste Processing-Jobs freigeben', 'btn btn-outline-secondary'); ?>
                             </div>
+                            <?php if ((int) ($queueStats['failed'] ?? 0) > 0): ?>
+                                <div class="col-md-6 d-grid">
+                                    <?php $renderActionButton('retry_failed', 'Alle fehlgeschlagenen erneut senden', 'btn btn-outline-primary'); ?>
+                                </div>
+                                <div class="col-md-6 d-grid">
+                                    <?php $renderActionButton('delete_failed', 'Alle fehlgeschlagenen löschen', 'btn btn-outline-danger', ['data-confirm' => 'Alle fehlgeschlagenen Mails endgültig aus der Warteschlange löschen?']); ?>
+                                </div>
+                            <?php endif; ?>
                         </form>
 
                         <hr>
@@ -584,7 +592,17 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
                                             <td><?php echo (int) ($job->attempts ?? 0); ?> / <?php echo (int) ($job->max_attempts ?? 0); ?></td>
                                             <td><?php echo htmlspecialchars((string) ($job->source ?? 'system')); ?></td>
                                             <td class="text-nowrap"><?php echo htmlspecialchars((string) ($job->available_at ?? $job->sent_at ?? '—')); ?></td>
-                                            <td class="text-break text-secondary small"><?php echo htmlspecialchars((string) ($job->last_error ?? '—')); ?></td>
+                                            <td class="text-break text-secondary small">
+                                                <?php echo htmlspecialchars((string) ($job->last_error ?? '—')); ?>
+                                                <?php if (($job->status ?? '') === 'failed'): ?>
+                                                    <form method="post" class="d-flex gap-1 mt-1">
+                                                        <?php $renderFormContext('queue'); ?>
+                                                        <input type="hidden" name="job_id" value="<?php echo (int) $job->id; ?>">
+                                                        <?php $renderActionButton('retry_failed', 'Erneut senden', 'btn btn-sm btn-outline-primary'); ?>
+                                                        <?php $renderActionButton('delete_failed', 'Löschen', 'btn btn-sm btn-outline-danger', ['data-confirm' => 'Diese Mail endgültig aus der Warteschlange löschen?']); ?>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </td>
                                         </tr>
                                     <?php endforeach; ?>
                                 <?php endif; ?>

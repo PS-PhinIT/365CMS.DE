@@ -65,7 +65,7 @@ T::run('AP-14 Nachtrag: Downloads und Wissensdatenbank erreichen 4,5:1, Namen pa
     T::check(preg_match('/\.cms-dl__button-meta \{[^}]*opacity/s', $downloads) !== 1, 'Größenangabe auf der Schaltfläche ohne Transparenz (4,2:1)');
 
     $renderer = a11yPagesRead('core/Services/Downloads/DownloadRenderer.php');
-    T::check(str_contains($renderer, "'aria_label_sized' =>") && str_contains($renderer, "__('downloads.aria.download_sized')"), 'DownloadRenderer liefert einen Namen mit sichtbarer Größe');
+    T::check(str_contains($renderer, "'aria_label_sized' =>") && str_contains($renderer, "TranslationService::forRequest('downloads.aria.download_sized')"), 'DownloadRenderer liefert einen Namen mit sichtbarer Größe');
     T::check(str_contains(a11yPagesRead('views/partials/download/featured.php'), "(string) \$dl['aria_label_sized']"), 'Große Schaltfläche nutzt den Namen mit Größe');
     T::check(str_contains(a11yPagesRead('views/partials/download/button.php'), "\$ariaLabel = \$meta !== []\n    ? (string) \$dl['button_label'] . ' ' . implode(' · ', \$meta)"), 'Schaltfläche mit Dateiname und Größe: Name beginnt mit dem sichtbaren Text');
     foreach (['de', 'en'] as $lang) {

@@ -223,6 +223,9 @@ class DeletionRequestsModule
         $this->db->update('privacy_requests', [
             'status'       => 'completed',
             'completed_at' => date('Y-m-d H:i:s'),
+            'email'        => '',
+            'name'         => null,
+            'user_id'      => null,
         ], ['id' => $id]);
 
         AuditLogger::instance()->log(

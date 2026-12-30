@@ -1015,6 +1015,38 @@
             });
         });
 
+        // Auswahl und Alternativtexte als je ein JSON-Feld senden: PHP verwirft Felder jenseits von max_input_vars ohne Meldung.
+        function packBulkFields(withAltTexts) {
+            var altTexts = {};
+            document.querySelectorAll('[form="' + bulkFormId + '"][name^="alt_texts["]').forEach(function (input) {
+                var path = input.name.slice('alt_texts['.length, -1);
+                if (withAltTexts && selectedPaths.has(path)) {
+                    altTexts[path] = input.value;
+                }
+                input.disabled = true;
+            });
+            document.querySelectorAll('.bulk-row-check').forEach(function (checkbox) {
+                checkbox.disabled = true;
+            });
+            [['item_paths_json', Array.from(selectedPaths)], ['alt_texts_json', altTexts]].forEach(function (entry) {
+                var field = bulkForm.querySelector('input[name="' + entry[0] + '"]') || document.createElement('input');
+                field.type = 'hidden';
+                field.name = entry[0];
+                field.value = JSON.stringify(entry[1]);
+                bulkForm.appendChild(field);
+            });
+        }
+
+        // Zurück im Browser: Felder wieder bedienbar machen.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted && bulkForm) {
+                document.querySelectorAll('.bulk-row-check, [form="' + bulkFormId + '"][name^="alt_texts["]').forEach(function (input) {
+                    input.disabled = false;
+                });
+                setSubmittingState(bulkForm, false);
+            }
+        });
+
         if (bulkForm) {
             bulkForm.addEventListener('submit', function (event) {
                 if (bulkForm.dataset.submitting === '1') {
@@ -1081,6 +1113,7 @@
                     return;
                 }
                 bulkForm.dataset.confirmed = '';
+                packBulkFields(bulkActionField.value === 'alt_text_update');
 
                 setSubmittingState(bulkForm, true);
             });

@@ -15,7 +15,7 @@ use CMS\Auth;
 const CMS_ADMIN_COMMENTS_ALLOWED_ACTIONS = ['status', 'edit', 'delete', 'bulk', 'empty_trash'];
 const CMS_ADMIN_COMMENTS_ALLOWED_STATUSES = ['pending', 'approved', 'spam', 'trash'];
 const CMS_ADMIN_COMMENTS_ALLOWED_BULK_ACTIONS = ['approve', 'spam', 'trash', 'delete'];
-const CMS_ADMIN_COMMENTS_MAX_BULK_IDS = 100;
+const CMS_ADMIN_COMMENTS_MAX_BULK_IDS = 200;
 
 function cms_admin_comments_normalize_action(mixed $action): string
 {
@@ -90,7 +90,8 @@ function cms_admin_comments_normalize_bulk_ids(mixed $ids): array
         }
 
         $normalized[$value] = $value;
-        if (count($normalized) >= CMS_ADMIN_COMMENTS_MAX_BULK_IDS) {
+        // Eine ID über der Grenze behalten: Das Modul lehnt dann mit einer Meldung ab, statt still zu kürzen.
+        if (count($normalized) > CMS_ADMIN_COMMENTS_MAX_BULK_IDS) {
             break;
         }
     }

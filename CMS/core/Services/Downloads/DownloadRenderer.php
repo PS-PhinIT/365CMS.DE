@@ -188,12 +188,12 @@ final class DownloadRenderer
         $mode = ($context['mode'] ?? 'frontend') === 'preview' ? 'preview' : 'frontend';
         $block = self::sanitizeBlock($data);
         if ($block['downloadIds'] === []) {
-            return $mode === 'preview' ? $this->notice(__('downloads.block.empty'), 'info') : '';
+            return $mode === 'preview' ? $this->notice(\CMS\Services\TranslationService::forRequest('downloads.block.empty'), 'info') : '';
         }
 
         $service = DownloadService::getInstance();
         if (!$service->isAvailable()) {
-            return $mode === 'preview' ? $this->notice(__('downloads.block.service_unavailable'), 'warning') : '';
+            return $mode === 'preview' ? $this->notice(\CMS\Services\TranslationService::forRequest('downloads.block.service_unavailable'), 'warning') : '';
         }
 
         $items = FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $service->getMany($block['downloadIds']), self::contentLocale());
@@ -256,12 +256,12 @@ final class DownloadRenderer
         $label = $item !== null ? '„' . (string) ($item['title'] ?? '') . '“' : '#' . $id;
 
         return match ($reason) {
-            'draft' => sprintf(__('downloads.block.warning_draft'), $label),
-            'archived' => sprintf(__('downloads.block.warning_archived'), $label),
-            'trash' => sprintf(__('downloads.block.warning_trash'), $label),
-            'no_version' => sprintf(__('downloads.block.warning_no_version'), $label),
-            'version_missing' => sprintf(__('downloads.block.warning_version_missing'), $label, $version),
-            default => sprintf(__('downloads.block.warning_missing'), $label),
+            'draft' => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_draft'), $label),
+            'archived' => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_archived'), $label),
+            'trash' => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_trash'), $label),
+            'no_version' => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_no_version'), $label),
+            'version_missing' => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_version_missing'), $label, $version),
+            default => sprintf(\CMS\Services\TranslationService::forRequest('downloads.block.warning_missing'), $label),
         };
     }
 
@@ -392,12 +392,12 @@ final class DownloadRenderer
         $changelog = trim(\CMS\PlainText::stripTags((string) ($version['changelog'] ?? '')));
         $buttonLabel = (string) ($options['buttonLabel'] ?? '') !== ''
             ? (string) $options['buttonLabel']
-            : ($isExternal ? __('downloads.button.external') : __('downloads.button.download'));
+            : ($isExternal ? \CMS\Services\TranslationService::forRequest('downloads.button.external') : \CMS\Services\TranslationService::forRequest('downloads.button.download'));
 
         $lockMessage = match ($state) {
-            DownloadService::ACCESS_LOGIN => __('downloads.lock.login'),
-            DownloadService::ACCESS_ROLE => __('downloads.lock.role'),
-            DownloadService::ACCESS_MEMBERSHIP => __('downloads.lock.membership'),
+            DownloadService::ACCESS_LOGIN => \CMS\Services\TranslationService::forRequest('downloads.lock.login'),
+            DownloadService::ACCESS_ROLE => \CMS\Services\TranslationService::forRequest('downloads.lock.role'),
+            DownloadService::ACCESS_MEMBERSHIP => \CMS\Services\TranslationService::forRequest('downloads.lock.membership'),
             default => '',
         };
 
@@ -409,7 +409,7 @@ final class DownloadRenderer
             'category' => (string) ($item['category_name'] ?? ''),
             'category_url' => (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $locale) : '',
             'ext' => $ext,
-            'ext_label' => $isExternal ? __('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file'),
+            'ext_label' => $isExternal ? \CMS\Services\TranslationService::forRequest('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file'),
             'file_group' => DownloadSettings::fileTypeGroup($ext),
             'file_name' => $fileName,
             'is_external' => $isExternal,
@@ -441,15 +441,15 @@ final class DownloadRenderer
             'single_url' => self::singleUrl((string) ($item['localized_slug'] ?? $slug), $locale),
             'button_label' => $buttonLabel,
             'aria_label' => $isExternal
-                ? sprintf(__('downloads.aria.external'), $title, $fileName)
-                : sprintf(__('downloads.aria.download'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel !== '' ? $sizeLabel : '–'),
+                ? sprintf(\CMS\Services\TranslationService::forRequest('downloads.aria.external'), $title, $fileName)
+                : sprintf(\CMS\Services\TranslationService::forRequest('downloads.aria.download'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel !== '' ? $sizeLabel : '–'),
             // Schaltfläche mit sichtbarer Größe („Herunterladen 2,0 KB“): Der Name enthält den sichtbaren Text in derselben
             // Reihenfolge (WCAG 2.5.3, Audit 4.2.0, AP-14).
             'aria_label_sized' => !$isExternal && $sizeLabel !== ''
-                ? sprintf(__('downloads.aria.download_sized'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel)
+                ? sprintf(\CMS\Services\TranslationService::forRequest('downloads.aria.download_sized'), $title, $fileName !== '' ? $fileName : $title, $sizeLabel)
                 : '',
             'badge' => $isNew ? 'new' : 'updated',
-            'badge_label' => $isNew ? __('downloads.badge.new') : sprintf(__('downloads.badge.updated'), $updatedLabel),
+            'badge_label' => $isNew ? \CMS\Services\TranslationService::forRequest('downloads.badge.new') : sprintf(\CMS\Services\TranslationService::forRequest('downloads.badge.updated'), $updatedLabel),
             'status' => (string) ($item['status'] ?? ''),
             'mode' => $mode,
         ];
@@ -468,7 +468,7 @@ final class DownloadRenderer
     public static function formatProperty(string $type, string $value, string $lang = 'de'): string
     {
         return match ($type) {
-            'boolean' => DownloadSettings::toBool($value) ? __('downloads.yes') : __('downloads.no'),
+            'boolean' => DownloadSettings::toBool($value) ? \CMS\Services\TranslationService::forRequest('downloads.yes') : \CMS\Services\TranslationService::forRequest('downloads.no'),
             'date' => self::formatDate($value, $lang) ?: $value,
             default => $value,
         };
@@ -530,7 +530,7 @@ final class DownloadRenderer
         $html = '<p class="cms-dl__lock">' . self::lockSvg() . '<span>' . htmlspecialchars((string) $dl['lock_message'], ENT_QUOTES, 'UTF-8') . '</span>';
         if ((string) ($dl['login_url'] ?? '') !== '') {
             $html .= ' <a class="cms-dl__login" href="' . htmlspecialchars((string) $dl['login_url'], ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars(__('downloads.lock.login_link'), ENT_QUOTES, 'UTF-8') . '</a>';
+                . htmlspecialchars(\CMS\Services\TranslationService::forRequest('downloads.lock.login_link'), ENT_QUOTES, 'UTF-8') . '</a>';
         }
 
         return $html . '</p>';
@@ -547,13 +547,13 @@ final class DownloadRenderer
         if (preg_match('/^[a-f0-9]{64}$/', $hash) !== 1) {
             return '';
         }
-        $label = sprintf(__('downloads.hash.copy_aria'), (string) ($dl['file_name'] ?? '') !== '' ? (string) $dl['file_name'] : (string) $dl['title']);
+        $label = sprintf(\CMS\Services\TranslationService::forRequest('downloads.hash.copy_aria'), (string) ($dl['file_name'] ?? '') !== '' ? (string) $dl['file_name'] : (string) $dl['title']);
 
         return '<div class="cms-dl__hash"><span class="cms-dl__hash-label">SHA-256</span>'
             . '<code class="cms-dl__hash-value">' . $hash . '</code>'
             . '<button type="button" class="cms-dl__copy" data-cms-dl-copy="' . $hash . '" data-copied-label="'
-            . htmlspecialchars(__('downloads.hash.copied'), ENT_QUOTES, 'UTF-8') . '" aria-label="' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '">'
-            . htmlspecialchars(__('downloads.hash.copy'), ENT_QUOTES, 'UTF-8') . '</button>'
+            . htmlspecialchars(\CMS\Services\TranslationService::forRequest('downloads.hash.copied'), ENT_QUOTES, 'UTF-8') . '" aria-label="' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '">'
+            . htmlspecialchars(\CMS\Services\TranslationService::forRequest('downloads.hash.copy'), ENT_QUOTES, 'UTF-8') . '</button>'
             . '<span class="cms-dl__copy-status" role="status" aria-live="polite"></span></div>';
     }
 

@@ -97,7 +97,7 @@ final class AiEditorJsSeoMetadataModule
 
             return [
                 'success' => false,
-                'error' => 'SEO-Felder konnten nicht per AI erzeugt werden. Bitte Logs prüfen.',
+                'error' => 'SEO-Felder konnten nicht per AI erzeugt werden. ' . \CMS\Services\AI\AiErrorText::describe($e),
             ];
         }
     }

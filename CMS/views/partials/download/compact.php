@@ -27,7 +27,7 @@ if (!defined('ABSPATH')) {
             <span class="cms-dl-row__meta">
                 <span class="cms-dl__type"><?php echo esc_html((string) $dl['ext_label']); ?></span>
                 <?php if (!empty($options['showVersion']) && $dl['version'] !== '') : ?>
-                    <span class="cms-dl__version"><?php echo esc_html(sprintf(__('downloads.meta.version_short'), (string) $dl['version'])); ?></span>
+                    <span class="cms-dl__version"><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version_short'), (string) $dl['version'])); ?></span>
                 <?php endif; ?>
                 <?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?>
                     <span class="cms-dl__size"><?php echo esc_html((string) $dl['size_label']); ?></span>

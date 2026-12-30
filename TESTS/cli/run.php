@@ -1927,7 +1927,9 @@ T::run('W2.2: Befehle gegen MariaDB (Schema, Update, Sicherung, update.php)', st
     T::check($expected !== [] && $expected === $actual, 'update:preflight zeigt dieselben Zeilen und Stufen wie die Admin-Seite', T::export([$expected, $actual]));
     T::same([(bool) ($adminPreflight['core']['ready'] ?? false), ($adminPreflight['core']['ready'] ?? false) ? 0 : 3], [$preflight['json']['data']['ready'] ?? null, $preflight['code']], 'update:preflight: bereit wie die Admin-Seite, sonst Exit 3');
     $check = $cli('update:check', '--json');
-    T::check($check['code'] === 0 && is_bool($check['json']['data']['update_available'] ?? null) && ($check['json']['data']['current_version'] ?? '') === CMS\Version::CURRENT, 'update:check: Exit 0, installierte Version und Ergebnis', $check['stdout'] . $check['stderr']);
+    // 4.4.4: Ohne erreichbare Update-Quelle Exit 1 mit eigenem Code statt „kein Update“.
+    $unreachable = ($check['json']['errors'][0]['code'] ?? '') === 'update_source_unreachable';
+    T::check($check['code'] === ($unreachable ? 1 : 0) && is_bool($check['json']['data']['update_available'] ?? null) && ($check['json']['data']['current_version'] ?? '') === CMS\Version::CURRENT, 'update:check: installierte Version und Ergebnis, Exit 0 oder 1 (Quelle nicht erreichbar)', $check['stdout'] . $check['stderr']);
     T::check(!isset($check['json']['data']['download_url']) && !isset($check['json']['data']['changelog']), 'update:check zeigt keine Download-Adresse und keinen Changelog-Text');
 });
 

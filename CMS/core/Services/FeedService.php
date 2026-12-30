@@ -110,7 +110,7 @@ final class FeedService
 
         $localeFilter = $localization->buildPostAvailabilitySql('p', $locale);
         $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '365CMS';
-        $siteDescription = 'Aktuelle Beiträge von ' . $siteTitle;
+        $siteDescription = str_replace('{site}', $siteTitle, TranslationService::getInstance()->translate('theme.archive.meta_home', 'default', [], $locale));
         $itemsPerFeed = filter_var($feedSettings['items_per_feed'] ?? 25, FILTER_VALIDATE_INT);
         $itemsPerFeed = max(1, min(100, $itemsPerFeed === false ? 25 : $itemsPerFeed));
         $contentMode = ($feedSettings['content_mode'] ?? 'excerpt') === 'full' ? 'full' : 'excerpt';

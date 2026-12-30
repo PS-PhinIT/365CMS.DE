@@ -55,12 +55,7 @@ $sectionPageConfig = [
         if (($post['action'] ?? '') !== 'save') {
             return ['success' => false, 'error' => 'Unbekannte Aktion.'];
         }
-        $result = PaymentSettings::save($post);
-        if (!empty($result['details'])) {
-            $result['error'] = (string) $result['error'] . ' ' . implode(' ', $result['details']);
-        }
-
-        return $result;
+        return PaymentSettings::save($post);
     },
 ];
 

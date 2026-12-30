@@ -207,6 +207,18 @@ function cms_admin_media_normalize_extensions(mixed $extensions): array
  * @param mixed $paths
  * @return list<string>
  */
+function cms_admin_media_json_list(array $post, string $key): mixed
+{
+    // 4.4.4: Die Sammelaktion sendet Auswahl und Alternativtexte als je ein JSON-Feld. Einzelne Felder je Datei schnitt PHP
+    // ab `max_input_vars` (Standard 1000) ohne Meldung ab.
+    $json = $post[$key . '_json'] ?? null;
+    if (!is_string($json) || $json === '') {
+        return $post[$key] ?? [];
+    }
+
+    return \CMS\Json::decodeArray($json, []);
+}
+
 function cms_admin_media_normalize_paths(MediaModule $module, mixed $paths): array
 {
     if (!is_array($paths)) {
@@ -347,11 +359,11 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
         ],
         'bulk_items' => [
             'bulk_action' => cms_admin_media_normalize_text($post['bulk_action'] ?? '', 40),
-            'item_paths' => cms_admin_media_normalize_paths($module, $post['item_paths'] ?? []),
+            'item_paths' => cms_admin_media_normalize_paths($module, cms_admin_media_json_list($post, 'item_paths')),
             'target_parent_path' => $module->normalizePath((string) ($post['target_parent_path'] ?? '')),
             'category_slug' => $module->normalizeCategory((string) ($post['category_slug'] ?? '')),
             'tag_list' => $module->normalizeTags($post['tag_list'] ?? ''),
-            'alt_texts' => cms_admin_media_normalize_alt_text_map($module, $post['alt_texts'] ?? []),
+            'alt_texts' => cms_admin_media_normalize_alt_text_map($module, cms_admin_media_json_list($post, 'alt_texts')),
         ],
         'assign_category' => [
             'file_path' => $module->normalizePath((string) ($post['file_path'] ?? '')),

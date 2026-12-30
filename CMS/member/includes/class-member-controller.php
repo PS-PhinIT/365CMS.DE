@@ -377,7 +377,7 @@ final class MemberController
     public function redirect(string $path): never
     {
         if (!preg_match('#^https?://#i', $path)) {
-            $path = '/' . ltrim($path, '/');
+            $path = MemberI18n::path('/' . ltrim($path, '/'));
         }
 
         $isPost = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')) === 'POST';
@@ -831,7 +831,7 @@ final class MemberController
             'description' => MemberSanitizer::text($widget['description'] ?? '', 400),
             'color' => MemberSanitizer::color($widget['color'] ?? MemberSanitizer::DEFAULT_COLOR),
             'link' => MemberSanitizer::link($widget['link'] ?? '/member/dashboard', '/member/dashboard'),
-            'link_label' => MemberSanitizer::text($widget['link_label'] ?? $defaultLinkLabel, 80, $defaultLinkLabel),
+            'link_label' => MemberI18n::fixed(MemberSanitizer::text($widget['link_label'] ?? $defaultLinkLabel, 80, $defaultLinkLabel)),
             'admin_link' => MemberSanitizer::nullableLink($widget['admin_link'] ?? null),
             'admin_label' => MemberSanitizer::text($widget['admin_label'] ?? $defaultAdminLabel, 80, $defaultAdminLabel),
             'badge' => MemberSanitizer::nullableText($widget['badge'] ?? null, 40),

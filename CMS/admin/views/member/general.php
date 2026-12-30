@@ -61,18 +61,6 @@ $settings = $data['settings'] ?? [];
                         </div>
                     </div>
 
-                    <div class="card mb-4">
-                        <div class="card-header">
-                            <h3 class="card-title">Kurztext &amp; Hinweise</h3>
-                        </div>
-                        <div class="card-body">
-                            <div>
-                                <label class="form-label" for="welcome_message">Interne Willkommensnachricht</label>
-                                <textarea id="welcome_message" name="welcome_message" class="form-control" rows="4" placeholder="Kurze Einführung für neue Mitglieder ..."><?php echo htmlspecialchars((string)($settings['welcome_message'] ?? '')); ?></textarea>
-                                <div class="form-hint">Kann als Basistext für Onboarding oder Dashboard-Hinweise genutzt werden.</div>
-                            </div>
-                        </div>
-                    </div>
 
                     <div class="card">
                         <div class="card-header">

@@ -780,6 +780,36 @@ class SubscriptionManager
     }
 
     /**
+     * Aktives Abo sofort beenden (Bestellungen & Zuweisung, 4.4.4). Eine wiederkehrende Zahlung wird zuerst beim Anbieter
+     * beendet; scheitert das, bleibt das Abo unverändert, sonst liefe die Abbuchung ohne Gegenleistung weiter.
+     *
+     * @return array{success: bool, error?: string, user_id?: int, plan_id?: int}
+     */
+    public function endSubscription(int $subscriptionId): array
+    {
+        $row = $this->db->get_row("SELECT * FROM {$this->db->prefix()}user_subscriptions WHERE id = ? AND status = 'active'", [$subscriptionId]);
+        if ($row === null) {
+            return ['success' => false, 'error' => 'Aktives Abo nicht gefunden.'];
+        }
+        $subscription = (array) $row;
+        $result = \CMS\Services\Payments\PaymentService::getInstance()->cancelRecurring($subscription, false);
+        if (empty($result['success'])) {
+            return ['success' => false, 'error' => 'Die wiederkehrende Zahlung konnte beim Anbieter nicht beendet werden. Das Abo bleibt aktiv.'];
+        }
+        $now = date('Y-m-d H:i:s');
+        $this->db->execute(
+            "UPDATE {$this->db->prefix()}user_subscriptions
+                SET status = 'cancelled', cancelled_at = COALESCE(cancelled_at, ?), end_date = ?, next_billing_date = NULL
+              WHERE id = ? AND status = 'active'",
+            [$now, $now, $subscriptionId]
+        );
+        unset($this->cache['user_subscription_' . (int) $subscription['user_id']]);
+        Hooks::doAction('cms_subscription_ended', $subscriptionId, (int) $subscription['user_id']);
+
+        return ['success' => true, 'user_id' => (int) $subscription['user_id'], 'plan_id' => (int) $subscription['plan_id']];
+    }
+
+    /**
      * Weist einem neuen Benutzer das konfigurierte Standardpaket zu, sofern eines aktiv hinterlegt ist.
      */
     public function assignConfiguredDefaultPlan(int $userId, string $billingCycle = 'monthly'): bool

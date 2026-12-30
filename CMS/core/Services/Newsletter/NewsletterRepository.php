@@ -417,16 +417,19 @@ final class NewsletterRepository
         return $subscriber;
     }
 
-    public function unsubscribeById(int $id): void
+    /** @return bool false, wenn der Abonnent fehlt oder schon abgemeldet ist */
+    public function unsubscribeById(int $id): bool
     {
         $subscriber = $this->subscriber($id);
         if ($subscriber === null || $subscriber['status'] === 'unsubscribed') {
-            return;
+            return false;
         }
         $this->db->execute("UPDATE {$this->p}newsletter_subscribers SET status = 'unsubscribed', unsubscribed_at = NOW() WHERE id = ?", [$id]);
         // Noch nicht versendete Mails laufender Kampagnen nicht mehr zustellen.
         $this->db->execute("UPDATE {$this->p}newsletter_sends SET status = 'skipped' WHERE subscriber_id = ? AND status = 'queued'", [$id]);
         Hooks::doAction('cms_newsletter_unsubscribed', $id);
+
+        return true;
     }
 
     public function deleteSubscriber(int $id): bool
@@ -449,8 +452,7 @@ final class NewsletterRepository
             if ($action === 'delete') {
                 $done += $this->deleteSubscriber($id) ? 1 : 0;
             } elseif ($action === 'unsubscribe') {
-                $this->unsubscribeById($id);
-                $done++;
+                $done += $this->unsubscribeById($id) ? 1 : 0;
             } elseif ($action === 'activate') {
                 $done += !empty($this->saveSubscriber(['status' => 'active'] + ($this->subscriber($id) ?? []), $id)['success']) ? 1 : 0;
             }

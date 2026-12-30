@@ -48,6 +48,8 @@ class MailQueueService
      * Release-Prüfung 4.1.0 (PERF, batch:0): Bedingung für löschbare Jobs: nur versendete oder endgültig
      * fehlgeschlagene, älter als die Frist (über den Index idx_created_at).
      */
+    /** So lange wartet eine gedrosselte Mail höchstens. */
+    private const MAX_THROTTLE_AGE_SECONDS = 259200;
     private const PRUNABLE_WHERE = "status IN ('sent', 'failed') AND created_at < (NOW() - INTERVAL ? DAY)";
 
     private static ?self $instance = null;
@@ -494,6 +496,31 @@ class MailQueueService
             $delay = $this->resolveRetryDelay($result, $config, $attemptNumber);
             $errorCategory = (string) ($result['error_category'] ?? 'temporary');
 
+            // 4.4.4: Falsche Zugangsdaten treffen jede Mail gleich. Der Lauf endet, die Mails bleiben ohne gezählten Versuch offen
+            // und gehen nach der Korrektur hinaus; vorher war die ganze fällige Warteschlange danach „failed“.
+            if ($errorCategory === 'configuration') {
+                $this->rescheduleJob($jobId, $error, $delay, $errorCategory);
+                $this->db->execute(
+                    "UPDATE {$this->prefix}mail_queue SET attempts = ? WHERE id = ?",
+                    [$attemptNumber - 1, $jobId]
+                );
+                $summary['retried']++;
+                $summary['transport_misconfigured'] = true;
+                $this->logger->error('Mail-Queue-Batch abgebrochen: Der Mail-Server lehnt die Zugangsdaten oder die Einrichtung ab.', [
+                    'job_id' => $jobId,
+                    'error' => $this->truncateError($error),
+                ]);
+                break;
+            }
+
+            // 4.4.4: Eine Drosselung zählt nicht als Fehlschlag, endet aber nach drei Tagen statt nie.
+            $created = strtotime((string) ($job->created_at ?? '')) ?: time();
+            if ($errorCategory === 'throttle' && $attemptNumber >= $maxAttempts && $created < time() - self::MAX_THROTTLE_AGE_SECONDS) {
+                $this->markFailed($jobId, $error, $errorCategory);
+                $summary['failed_final']++;
+                continue;
+            }
+
             if ($errorCategory === 'throttle') {
                 $this->rescheduleJob($jobId, $error, $delay, $errorCategory);
                 $summary['retried']++;
@@ -541,9 +568,35 @@ class MailQueueService
             $summary['message'] .= ' Mail-Server nicht erreichbar; der Batch wurde abgebrochen und wird im nächsten Lauf fortgesetzt.';
         }
 
+        if (!empty($summary['transport_misconfigured'])) {
+            $summary['message'] .= ' Der Mail-Server lehnt die Anmeldung ab; bitte die Zugangsdaten prüfen. Die Mails bleiben in der Warteschlange.';
+        }
+
         $this->persistLastRunSummary($summary, $worker);
 
         return $summary;
+    }
+
+    /**
+     * Endgültig fehlgeschlagene Mails erneut einreihen (4.4.4): alle oder eine einzelne, mit neuen Versuchen.
+     */
+    public function retryFailed(int $jobId = 0): int
+    {
+        return $this->db->execute(
+            "UPDATE {$this->prefix}mail_queue
+             SET status = 'pending', attempts = 0, locked_at = NULL, available_at = NOW(), error_category = NULL
+             WHERE status = 'failed'" . ($jobId > 0 ? ' AND id = ?' : ''),
+            $jobId > 0 ? [$jobId] : []
+        )->rowCount();
+    }
+
+    /** Endgültig fehlgeschlagene Mails löschen: alle oder eine einzelne. */
+    public function deleteFailed(int $jobId = 0): int
+    {
+        return $this->db->execute(
+            "DELETE FROM {$this->prefix}mail_queue WHERE status = 'failed'" . ($jobId > 0 ? ' AND id = ?' : ''),
+            $jobId > 0 ? [$jobId] : []
+        )->rowCount();
     }
 
     /**
@@ -924,7 +977,9 @@ class MailQueueService
     {
         $category = (string) ($result['error_category'] ?? 'temporary');
         $recommended = (int) ($result['recommended_delay'] ?? 0);
-        if ($recommended > 0) {
+        // Nur bei Drosselung gilt die Vorgabe des Transports; sonst wächst die Wartezeit je Versuch (4.4.4: der Transport
+        // meldet immer den Grundwert, die Verdopplung wirkte deshalb nie).
+        if ($category === 'throttle' && $recommended > 0) {
             return max(60, $recommended);
         }
         if ($category === 'throttle') {

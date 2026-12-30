@@ -989,7 +989,20 @@ function restoreRejectedInput() {
 document.addEventListener('DOMContentLoaded', function() {
     cleanupStaleGlobalOverlays();
     restoreRejectedInput();
-    
+
+    // Listen mit Seitenleiste: Filter, Suche und Seite gehen mit jeder Aktion mit, der Server springt dorthin zurück.
+    if (window.location.search && document.querySelector('[data-list-pagination], [data-trash-bulk], [data-nl-bulk]')) {
+        document.querySelectorAll('form[method="post"]').forEach(function (form) {
+            if (!form.querySelector('input[name="list_query"]')) {
+                const field = document.createElement('input');
+                field.type = 'hidden';
+                field.name = 'list_query';
+                field.value = window.location.search;
+                form.appendChild(field);
+            }
+        });
+    }
+
     // Confirmation for destructive actions
     const deleteButtons = document.querySelectorAll('[data-confirm]');
     deleteButtons.forEach(button => {

@@ -727,6 +727,15 @@ class DownloadsModule
         $values['allowed_types'] = is_array($raw['allowed_types'] ?? null) ? array_values(array_map('strval', $raw['allowed_types'])) : [];
         $values['property_fields'] = self::textToPropertyFields(is_scalar($post['property_lines'] ?? null) ? (string) $post['property_lines'] : '');
 
+        // 4.4.4: Eine leere Liste erlaubt alle externen Domains. Ein Tippfehler darf die Beschränkung deshalb nicht aufheben.
+        $rejected = new \CMS\Http\RejectedInput();
+        $domains = (string) ($values['external_allowed_domains'] ?? '');
+        $entries = array_filter(array_map(static fn (string $d): string => trim($d, " .\t\r\n"), preg_split('/[\s,;]+/', strtolower($domains)) ?: []), static fn (string $d): bool => $d !== '');
+        if (array_diff($entries, DownloadSettings::parseDomainList($domains)) !== []) {
+            $rejected->reject((string) __('downloads.admin.set_domains'));
+            $values['external_allowed_domains'] = $this->service->settings()->string('external_allowed_domains');
+        }
+
         $back = self::url(['tab' => 'settings']);
         if (!$this->service->settings()->save($values)) {
             return ['success' => false, 'error' => __('downloads.admin.settings_failed'), '__redirect' => $back];
@@ -736,7 +745,7 @@ class DownloadsModule
             'allowed_types' => $this->service->settings()->allowedExtensions(),
         ]);
 
-        return ['success' => true, 'message' => __('downloads.admin.settings_saved'), '__redirect' => $back];
+        return $rejected->result((string) __('downloads.admin.settings_saved')) + ['__redirect' => $back];
     }
 
     /**

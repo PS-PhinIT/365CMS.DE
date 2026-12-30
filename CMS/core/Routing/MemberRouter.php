@@ -52,6 +52,7 @@ final class MemberRouter
 
     public function renderDashboard(): void
     {
+        $this->keepLanguageInLinks();
         if (!Auth::instance()->isLoggedIn()) {
             $this->redirectToLogin();
             return;
@@ -64,7 +65,7 @@ final class MemberRouter
             return;
         }
 
-        $this->router->redirect($this->resolveMemberHomePath());
+        $this->router->redirect(\CMS\Member\MemberI18n::path($this->resolveMemberHomePath()));
     }
 
     public function renderMember(): void
@@ -75,7 +76,7 @@ final class MemberRouter
         }
 
         // Direkt auf die Startseite: bei abgeschaltetem Dashboard ohne Umweg über /member/dashboard (MD-03).
-        $this->router->redirect($this->resolveMemberHomePath());
+        $this->router->redirect(\CMS\Member\MemberI18n::path($this->resolveMemberHomePath()));
     }
 
     /**
@@ -110,6 +111,7 @@ final class MemberRouter
 
     public function renderMemberPage(string $page): void
     {
+        $this->keepLanguageInLinks();
         if (!Auth::instance()->isLoggedIn()) {
             $this->redirectToLogin();
             return;
@@ -144,6 +146,7 @@ final class MemberRouter
 
     public function renderMemberPluginSection(string $slug, string $action = '', string $id = ''): void
     {
+        $this->keepLanguageInLinks();
         if (!Auth::instance()->isLoggedIn()) {
             $this->redirectToLogin();
             return;
@@ -189,6 +192,27 @@ final class MemberRouter
         $label = preg_replace('/\s+/', ' ', $label) ?? $slug;
 
         return ucwords(trim($label));
+    }
+
+    /** Unter `/en/member/…` führen die Links und Formulare der Seite (auch aus Plugins) wieder auf `/en/member/…`. */
+    private function keepLanguageInLinks(): void
+    {
+        if (\CMS\Member\MemberI18n::path('/member') === '/member') {
+            return;
+        }
+        ob_start(static function (string $output): string {
+            foreach (headers_list() as $header) {
+                if (stripos($header, 'Content-Type:') === 0 && stripos($header, 'text/html') === false) {
+                    return $output;
+                }
+            }
+
+            return preg_replace_callback(
+                '~(<(?:a|form)\b[^>]*?\s(?:href|action)=")(/(?:member|dashboard)(?:[/?\#][^"]*)?)(")~',
+                static fn (array $match): string => $match[1] . \CMS\Member\MemberI18n::path($match[2]) . $match[3],
+                $output
+            ) ?? $output;
+        });
     }
 
     private function redirectToLogin(): void

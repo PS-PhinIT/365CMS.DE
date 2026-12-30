@@ -656,8 +656,6 @@ final class SeoSuiteModule
 			'seo_sitemap_posts_priority' => $this->normalizeSitemapPriority((string)($post['posts_priority'] ?? '0.6'), '0.6'),
 			'seo_sitemap_posts_changefreq' => $this->normalizeSitemapChangefreq((string)($post['posts_changefreq'] ?? 'monthly'), 'monthly'),
 			// Sitemap-Ping wird von Google (2023) und Bing (2022) nicht mehr angeboten → dauerhaft aus.
-			'seo_sitemap_ping_google' => '0',
-			'seo_sitemap_ping_bing' => '0',
 			'seo_sitemap_image_enabled' => !empty($post['image_enabled']) ? '1' : '0',
 			'seo_sitemap_news_enabled' => !empty($post['news_enabled']) ? '1' : '0',
 			'seo_sitemap_news_publication_name' => trim((string)($post['news_publication_name'] ?? '365CMS')),

@@ -47,7 +47,6 @@ class MemberDashboardModule
         'member_dashboard_enabled',
         'member_registration_enabled',
         'member_email_verification',
-        'member_welcome_message',
         'member_default_role',
         'member_dashboard_widgets',
         'member_profile_fields',
@@ -321,6 +320,8 @@ class MemberDashboardModule
             ],
             'plugin-widgets' => [
                 'settings' => $settings,
+                // 4.4.4: ohne die Sichtbarkeit war „Im Frontend anzeigen“ nach jedem Laden wieder angehakt.
+                'pluginVisibility' => $this->loadSettingsMap(array_map(static fn (array $widget): string => 'member_dashboard_plugin_' . (string) $widget['plugin'], $pluginWidgets)),
                 'pluginWidgets' => $pluginWidgets,
             ],
             default => $this->getData(),
@@ -376,7 +377,6 @@ class MemberDashboardModule
         try {
             $values = [
                 'member_dashboard_enabled'    => !empty($post['dashboard_enabled']) ? '1' : '0',
-                'member_welcome_message'      => strip_tags($post['welcome_message'] ?? '', '<p><a><strong><em><br>'),
                 'member_dashboard_greeting'   => $this->sanitizeTextSetting((string)($post['dashboard_greeting'] ?? 'Guten Tag, {name}!'), 120),
                 'member_dashboard_welcome_text' => strip_tags((string)($post['dashboard_welcome_text'] ?? ''), '<p><a><strong><em><br><ul><ol><li>'),
                 'member_dashboard_show_welcome' => !empty($post['show_welcome']) ? '1' : '0',
@@ -384,9 +384,16 @@ class MemberDashboardModule
                 'member_dashboard_footer_text' => $this->sanitizeTextSetting((string)($post['dashboard_footer_text'] ?? ''), 200),
             ];
 
+            $rejected = new \CMS\Http\RejectedInput();
+            $values['member_dashboard_logo'] = $rejected->keep(
+                'Logo',
+                $post['dashboard_logo'] ?? '',
+                $values['member_dashboard_logo'],
+                (string) ($this->loadSettingsMap(['member_dashboard_logo'])['member_dashboard_logo'] ?? '')
+            );
             $this->persistSettings($values);
 
-            return ['success' => true, 'message' => 'Allgemeine Member-Dashboard-Einstellungen gespeichert.'];
+            return $rejected->result('Allgemeine Member-Dashboard-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('member.dashboard.general.save_failed', 'Allgemeine Member-Dashboard-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -665,7 +672,6 @@ class MemberDashboardModule
             'dashboard_enabled'    => ($settings['member_dashboard_enabled'] ?? '1') === '1',
             'registration_enabled' => ($settings['member_registration_enabled'] ?? '1') === '1',
             'email_verification'   => ($settings['member_email_verification'] ?? '0') === '1',
-            'welcome_message'      => $settings['member_welcome_message'] ?? '',
             'default_role'         => $settings['member_default_role'] ?? 'member',
             // Nie gespeichert = alle Kern-Widgets sichtbar (Stand vor 4.0.0); danach gilt die gespeicherte Allowlist.
             'widgets'              => array_key_exists('member_dashboard_widgets', $settings)
@@ -720,7 +726,7 @@ class MemberDashboardModule
             'onboarding'           => [
                 'enabled' => ($settings['member_dashboard_onboarding_enabled'] ?? '1') === '1',
                 'title' => $settings['member_dashboard_onboarding_title'] ?? 'So startest du optimal',
-                'intro' => $settings['member_dashboard_onboarding_intro'] ?? 'Begleite neue Mitglieder mit einer klaren Checkliste und gezielten nächsten Schritten.',
+                'intro' => $settings['member_dashboard_onboarding_intro'] ?? 'Konfiguriere dein Profil, sichere deinen Zugang und entdecke die wichtigsten Bereiche.',
                 'steps' => \CMS\Json::decodeArray($settings['member_dashboard_onboarding_steps'] ?? null, [
                     'Profil vervollständigen',
                     'Profilbild hochladen',

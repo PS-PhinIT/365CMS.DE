@@ -30,7 +30,7 @@ class CommentsModule
     private const MODERATION_STATUSES = ['pending', 'approved', 'spam', 'trash'];
     private const SUPPORTED_ACTIONS = ['status', 'edit', 'delete', 'bulk', 'empty_trash'];
     private const BULK_ACTIONS = ['approve', 'spam', 'trash', 'delete'];
-    private const MAX_BULK_IDS = 100;
+    private const MAX_BULK_IDS = 200;
     private const STATUS_META = [
         'all' => ['label' => 'Alle', 'count_key' => 'all', 'badge_class' => 'bg-primary'],
         'pending' => ['label' => 'Ausstehend', 'count_key' => 'pending', 'badge_class' => 'bg-warning'],
@@ -408,6 +408,7 @@ class CommentsModule
             'existing_count' => count($existingIds),
             'processed_count' => $processed,
             'failed_count' => $failed,
+            'ids' => $existingIds,
         ];
 
         if ($processed === 0) {

@@ -167,6 +167,12 @@ class MailSettingsModule
             'test_recipient' => $this->sanitizeEmail((string) ($post['test_recipient'] ?? '')),
         ];
 
+        $rejected = new \CMS\Http\RejectedInput();
+        if ($driver !== 'smtp') {
+            $values['smtp_host'] = $rejected->keep('SMTP-Host', $post['smtp_host'] ?? '', $values['smtp_host'], $this->settings->getString('mail', 'smtp_host'));
+        }
+        $values['test_recipient'] = $rejected->keep('Testempfänger', $post['test_recipient'] ?? '', $values['test_recipient'], $this->settings->getString('mail', 'test_recipient'));
+
         if ($driver === 'smtp' && $values['smtp_host'] === '') {
             return $this->errorResult('Für SMTP muss ein gültiger SMTP-Host angegeben werden.');
         }
@@ -212,7 +218,7 @@ class MailSettingsModule
             'info'
         );
 
-        return $this->successResult('Transport-Einstellungen gespeichert.');
+        return $this->successResult('Transport-Einstellungen gespeichert.' . $rejected->note());
     }
 
     public function saveAzure(array $post): MailSettingsActionResult
@@ -231,6 +237,9 @@ class MailSettingsModule
 
         if ($values['azure_tenant_id'] === '' || $values['azure_client_id'] === '') {
             return $this->errorResult('Tenant-ID und Client-ID müssen gesetzt sein.');
+        }
+        if ($values['azure_token_endpoint'] === '' && trim((string) ($post['azure_token_endpoint'] ?? '')) !== '') {
+            return $this->errorResult('Der Token-Endpunkt ist keine gültige Adresse. Nichts wurde gespeichert.');
         }
 
         try {
@@ -284,6 +293,9 @@ class MailSettingsModule
 
         if ($values['tenant_id'] === '' || $values['client_id'] === '' || $values['base_url'] === '') {
             return $this->errorResult('Tenant-ID, Client-ID und Graph-Basis-URL müssen gültig gesetzt sein.');
+        }
+        if ($values['token_endpoint'] === '' && trim((string) ($post['graph_token_endpoint'] ?? '')) !== '') {
+            return $this->errorResult('Der Token-Endpunkt ist keine gültige Adresse. Nichts wurde gespeichert.');
         }
 
         try {
@@ -474,6 +486,43 @@ class MailSettingsModule
             'message' => $released > 0
                 ? $released . ' verwaiste Queue-Jobs wurden freigegeben.'
                 : 'Keine verwaisten Queue-Jobs gefunden.',
+        ]);
+    }
+
+    /** Endgültig fehlgeschlagene Mails erneut senden oder löschen: eine einzelne (`job_id`) oder alle (4.4.4). */
+    public function handleFailed(array $post, bool $delete): MailSettingsActionResult
+    {
+        if (!$this->canAccess()) {
+            return $this->denyResult();
+        }
+
+        $jobId = max(0, (int) ($post['job_id'] ?? 0));
+        $action = $delete ? 'mail.queue.delete_failed' : 'mail.queue.retry_failed';
+        try {
+            $count = $delete ? $this->mailQueue->deleteFailed($jobId) : $this->mailQueue->retryFailed($jobId);
+        } catch (\Throwable $e) {
+            return $this->failResult($action . '.failed', 'Die fehlgeschlagenen Mails konnten nicht bearbeitet werden.', $e);
+        }
+
+        AuditLogger::instance()->log(
+            AuditLogger::CAT_SYSTEM,
+            $action,
+            $delete ? 'Fehlgeschlagene Mails aus der Warteschlange gelöscht.' : 'Fehlgeschlagene Mails erneut eingereiht.',
+            'system',
+            $jobId > 0 ? $jobId : null,
+            ['count' => $count],
+            'info'
+        );
+
+        $noun = $count === 1 ? '1 fehlgeschlagene Mail' : $count . ' fehlgeschlagene Mails';
+
+        return new MailSettingsActionResult([
+            'success' => true,
+            'message' => match (true) {
+                $count === 0 => 'Keine fehlgeschlagenen Mails gefunden.',
+                $delete => $noun . ' gelöscht.',
+                default => $noun . ' erneut eingereiht.',
+            },
         ]);
     }
 

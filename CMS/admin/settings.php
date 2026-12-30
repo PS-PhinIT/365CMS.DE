@@ -87,7 +87,7 @@ function cms_admin_settings_flash(array $payload): void
 function cms_admin_settings_flash_result(array $result): void
 {
     cms_admin_settings_flash([
-        'type' => !empty($result['success']) ? 'success' : 'danger',
+        'type' => !empty($result['success']) ? (($result['type'] ?? '') === 'warning' ? 'warning' : 'success') : 'danger',
         'message' => (string) ($result['message'] ?? $result['error'] ?? ''),
         'details' => is_array($result['details'] ?? null) ? $result['details'] : [],
         'error_details' => is_array($result['error_details'] ?? null) ? $result['error_details'] : [],

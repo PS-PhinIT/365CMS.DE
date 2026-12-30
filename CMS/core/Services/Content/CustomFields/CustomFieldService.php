@@ -126,6 +126,25 @@ final class CustomFieldService
     }
 
     /**
+     * Name des ersten leeren Pflichtfelds eines gespeicherten Inhalts oder null (4.4.4, Sammel-Veröffentlichen).
+     *
+     * @param array<string, mixed> $row Zeile mit `id`, `category_id`, Vorlage und `custom_fields_json`
+     */
+    public function missingRequired(string $contentType, array $row): ?string
+    {
+        $bag = CustomFieldValueBag::fromJson(isset($row['custom_fields_json']) ? (string) $row['custom_fields_json'] : null);
+        $visible = $this->visibleFields($contentType, CustomFieldLocation::context($contentType, $row), $bag->all());
+        foreach (array_merge(...array_column($this->editorGroups($contentType, self::currentRole()), 'fields')) as $field) {
+            if ($field->required && CustomFieldTypes::hasValue($field->type) && ($visible[$field->key] ?? true)
+                && CustomFieldValidator::normalize($field, $bag->get($field->key), true)['value'] === null) {
+                return $field->name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Werte für das Bearbeitungsformular: gespeicherter Stand, nach abgelehntem Speichern die Eingaben des Formulars.
      *
      * @param array<string, mixed>|null $submitted

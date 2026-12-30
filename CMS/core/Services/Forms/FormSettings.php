@@ -141,7 +141,7 @@ final class FormSettings
             $email = trim((string) ($input[$key] ?? ''));
             if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
                 $errors[] = sprintf(__('forms.settings.invalid_email'), $email);
-                $email = '';
+                $email = self::string($key, '');
             }
             $values[$key] = $email;
         }
@@ -152,10 +152,24 @@ final class FormSettings
         $values['company_address'] = FormI18n::cleanText((string) ($input['company_address'] ?? ''), 500, true);
 
         $mapUrl = trim((string) ($input['map_url'] ?? ''));
-        $values['map_url'] = $mapUrl !== '' && FormFieldTypes::isSafeUrl($mapUrl) && preg_match('#^https://#i', $mapUrl) === 1 ? $mapUrl : '';
+        $rejected = new \CMS\Http\RejectedInput();
+        $values['map_url'] = $rejected->keep(
+            'Karten-URL',
+            $mapUrl,
+            FormFieldTypes::isSafeUrl($mapUrl) && preg_match('#^https://#i', $mapUrl) === 1 ? $mapUrl : '',
+            self::string('map_url', '')
+        );
 
         $privacyUrl = trim((string) ($input['privacy_url'] ?? ''));
-        $values['privacy_url'] = FormFieldTypes::isSafeUrl($privacyUrl) ? $privacyUrl : (string) $defaults['privacy_url'];
+        $values['privacy_url'] = $rejected->keep(
+            'Datenschutz-URL',
+            $privacyUrl,
+            FormFieldTypes::isSafeUrl($privacyUrl) ? $privacyUrl : '',
+            self::string('privacy_url', (string) $defaults['privacy_url'])
+        );
+        if (!$rejected->isEmpty()) {
+            $errors[] = trim($rejected->note());
+        }
 
         $values['retention_days'] = self::normalizeRetentionDays($input['retention_days'] ?? self::DEFAULT_RETENTION_DAYS, false) ?? self::DEFAULT_RETENTION_DAYS;
 

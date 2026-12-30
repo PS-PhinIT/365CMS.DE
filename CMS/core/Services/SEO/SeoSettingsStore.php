@@ -94,8 +94,6 @@ final class SeoSettingsStore
             'pages_changefreq' => $this->getSetting('sitemap_pages_changefreq', 'weekly'),
             'posts_priority' => $this->getSetting('sitemap_posts_priority', '0.6'),
             'posts_changefreq' => $this->getSetting('sitemap_posts_changefreq', 'monthly'),
-            'ping_google' => $this->getSetting('sitemap_ping_google', '0') === '1',
-            'ping_bing' => $this->getSetting('sitemap_ping_bing', '0') === '1',
             'news_publication_name' => $this->getSetting('sitemap_news_publication_name', defined('SITE_NAME') ? SITE_NAME : '365CMS'),
             'news_language' => $this->getSetting('sitemap_news_language', 'de'),
         ];

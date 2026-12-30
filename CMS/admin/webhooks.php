@@ -60,10 +60,17 @@ $sectionPageConfig = [
             : $result;
 
         return match ($action) {
-            'create' => $withSecret(
-                $service->createEndpoint($text('name'), $text('url'), cms_admin_webhooks_events($post), (int) (Auth::instance()->currentUser()->id ?? 0)),
-                'Empfänger angelegt.'
-            ),
+            'create' => (static function () use ($service, $withSecret, $text, $post): array {
+                $result = $withSecret(
+                    $service->createEndpoint($text('name'), $text('url'), cms_admin_webhooks_events($post), (int) (Auth::instance()->currentUser()->id ?? 0)),
+                    'Empfänger angelegt.'
+                );
+
+                // 4.4.4: Abgelehnte Eingaben stehen zur Korrektur wieder im Formular.
+                return empty($result['success'])
+                    ? $result + ['render_inline' => true, 'runtime_context' => ['template_vars' => ['whDraft' => ['name' => $text('name'), 'url' => $text('url'), 'events' => cms_admin_webhooks_events($post)]]]]
+                    : $result;
+            })(),
             'update' => $service->updateEndpoint($id, $text('name'), $text('url'), cms_admin_webhooks_events($post), !empty($post['is_active'])) + ['message' => 'Empfänger gespeichert.'],
             'toggle' => (static function () use ($service, $id): array {
                 $endpoint = $service->endpoint($id);

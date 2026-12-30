@@ -824,7 +824,7 @@ final class AiServicesModule
                 'warning'
             );
 
-            return ['success' => false, 'error' => 'Content-Entwurf konnte nicht erzeugt werden. Bitte Einstellungen und Logs prüfen.'];
+            return ['success' => false, 'render_inline' => true, 'error' => 'Content-Entwurf konnte nicht erzeugt werden. ' . \CMS\Services\AI\AiErrorText::describe($e)];
         }
     }
 
@@ -901,11 +901,9 @@ final class AiServicesModule
             }
 
             $values = [
-                'logging_mode' => $this->sanitizeLoggingMode((string) ($post['logging_mode'] ?? 'technical')),
-                'retention_days' => $this->sanitizeInt((int) ($post['retention_days'] ?? 30), 1, 3650),
+                'retention_days' => $this->sanitizeInt((int) ($post['retention_days'] ?? \CMS\Services\AI\AiRetention::MIN_DAYS), \CMS\Services\AI\AiRetention::MIN_DAYS, \CMS\Services\AI\AiRetention::MAX_DAYS),
                 'store_content_hashes' => !empty($post['store_content_hashes']),
                 'store_request_metrics' => !empty($post['store_request_metrics']),
-                'store_error_context' => !empty($post['store_error_context']),
                 'store_prompt_preview' => false,
             ];
 
@@ -922,7 +920,6 @@ final class AiServicesModule
                 'setting',
                 null,
                 [
-                    'logging_mode' => $values['logging_mode'],
                     'retention_days' => $values['retention_days'],
                     'store_prompt_preview' => $values['store_prompt_preview'],
                 ],
@@ -982,30 +979,8 @@ final class AiServicesModule
             return;
         }
 
-        $retentionDays = max(31, min(3650, $retentionDays));
-        $cutoff = (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))
-            ->modify('-' . $retentionDays . ' days')
-            ->format('Y-m-d H:i:s');
-        $actions = [
-            'ai.editorjs.translate.processed',
-            'ai.editorjs.translate.failed',
-            'ai.editorjs.seo_metadata.processed',
-            'ai.editorjs.seo_metadata.failed',
-            'ai.content.creator.processed',
-            'ai.content.creator.failed',
-            'ai.media.alt_text.processed',
-            'ai.media.alt_text.failed',
-            'ai.provider.healthcheck.processed',
-            'ai.provider.healthcheck.failed',
-        ];
-        $placeholders = implode(', ', array_fill(0, count($actions), '?'));
-
         try {
-            $this->db->execute(
-                "DELETE FROM {$this->dbPrefix}audit_log WHERE action IN ({$placeholders}) AND created_at < ?",
-                [...$actions, $cutoff]
-            );
-            (new \CMS\Services\AI\AiQuotaService($this->db))->prune($retentionDays);
+            \CMS\Services\AI\AiRetention::prune($retentionDays);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('admin.ai-services')->warning('AI-Aufbewahrung konnte nicht vollständig bereinigt werden.', [
                 'exception' => $e::class,
@@ -1044,14 +1019,6 @@ final class AiServicesModule
         $allowed = ['preview', 'localized-field', 'overwrite-current-draft'];
 
         return in_array($value, $allowed, true) ? $value : 'localized-field';
-    }
-
-    private function sanitizeLoggingMode(string $value): string
-    {
-        $value = strtolower(trim($value));
-        $allowed = ['minimal', 'technical', 'debug-no-content'];
-
-        return in_array($value, $allowed, true) ? $value : 'technical';
     }
 
     private function sanitizePromptArea(string $value): string
@@ -1313,7 +1280,8 @@ final class AiServicesModule
                 'report_payload' => ['provider_health' => $result],
             ];
         } catch (\Throwable $e) {
-            return $this->failResult('ai.provider.healthcheck.failed', 'Provider-Healthcheck ist fehlgeschlagen.', $e);
+            return ['error' => 'Provider-Healthcheck ist fehlgeschlagen. ' . \CMS\Services\AI\AiErrorText::describe($e)]
+                + $this->failResult('ai.provider.healthcheck.failed', 'Provider-Healthcheck ist fehlgeschlagen.', $e);
         }
     }
 

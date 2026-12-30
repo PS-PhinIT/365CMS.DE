@@ -116,9 +116,9 @@ $isSelectedPlan = static fn (int $planId): string => $defaultPlanId === $planId 
                     <div class="card">
                         <div class="card-header"><h3 class="card-title">Hinweis bei Deaktivierung</h3></div>
                         <div class="card-body">
-                            <label for="fld-subscription_disabled_notice" class="form-label">Text für Admin-/Member-Hinweis</label>
+                            <label for="fld-subscription_disabled_notice" class="form-label">Hinweis für Mitglieder</label>
                             <textarea id="fld-subscription_disabled_notice" name="subscription_disabled_notice" class="form-control" rows="5"><?= htmlspecialchars($disabledNotice) ?></textarea>
-                            <div class="form-hint mt-2">Dieser Text kann für interne Hinweise oder spätere Frontend-Ausgaben verwendet werden, wenn die Aboverwaltung vollständig deaktiviert ist.</div>
+                            <div class="form-hint mt-2">Erscheint, wenn ein Mitglied bei abgeschalteter Aboverwaltung die Seite „Abonnement“ aufruft.</div>
                         </div>
                     </div>
                 </div>

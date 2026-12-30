@@ -331,6 +331,8 @@ final class FeedAggregatorModule
         }
         if ($bulk === 'delete') {
             self::audit('feeds.sources_deleted', 'Feed-Quellen gelöscht.', ['ids' => $ids]);
+        } elseif ($bulk !== 'fetch') {
+            self::audit('feeds.sources_' . $bulk . 'd', $bulk === 'activate' ? 'Feed-Quellen aktiviert.' : 'Feed-Quellen deaktiviert.', ['ids' => $ids]);
         }
         if ($bulk === 'fetch') {
             (new FetchQueue($this->repo, new SourceFetcher($this->repo)))->tick(['limit' => 25]);
@@ -426,6 +428,7 @@ final class FeedAggregatorModule
         if ($count < 0) {
             return ['success' => false, 'error' => self::t('error.unknown_action')];
         }
+        self::audit('feeds.items_bulk', 'Sammelaktion für Feed-Artikel.', ['action' => $bulk, 'count' => $count, 'ids' => array_slice($ids, 0, 200)]);
 
         return self::ok($bulk === 'delete' ? self::t('items.deleted', $count) : self::t('items.updated', $count), 'items', $post);
     }

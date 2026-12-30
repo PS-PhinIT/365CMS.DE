@@ -98,8 +98,6 @@ class SeoDashboardModule
             'seo_sitemap_pages_changefreq' => (string)($post['pages_changefreq'] ?? 'weekly'),
             'seo_sitemap_posts_priority' => (string)($post['posts_priority'] ?? '0.6'),
             'seo_sitemap_posts_changefreq' => (string)($post['posts_changefreq'] ?? 'monthly'),
-            'seo_sitemap_ping_google' => !empty($post['ping_google']) ? '1' : '0',
-            'seo_sitemap_ping_bing' => !empty($post['ping_bing']) ? '1' : '0',
         ]);
 
         return ['success' => true, 'message' => 'Sitemap-Einstellungen gespeichert.'];

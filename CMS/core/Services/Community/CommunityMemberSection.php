@@ -65,7 +65,7 @@ final class CommunityMemberSection
             'csrf' => 'core',
             'dashboard_widget' => [
                 'title' => 'Community',
-                'description' => 'Deine Themen, Beiträge und Abos im Forum.',
+                'description' => \CMS\Member\MemberI18n::fixed('Deine Themen, Beiträge und Abos im Forum.'),
                 'color' => '#7c3aed',
                 'stats_callback' => [self::class, 'stats'],
             ],
@@ -84,7 +84,7 @@ final class CommunityMemberSection
         } catch (\Throwable) {
         }
 
-        return ['count' => $count, 'label' => $count === 1 ? 'Beitrag im Forum' : 'Beiträge im Forum'];
+        return ['count' => $count, 'label' => \CMS\Member\MemberI18n::fixed($count === 1 ? 'Beitrag im Forum' : 'Beiträge im Forum')];
     }
 
     // ── Reiter ──────────────────────────────────────────────────────────────────────────────────────────────────

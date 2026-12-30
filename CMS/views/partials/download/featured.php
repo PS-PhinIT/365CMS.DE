@@ -23,13 +23,13 @@ if (!defined('ABSPATH')) {
 $dl = $download;
 $details = [];
 if ($dl['requirements'] !== '') {
-    $details[] = [__('downloads.field.requirements'), (string) $dl['requirements']];
+    $details[] = [\CMS\Services\TranslationService::forRequest('downloads.field.requirements'), (string) $dl['requirements']];
 }
 if ($dl['license'] !== '') {
-    $details[] = [__('downloads.field.license'), (string) $dl['license']];
+    $details[] = [\CMS\Services\TranslationService::forRequest('downloads.field.license'), (string) $dl['license']];
 }
 if ($dl['is_signed']) {
-    $details[] = [__('downloads.field.signature'), $dl['signature_info'] !== '' ? sprintf(__('downloads.signature.signed_by'), (string) $dl['signature_info']) : __('downloads.signature.signed')];
+    $details[] = [\CMS\Services\TranslationService::forRequest('downloads.field.signature'), $dl['signature_info'] !== '' ? sprintf(\CMS\Services\TranslationService::forRequest('downloads.signature.signed_by'), (string) $dl['signature_info']) : \CMS\Services\TranslationService::forRequest('downloads.signature.signed')];
 }
 foreach ($dl['properties'] as $property) {
     $details[] = [(string) $property['label'], (string) $property['value']];
@@ -46,7 +46,7 @@ foreach ($dl['properties'] as $property) {
     <div class="cms-dl-featured__body">
         <p class="cms-dl-featured__badges">
             <?php if (!empty($options['showVersion']) && $dl['version'] !== '') : ?>
-                <span class="cms-dl__badge cms-dl__badge--version"><?php echo esc_html(sprintf(__('downloads.meta.version'), (string) $dl['version'])); ?></span>
+                <span class="cms-dl__badge cms-dl__badge--version"><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version'), (string) $dl['version'])); ?></span>
             <?php endif; ?>
             <?php if (!empty($options['showDate'])) : ?>
                 <span class="cms-dl__badge cms-dl__badge--<?php echo esc_attr((string) $dl['badge']); ?>"><?php echo esc_html((string) $dl['badge_label']); ?></span>
@@ -58,7 +58,7 @@ foreach ($dl['properties'] as $property) {
         <?php endif; ?>
         <?php if (!empty($options['showChangelog']) && $dl['changelog_excerpt'] !== '') : ?>
             <div class="cms-dl-featured__changelog">
-                <p class="cms-dl__label"><?php echo esc_html(__('downloads.field.changelog')); ?></p>
+                <p class="cms-dl__label"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.field.changelog')); ?></p>
                 <p><?php echo esc_html((string) $dl['changelog_excerpt']); ?></p>
             </div>
         <?php endif; ?>
@@ -79,15 +79,15 @@ foreach ($dl['properties'] as $property) {
                 <a class="cms-dl__button cms-dl__button--large" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr(!empty($options['showSize']) && $dl['size_label'] !== '' && (string) ($dl['aria_label_sized'] ?? '') !== '' ? (string) $dl['aria_label_sized'] : (string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?><?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?> <span class="cms-dl__button-meta"><?php echo esc_html((string) $dl['size_label']); ?></span><?php endif; ?></a>
             <?php endif; ?>
             <?php if (!empty($options['showChangelog'])) : ?>
-                <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#changelog')); ?>"><?php echo esc_html(__('downloads.link.changelog')); ?></a>
+                <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#changelog')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.changelog')); ?></a>
             <?php endif; ?>
-            <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(__('downloads.link.older_versions')); ?></a>
+            <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.older_versions')); ?></a>
             <?php foreach ($dl['external_links'] as $link) : ?>
-                <a class="cms-dl__link cms-dl__link--external" href="<?php echo esc_attr(esc_url((string) $link['url'])); ?>" rel="noopener nofollow" target="_blank"><?php echo esc_html((string) $link['label']); ?><span class="cms-dl__sr"> <?php echo esc_html(__('downloads.link.new_window')); ?></span></a>
+                <a class="cms-dl__link cms-dl__link--external" href="<?php echo esc_attr(esc_url((string) $link['url'])); ?>" rel="noopener nofollow" target="_blank"><?php echo esc_html((string) $link['label']); ?><span class="cms-dl__sr"> <?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.new_window')); ?></span></a>
             <?php endforeach; ?>
         </div>
         <?php if (!empty($options['showCount'])) : ?>
-            <p class="cms-dl__count"><?php echo esc_html(sprintf(__('downloads.meta.count'), (string) $dl['count_label'])); ?></p>
+            <p class="cms-dl__count"><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.count'), (string) $dl['count_label'])); ?></p>
         <?php endif; ?>
     </div>
 </section>

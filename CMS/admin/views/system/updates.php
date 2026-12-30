@@ -19,6 +19,7 @@ $plugins  = $data['plugins'];
 $theme    = $data['theme'];
 $history  = $data['history'];
 $hasUpdates = $data['has_updates'];
+$checkFailed = !empty($core['error']) || !empty($theme['check_failed']) || !empty($theme['error']);
 $preflight = is_array($data['preflight'] ?? null) ? $data['preflight'] : [];
 $databaseStatus = is_array($data['database_status'] ?? null) ? $data['database_status'] : [];
 $globalPreflight = is_array($preflight['global'] ?? null) ? $preflight['global'] : ['ready' => true, 'checks' => [], 'blocking_messages' => []];
@@ -60,7 +61,16 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
         </div>
     </div>
 
-    <?php if (!$hasUpdates): ?>
+    <?php if (!empty($alert)): ?>
+        <?php
+        $alertData = $alert;
+        $alertDismissible = true;
+        $alertMarginClass = 'mb-4';
+        require __DIR__ . '/../partials/flash-alert.php';
+        ?>
+    <?php endif; ?>
+
+    <?php if (!$hasUpdates && !$checkFailed): ?>
         <?php
         $alertData = ['type' => 'success', 'message' => 'Alles ist auf dem neuesten Stand!'];
         $alertDismissible = false;
@@ -252,7 +262,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
         <div class="card-header">
             <h3 class="card-title">Plugins</h3>
             <div class="card-actions">
-                <span class="badge bg-blue-lt"><?php echo count($plugins); ?> installiert</span>
+                <span class="badge bg-blue-lt"><?php echo count($plugins); ?> <?php echo count($plugins) === 1 ? 'Update' : 'Updates'; ?></span>
             </div>
         </div>
         <?php if (!empty($plugins)): ?>
@@ -336,7 +346,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
                 </table>
             </div>
         <?php else: ?>
-            <div class="card-body text-muted">Keine Plugins installiert oder Prüfung fehlgeschlagen.</div>
+            <div class="card-body text-muted"><?php echo $checkFailed ? 'Die Update-Quelle war nicht erreichbar; ob es Plugin-Updates gibt, ist nicht bekannt.' : 'Für die installierten Plugins liegen keine Updates vor.'; ?></div>
         <?php endif; ?>
     </div>
 

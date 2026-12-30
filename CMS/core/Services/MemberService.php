@@ -630,7 +630,7 @@ class MemberService
     public function exportCoreUserData(int $userId, ?string $matchEmail = null): ?array
     {
         $user = $this->db->get_row(
-            "SELECT id, username, email, role, status, created_at FROM {$this->prefix}users WHERE id = ?",
+            "SELECT id, username, display_name, email, role, status, created_at, last_login FROM {$this->prefix}users WHERE id = ?",
             [$userId]
         );
 

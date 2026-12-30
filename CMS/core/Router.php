@@ -126,7 +126,8 @@ class Router
             return;
         }
 
-        if ($this->isMemberRequest($this->requestUri)) {
+        // 4.4.4: ohne Sprachpräfix prüfen; `/en/member/…` fand sonst keine Route und endete mit 404.
+        if ($this->isMemberRequest((string) Services\ContentLocalizationService::getInstance()->resolveRequestContext($this->requestUri)['base_uri'])) {
             $this->loadRouteModule('MemberRouter');
             return;
         }

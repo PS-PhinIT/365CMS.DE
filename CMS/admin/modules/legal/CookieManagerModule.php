@@ -318,6 +318,14 @@ class CookieManagerModule
             'cookie_matomo_dsgvo_note' => $this->sanitizeLimitedHtml((string)($post['cookie_matomo_dsgvo_note'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br><ul><ol><li>'),
         ];
 
+        $rejected = new \CMS\Http\RejectedInput();
+        $keys['cookie_policy_url'] = $rejected->keep(
+            'Datenschutz-URL',
+            $post['cookie_policy_url'] ?? '',
+            $keys['cookie_policy_url'],
+            (string) ($this->getSettingsMap(['cookie_policy_url'])['cookie_policy_url'] ?? '')
+        );
+
         try {
             $this->storeSettings($keys);
 
@@ -335,7 +343,7 @@ class CookieManagerModule
                 'info'
             );
 
-            return ['success' => true, 'message' => 'Cookie-Einstellungen gespeichert.'];
+            return $rejected->result('Cookie-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('legal.cookies.settings.save_failed', 'Cookie-Einstellungen konnten nicht gespeichert werden.', $e);
         }

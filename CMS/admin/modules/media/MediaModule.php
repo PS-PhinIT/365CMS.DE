@@ -1220,6 +1220,9 @@ class MediaModule
 
         $result = $this->service->moveFile($normalizedPath, $targetPath);
         if ($result instanceof WP_Error) {
+            if ($result->get_error_code() === 'target_exists') {
+                return ['success' => false, 'error' => $result->get_error_message()];
+            }
             return $this->buildGenericFailureFromWpError($result, [
                 'title' => 'Element konnte nicht verschoben werden',
                 'source' => '/admin/media',
@@ -2351,6 +2354,9 @@ class MediaModule
 
         $result = $this->service->moveFile($selectedPath, $targetPath);
         if ($result instanceof WP_Error) {
+            if ($result->get_error_code() === 'target_exists') {
+                return ['status' => 'skipped', 'detail' => $selectedPath . ': ' . $result->get_error_message()];
+            }
             $failure = $this->buildGenericFailureFromWpError($result, [
                 'title' => 'Bulk-Verschieben fehlgeschlagen',
                 'source' => '/admin/media',
@@ -2367,6 +2373,8 @@ class MediaModule
                 'report_payload' => $failure['report_payload'] ?? [],
             ];
         }
+
+        $this->renameMediaTablePaths($selectedPath, $targetPath);
 
         return [
             'status' => 'success',

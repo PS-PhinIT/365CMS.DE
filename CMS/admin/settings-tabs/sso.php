@@ -59,6 +59,8 @@ if ($ssoMethod === 'POST' && (string) ($_POST['form'] ?? '') === 'sso_settings')
         }
 
         try {
+            $rejected = new \CMS\Http\RejectedInput();
+            $input = EntraSettings::keepRejected($input, EntraSettings::load($ssoKnownRoles), $rejected);
             $saved = EntraSettings::save($input, $ssoKnownRoles);
             $summary = $saved;
             unset($summary['button_label']);
@@ -71,8 +73,8 @@ if ($ssoMethod === 'POST' && (string) ($_POST['form'] ?? '') === 'sso_settings')
                 $summary + ['secret_changed' => trim((string) ($_POST['client_secret'] ?? '')) !== '' || !empty($_POST['clear_secret'])]
             );
             $_SESSION['admin_alert'] = $saved['enabled'] && !EntraSettings::isReady($saved)
-                ? ['type' => 'warning', 'message' => __('sso_settings.saved_incomplete')]
-                : ['type' => 'success', 'message' => __('sso_settings.saved')];
+                ? ['type' => 'warning', 'message' => __('sso_settings.saved_incomplete') . $rejected->note()]
+                : ['type' => $rejected->isEmpty() ? 'success' : 'warning', 'message' => __('sso_settings.saved') . $rejected->note()];
         } catch (\InvalidArgumentException) {
             $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('sso_settings.error.secret')];
         } catch (\Throwable) {

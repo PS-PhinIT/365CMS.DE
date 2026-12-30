@@ -406,10 +406,8 @@ class UserService {
             }
 
             try {
-                $this->db->execute(
-                    "DELETE FROM {$this->prefix}privacy_requests WHERE user_id = ? AND type = ?",
-                    [$user_id, 'deletion']
-                );
+                // 4.4.4: Anträge bleiben ohne Angaben zur Person als Nachweis; vorher verschwand der ausgeführte Löschantrag.
+                \CMS\Services\Retention\PrivacyRequestRetention::anonymizeForUser($user_id);
             } catch (\Throwable) {
                 // Altinstallationen können die Tabelle noch nicht haben.
             }
@@ -636,7 +634,8 @@ class UserService {
             'action' => $action,
             'total' => count($user_ids),
             'success' => $results['success'],
-            'failed' => $results['failed']
+            'failed' => $results['failed'],
+            'ids' => array_slice(array_map('intval', $user_ids), 0, 200),
         ]);
         
         return $results;
