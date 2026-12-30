@@ -10,6 +10,8 @@ use CMS\AuditLogger;
 use CMS\Services\AnalyticsService;
 use CMS\Services\CsvExchange;
 use CMS\Services\IndexingService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Links\InternalLinkAdvisor;
 use CMS\Services\Links\LinkCheckService;
 use CMS\Services\Links\LinkReplacer;
 use CMS\Services\Links\LinkTarget;
@@ -177,6 +179,10 @@ final class SeoSuiteModule
 
 		if ($section === 'broken_links') {
 			return ['section' => 'broken_links', 'broken_links' => $this->getBrokenLinksData($_GET)];
+		}
+
+		if ($section === 'internal_links') {
+			return ['section' => 'internal_links', 'internal_links' => $this->getInternalLinksData($_GET)];
 		}
 
 		$context = $this->buildSectionContext();
@@ -1058,20 +1064,6 @@ final class SeoSuiteModule
 			}
 		}
 
-		$internalLinkSuggestions = [];
-		foreach ($auditRows as $row) {
-			$stats = (array)($row['analysis']['stats'] ?? []);
-			if ((int)($stats['internal_links'] ?? 0) > 0 || (int)($stats['word_count'] ?? 0) < 120) {
-				continue;
-			}
-			$internalLinkSuggestions[] = [
-				'title' => (string)($row['title'] ?? ''),
-				'type' => (string)($row['type'] ?? ''),
-				'slug' => (string)($row['slug'] ?? ''),
-				'score' => (int)($row['analysis']['score'] ?? 0),
-			];
-		}
-
 		return [
 			'visitor_stats' => $this->analyticsService->getVisitorStats(30),
 			'daily_traffic' => $dailyTraffic,
@@ -1079,7 +1071,6 @@ final class SeoSuiteModule
 			'feature_usage' => $this->analyticsService->getFeatureUsageSummary(30),
 			'referrers' => array_slice($referrers, 0, 10),
 			'backlinks' => $backlinks,
-			'internal_link_suggestions' => array_slice($internalLinkSuggestions, 0, 10),
 			'core_web_vitals' => $this->analyticsService->getCoreWebVitals(30),
 			'tracking_settings' => $this->loadSettings(self::ANALYTICS_DEFAULTS),
 			'has_page_views' => $hasPageViews,
@@ -1415,6 +1406,41 @@ final class SeoSuiteModule
 			}
 		} catch (\Throwable $e) {
 			\CMS\Logger::instance()->withChannel('seo')->warning('Broken Link Checker konnte nicht geladen werden.', ['exception' => $e->getMessage()]);
+		}
+
+		return $data;
+	}
+
+	/** 4.4.2 (V50-39): Inhalte ohne eingehenden Link; `find=art:id` sucht passende Stellen in anderen Texten. */
+	private function getInternalLinksData(array $query): array
+	{
+		$locales = [];
+		foreach (InternalLinkAdvisor::locales() as $code) {
+			$locales[$code] = LocaleRegistry::label($code);
+		}
+		$locale = is_string($query['locale'] ?? null) && isset($locales[$query['locale']]) ? $query['locale'] : 'de';
+		$data = ['available' => false, 'enabled' => LinkCheckService::isEnabled(), 'locale' => $locale, 'locales' => $locales];
+		try {
+			$finishedAt = LinkCheckService::getInstance()->state()['finished_at'];
+			if ($finishedAt === '') {
+				return $data;
+			}
+			$advisor = new InternalLinkAdvisor();
+			$orphans = $advisor->orphans($locale);
+			$pagination = \CMS\Http\ListPagination::resolve(count($orphans), \CMS\Http\ListPagination::page($query['page'] ?? 1), 50);
+			$data = [
+				'available' => true,
+				'finished_at' => $finishedAt,
+				'total' => count($advisor->contents($locale)),
+				'orphans' => count($orphans),
+				'pagination' => $pagination,
+				'rows' => array_slice($orphans, $pagination['offset'], $pagination['per_page']),
+			] + $data;
+			if (is_string($query['find'] ?? null) && preg_match('/^(post|page|content_entry):([1-9]\d{0,9})$/', $query['find'], $find) === 1) {
+				$data['detail'] = $advisor->places($find[1], (int)$find[2], $locale);
+			}
+		} catch (\Throwable $e) {
+			\CMS\Logger::instance()->withChannel('seo')->warning('Interne Links konnten nicht ausgewertet werden.', ['exception' => $e->getMessage()]);
 		}
 
 		return $data;

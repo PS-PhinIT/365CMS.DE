@@ -239,6 +239,7 @@ final class CoreCatalog
             ['id' => 'seo.search-engines', 'label' => 'Suchmaschinen', 'route' => '/admin/seo-search-engines', 'icon' => 'brand-google', 'caps' => self::SETTINGS, 'file' => 'admin/seo-search-engines.php', 'page' => 'seo-search-engines'],
             ['id' => 'seo.technical', 'label' => 'Technisches SEO', 'route' => '/admin/seo-technical', 'icon' => 'settings-code', 'caps' => self::SETTINGS, 'file' => 'admin/seo-technical.php', 'page' => 'seo-technical'],
             ['id' => 'seo.broken-links', 'label' => 'Broken Link Checker', 'route' => '/admin/seo-broken-links', 'icon' => 'link', 'caps' => self::SETTINGS, 'file' => 'admin/seo-broken-links.php', 'page' => 'seo-broken-links'],
+            ['id' => 'seo.internal-links', 'label' => 'Interne Links', 'route' => '/admin/seo-internal-links', 'icon' => 'affiliate', 'caps' => self::SETTINGS, 'file' => 'admin/seo-internal-links.php', 'page' => 'seo-internal-links'],
             ['id' => 'seo.redirects', 'label' => 'Weiterleitungen', 'route' => '/admin/redirect-manager', 'icon' => 'arrows-right-left', 'caps' => self::SETTINGS, 'file' => 'admin/redirect-manager.php', 'page' => 'redirect-manager'],
             ['id' => 'seo.not-found', 'label' => '404-Monitor', 'route' => '/admin/not-found-monitor', 'icon' => 'error-404', 'caps' => self::SETTINGS, 'file' => 'admin/not-found-monitor.php', 'page' => 'not-found-monitor'],
 

@@ -687,6 +687,13 @@ $isEnglishEditorView = $editorLocale === 'en';
 
                         <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
                             <?php
+                            $linkSuggestions = ['type' => 'page', 'id' => $isNew ? 0 : (int) ($page->id ?? 0), 'locale' => $isEnglishEditorView ? 'en' : 'de', 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'];
+                            require __DIR__ . '/../partials/link-suggestions-card.php';
+                            ?>
+                        </div>
+
+                        <div class="cms-editor-sidebar-slot cms-editor-sidebar-slot--seo">
+                            <?php
                             $seoScorePanel = [
                                 'badgeId' => 'pageSeoScoreBadge',
                                 'scoreLabelId' => 'pageSeoScoreLabel',

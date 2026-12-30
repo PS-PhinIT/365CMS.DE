@@ -555,6 +555,7 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         $pageAssets['modules'] = $pageAssets['modules'] ?? [];
         if (!class_exists(CoreModuleService::class) || CoreModuleService::getInstance()->isModuleEnabled('seo')) {
             $pageAssets['js'][] = cms_asset_url('js/admin-seo-editor.js');
+            $pageAssets['js'][] = cms_asset_url('js/admin-link-suggestions.js');
         }
         $pageAssets['js'][] = cms_asset_url('js/admin-content-editor.js');
         // Editor-Layout, Veröffentlichungs-Checkliste, Fokusmodus, Autosave und Revisionen (ES-Module, 4.0.0).

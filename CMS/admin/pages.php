@@ -397,6 +397,7 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
         $pageAssets['js'] = $pageAssets['js'] ?? [];
         if (!class_exists(CoreModuleService::class) || CoreModuleService::getInstance()->isModuleEnabled('seo')) {
             $pageAssets['js'][] = cms_asset_url('js/admin-seo-editor.js');
+            $pageAssets['js'][] = cms_asset_url('js/admin-link-suggestions.js');
         }
         $pageAssets['js'][] = cms_asset_url('js/admin-content-editor.js');
         // Bearbeitungssperre (ES-Module, 4.4.0).

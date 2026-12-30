@@ -117,7 +117,7 @@ final class ContentEntriesModule
             'section' => 'edit',
             'page_title' => $this->type->singular . ((int) $data['entry']['id'] > 0 ? ' bearbeiten' : ' anlegen'),
             'data' => $data,
-            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js')]],
+            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js')]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
         ];
     }

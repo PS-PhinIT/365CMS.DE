@@ -93,7 +93,11 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
                         <?php endif; ?>
                         <?php if ($ceType->hasContent): ?>
                             <div class="form-label">Inhalt</div>
-                            <?= $ceEditor('content' . $ceSuffix, (string) ($ceEntry['content' . $ceSuffix] ?? ''), 'Inhalt (' . $ceLocaleLabel . ')') ?>
+                            <div id="entryContent<?= $ceSuffix ?>"><?= $ceEditor('content' . $ceSuffix, (string) ($ceEntry['content' . $ceSuffix] ?? ''), 'Inhalt (' . $ceLocaleLabel . ')') ?></div>
+                            <?php
+                            $linkSuggestions = ['type' => 'content_entry', 'id' => $ceId, 'locale' => $ceSuffix === '' ? 'de' : 'en', 'editor' => '#entryContent' . $ceSuffix, 'own_card' => 'mt-3'];
+                            require __DIR__ . '/../partials/link-suggestions-card.php';
+                            ?>
                         <?php endif; ?>
                     </div>
                 </div>

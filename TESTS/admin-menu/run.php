@@ -110,6 +110,7 @@ const MANUAL_ACCESS = [
     'seo.search-engines' => ['admin/seo-page.php', ['manage_settings']],
     'seo.technical' => ['admin/seo-page.php', ['manage_settings']],
     'seo.broken-links' => ['admin/seo-page.php', ['manage_settings']],
+    'seo.internal-links' => ['admin/seo-page.php', ['manage_settings']],
 
     // Protokolle: admin/logs/<x>.php → admin/logs-<x>.php → admin/logs-page.php (ein gemeinsames Gate).
     'logs.overview' => ['admin/logs-page.php', ['manage_settings']],
@@ -171,6 +172,7 @@ const NOT_IN_MENU = [
     'admin/admin-ui.php' => ['endpoint', 'gemeinsame Admin-UI-Aktionen (JSON)'],
     'admin/ai-generate-seo-metadata.php' => ['endpoint', 'KI: SEO-Metadaten erzeugen (JSON)'],
     'admin/ai-translate-editorjs.php' => ['endpoint', 'KI: Editor.js-Inhalte übersetzen (JSON)'],
+    'admin/link-suggestions.php' => ['endpoint', 'Passende interne Links für den Text im Editor (JSON)'],
     'admin/translation-service.php' => ['endpoint', 'Übersetzungsdienst: Editor-Inhalte nach Englisch (JSON)'],
     'admin/editorial-calendar-api.php' => ['endpoint', 'Redaktionskalender: Termine und Verschieben (JSON)'],
     'admin/content-exchange-api.php' => ['endpoint', 'Import/Export: Fortschritt von Export und Import (JSON)'],
@@ -850,7 +852,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
         $byId[$item->id] = $item;
     }
     $allIds = am_sorted(array_keys($byId));
-    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links'];
+    $seoItems = ['seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social', 'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links', 'seo.internal-links'];
 
     $all = static fn (): bool => true;
     $builder = new MenuBuilder($all, $all, $all, true);

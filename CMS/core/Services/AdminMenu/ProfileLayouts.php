@@ -252,7 +252,7 @@ final class ProfileLayouts
     {
         return [
             'seo.dashboard', 'seo.analytics', 'seo.audit', 'seo.meta', 'seo.social',
-            'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links',
+            'seo.schema', 'seo.sitemap', 'seo.search-engines', 'seo.technical', 'seo.broken-links', 'seo.internal-links',
         ];
     }
 

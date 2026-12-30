@@ -77,6 +77,13 @@ function cms_admin_seo_allowed_page_configs(): array
             'active_page' => 'seo-broken-links',
             'actions' => ['run_link_check', 'save_link_check_settings', 'recheck_link', 'ignore_link', 'unignore_link', 'replace_link', 'redirect_link'],
         ],
+        'internal_links' => [
+            'route_path' => '/admin/seo-internal-links',
+            'view_file' => __DIR__ . '/views/seo/internal-links.php',
+            'page_title' => 'Interne Links',
+            'active_page' => 'seo-internal-links',
+            'actions' => [],
+        ],
         'analytics' => [
             'route_path' => '/admin/analytics',
             'view_file' => __DIR__ . '/views/seo/analytics.php',
@@ -102,6 +109,7 @@ function cms_admin_seo_read_capabilities_by_section(): array
         'search_engines' => ['manage_settings'],
         'technical' => ['manage_settings'],
         'broken_links' => ['manage_settings'],
+        'internal_links' => ['manage_settings'],
         'analytics' => ['manage_settings', 'view_analytics'],
     ];
 }

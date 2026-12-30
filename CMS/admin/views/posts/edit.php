@@ -772,6 +772,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                         </div>
 
                         <?php
+                        $linkSuggestions = ['type' => 'post', 'id' => $isNew ? 0 : (int) ($post['id'] ?? 0), 'locale' => $isEnglishEditorView ? 'en' : 'de', 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'];
+                        require __DIR__ . '/../partials/link-suggestions-card.php';
+
                         $seoScorePanel = [
                             'badgeId' => 'postSeoScoreBadge',
                             'scoreLabelId' => 'postSeoScoreLabel',

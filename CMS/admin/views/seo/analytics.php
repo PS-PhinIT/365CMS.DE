@@ -19,7 +19,6 @@ $featureAreas = $featureUsage['area_breakdown'] ?? [];
 $daily = $analytics['daily_traffic'] ?? [];
 $referrers = $analytics['referrers'] ?? [];
 $backlinks = $analytics['backlinks'] ?? [];
-$internalLinkSuggestions = $analytics['internal_link_suggestions'] ?? [];
 $coreWebVitals = $analytics['core_web_vitals'] ?? [];
 $coreWebVitalsMetrics = $coreWebVitals['metrics'] ?? [];
 $coreWebVitalsPages = $coreWebVitals['problem_pages'] ?? [];
