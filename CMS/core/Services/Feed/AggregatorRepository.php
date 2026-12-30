@@ -31,6 +31,9 @@ final class AggregatorRepository
         'feeds_fetch_queue',
     ];
 
+    /** Der eindeutige Schlüssel der Tabelle umfasst nur die ersten 191 Zeichen der GUID. */
+    private const GUID_KEY_LENGTH = 191;
+
     public const ITEM_FLAGS = ['is_featured', 'is_hidden'];
 
     private static ?self $instance = null;
@@ -176,6 +179,7 @@ final class AggregatorRepository
             $ids
         ));
         $this->removeSourcesFromSubscriptions($sourceIds);
+        $this->forgetUndatedItems($sourceIds);
         $this->removeCategoriesFromDigests($ids);
         $this->db->execute("DELETE FROM {$this->table('feeds_items')} WHERE category_id IN ({$this->placeholders($ids)})", $ids);
 
@@ -277,6 +281,7 @@ final class AggregatorRepository
         }
 
         $this->removeSourcesFromSubscriptions($ids);
+        $this->forgetUndatedItems($ids);
 
         return $this->db->execute(
             "DELETE FROM {$this->table('feeds_sources')} WHERE id IN ({$this->placeholders($ids)})",
@@ -385,14 +390,19 @@ final class AggregatorRepository
     /**
      * Fügt einen Artikel ein; vorhandene GUIDs je Quelle werden ignoriert.
      *
-     * @param array<string, mixed> $item
+     * @param array<string, mixed> $item `guid` ungekürzt
      */
     public function insertItem(array $item): bool
     {
+        $guid = $this->newItemGuid((int) $item['source_id'], (string) $item['guid'], mb_substr((string) ($item['link'] ?? ''), 0, 2048));
+        if ($guid === null) {
+            return false;
+        }
+
         $values = [
             (int) $item['source_id'],
             (int) $item['category_id'],
-            mb_substr((string) $item['guid'], 0, 500),
+            $guid,
             mb_substr((string) $item['title'], 0, 500),
             mb_substr((string) ($item['link'] ?? ''), 0, 2048),
             (string) ($item['description'] ?? ''),
@@ -413,6 +423,73 @@ final class AggregatorRepository
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             $values
         )->rowCount() > 0;
+    }
+
+    /**
+     * GUID, unter der ein neuer Artikel gespeichert wird, oder null, wenn er schon vorhanden ist (4.4.6).
+     *
+     * GUIDs sind genau zu vergleichen. Die Tabelle vergleicht aber ohne Groß-/Kleinschreibung und Akzente und nur die ersten 191
+     * Zeichen; ähnliche GUIDs galten deshalb als doppelt. Zu lange und ähnliche GUIDs stehen als `sha256:<Hash>` in der Spalte.
+     */
+    private function newItemGuid(int $sourceId, string $guid, string $link): ?string
+    {
+        $hash = 'sha256:' . hash('sha256', $guid);
+        // Bis 4.4.5 kürzte der Abruf auf 255 Zeichen, die Übernahme aus cms-feed auf 500.
+        $stored = [mb_substr($guid, 0, 500), mb_substr($guid, 0, 255)];
+        $similar = $this->rows("SELECT guid, link FROM {$this->table('feeds_items')} WHERE source_id = ? AND guid IN (?, ?, ?)", [$sourceId, ...$stored, $hash]);
+        foreach ($similar as $row) {
+            if ($row['guid'] === $hash) {
+                return null;
+            }
+            // Bei gekürzten Zeilen entscheidet der Link.
+            if ($row['guid'] === $guid || (in_array($row['guid'], $stored, true) && $row['link'] === $link)) {
+                return null;
+            }
+        }
+
+        return $similar === [] && mb_strlen($guid) <= self::GUID_KEY_LENGTH ? $guid : $hash;
+    }
+
+    /**
+     * Artikel ohne (brauchbares) Datum erhalten das Abrufdatum. Nach Ablauf der Aufbewahrung wären sie wieder neu, solange der Feed
+     * sie führt; deshalb merkt sich die Quelle, welche davon ihr letzter erfolgreicher Abruf enthielt (4.4.6).
+     *
+     * @return list<string> gekürzte Hashes der GUIDs
+     */
+    public function undatedItems(int $sourceId): array
+    {
+        $value = json_decode((string) ($this->db->get_var(
+            "SELECT option_value FROM {$this->table('settings')} WHERE option_name = ? LIMIT 1",
+            [self::undatedOption($sourceId)]
+        ) ?? ''), true);
+
+        return is_array($value) ? array_values(array_filter($value, 'is_string')) : [];
+    }
+
+    /** @param list<string> $hashes */
+    public function rememberUndatedItems(int $sourceId, array $hashes): void
+    {
+        $this->db->execute(
+            "INSERT INTO {$this->table('settings')} (option_name, option_value, autoload) VALUES (?, ?, 0)
+             ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 0",
+            [self::undatedOption($sourceId), json_encode($hashes, JSON_THROW_ON_ERROR)]
+        );
+    }
+
+    private static function undatedOption(int $sourceId): string
+    {
+        return 'feeds_undated_items_' . $sourceId;
+    }
+
+    /** @param list<int> $sourceIds */
+    private function forgetUndatedItems(array $sourceIds): void
+    {
+        if ($sourceIds !== []) {
+            $this->db->execute(
+                "DELETE FROM {$this->table('settings')} WHERE option_name IN ({$this->placeholders($sourceIds)})",
+                array_map(self::undatedOption(...), $sourceIds)
+            );
+        }
     }
 
     /**
@@ -506,17 +583,37 @@ final class AggregatorRepository
     }
 
     /**
-     * Entfernt nicht hervorgehobene Artikel, deren Veröffentlichung älter als `$days` Tage ist (0 = nie).
+     * Wirksame Aufbewahrung in Tagen (0 = unbegrenzt). Mit wöchentlichen Digests oder Abos mindestens acht Tage, weil sich der
+     * Versand um Stunden verschieben kann (4.4.6).
+     */
+    public function effectiveRetentionDays(int $days): int
+    {
+        if ($days <= 0 || $days >= 8) {
+            return max(0, $days);
+        }
+        $weekly = (int) $this->db->get_var(
+            "SELECT (SELECT COUNT(*) FROM {$this->table('feeds_digests')} WHERE is_active = 1 AND frequency = 7)
+                  + (SELECT COUNT(*) FROM {$this->table('feeds_subscriptions')} WHERE is_active = 1 AND frequency = 'weekly')"
+        );
+
+        return $weekly > 0 ? 8 : $days;
+    }
+
+    /**
+     * Entfernt nicht hervorgehobene Artikel, die vor mehr als `$days` Tagen erschienen und abgerufen wurden (0 = nie). Das
+     * Erscheinungsdatum allein genügt nicht: Spät abgerufene Artikel fehlten sonst im nächsten Wochen-Digest (4.4.6).
      */
     public function pruneItems(int $days): int
     {
+        $days = $this->effectiveRetentionDays($days);
         if ($days <= 0) {
             return 0;
         }
 
+        $cutoff = self::now(-$days * 86400);
         $deleted = $this->db->execute(
-            "DELETE FROM {$this->table('feeds_items')} WHERE pub_date < ? AND is_featured = 0",
-            [self::now(-$days * 86400)]
+            "DELETE FROM {$this->table('feeds_items')} WHERE pub_date < ? AND created_at < ? AND is_featured = 0",
+            [$cutoff, $cutoff]
         )->rowCount();
         if ($deleted > 0) {
             $this->recountSourceItems();
@@ -601,6 +698,7 @@ final class AggregatorRepository
         if ($email === '') {
             return 0;
         }
+        \CMS\Services\MailQueueService::getInstance()->discardPending([DigestMailer::MAIL_SOURCE], $email);
 
         return $this->db->execute(
             "DELETE FROM {$this->table('feeds_digests')} WHERE LOWER(email) = LOWER(?)",
@@ -677,6 +775,8 @@ final class AggregatorRepository
 
     public function deleteSubscription(int $userId): bool
     {
+        \CMS\Services\MailQueueService::getInstance()->discardPending([DigestMailer::subscriptionSource($userId)]);
+
         return $this->db->execute(
             "DELETE FROM {$this->table('feeds_subscriptions')} WHERE user_id = ?",
             [$userId]
@@ -766,28 +866,50 @@ final class AggregatorRepository
      *
      * @param list<int> $sourceIds
      * @param list<int> $categoryIds
+     * @param bool $public nur Artikel öffentlicher Bereiche (Mitglieder-Abos)
      * @return list<array<string, mixed>>
      */
-    public function recentItems(array $sourceIds, array $categoryIds, string $since, int $limit, ?string $until = null): array
+    public function recentItems(array $sourceIds, array $categoryIds, string $since, int $limit, ?string $until = null, bool $public = false): array
+    {
+        $filters = $this->recentFilters($sourceIds, $categoryIds, $since, $until, $public);
+
+        return $filters === null ? [] : $this->items($filters, 0, max(1, $limit));
+    }
+
+    /**
+     * Anzahl zu `recentItems()` ohne Höchstzahl.
+     *
+     * @param list<int> $sourceIds
+     * @param list<int> $categoryIds
+     */
+    public function countRecentItems(array $sourceIds, array $categoryIds, string $since, ?string $until = null, bool $public = false): int
+    {
+        $filters = $this->recentFilters($sourceIds, $categoryIds, $since, $until, $public);
+
+        return $filters === null ? 0 : $this->countItems($filters);
+    }
+
+    /**
+     * @param list<int> $sourceIds
+     * @param list<int> $categoryIds
+     * @return array<string, mixed>|null null = keine Auswahl
+     */
+    private function recentFilters(array $sourceIds, array $categoryIds, string $since, ?string $until, bool $public): ?array
     {
         $sourceIds = $this->ids($sourceIds);
         $categoryIds = $this->ids($categoryIds);
         if ($sourceIds === [] && $categoryIds === []) {
-            return [];
+            return null;
         }
 
-        $filters = ['fetched_since' => $since, 'status' => 'visible'];
-        if ($until !== null) {
-            $filters['fetched_before'] = $until;
-        }
-        if ($sourceIds !== []) {
-            $filters['source_ids'] = $sourceIds;
-        }
-        if ($categoryIds !== []) {
-            $filters['category_ids'] = $categoryIds;
-        }
-
-        return $this->items($filters, 0, max(1, $limit));
+        return array_filter([
+            'fetched_since' => $since,
+            'fetched_before' => $until,
+            'status' => 'visible',
+            'public' => $public,
+            'source_ids' => $sourceIds,
+            'category_ids' => $categoryIds,
+        ]);
     }
 
     // ── Abruf-Queue und Protokoll ───────────────────────────────────────────

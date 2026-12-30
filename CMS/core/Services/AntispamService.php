@@ -236,6 +236,8 @@ final class AntispamService
         $email = strtolower(trim($email));
         $emailDomain = str_contains($email, '@') ? substr((string) strrchr($email, '@'), 1) : '';
         $linkHosts = null;
+        // Eine Schreibweise je Adresse, sonst greift ein Eintrag für `2001:DB8::1` nicht bei `2001:db8::1` (4.4.6).
+        $canonicalIp = TrustedProxyService::canonicalIp($ipAddress);
 
         foreach ($rows as $row) {
             $type = (string) ($row->type ?? '');
@@ -244,7 +246,7 @@ final class AntispamService
                 continue;
             }
 
-            if ($type === 'ip' && $ipAddress !== '' && hash_equals($value, $ipAddress)) {
+            if ($type === 'ip' && $canonicalIp !== '' && TrustedProxyService::canonicalIp($value) === $canonicalIp) {
                 return true;
             }
 

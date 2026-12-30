@@ -2,7 +2,7 @@
 /**
  * Plugin Name: CMS WordPress Importer
  * Description: Importiert WordPress-WXR-Exportdateien sowie Rank-Math-Settings-JSON mit sinnvollen SEO-Defaults und Weiterleitungen samt Beiträgen, Seiten, Kommentaren, Tabellen, SEO-Metadaten und Bildern passend nach 365CMS. Unbekannte Meta-Felder werden protokolliert und als Markdown-Bericht gespeichert.
- * Version:      3.2.3
+ * Version:      3.2.4
  * Author:       365CMS.DE
  * Author URI:   https://365cms.de
  *
@@ -22,7 +22,7 @@ if (defined('CMS_IMPORTER_BOOTSTRAPPED')) {
 define('CMS_IMPORTER_BOOTSTRAPPED', true);
 
 // ── Plugin Constants ─────────────────────────────────────────────────────────
-defined('CMS_IMPORTER_VERSION') || define('CMS_IMPORTER_VERSION', '3.2.3');
+defined('CMS_IMPORTER_VERSION') || define('CMS_IMPORTER_VERSION', '3.2.4');
 defined('CMS_IMPORTER_PLUGIN_DIR') || define('CMS_IMPORTER_PLUGIN_DIR', dirname(__FILE__) . '/');
 defined('CMS_IMPORTER_PLUGIN_URL') || define('CMS_IMPORTER_PLUGIN_URL', '/plugins/cms-importer/');
 defined('CMS_IMPORTER_TEXT_DOMAIN') || define('CMS_IMPORTER_TEXT_DOMAIN', 'cms-importer');
@@ -70,6 +70,7 @@ final class CMS_Importer
             CMS\Hooks::addAction('plugin_activated', [$this, 'on_activation'], 10);
             CMS\Hooks::addAction('cms_admin_menu',   [$this, 'register_admin_pages'], 20);
             CMS\Hooks::addAction('admin_head',       [$this, 'enqueue_styles'], 10);
+            CMS\Hooks::addFilter('cms_admin_oversized_post_message', [$this, 'oversized_post_message']);
             CMS\Hooks::addAction('admin_body_end',   [$this, 'enqueue_scripts'], 10);
         }
     }
@@ -86,6 +87,14 @@ final class CMS_Importer
         if ($plugin === 'cms-importer') {
             CMS_Importer_DB::create_tables();
         }
+    }
+
+    /** Nennt bei einer zu großen Anfrage auf den Seiten des Importers den Weg über den Import-Ordner (Core ab 4.4.6). */
+    public function oversized_post_message(string $message, int $limitBytes = 0, string $path = ''): string
+    {
+        return str_contains($path, '/plugins/cms-importer/')
+            ? $message . ' Lege die Datei per FTP in den Import-Ordner und starte den Import dort, oder erhöhe post_max_size.'
+            : $message;
     }
 
     public function register_admin_pages(): void

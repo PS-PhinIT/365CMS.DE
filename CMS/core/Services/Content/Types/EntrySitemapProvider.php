@@ -43,16 +43,35 @@ final class EntrySitemapProvider implements SitemapEntryProvider
         if ($this->type->hasArchive && ($changed = $repository->lastPublicChange($this->type, 'de')) !== '') {
             yield ['url' => $this->type->archivePath(), 'lastmod' => $changed, 'priority' => 0.6, 'changefreq' => 'weekly'];
         }
+        // Blockweise: eine Abfrage der Sprachfassungen je 500 Einträge statt je Eintrag (4.4.6).
+        $block = [];
         foreach ($repository->publicRows($this->type) as $row) {
-            $lastmod = max((string) $row['updated_at'], (string) $row['published_at']);
+            $block[] = $row;
+            if (count($block) === 500) {
+                yield from $this->entriesOf($block);
+                $block = [];
+            }
+        }
+        yield from $this->entriesOf($block);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     * @return \Generator<int, array{url:string, lastmod:string, priority:float, changefreq:string}>
+     */
+    private function entriesOf(array $rows): \Generator
+    {
+        $slugs = TranslationRepository::getInstance()->publishedSlugsFor('content_entry', array_map('intval', array_column($rows, 'id')));
+        foreach ($rows as $row) {
+            $entry = ['lastmod' => max((string) $row['updated_at'], (string) $row['published_at']), 'priority' => 0.6, 'changefreq' => 'monthly'];
             if (trim((string) $row['title']) !== '') {
-                yield ['url' => $this->type->entryPath($row), 'lastmod' => $lastmod, 'priority' => 0.6, 'changefreq' => 'monthly'];
+                yield ['url' => $this->type->entryPath($row)] + $entry;
             }
             if (!empty($row['has_en'])) {
-                yield ['url' => $this->type->entryPath($row, 'en'), 'lastmod' => $lastmod, 'priority' => 0.6, 'changefreq' => 'monthly'];
+                yield ['url' => $this->type->entryPath($row, 'en')] + $entry;
             }
-            foreach (TranslationRepository::getInstance()->publishedSlugs('content_entry', (int) $row['id']) as $locale => $slug) {
-                yield ['url' => $this->type->entryPath(['slug_' . $locale => $slug] + $row, $locale), 'lastmod' => $lastmod, 'priority' => 0.6, 'changefreq' => 'monthly'];
+            foreach ($slugs[(int) $row['id']] ?? [] as $locale => $slug) {
+                yield ['url' => $this->type->entryPath(['slug_' . $locale => $slug] + $row, $locale)] + $entry;
             }
         }
     }

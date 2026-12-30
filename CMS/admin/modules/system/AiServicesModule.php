@@ -900,8 +900,10 @@ final class AiServicesModule
                 return $this->runtimeUnavailableResult('Logging-Einstellungen konnten nicht gespeichert werden.');
             }
 
+            // Eine geleerte Frist fiele auf das Minimum, und der Lauf danach löschte die älteren Einträge sofort (4.4.6).
+            $rejected = new \CMS\Http\RejectedInput();
             $values = [
-                'retention_days' => $this->sanitizeInt((int) ($post['retention_days'] ?? \CMS\Services\AI\AiRetention::MIN_DAYS), \CMS\Services\AI\AiRetention::MIN_DAYS, \CMS\Services\AI\AiRetention::MAX_DAYS),
+                'retention_days' => $rejected->number('Aufbewahrung (Tage)', $post['retention_days'] ?? null, \CMS\Services\AI\AiRetention::MIN_DAYS, \CMS\Services\AI\AiRetention::MAX_DAYS, (int) ($this->settings->getConfiguration()['logging']['retention_days'] ?? \CMS\Services\AI\AiRetention::MAX_DAYS)),
                 'store_content_hashes' => !empty($post['store_content_hashes']),
                 'store_request_metrics' => !empty($post['store_request_metrics']),
                 'store_prompt_preview' => false,
@@ -926,7 +928,7 @@ final class AiServicesModule
                 'info'
             );
 
-            return ['success' => true, 'message' => 'Logging-Einstellungen gespeichert.'];
+            return $rejected->result('Logging-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('setting.ai.logging.save_failed', 'Logging-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -940,15 +942,18 @@ final class AiServicesModule
                 return $this->runtimeUnavailableResult('Quota- und Limit-Einstellungen konnten nicht gespeichert werden.');
             }
 
+            $current = $this->settings->getQuotas();
+            $rejected = new \CMS\Http\RejectedInput();
+            $number = static fn (string $key, string $label, int $min, int $max): int => $rejected->number($label, $post[$key] ?? null, $min, $max, (int) ($current[$key] ?? $min));
             $values = [
-                'max_chars_per_request' => $this->sanitizeInt((int) ($post['max_chars_per_request'] ?? 12000), 250, 250000),
-                'max_blocks_per_request' => $this->sanitizeInt((int) ($post['max_blocks_per_request'] ?? 40), 1, 500),
-                'timeout_seconds' => $this->sanitizeInt((int) ($post['timeout_seconds'] ?? 25), 5, 300),
-                'retry_count' => $this->sanitizeInt((int) ($post['retry_count'] ?? 1), 0, 2),
-                'daily_requests_per_user' => $this->sanitizeInt((int) ($post['daily_requests_per_user'] ?? 40), 1, 5000),
-                'daily_chars_per_user' => $this->sanitizeInt((int) ($post['daily_chars_per_user'] ?? 120000), 500, 2000000),
-                'daily_provider_calls_per_user' => $this->sanitizeInt((int) ($post['daily_provider_calls_per_user'] ?? 1000), 10, 1000000),
-                'monthly_requests_per_provider' => $this->sanitizeInt((int) ($post['monthly_requests_per_provider'] ?? 5000), 10, 1000000),
+                'max_chars_per_request' => $number('max_chars_per_request', 'Max. Zeichen pro Anfrage', 250, 250000),
+                'max_blocks_per_request' => $number('max_blocks_per_request', 'Max. Blöcke pro Anfrage', 1, 500),
+                'timeout_seconds' => $number('timeout_seconds', 'Timeout', 5, 300),
+                'retry_count' => $number('retry_count', 'Retry Count', 0, 2),
+                'daily_requests_per_user' => $number('daily_requests_per_user', 'Anfragen pro Nutzer / Tag', 1, 5000),
+                'daily_chars_per_user' => $number('daily_chars_per_user', 'Zeichen pro Nutzer / Tag', 500, 2000000),
+                'daily_provider_calls_per_user' => $number('daily_provider_calls_per_user', 'Provider-Aufrufe pro Nutzer / Tag', 10, 1000000),
+                'monthly_requests_per_provider' => $number('monthly_requests_per_provider', 'Anfragen pro Provider / Monat', 10, 1000000),
                 // 4.4.3 (F8-8): KI für weitere Rollen
                 'roles' => AiRoleAccess::normalizeRoles($post['role_quotas'] ?? []),
             ];
@@ -967,7 +972,7 @@ final class AiServicesModule
                 'info'
             );
 
-            return ['success' => true, 'message' => 'Quota- und Limit-Einstellungen gespeichert.'];
+            return $rejected->result('Quota- und Limit-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('setting.ai.quotas.save_failed', 'Quota- und Limit-Einstellungen konnten nicht gespeichert werden.', $e);
         }
@@ -1184,11 +1189,6 @@ final class AiServicesModule
         $fallback = preg_replace('/[^a-z0-9._-]+/', '', $fallback) ?? '';
 
         return $fallback;
-    }
-
-    private function sanitizeInt(int $value, int $min, int $max): int
-    {
-        return max($min, min($max, $value));
     }
 
     /**

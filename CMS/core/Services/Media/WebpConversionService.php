@@ -404,7 +404,7 @@ final class WebpConversionService
         if (!$this->hasCurrentWebp($relative, $mtime)) {
             // Eine ältere, anders bemessene WebP-Datei ist ein eigenes Bild und wird nicht überschrieben (Größen wie
             // `-small` dürfen sich mit den Einstellungen ändern).
-            if ($hadWebp && !AvifDerivativeService::isSizeVariant($source) && !self::sameImageSize($source, $target)) {
+            if ($hadWebp && !AvifDerivativeService::isGeneratedSize($source) && !self::sameImageSize($source, $target)) {
                 return ['status' => 'skipped', 'reason' => 'conflict'];
             }
             if (strtolower((string) pathinfo($relative, PATHINFO_EXTENSION)) === 'gif' && AvifDerivativeService::isAnimatedGif($source)) {

@@ -19,6 +19,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJsService;
@@ -49,6 +50,8 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
 $workflowPanel = [
     'type' => $ceType->key, 'id' => $ceId, 'status' => $ceStatus, 'author_id' => (int) ($ceEntry['author_id'] ?? 0), 'is_public' => (bool) $ceData['is_public'],
     'form_id' => 'entryWorkflowForm', 'editor_form_id' => 'entryForm', 'variant' => 'section',
+    // Nach einem Konflikt stehen im Formular die Eingaben zum alten Stand: Dieser bleibt der geprüfte.
+    'version' => (string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''),
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
 // KI-Hilfe (4.4.3, F8-8): nur Aufgaben, die Rolle, Kontingent und Anbieter erlauben.
@@ -77,6 +80,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
+    <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId])) ?>
     <?php if ($ceAiTasks !== []): ?>
         <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
     <?php endif; ?>

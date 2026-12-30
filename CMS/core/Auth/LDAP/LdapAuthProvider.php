@@ -263,6 +263,72 @@ final class LdapAuthProvider
     }
 
     /**
+     * Passwort eines zugeordneten Kontos prüfen, ohne Abgleich des lokalen Kontos (Passwortabfragen, 4.4.6). Gesucht wird über den
+     * gespeicherten DN, bei verschobenem oder ersetztem Eintrag über die Verzeichniskennung; der lokale Benutzername kann
+     * abweichen. Ein neuer Eintrag unter dem alten DN gehört nicht zu diesem Konto. Grund des Fehlschlags: {@see lastFailure()}.
+     *
+     * @param (\Closure(string): bool)|null $beforeBind wie bei {@see authenticate()}
+     */
+    public function verifyLinkedPassword(string $dn, string $guid, string $password, ?\Closure $beforeBind = null): bool
+    {
+        $this->lastFailure = '';
+        if (!$this->isConfigured()) {
+            $this->lastFailure = self::FAILURE_NOT_CONFIGURED;
+
+            return false;
+        }
+        if ($password === '') {
+            $this->lastFailure = self::FAILURE_CREDENTIALS;
+
+            return false;
+        }
+
+        try {
+            $conn = $this->getConnection();
+            $conn->connect();
+            $entryDn = $this->findLinkedDn($conn, $dn, $guid);
+            if ($entryDn === '') {
+                $this->lastFailure = self::FAILURE_CREDENTIALS;
+            } elseif ($beforeBind !== null && $beforeBind($entryDn) !== true) {
+                $this->lastFailure = self::FAILURE_LOCKED;
+            } elseif (!$conn->auth()->attempt($entryDn, $password)) {
+                $this->lastFailure = self::FAILURE_CREDENTIALS;
+            }
+        } catch (\Throwable $e) {
+            $this->lastFailure = self::FAILURE_UNAVAILABLE;
+            \CMS\Logger::instance()->withChannel('ldap')->warning('LDAP password confirmation failed unexpectedly.', ['exception' => $e]);
+        }
+
+        return $this->lastFailure === '';
+    }
+
+    /** DN des Eintrags, der zu gespeichertem DN und Verzeichniskennung gehört; leer, wenn es ihn nicht (mehr) gibt. */
+    private function findLinkedDn(Connection $conn, string $dn, string $guid): string
+    {
+        $columns = array_merge(['dn'], self::uidAttributes());
+        $entry = $dn !== '' ? $conn->query()->find($dn, $columns) : null;
+        $useGuid = $guid !== '' && self::uidAttributes() !== [];
+        $entryId = is_array($entry) ? self::directoryId($entry) : '';
+        // Wie bei der Anmeldung zählt der DN, wenn der Eintrag keine Kennung liefert oder sie aus einem anderen Attribut stammt.
+        if (is_array($entry) && (!$useGuid || $entryId === '' || $entryId === $guid || strstr($entryId, ':', true) !== strstr($guid, ':', true))) {
+            return (string) ($entry['dn'] ?? $dn);
+        }
+        [$attribute, $value] = explode(':', $guid, 2) + [1 => ''];
+        if (!$useGuid || $value === '' || !in_array($attribute, self::uidAttributes(), true)) {
+            return '';
+        }
+        $filterValue = match (true) {
+            $attribute === 'objectguid' => (new \LdapRecord\Models\Attributes\Guid($value))->getEncodedHex(),
+            str_starts_with($value, 'hex:') => (string) preg_replace('/([0-9a-f]{2})/', '\\\\$1', substr($value, 4)),
+            default => $this->escapeLdapFilter($value),
+        };
+        $found = $conn->query()->rawFilter('(' . $attribute . '=' . $filterValue . ')')->in(LDAP_BASE_DN)->select($columns)->limit(1)->get();
+        $entry = is_array($found) ? ($found[0] ?? null) : null;
+
+        return is_array($entry) && self::directoryId($entry) === $guid ? (string) ($entry['dn'] ?? '') : '';
+    }
+
+    /**
      * Audit 4.3 REST-05 (4.3.3): DN zu einem Anmeldenamen über Dienstkonto und Suchfilter wie bei der Anmeldung (für
      * `user:unlock --ldap`). Der DN ist derselbe Text, mit dem authenticate() die Sperre je Verzeichniskonto bildet.
      *

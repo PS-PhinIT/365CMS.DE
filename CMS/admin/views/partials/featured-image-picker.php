@@ -20,11 +20,11 @@ $pickerContentType = (string)($pickerContentType ?? 'post'); // 'post' | 'page'
 $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
 ?>
 
-<div class="modal modal-blur fade" id="<?= htmlspecialchars($pickerModalId) ?>" tabindex="-1" aria-hidden="true">
+<div class="modal modal-blur fade" id="<?= htmlspecialchars($pickerModalId) ?>" tabindex="-1" role="dialog" aria-labelledby="<?= htmlspecialchars($pickerModalId) ?>Title" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><?= htmlspecialchars($pickerDialogTitle) ?></h5>
+                <h5 class="modal-title" id="<?= htmlspecialchars($pickerModalId) ?>Title"><?= htmlspecialchars($pickerDialogTitle) ?></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
             </div>
             <div class="modal-body">
@@ -78,54 +78,15 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
     var searchEl = modalEl.querySelector('[data-role="featured-picker-search"]');
     var uploadButton = modalEl.querySelector('[data-role="featured-picker-upload-button"]');
     var uploadEl = modalEl.querySelector('[data-role="featured-picker-upload"]');
-    var modalInstance = typeof bootstrap !== 'undefined' && bootstrap.Modal
-        ? bootstrap.Modal.getOrCreateInstance(modalEl)
-        : null;
     var allItems = [];
 
-    function cleanupModalArtifacts() {
-        modalEl.classList.remove('show');
-        modalEl.style.display = 'none';
-        modalEl.setAttribute('aria-hidden', 'true');
-        modalEl.removeAttribute('aria-modal');
-
-        document.querySelectorAll('.modal-backdrop[data-featured-picker-backdrop="1"]').forEach(function(backdrop) {
-            backdrop.remove();
-        });
-
-        if (!document.querySelector('.modal.show')) {
-            document.body.classList.remove('modal-open');
-            document.body.style.removeProperty('overflow');
-            document.body.style.removeProperty('padding-right');
-        }
-    }
-
-    function showModal() {
-        if (modalInstance) {
-            modalInstance.show();
-            return;
-        }
-
-        modalEl.classList.add('show');
-        modalEl.style.display = 'block';
-        modalEl.removeAttribute('aria-hidden');
-        modalEl.setAttribute('aria-modal', 'true');
-        document.body.classList.add('modal-open');
-
-        var backdrop = document.createElement('div');
-        backdrop.className = 'modal-backdrop fade show';
-        backdrop.setAttribute('data-featured-picker-backdrop', '1');
-        document.body.appendChild(backdrop);
+    // Erst beim Öffnen holen (4.4.6): Dieses Skript läuft vor bootstrap. Fokus, Escape und Hintergrund übernimmt Bootstrap.
+    function modal() {
+        return bootstrap.Modal.getOrCreateInstance(modalEl);
     }
 
     function hideModal() {
-        if (modalInstance) {
-            modalInstance.hide();
-            window.setTimeout(cleanupModalArtifacts, 250);
-            return;
-        }
-
-        cleanupModalArtifacts();
+        modal().hide();
     }
 
     function clearChildren(node) {
@@ -326,32 +287,13 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
         event.preventDefault();
         event.stopPropagation();
 
-        window.setTimeout(function() {
-            showModal();
-            loadItems();
-        }, 40);
+        modal().show();
+        loadItems();
     });
 
-    modalEl.addEventListener('click', function(event) {
-        if (event.target === modalEl) {
-            hideModal();
-        }
+    modalEl.addEventListener('hidden.bs.modal', function() {
+        openBtn.focus();
     });
-
-    modalEl.querySelectorAll('[data-bs-dismiss="modal"]').forEach(function(button) {
-        button.addEventListener('click', function(event) {
-            event.preventDefault();
-            hideModal();
-        });
-    });
-
-    modalEl.addEventListener('keydown', function(event) {
-        if (event.key === 'Escape') {
-            hideModal();
-        }
-    });
-
-    modalEl.addEventListener('hidden.bs.modal', cleanupModalArtifacts);
 
     gridEl && gridEl.addEventListener('click', function(event) {
         var button = event.target.closest('.featured-picker__item');

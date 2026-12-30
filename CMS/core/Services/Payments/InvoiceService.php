@@ -585,7 +585,8 @@ final class InvoiceService
             return ['success' => false, 'error' => 'Unbekannter Steuermodus.'];
         }
         $values['tax_mode'] = $mode;
-        $values['start_number'] = (string) max(1, min(999999999, (int) ($post['start_number'] ?? 1)));
+        $rejected = new \CMS\Http\RejectedInput();
+        $values['start_number'] = (string) $rejected->number('Startnummer neuer Nummernkreise', $post['start_number'] ?? null, 1, 999999999, (int) $this->settings()['start_number']);
         $values['auto_create'] = !empty($post['auto_create']) ? '1' : '0';
         $values['send_mail'] = !empty($post['send_mail']) ? '1' : '0';
         foreach (['sender_name' => 150, 'sender_street' => 150, 'sender_zip' => 20, 'sender_city' => 100, 'sender_country' => 100,
@@ -605,7 +606,7 @@ final class InvoiceService
         $values['vat_id'] = strtoupper((string) preg_replace('/\s+/', '', $values['vat_id']));
 
         return ($this->writeSettings)($values)
-            ? ['success' => true, 'message' => 'Rechnungseinstellungen gespeichert.']
+            ? $rejected->result('Rechnungseinstellungen gespeichert.')
             : ['success' => false, 'error' => 'Einstellungen konnten nicht gespeichert werden.'];
     }
 
@@ -767,6 +768,35 @@ final class InvoiceService
      */
     public function listInvoices(array $filter = [], int $limit = 100, int $offset = 0): array
     {
+        [$where, $params] = $this->invoiceFilter($filter);
+        $rows = $this->db->get_results(
+            "SELECT * FROM {$this->prefix}invoices{$where}"
+            . ' ORDER BY issued_at DESC, id DESC LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
+            $params
+        ) ?: [];
+        $cancelled = $this->cancelledIds(array_map(static fn (object $row): int => (int) $row->id, $rows));
+
+        return array_map(fn (object $row): array => $this->mapInvoice($row, false) + ['is_cancelled' => isset($cancelled[(int) $row->id])], $rows);
+    }
+
+    /**
+     * Anzahl der Rechnungen zu demselben Filter wie {@see self::listInvoices()}.
+     *
+     * @param array{q?: string, type?: string, user_id?: int} $filter
+     */
+    public function countInvoices(array $filter = []): int
+    {
+        [$where, $params] = $this->invoiceFilter($filter);
+
+        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}invoices{$where}", $params);
+    }
+
+    /**
+     * @param array{q?: string, type?: string, user_id?: int} $filter
+     * @return array{0: string, 1: list<int|string>}
+     */
+    private function invoiceFilter(array $filter): array
+    {
         $where = [];
         $params = [];
         $q = trim((string) ($filter['q'] ?? ''));
@@ -782,14 +812,8 @@ final class InvoiceService
             $where[] = 'user_id = ?';
             $params[] = (int) $filter['user_id'];
         }
-        $rows = $this->db->get_results(
-            "SELECT * FROM {$this->prefix}invoices" . ($where !== [] ? ' WHERE ' . implode(' AND ', $where) : '')
-            . ' ORDER BY issued_at DESC, id DESC LIMIT ' . max(1, min(500, $limit)) . ' OFFSET ' . max(0, $offset),
-            $params
-        ) ?: [];
-        $cancelled = $this->cancelledIds(array_map(static fn (object $row): int => (int) $row->id, $rows));
 
-        return array_map(fn (object $row): array => $this->mapInvoice($row, false) + ['is_cancelled' => isset($cancelled[(int) $row->id])], $rows);
+        return [$where !== [] ? ' WHERE ' . implode(' AND ', $where) : '', $params];
     }
 
     /**
@@ -823,20 +847,24 @@ final class InvoiceService
         if ($userId <= 0 && $email === '') {
             return [];
         }
-        $rows = $this->db->get_results(
-            "SELECT * FROM {$this->prefix}invoices
-             WHERE (user_id = ? AND user_id > 0)
-                OR (? <> '' AND order_id IN (SELECT id FROM {$this->prefix}orders WHERE LOWER(email) = ? OR LOWER(customer_email) = ?))
-             ORDER BY issued_at ASC, id ASC LIMIT 2000",
-            [$userId, $email, $email, $email]
-        ) ?: [];
+        // 4.4.6: ohne Obergrenze, blockweise gelesen; vorher endete die Auskunft ohne Hinweis nach 2.000 Rechnungen.
+        $invoices = [];
+        do {
+            $rows = $this->db->get_results(
+                "SELECT * FROM {$this->prefix}invoices
+                 WHERE (user_id = ? AND user_id > 0)
+                    OR (? <> '' AND order_id IN (SELECT id FROM {$this->prefix}orders WHERE LOWER(email) = ? OR LOWER(customer_email) = ?))
+                 ORDER BY issued_at ASC, id ASC LIMIT 1000 OFFSET " . count($invoices),
+                [$userId, $email, $email, $email]
+            ) ?: [];
+            foreach ($rows as $row) {
+                $invoice = $this->mapInvoice($row, true);
+                unset($invoice['pdf_path']);
+                $invoices[] = $invoice;
+            }
+        } while (count($rows) === 1000);
 
-        return array_map(function (object $row): array {
-            $invoice = $this->mapInvoice($row, true);
-            unset($invoice['pdf_path']);
-
-            return $invoice;
-        }, $rows);
+        return $invoices;
     }
 
     /**
@@ -946,17 +974,29 @@ final class InvoiceService
 
     /**
      * DSGVO-Löschung: Rechnungen bleiben (Aufbewahrungspflicht § 147 AO, § 14b UStG; Art. 17 Abs. 3 lit. b DSGVO),
-     * erhalten aber einen Sperrvermerk (Art. 18 DSGVO) – danach nur noch im Admin sichtbar.
+     * erhalten aber einen Sperrvermerk (Art. 18 DSGVO) – danach nur noch im Admin sichtbar. Mit `$email` (geprüft) auch
+     * Rechnungen ohne Konto, zugeordnet über die Adresse der Bestellung wie in der Auskunft (4.4.6).
      */
-    public function restrictForUser(int $userId): int
+    public function restrictForUser(int $userId, string $email = ''): int
     {
-        if ($userId <= 0) {
+        $email = mb_strtolower(trim($email));
+        $where = [];
+        $params = [date('Y-m-d H:i:s', ($this->clock)())];
+        if ($userId > 0) {
+            $where[] = 'user_id = ?';
+            $params[] = $userId;
+        }
+        if ($email !== '') {
+            $where[] = "(user_id IS NULL AND order_id IN (SELECT id FROM {$this->prefix}orders WHERE LOWER(email) = ? OR LOWER(customer_email) = ?))";
+            array_push($params, $email, $email);
+        }
+        if ($where === []) {
             return 0;
         }
 
         return $this->db->execute(
-            "UPDATE {$this->prefix}invoices SET restricted_at = ? WHERE user_id = ? AND restricted_at IS NULL",
-            [date('Y-m-d H:i:s', ($this->clock)()), $userId]
+            "UPDATE {$this->prefix}invoices SET restricted_at = ? WHERE restricted_at IS NULL AND (" . implode(' OR ', $where) . ')',
+            $params
         )->rowCount();
     }
 
@@ -1206,10 +1246,7 @@ final class InvoiceService
             if (abs($net + $tax - $gross) > 0.01) {
                 return ['error' => 'Die Beträge der Bestellung sind widersprüchlich (Netto + Steuer ≠ Brutto).'];
             }
-            $rate = $net > 0.0 ? round($tax / $net * 100, 2) : 0.0;
-            if (abs($rate - round($rate)) < 0.05) {
-                $rate = round($rate);
-            }
+            $rate = self::taxRate($net, $tax, $this->configuredTaxRate());
         }
         if ($gross <= 0.0) {
             return ['error' => 'Die Bestellung hat keinen Rechnungsbetrag.'];
@@ -1262,6 +1299,68 @@ final class InvoiceService
         ];
 
         return ['snapshot' => $snapshot];
+    }
+
+    /**
+     * Steuersatz zu Netto und Steuer. Die Division allein verfehlt ihn bei kleinen Beträgen (1,60 zu 8,39 ergibt 19,07 statt 19):
+     * Zuerst gilt der eingestellte Satz, dann der nächste ganze, sofern die Abweichung aus der Rundung auf Cent stammen kann.
+     */
+    public static function taxRate(float $net, float $tax, ?float $configured = null): float
+    {
+        if ($net <= 0.0 || $tax <= 0.0) {
+            return 0.0;
+        }
+        $rate = $tax / $net * 100;
+        foreach ([$configured, round($rate)] as $candidate) {
+            if ($candidate !== null && $candidate > 0.0 && abs($net * $candidate / 100 - $tax) < 0.005 * (1 + $candidate / 100) + 0.0001) {
+                return $candidate;
+            }
+        }
+
+        return round($rate, 2);
+    }
+
+    /**
+     * Aufteilung des unveränderten Gesamtbetrags einer Verlängerung nach dem heutigen Steuermodus (4.4.6): als Kleinunternehmer
+     * ohne Steuer; nach dem Wechsel zur Regelbesteuerung mit dem eingestellten Satz, wenn die Vorlage als Kleinunternehmer
+     * abgerechnet wurde. Leeres Array: Die Beträge der Vorlage gelten weiter.
+     *
+     * @param array<string, mixed> $order
+     * @return array{amount?: float, tax_amount?: float, total_amount?: float}
+     */
+    public function renewalAmounts(array $order): array
+    {
+        $total = AbstractGateway::amountCents($order) / 100;
+        $taxed = (float) ($order['tax_amount'] ?? 0) > 0.0;
+        $mode = $this->settings()['tax_mode'];
+        if ($total <= 0.0) {
+            return [];
+        }
+        if ($mode === self::TAX_SMALL_BUSINESS) {
+            return $taxed ? ['amount' => $total, 'tax_amount' => 0.0, 'total_amount' => $total] : [];
+        }
+        $rate = $this->configuredTaxRate() ?? 19.0; // nie gespeichert: Vorgabe der Kasse
+        if ($mode !== self::TAX_STANDARD || $taxed || $rate <= 0.0 || $this->db->get_var(
+            "SELECT tax_mode FROM {$this->prefix}invoices WHERE order_id = ? AND type = ? ORDER BY id DESC LIMIT 1",
+            [(int) ($order['id'] ?? 0), self::TYPE_INVOICE]
+        ) !== self::TAX_SMALL_BUSINESS) {
+            return [];
+        }
+        $net = round($total / (1 + $rate / 100), 2);
+
+        return ['amount' => $net, 'tax_amount' => round($total - $net, 2), 'total_amount' => $total];
+    }
+
+    /** Steuersatz der Paket-Einstellungen (Kasse) oder null. */
+    private function configuredTaxRate(): ?float
+    {
+        try {
+            $rate = $this->db->get_var("SELECT option_value FROM {$this->prefix}settings WHERE option_name = 'tax_rate' LIMIT 1");
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_numeric($rate) ? (float) $rate : null;
     }
 
     /**

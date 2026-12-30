@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Menüs
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/menu-editor` (Alt-Route `/admin/menus` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_menu_editor`
 
 ## English (summary)
@@ -35,6 +35,8 @@ Die Übersicht zeigt je Position, welches Menü zugewiesen ist.
 | `save_menu` | Name (max. 255 Zeichen), Position | Legt ein Menü an oder ändert Name/Position |
 | `delete_menu` | `menu_id` | Löscht Menü und Einträge |
 | `save_items` | `menu_id`, `items_json` | Speichert alle Einträge als JSON-Struktur |
+
+Wurden die Einträge inzwischen an anderer Stelle geändert, fragt das Speichern nach, siehe [POSTS.md](../pages-posts/POSTS.md#gleichzeitiges-bearbeiten).
 
 **Menüeinträge** (max. **200** je Menü):
 

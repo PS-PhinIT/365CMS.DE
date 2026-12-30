@@ -14,6 +14,7 @@ namespace CMS\Services\Links;
 
 use CMS\Database;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\Legal\LegalPageLinks;
@@ -217,8 +218,8 @@ final class InternalLinkAdvisor
         $where = \cms_post_publication_where('p');
         if (LocaleRegistry::isTableLocale($locale)) {
             return [
-                $from . " INNER JOIN {$this->prefix}content_translations t ON t.entity_type = ? AND t.entity_id = p.id AND t.locale = ?",
-                't.title', 't.slug', $where . " AND t.status = 'published'", [$type, $locale],
+                $from . " INNER JOIN {$this->prefix}content_translations t ON t.site_id = ? AND t.entity_type = ? AND t.entity_id = p.id AND t.locale = ?",
+                't.title', 't.slug', $where . " AND t.status = 'published'", [TranslationRepository::SITE_ID, $type, $locale],
             ];
         }
         $suffix = $locale === 'en' ? '_en' : '';
@@ -247,7 +248,7 @@ final class InternalLinkAdvisor
     {
         $marks = implode(',', array_fill(0, count($ids), '?'));
         [$sql, $params] = LocaleRegistry::isTableLocale($locale)
-            ? ["SELECT entity_id, content_json FROM {$this->prefix}content_translations WHERE entity_type = ? AND locale = ? AND entity_id IN ({$marks})", [$type, $locale, ...$ids]]
+            ? ["SELECT entity_id, content_json FROM {$this->prefix}content_translations WHERE site_id = ? AND entity_type = ? AND locale = ? AND entity_id IN ({$marks})", [TranslationRepository::SITE_ID, $type, $locale, ...$ids]]
             : ['SELECT id, content' . ($locale === 'en' ? '_en' : '') . " FROM {$this->prefix}" . LinkSources::TYPES[$type][1] . " WHERE id IN ({$marks})", $ids];
 
         return array_map('strval', $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_KEY_PAIR) ?: []);

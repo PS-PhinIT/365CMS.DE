@@ -31,6 +31,8 @@ $navIcon = static function (array $icon) use ($navEsc): string {
     };
 };
 
+$navIconClass = static fn (array $icon): string => rtrim('cms-nav__icon ' . \CMS\Services\AdminMenu\IconTone::cssClass((string) ($icon['name'] ?? '')));
+
 $navLabel = static function (array $entry) use ($navEsc): string {
     if (($entry['prefix'] ?? '') !== '') {
         return '<span class="cms-nav__prefix">' . $navEsc($entry['prefix']) . ' |</span> ' . $navEsc($entry['name'] ?? $entry['label']);
@@ -50,7 +52,7 @@ $navBadge = static function (?array $badge) use ($navEsc): string {
 
 $navToggleAttr = static fn (string $id): string => $navPreview ? '' : ' data-cms-toggle="' . $navEsc($id) . '"';
 
-$navRenderEntry = static function (array $navEntry) use ($navEsc, $navIcon, $navLabel, $navBadge, $navToggleAttr): void {
+$navRenderEntry = static function (array $navEntry) use ($navEsc, $navIcon, $navIconClass, $navLabel, $navBadge, $navToggleAttr): void {
     $navItemClass = 'cms-nav__item'
         . (!empty($navEntry['plugin']) ? ' cms-nav__item--plugin' : '')
         . (!empty($navEntry['tiles']) ? ' cms-nav__item--tiles' : '');
@@ -61,7 +63,7 @@ $navRenderEntry = static function (array $navEntry) use ($navEsc, $navIcon, $nav
         <li class="<?= $navItemClass ?>">
             <a class="cms-nav__link<?= !empty($navEntry['current']) ? ' is-current' : '' ?>" href="<?= $navEsc($navEntry['url']) ?>"
                data-cms-tip="<?= $navEsc($navEntry['label']) ?>"<?= $navAria !== '' ? ' aria-current="' . $navEsc($navAria) . '"' : '' ?>>
-                <span class="cms-nav__icon" aria-hidden="true"><?= $navIcon($navEntry['icon']) ?></span>
+                <span class="<?= $navEsc($navIconClass($navEntry['icon'])) ?>" aria-hidden="true"><?= $navIcon($navEntry['icon']) ?></span>
                 <span class="cms-nav__label"><?= $navLabel($navEntry) ?></span>
                 <?= $navBadge($navEntry['badge'] ?? null) ?>
             </a>
@@ -75,7 +77,7 @@ $navRenderEntry = static function (array $navEntry) use ($navEsc, $navIcon, $nav
                 aria-expanded="<?= !empty($navEntry['expanded']) ? 'true' : 'false' ?>"
                 aria-controls="<?= $navEsc($navEntry['dom_id']) ?>"<?= $navToggleAttr((string) $navEntry['id']) ?>
                 data-cms-tip="<?= $navEsc($navEntry['label']) ?>">
-            <span class="cms-nav__icon" aria-hidden="true"><?= $navIcon($navEntry['icon']) ?></span>
+            <span class="<?= $navEsc($navIconClass($navEntry['icon'])) ?>" aria-hidden="true"><?= $navIcon($navEntry['icon']) ?></span>
             <span class="cms-nav__label"><?= $navLabel($navEntry) ?></span>
             <?= $navBadge($navEntry['badge'] ?? null) ?>
             <i class="ti ti-chevron-down cms-nav__chevron" aria-hidden="true"></i>

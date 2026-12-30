@@ -11,6 +11,7 @@ use CMS\DatabaseUpdateRunner;
 use CMS\Ops\JobLock;
 use CMS\Ops\RunResult;
 use CMS\Services\AdminToolbarService;
+use CMS\Services\Backup\RestoreJournal;
 use CMS\Services\BackupService;
 use CMS\Version;
 
@@ -70,7 +71,7 @@ final class BackupRestoreCommand extends AbstractCommand
     public function auditMetadata(RunResult $result): array
     {
         $metadata = [];
-        foreach (['name', 'rollback_backup', 'restored_database', 'restored_files', 'maintenance'] as $key) {
+        foreach (['name', 'rollback_backup', 'restored_database', 'restored_files', 'restored_private', 'maintenance'] as $key) {
             if (isset($result->data[$key]) && is_scalar($result->data[$key])) {
                 $metadata[$key] = $result->data[$key];
             }
@@ -103,7 +104,9 @@ final class BackupRestoreCommand extends AbstractCommand
                 return RunResult::failure(RunResult::BUSY, 'lock_active', JobLock::busyMessage($lockName, $what), ['name' => $name, 'maintenance' => $wasOn, 'lock' => $lockName]);
             }
         }
-        if (!$wasOn && !($this->maintenance)(true)) {
+        // 4.4.6: Nach einem abgebrochenen Import kann `settings` fehlen; die Website sperrt dann der Merker.
+        $interrupted = RestoreJournal::read() !== null;
+        if (!$wasOn && !($this->maintenance)(true) && !$interrupted) {
             return RunResult::failure(RunResult::ERROR, 'maintenance_failed', 'Der Wartungsmodus ließ sich nicht einschalten; nichts wiederhergestellt.', ['name' => $name]);
         }
         $output->progress('Wartungsmodus an, stelle „' . $name . '“ wieder her …');
@@ -119,7 +122,10 @@ final class BackupRestoreCommand extends AbstractCommand
         if (!($this->maintenance)($maintenance)) {
             $warnings[] = 'Der Wartungsmodus ließ sich nach der Wiederherstellung nicht ' . ($maintenance ? 'einschalten' : 'ausschalten') . ' (maintenance:' . ($maintenance ? 'on' : 'off') . ').';
         }
-        array_push($warnings, ...self::schemaWarnings());
+        if ($interrupted && $wasOn && !$keep) {
+            $warnings[] = 'Der Wartungsmodus war nach dem abgebrochenen Lauf noch an und bleibt an (ausschalten: maintenance:off).';
+        }
+        array_push($warnings, ...self::schemaWarnings(), ...array_map('strval', (array) ($restored['warnings'] ?? [])));
         // 4.3.6 (INJECT-01): Tabellen anderer Installationen aus älteren Sicherungen bleiben unverändert.
         $skipped = array_map('strval', (array) ($restored['skipped_tables'] ?? []));
         if ($skipped !== []) {
@@ -133,6 +139,7 @@ final class BackupRestoreCommand extends AbstractCommand
                 'name' => $name,
                 'restored_database' => !empty($restored['restored_database']),
                 'restored_files' => !empty($restored['restored_files']),
+                'restored_private' => !empty($restored['restored_private']),
                 'rollback_backup' => (string) ($restored['rollback_backup'] ?? ''),
                 'skipped_tables' => $skipped,
                 'maintenance' => $maintenance,

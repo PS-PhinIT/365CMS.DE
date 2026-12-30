@@ -31,7 +31,8 @@ if (strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')) !== 'POST') {
     exit;
 }
 
-if (!Security::instance()->verifyToken($_POST['csrf_token'] ?? '', 'admin_system_cron_runner')) {
+// Dauerhaft geprüft: Die Seite löst mit demselben Token mehrere Tests nacheinander aus.
+if (!Security::instance()->verifyPersistentToken(is_string($_POST['csrf_token'] ?? null) ? $_POST['csrf_token'] : '', 'admin_system_cron_runner')) {
     http_response_code(403);
     echo json_encode([
         'success' => false,

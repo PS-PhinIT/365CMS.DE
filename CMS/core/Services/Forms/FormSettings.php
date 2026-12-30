@@ -167,19 +167,22 @@ final class FormSettings
             FormFieldTypes::isSafeUrl($privacyUrl) ? $privacyUrl : '',
             self::string('privacy_url', (string) $defaults['privacy_url'])
         );
-        if (!$rejected->isEmpty()) {
-            $errors[] = trim($rejected->note());
-        }
+        $values['retention_days'] = self::normalizeRetentionDays(
+            $rejected->number((string) __('forms.settings.retention'), $input['retention_days'] ?? null, 0, PHP_INT_MAX, self::retentionDays()),
+            false
+        ) ?? self::DEFAULT_RETENTION_DAYS;
 
-        $values['retention_days'] = self::normalizeRetentionDays($input['retention_days'] ?? self::DEFAULT_RETENTION_DAYS, false) ?? self::DEFAULT_RETENTION_DAYS;
-
-        $maxKb = (int) ($input['upload_max_kb'] ?? self::DEFAULT_UPLOAD_MAX_KB);
+        $maxKb = $rejected->number('Upload-Größe', $input['upload_max_kb'] ?? null, 0, PHP_INT_MAX, (int) self::get('upload_max_kb', self::DEFAULT_UPLOAD_MAX_KB));
         $values['upload_max_kb'] = max(1, min(self::MAX_UPLOAD_MAX_KB, $maxKb > 0 ? $maxKb : self::DEFAULT_UPLOAD_MAX_KB));
         $values['upload_types'] = implode(',', self::normalizeUploadTypes($input['upload_types'] ?? ''));
 
         $color = trim((string) ($input['accent_color'] ?? ''));
         $values['accent_color'] = preg_match('/^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$/', $color) === 1 ? strtolower($color) : '';
-        $values['radius'] = max(0, min(32, (int) ($input['radius'] ?? 8)));
+        $values['radius'] = $rejected->number('Eckenradius', $input['radius'] ?? null, 0, 32, (int) self::get('radius', 8));
+
+        if (!$rejected->isEmpty()) {
+            $errors[] = trim($rejected->note());
+        }
 
         $contactKey = trim((string) ($input['contact_form_key'] ?? FormService::CONTACT_FORM_KEY));
         $values['contact_form_key'] = preg_match('/^[a-z0-9][a-z0-9-]{0,99}$/', $contactKey) === 1 ? $contactKey : FormService::CONTACT_FORM_KEY;

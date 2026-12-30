@@ -156,6 +156,7 @@ class PluginManager
         if (!empty($disabledPlugins)) {
             $this->activePlugins = array_values(array_diff($this->activePlugins, $disabledPlugins));
             $this->saveActivePlugins();
+            PluginGuard::forgetSitemaps();
             // Audit 4.3 ALERT-05: Ein automatisch deaktiviertes Plugin meldet nichts mehr; seine offenen Alarme entwarnen.
             // Direkt statt über `plugin_deactivated`: AlertHooks hängt sich erst nach dem Laden der Plugins an (Bootstrap).
             foreach ($disabledPlugins as $pluginSlug) {
@@ -347,14 +348,17 @@ class PluginManager
         $missing  = [];
 
         foreach ($required as $dep) {
-            if (!in_array($dep, $this->activePlugins, true)) {
+            // Ein pausiertes Plugin wird nicht geladen, hilft dem abhängigen also nicht.
+            if (!in_array($dep, $this->activePlugins, true) || isset(PluginGuard::paused()[$dep])) {
                 $missing[] = $dep;
             }
         }
 
         if (!empty($missing)) {
+            $paused = array_diff($missing, $this->activePlugins) === [];
+
             return sprintf(
-                'Fehlende Abhängigkeit(en): %s. Bitte zuerst aktivieren.',
+                $paused ? 'Pausierte Abhängigkeit(en): %s. Bitte zuerst fortsetzen.' : 'Fehlende Abhängigkeit(en): %s. Bitte zuerst aktivieren.',
                 implode(', ', $missing)
             );
         }
@@ -470,8 +474,7 @@ class PluginManager
     /**
      * Security scan before activation (C-08).
      *
-     * Uses regex with lookbehind to distinguish PHP built-in functions
-     * (exec, system …) from harmless OOP method calls ($pdo->exec(), etc.).
+     * Wertet PHP-Tokens aus, siehe findDangerousCall().
      *
      * @return true|string  true = clean, string = error message
      */
@@ -491,17 +494,6 @@ class PluginManager
             new \RecursiveDirectoryIterator($pluginDir, \FilesystemIterator::SKIP_DOTS)
         );
 
-        $dangerousFunctions = [
-            'eval'       => '/(?<!->)(?<!::)\beval\s*\(/i',
-            'exec'       => '/(?<!->)(?<!::)\bexec\s*\(/i',
-            'shell_exec' => '/(?<!->)(?<!::)\bshell_exec\s*\(/i',
-            'system'     => '/(?<!->)(?<!::)\bsystem\s*\(/i',
-            'passthru'   => '/(?<!->)(?<!::)\bpassthru\s*\(/i',
-            'popen'      => '/(?<!->)(?<!::)\bpopen\s*\(/i',
-            'proc_open'  => '/(?<!->)(?<!::)\bproc_open\s*\(/i',
-            'pcntl_exec' => '/(?<!->)(?<!::)\bpcntl_exec\s*\(/i',
-        ];
-
         foreach ($iterator as $file) {
             if ($file->getExtension() !== 'php') {
                 continue;
@@ -514,7 +506,7 @@ class PluginManager
 
             // 1. Syntax check
             try {
-                token_get_all($content, TOKEN_PARSE);
+                $tokens = token_get_all($content, TOKEN_PARSE);
             } catch (\ParseError $e) {
                 return sprintf(
                     'PHP-Syntaxfehler in %s: %s',
@@ -523,24 +515,79 @@ class PluginManager
                 );
             }
 
-            // 2. Dangerous function scan (regex, method-call-aware)
-            foreach ($dangerousFunctions as $funcName => $pattern) {
-                if (preg_match($pattern, $content) === 1) {
-                    Logger::instance()->withChannel('plugins')->warning('Plugin activation was blocked because dangerous code was detected.', [
-                        'plugin' => $plugin,
-                        'function' => $funcName,
-                        'file' => str_replace($pluginDir, '', $file->getPathname()),
-                    ]);
-                    return sprintf(
-                        'Sicherheitswarnung: Plugin enthält potenziell gefährliche Funktion „%s" in %s. Aktivierung abgebrochen.',
-                        $funcName,
-                        str_replace($pluginDir, '', $file->getPathname())
-                    );
-                }
+            // 2. Aufrufe gefährlicher Funktionen
+            $funcName = self::findDangerousCall($tokens);
+            if ($funcName !== null) {
+                Logger::instance()->withChannel('plugins')->warning('Plugin activation was blocked because dangerous code was detected.', [
+                    'plugin' => $plugin,
+                    'function' => $funcName,
+                    'file' => str_replace($pluginDir, '', $file->getPathname()),
+                ]);
+                return sprintf(
+                    'Sicherheitswarnung: Plugin enthält potenziell gefährliche Funktion „%s" in %s. Aktivierung abgebrochen.',
+                    $funcName,
+                    str_replace($pluginDir, '', $file->getPathname())
+                );
             }
         }
 
         return true;
+    }
+
+    /**
+     * 4.4.6: Sucht in den PHP-Tokens statt im Text. Kommentare, Zeichenketten, eingebettetes JavaScript, Methodenaufrufe und
+     * -definitionen sind keine Aufrufe. Ein Hinweis, keine Sicherheitsgrenze: `$f()` bleibt unerkannt.
+     *
+     * @param list<array{0: int, 1: string, 2: int}|string> $tokens
+     */
+    private static function findDangerousCall(array $tokens): ?string
+    {
+        $tokens = array_values(array_filter($tokens, static fn (array|string $token): bool => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+        foreach ($tokens as $i => $token) {
+            if ($token === '`') {
+                return 'Backtick';
+            }
+            if (!is_array($token)) {
+                continue;
+            }
+            if ($token[0] === T_EVAL) {
+                return 'eval';
+            }
+            $name = strtolower(ltrim($token[1], '\\'));
+            if (!in_array($token[0], [T_STRING, T_NAME_FULLY_QUALIFIED], true) || ($tokens[$i + 1] ?? null) !== '('
+                || !in_array($name, ['exec', 'shell_exec', 'system', 'passthru', 'popen', 'proc_open', 'pcntl_exec'], true)) {
+                continue;
+            }
+            $previous = $tokens[$i - 1] ?? null;
+            if (is_array($previous) && in_array($previous[0], [T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG, T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG], true)
+                && is_array($tokens[$i - 2] ?? null) && $tokens[$i - 2][0] === T_FUNCTION) {
+                continue; // function &exec()
+            }
+            if (!is_array($previous) || !in_array($previous[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_FUNCTION, T_NEW], true)) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Aktive, nicht pausierte Plugins, die `$plugin` unter „Requires Plugins“ nennen.
+     *
+     * @return list<string>
+     */
+    private function activeDependents(string $plugin): array
+    {
+        $dependents = [];
+        foreach ($this->activePlugins as $slug) {
+            $file = $slug === $plugin || isset(PluginGuard::paused()[$slug]) ? '' : $this->resolvePluginBootstrapFile($slug);
+            $data = $file !== '' && is_file($file) ? $this->getPluginData($file) : false;
+            if ($data !== false && in_array($plugin, $this->resolvePluginDependencies($data), true)) {
+                $dependents[] = $slug;
+            }
+        }
+
+        return $dependents;
     }
 
     /**
@@ -551,6 +598,12 @@ class PluginManager
         $plugin = $this->canonicalPluginSlug($plugin);
         if (!in_array($plugin, $this->activePlugins)) {
             return 'Plugin ist nicht aktiviert.';
+        }
+
+        // 4.4.6: Ohne das Basis-Plugin bräche das abhängige beim Laden ab, und die Website antwortete mit 500.
+        $dependents = $this->activeDependents($plugin);
+        if ($dependents !== []) {
+            return 'Wird benötigt von: ' . implode(', ', $dependents) . '. Bitte zuerst deaktivieren.';
         }
 
         $this->activePlugins = array_diff($this->activePlugins, [$plugin]);
@@ -573,6 +626,10 @@ class PluginManager
         if (isset(PluginGuard::paused()[$plugin])) {
             return 'Plugin ist bereits pausiert.';
         }
+        $dependents = $this->activeDependents($plugin);
+        if ($dependents !== []) {
+            return 'Wird benötigt von: ' . implode(', ', $dependents) . '. Bitte zuerst deaktivieren.';
+        }
 
         return PluginGuard::pause($plugin) ? true : 'Die Pause konnte nicht gespeichert werden.';
     }
@@ -583,6 +640,10 @@ class PluginManager
         $plugin = $this->canonicalPluginSlug($plugin);
         if (!isset(PluginGuard::paused()[$plugin])) {
             return 'Plugin ist nicht pausiert.';
+        }
+        $depCheck = $this->checkDependencies($plugin);
+        if ($depCheck !== true) {
+            return $depCheck;
         }
         $scanResult = $this->securityScanPlugin($plugin);
         if ($scanResult !== true) {

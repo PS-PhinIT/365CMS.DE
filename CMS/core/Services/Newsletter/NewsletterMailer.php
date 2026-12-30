@@ -93,14 +93,20 @@ final class NewsletterMailer
      * Ausgabe an einen Abonnenten senden (über die Mail-Warteschlange, wenn aktiv).
      *
      * @param array<string, mixed> $campaign
-     * @param array<string, mixed> $subscriber
+     * @param array<string, mixed> $subscriber `send_id` = Versandzeile (aus dem Versandlauf)
      * @return array{success: bool, error?: string}
      */
     public static function sendCampaignTo(array $campaign, array $subscriber): array
     {
         $mail = self::renderCampaign($campaign, $subscriber);
 
-        return self::deliver((string) $subscriber['email'], $mail['subject'], $mail['html'], $mail['headers'], false);
+        return self::deliver((string) $subscriber['email'], $mail['subject'], $mail['html'], $mail['headers'], false, self::queueSource((int) ($subscriber['send_id'] ?? 0)));
+    }
+
+    /** Herkunft in der Mail-Warteschlange mit Nummer der Versandzeile, damit Abmeldung und Stoppen die Mail dort finden (4.4.6). */
+    public static function queueSource(int $sendId): string
+    {
+        return $sendId > 0 ? self::MAIL_SOURCE . ':' . $sendId : self::MAIL_SOURCE;
     }
 
     /**
@@ -279,7 +285,7 @@ final class NewsletterMailer
      * @param array<string, string> $headers
      * @return array{success: bool, error?: string}
      */
-    private static function deliver(string $to, string $subject, string $html, array $headers, bool $test): array
+    private static function deliver(string $to, string $subject, string $html, array $headers, bool $test, string $source = self::MAIL_SOURCE): array
     {
         $headers['X-365CMS-Source'] = self::MAIL_SOURCE;
         if ($test) {
@@ -297,7 +303,7 @@ final class NewsletterMailer
         try {
             $queue = MailQueueService::getInstance();
             if ($queue->shouldQueue($headers)) {
-                $result = $queue->enqueue($to, $subject, $html, $headers, null, self::MAIL_SOURCE);
+                $result = $queue->enqueue($to, $subject, $html, $headers, null, $source);
 
                 return !empty($result['success']) ? ['success' => true] : ['success' => false, 'error' => (string) ($result['error'] ?? 'queue')];
             }

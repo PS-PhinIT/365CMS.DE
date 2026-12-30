@@ -112,8 +112,7 @@ function cms_admin_updates_handle_action(UpdatesModule $module, string $action, 
 $allowedActions = cms_admin_updates_allowed_actions();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postToken = (string) ($_POST['csrf_token'] ?? '');
-    if (!Security::instance()->verifyToken($postToken, 'admin_updates')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_updates')) {
         cms_admin_updates_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
         cms_admin_updates_redirect();
     }

@@ -1,6 +1,6 @@
 # 365CMS: Admin: Suchindex
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -41,6 +41,9 @@ Reihenfolge, bestimmt weiter der sichtbare Text; solange der Index aktuell ist, 
 Aufwand. Dafür vergleicht die Vorauswahl gefaltet (klein, ohne Akzente, `ß` als `ss`) und nimmt Titel, ganzen Auszug und Inhalt
 auf. Speichern im Admin aktualisiert den Index sofort; Änderungen ohne Hook (z. B. direkt in der Datenbank) findet die
 Suche erst nach dem stündlichen Abgleich oder einem Neuaufbau.
+
+Seit 4.4.6 zeigt die Seitensuche Kategorien und Schlagwörter nur, wenn ihr Archiv in der Sprache mindestens einen öffentlichen
+Beitrag hat (bei Kategorien auch in Unterkategorien), und Seiten nur in Sprachen, in denen es sie gibt.
 
 - Ohne Index (noch nie aufgebaut, Datei fehlt) oder wenn ein Begriff mehr als 5.000 Dokumente trifft, durchsucht die Suche
   die Tabellen wie bisher. Dann gilt ein Zeitlimit je Abfrage (Standard 1.500 ms, Filter

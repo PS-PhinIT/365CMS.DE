@@ -253,7 +253,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
                             </div>
                             <div class="mb-3">
                                 <div class="fw-bold"><code>plugins.xml</code></div>
-                                <div class="text-secondary small">Öffentliche Plugin-Seiten, die Plugins über den Filter `cms_sitemap_entries` melden (z. B. Message Center, Tools).</div>
+                                <div class="text-secondary small">Öffentliche Downloads, eigene Inhaltstypen und das Forum sowie Seiten, die Plugins über den Filter `cms_sitemap_entries` melden (z. B. Message Center, Tools).</div>
                             </div>
                             <div class="mb-3">
                                 <div class="fw-bold"><code>images.xml</code></div>

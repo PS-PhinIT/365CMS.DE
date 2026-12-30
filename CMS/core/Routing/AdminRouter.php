@@ -14,6 +14,7 @@ use CMS\Hooks;
 use CMS\Router;
 use CMS\Services\CmsAuthPageService;
 use CMS\Services\FeatureUsageService;
+use CMS\Services\Security\AdminFormGuard;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -60,6 +61,7 @@ final class AdminRouter
             $this->redirectUnauthorized();
             return;
         }
+        AdminFormGuard::rejectOversizedPost();
 
         $candidates = [
             ABSPATH . 'admin/index.php',
@@ -86,6 +88,7 @@ final class AdminRouter
             $this->redirectUnauthorized();
             return;
         }
+        AdminFormGuard::rejectOversizedPost();
 
         if (!preg_match('/^[a-zA-Z0-9_-]+$/', $page)) {
             $this->router->render404();
@@ -135,6 +138,7 @@ final class AdminRouter
             $this->redirectUnauthorized();
             return;
         }
+        AdminFormGuard::rejectOversizedPost();
 
         if (!preg_match('/^[a-zA-Z0-9_-]+$/', $section)) {
             $this->router->render404();
@@ -157,6 +161,7 @@ final class AdminRouter
             $this->redirectUnauthorized();
             return;
         }
+        AdminFormGuard::rejectOversizedPost();
 
         // In den Core integrierte Plugins (seit 4.0.0): alte Adminseiten dauerhaft umleiten.
         $integratedTarget = \CMS\Services\IntegratedPluginService::adminRedirectFor($plugin, $page);
@@ -623,6 +628,6 @@ final class AdminRouter
         }
 
         // Audit 4.3.6 REFS-19: direkt auf die Startseite des Mitgliederbereichs, nicht über /member (ein Sprung statt zwei).
-        $this->router->redirect(MemberRouter::memberHomePath());
+        $this->router->redirect(\CMS\Member\MemberI18n::path(MemberRouter::memberHomePath()));
     }
 }

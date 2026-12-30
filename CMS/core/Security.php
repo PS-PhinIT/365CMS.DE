@@ -20,6 +20,8 @@ class Security
     private static ?self $instance = null;
     private const int CSRF_TOKEN_TTL = 3600;
     private const int CSRF_TOKEN_HISTORY_LIMIT = 20;
+    /** So viele zuletzt eingelöste Tokens merkt sich die Sitzung ({@see wasTokenUsed()}). */
+    private const CSRF_USED_LIMIT = 30;
 
     /**
      * Per-Request CSP-Nonce (H-03)
@@ -484,6 +486,8 @@ class Security
 
         // Token nach erfolgreicher Prüfung invalidieren (verhindert Replay-Angriffe)
         if ($valid) {
+            $used = is_array($_SESSION['csrf_used'] ?? null) ? $_SESSION['csrf_used'] : [];
+            $_SESSION['csrf_used'] = array_slice([...$used, $token], -self::CSRF_USED_LIMIT);
             if ($remaining === []) {
                 unset($_SESSION['csrf_tokens'][$action]);
             } else {
@@ -524,6 +528,45 @@ class Security
         }
 
         return false;
+    }
+
+    /**
+     * Wurde dieses Token schon einmal eingelöst (4.4.6)? Doppelklick und Zurück-Taste sind damit von einem abgelaufenen Formular
+     * zu unterscheiden, dessen Aktion noch nie lief.
+     */
+    public function wasTokenUsed(string $token): bool
+    {
+        return in_array(trim($token), is_array($_SESSION['csrf_used'] ?? null) ? $_SESSION['csrf_used'] : [], true);
+    }
+
+    /**
+     * Noch gültige Tokens dieser Sitzung um eine weitere Laufzeit verlängern (offene Formulare, 4.4.6). Unbekannte, abgelaufene
+     * und verdrängte Tokens bleiben ungültig: Wer ein Token nicht schon besitzt, gewinnt damit nichts.
+     *
+     * @param array<array-key, mixed> $tokens
+     */
+    public function renewTokens(array $tokens): int
+    {
+        $tokens = array_flip(array_filter($tokens, static fn (mixed $token): bool => is_string($token) && $token !== ''));
+        $renewed = 0;
+        foreach (array_keys(is_array($_SESSION['csrf_tokens'] ?? null) ? $_SESSION['csrf_tokens'] : []) as $action) {
+            $kept = [];
+            $extended = [];
+            foreach ($this->normalizeCsrfTokenBucket((string) $action) as $stored) {
+                if (isset($tokens[$stored['token']])) {
+                    // Ans Ende der Liste: Verdrängt werden zuerst Tokens von Seiten, die niemand mehr offen hat.
+                    $extended[] = ['token' => $stored['token'], 'time' => time()];
+                } else {
+                    $kept[] = $stored;
+                }
+            }
+            if ($extended !== []) {
+                $_SESSION['csrf_tokens'][$action] = ['tokens' => [...$kept, ...$extended]];
+                $renewed += count($extended);
+            }
+        }
+
+        return $renewed;
     }
 
     /**

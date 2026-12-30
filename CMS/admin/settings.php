@@ -170,11 +170,10 @@ $currentTab = cms_admin_settings_normalize_tab((string) ($_GET['tab'] ?? 'genera
 $actionHandlers = cms_admin_settings_action_handlers($module);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postToken = (string) ($_POST['csrf_token'] ?? '');
     $redirectTab = cms_admin_settings_normalize_tab((string) ($_POST['tab'] ?? 'general'));
     $action = (string) ($_POST['action'] ?? '');
 
-    if (!Security::instance()->verifyToken($postToken, 'admin_settings')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_settings')) {
         cms_admin_settings_clear_form_state();
         cms_admin_settings_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
         cms_admin_settings_redirect($redirectTab);

@@ -33,21 +33,26 @@ declare(strict_types=1);
         }
         exit;
     }
+    // 4.4.6: Merker eines mitten im Datenbank-Import abgebrochenen `backup:restore`: Die Datenbank ist unvollständig. Sperre ohne
+    // Ablauf, bis die Wiederherstellung durchgelaufen ist. Notausgang ohne Konsole: cache/.restore-journal.json löschen.
+    $restorePending = is_file(__DIR__ . '/cache/.restore-journal.json');
     $lockFile = __DIR__ . '/cache/.update.lock';
     $lockMtime = is_file($lockFile) ? (int) @filemtime($lockFile) : 0;
-    if ($lockMtime <= 0) {
+    if ($lockMtime <= 0 && !$restorePending) {
         return;
     }
     $lockUntil = (int) trim((string) @file_get_contents($lockFile, false, null, 0, 32));
     $lockUntil = $lockUntil > 0 ? min($lockUntil, $lockMtime + 3600) : $lockMtime + 3600;
-    if ($lockUntil <= time()) {
+    if ($lockUntil <= time() && !$restorePending) {
         return; // abgelaufene bzw. hängen gebliebene Sperre ignorieren
     }
     if (PHP_SAPI === 'cli') {
-        fwrite(STDERR, "365CMS: Update läuft, bitte später erneut versuchen.\n");
+        fwrite(STDERR, $restorePending
+            ? "365CMS: Wiederherstellung läuft oder wurde abgebrochen; Stand mit: php CMS/cli.php status\n"
+            : "365CMS: Update läuft, bitte später erneut versuchen.\n");
         exit(75);
     }
-    $retryAfter = (string) max(5, min(120, $lockUntil - time()));
+    $retryAfter = (string) ($restorePending ? 120 : max(5, min(120, $lockUntil - time())));
     http_response_code(503);
     header('Retry-After: ' . $retryAfter);
     header('Cache-Control: no-store, private');
@@ -55,10 +60,12 @@ declare(strict_types=1);
     $lockPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?? '/');
     if (preg_match('#^/(?:[a-z]{2}(?:-[a-z]{2})?/)?api(?:/|$)#i', $lockPath) === 1 || basename(__FILE__) === 'cron.php') {
         header('Content-Type: application/json; charset=utf-8');
-        echo '{"success":false,"error":"maintenance","retry_after":' . $retryAfter . '}';
+        echo '{"success":false,"error":"' . ($restorePending ? 'restore_pending' : 'maintenance') . '","retry_after":' . $retryAfter . '}';
     } else {
         header('Content-Type: text/html; charset=utf-8');
-        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.</p></body></html>';
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Wartung</title></head><body><h1>Wartung</h1><p>' . ($restorePending
+            ? 'Eine Sicherung wird wiederhergestellt. Die Website ist vorübergehend nicht erreichbar.'
+            : 'Die Website wird gerade aktualisiert. Bitte in wenigen Augenblicken erneut versuchen.') . '</p></body></html>';
     }
     exit;
 })();
@@ -95,7 +102,24 @@ require_once CORE_PATH . 'autoload.php';
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     ini_set('session.gc_probability', '0');
 }
-\CMS\Bootstrap::instance();
+try {
+    \CMS\Bootstrap::instance();
+} catch (\Throwable $e) {
+    if (!\CMS\Database::isConnectionFailure($e) || PHP_SAPI === 'cli') {
+        throw $e;
+    }
+    // 4.4.6: Datenbank nicht erreichbar, wie index.php.
+    error_log('365CMS orders.php: Datenbank nicht erreichbar.');
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    http_response_code(503);
+    header('Retry-After: 120');
+    header('Cache-Control: private, no-store');
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Vorübergehend nicht verfügbar</title></head><body><h1>Vorübergehend nicht verfügbar</h1><p>Bitte in einigen Minuten erneut versuchen.</p></body></html>';
+    exit;
+}
 
 // Audit 4.3.6 (RACE-01): Wartungsmodus wie bei allen Seiten über index.php. Router::dispatch() läuft hier nicht, also vor
 // jeder Bestelllogik selbst prüfen (gleiche Regel und Ausnahmen über den Router): Besucher erhalten 503 mit der
@@ -418,6 +442,11 @@ if ($paymentMethods === []) {
 }
 $defaultPaymentMethod = $paymentMethods[0] ?? 'invoice';
 $taxRate = max(0.0, min(100.0, (float) ($checkoutSettings['tax_rate'] ?? '19')));
+// 4.4.6: Als Kleinunternehmer (§ 19 UStG, Rechnungseinstellungen) keine Mehrwertsteuer ausweisen oder aufschlagen; die Rechnung tut es auch nicht.
+$smallBusiness = \CMS\Services\Payments\InvoiceService::getInstance()->settings()['tax_mode'] === \CMS\Services\Payments\InvoiceService::TAX_SMALL_BUSINESS;
+if ($smallBusiness) {
+    $taxRate = 0.0;
+}
 $taxIncluded = cms_checkout_bool_setting($checkoutSettings, 'tax_included', '1');
 $termsLink = cms_checkout_resolve_page_link($db, (int) ($checkoutSettings['terms_page_id'] ?? 0), 'AGB');
 $cancellationLink = cms_checkout_resolve_page_link($db, (int) ($checkoutSettings['cancellation_page_id'] ?? 0), 'Widerruf');
@@ -481,7 +510,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'phone' => cms_checkout_post_string('phone', 50),
         ];
 
-        if (empty($contactData['last_name']) || empty($contactData['email']) || empty($contactData['address'])) {
+        $missingFields = array_filter(['last_name', 'email', 'address', 'zip', 'city'], static fn (string $field): bool => $contactData[$field] === '');
+        if ($missingFields !== []) {
             $error = 'Bitte füllen Sie alle Pflichtfelder aus (*).';
         } elseif (!filter_var($contactData['email'], FILTER_VALIDATE_EMAIL)) {
             $error = 'Bitte geben Sie eine gültige E-Mail-Adresse ein.';
@@ -769,7 +799,7 @@ ob_start();
                     </span>
                 </div>
                 <div style="text-align: right; color: #64748b; font-size: 0.85rem;">
-                    <?php echo $taxIncluded ? 'inkl.' : 'zzgl.'; ?> MwSt.
+                    <?php echo $smallBusiness ? htmlspecialchars(\CMS\Services\Payments\InvoiceService::SMALL_BUSINESS_NOTE) : ($taxIncluded ? 'inkl.' : 'zzgl.') . ' MwSt.'; ?>
                 </div>
 
                 <?php if ($termsLink['url'] !== '' || $cancellationLink['url'] !== ''): ?>

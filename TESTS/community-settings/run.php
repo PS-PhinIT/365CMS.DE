@@ -1367,7 +1367,8 @@ define('CS_EXTRA_KEYS', [
     'community.view.report', 'community.view.mark_solution', 'community.view.reply', 'community.view.cancel', 'community.view.send', 'community.view.nav.home',
     'community.view.nav.new', 'community.view.nav.active', 'community.view.nav.unanswered', 'community.view.nav.search_label', 'community.view.nav.search_submit',
     'community.view.all_answered', 'community.view.no_topics', 'community.view.created', 'community.view.subforums', 'community.view.forum_empty', 'community.view.no_forums',
-    'community.view.topics', 'community.view.posts', 'community.view.last_post', 'community.view.search.heading', 'community.view.search.only_forum', 'community.view.search.all_forums',
+    'community.view.topics', 'community.view.posts', 'community.view.last_post', 'community.view.listing.new', 'community.view.listing.active',
+    'community.view.listing.unanswered', 'community.view.search.heading', 'community.view.search.only_forum', 'community.view.search.all_forums',
     'community.view.search.apply', 'community.view.search.hint', 'community.view.search.too_short', 'community.view.search.rate_limited', 'community.view.search.login',
     'community.view.search.unavailable', 'community.view.search.guest_unavailable', 'community.view.search.no_hits', 'community.view.search.found', 'community.view.search.found_truncated',
     'community.view.not_found.heading', 'community.view.not_found.text', 'community.view.not_found.back',
@@ -1477,12 +1478,12 @@ define('CS_EXTRA_KEYS', [
 
 T::run('Zusatzschlüssel CS_EXTRA_KEYS: Zahlen und Ableitung aus den Diensten', static function (): void {
     $group = static fn (string $prefix): array => array_values(array_filter(CS_EXTRA_KEYS, static fn (string $key): bool => str_starts_with($key, $prefix)));
-    T::same(507, count(CS_EXTRA_KEYS), '507 Zusatzschlüssel (63 aus PR #2b, 12 für den Papierkorb aus PR #5, 139 für die Oberfläche und 282 für die Verwaltung in 4.2.0, 9 für die Abmeldeseite aus AP-11, 4 für den Hinweis zur Neuberechnung in 4.3.3; 4.3.6 entfallen 2 doppelte Meldestatus der Verwaltung)');
+    T::same(510, count(CS_EXTRA_KEYS), '510 Zusatzschlüssel (63 aus PR #2b, 12 für den Papierkorb aus PR #5, 139 für die Oberfläche und 282 für die Verwaltung in 4.2.0, 9 für die Abmeldeseite aus AP-11, 4 für den Hinweis zur Neuberechnung in 4.3.3; 4.3.6 entfallen 2 doppelte Meldestatus der Verwaltung; 3 Überschriften der Listen in 4.4.6)');
     T::same(9, count($group('community.unsubscribe.')), 'AP-11: Abmeldeseite 9');
-    T::same([35, 4, 14, 76, 10, 282], [count($group('community.compose.')), count($group('community.read.')), count($group('community.member.')), count($group('community.view.')), count($group('community.js.')), count($group('community.admin.')) - 4 + 2], '4.2.0: Schreibformular 35, Gelesen 4, Mitgliederbereich 14, Leseseiten 76, Skript 10, Verwaltung 282 (ohne die 4 Schlüssel aus 4.3.3)');
+    T::same([35, 4, 14, 79, 10, 282], [count($group('community.compose.')), count($group('community.read.')), count($group('community.member.')), count($group('community.view.')), count($group('community.js.')), count($group('community.admin.')) - 4 + 2], '4.2.0: Schreibformular 35, Gelesen 4, Mitgliederbereich 14, Leseseiten 79 (3 aus 4.4.6), Skript 10, Verwaltung 282 (ohne die 4 Schlüssel aus 4.3.3)');
     T::same(count(CS_EXTRA_KEYS), count(array_unique(CS_EXTRA_KEYS)), 'Zusatzschlüssel eindeutig');
     T::same([3, 5, 4, 2, 35, 14, 12], [count($group('community.quote.')), count($group('community.report.reason.')), count($group('community.report.status.')), count($group('community.ban.scope.')), count($group('community.notify.')), count($group('community.mail.')), count($group('community.trash.'))], 'Gruppen: Zitat 3, Gründe 5, Status 4, Umfang 2, Hinweise 35, Mails 14, Papierkorb 12');
-    T::same(95, count(Codes::ACCESS_REASONS) - 23 + count(Codes::ERRORS) - 16 - 1 /* quote_hidden aus AP-11 */ + count(CS_EXTRA_KEYS) - count($group('community.trash.')) - count($group('community.unsubscribe.')) - (139 + 282 - 2 + 4), '95 neue Schlüssel je Sprache in PR #2b (5 Gründe, 27 Codes, 63 Zusatzschlüssel)');
+    T::same(95, count(Codes::ACCESS_REASONS) - 23 + count(Codes::ERRORS) - 16 - 1 /* quote_hidden aus AP-11 */ + count(CS_EXTRA_KEYS) - count($group('community.trash.')) - count($group('community.unsubscribe.')) - (139 + 282 - 2 + 4 + 3), '95 neue Schlüssel je Sprache in PR #2b (5 Gründe, 27 Codes, 63 Zusatzschlüssel)');
     // Abgeleitete Gruppen: Werte und Reihenfolge der Dienste (= Repository-Konstanten), Sprachschlüssel in derselben Folge.
     $derived = [
         'community.report.reason.' => [\CMS\Services\Community\Service\ReportService::REASONS, \CMS\Services\Community\Repository\ReportRepository::REASONS, 'ReportService::REASONS'],

@@ -83,6 +83,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
             <input type="hidden" name="action" value="save">
             <?php if (!$isNew): ?>
                 <input type="hidden" name="id" value="<?php echo (int)($site['id'] ?? 0); ?>">
+                <?php echo \CMS\Services\Content\EditVersionGuard::fields((string) ($data['editVersion'] ?? ''), (array) ($data['editForm'] ?? []), $hubBaseUrl . '?action=edit&id=' . (int) ($site['id'] ?? 0)); ?>
             <?php endif; ?>
             <input type="hidden" name="open_public_after_save" id="openPublicAfterSaveInput" value="0">
             <input type="hidden" name="cards_json" id="cardsJsonInput" value="<?php echo htmlspecialchars(json_encode($cards, JSON_UNESCAPED_UNICODE)); ?>">
@@ -109,7 +110,7 @@ $hubPublicEnPath = $hubPublicPath !== '' ? ContentLocalizationService::getInstan
                                     <strong>Inhaltssprache</strong>
                                     <div class="text-secondary small">Deutsch bleibt Standard, English wird unter <code>/en/slug</code> ausgespielt.</div>
                                 </div>
-                                <div class="btn-group" role="tablist" aria-label="Hub-Sprachansicht">
+                                <div class="btn-group" role="group" aria-label="Hub-Sprachansicht">
                                     <button type="button" class="btn btn-primary" data-hub-lang-toggle="de" aria-pressed="true">Deutsch</button>
                                     <button type="button" class="btn btn-outline-primary" data-hub-lang-toggle="en" aria-pressed="false">English</button>
                                 </div>

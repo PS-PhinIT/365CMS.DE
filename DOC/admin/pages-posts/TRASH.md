@@ -1,6 +1,6 @@
 # 365CMS: Admin: Papierkorb
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -17,7 +17,7 @@ resolved and reported).
 
 | Typ | Löschen in … | Hinweise |
 |---|---|---|
-| Seiten, Beiträge | Listen unter Seiten bzw. Beiträge (Filter „Papierkorb“) | Vorheriger Status wird gemerkt; der Slug wird freigegeben (Original in `trash_slug`/`trash_slug_en`, Platzhalter `__trashed-<id>`) und ist sofort neu vergebbar; beim Wiederherstellen gilt der Original-Slug, bei Konflikt `<slug>-2`, `-3` … (neue Adresse wird gemeldet) |
+| Seiten, Beiträge | Listen unter Seiten bzw. Beiträge (Filter „Papierkorb“) | Vorheriger Status wird gemerkt; der Slug wird freigegeben (Original in `trash_slug`/`trash_slug_en`, Platzhalter `__trashed-<id>`) und ist sofort neu vergebbar. Ausnahme: Slugs weiterer Sprachen (Französisch usw.) bleiben reserviert, bis der Inhalt wiederhergestellt oder endgültig gelöscht ist; die Meldung „vergeben“ nennt seit 4.4.6 den Papierkorb als Grund; beim Wiederherstellen gilt der Original-Slug, bei Konflikt `<slug>-2`, `-3` … (neue Adresse wird gemeldet) |
 | Medien | Mediathek (Einzel- und Sammelaktion) | Datei samt Vorschaubildern wandert in den privaten Speicher `trash/media/`; Ordner werden dateiweise verschoben |
 | Hub-Sites | Hub-Sites → Aktionen | Sofort weder per Adresse noch per Domain erreichbar; beim Wiederherstellen inzwischen vergebene Domains werden entfernt und gemeldet |
 | Downloads, Formulare, Formulareingänge, Knowledgebase-Einträge (Newsletter-Abonnenten werden bewusst endgültig gelöscht oder abgemeldet) | jeweilige Verwaltung | über die Inhaltstyp-Provider der Bereiche |

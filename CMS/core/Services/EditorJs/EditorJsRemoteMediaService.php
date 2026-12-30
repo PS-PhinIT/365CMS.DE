@@ -11,6 +11,8 @@ namespace CMS\Services\EditorJs;
 
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
+use CMS\Services\Media\LocalUploadSource;
+use CMS\Services\PrivateStorageService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -19,6 +21,7 @@ if (!defined('ABSPATH')) {
 final class EditorJsRemoteMediaService
 {
     private const TMP_FILE_PREFIX = 'cms_ejs_';
+    private const STORAGE_AREA = 'editorjs-remote';
     private const MAX_REMOTE_URL_LENGTH = 2048;
     private const MAX_METADATA_HTML_BYTES = 1048576;
     private const MAX_METADATA_TITLE_LENGTH = 180;
@@ -77,7 +80,7 @@ final class EditorJsRemoteMediaService
                 $quotaUserId
             );
         } finally {
-            $this->cleanupTemporaryFile($tmpFile);
+            LocalUploadSource::discard($tmpFile);
         }
     }
 
@@ -391,10 +394,21 @@ final class EditorJsRemoteMediaService
         return (($parts['scheme'] ?? 'https')) . '://' . $host . $maskedPath;
     }
 
+    /**
+     * Legt die geladene Datei im privaten Speicher ab und meldet sie als Upload-Quelle an. MediaService nimmt im Webserver nur
+     * echte HTTP-Uploads und angemeldete Dateien an; aus dem Temp-Ordner des Systems wurde jedes Bild abgelehnt (4.4.6).
+     */
     private function createTemporaryFile(string $content): ?string
     {
-        $tempDir = realpath(sys_get_temp_dir());
-        if ($tempDir === false || !is_dir($tempDir)) {
+        try {
+            $tempDir = realpath(PrivateStorageService::getInstance()->path(self::STORAGE_AREA));
+        } catch (\Throwable) {
+            $tempDir = false;
+        }
+        // tempnam() wiche bei einem nicht beschreibbaren Ordner still in den Temp-Ordner des Systems aus.
+        if ($tempDir === false || !is_writable($tempDir)) {
+            $this->logger->warning('Privater Speicher ist nicht beschreibbar, Bild per URL nicht möglich.');
+
             return null;
         }
 
@@ -402,44 +416,25 @@ final class EditorJsRemoteMediaService
         if ($tmpFile === false) {
             return null;
         }
-
-        $resolvedTmpFile = realpath($tmpFile);
-        if ($resolvedTmpFile === false || is_link($resolvedTmpFile) || !str_starts_with($resolvedTmpFile, rtrim($tempDir, '\\/') . DIRECTORY_SEPARATOR)) {
-            if (is_file($tmpFile)) {
-                @unlink($tmpFile);
-            }
+        if (dirname($tmpFile) !== $tempDir || file_put_contents($tmpFile, $content, LOCK_EX) === false || !LocalUploadSource::trust($tmpFile)) {
+            @unlink($tmpFile);
 
             return null;
         }
 
-        if (file_put_contents($resolvedTmpFile, $content, LOCK_EX) === false) {
-            @unlink($resolvedTmpFile);
-            return null;
-        }
-
-        return $resolvedTmpFile;
+        return $tmpFile;
     }
 
-    private function cleanupTemporaryFile(string $tmpFile): void
+    /** Zwischendateien abgebrochener Abrufe nach einem Tag löschen (Cron). */
+    public static function cleanupExpired(?int $now = null): int
     {
-        if ($tmpFile === '' || !is_file($tmpFile)) {
-            return;
+        $removed = 0;
+        foreach (glob(PrivateStorageService::getInstance()->path(self::STORAGE_AREA) . self::TMP_FILE_PREFIX . '*') ?: [] as $file) {
+            if ((int) @filemtime($file) < ($now ?? time()) - 86400 && @unlink($file)) {
+                $removed++;
+            }
         }
 
-        $tempDir = realpath(sys_get_temp_dir());
-        $resolvedTmpFile = realpath($tmpFile);
-        if ($tempDir === false || $resolvedTmpFile === false || is_link($resolvedTmpFile)) {
-            return;
-        }
-
-        if (!str_starts_with($resolvedTmpFile, rtrim($tempDir, '\\/') . DIRECTORY_SEPARATOR)) {
-            return;
-        }
-
-        if (!str_starts_with(basename($resolvedTmpFile), self::TMP_FILE_PREFIX)) {
-            return;
-        }
-
-        @unlink($resolvedTmpFile);
+        return $removed;
     }
 }

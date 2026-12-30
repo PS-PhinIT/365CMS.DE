@@ -358,8 +358,28 @@ final class PasswordPolicyService
             error_log('PasswordPolicyService::recordChange() fehlgeschlagen: ' . $e->getMessage());
         }
 
+        self::discardResetLinks($userId);
+
         if (class_exists(Hooks::class)) {
             Hooks::doAction('cms_password_changed', $userId, $source);
+        }
+    }
+
+    /**
+     * Offene Links zum Zurücksetzen verwerfen (4.4.6): Nach einer Passwortänderung oder „Überall abmelden“ setzte ein älterer
+     * Link sonst das neue Passwort wieder zurück. Ein Fehler hier hält die Änderung nicht auf.
+     */
+    public static function discardResetLinks(int $userId): void
+    {
+        try {
+            $db = Database::instance();
+            // Zwei Abfragen statt JOIN: Bei verschiedenen Kollationen beider Tabellen bräche der Vergleich ab.
+            $email = (string) $db->get_var("SELECT email FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$userId]);
+            if ($email !== '') {
+                $db->execute("DELETE FROM {$db->getPrefix()}password_resets WHERE email = ?", [$email]);
+            }
+        } catch (\Throwable $e) {
+            error_log('PasswordPolicyService::discardResetLinks() fehlgeschlagen: ' . $e->getMessage());
         }
     }
 

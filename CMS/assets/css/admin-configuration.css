@@ -130,6 +130,11 @@
     font-size: 1.25rem;
 }
 
+.cms-tiles[class*="cms-tone-"] .cms-tile:not(.cms-tile--plugin) .cms-tile__icon {
+    background: var(--cms-tone-soft);
+    color: var(--cms-tone);
+}
+
 .cms-tile--plugin .cms-tile__icon {
     background: var(--cms-surface-soft);
     color: var(--cms-text-muted);

@@ -17,7 +17,9 @@ namespace CMS\Services\Trash;
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Logger;
+use CMS\Services\ContentTypes\BatchDeleteProvider;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashProvider;
 use CMS\Services\ContentTypes\TrashResult;
 use CMS\Services\SettingsService;
@@ -49,6 +51,9 @@ final class TrashService
 
     /** Höchstzahl Einträge je Sammelaktion. */
     public const BULK_LIMIT = 200;
+
+    /** Einträge je Vorarbeit (`BatchDeleteProvider`). */
+    private const PREPARE_BLOCK = 100;
 
     public const ACTION_TRASH = 'trash';
 
@@ -149,7 +154,10 @@ final class TrashService
         $summary = ['done' => 0, 'failed' => 0, 'messages' => [], 'confirmations' => []];
         $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0))), 0, self::BULK_LIMIT);
 
-        foreach ($ids as $id) {
+        foreach ($ids as $index => $id) {
+            if ($action === self::ACTION_DELETE && $index % self::PREPARE_BLOCK === 0) {
+                $this->prepareDeletion($provider, array_slice($ids, $index, self::PREPARE_BLOCK));
+            }
             $result = match ($action) {
                 self::ACTION_RESTORE => $this->safely(static fn (): TrashResult => $provider->restore($id, $userId)),
                 self::ACTION_DELETE => $this->safely(static fn (): TrashResult => $provider->deletePermanently($id, $userId, $confirmed)),
@@ -183,6 +191,7 @@ final class TrashService
                 break;
             }
 
+            $this->prepareDeletion($provider, array_map(static fn (TrashItem $item): int => $item->id, array_values($items)));
             foreach ($items as $item) {
                 $processed++;
                 $result = $this->safely(static fn (): TrashResult => $provider->deletePermanently($item->id, $userId, $confirmed));
@@ -295,9 +304,12 @@ final class TrashService
                 break;
             }
 
-            foreach ($fresh as $id) {
+            foreach ($fresh as $index => $id) {
                 if ($typeReport['deleted'] >= self::PURGE_BATCH_LIMIT) {
                     break;
+                }
+                if ($index % self::PREPARE_BLOCK === 0) {
+                    $this->prepareDeletion($provider, array_slice($fresh, $index, self::PREPARE_BLOCK));
                 }
 
                 $result = $this->safely(static fn (): TrashResult => $provider->deletePermanently($id, 0, false));
@@ -362,6 +374,23 @@ final class TrashService
         }
 
         return $report;
+    }
+
+    /**
+     * Vorarbeit für einen Block (4.4.6). Ein Fehler darin hält das Löschen nicht auf: Der Provider räumt dann je Eintrag auf.
+     *
+     * @param list<int> $ids
+     */
+    private function prepareDeletion(TrashProvider $provider, array $ids): void
+    {
+        if (!$provider instanceof BatchDeleteProvider) {
+            return;
+        }
+        try {
+            $provider->prepareDeletion($ids);
+        } catch (\Throwable $e) {
+            $this->logFailure('prepare_deletion', $provider->type(), $e);
+        }
     }
 
     /**

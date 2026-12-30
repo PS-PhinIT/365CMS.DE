@@ -67,6 +67,7 @@ trait CMS_Importer_Service_Preview_Trait
             'tags' => [],
             'settings_keys_count' => count($settings),
             'settings_labels' => $labels,
+            'notices' => $this->settings_notices($settingsBundle),
         ];
     }
 
@@ -87,6 +88,7 @@ trait CMS_Importer_Service_Preview_Trait
             $context['images_detected'] += (int) ($preview['image_candidates'] ?? 0);
             $context['table_shortcodes_found'] += (int) ($preview['table_shortcodes_found'] ?? 0);
             $context['table_shortcodes_resolved'] += (int) ($preview['table_shortcodes_resolved'] ?? 0);
+            $this->add_notices((array) ($preview['notices'] ?? []));
         } else {
             $context['would_skip']++;
             $reason = $this->normalize_skip_reason((string) ($preview['reason'] ?? ''));
@@ -198,72 +200,18 @@ trait CMS_Importer_Service_Preview_Trait
      */
     private function build_post_preview(\CMS\Database $db, string $p, array $item, bool $isCustomType, array &$context): array
     {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
         $sourceType = (string) ($item['post_type'] ?? 'post');
-        $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
-        $reason = '';
-        $action = 'import';
-        $existingMapping = null;
-        $localizedMerge = false;
-
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $action = 'skip';
-            $reason = $this->get_locale_filter_skip_reason($item);
-        } elseif ($isCustomType && !$this->options['import_custom_types']) {
-            $action = 'skip';
-            $reason = 'Custom Post Types deaktiviert';
-        } elseif ($status === 'trash' && !$this->options['import_trashed']) {
-            $action = 'skip';
-            $reason = 'Papierkorb-Elemente deaktiviert';
-        } elseif ($status === 'draft' && !$this->options['import_drafts']) {
-            $action = 'skip';
-            $reason = 'Entwürfe deaktiviert';
-        }
-
-        $baseSlug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($action === 'import' && $this->options['skip_duplicates']) {
-            $existingMapping = $this->find_existing_mapping_by_wp_id($db, $p, $sourceType, (int) ($item['wp_id'] ?? 0), 'post');
-            if ($this->should_ignore_existing_source_mapping($existingMapping, $baseSlug, $sourceReference)) {
-                $existingMapping = null;
-            }
-
-            if ($existingMapping !== null) {
-                $action = 'skip';
-                $reason = 'Bereits per Import-Mapping vorhanden';
-            }
-        }
-
-        if ($action === 'import' && $locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'post', $sourceType, $sourceReference, $baseSlug);
-            $localizedMerge = $localizedTarget !== null || !empty($context['reserved_slugs']['post'][$baseSlug]);
-        }
-
-        $targetSlug = $baseSlug;
-        if ($action === 'import') {
-            if ($localizedMerge) {
-                $targetSlug = $baseSlug;
-                $this->reserve_preview_slug('post', $targetSlug, $context);
-            } elseif ($this->options['skip_duplicates']) {
-                if ($this->preview_slug_exists($db, $p . 'posts', $baseSlug, 'post', $context)) {
-                    $action = 'skip';
-                    $reason = 'Slug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('post', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_slug($db, $p . 'posts', $baseSlug, 'post', $context, !empty($item['slug']));
-            }
-        }
+        $plan = $this->plan_content_item($db, $p, $item, 'post', $isCustomType, $context);
+        ['reason' => $reason, 'slug' => $targetSlug, 'locale' => $locale] = $plan;
+        $action = $plan['action'] === 'skip' ? 'skip' : 'import';
+        $localizedMerge = $plan['action'] === 'merge';
 
         $contentPreview = $this->preview_content_payload($db, $p, $item, $context);
         $commentPreview = $this->preview_comment_summary(
             $db,
             $p,
             $item,
-            $action === 'import' || $existingMapping !== null || $reason === 'Slug bereits vorhanden',
+            $action === 'import' || $plan['comments'] === 'target',
             true
         );
         $categories = $this->normalize_tag_names($item['categories'] ?? []);
@@ -296,6 +244,7 @@ trait CMS_Importer_Service_Preview_Trait
         return [
             'action' => $action,
             'reason' => $reason,
+            'notices' => $this->item_notices($item, $isCustomType),
             'detected_locale' => $locale,
             'source_type' => $sourceType,
             'source_label' => $isCustomType ? 'Custom Type' : 'Beitrag',
@@ -329,61 +278,10 @@ trait CMS_Importer_Service_Preview_Trait
      */
     private function build_page_preview(\CMS\Database $db, string $p, array $item, array &$context): array
     {
-        $status = self::STATUS_MAP[$item['post_status']] ?? 'draft';
-        $sourceReference = $this->resolve_content_source_reference($item);
-        $locale = $this->resolve_item_locale($item);
-        $reason = '';
-        $action = 'import';
-        $existingMapping = null;
-        $localizedMerge = false;
-
-        if ($this->should_skip_item_by_locale_filter($item)) {
-            $action = 'skip';
-            $reason = $this->get_locale_filter_skip_reason($item);
-        } elseif ($status === 'trash' && !$this->options['import_trashed']) {
-            $action = 'skip';
-            $reason = 'Papierkorb-Elemente deaktiviert';
-        } elseif ($status === 'draft' && !$this->options['import_drafts']) {
-            $action = 'skip';
-            $reason = 'Entwürfe deaktiviert';
-        }
-
-        $baseSlug = $this->resolve_target_slug($item, (string) ($item['title'] ?? ''));
-
-        if ($action === 'import' && $this->options['skip_duplicates']) {
-            $existingMapping = $this->find_existing_mapping_by_wp_id($db, $p, 'page', (int) ($item['wp_id'] ?? 0), 'page');
-            if ($this->should_ignore_existing_source_mapping($existingMapping, $baseSlug, $sourceReference)) {
-                $existingMapping = null;
-            }
-
-            if ($existingMapping !== null) {
-                $action = 'skip';
-                $reason = 'Bereits per Import-Mapping vorhanden';
-            }
-        }
-
-        if ($action === 'import' && $locale !== 'de') {
-            $localizedTarget = $this->find_preferred_localized_content_target($db, $p, 'page', 'page', $sourceReference, $baseSlug);
-            $localizedMerge = $localizedTarget !== null || !empty($context['reserved_slugs']['page'][$baseSlug]);
-        }
-
-        $targetSlug = $baseSlug;
-        if ($action === 'import') {
-            if ($localizedMerge) {
-                $targetSlug = $baseSlug;
-                $this->reserve_preview_slug('page', $targetSlug, $context);
-            } elseif ($this->options['skip_duplicates']) {
-                if ($this->preview_slug_exists($db, $p . 'pages', $baseSlug, 'page', $context)) {
-                    $action = 'skip';
-                    $reason = 'Slug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('page', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_slug($db, $p . 'pages', $baseSlug, 'page', $context, !empty($item['slug']));
-            }
-        }
+        $plan = $this->plan_content_item($db, $p, $item, 'page', false, $context);
+        ['reason' => $reason, 'slug' => $targetSlug, 'locale' => $locale] = $plan;
+        $action = $plan['action'] === 'skip' ? 'skip' : 'import';
+        $localizedMerge = $plan['action'] === 'merge';
 
         $contentPreview = $this->preview_content_payload($db, $p, $item, $context);
         $commentPreview = $this->preview_comment_summary($db, $p, $item, false, false);
@@ -412,6 +310,7 @@ trait CMS_Importer_Service_Preview_Trait
         return [
             'action' => $action,
             'reason' => $reason,
+            'notices' => $this->item_notices($item, false),
             'detected_locale' => $locale,
             'source_type' => 'page',
             'source_label' => 'Seite',
@@ -513,6 +412,7 @@ trait CMS_Importer_Service_Preview_Trait
         $reason = '';
         $action = 'import';
         $existingMapping = null;
+        $this->current_source_url = $this->item_source_url($item);
 
         if ($this->options['skip_duplicates']) {
             $existingMapping = $this->find_existing_mapping($db, $p, 'tablepress_table', (int) ($item['wp_id'] ?? 0), $legacyTableId !== '' ? $legacyTableId : null, 'site_table');
@@ -526,17 +426,8 @@ trait CMS_Importer_Service_Preview_Trait
         $targetSlug = $baseSlug;
 
         if ($action === 'import') {
-            if ($this->options['skip_duplicates']) {
-                if ($this->preview_table_slug_exists($db, $p, $baseSlug, $context)) {
-                    $action = 'skip';
-                    $reason = 'Tabellenslug bereits vorhanden';
-                } else {
-                    $this->reserve_preview_slug('site_table', $baseSlug, $context);
-                    $targetSlug = $baseSlug;
-                }
-            } else {
-                $targetSlug = $this->preview_unique_table_slug($db, $p, $baseSlug, $context);
-            }
+            // Wie der Import: Eine neue Tabelle mit belegtem Slug erhält einen Zähler, sie wird nicht übersprungen.
+            $targetSlug = $this->preview_unique_table_slug($db, $p, $baseSlug, $context);
         }
 
         $targetShortcode = '[site-table id="neu:' . $targetSlug . '"]';
@@ -721,31 +612,9 @@ trait CMS_Importer_Service_Preview_Trait
             return $previewTableMap[$legacyId];
         }
 
-        $targetId = $db->get_var(
-            "SELECT target_id
-             FROM {$p}import_items
-             WHERE source_type = ?
-               AND source_reference = ?
-               AND target_type = ?
-             ORDER BY id DESC
-             LIMIT 1",
-            ['tablepress_table', $legacyId, 'site_table']
-        );
+        $targetId = $this->find_mapped_table_id($db, $p, $legacyId);
 
-        if ($targetId === null) {
-            $targetId = $db->get_var(
-                "SELECT target_id
-                 FROM {$p}import_items
-                 WHERE source_type = ?
-                   AND source_wp_id = ?
-                   AND target_type = ?
-                 ORDER BY id DESC
-                 LIMIT 1",
-                ['tablepress_table', (int) $legacyId, 'site_table']
-            );
-        }
-
-        return $targetId !== null ? '[site-table id="' . (int) $targetId . '"]' : null;
+        return $targetId > 0 ? '[site-table id="' . $targetId . '"]' : null;
     }
 
     /**

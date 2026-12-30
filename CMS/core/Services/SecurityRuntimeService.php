@@ -15,7 +15,6 @@ if (!defined('ABSPATH')) {
 
 final class SecurityRuntimeService
 {
-    private const MAX_RULES = 500;
     private const DEFAULT_RATE_LIMIT = 60;
     private const DEFAULT_RATE_WINDOW = 60;
     private const DEFAULT_BLOCK_DURATION = 3600;
@@ -212,60 +211,90 @@ final class SecurityRuntimeService
         return $this->rateLimitExempt;
     }
 
-    /** @return array{decision:string,rule:string,rule_id:int,rule_type:string,rule_mode:string} */
+    /**
+     * Allow-Regeln zuerst, danach nach Nummer; die erste scharfe Regel entscheidet. Ein Simulationstreffer wird nur gemerkt,
+     * damit eine Testregel keine später angelegte scharfe Sperre aushebelt (4.4.6).
+     *
+     * @return array{decision:string,rule:string,rule_id:int,rule_type:string,rule_mode:string}
+     */
     private function evaluateRules(string $ip, string $userAgent): array
     {
-        $rows = $this->db->get_results(
-                        "SELECT id, rule_type, rule_mode, value, reason
-             FROM {$this->prefix}firewall_rules
-             WHERE is_active = 1
-               AND (expires_at IS NULL OR expires_at > NOW())
-             ORDER BY CASE WHEN rule_type = 'allow_ip' THEN 0 ELSE 1 END, id ASC
-             LIMIT " . self::MAX_RULES
-        ) ?: [];
-
         // Länder-Header nur von vertrauenswürdigen Proxys/CDNs – direkt gesendet wären sie beliebig fälschbar.
         $country = TrustedProxyService::countryCode();
+        $simulated = null;
 
-        foreach ($rows as $row) {
+        foreach ($this->candidateRules($ip) as $row) {
             $ruleId = (int)($row->id ?? 0);
             $type = (string)($row->rule_type ?? '');
             $mode = $this->normalizeRuleMode((string)($row->rule_mode ?? self::RULE_MODE_ENFORCE), $type);
-            $value = trim((string)($row->value ?? ''));
-            if ($value === '') {
+            if (!self::ruleMatches($type, (string)($row->value ?? ''), $ip, $userAgent, $country)) {
+                continue;
+            }
+            // Automatische Rate-Limit-Sperren gelten nicht für angemeldete Administratoren
+            // (isRateLimitExempt()); manuell angelegte Regeln werden weiter geprüft.
+            if ($type === 'block_ip' && (string)($row->reason ?? '') === self::AUTO_BLOCK_REASON && $this->isRateLimitExempt()) {
                 continue;
             }
 
-            $decision = $mode === self::RULE_MODE_SIMULATE ? 'simulate' : 'block';
-            $ruleMatchKey = $this->buildRuleMatchKey($ruleId);
-
-            if ($type === 'allow_ip' && hash_equals($value, $ip)) {
-                return ['decision' => 'allow', 'rule' => $ruleMatchKey, 'rule_id' => $ruleId, 'rule_type' => $type, 'rule_mode' => self::RULE_MODE_ENFORCE];
+            $match = [
+                'decision' => $type === 'allow_ip' ? 'allow' : ($mode === self::RULE_MODE_SIMULATE ? 'simulate' : 'block'),
+                'rule' => $this->buildRuleMatchKey($ruleId),
+                'rule_id' => $ruleId,
+                'rule_type' => $type,
+                'rule_mode' => $mode,
+            ];
+            if ($match['decision'] !== 'simulate') {
+                return $match;
             }
-
-            if ($type === 'block_ip' && hash_equals($value, $ip)) {
-                // Automatische Rate-Limit-Sperren gelten nicht für angemeldete Administratoren
-                // (isRateLimitExempt()); manuell angelegte Regeln werden weiter geprüft.
-                if ((string)($row->reason ?? '') === self::AUTO_BLOCK_REASON && $this->isRateLimitExempt()) {
-                    continue;
-                }
-                return ['decision' => $decision, 'rule' => $ruleMatchKey, 'rule_id' => $ruleId, 'rule_type' => $type, 'rule_mode' => $mode];
-            }
-
-            if ($type === 'block_range' && $this->ipMatchesCidr($ip, $value)) {
-                return ['decision' => $decision, 'rule' => $ruleMatchKey, 'rule_id' => $ruleId, 'rule_type' => $type, 'rule_mode' => $mode];
-            }
-
-            if ($type === 'block_ua' && $userAgent !== '' && stripos($userAgent, $value) !== false) {
-                return ['decision' => $decision, 'rule' => $ruleMatchKey, 'rule_id' => $ruleId, 'rule_type' => $type, 'rule_mode' => $mode];
-            }
-
-            if ($type === 'block_country' && $country !== '' && hash_equals(strtoupper($value), $country)) {
-                return ['decision' => $decision, 'rule' => $ruleMatchKey, 'rule_id' => $ruleId, 'rule_type' => $type, 'rule_mode' => $mode];
-            }
+            $simulated ??= $match;
         }
 
-        return ['decision' => 'none', 'rule' => '', 'rule_id' => 0, 'rule_type' => '', 'rule_mode' => ''];
+        return $simulated ?? ['decision' => 'none', 'rule' => '', 'rule_id' => 0, 'rule_type' => '', 'rule_mode' => ''];
+    }
+
+    /**
+     * Aktive Regeln, die für diese Adresse in Frage kommen. Adressregeln wählt schon die Datenbank aus: Bis 4.4.5 galt eine Grenze
+     * von 500 Regeln, und viele automatische Sperren verdrängten eine von Hand angelegte. Der Vergleich über INET6_ATON trifft auch
+     * ältere Einträge in anderer Schreibweise; automatische Sperren stehen immer in der Schreibweise von `canonicalIp()`.
+     *
+     * @return array<int,object>
+     */
+    private function candidateRules(string $ip): array
+    {
+        $canonical = TrustedProxyService::canonicalIp($ip);
+        $mapped = str_contains($canonical, '.') ? '::ffff:' . $canonical : $canonical;
+
+        return $this->db->get_results(
+            "SELECT id, rule_type, rule_mode, value, reason
+             FROM {$this->prefix}firewall_rules
+             WHERE is_active = 1
+               AND (expires_at IS NULL OR expires_at > NOW())
+               AND (
+                    rule_type NOT IN ('allow_ip', 'block_ip')
+                    OR value IN (?, ?)
+                    OR (COALESCE(reason, '') <> ? AND INET6_ATON(TRIM(value)) IN (INET6_ATON(?), INET6_ATON(?)))
+               )
+             ORDER BY CASE WHEN rule_type = 'allow_ip' THEN 0 ELSE 1 END, id ASC",
+            [$ip, $canonical, self::AUTO_BLOCK_REASON, $canonical, $mapped]
+        ) ?: [];
+    }
+
+    /** Trifft eine Regel mit diesem Typ und Wert auf den Besucher zu? Auch für die Prüfung beim Anlegen (FirewallModule). */
+    public static function ruleMatches(string $type, string $value, string $ip, string $userAgent, string $country): bool
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return false;
+        }
+
+        return match ($type) {
+            'allow_ip', 'block_ip' => $value === $ip
+                || (($canonical = TrustedProxyService::canonicalIp($value)) !== '' && $canonical === TrustedProxyService::canonicalIp($ip)),
+            'block_range' => self::ipMatchesCidr($ip, $value),
+            'block_ua' => $userAgent !== '' && stripos($userAgent, $value) !== false,
+            'block_country' => $country !== '' && strtoupper($value) === $country,
+            default => false,
+        };
     }
 
     private function enforceRateLimit(array $settings, string $ip, string $uri, string $userAgent): void
@@ -295,7 +324,8 @@ final class SecurityRuntimeService
 
     private function createTemporaryBlock(string $ip, string $expiresAt): void
     {
-        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+        $ip = TrustedProxyService::canonicalIp($ip);
+        if ($ip === '') {
             return;
         }
 
@@ -427,43 +457,19 @@ final class SecurityRuntimeService
         return function_exists('mb_substr') ? mb_substr($value, 0, $maxLength, 'UTF-8') : substr($value, 0, $maxLength);
     }
 
-    private function ipMatchesCidr(string $ip, string $cidr): bool
+    private static function ipMatchesCidr(string $ip, string $cidr): bool
     {
-        if (strpos($cidr, '/') === false || !filter_var($ip, FILTER_VALIDATE_IP)) {
+        if (preg_match('/^([^\/]+)\/(\d{1,3})$/D', $cidr, $parts) !== 1) {
             return false;
         }
-
-        [$range, $bits] = explode('/', $cidr, 2);
-        $bits = (int)$bits;
-        if (!filter_var($range, FILTER_VALIDATE_IP)) {
-            return false;
+        [, $range, $bits] = $parts;
+        // Bereich über IPv4 in IPv6 (`::ffff:198.51.100.0/120`) wie der IPv4-Bereich.
+        $canonical = TrustedProxyService::canonicalIp($range);
+        if (str_contains($range, ':') && str_contains($canonical, '.') && (int)$bits >= 96) {
+            [$range, $bits] = [$canonical, (string)((int)$bits - 96)];
         }
 
-        $ipBin = inet_pton($ip);
-        $rangeBin = inet_pton($range);
-        if ($ipBin === false || $rangeBin === false || strlen($ipBin) !== strlen($rangeBin)) {
-            return false;
-        }
-
-        $maxBits = strlen($ipBin) * 8;
-        if ($bits < 0 || $bits > $maxBits) {
-            return false;
-        }
-
-        $fullBytes = intdiv($bits, 8);
-        $remainingBits = $bits % 8;
-
-        if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($rangeBin, 0, $fullBytes)) {
-            return false;
-        }
-
-        if ($remainingBits === 0) {
-            return true;
-        }
-
-        $mask = (~((1 << (8 - $remainingBits)) - 1)) & 0xFF;
-
-        return (ord($ipBin[$fullBytes]) & $mask) === (ord($rangeBin[$fullBytes]) & $mask);
+        return TrustedProxyService::ipMatchesAny(TrustedProxyService::canonicalIp($ip), [$range . '/' . $bits]);
     }
 
     private function buildRuleMatchKey(int $ruleId): string

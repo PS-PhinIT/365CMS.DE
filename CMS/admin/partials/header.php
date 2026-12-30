@@ -124,7 +124,9 @@ foreach (['cms-admin/' => 'js/admin-shell', 'cms-editor/' => 'js/post-editor'] a
 // Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal() beim Rendern). `data-cms-debug` nur bei CMS_DEBUG: Erst dann
 // schreiben die Editor-Skripte Status-Meldungen (info/log) in die Konsole (Audit 4.3.6, AJS-10).
 $adminSiteHosts = class_exists(\CMS\Services\Content\LinkRelPolicy::class) ? implode(' ', \CMS\Services\Content\LinkRelPolicy::siteHosts()) : '';
+// Grenze für das Absenden (admin.js prüft vorher, sonst wäre der Text mit der abgewiesenen Anfrage weg); 0 = ohne Grenze.
+$adminPostMaxBytes = \CMS\Services\Forms\FormValidator::iniKb('post_max_size') * 1024;
 ?>
-<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?><?= defined('CMS_DEBUG') && CMS_DEBUG ? ' data-cms-debug="1"' : '' ?>>
+<body class="layout-fluid admin-body"<?= $adminSiteHosts !== '' ? ' data-cms-site-hosts="' . htmlspecialchars($adminSiteHosts, ENT_QUOTES, 'UTF-8') . '"' : '' ?><?= defined('CMS_DEBUG') && CMS_DEBUG ? ' data-cms-debug="1"' : '' ?><?= $adminPostMaxBytes > 0 ? ' data-cms-post-max="' . $adminPostMaxBytes . '"' : '' ?>>
     <a class="cms-skip-link" href="#cms-main">Zum Inhalt springen</a>
     <div class="page">

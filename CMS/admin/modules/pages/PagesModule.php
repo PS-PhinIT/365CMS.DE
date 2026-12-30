@@ -21,12 +21,16 @@ use CMS\Slug;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\EditLockService;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\SEO\SeoMetaRepository;
 use CMS\Services\SEOService;
 use CMS\Services\PageTemplateService;
 use CMS\Services\Trash\PageTrashProvider;
@@ -484,7 +488,7 @@ class PagesModule
         $row['meta_title'] = $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255);
         $row['meta_description'] = $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000);
         $updatedAt = $this->normalizeContentUpdatedAtInput(trim((string) ($post['content_updated_date'] ?? '')), trim((string) ($post['content_updated_time'] ?? '')));
-        $row['content_updated_at'] = $updatedAt['error'] === null ? $updatedAt['value'] : ($stored['content_updated_at'] ?? null);
+        $row['content_updated_at'] = $updatedAt['error'] === null ? ContentExpiryService::keepSeconds($updatedAt['value'], $stored['content_updated_at'] ?? null) : ($stored['content_updated_at'] ?? null);
         if ($template['provided']) {
             $row['page_template'] = $template['template'];
             $row['page_meta_json'] = $template['meta_json'];
@@ -556,6 +560,11 @@ class PagesModule
         $featuredImageTempPath = $this->sanitizeMediaReference((string)($post['featured_image_temp_path'] ?? ''));
         $metaTitle  = $this->sanitizePlainText((string)($post['meta_title'] ?? ''), 255);
         $metaDesc   = $this->sanitizePlainText((string)($post['meta_description'] ?? ''), 2000);
+        $keepSeo = $existingPage !== [] && !SEOService::formIsComplete($post);
+        if ($keepSeo) {
+            $metaTitle = (string) ($existingPage['meta_title'] ?? '');
+            $metaDesc = (string) ($existingPage['meta_description'] ?? '');
+        }
         $contentUpdatedAtInput = $this->normalizeContentUpdatedAtInput(
             trim((string) ($post['content_updated_date'] ?? '')),
             trim((string) ($post['content_updated_time'] ?? ''))
@@ -563,6 +572,7 @@ class PagesModule
         if ($contentUpdatedAtInput['error'] !== null) {
             return ['success' => false, 'error' => (string) $contentUpdatedAtInput['error']];
         }
+        $contentUpdatedAtInput['value'] = ContentExpiryService::keepSeconds($contentUpdatedAtInput['value'], $existingPage['content_updated_at'] ?? null);
         // Redaktionskalender: „Geplantes Datum“ prüfen; gespeichert wird es über FeatureHooks\EditorialCalendarHooks.
         $plannedAtInput = \CMS\Services\EditorialCalendarService::normalizePlannedAtInput(
             is_scalar($post['planned_date'] ?? null) ? (string) $post['planned_date'] : '',
@@ -573,10 +583,11 @@ class PagesModule
         }
 
         // Ablauf- und Prüfdaten (4.1.0, 3c): prüfen, gespeichert wird über FeatureHooks\ContentExpiryHooks.
-        foreach ([
-            \CMS\Services\Content\ContentExpiryService::normalizeInput(is_scalar($post['expires_date'] ?? null) ? (string) $post['expires_date'] : '', is_scalar($post['expires_time'] ?? null) ? (string) $post['expires_time'] : '', 'Ablaufdatum'),
-            \CMS\Services\Content\ContentExpiryService::normalizeInput(is_scalar($post['review_due_date'] ?? null) ? (string) $post['review_due_date'] : '', '', 'Wiedervorlage'),
-        ] as $expiryInput) {
+        $dateInputs = [
+            ContentExpiryService::normalizeInput(is_scalar($post['expires_date'] ?? null) ? (string) $post['expires_date'] : '', is_scalar($post['expires_time'] ?? null) ? (string) $post['expires_time'] : '', 'Ablaufdatum'),
+            ContentExpiryService::normalizeInput(is_scalar($post['review_due_date'] ?? null) ? (string) $post['review_due_date'] : '', '', 'Wiedervorlage'),
+        ];
+        foreach ($dateInputs as $expiryInput) {
             if ($expiryInput['error'] !== null) {
                 return ['success' => false, 'error' => (string) $expiryInput['error']];
             }
@@ -628,11 +639,19 @@ class PagesModule
         }
 
         if ($this->isSlugTaken($slug, $id)) {
-            return ['success' => false, 'error' => 'Dieser Slug ist bereits vergeben.'];
+            return ['success' => false, 'error' => 'Dieser Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('page', $slug, $id)];
         }
 
         if ($slugEn !== '' && $this->isLocalizedSlugTaken($slugEn, $id)) {
-            return ['success' => false, 'error' => 'Dieser englische Slug ist bereits vergeben.'];
+            return ['success' => false, 'error' => 'Dieser englische Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('page', $slugEn, $id)];
+        }
+
+        // Zu lange Adressen und ein Ablaufdatum in der Vergangenheit (4.4.6): vor dem Verschieben von Medien ablehnen.
+        $seoError = $keepSeo ? null : SeoMetaRepository::lengthError($post);
+        $expiresAt = array_key_exists('expires_date', $post) ? $dateInputs[0]['value'] : (string) ($existingPage['expires_at'] ?? '');
+        $inputError = $seoError ?? ContentExpiryService::instance()->publishError($status, $expiresAt);
+        if ($inputError !== null) {
+            return ['success' => false, 'error' => $inputError];
         }
 
         // Eigene Felder (4.4.0, V44-01): Pflichtfelder gelten erst beim Einreichen und Veröffentlichen.
@@ -703,55 +722,74 @@ class PagesModule
         $submittedForReview = $submittedForReview || $filteredDecision['downgraded'];
 
         try {
+            $seoService = SEOService::getInstance();
             if ($id > 0) {
-                $existing = $this->db->get_row("SELECT slug, slug_en FROM {$this->prefix}pages WHERE id = ? LIMIT 1", [$id]);
-                // Update
-                $updated = $this->pageManager->updatePage($id, $savePayload);
+                $existing = $this->db->get_row("SELECT slug, slug_en, status FROM {$this->prefix}pages WHERE id = ? LIMIT 1", [$id]);
+                // Alles oder nichts (4.4.6): Eine halb gespeicherte Seite wäre etwa ohne ihr „noindex“ öffentlich.
+                $updated = Transaction::run($this->db, function () use ($id, $savePayload, $keepSeo, $seoService, $post): bool {
+                    if (!$this->pageManager->updatePage($id, $savePayload)) {
+                        return false;
+                    }
+                    if (!$keepSeo) {
+                        $seoService->saveContentMeta('page', $id, $post);
+                    }
+
+                    return true;
+                });
                 if (!$updated) {
                     return ['success' => false, 'error' => 'Seite konnte nicht aktualisiert werden.'];
                 }
-                SEOService::getInstance()->saveContentMeta('page', $id, $post);
-                $this->createSlugRedirectIfNeeded(
-                    (string)($existing->slug ?? ''),
-                    $slug,
-                    (string)($existing->slug_en ?? ''),
-                    (string)($savePayload['slug_en'] ?? '')
-                );
-                Hooks::doAction('cms_after_page_save', $id, $savePayload, $post);
+                // Nur für Seiten, die öffentlich waren (4.4.6): Die Adresse eines Entwurfs kennt niemand, und die Weiterleitung
+                // belegte sie für andere Inhalte.
+                if ((string) ($existing->status ?? '') === ContentStatus::PUBLISHED) {
+                    $this->createSlugRedirectIfNeeded(
+                        (string)($existing->slug ?? ''),
+                        $slug,
+                        (string)($existing->slug_en ?? ''),
+                        (string)($savePayload['slug_en'] ?? '')
+                    );
+                }
+                $hookNotice = $this->runSaveHook($id, $savePayload, $post);
                 $workflowAction = $workflow->recordTransition(ContentWorkflow::TYPE_PAGE, $id, $currentStatus, (string) $savePayload['status'], $userId, $workflowComment);
                 $this->clearContentCacheIfEnabled('page_update', $id);
-                return ['success' => true, 'id' => $id, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendWorkflowNotice('Seite aktualisiert.', $submittedForReview, $workflowAction)];
+                return ['success' => true, 'id' => $id, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendWorkflowNotice('Seite aktualisiert.', $submittedForReview, $workflowAction) . $hookNotice . ($keepSeo ? SEOService::KEPT_NOTICE : '')];
             } else {
                 // Create
-                $newId = $this->pageManager->createPage((string)$savePayload['title'], (string)$savePayload['content'], (string)$savePayload['status'], $userId, (int)$savePayload['hide_title']);
+                $newId = Transaction::run($this->db, function () use ($savePayload, $userId, $seoService, $post): int {
+                    $newId = $this->pageManager->createPage((string)$savePayload['title'], (string)$savePayload['content'], (string)$savePayload['status'], $userId, (int)$savePayload['hide_title']);
+                    if ($newId > 0) {
+                        // Update meta fields
+                        $this->db->execute(
+                            "UPDATE {$this->prefix}pages 
+                                 SET slug = ?, slug_en = ?, title_en = ?, content_en = ?, show_title_toc = ?, category_id = ?, featured_image = ?, meta_title = ?, meta_description = ?, content_updated_at = ?, page_template = ?, page_meta_json = ?, custom_fields_json = ?
+                             WHERE id = ?",
+                            [
+                                (string)$savePayload['slug'],
+                                $savePayload['slug_en'],
+                                (string)($savePayload['title_en'] ?? ''),
+                                (string)($savePayload['content_en'] ?? ''),
+                                (int)$savePayload['show_title_toc'],
+                                $savePayload['category_id'],
+                                (string)$savePayload['featured_image'],
+                                (string)$savePayload['meta_title'],
+                                (string)$savePayload['meta_description'],
+                                $savePayload['content_updated_at'],
+                                (string)($savePayload['page_template'] ?? PageTemplateService::DEFAULT_TEMPLATE),
+                                $savePayload['page_meta_json'] ?? null,
+                                $savePayload['custom_fields_json'] ?? null,
+                                $newId,
+                            ]
+                        );
+                        $seoService->saveContentMeta('page', $newId, $post);
+                    }
+
+                    return $newId;
+                });
                 if ($newId > 0) {
-                    // Update meta fields
-                    $this->db->execute(
-                        "UPDATE {$this->prefix}pages 
-                             SET slug = ?, slug_en = ?, title_en = ?, content_en = ?, show_title_toc = ?, category_id = ?, featured_image = ?, meta_title = ?, meta_description = ?, content_updated_at = ?, page_template = ?, page_meta_json = ?, custom_fields_json = ?
-                         WHERE id = ?",
-                        [
-                            (string)$savePayload['slug'],
-                            $savePayload['slug_en'],
-                            (string)($savePayload['title_en'] ?? ''),
-                            (string)($savePayload['content_en'] ?? ''),
-                            (int)$savePayload['show_title_toc'],
-                            $savePayload['category_id'],
-                            (string)$savePayload['featured_image'],
-                            (string)$savePayload['meta_title'],
-                            (string)$savePayload['meta_description'],
-                            $savePayload['content_updated_at'],
-                            (string)($savePayload['page_template'] ?? PageTemplateService::DEFAULT_TEMPLATE),
-                            $savePayload['page_meta_json'] ?? null,
-                            $savePayload['custom_fields_json'] ?? null,
-                            $newId,
-                        ]
-                    );
-                    SEOService::getInstance()->saveContentMeta('page', $newId, $post);
-                    Hooks::doAction('cms_after_page_save', $newId, $savePayload, $post);
+                    $hookNotice = $this->runSaveHook($newId, $savePayload, $post);
                     $workflowAction = $workflow->recordTransition(ContentWorkflow::TYPE_PAGE, $newId, '', (string) $savePayload['status'], $userId, $workflowComment);
                     $this->clearContentCacheIfEnabled('page_create', $newId);
-                    return ['success' => true, 'id' => $newId, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendWorkflowNotice('Seite erstellt.', $submittedForReview, $workflowAction)];
+                    return ['success' => true, 'id' => $newId, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendWorkflowNotice('Seite erstellt.', $submittedForReview, $workflowAction) . $hookNotice];
                 }
                 return ['success' => false, 'error' => 'Seite konnte nicht erstellt werden.'];
             }
@@ -982,6 +1020,24 @@ class PagesModule
         }
     }
 
+    /**
+     * Die Seite ist hier schon gespeichert: Wirft eine Folgeaktion, laufen die übrigen weiter, und die Meldung bleibt „gespeichert“.
+     *
+     * @param array<string, mixed> $savePayload
+     * @param array<string, mixed> $post
+     * @return string Zusatz zur Meldung, wenn eine Folgeaktion scheiterte, sonst leer
+     */
+    private function runSaveHook(int $id, array $savePayload, array $post): string
+    {
+        $notice = '';
+        Hooks::doActionIsolated('cms_after_page_save', static function (\Throwable $e) use ($id, &$notice): void {
+            $notice = ' Eine Folgeaktion, etwa eines Plugins, ist fehlgeschlagen. Einzelheiten stehen im Protokoll.';
+            Logger::instance()->withChannel('admin.pages')->warning('Folgeaktion nach dem Speichern fehlgeschlagen.', ['page_id' => $id, 'exception' => $e->getMessage()]);
+        }, $id, $savePayload, $post);
+
+        return $notice;
+    }
+
     private function appendWorkflowNotice(string $message, bool $submittedForReview, ?string $workflowAction): string
     {
         if ($submittedForReview) {
@@ -1001,13 +1057,28 @@ class PagesModule
     /**
      * Freigeben/Zurückgeben/Kommentieren/Vorschau-Link aus Editor oder Liste.
      *
+     * @param string $baseVersion Stand, den die prüfende Person geöffnet hat (4.4.6); leer = ohne Prüfung
      * @return array<string, mixed>
      */
-    public function workflowAction(string $action, int $id, string $comment): array
+    public function workflowAction(string $action, int $id, string $comment, string $baseVersion = ''): array
     {
         if ($id <= 0 || !ContentEditPermission::currentUserCanEdit(ContentEditPermission::TYPE_PAGE, 0)) {
             return ['success' => false, 'error' => 'Sie dürfen diese Seite nicht bearbeiten.'];
         }
+
+        return $action !== 'approve' ? $this->runWorkflowAction($action, $id, $comment) : EditVersionGuard::ifUnchanged(
+            ContentWorkflow::TYPE_PAGE . $id,
+            $baseVersion,
+            // Wartet die Seite nicht mehr auf eine Prüfung, meldet das approve().
+            static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_PAGE, [$id])[$id] ?? '') === ContentStatus::PENDING
+                ? EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id) : '',
+            fn (): array => $this->runWorkflowAction($action, $id, $comment)
+        );
+    }
+
+    /** @return array<string, mixed> */
+    private function runWorkflowAction(string $action, int $id, string $comment): array
+    {
         $workflow = ContentWorkflow::instance();
         $userId = $this->currentUserId();
         $result = match ($action) {
@@ -1091,11 +1162,12 @@ class PagesModule
                     $workflow = ContentWorkflow::instance();
                     $workflowUserId = $this->currentUserId();
                     [$ids, $submitIds] = $workflow->partitionByPublishRight(ContentWorkflow::TYPE_PAGE, $ids, $workflowUserId);
-                    $submittedCount = $workflow->submitMany(ContentWorkflow::TYPE_PAGE, $submitIds, $workflowUserId);
+                    $submittedCount = $workflow->submitMany(ContentWorkflow::TYPE_PAGE, $submitIds, $workflowUserId, $notSubmitted);
+                    $submitNote = ContentWorkflow::incompleteNote($notSubmitted);
                     if ($ids === []) {
                         return $submittedCount > 0
-                            ? ['success' => true, 'message' => $submittedCount . ' Seite(n) zur Prüfung eingereicht – eine zweite Person muss freigeben.']
-                            : ['success' => false, 'error' => 'Keine Seiten veröffentlicht – Ihnen fehlt für die Auswahl das Freigaberecht.'];
+                            ? ['success' => true, 'message' => $submittedCount . ' Seite(n) zur Prüfung eingereicht – eine zweite Person muss freigeben.' . $submitNote]
+                            : ['success' => false, 'error' => $submitNote !== '' ? 'Keine Seiten eingereicht.' . $submitNote : 'Keine Seiten veröffentlicht – Ihnen fehlt für die Auswahl das Freigaberecht.'];
                     }
                     // Pflichtfelder wie im Editor: Seiten mit leerem Pflichtfeld bleiben unverändert (4.4.4).
                     $skippedTitles = [];
@@ -1107,8 +1179,13 @@ class PagesModule
                     }
                     $ids = array_values(array_diff($ids, array_keys($skippedTitles)));
                     $skippedNote = $skippedTitles !== [] ? ' Nicht veröffentlicht, weil ein Pflichtfeld leer ist: ' . implode(', ', array_slice($skippedTitles, 0, 5)) . (count($skippedTitles) > 5 ? ' …' : '') . '.' : '';
+                    $expiredTitles = ContentExpiryService::instance()->expiredBeforePublish(ContentWorkflow::TYPE_PAGE, $ids);
+                    if ($expiredTitles !== []) {
+                        $ids = array_values(array_diff($ids, array_keys($expiredTitles)));
+                        $skippedNote .= ' Nicht veröffentlicht, weil das Ablaufdatum schon vorbei ist: „' . implode('“, „', array_slice($expiredTitles, 0, 5)) . '“' . (count($expiredTitles) > 5 ? ' …' : '') . '.';
+                    }
                     if ($ids === []) {
-                        return ['success' => false, 'error' => trim('Keine Seiten veröffentlicht.' . $skippedNote)];
+                        return ['success' => false, 'error' => 'Keine Seiten veröffentlicht.' . $skippedNote . $submitNote];
                     }
                     $placeholders = implode(',', array_fill(0, count($ids), '?'));
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'published');
@@ -1120,7 +1197,7 @@ class PagesModule
                     $this->afterBulkStatusChange($changedIds, 'published', 'publish');
                     $workflow->recordBulkTransitions(ContentWorkflow::TYPE_PAGE, $previousStatuses, 'published', $workflowUserId);
                     $this->clearContentCacheIfEnabled('page_bulk_publish', (int) $ids[0]);
-                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . $skippedNote . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '')];
+                    return ['success' => true, 'message' => count($ids) . ' Seite(n) veröffentlicht.' . $skippedNote . ($submittedCount > 0 ? ' ' . $submittedCount . ' weitere zur Prüfung eingereicht.' : '') . $submitNote];
 
                 case 'draft':
                     $changedIds = $this->pageIdsWithOtherStatus($ids, 'draft');

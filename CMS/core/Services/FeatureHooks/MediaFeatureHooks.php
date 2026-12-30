@@ -70,6 +70,7 @@ final class MediaFeatureHooks
         Hooks::addAction('cms_cron_hourly', static function (): void {
             try {
                 \CMS\Services\Media\ChunkedUploadService::getInstance()->cleanupExpired();
+                \CMS\Services\EditorJs\EditorJsRemoteMediaService::cleanupExpired();
             } catch (\Throwable $e) {
                 Logger::instance()->withChannel('media')->warning('Unvollständige Uploads konnten nicht gelöscht werden.', ['exception' => $e->getMessage()]);
             }

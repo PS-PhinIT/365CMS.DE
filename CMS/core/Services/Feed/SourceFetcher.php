@@ -71,8 +71,11 @@ final class SourceFetcher
         $new = 0;
         $filtered = 0;
         // Artikel außerhalb der Aufbewahrungsfrist nicht importieren (gleiche Grenze wie pruneItems(), 0 = keine Grenze).
-        $retentionDays = (int) AggregatorSettings::get('item_retention_days');
+        $retentionDays = $this->repository->effectiveRetentionDays((int) AggregatorSettings::get('item_retention_days'));
         $cutoff = $retentionDays > 0 ? date('Y-m-d H:i:s', $now - $retentionDays * 86400) : null;
+
+        $undated = [];
+        $knownUndated = null;
 
         foreach ($items as $rawItem) {
             if (!is_array($rawItem)) {
@@ -86,11 +89,23 @@ final class SourceFetcher
                 $filtered++;
                 continue;
             }
+            if ($item['undated'] !== '') {
+                $hash = substr(hash('sha256', $item['guid']), 0, 32);
+                $undated[] = $hash;
+                $knownUndated ??= $this->repository->undatedItems($sourceId);
+                if (in_array($hash, $knownUndated, true)) {
+                    continue;
+                }
+            }
             $item['source_id'] = $sourceId;
             $item['category_id'] = (int) $source['category_id'];
             if ($this->repository->insertItem($item)) {
                 $new++;
             }
+        }
+
+        if ($undated !== [] && $undated !== $knownUndated) {
+            $this->repository->rememberUndatedItems($sourceId, $undated);
         }
 
         $siteUrl = (string) ($feed['link'] ?? '');
@@ -125,7 +140,8 @@ final class SourceFetcher
             $timestamp = strtotime((string) $item['date']) ?: null;
         }
         $itemTimestamp = $timestamp;
-        if ($timestamp === null || $timestamp > $now) {
+        $undated = $timestamp === null || $timestamp > $now;
+        if ($undated) {
             $timestamp = $now;
         }
 
@@ -142,7 +158,8 @@ final class SourceFetcher
         }
 
         return [
-            'guid' => mb_substr($guid, 0, 500),
+            // Ungekürzt: insertItem() braucht die ganze GUID für den Vergleich.
+            'guid' => $guid,
             'title' => mb_substr($title !== '' ? $title : 'Kein Titel', 0, 500),
             'link' => $link,
             'description' => self::plainExcerpt($descriptionSource, self::DESCRIPTION_LENGTH),
@@ -150,6 +167,8 @@ final class SourceFetcher
             'author' => mb_substr(trim((string) ($item['author'] ?? '')), 0, 190),
             'image_url' => $image,
             'pub_date' => date('Y-m-d H:i:s', $timestamp),
+            // Gesetzt, wenn `pub_date` das Abrufdatum ist (kein Datum im Feed oder eines in der Zukunft).
+            'undated' => $undated ? '1' : '',
         ];
     }
 

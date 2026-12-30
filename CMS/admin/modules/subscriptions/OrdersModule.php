@@ -25,6 +25,8 @@ final class OrdersDashboardData
         private array $renewalInsights,
         private array $history,
         private array $pagination = [],
+        private array $assignmentsPagination = [],
+        private int $usersTotal = 0,
     ) {
     }
 
@@ -40,6 +42,8 @@ final class OrdersDashboardData
             'renewal_insights' => $this->renewalInsights,
             'history' => $this->history,
             'pagination' => $this->pagination,
+            'assignments_pagination' => $this->assignmentsPagination,
+            'users_total' => $this->usersTotal,
         ];
     }
 }
@@ -86,9 +90,10 @@ class OrdersModule
         'refunded' => [],
     ];
     private const array ALLOWED_BILLING_CYCLES = ['monthly', 'yearly', 'lifetime'];
-    private const int MAX_ASSIGNMENTS = 150;
+    private const int ASSIGNMENTS_PER_PAGE = 50;
     private const int MAX_USERS = 500;
-    private const int MAX_EXPORT_ROWS = 5000;
+    private const int USER_SEARCH_LIMIT = 50;
+    private const int EXPORT_BLOCK = 1000;
     private const int MAX_HISTORY_EVENTS = 30;
     private const string CSV_DELIMITER = ';';
     private const array USAGE_LIMIT_FIELDS = [
@@ -228,9 +233,10 @@ class OrdersModule
 
     /**
      * Audit 4.3.6 (PERF-03, PERF-13): Bestellungen seitenweise (`$page`, `$perPage` aus CMS\Http\ListPagination) statt fest
-     * der neuesten 200; ältere Bestellungen waren vorher nicht erreichbar.
+     * der neuesten 200; ältere Bestellungen waren vorher nicht erreichbar. Seit 4.4.6 gilt das auch für die Zuweisungen
+     * (`$assignmentsPage`).
      */
-    public function getData(string $statusFilter = '', int $page = 1, int $perPage = 0): OrdersDashboardData
+    public function getData(string $statusFilter = '', int $page = 1, int $perPage = 0, int $assignmentsPage = 1): OrdersDashboardData
     {
         $perPage = $perPage > 0 ? $perPage : \CMS\Http\ListPagination::PAGE_SIZES[0];
         if (!$this->canAccess()) {
@@ -245,7 +251,13 @@ class OrdersModule
         $filteredTotal = $statusFilter === '' ? (int) $stats['total'] : $this->countOrders($table, $statusFilter);
         $paging = \CMS\Http\ListPagination::resolve($filteredTotal, $page, $perPage);
         $orders = $this->mapOrderRows($this->fetchOrders($table, $planColumn, $statusFilter, $paging['per_page'], $paging['offset']));
-        $assignments = $this->mapRows($this->fetchAssignments());
+        $assignmentsPaging = \CMS\Http\ListPagination::resolve(
+            (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}user_subscriptions"),
+            $assignmentsPage,
+            self::ASSIGNMENTS_PER_PAGE
+        );
+        $assignments = $this->mapRows($this->fetchAssignments($assignmentsPaging['per_page'], $assignmentsPaging['offset']));
+        $users = $this->mapRows($this->fetchUsers());
 
         return new OrdersDashboardData(
             $orders,
@@ -253,10 +265,12 @@ class OrdersModule
             $statusFilter,
             $assignments,
             $this->mapRows($this->fetchPlans()),
-            $this->mapRows($this->fetchUsers()),
+            $users,
             $this->buildRenewalInsights(),
             $this->buildHistoryState($orders, $assignments),
             $paging,
+            $assignmentsPaging,
+            count($users) < self::MAX_USERS ? count($users) : (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}users"),
         );
     }
 
@@ -412,10 +426,11 @@ class OrdersModule
             }
 
             // Audit 4.3 F7-7: Manuell auf „bezahlt“ gesetzt (etwa Überweisung) hält einmal die Zahlungszeit fest (Ortszeit wie
-            // PaymentService::markPaid()); Erstattung und Vorlage der Folgebestellung ordnen danach.
+            // PaymentService::markPaid()); Erstattung und Vorlage der Folgebestellung ordnen danach. 4.4.6: Ältere bezahlte Bestellungen
+            // ohne Zahlungszeit erhalten beim Verlassen von „bezahlt“ das Bestelldatum, sonst gälten sie danach als nie bezahlt.
             $statement = $this->db->execute(
-                "UPDATE {$this->prefix}orders SET status = ?, paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND LOWER(TRIM(status)) = ? LIMIT 1",
-                [$status, $status, date('Y-m-d H:i:s'), $id, $currentStatusRaw]
+                "UPDATE {$this->prefix}orders SET status = ?, paid_at = CASE WHEN paid_at IS NOT NULL THEN paid_at WHEN ? = 'paid' THEN ? WHEN ? = 'paid' THEN created_at ELSE NULL END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND LOWER(TRIM(status)) = ? LIMIT 1",
+                [$status, $status, date('Y-m-d H:i:s'), (string) ($order['status'] ?? ''), $id, $currentStatusRaw]
             );
 
             if ($statement->rowCount() < 1) {
@@ -439,7 +454,10 @@ class OrdersModule
                 'info'
             );
 
-            return OrdersActionResult::success('Status aktualisiert.');
+            // 4.4.6: Der Wechsel ändert nur den Status. Was dabei offen bleibt, muss die Meldung sagen.
+            $steps = ($order['status'] ?? '') === 'paid' ? \CMS\Services\Payments\PaymentService::getInstance()->openStepsForOrder($id) : [];
+
+            return OrdersActionResult::success('Status aktualisiert.' . ($steps !== [] ? ' Das ändert nur die Bestellung. Bitte noch: ' . implode('; ', $steps) . '.' : ''));
         } catch (\Throwable $e) {
             return $this->failResult('orders.update_status_failed', 'Status konnte nicht aktualisiert werden.', $e, [
                 'order_id' => $id,
@@ -468,6 +486,14 @@ class OrdersModule
             $invoiceNumber = \CMS\Services\Payments\InvoiceService::getInstance()->activeInvoiceNumberForOrder($id);
             if ($invoiceNumber !== null) {
                 return OrdersActionResult::failure('Zu dieser Bestellung gibt es die gültige Rechnung ' . $invoiceNumber . '. Bitte die Rechnung zuerst stornieren.');
+            }
+
+            // 4.4.6: Eine Bestellung mit laufendem Checkout kann noch bezahlt werden; storniert greift dann „Zahlung nach Storno“.
+            $openUntil = \CMS\Services\Payments\PaymentService::getInstance()->checkoutOpenUntil($order);
+            if ($openUntil > 0) {
+                return OrdersActionResult::failure('Diese Bestellung kann beim Zahlungsanbieter noch bezahlt werden. '
+                    . (($order['status'] ?? '') === 'cancelled' ? '' : 'Bitte storniere sie, statt sie zu löschen. ')
+                    . 'Löschen geht, sobald der Anbieter den Checkout als beendet meldet, spätestens ab ' . date('d.m.Y H:i', $openUntil) . '.');
             }
 
             $deleted = $this->db->delete('orders', ['id' => $id]);
@@ -546,15 +572,15 @@ class OrdersModule
     /**
      * @return list<object>
      */
-    private function fetchAssignments(): array
+    private function fetchAssignments(int $limit, int $offset): array
     {
         return $this->db->get_results(
             "SELECT us.*, u.username, u.email, sp.name AS plan_name
              FROM {$this->prefix}user_subscriptions us
              LEFT JOIN {$this->prefix}users u ON us.user_id = u.id
              LEFT JOIN {$this->prefix}subscription_plans sp ON us.plan_id = sp.id
-             ORDER BY us.created_at DESC
-               LIMIT " . self::MAX_ASSIGNMENTS
+             ORDER BY us.created_at DESC, us.id DESC
+             LIMIT " . max(1, $limit) . ' OFFSET ' . max(0, $offset)
         ) ?: [];
     }
 
@@ -576,6 +602,36 @@ class OrdersModule
         return $this->db->get_results(
             "SELECT id, username, email, display_name FROM {$this->prefix}users ORDER BY username ASC LIMIT " . self::MAX_USERS
         ) ?: [];
+    }
+
+    /**
+     * Konten für das Zuweisungsfenster (4.4.6): Die Auswahlliste endet bei MAX_USERS, die Suche erreicht jedes Konto.
+     *
+     * @return array{items: list<array{id: int, username: string, email: string, display_name: string}>, total: int}
+     */
+    public function searchUsers(string $search): array
+    {
+        $search = mb_substr(trim($search), 0, 100);
+        if ($search === '' || !$this->canAccess()) {
+            return ['items' => [], 'total' => 0];
+        }
+        $like = '%' . addcslashes($search, '\\%_') . '%';
+        $from = "FROM {$this->prefix}users WHERE username LIKE ? OR display_name LIKE ? OR email LIKE ?";
+        $params = [$like, $like, $like];
+        $rows = $this->db->get_results(
+            "SELECT id, username, email, display_name {$from} ORDER BY username ASC, id ASC LIMIT " . self::USER_SEARCH_LIMIT,
+            $params
+        ) ?: [];
+
+        return [
+            'items' => array_map(static fn (object $row): array => [
+                'id' => (int) $row->id,
+                'username' => (string) ($row->username ?? ''),
+                'email' => (string) ($row->email ?? ''),
+                'display_name' => (string) ($row->display_name ?? ''),
+            ], $rows),
+            'total' => count($rows) < self::USER_SEARCH_LIMIT ? count($rows) : (int) $this->db->get_var("SELECT COUNT(*) {$from}", $params),
+        ];
     }
 
     private function buildStats(string $table): array
@@ -800,53 +856,29 @@ class OrdersModule
     private function streamOrdersCsvExport(string $statusFilter): never
     {
         $statusFilter = $this->normalizeStatus($statusFilter);
-        $rowCount = $this->countOrdersForExport($statusFilter);
-
-        if ($rowCount > self::MAX_EXPORT_ROWS) {
-            throw new \RuntimeException('Zu viele Bestellungen für einen einzelnen Export. Bitte Statusfilter verwenden.');
-        }
-
-        $rows = $this->fetchOrdersForExport($statusFilter);
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_SYSTEM,
-            'orders.export.csv',
-            'Bestellungen wurden als CSV exportiert.',
-            'order',
-            null,
+        $this->streamCsvBlocks(
+            'orders' . ($statusFilter !== '' ? '-' . $statusFilter : ''),
             [
-                'format' => 'csv',
-                'status_filter' => $statusFilter !== '' ? $statusFilter : 'all',
-                'rows' => $rowCount,
+                'Bestell-ID',
+                'Bestellnummer',
+                'Status',
+                'Benutzer-ID',
+                'Benutzername',
+                'Kundenname',
+                'Kunden-E-Mail',
+                'Paket-ID',
+                'Paketname',
+                'Abrechnungsintervall',
+                'Zahlungsmethode',
+                'Betrag netto',
+                'Steuer',
+                'Betrag gesamt',
+                'Währung',
+                'Erstellt am',
+                'Aktualisiert am',
             ],
-            'info'
-        );
-
-        $this->sendCsvHeaders($this->buildExportFileName('orders' . ($statusFilter !== '' ? '-' . $statusFilter : '')));
-        $output = $this->openCsvOutput();
-
-        $this->writeCsvRow($output, [
-            'Bestell-ID',
-            'Bestellnummer',
-            'Status',
-            'Benutzer-ID',
-            'Benutzername',
-            'Kundenname',
-            'Kunden-E-Mail',
-            'Paket-ID',
-            'Paketname',
-            'Abrechnungsintervall',
-            'Zahlungsmethode',
-            'Betrag netto',
-            'Steuer',
-            'Betrag gesamt',
-            'Währung',
-            'Erstellt am',
-            'Aktualisiert am',
-        ]);
-
-        foreach ($rows as $row) {
-            $this->writeCsvRow($output, [
+            fn (?array $last): array => $this->fetchOrdersForExport($statusFilter, $last !== null ? (int) ($last['id'] ?? 0) : null),
+            static fn (array $row): array => [
                 (int) ($row['id'] ?? 0),
                 (string) ($row['order_number'] ?? ''),
                 (string) ($row['status'] ?? ''),
@@ -864,121 +896,140 @@ class OrdersModule
                 (string) ($row['currency'] ?? 'EUR'),
                 (string) ($row['created_at'] ?? ''),
                 (string) ($row['updated_at'] ?? ''),
-            ]);
-        }
-
-        fclose($output);
-        exit;
+            ],
+            fn () => AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'orders.export.csv',
+                'Bestellungen wurden als CSV exportiert.',
+                'order',
+                null,
+                ['format' => 'csv', 'status_filter' => $statusFilter !== '' ? $statusFilter : 'all', 'rows' => $this->countOrders($this->prefix . 'orders', $statusFilter)],
+                'info'
+            )
+        );
     }
 
     private function streamUsageCsvExport(): never
     {
-        $rowCount = $this->countUsageRowsForExport();
-
-        if ($rowCount > self::MAX_EXPORT_ROWS) {
-            throw new \RuntimeException('Zu viele Nutzungsdatensätze für einen einzelnen Export. Bitte Bestand eingrenzen und erneut versuchen.');
-        }
-
-        $rows = $this->fetchUsageRowsForExport();
-
-        AuditLogger::instance()->log(
-            AuditLogger::CAT_SYSTEM,
-            'subscription.usage.export.csv',
-            'Paketnutzung wurde als CSV exportiert.',
-            'subscription',
-            null,
+        $this->streamCsvBlocks(
+            'package-usage',
             [
-                'format' => 'csv',
-                'rows' => $rowCount,
+                'Benutzer-ID',
+                'Benutzername',
+                'E-Mail',
+                'Subscription-ID',
+                'Subscription-Status',
+                'Paket-ID',
+                'Paketname',
+                'Abrechnungsintervall',
+                'Ressourcentyp',
+                'Ressourcenlabel',
+                'Aktuelle Nutzung',
+                'Limitwert',
+                'Verbleibend',
+                'Limitstatus',
+                'Zuletzt aktualisiert',
+                'Startdatum',
+                'Enddatum',
+                'Nächste Verlängerung',
             ],
-            'info'
+            fn (?array $last): array => $this->fetchUsageRowsForExport($last),
+            function (array $row): array {
+                $limit = $this->resolveUsageLimit($row);
+                $currentCount = (int) ($row['current_count'] ?? 0);
+
+                return [
+                    (int) ($row['user_id'] ?? 0),
+                    (string) ($row['username'] ?? $row['display_name'] ?? ''),
+                    (string) ($row['email'] ?? ''),
+                    isset($row['subscription_id']) ? (int) $row['subscription_id'] : '',
+                    (string) ($row['subscription_status'] ?? ''),
+                    isset($row['plan_id']) ? (int) $row['plan_id'] : '',
+                    (string) ($row['plan_name'] ?? ''),
+                    (string) ($row['billing_cycle'] ?? ''),
+                    (string) ($row['resource_type'] ?? ''),
+                    $this->getUsageResourceLabel((string) ($row['resource_type'] ?? '')),
+                    $currentCount,
+                    $limit ?? '',
+                    $this->calculateUsageRemaining($limit, $currentCount),
+                    $this->describeUsageLimitState($limit, $currentCount),
+                    (string) ($row['last_updated'] ?? ''),
+                    (string) ($row['start_date'] ?? ''),
+                    (string) ($row['end_date'] ?? ''),
+                    (string) ($row['next_billing_date'] ?? ''),
+                ];
+            },
+            fn () => AuditLogger::instance()->log(
+                AuditLogger::CAT_SYSTEM,
+                'subscription.usage.export.csv',
+                'Paketnutzung wurde als CSV exportiert.',
+                'subscription',
+                null,
+                ['format' => 'csv', 'rows' => (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}subscription_usage")],
+                'info'
+            )
         );
+    }
 
-        $this->sendCsvHeaders($this->buildExportFileName('package-usage'));
+    /**
+     * CSV blockweise lesen und ausgeben (4.4.6): Vorher lag der ganze Export im Speicher, und ab 5.000 Zeilen brach er ab. Der
+     * erste Block wird vor den Kopfzeilen gelesen, damit ein Fehler dort noch als Meldung erscheint; danach endet die Datei mit
+     * einem deutlichen Vermerk.
+     *
+     * @param list<string> $header
+     * @param \Closure(?array): list<array<string, mixed>> $fetch Block nach der letzten gelieferten Zeile
+     * @param \Closure(array): list<mixed> $map
+     * @param \Closure(): mixed $audit Protokolleintrag, vor der Ausgabe: Auch ein abgebrochener Download gibt Daten heraus
+     */
+    private function streamCsvBlocks(string $name, array $header, \Closure $fetch, \Closure $map, \Closure $audit): never
+    {
+        $block = $fetch(null);
+        $audit();
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        $this->sendCsvHeaders($this->buildExportFileName($name));
         $output = $this->openCsvOutput();
+        $count = 0;
 
-        $this->writeCsvRow($output, [
-            'Benutzer-ID',
-            'Benutzername',
-            'E-Mail',
-            'Subscription-ID',
-            'Subscription-Status',
-            'Paket-ID',
-            'Paketname',
-            'Abrechnungsintervall',
-            'Ressourcentyp',
-            'Ressourcenlabel',
-            'Aktuelle Nutzung',
-            'Limitwert',
-            'Verbleibend',
-            'Limitstatus',
-            'Zuletzt aktualisiert',
-            'Startdatum',
-            'Enddatum',
-            'Nächste Verlängerung',
-        ]);
-
-        foreach ($rows as $row) {
-            $limit = $this->resolveUsageLimit($row);
-            $currentCount = (int) ($row['current_count'] ?? 0);
-
-            $this->writeCsvRow($output, [
-                (int) ($row['user_id'] ?? 0),
-                (string) ($row['username'] ?? $row['display_name'] ?? ''),
-                (string) ($row['email'] ?? ''),
-                isset($row['subscription_id']) ? (int) $row['subscription_id'] : '',
-                (string) ($row['subscription_status'] ?? ''),
-                isset($row['plan_id']) ? (int) $row['plan_id'] : '',
-                (string) ($row['plan_name'] ?? ''),
-                (string) ($row['billing_cycle'] ?? ''),
-                (string) ($row['resource_type'] ?? ''),
-                $this->getUsageResourceLabel((string) ($row['resource_type'] ?? '')),
-                $currentCount,
-                $limit ?? '',
-                $this->calculateUsageRemaining($limit, $currentCount),
-                $this->describeUsageLimitState($limit, $currentCount),
-                (string) ($row['last_updated'] ?? ''),
-                (string) ($row['start_date'] ?? ''),
-                (string) ($row['end_date'] ?? ''),
-                (string) ($row['next_billing_date'] ?? ''),
+        try {
+            $this->writeCsvRow($output, $header);
+            while ($block !== []) {
+                @set_time_limit(60);
+                foreach ($block as $row) {
+                    $this->writeCsvRow($output, $map($row));
+                    $count++;
+                }
+                flush();
+                $block = count($block) === self::EXPORT_BLOCK ? $fetch($block[count($block) - 1]) : [];
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->error('CSV-Export abgebrochen, die Datei ist unvollständig.', [
+                'module' => 'OrdersModule',
+                'action' => 'orders.export_failed',
+                'export' => $name,
+                'rows' => $count,
+                'exception' => $e::class,
             ]);
+            AuditLogger::instance()->log(AuditLogger::CAT_SYSTEM, 'orders.export.failed', 'CSV-Export für Bestellungen oder Paketnutzung abgebrochen.', 'order', null, ['format' => 'csv', 'rows' => $count, 'exception' => $e::class], 'error');
+            fwrite($output, "\n" . 'EXPORT UNVOLLSTÄNDIG: Nach ' . $count . ' Zeilen ist ein Fehler aufgetreten. Bitte erneut exportieren.' . "\n");
         }
 
         fclose($output);
         exit;
-    }
-
-    private function countOrdersForExport(string $statusFilter): int
-    {
-        $where = '';
-        $params = [];
-
-        if ($statusFilter !== '') {
-            $statuses = $this->getDatabaseStatusesForFilter($statusFilter);
-            $where = ' WHERE status IN (' . implode(', ', array_fill(0, count($statuses), '?')) . ')';
-            $params = $statuses;
-        }
-
-        return (int) $this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}orders{$where}",
-            $params
-        );
     }
 
     /**
      * @return list<array<string, mixed>>
      */
-    private function fetchOrdersForExport(string $statusFilter): array
+    private function fetchOrdersForExport(string $statusFilter, ?int $beforeId): array
     {
         $table = $this->prefix . 'orders';
         $planColumn = $this->getOrderPlanColumn($table);
-        $where = '';
-        $params = [];
-
-        if ($statusFilter !== '') {
-            $statuses = $this->getDatabaseStatusesForFilter($statusFilter);
-            $where = ' WHERE o.status IN (' . implode(', ', array_fill(0, count($statuses), '?')) . ')';
-            $params = $statuses;
+        [$where, $params] = $this->orderStatusWhere($statusFilter);
+        if ($beforeId !== null) {
+            $where .= ($where === '' ? ' WHERE ' : ' AND ') . 'o.id < ?';
+            $params[] = $beforeId;
         }
 
         $planSelect = $planColumn !== null
@@ -994,24 +1045,21 @@ class OrdersModule
              LEFT JOIN {$this->prefix}users u ON o.user_id = u.id
              {$planJoin}
              {$where}
-             ORDER BY o.created_at DESC
-             LIMIT " . self::MAX_EXPORT_ROWS,
+             ORDER BY o.id DESC
+             LIMIT " . self::EXPORT_BLOCK,
             $params
         ) ?: [];
 
         return $this->mapOrderRows($rows);
     }
 
-    private function countUsageRowsForExport(): int
-    {
-        return (int) $this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}subscription_usage");
-    }
-
     /**
      * @return list<array<string, mixed>>
      */
-    private function fetchUsageRowsForExport(): array
+    private function fetchUsageRowsForExport(?array $last): array
     {
+        $after = $last !== null ? 'WHERE su.user_id > ? OR (su.user_id = ? AND su.resource_type > ?)' : '';
+        $params = $last !== null ? [(int) $last['user_id'], (int) $last['user_id'], (string) $last['resource_type']] : [];
         $rows = $this->db->get_results(
             "SELECT su.user_id,
                     su.resource_type,
@@ -1046,8 +1094,10 @@ class OrdersModule
                  ) current_subscription ON current_subscription.latest_id = latest.id
              ) us ON us.user_id = su.user_id
              LEFT JOIN {$this->prefix}subscription_plans sp ON sp.id = us.plan_id
+             {$after}
              ORDER BY su.user_id ASC, su.resource_type ASC
-             LIMIT " . self::MAX_EXPORT_ROWS
+             LIMIT " . self::EXPORT_BLOCK,
+            $params
         ) ?: [];
 
         return $this->mapRows($rows);

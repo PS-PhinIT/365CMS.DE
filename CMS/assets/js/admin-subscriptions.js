@@ -109,7 +109,7 @@
                 packagePriceMonthly.value = '';
             }
             if (packagePriceYearly) {
-                packagePriceYearly.value = '';
+                packagePriceYearly.value = '0';
             }
             if (packageDescription) {
                 packageDescription.value = '';
@@ -290,7 +290,76 @@
 
         bindSubmitLock(assignForm);
 
+        const userSearch = document.getElementById('assign-user-search');
+        const userStatus = document.getElementById('assign-user-search-status');
+        const allUsers = assignUser ? Array.from(assignUser.options) : [];
+        const userHint = userStatus ? userStatus.textContent : '';
+        let searchTimer = 0;
+        let searchRequest = 0;
+
+        const showUsers = function (options, hint) {
+            assignUser.replaceChildren.apply(assignUser, options);
+            if (userStatus) {
+                userStatus.textContent = hint;
+            }
+        };
+
+        // Die Auswahl endet bei großen Websites vor dem letzten Konto; die Suche holt passende vom Server.
+        const searchUsers = function () {
+            const term = userSearch.value.trim();
+            const current = ++searchRequest;
+            if (term === '') {
+                showUsers(allUsers, userHint);
+                return;
+            }
+            userStatus.textContent = 'Wird gesucht …';
+            fetch(userSearch.dataset.url + '?users=1&q=' + encodeURIComponent(term), {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            }).then(function (response) {
+                if (!response.ok) {
+                    throw new Error('HTTP ' + response.status);
+                }
+                return response.json();
+            }).then(function (data) {
+                if (current !== searchRequest) {
+                    return;
+                }
+                const options = data.items.map(function (item) {
+                    return new Option(item.username + (item.email ? ' (' + item.email + ')' : ''), String(item.id));
+                });
+                const hint = data.total === 0
+                    ? 'Kein Konto gefunden.'
+                    : (data.total > data.items.length ? data.items.length + ' von ' + data.total + ' Treffern. Bitte genauer suchen.' : (data.total === 1 ? '1 Treffer' : data.total + ' Treffer'));
+                showUsers(options.length === 1 ? options : [new Option('– Benutzer wählen –', '')].concat(options), hint);
+            }).catch(function () {
+                if (current === searchRequest) {
+                    userStatus.textContent = 'Die Suche ist fehlgeschlagen. Bitte die Seite neu laden.';
+                }
+            });
+        };
+
+        if (assignUser && userSearch && userStatus) {
+            userSearch.addEventListener('input', function () {
+                window.clearTimeout(searchTimer);
+                searchTimer = window.setTimeout(searchUsers, 250);
+            });
+            userSearch.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    window.clearTimeout(searchTimer);
+                    searchUsers();
+                }
+            });
+        }
+
         const resetAssignForm = function () {
+            window.clearTimeout(searchTimer);
+            searchRequest++;
+            if (userSearch && assignUser) {
+                userSearch.value = '';
+                showUsers(allUsers, userHint);
+            }
             if (assignUser) {
                 assignUser.value = '';
             }
@@ -308,6 +377,12 @@
             resetAssignForm();
 
             if (assignUser && order.user_id) {
+                const known = Array.from(assignUser.options).some(function (option) {
+                    return option.value === String(order.user_id);
+                });
+                if (!known) {
+                    assignUser.add(new Option(order.user_label || ('#' + order.user_id), String(order.user_id)));
+                }
                 assignUser.value = String(order.user_id);
             }
 

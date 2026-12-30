@@ -178,6 +178,25 @@ final class TotpAdapter
         $secret = $this->generateSecret();
         $this->storeSecret($userId, 'mfa_pending_secret', $secret);
 
+        return $this->setupData($secret, $accountLabel);
+    }
+
+    /**
+     * Begonnene Einrichtung mit demselben Secret weiterführen, etwa nach einem vertippten Passwort (4.4.6): Der schon gescannte
+     * QR-Code bleibt gültig. null, wenn inzwischen eine andere Einrichtung läuft oder keine mehr offen ist.
+     *
+     * @return array{secret: string, otp_uri: string, qr_url: string, qr_data_uri: string}|null
+     */
+    public function resumeSetup(int $userId, string $accountLabel, string $secret): ?array
+    {
+        $pending = $secret !== '' ? $this->readSecret($userId, 'mfa_pending_secret') : null;
+
+        return $pending !== null && hash_equals($pending, $secret) ? $this->setupData($secret, $accountLabel) : null;
+    }
+
+    /** @return array{secret: string, otp_uri: string, qr_url: string, qr_data_uri: string} */
+    private function setupData(string $secret, string $accountLabel): array
+    {
         $otpUri = $this->getOtpAuthUri($secret, $accountLabel);
         $qrDataUri = $this->getQrCodeDataUri($secret, $accountLabel);
 

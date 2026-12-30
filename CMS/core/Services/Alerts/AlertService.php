@@ -31,6 +31,7 @@ if (!defined('ABSPATH')) {
  *    verworfene Mails werden nicht nachgeholt (Audit 4.3 ALERT-06). Fehler eines Kanals stoppen die anderen nicht.
  *    Arbeit eines Kanals, die selbst Alarme auslösen kann (sofortige Webhook-Zustellung), läuft über
  *    `afterDispatch()` erst nach dem geschützten Abschnitt (Audit 4.3 ALERT-03).
+ *    Eine gescheiterte Mail holt der stündliche Lauf einmal nach (4.4.6).
  * 5. `last_channels` setzen, Hook `cms_alert_raised` (`Alert`, `AlertOutcome`), Audit `alerts.raised`.
  *
  * `raise()` wirft nie: ungültige Alarme, verschachtelte Aufrufe (ein Hook ruft `raise()`) und interne Fehler enden
@@ -46,7 +47,7 @@ final class AlertService
      * Schlüssel ohne eigene Entwarnung (W4.3): Das Bestätigen entwarnt sie, etwa `payment.after_cancel:<bestellung>`,
      * den nur der Admin nach der Erstattung beim Anbieter erledigen kann.
      */
-    public const RESOLVE_ON_ACK = ['payment.after_cancel', 'payment.unexpected_renewal'];
+    public const RESOLVE_ON_ACK = ['payment.after_cancel', 'payment.unexpected_renewal', 'payment.recurring_open', 'payment.refund_unmatched'];
     public const PLUGIN_SOURCE_PATTERN = '/^plugin:[a-z0-9][a-z0-9_-]{0,32}\z/';
     public const MAX_KEY_LENGTH = 120;
     public const MAX_TITLE_LENGTH = 150;
@@ -63,6 +64,9 @@ final class AlertService
     public const HOOK_RAISED = 'cms_alert_raised';
     public const HOOK_RESOLVED = 'cms_alert_resolved';
     public const ADMIN_NOTICE_CHANNEL = 'admin_notice';
+    /** (4.4.6) Letzter Eintrag in `last_channels`: Mail gescheitert, wird nachgeholt bzw. auch beim zweiten Mal gescheitert. */
+    private const MAIL_FAILED = self::MAIL_CHANNEL . '!';
+    private const MAIL_GIVEN_UP = self::MAIL_CHANNEL . '!!';
     /** Schlüssel des Testalarms (*Website-Zustand → Alarme*, `alerts:test`). */
     public const TEST_KEY = 'system.test';
     /** Audit 4.3 ALERT-05: Text der Entwarnungsmail beim Entwarnen von Hand (Herkunft → Text). */
@@ -356,7 +360,7 @@ final class AlertService
         } catch (\Throwable $e) {
             $this->log('error', 'Bestätigung beim Entwarnen fehlgeschlagen ({exception}).', ['exception' => $e::class, 'key' => self::safeKey($key)]);
         }
-        $this->audit('alerts.resolved_manually', 'Alarm von Hand entwarnt: ' . $key, ['alert_key' => $key, 'origin' => $origin], 'warning');
+        $this->audit('alerts.resolved_manually', 'Alarm von Hand entwarnt: ' . $key, ['alert' => $key, 'origin' => $origin], 'warning');
 
         return true;
     }
@@ -398,7 +402,7 @@ final class AlertService
             if ($statement->rowCount() !== 1) {
                 return false;
             }
-            $this->audit('alerts.acknowledged', 'Alarm bestätigt: ' . $key, ['alert_key' => $key], 'info');
+            $this->audit('alerts.acknowledged', 'Alarm bestätigt: ' . $key, ['alert' => $key], 'info');
             if (in_array(explode(':', $key, 2)[0], self::RESOLVE_ON_ACK, true)) {
                 $this->resolve($key, 'Vom Admin bestätigt.');
             }
@@ -413,7 +417,7 @@ final class AlertService
 
     /**
      * Stündlich: stellt für offene Alarme mit unterdrückten Wiederholungen nach Ablauf des Cooldowns eine
-     * Zusammenfassung zu („n× seit letzter Meldung“).
+     * Zusammenfassung zu („n× seit letzter Meldung“). Seit 4.4.6 holt sie danach gescheiterte Alarm-Mails einmal nach.
      *
      * @return int Anzahl zugestellter Zusammenfassungen
      */
@@ -425,6 +429,12 @@ final class AlertService
         self::$depth++;
         $delivered = 0;
         try {
+            // Vor den Zusammenfassungen lesen: Was dabei neu scheitert, folgt erst im nächsten Lauf.
+            $failedMails = $this->db->get_results(
+                "SELECT * FROM {$this->table} WHERE resolved_at IS NULL AND acknowledged_at IS NULL AND last_channels LIKE ?
+                 ORDER BY last_raised_at ASC LIMIT " . max(1, min(1000, $limit)),
+                ['%' . self::MAIL_FAILED]
+            );
             $rows = $this->db->get_results(
                 "SELECT * FROM {$this->table} WHERE resolved_at IS NULL AND suppressed_count > 0
                  ORDER BY last_raised_at ASC LIMIT " . max(1, min(1000, $limit))
@@ -442,8 +452,11 @@ final class AlertService
                     continue;
                 }
                 $delivery = new AlertDelivery(AlertDelivery::RAISED, $alert, (string) $row->first_raised_at, (int) $row->occurrences, (int) $row->suppressed_count);
-                $this->finish($delivery, $this->dispatch($delivery));
+                $this->finish($delivery, ...$this->dispatch($delivery));
                 $delivered++;
+            }
+            foreach ($failedMails as $row) {
+                $this->retryMail($row);
             }
         } catch (\Throwable $e) {
             $this->log('error', 'Zusammenfassungen fehlgeschlagen ({exception}).', ['exception' => $e::class]);
@@ -452,6 +465,44 @@ final class AlertService
         }
 
         return $delivered;
+    }
+
+    /**
+     * Stellt eine gescheiterte Alarm-Mail einmal nach (4.4.6), allein über den Mail-Kanal: Admin-Hinweis und Webhook gingen schon
+     * hinaus. Ist das Stundenbudget verbraucht, folgt sie im nächsten Lauf.
+     */
+    private function retryMail(object $row): void
+    {
+        $alert = self::alertFromRow($row);
+        $delivery = new AlertDelivery(AlertDelivery::RAISED, $alert, (string) $row->first_raised_at, (int) $row->occurrences, 0);
+        $channel = array_find($this->channels, static fn (AlertChannel $channel): bool => $channel->name() === self::MAIL_CHANNEL);
+        if ($channel === null || $this->quiet($alert->key) || !$channel->wants($delivery, $this->settings) || !$this->takeFromMailBudget($delivery)) {
+            return;
+        }
+        $marked = (string) $row->last_channels;
+        // Nur der Lauf, der die Kennzeichnung ändert, sendet; eine Zusammenfassung von eben hat last_sent_at schon verschoben.
+        $claim = $this->db->execute(
+            "UPDATE {$this->table} SET last_channels = ? WHERE alert_key = ? AND resolved_at IS NULL AND last_channels = ? AND last_sent_at <=> ?",
+            [$marked . '!', $alert->key, $marked, $row->last_sent_at]
+        );
+        if ($claim->rowCount() !== 1) {
+            return;
+        }
+        try {
+            $sent = $channel->deliver($delivery, $this->settings);
+        } catch (\Throwable $e) {
+            $sent = false;
+            $this->log('error', 'Alarm-Kanal {channel} ist gescheitert ({exception}).', ['channel' => self::MAIL_CHANNEL, 'exception' => $e::class, 'key' => $alert->key]);
+        }
+        if ($sent) {
+            $this->db->execute("UPDATE {$this->table} SET last_channels = ? WHERE alert_key = ? AND last_channels = ?", [rtrim($marked, '!'), $alert->key, $marked . '!']);
+        }
+        $this->audit(
+            'alerts.mail_retried',
+            ($sent ? 'Alarm-Mail nachgeholt: ' : 'Alarm-Mail auch beim zweiten Versuch nicht zugestellt: ') . $alert->title,
+            ['alert' => $alert->key, 'alert_source' => $alert->source, 'alert_severity' => $alert->severity],
+            $sent ? 'info' : 'warning'
+        );
     }
 
     /**
@@ -575,6 +626,11 @@ final class AlertService
         $context = json_decode((string) ($entry['context_json'] ?? ''), true);
         $entry['context'] = is_array($context) ? $context : [];
         unset($entry['context_json']);
+        // `last_channels` nennt nach außen nur erfolgreiche Kanäle.
+        $channels = explode(',', (string) ($entry['last_channels'] ?? ''));
+        $sent = array_diff($channels, [self::MAIL_FAILED, self::MAIL_GIVEN_UP]);
+        $entry['mail_failed'] = $sent !== $channels;
+        $entry['last_channels'] = implode(',', $sent) ?: null;
         foreach (['occurrences', 'suppressed_count'] as $int) {
             $entry[$int] = (int) $entry[$int];
         }
@@ -745,7 +801,7 @@ final class AlertService
         }
 
         $delivery = new AlertDelivery(AlertDelivery::RAISED, $current, (string) $row->first_raised_at, (int) $row->occurrences, $suppressedSinceLast);
-        $this->finish($delivery, $this->dispatch($delivery));
+        $this->finish($delivery, ...$this->dispatch($delivery));
 
         return AlertOutcome::Delivered;
     }
@@ -753,11 +809,13 @@ final class AlertService
     /**
      * Gibt die Zustellung an alle Kanäle, die sie wollen.
      *
-     * @return list<string> Kanäle, die erfolgreich zugestellt haben
+     * @return array{0: list<string>, 1: list<string>} erfolgreiche und gescheiterte Kanäle; wer die Zustellung nicht will oder über dem
+     *                                                 Mail-Budget liegt, steht in keiner Liste
      */
     private function dispatch(AlertDelivery $delivery): array
     {
         $succeeded = [];
+        $failed = [];
         foreach ($this->channels as $channel) {
             $name = 'unbekannt';
             try {
@@ -775,14 +833,16 @@ final class AlertService
                 if ($channel->deliver($delivery, $this->settings)) {
                     $succeeded[] = $name;
                 } else {
+                    $failed[] = $name;
                     $this->log('warning', 'Alarm-Kanal {channel} hat nicht zugestellt.', ['channel' => $name, 'key' => $delivery->alert->key]);
                 }
             } catch (\Throwable $e) {
+                $failed[] = $name;
                 $this->log('error', 'Alarm-Kanal {channel} ist gescheitert ({exception}).', ['channel' => $name, 'exception' => $e::class, 'key' => $delivery->alert->key]);
             }
         }
 
-        return $succeeded;
+        return [$succeeded, $failed];
     }
 
     /** Schonfrist nach dem Upgrade: Schlüssel aus {@see QUIET_KEYS} nur an den Admin-Hinweis. */
@@ -796,25 +856,30 @@ final class AlertService
         return $until !== null && ($this->clock)() < $until;
     }
 
-    /** @param list<string> $channels */
-    private function finish(AlertDelivery $delivery, array $channels): void
+    /**
+     * @param list<string> $channels
+     * @param list<string> $failed
+     */
+    private function finish(AlertDelivery $delivery, array $channels, array $failed): void
     {
         $alert = $delivery->alert;
+        $marked = in_array(self::MAIL_CHANNEL, $failed, true) ? [...$channels, self::MAIL_FAILED] : $channels;
         $this->db->execute(
             "UPDATE {$this->table} SET last_channels = ? WHERE alert_key = ?",
-            [$channels === [] ? null : substr(implode(',', $channels), 0, 60), $alert->key]
+            [$marked === [] ? null : substr(implode(',', $marked), -60), $alert->key]
         );
         Hooks::doActionIsolated(self::HOOK_RAISED, $this->hookErrorHandler(self::HOOK_RAISED), $alert, AlertOutcome::Delivered);
         $this->audit(
             'alerts.raised',
-            'Alarm zugestellt: ' . $alert->title,
+            ($channels !== [] ? 'Alarm zugestellt: ' : 'Alarm nicht zugestellt: ') . $alert->title,
             [
-                'alert_key' => $alert->key,
+                // Nicht „alert_key“: Der Redactor maskiert Felder, die auf „key“ enden.
+                'alert' => $alert->key,
                 'alert_source' => $alert->source,
                 'alert_severity' => $alert->severity,
                 'channels' => $channels,
                 'suppressed_since_last' => $delivery->suppressedSinceLast,
-            ],
+            ] + ($failed !== [] ? ['failed_channels' => $failed] : []),
             self::severityRank($alert->severity) >= 2 ? 'warning' : 'info'
         );
     }
@@ -826,17 +891,23 @@ final class AlertService
      */
     private function consumeMailBudget(AlertDelivery $delivery): bool
     {
+        if ($this->takeFromMailBudget($delivery)) {
+            return true;
+        }
+        $this->bumpHourCounter(self::MAIL_DROPPED_OPTION, gmdate('Y-m-d H', ($this->clock)()), null);
+
+        return false;
+    }
+
+    private function takeFromMailBudget(AlertDelivery $delivery): bool
+    {
         $hour = gmdate('Y-m-d H', ($this->clock)());
         $limit = $this->settings->maxMailsPerHour();
         if ($delivery->isResolved() || $delivery->alert->severity !== 'critical') {
             $limit -= $this->settings->criticalMailReserve();
         }
-        if ($this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $limit)) {
-            return true;
-        }
-        $this->bumpHourCounter(self::MAIL_DROPPED_OPTION, $hour, null);
 
-        return false;
+        return $this->bumpHourCounter(self::MAIL_BUDGET_OPTION, $hour, $limit);
     }
 
     /**
@@ -873,7 +944,7 @@ final class AlertService
             $this->audit(
                 'alerts.state_full',
                 'Alarmtabelle voll: neuer Plugin-Alarm verworfen (' . $alert->key . ')',
-                ['alert_key' => $alert->key, 'alert_source' => $alert->source, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS],
+                ['alert' => $alert->key, 'alert_source' => $alert->source, 'rows' => $rows, 'limit' => self::MAX_STATE_ROWS],
                 'warning'
             );
         }

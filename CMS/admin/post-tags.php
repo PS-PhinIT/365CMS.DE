@@ -92,10 +92,9 @@ $alert = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
-    $postToken = (string) ($_POST['csrf_token'] ?? '');
     $redirectEditId = 0;
 
-    if (!Security::instance()->verifyToken($postToken, 'admin_post_tags')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_post_tags')) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => 'Sicherheitstoken ungültig. Bitte erneut versuchen.'];
         cms_admin_post_tags_redirect();
     }

@@ -346,7 +346,27 @@ $sectionPageConfig = [
             : ['success' => false, 'error' => 'Unbekannte Hub-Sites-Aktion.'];
 
         if ($payload['action'] === 'save' && empty($result['success'])) {
-            cms_admin_hub_sites_store_form_state($payload['post']);
+            cms_admin_hub_sites_store_form_state(\CMS\Services\Content\EditVersionGuard::rejectedForm($payload['post'], $result));
+        }
+
+        if ($payload['action'] === 'save-template' && is_array($result['template_draft'] ?? null)) {
+            // Eingaben behalten: denselben Editor mit den abgelehnten Werten zeigen (4.4.6).
+            $viewConfig = cms_admin_hub_sites_view_config($module, 'template-edit');
+            $viewConfig['data']['template'] = $result['template_draft'] + ['key' => trim((string) ($payload['post']['template_key'] ?? ''))];
+            $viewConfig['data']['editForm'] = \CMS\Services\Content\EditVersionGuard::rejectedForm($payload['post'], $result);
+
+            return [
+                'success' => false,
+                'error' => (string) ($result['error'] ?? $handledAction['fallback']),
+                'render_inline' => true,
+                'runtime_context' => [
+                    'section' => 'template-edit',
+                    'data' => $viewConfig['data'],
+                    'view_file' => $viewConfig['view'],
+                    'page_title' => $viewConfig['pageTitle'],
+                    'page_assets' => $viewConfig['pageAssets'],
+                ],
+            ];
         }
 
         if (empty($result['message']) && !empty($handledAction['fallback'])) {

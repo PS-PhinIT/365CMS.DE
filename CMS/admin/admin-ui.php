@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
  *
  * GET  ?action=notices        Systemhinweise für den Sidebar-Footer (Capability manage_system, 5 Minuten Cache)
  * GET  ?action=token          frisches CSRF-Token (nach Ablauf)
+ * POST action=renew_tokens    noch gültige Formular-Tokens der offenen Seite verlängern: tokens[] (4.4.6, auch delegierte Rollen)
  * POST action=prefs           Sidebar-Zustand speichern: sidebar_collapsed (0/1) und/oder groups (JSON {id: bool})
  * POST action=switch_site     Site-Kontext wechseln: site (Schlüssel aus AdminSiteContextService)
  * POST action=cache_clear     Cache leeren: scope = all|pages|assets|opcache (Capability manage_system)
@@ -39,6 +40,14 @@ $security = Security::instance();
 $csrfAction = 'admin_ui';
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $action = strtolower(trim((string) ($method === 'POST' ? ($_POST['action'] ?? '') : ($_GET['action'] ?? ''))));
+
+if ($action === 'renew_tokens' && $auth->isLoggedIn()) {
+    // Kein eigenes Token nötig: Verlängert wird nur, was die Seite schon besitzt, und nur in dieser Sitzung. Deshalb auch für delegierte Rollen.
+    if ($method !== 'POST') {
+        $cmsAdminUiRespond(405, ['success' => false, 'error' => 'Diese Aktion erlaubt nur POST.']);
+    }
+    $cmsAdminUiRespond(200, ['success' => true, 'renewed' => $security->renewTokens(is_array($_POST['tokens'] ?? null) ? array_slice($_POST['tokens'], 0, 200) : [])]);
+}
 
 if (!$auth->isLoggedIn() || !$auth->isAdmin() || !$auth->hasCapability('read')) {
     $cmsAdminUiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung.']);

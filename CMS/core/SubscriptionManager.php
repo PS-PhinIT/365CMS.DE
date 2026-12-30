@@ -263,16 +263,15 @@ class SubscriptionManager
     }
     
     /**
-     * Holt Free Plan
+     * Kostenloses Paket für Konten ohne Abo oder null. Nur ein Paket zum Preis 0 kommt infrage (4.4.6): Vorher galt ersatzweise
+     * das günstigste kostenpflichtige, und ein Konto ohne Kauf nutzte dessen Leistungen.
      */
     private function getFreePlan(): ?object
     {
-        // Deterministisch: zuerst ein aktiver Plan mit Slug „free“, sonst der
-        // günstigste aktive Plan (bisher: erster Datensatz ohne Sortierung).
         $stmt = $this->db->query("
             SELECT * FROM {$this->db->getPrefix()}subscription_plans
-            WHERE is_active = 1
-            ORDER BY (slug = 'free') DESC, price_monthly ASC, sort_order ASC, id ASC
+            WHERE is_active = 1 AND COALESCE(price_monthly, 0) = 0 AND COALESCE(price_yearly, 0) = 0
+            ORDER BY (slug = 'free') DESC, sort_order ASC, id ASC
             LIMIT 1
         ");
         
@@ -737,7 +736,8 @@ class SubscriptionManager
                 if ($keep !== '' && hash_equals((string) $row['provider_subscription_id'], $keep)) {
                     continue;
                 }
-                \CMS\Services\Payments\PaymentService::getInstance()->cancelRecurring($row, false);
+                // 4.4.6: scheitert das, läuft der Wechsel weiter und ein Alarm nennt das Anbieter-Abo.
+                \CMS\Services\Payments\PaymentService::getInstance()->endRecurring($row, 'plan_change');
             }
         } catch (\Throwable $e) {
             error_log('SubscriptionManager::assignSubscription() Anbieter-Abo nicht beendet: ' . $e->getMessage());

@@ -1486,11 +1486,8 @@ class UpdateService
             }
             $sha256Verified = true;
 
-            // ZIP extrahieren
-            if (!is_dir($targetDir) && !mkdir($targetDir, 0755, true)) {
-                throw new \RuntimeException('Zielverzeichnis konnte nicht erstellt werden: ' . $targetDir);
-            }
-
+            // ZIP extrahieren. Das Zielverzeichnis entsteht erst beim Tausch (4.4.6): Vorher angelegt, blieb es nach einem
+            // Fehlschlag leer liegen, und jeder weitere Versuch endete mit „ist bereits installiert“.
             $zip = new \ZipArchive();
             $zipResult = $zip->open($tmpFile);
             if ($zipResult !== true) {

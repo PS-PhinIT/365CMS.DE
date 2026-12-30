@@ -234,7 +234,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     T::check(str_contains($claim, 'TOTP replay protection could not confirm code consumption.') && str_contains($claim, "'exception_class' => \$e::class"), 'Fehler des TOTP-Replay-Schutzes wird ohne Code protokolliert');
 
     $tab = (string) file_get_contents($root . 'admin/settings-tabs/security.php');
-    T::check(str_contains($tab, "CMS_ADMIN_MFA_POLICY_CSRF_ACTION = 'admin_mfa_policy'") && str_contains($tab, 'verifyToken((string) ($_POST[\'csrf_token\'] ?? \'\'), CMS_ADMIN_MFA_POLICY_CSRF_ACTION)'), 'Admin: eigenes CSRF-Token');
+    T::check(str_contains($tab, "CMS_ADMIN_MFA_POLICY_CSRF_ACTION = 'admin_mfa_policy'") && str_contains($tab, 'AdminFormGuard::verify(CMS_ADMIN_MFA_POLICY_CSRF_ACTION)'), 'Admin: eigenes CSRF-Token');
     T::check(str_contains($tab, 'MfaEnforcementService::wouldLockOut('), 'Admin: Selbstaussperr-Schutz');
     T::check(str_contains($tab, "'mfa_policy_saved'"), 'Admin: Audit-Eintrag');
 

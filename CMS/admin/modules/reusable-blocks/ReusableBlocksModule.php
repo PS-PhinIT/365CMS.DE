@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 final class ReusableBlocksModule
@@ -74,6 +75,7 @@ final class ReusableBlocksModule
             'view' => 'edit',
             'is_new' => false,
             'block' => $block,
+            'edit_version' => self::version($block),
             'usages' => $this->service->usages($id),
             'revisions' => $this->service->revisions($id),
         ];
@@ -94,13 +96,19 @@ final class ReusableBlocksModule
 
         switch ($action) {
             case 'save':
-                $result = $this->service->save($id, $text('title'), $text('content'), $text('content_en'), $userId);
+                $save = fn (): array => $this->service->save($id, $text('title'), $text('content'), $text('content_en'), $userId);
+                $result = $id <= 0 ? $save() : EditVersionGuard::guardedSave('block:' . $id, $post, function () use ($id): string {
+                    $block = $this->service->find($id);
+
+                    return $block !== null ? self::version($block) : '';
+                }, $save);
                 if (!empty($result['success'])) {
                     $this->audit($id > 0 ? 'reusable_block.update' : 'reusable_block.create', (int) $result['id'], $text('title'));
                     $result['__redirect'] = self::url(['action' => 'edit', 'id' => (int) $result['id']]);
                 } else {
                     // Eingaben nicht verlieren: Editor mit den gesendeten Werten erneut anzeigen.
                     $data = $this->getEditData($id) ?? $this->getEditData(0);
+                    $data['edit_form'] = EditVersionGuard::rejectedForm($post, $result);
                     $data['block']['title'] = $text('title');
                     $data['block']['content'] = $text('content');
                     $data['block']['content_en'] = $text('content_en');
@@ -146,6 +154,12 @@ final class ReusableBlocksModule
         }
 
         return ['success' => false, 'error' => 'Unbekannte Aktion.'];
+    }
+
+    /** @param array<string, mixed> $block */
+    private static function version(array $block): string
+    {
+        return EditVersionGuard::fingerprint([$block['title'], $block['content'], $block['content_en']]);
     }
 
     private function audit(string $action, int $id, string $title): void

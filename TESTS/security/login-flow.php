@@ -97,7 +97,8 @@ T::run('Audit 4.3 REST-05: harte Grenze je Verzeichniskonto (Kettenregel)', stat
 
     // Struktur: Wächter genau einmal, nach der Suche und vor dem Ausgleichs-Bind (REST-04) und vor dem Bind mit dem Passwort.
     $provider = (string) file_get_contents(ABSPATH . 'core/Auth/LDAP/LdapAuthProvider.php');
-    $method = substr($provider, (int) strpos($provider, 'public function authenticate('), 6000);
+    $method = substr($provider, (int) strpos($provider, 'public function authenticate('));
+    $method = substr($method, 0, (int) strpos($method, 'public function verifyLinkedPassword('));
     $search = strpos($method, '$this->findLdapUser(');
     $guard = strpos($method, '$beforeBind($dn)');
     $dummy = strpos($method, "if (\$dn === '') {");

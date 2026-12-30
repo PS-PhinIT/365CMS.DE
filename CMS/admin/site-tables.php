@@ -195,9 +195,8 @@ function cms_admin_site_tables_page_assets(string $viewAction): array
 // ─── POST-Handling ───────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $payload   = cms_admin_site_tables_normalize_payload($_POST);
-    $postToken = (string) ($_POST['csrf_token'] ?? '');
 
-    if (!Security::instance()->verifyToken($postToken, 'admin_tables')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_tables')) {
         cms_admin_site_tables_flash(['success' => false, 'error' => 'Sicherheitstoken ungültig.']);
         cms_admin_site_tables_redirect();
     }
@@ -235,7 +234,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             cms_admin_site_tables_redirect(cms_admin_site_tables_edit_redirect_path($resultId));
         }
 
-        cms_admin_site_tables_store_form_state($payload['post']);
+        cms_admin_site_tables_store_form_state(\CMS\Services\Content\EditVersionGuard::rejectedForm($payload['post'], $result));
         cms_admin_site_tables_redirect(cms_admin_site_tables_edit_redirect_path($payload['id']));
     }
 

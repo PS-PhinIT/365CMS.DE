@@ -168,6 +168,7 @@ class Auth
                 $role = $currentRole;
                 $maxLifetime = $this->getConfiguredSessionLifetime($role);
                 $this->bindCurrentSessionToDeviceCookie($userId);
+                $this->keepRememberedCookie($role, $sessionStart);
                 unset($_SESSION['session_registry_touched_at']);
             }
         }
@@ -288,6 +289,7 @@ class Auth
         $this->removeSessionRegistryEntry();
         if (!headers_sent()) {
             session_regenerate_id(true);
+            $this->keepRememberedCookie((string) ($_SESSION['user_role'] ?? 'member'), (int) ($_SESSION['session_start_time'] ?? time()));
         }
         try {
             // Andere Sitzungen sind mit dem neuen Passwort ungültig – Einträge entfernen.
@@ -342,6 +344,9 @@ class Auth
             $db->execute("DELETE FROM {$prefix}sessions WHERE user_id = ?", [$userId]);
         } catch (\Throwable) {
         }
+
+        // Ein noch offener Link zum Zurücksetzen gäbe sonst jedem mit Zugriff auf die Mail wieder eine Sitzung.
+        PasswordPolicyService::discardResetLinks($userId);
 
         // Die eigene Sitzung auf die neue Token-Version heben, alle anderen enden beim nächsten Request.
         $this->refreshPasswordFingerprint($userId);
@@ -698,7 +703,7 @@ class Auth
         
         if (!$user) {
             // Gleiche Laufzeit wie bei falschem Passwort, damit Benutzernamen nicht per Timing erkennbar sind.
-            $security->verifyPassword($password, self::LOGIN_TIMING_DUMMY_HASH);
+            self::matchingPassword($password, self::LOGIN_TIMING_DUMMY_HASH);
             // Zugangsdaten einer Registrierung, für die wegen bereits vergebener Adresse kein Konto entstand:
             // gleiche Antwort wie für das unbestätigte Konto, das bei freier Adresse entstanden wäre.
             if ($this->isReservedRegistrationLogin($username, $password)) {
@@ -716,7 +721,8 @@ class Auth
             return 'Ungültige Anmeldedaten.';
         }
         
-        if (!$security->verifyPassword($password, $user->password)) {
+        $matchedPassword = self::matchingPassword($password, (string) $user->password);
+        if ($matchedPassword === null) {
             // Reservierte Registrierung (siehe oben). Der Zähler des bestehenden Kontos bleibt unberührt –
             // sonst ließe sich die Anmeldeverzögerung mit selbst gewählten Zugangsdaten zurücksetzen.
             if ($this->isReservedRegistrationLogin($username, $password)) {
@@ -759,6 +765,10 @@ class Auth
         // 4.1.0: Abgelaufenes Passwort (Höchstalter der Richtlinie) – die Weiche in Router::dispatch() erlaubt dann nur
         // noch die Passwortänderung. Gilt nur für den Passwort-Login; SSO-Anmeldungen setzen kein Flag.
         if (PasswordPolicyService::getInstance()->isExpired((int) $user->id)) {
+            // Verzeichniskonten können sich kein neues lokales Passwort setzen (4.4.6); die Weiche ließe sie sonst nicht mehr heraus.
+            if (\CMS\Auth\AuthManager::instance()->isDirectoryManaged((int) $user->id)) {
+                return \CMS\Auth\AuthManager::DIRECTORY_PASSWORD_MESSAGE;
+            }
             $_SESSION['password_change_required'] = true;
         } else {
             unset($_SESSION['password_change_required']);
@@ -777,7 +787,7 @@ class Auth
         // Passwort die Sitzungen des Inhabers beenden. Konten mit MFA behalten den alten Hash bis zur nächsten Passwortänderung.
         if (Security::passwordNeedsRehash((string) $user->password)) {
             $storedHash = (string) $user->password;
-            $newHash = $security->hashPassword($password);
+            $newHash = $security->hashPassword($matchedPassword);
             $updated = $db->execute(
                 "UPDATE {$db->getPrefix()}users SET password = ? WHERE id = ? AND password = ?",
                 [$newHash, (int) $user->id, $storedHash]
@@ -792,7 +802,7 @@ class Auth
                     "SELECT password FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1",
                     [(int) $user->id]
                 );
-                if (!is_string($currentHash) || !$security->verifyPassword($password, $currentHash)) {
+                if (!is_string($currentHash) || !$security->verifyPassword($matchedPassword, $currentHash)) {
                     return 'Ungültige Anmeldedaten.';
                 }
                 $user->password = $currentHash;
@@ -878,7 +888,8 @@ class Auth
         $registrationRole = $this->resolveRegistrationRole($db);
         $username = $this->normalizeRegistrationUsername($data['username'] ?? '');
         $email = $security->sanitize($this->normalizeScalarString($data['email'] ?? '', 254), 'email');
-        $password = $this->normalizeScalarString($data['password'] ?? '', 4096);
+        // Unverändert wie bei Passwortänderung und Verwaltung; gekürzt passte es später zu keiner Eingabe.
+        $password = self::passwordInput($data['password'] ?? '');
         $displayName = $this->normalizeDisplayName($data['display_name'] ?? $username, $username);
         
         // Validate required fields
@@ -1605,11 +1616,47 @@ class Auth
             return false;
         }
 
-        return Security::countDbIdentifierAttempts(
-            $this->registrationCredentialKey($loginIdentifier, $password),
-            self::REGISTRATION_RESERVED_ACTION,
-            self::REGISTRATION_RESERVED_WINDOW
-        ) > 0;
+        // Dieselben Schreibweisen wie beim Passwort eines echten Kontos, sonst verriete die Antwort vorhandene Adressen.
+        return array_any(
+            array_filter([$password, self::trimmedPassword($password)], is_string(...)),
+            fn (string $candidate): bool => Security::countDbIdentifierAttempts(
+                $this->registrationCredentialKey($loginIdentifier, $candidate),
+                self::REGISTRATION_RESERVED_ACTION,
+                self::REGISTRATION_RESERVED_WINDOW
+            ) > 0
+        );
+    }
+
+    /**
+     * Passwort aus einem Formular (4.4.6): unverändert, auch mit Leerzeichen am Rand. Kein Text, länger als 4096 Zeichen oder mit
+     * Nullbyte (bcrypt lehnt es ab): leer, also abgewiesen statt still gekürzt.
+     */
+    public static function passwordInput(mixed $value): string
+    {
+        return is_string($value) && mb_strlen($value, 'UTF-8') <= 4096 && !str_contains($value, "\0") ? $value : '';
+    }
+
+    /**
+     * Bis 4.4.5 kürzten Anmeldung, Registrierung und Zurücksetzen das Passwort um Leerraum am Rand und Steuerzeichen. Solche
+     * Konten bleiben mit ihrer gewohnten Eingabe nutzbar. null, wenn die Kürzung nichts ändert.
+     */
+    private static function trimmedPassword(string $password): ?string
+    {
+        $trimmed = preg_replace('/[\x00-\x1F\x7F]+/u', '', trim($password)) ?? '';
+
+        return $trimmed !== '' && $trimmed !== $password ? $trimmed : null;
+    }
+
+    /** Welche Schreibweise des Passworts passt zum Hash: die Eingabe oder die früher gekürzte? null: keine. */
+    private static function matchingPassword(string $password, string $hash): ?string
+    {
+        $trimmed = self::trimmedPassword($password);
+
+        return match (true) {
+            Security::verifyPassword($password, $hash) => $password,
+            $trimmed !== null && Security::verifyPassword($trimmed, $hash) => $trimmed,
+            default => null,
+        };
     }
 
     /**
@@ -1674,6 +1721,8 @@ class Auth
      */
     public function verifyCurrentPassword(int $userId, string $password): bool|string
     {
+        // 4.4.6: Dieselbe Eingaberegel wie bei der Anmeldung. Ein Nullbyte ließe sonst nur die Anfrage an das Verzeichnis scheitern.
+        $password = self::passwordInput($password);
         if ($userId <= 0 || $password === '') {
             return 'Bitte das aktuelle Passwort eingeben.';
         }
@@ -1689,9 +1738,20 @@ class Auth
 
         $db = Database::instance();
         $hash = (string)($db->get_var("SELECT password FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$userId]) ?? '');
-        if ($hash !== '' && Security::verifyPassword($password, $hash)) {
+        if ($hash !== '' && self::matchingPassword($password, $hash) !== null) {
             Security::releaseDbRateLimitAttempt($clientIp, 'reauth', $reauthKey);
             return true;
+        }
+
+        // 4.4.6: Konten mit Firmenanmeldung haben lokal nur ein Zufallspasswort; es gilt das Passwort im Verzeichnis.
+        $directoryResult = $this->verifyDirectoryPassword($userId, $password, $clientIp);
+        // Ein Ausfall des Verzeichnisses zählt nur dann nicht, wenn es allein das Passwort verwaltet. Admins haben daneben ein lokales
+        // Notfallpasswort; es wurde gerade falsch eingegeben und ließe sich sonst unbegrenzt durchprobieren.
+        $uncounted = $directoryResult === \CMS\Auth\AuthManager::LDAP_UNAVAILABLE_MESSAGE && \CMS\Auth\AuthManager::instance()->isDirectoryManaged($userId);
+        if ($directoryResult === true || $uncounted) {
+            Security::releaseDbRateLimitAttempt($clientIp, 'reauth', $reauthKey);
+
+            return $directoryResult;
         }
 
         AuditLogger::instance()->log(
@@ -1704,7 +1764,35 @@ class Auth
             'warning'
         );
 
-        return 'Das aktuelle Passwort ist nicht korrekt.';
+        return $directoryResult ?? 'Das aktuelle Passwort ist nicht korrekt.';
+    }
+
+    /**
+     * Passwortabfrage eines Verzeichniskontos (4.4.6): Bind mit dem Eintrag, der diesem Konto zugeordnet ist, mit derselben
+     * Sperre je Verzeichniskonto wie die Anmeldung. null: Konto ohne Verzeichniszuordnung oder LDAP nicht eingerichtet.
+     */
+    private function verifyDirectoryPassword(int $userId, string $password, string $clientIp): bool|string|null
+    {
+        $authManager = \CMS\Auth\AuthManager::instance();
+        $binding = $authManager->directoryBinding($userId);
+        if ($binding === null) {
+            return null;
+        }
+
+        $lockKey = null;
+        $threshold = \CMS\Auth\LDAP\LdapAuthProvider::lockoutThreshold();
+        $guard = $threshold > 0
+            ? $this->ldapAccountLockGuard($clientIp, '', $threshold, \CMS\Auth\LDAP\LdapAuthProvider::lockoutWindow(), $lockKey)
+            : null;
+        $ldap = $authManager->ldap();
+        $valid = $ldap->verifyLinkedPassword($binding['dn'], $binding['guid'], $password, $guard);
+        $this->settleLdapAccountLock($lockKey, $clientIp, $ldap->lastFailure());
+
+        return $valid ? true : match ($ldap->lastFailure()) {
+            \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_CREDENTIALS => 'Das Passwort ist nicht korrekt. Gib das Passwort deines Firmenkontos ein.',
+            \CMS\Auth\LDAP\LdapAuthProvider::FAILURE_LOCKED => \CMS\Auth\AuthManager::LDAP_LOCKED_MESSAGE,
+            default => \CMS\Auth\AuthManager::LDAP_UNAVAILABLE_MESSAGE,
+        };
     }
 
     // ── H-02: TOTP / MFA ─────────────────────────────────────────────────────
@@ -1755,15 +1843,17 @@ class Auth
     /**
      * Beginnt den MFA-Einrichtungsflow: erzeugt ein neues TOTP-Secret,
      * speichert es verschlüsselt als "pending" und gibt die Setup-Daten zurück.
+     * `$resumeSecret` führt eine begonnene Einrichtung weiter, solange dieses Secret noch aussteht (4.4.6).
      *
      * @return array{secret: string, qr_url: string, otp_uri: string, qr_data_uri: string}
      */
-    public function setupMfaSecret(int $userId): array
+    public function setupMfaSecret(int $userId, string $resumeSecret = ''): array
     {
         $user  = $this->getUserById($userId);
         $label = $user ? $user->email : (string)$userId;
 
-        return TotpAdapter::instance()->startSetup($userId, $label);
+        return TotpAdapter::instance()->resumeSetup($userId, $label, $resumeSecret)
+            ?? TotpAdapter::instance()->startSetup($userId, $label);
     }
 
     /**
@@ -1901,7 +1991,19 @@ class Auth
         return '';
     }
 
-    private function refreshSessionCookie(string $role, bool $remember): void
+    /**
+     * session_regenerate_id() sendet ein Cookie ohne Ablauf. „Angemeldet bleiben“ gilt weiter, aber nur für die Zeit, die der
+     * Server der Sitzung noch lässt (4.4.6).
+     */
+    private function keepRememberedCookie(string $role, int $sessionStart): void
+    {
+        $remaining = $sessionStart + $this->getConfiguredSessionLifetime($role) - time();
+        if (!empty($_SESSION['auth_remember']) && $remaining > 0 && !headers_sent()) {
+            $this->refreshSessionCookie($role, true, $remaining);
+        }
+    }
+
+    private function refreshSessionCookie(string $role, bool $remember, ?int $lifetime = null): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE || ini_get('session.use_cookies') === '0') {
             return;
@@ -1911,7 +2013,7 @@ class Auth
         $cookieLifetime = 0;
 
         if ($remember) {
-            $cookieLifetime = $this->getConfiguredSessionLifetime($role);
+            $cookieLifetime = $lifetime ?? $this->getConfiguredSessionLifetime($role);
         }
 
         setcookie(session_name(), session_id(), [
@@ -1934,6 +2036,7 @@ class Auth
         $_SESSION['user_id'] = $user->id;
         $_SESSION['user_role'] = $user->role;
         $_SESSION['session_start_time'] = time();
+        $_SESSION['auth_remember'] = $remember;
         $this->touchSessionRegistry((int) $user->id, $this->getConfiguredSessionLifetime((string) ($user->role ?? 'member')), time(), true);
         unset($_SESSION['mfa_pending_user_id'], $_SESSION['mfa_pending_remember'], $_SESSION['mfa_pending_since'], $_SESSION['mfa_failed_attempts']);
         unset($_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE], $_SESSION[self::SESSION_MFA_PASSKEY_CHALLENGE_AT]);

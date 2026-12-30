@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Tabellen (Site Tables)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_tables`
 
 ## English (summary)
@@ -46,6 +46,8 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | Zeilen | 250 |
 | Zelle | 5000 Zeichen, eingeschränktes HTML (Links, Hervorhebungen) |
 | JSON-Payload | 100 000 Byte Spalten, 500 000 Byte Zeilen |
+
+Eine zu lange Zelle lehnt das Speichern mit Zeile und Spalte ab; gekürzt wird nichts. Zur Prüfung auf fremde Änderungen siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten).
 
 ### Optionen je Tabelle
 
@@ -103,8 +105,9 @@ Formel-Injection entschärft; JSON mit `columns` und `rows`). Voraussetzungen:
 
 - Der Schalter `allow_export_csv` bzw. `allow_export_json` der Tabelle ist an.
 - Die Tabelle ist öffentlich eingebunden: als Shortcode in einem veröffentlichten Beitrag oder einer veröffentlichten Seite
-  (Status `published`, Veröffentlichungsdatum erreicht, nicht im Papierkorb; deutsche oder englische Fassung), in einem aktiven
-  Wissensdatenbank-Eintrag, in einer Hub-Site oder in einer anderen Tabelle, die selbst öffentlich eingebunden ist. Tabellen,
+  (Status `published`, Veröffentlichungsdatum erreicht, nicht im Papierkorb), in einem Eintrag eines aktiven eigenen
+  Inhaltstyps, in einem aktiven Wissensdatenbank-Eintrag, in einer veröffentlichten Fassung dieser Inhalte in einer
+  eingeschalteten Sprache, in einem aktiven wiederverwendbaren Block, der selbst öffentlich eingebunden ist (seit 4.4.6), in einer Hub-Site oder in einer anderen Tabelle, die selbst öffentlich eingebunden ist. Tabellen,
   die nur in Entwürfen, geplanten oder gelöschten Inhalten stehen oder gar nicht eingebunden sind, liefern anonym und für
   Mitglieder `404`.
 - Administratoren mit `manage_settings` (wie die Verwaltung der Seitentabellen) laden jede Tabelle herunter; diese Antwort

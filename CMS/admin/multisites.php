@@ -38,7 +38,7 @@ $formValues = null;
 $formKey = '';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_MULTISITES_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_MULTISITES_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = [
             'type' => 'danger',
             'message' => 'Sicherheitstoken ungültig. Bitte die Seite neu laden und erneut speichern.',

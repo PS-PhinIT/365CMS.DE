@@ -195,13 +195,13 @@ final class S3Client
     }
 
     /**
-     * @return array{exists: bool, size: int, etag: string, error?: string}
+     * @return array{exists: bool, size: int, etag: string, error?: string, status?: int} status nur bei einem Fehler (4.4.6)
      */
     public function headObject(string $key): array
     {
         $response = $this->send('HEAD', $this->config->objectUrl($key), [], null);
         if (!$response['success']) {
-            return ['exists' => false, 'size' => 0, 'etag' => '', 'error' => $this->errorFrom($response)];
+            return ['exists' => false, 'size' => 0, 'etag' => '', 'error' => $this->errorFrom($response), 'status' => (int) ($response['status'] ?? 0)];
         }
 
         return [
@@ -214,7 +214,7 @@ final class S3Client
     /**
      * ListObjectsV2 (eine Seite).
      *
-     * @return array{success: bool, keys: list<array{key: string, size: int, modified: string}>, next: ?string, error?: string}
+     * @return array{success: bool, keys: list<array{key: string, size: int, modified: string}>, next: ?string, error?: string} size -1 = nicht genannt
      */
     public function listObjects(string $prefix, ?string $continuationToken = null): array
     {
@@ -232,7 +232,7 @@ final class S3Client
         }
         $keys = [];
         foreach ($xml->Contents ?? [] as $item) {
-            $keys[] = ['key' => (string) $item->Key, 'size' => (int) $item->Size, 'modified' => (string) $item->LastModified];
+            $keys[] = ['key' => (string) $item->Key, 'size' => isset($item->Size) ? (int) $item->Size : -1, 'modified' => (string) $item->LastModified];
         }
         $truncated = strtolower((string) ($xml->IsTruncated ?? 'false')) === 'true';
 

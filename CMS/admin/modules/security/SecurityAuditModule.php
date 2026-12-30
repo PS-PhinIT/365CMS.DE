@@ -76,9 +76,12 @@ class SecurityAuditModule
         }
 
         try {
-            $saved = \CMS\Services\DataRetentionService::getInstance()->saveLogRetentionDays([
-                'activity_log' => (int) ($post['activity_log_days'] ?? 0),
-                'audit_log' => (int) ($post['audit_log_days'] ?? 0),
+            $service = \CMS\Services\DataRetentionService::getInstance();
+            $current = $service->getRetentionDays();
+            $rejected = new \CMS\Http\RejectedInput();
+            $saved = $service->saveLogRetentionDays([
+                'activity_log' => $rejected->number('Aktivitätsprotokoll', $post['activity_log_days'] ?? null, 0, 3650, (int) ($current['activity_log'] ?? 0)),
+                'audit_log' => $rejected->number('Audit-Protokoll', $post['audit_log_days'] ?? null, 0, 3650, (int) ($current['audit_log'] ?? 0)),
             ]);
 
             AuditLogger::instance()->log(
@@ -91,7 +94,7 @@ class SecurityAuditModule
                 'warning'
             );
 
-            return ['success' => true, 'message' => 'Aufbewahrungsfristen gespeichert. Die Löschung läuft mit dem täglichen Cron.'];
+            return $rejected->result('Aufbewahrungsfristen gespeichert. Die Löschung läuft mit dem täglichen Cron.');
         } catch (\Throwable $e) {
             $this->logFailure('security.audit.log_retention_failed', 'Aufbewahrungsfristen konnten nicht gespeichert werden.', [
                 'exception' => $e::class,

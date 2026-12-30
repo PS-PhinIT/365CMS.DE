@@ -291,7 +291,7 @@ final class TermTranslationService
     public function delete(string $type, int $id): void
     {
         try {
-            $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND entity_id = ?", [$type, $id]);
+            $this->db->execute("DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ?", [TranslationRepository::SITE_ID, $type, $id]);
             $this->loaded = [];
         } catch (\Throwable) {
         }

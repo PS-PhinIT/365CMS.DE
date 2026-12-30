@@ -12,17 +12,20 @@ declare(strict_types=1);
 namespace CMS\Services\Forms;
 
 use CMS\Database;
+use CMS\Services\ContentTypes\BatchDeleteProvider;
 use CMS\Services\ContentTypes\TrashItem;
-use CMS\Services\ContentTypes\TrashProvider;
 use CMS\Services\ContentTypes\TrashResult;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class FormSubmissionContentProvider implements TrashProvider
+final class FormSubmissionContentProvider implements BatchDeleteProvider
 {
     public const TYPE = 'form_submission';
+
+    /** @var array<int, true> Eingänge, deren Mails prepareDeletion() schon entfernt hat */
+    private array $mailsPurged = [];
 
     public function type(): string
     {
@@ -100,9 +103,17 @@ final class FormSubmissionContentProvider implements TrashProvider
             return TrashResult::failure(TrashResult::CODE_ERROR, __('forms.admin.submission_not_found'));
         }
 
-        return $service->deletePermanently($id)
+        return $service->deletePermanently($id, !isset($this->mailsPurged[$id]), $submission['files'])
             ? TrashResult::success(__('forms.admin.deleted'))
             : TrashResult::failure(TrashResult::CODE_ERROR, __('forms.admin.error_save'));
+    }
+
+    /** Mails eines Blocks mit einer Abfrage entfernen: `mail_queue.source` hat keinen Index, je Eingang wäre es ein voller Durchlauf. */
+    public function prepareDeletion(array $ids): void
+    {
+        $this->mailsPurged = $this->available()
+            ? array_fill_keys(FormSubmissionService::getInstance()->purgeMailsOfTrashed($ids), true)
+            : [];
     }
 
     public function expiredIds(\DateTimeImmutable $trashedBefore, int $limit): array

@@ -22,17 +22,19 @@ use CMS\Services\ContentTypes\ExportBatch;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\ContentTypes\PreviewsInBatches;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class HubSiteExchangeProvider implements ExchangeProvider
+final class HubSiteExchangeProvider implements ExchangeProvider, PreviewsInBatches
 {
     public const TYPE = 'hub_site';
 
     private Database $db;
     private string $table;
+    private ?SlugPreload $preload = null;
 
     public function __construct()
     {
@@ -57,7 +59,8 @@ final class HubSiteExchangeProvider implements ExchangeProvider
 
     public function importPriority(): int
     {
-        return 60;
+        // Vor allen Inhalten, die Tabellen einbinden: Deren Texte brauchen die neuen Nummern (4.4.6, TableReferences).
+        return 30;
     }
 
     public function countExport(ExchangeFilter $filter): int
@@ -83,6 +86,12 @@ final class HubSiteExchangeProvider implements ExchangeProvider
         unset($row);
 
         return new ExportBatch($rows, [], $next, $done);
+    }
+
+    public function preparePreview(array $records): void
+    {
+        $this->preload = $records !== [] ? new SlugPreload() : null;
+        $this->preload?->load($this->table, 'table_slug', array_map(static fn (array $record): string => ExchangeSupport::slug((string) ($record['table_slug'] ?? ''), ExchangeSupport::text($record['table_name'] ?? '', 255)), $records));
     }
 
     public function preview(array $record, ImportContext $context): ImportPreview
@@ -116,7 +125,9 @@ final class HubSiteExchangeProvider implements ExchangeProvider
 
                 return new ImportResult(ImportResult::SKIPPED, $existing, $preview->message);
             }
-            if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
+            // Überschreiben nur bei gleicher Art (4.4.6): Eine Hub-Site ersetzt keine Tabelle und umgekehrt.
+            if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE
+                && self::isHub($record['settings_json'] ?? null) === self::isHub($this->db->get_var("SELECT settings_json FROM {$this->table} WHERE id = ? LIMIT 1", [$existing]))) {
                 $targetId = $existing;
                 $status = ImportResult::UPDATED;
             } else {
@@ -164,6 +175,7 @@ final class HubSiteExchangeProvider implements ExchangeProvider
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.save'));
         }
         $context->map(self::TYPE, $oldId, $newId);
+        TableReferences::defer($record, $newId, $context);
         \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
 
         $messages = [];
@@ -175,6 +187,11 @@ final class HubSiteExchangeProvider implements ExchangeProvider
         }
 
         return new ImportResult($status, $newId, implode(' ', $messages));
+    }
+
+    private static function isHub(mixed $settingsJson): bool
+    {
+        return (Json::decodeArray(is_string($settingsJson) ? $settingsJson : '', [])['content_mode'] ?? '') === 'hub';
     }
 
     /** NULL (nicht gesetzt) oder ein String mit einem JSON-Array/-Objekt. */
@@ -201,6 +218,9 @@ final class HubSiteExchangeProvider implements ExchangeProvider
 
     private function idBySlug(string $slug): ?int
     {
+        if ($this->preload?->knows($slug)) {
+            return $this->preload->id($slug);
+        }
         $id = $this->db->get_var("SELECT id FROM {$this->table} WHERE table_slug = ? LIMIT 1", [$slug]);
 
         return $id !== null ? (int) $id : null;

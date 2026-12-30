@@ -70,15 +70,16 @@ final class BackupCreateCommand extends AbstractCommand
             'encrypted' => isset($created['manifest']['encryption']),
             'offsite' => self::offsiteStatus($name),
         ];
+        $warnings = array_values(array_map('strval', (array) ($created['warnings'] ?? [])));
         if (!$input->flag('offsite') || $data['offsite'] === 'uploaded') {
-            return RunResult::ok($type === 'full' ? 'Vollsicherung erstellt.' : 'Datenbanksicherung erstellt.', $data);
+            return RunResult::ok($type === 'full' ? 'Vollsicherung erstellt.' : 'Datenbanksicherung erstellt.', $data, $warnings);
         }
 
         $output->progress('Offsite-Kopie …');
         $upload = self::uploadOffsite($name);
         $data['offsite'] = self::offsiteStatus($name);
         if (!empty($upload['success'])) {
-            return RunResult::ok('Sicherung erstellt und offsite kopiert.', $data);
+            return RunResult::ok('Sicherung erstellt und offsite kopiert.', $data, $warnings);
         }
 
         // Audit 4.3 CLI-12: belegte Sperre `backup` ist „später erneut“ (Exit 75), kein Fehler der Kopie.

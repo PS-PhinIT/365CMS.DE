@@ -62,6 +62,21 @@ class SEOService
         $this->auditService = new SeoAuditService($db, $prefix);
     }
 
+    /** Verstecktes Feld am Ende der SEO-Karte in den Editoren für Seiten und Beiträge */
+    public const FORM_COMPLETE_FIELD = 'seo_form_complete';
+    public const KEPT_NOTICE = ' Die SEO-Angaben wurden nicht übernommen, weil das Formular unvollständig oder vor einem Update geladen war. Bitte die Seite neu laden und die Angaben prüfen.';
+
+    /**
+     * Kam das Formular samt SEO-Karte vollständig an? Bricht die Ansicht vorher ab, würden leere Felder die gespeicherten
+     * Angaben löschen und noindex aufheben (4.4.6). Nur für die Editoren, nicht für andere Aufrufer von saveContentMeta().
+     *
+     * @param array<string, mixed> $post
+     */
+    public static function formIsComplete(array $post): bool
+    {
+        return !empty($post[self::FORM_COMPLETE_FIELD]);
+    }
+
     public function getContentMeta(string $contentType, int $contentId): array
     {
         return $this->metaService->getContentMeta($contentType, $contentId);

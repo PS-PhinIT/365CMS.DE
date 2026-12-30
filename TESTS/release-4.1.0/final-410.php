@@ -102,5 +102,5 @@ T::run('FUN-410-33: Importer-Zurücksetzen räumt abhängige Daten auf', static 
     T::check(str_contains($cleanup, "\$whole = array_merge(\$whole, ['post_category_rel', 'post_tag_rel', 'post_revisions', 'comments']);")
         && str_contains($cleanup, "\$whole[] = 'page_revisions';")
         && str_contains($cleanup, "\$this->cleanup_content_dependents(\$db, \$p, ['post', 'page']);"), 'Kategorien, Revisionen und Kommentare');
-    T::check(str_contains($cleanup, "\\CMS\\CacheManager::instance()->clear();") && str_contains($cleanup, "doAction('cms_importer_content_reset')"), 'Cache, Sitemaps und Hook');
+    T::check(str_contains($cleanup, "\\CMS\\CacheManager::instance()->clear();") && str_contains($cleanup, "doAction('cms_importer_content_reset', \$scope);"), 'Cache, Sitemaps und Hook');
 });

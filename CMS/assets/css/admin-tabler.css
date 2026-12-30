@@ -184,6 +184,16 @@
     --card-header-bg:           var(--cms-surface-soft);
 }
 
+/* Farbton je Bereich (4.4.6, AdminMenu\IconTone): Symbol der Seitenleiste, Zeile über dem Seitentitel, Kacheln, Kennzahlen.
+   Schriftfarben ≥ 4.5:1 auf Seitenleiste, Seitenhintergrund und der eigenen hellen Fläche. */
+.cms-tone-blue   { --cms-tone: #1d4ed8; --cms-tone-soft: #e3ecfe; }
+.cms-tone-teal   { --cms-tone: #0f5f59; --cms-tone-soft: #d9f5ef; }
+.cms-tone-violet { --cms-tone: #6d28d9; --cms-tone-soft: #efe9fe; }
+.cms-tone-rose   { --cms-tone: #b01744; --cms-tone-soft: #fee6ea; }
+.cms-tone-green  { --cms-tone: #166534; --cms-tone-soft: #dff6e6; }
+.cms-tone-amber  { --cms-tone: #8a3d0c; --cms-tone-soft: #fdeecb; }
+.cms-tone-cyan   { --cms-tone: #155e75; --cms-tone-soft: #d8f3f9; }
+
 /* Site-Akzente: header.php setzt die Akzentfarbe der aktiven Site (Einstellungen › MultiSites)
    per Nonce-Style auf html:root; ohne Site-Kontext gilt der Standard-Akzent oben. */
 
@@ -294,6 +304,16 @@ body.admin-body .text-muted,
 body.admin-body .page-pretitle,
 body.admin-body .form-text {
     color: var(--cms-admin-text-muted) !important;
+}
+
+body.admin-body [class*="cms-tone-"] .page-pretitle {
+    color: var(--cms-tone) !important;
+    font-weight: 600;
+}
+
+body.admin-body .avatar[class*="cms-tone-"] {
+    background: var(--cms-tone-soft) !important;
+    color: var(--cms-tone) !important;
 }
 
 body.admin-body .table-responsive {

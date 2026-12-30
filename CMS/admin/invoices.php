@@ -18,8 +18,12 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Auth;
+use CMS\Http\ListPagination;
 use CMS\Services\FeatureHooks\InvoiceHooks;
 use CMS\Services\Payments\InvoiceService;
+
+/** Höchstzahl der Bestellungen im Formular „Rechnung für Bestellung erstellen“. */
+const CMS_ADMIN_INVOICES_ORDER_LIMIT = 200;
 
 function cms_admin_invoices_can_access(): bool
 {
@@ -110,12 +114,15 @@ $sectionPageConfig = [
     'module_factory' => static fn (): InvoiceService => InvoiceService::getInstance(),
     'data_loader' => static function (InvoiceService $service): array {
         $query = is_string($_GET['q'] ?? null) ? mb_substr(trim((string) $_GET['q']), 0, 40) : '';
+        // 4.4.6: seitenweise statt fest der neuesten 200; ältere Rechnungen waren nur über ihre Nummer zu finden.
+        $paging = ListPagination::resolve($service->countInvoices(['q' => $query]), ListPagination::page($_GET['page'] ?? 1), ListPagination::perPage($_GET['per_page'] ?? null));
         $settings = $service->settings();
         $seller = $service->seller($settings);
 
         return [
-            'invoices' => $service->listInvoices(['q' => $query], 200),
-            'orders' => $service->ordersWithoutInvoice(50),
+            'invoices' => $service->listInvoices(['q' => $query], $paging['per_page'], $paging['offset']),
+            'pagination' => $paging,
+            'orders' => $service->ordersWithoutInvoice(CMS_ADMIN_INVOICES_ORDER_LIMIT),
             'settings' => $settings,
             'seller' => $seller,
             'seller_missing' => array_values(array_filter(

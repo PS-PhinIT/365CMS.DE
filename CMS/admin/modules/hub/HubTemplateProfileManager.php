@@ -10,6 +10,7 @@ require_once __DIR__ . '/HubTemplateProfileCatalog.php';
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\EditVersionGuard;
 
 final class HubTemplateProfileManager
 {
@@ -74,6 +75,7 @@ final class HubTemplateProfileManager
         $profiles = $this->getTemplateProfiles();
         $normalizedKey = $key !== null ? $this->sanitizeTemplateKey($key) : '';
         $template = null;
+        $version = isset($profiles[$normalizedKey]) ? EditVersionGuard::fingerprint($profiles[$normalizedKey]) : '';
 
         if ($normalizedKey !== '' && isset($profiles[$normalizedKey])) {
             $template = $profiles[$normalizedKey];
@@ -108,7 +110,7 @@ final class HubTemplateProfileManager
                 'colors' => [
                     'hero_start' => '#1e3a5f',
                     'hero_end' => '#0f2240',
-                    'accent' => '#0d9488',
+                    'accent' => '#0f766e',
                     'surface' => '#ffffff',
                     'card_background' => '#ffffff',
                     'card_text' => '#1e293b',
@@ -147,13 +149,102 @@ final class HubTemplateProfileManager
 
         return [
             'template' => $template,
+            'editVersion' => $version,
             'isNew' => $normalizedKey === '' || !isset($profiles[$normalizedKey]),
             'baseTemplateOptions' => HubTemplateProfileCatalog::getTemplateOptions(),
             'baseTemplateDefaults' => $this->buildDefaultTemplateProfiles(),
         ];
     }
 
+    /**
+     * Konfliktprüfung (4.4.6) vor dem Speichern; `template_draft` trägt abgelehnte Eingaben zurück ins Formular.
+     */
     public function saveTemplate(array $post): array
+    {
+        $key = $this->sanitizeTemplateKey((string) ($post['template_key'] ?? ''));
+        // Alle Vorlagen stehen in einer Einstellung: eine gemeinsame Sperre, Vergleich je Vorlage.
+        $result = $key === '' ? $this->persistTemplate($post) : EditVersionGuard::guardedSave('hub_templates', $post, function () use ($key): string {
+            $this->templateProfilesCache = null;
+            $profiles = $this->getTemplateProfiles();
+
+            return isset($profiles[$key]) ? EditVersionGuard::fingerprint($profiles[$key]) : '';
+        }, fn (): array => $this->persistTemplate($post));
+        if (empty($result['success'])) {
+            $base = (string) ($post['base_template'] ?? 'general-it');
+            $label = $this->sanitizePlainText((string) ($post['template_label'] ?? ''), 120);
+            $result['template_draft'] = ['label' => $label] + $this->normalizeTemplateProfile($key, $this->profileFromPost($label, $base, $post), null);
+        }
+
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    private function profileFromPost(string $label, string $baseTemplate, array $post): array
+    {
+        return [
+            'label' => $label,
+            'base_template' => $baseTemplate,
+            'summary' => $this->sanitizePlainText((string)($post['template_summary'] ?? ''), 600),
+            'meta' => [
+                'audience' => $this->sanitizePlainText((string)($post['template_meta_audience'] ?? ''), 120),
+                'owner' => $this->sanitizePlainText((string)($post['template_meta_owner'] ?? ''), 120),
+                'update_cycle' => $this->sanitizePlainText((string)($post['template_meta_update_cycle'] ?? ''), 120),
+                'focus' => $this->sanitizePlainText((string)($post['template_meta_focus'] ?? ''), 160),
+                'kpi' => $this->sanitizePlainText((string)($post['template_meta_kpi'] ?? ''), 120),
+            ],
+            'meta_labels' => [
+                'audience' => $this->sanitizePlainText((string)($post['template_label_audience'] ?? 'Zielgruppe'), 80),
+                'owner' => $this->sanitizePlainText((string)($post['template_label_owner'] ?? 'Verantwortlich'), 80),
+                'update_cycle' => $this->sanitizePlainText((string)($post['template_label_update_cycle'] ?? 'Update-Zyklus'), 80),
+                'focus' => $this->sanitizePlainText((string)($post['template_label_focus'] ?? 'Fokus'), 80),
+                'kpi' => $this->sanitizePlainText((string)($post['template_label_kpi'] ?? 'KPI'), 80),
+            ],
+            'navigation' => [
+                'toc_enabled' => !empty($post['template_toc_enabled']),
+            ],
+            'links' => \CMS\Json::decodeArray($this->normalizeJsonArray((string)($post['template_links_json'] ?? '[]'), 'link'), []),
+            'sections' => \CMS\Json::decodeArray($this->normalizeJsonArray((string)($post['template_sections_json'] ?? '[]'), 'section'), []),
+            'colors' => [
+                'hero_start' => $this->normalizeColor((string)($post['template_color_hero_start'] ?? '#1f2937'), '#1f2937'),
+                'hero_end' => $this->normalizeColor((string)($post['template_color_hero_end'] ?? '#0f172a'), '#0f172a'),
+                'accent' => $this->normalizeColor((string)($post['template_color_accent'] ?? '#2563eb'), '#2563eb'),
+                'surface' => $this->normalizeColor((string)($post['template_color_surface'] ?? '#ffffff'), '#ffffff'),
+                'card_background' => $this->normalizeColor((string)($post['template_color_card_background'] ?? '#ffffff'), '#ffffff'),
+                'card_text' => $this->normalizeColor((string)($post['template_color_card_text'] ?? '#0f172a'), '#0f172a'),
+                'section_background' => $this->normalizeColor((string)($post['template_color_section_background'] ?? '#ffffff'), '#ffffff'),
+                'table_header_start' => $this->normalizeColor((string)($post['template_color_table_header_start'] ?? $post['template_color_hero_start'] ?? '#1f2937'), '#1f2937'),
+                'table_header_end' => $this->normalizeColor((string)($post['template_color_table_header_end'] ?? $post['template_color_hero_end'] ?? '#0f172a'), '#0f172a'),
+            ],
+            'card_schema' => [
+                'columns' => $this->normalizeNumber((int)($post['template_card_columns'] ?? 2), 1, 3, 2),
+                'min_cards' => 1,
+                'max_cards' => 3,
+                'title_label' => $this->sanitizePlainText((string)($post['template_card_title_label'] ?? 'Titel'), 80),
+                'summary_label' => $this->sanitizePlainText((string)($post['template_card_summary_label'] ?? 'Kurzbeschreibung'), 80),
+                'badge_label' => $this->sanitizePlainText((string)($post['template_card_badge_label'] ?? 'Badge'), 80),
+                'meta_left_label' => $this->sanitizePlainText((string)($post['template_card_meta_left_label'] ?? 'Meta links'), 80),
+                'meta_right_label' => $this->sanitizePlainText((string)($post['template_card_meta_right_label'] ?? 'Meta rechts'), 80),
+                'image_label' => $this->sanitizePlainText((string)($post['template_card_image_label'] ?? 'Bild-URL'), 80),
+                'image_alt_label' => $this->sanitizePlainText((string)($post['template_card_image_alt_label'] ?? 'Bild-Alt'), 80),
+                'button_text_label' => $this->sanitizePlainText((string)($post['template_card_button_text_label'] ?? 'Button-Text'), 80),
+                'button_link_label' => $this->sanitizePlainText((string)($post['template_card_button_link_label'] ?? 'Button-Link'), 80),
+            ],
+            'card_design' => [
+                'layout' => $this->normalizeSetting((string)($post['hub_card_layout'] ?? 'standard'), ['standard', 'feature', 'compact'], 'standard'),
+                'image_position' => $this->normalizeSetting((string)($post['hub_card_image_position'] ?? 'top'), ['top', 'left', 'right'], 'top'),
+                'image_fit' => $this->normalizeSetting((string)($post['hub_card_image_fit'] ?? 'cover'), ['cover', 'contain'], 'cover'),
+                'image_ratio' => $this->normalizeSetting((string)($post['hub_card_image_ratio'] ?? 'wide'), ['wide', 'square', 'portrait'], 'wide'),
+                'meta_layout' => $this->normalizeSetting((string)($post['hub_card_meta_layout'] ?? 'split'), ['split', 'stacked'], 'split'),
+                'card_radius' => $this->normalizeNumber((int)($post['template_card_radius'] ?? 20), 0, 48, 20),
+                'card_row_gap' => $this->normalizeNumber((int)($post['template_card_row_gap'] ?? 30), 30, 160, 30),
+                'feature_image_width' => $this->normalizeNumber((int)($post['template_feature_image_width'] ?? 34), 20, 60, 34),
+                'feature_image_height' => $this->normalizeNumber((int)($post['template_feature_image_height'] ?? 260), 160, 520, 260),
+            ],
+            'starter_cards' => $this->normalizeStarterCards((string)($post['template_starter_cards_json'] ?? '[]')),
+        ];
+    }
+
+    private function persistTemplate(array $post): array
     {
         try {
             $profiles = $this->getTemplateProfiles();
@@ -177,67 +268,7 @@ final class HubTemplateProfileManager
 
             $previousProfile = isset($profiles[$key]) && is_array($profiles[$key]) ? $profiles[$key] : null;
 
-            $profiles[$key] = [
-                'label' => $label,
-                'base_template' => $baseTemplate,
-                'summary' => $this->sanitizePlainText((string)($post['template_summary'] ?? ''), 600),
-                'meta' => [
-                    'audience' => $this->sanitizePlainText((string)($post['template_meta_audience'] ?? ''), 120),
-                    'owner' => $this->sanitizePlainText((string)($post['template_meta_owner'] ?? ''), 120),
-                    'update_cycle' => $this->sanitizePlainText((string)($post['template_meta_update_cycle'] ?? ''), 120),
-                    'focus' => $this->sanitizePlainText((string)($post['template_meta_focus'] ?? ''), 160),
-                    'kpi' => $this->sanitizePlainText((string)($post['template_meta_kpi'] ?? ''), 120),
-                ],
-                'meta_labels' => [
-                    'audience' => $this->sanitizePlainText((string)($post['template_label_audience'] ?? 'Zielgruppe'), 80),
-                    'owner' => $this->sanitizePlainText((string)($post['template_label_owner'] ?? 'Verantwortlich'), 80),
-                    'update_cycle' => $this->sanitizePlainText((string)($post['template_label_update_cycle'] ?? 'Update-Zyklus'), 80),
-                    'focus' => $this->sanitizePlainText((string)($post['template_label_focus'] ?? 'Fokus'), 80),
-                    'kpi' => $this->sanitizePlainText((string)($post['template_label_kpi'] ?? 'KPI'), 80),
-                ],
-                'navigation' => [
-                    'toc_enabled' => !empty($post['template_toc_enabled']),
-                ],
-                'links' => \CMS\Json::decodeArray($this->normalizeJsonArray((string)($post['template_links_json'] ?? '[]'), 'link'), []),
-                'sections' => \CMS\Json::decodeArray($this->normalizeJsonArray((string)($post['template_sections_json'] ?? '[]'), 'section'), []),
-                'colors' => [
-                    'hero_start' => $this->normalizeColor((string)($post['template_color_hero_start'] ?? '#1f2937'), '#1f2937'),
-                    'hero_end' => $this->normalizeColor((string)($post['template_color_hero_end'] ?? '#0f172a'), '#0f172a'),
-                    'accent' => $this->normalizeColor((string)($post['template_color_accent'] ?? '#2563eb'), '#2563eb'),
-                    'surface' => $this->normalizeColor((string)($post['template_color_surface'] ?? '#ffffff'), '#ffffff'),
-                    'card_background' => $this->normalizeColor((string)($post['template_color_card_background'] ?? '#ffffff'), '#ffffff'),
-                    'card_text' => $this->normalizeColor((string)($post['template_color_card_text'] ?? '#0f172a'), '#0f172a'),
-                    'section_background' => $this->normalizeColor((string)($post['template_color_section_background'] ?? '#ffffff'), '#ffffff'),
-                    'table_header_start' => $this->normalizeColor((string)($post['template_color_table_header_start'] ?? $post['template_color_hero_start'] ?? '#1f2937'), '#1f2937'),
-                    'table_header_end' => $this->normalizeColor((string)($post['template_color_table_header_end'] ?? $post['template_color_hero_end'] ?? '#0f172a'), '#0f172a'),
-                ],
-                'card_schema' => [
-                    'columns' => $this->normalizeNumber((int)($post['template_card_columns'] ?? 2), 1, 3, 2),
-                    'min_cards' => 1,
-                    'max_cards' => 3,
-                    'title_label' => $this->sanitizePlainText((string)($post['template_card_title_label'] ?? 'Titel'), 80),
-                    'summary_label' => $this->sanitizePlainText((string)($post['template_card_summary_label'] ?? 'Kurzbeschreibung'), 80),
-                    'badge_label' => $this->sanitizePlainText((string)($post['template_card_badge_label'] ?? 'Badge'), 80),
-                    'meta_left_label' => $this->sanitizePlainText((string)($post['template_card_meta_left_label'] ?? 'Meta links'), 80),
-                    'meta_right_label' => $this->sanitizePlainText((string)($post['template_card_meta_right_label'] ?? 'Meta rechts'), 80),
-                    'image_label' => $this->sanitizePlainText((string)($post['template_card_image_label'] ?? 'Bild-URL'), 80),
-                    'image_alt_label' => $this->sanitizePlainText((string)($post['template_card_image_alt_label'] ?? 'Bild-Alt'), 80),
-                    'button_text_label' => $this->sanitizePlainText((string)($post['template_card_button_text_label'] ?? 'Button-Text'), 80),
-                    'button_link_label' => $this->sanitizePlainText((string)($post['template_card_button_link_label'] ?? 'Button-Link'), 80),
-                ],
-                'card_design' => [
-                    'layout' => $this->normalizeSetting((string)($post['hub_card_layout'] ?? 'standard'), ['standard', 'feature', 'compact'], 'standard'),
-                    'image_position' => $this->normalizeSetting((string)($post['hub_card_image_position'] ?? 'top'), ['top', 'left', 'right'], 'top'),
-                    'image_fit' => $this->normalizeSetting((string)($post['hub_card_image_fit'] ?? 'cover'), ['cover', 'contain'], 'cover'),
-                    'image_ratio' => $this->normalizeSetting((string)($post['hub_card_image_ratio'] ?? 'wide'), ['wide', 'square', 'portrait'], 'wide'),
-                    'meta_layout' => $this->normalizeSetting((string)($post['hub_card_meta_layout'] ?? 'split'), ['split', 'stacked'], 'split'),
-                    'card_radius' => $this->normalizeNumber((int)($post['template_card_radius'] ?? 20), 0, 48, 20),
-                    'card_row_gap' => $this->normalizeNumber((int)($post['template_card_row_gap'] ?? 30), 30, 160, 30),
-                    'feature_image_width' => $this->normalizeNumber((int)($post['template_feature_image_width'] ?? 34), 20, 60, 34),
-                    'feature_image_height' => $this->normalizeNumber((int)($post['template_feature_image_height'] ?? 260), 160, 520, 260),
-                ],
-                'starter_cards' => $this->normalizeStarterCards((string)($post['template_starter_cards_json'] ?? '[]')),
-            ];
+            $profiles[$key] = $this->profileFromPost($label, $baseTemplate, $post);
 
             $profiles[$key] = $this->normalizeTemplateProfile($key, $profiles[$key], $previousProfile);
 

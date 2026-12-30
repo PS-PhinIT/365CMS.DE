@@ -92,9 +92,12 @@ final class FormHooks
                 return $export;
             }
             try {
-                $entries = FormPrivacyService::collect((int) $userId, is_string($email) ? $email : '');
+                $entries = FormPrivacyService::collect((int) $userId, is_string($email) ? $email : '', $truncated);
                 if ($entries !== []) {
                     $export['form_submissions'] = $entries;
+                    if ($truncated) {
+                        $export['_truncated'] = [...(array) ($export['_truncated'] ?? []), 'form_submissions'];
+                    }
                 }
             } catch (\Throwable $e) {
                 \CMS\Logger::instance()->withChannel('forms')->warning('Selbstauskunft: Formulareingänge nicht ergänzt.', ['error' => $e->getMessage()]);

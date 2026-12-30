@@ -9,11 +9,11 @@
  * - Anfrage: `POST` JSON mit `X-365CMS-Event`, `X-365CMS-Delivery`, `X-365CMS-Timestamp` und
  *   `X-365CMS-Signature: v1=<hex HMAC-SHA256(secret, timestamp + "." + body)>`.
  * - Wiederholungen: 5 Versuche (nach 1, 5, 30, 120, 720 Minuten); 2xx = zugestellt; 410 = Empfänger sofort
- *   deaktivieren; 20 Fehlschläge in Folge = Empfänger deaktivieren.
+ *   deaktivieren; 20 Fehlschläge in Folge über mindestens 24 Stunden (4.4.6) = Empfänger deaktivieren.
  * - Zustellung über `Http\Client` (SSRF-Schutz), Timeout 10 s, Antwort höchstens 64 KB und nur der Status zählt.
  * - Audit 4.2.0 (AP-20.5), seit 4.3.4: Ein Lauf ({@see deliverDue()}) hält sein Zeitbudget ein. Gesunde Empfänger
- *   kommen zuerst, ein nicht antwortender Empfänger bekommt höchstens einen Versuch je Lauf, und das Zeitlimit einer
- *   Zustellung ist höchstens das Restbudget (mindestens 1 s).
+ *   kommen zuerst, ein gestörter Empfänger (seit 4.4.6 auch bei einer Fehlerantwort wie HTTP 503) bekommt höchstens einen
+ *   Fehlversuch je Lauf, und das Zeitlimit einer Zustellung ist höchstens das Restbudget (mindestens 1 s).
  * - Audit 4.2.0 (AP-08, 08.7), seit 4.3.4: Zustellungen, die {@see MAX_PENDING_DAYS} Tage nach dem Ereignis noch offen
  *   sind, werden aufgegeben statt verspätet gesendet und mit der Löschfrist entfernt. Beim Wiedereinschalten eines
  *   Empfängers gehen keine Zustellungen aus der inaktiven Zeit mehr hinaus.
@@ -53,6 +53,8 @@ final class WebhookService
     public const TEST_EVENT = 'webhook.test';
     public const RETRY_MINUTES = [1, 5, 30, 120, 720];
     public const MAX_CONSECUTIVE_FAILURES = 20;
+    /** (4.4.6) So lange muss die Störung mindestens dauern: Bei vielen Ereignissen sind 20 Fehlschläge nach Minuten erreicht. */
+    public const MIN_FAILURE_HOURS = 24;
     public const RESPONSE_LIMIT = 65536;
     public const TIMEOUT = 10;
     public const USER_AGENT = '365CMS-Webhooks/1.0';
@@ -81,8 +83,6 @@ final class WebhookService
      * @var \Closure(string, array<string, string>, string, int=): array{success: bool, status: int, error?: string}
      */
     private \Closure $transport;
-    /** Audit 4.2.0 (AP-20.5): Endete die letzte Zustellung ohne Antwort des Empfängers (Status 0, keine URL-Ablehnung)? */
-    private bool $lastTransportFailure = false;
     /** @var \Closure(): int */
     private \Closure $clock;
     /** @var \Closure(): string */
@@ -428,16 +428,22 @@ final class WebhookService
                 continue;
             }
             $uuid = ($this->uuid)();
+            // (4.4.6) Ungültiges UTF-8 ergäbe sonst einen leeren, gültig signierten Aufruf.
             $body = json_encode([
                 'id' => $uuid,
                 'event' => $event,
                 'created_at' => gmdate('c', ($this->clock)()),
                 'data' => $payload,
-            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            if (!is_string($body)) {
+                $this->logWarning('Webhook-Ereignis ' . $event . ' nicht eingereiht: Daten lassen sich nicht als JSON darstellen.', new \JsonException(json_last_error_msg()));
+
+                return $count;
+            }
             $this->db->execute(
                 "INSERT INTO {$this->prefix}webhook_deliveries (endpoint_id, delivery_uuid, event, payload_json, status, attempts, next_attempt_at, created_at)
                  VALUES (?, ?, ?, ?, 'pending', 0, ?, ?)",
-                [$endpointId, $uuid, $event, (string) $body, $now, $now]
+                [$endpointId, $uuid, $event, $body, $now, $now]
             );
             $count++;
         }
@@ -455,62 +461,71 @@ final class WebhookService
         $result = ['delivered' => 0, 'failed' => 0, 'dead' => 0];
         // Audit 4.2.0 (AP-08, 08.7): zu alte offene Zustellungen nie mehr senden.
         $this->expireStale();
-        // Audit 4.2.0 (AP-20.5): Empfänger ohne Fehlschläge zuerst, damit gestörte Empfänger gesunde nicht verdrängen.
-        $rows = $this->db->get_results(
-            "SELECT d.id, d.endpoint_id FROM {$this->prefix}webhook_deliveries d
-             JOIN {$this->prefix}webhook_endpoints e ON e.id = d.endpoint_id AND e.is_active = 1
-             WHERE d.status = 'pending' AND d.next_attempt_at <= ?
-             ORDER BY CASE WHEN e.consecutive_failures > 0 THEN 1 ELSE 0 END, d.next_attempt_at ASC, d.id ASC LIMIT " . max(1, min(500, $limit)),
-            [$this->now()]
-        ) ?: [];
-        // Release-Prüfung 4.1.0 (PERF, batch:4): Zeitbudget je Lauf (Rest bleibt fällig für den nächsten Cron) und
-        // keine weiteren Versuche an Empfänger, die während dieses Laufs deaktiviert wurden (410, 20 Fehlschläge).
+        // Release-Prüfung 4.1.0 (PERF, batch:4): Zeitbudget je Lauf (Rest bleibt fällig für den nächsten Cron).
         $budget = $timeBudgetSeconds ?? self::DELIVER_TIME_BUDGET_SECONDS;
         $startedAt = microtime(true);
-        $disabledEndpoints = [];
-        foreach ($rows as $row) {
-            $remaining = $budget - (microtime(true) - $startedAt);
-            if ($remaining <= 0) {
-                break;
+        $left = max(1, min(500, $limit));
+        $failing = [];
+        do {
+            $limited = $left;
+            $failed = count($failing);
+            $rows = $this->dueDeliveries($left, array_keys($failing));
+            foreach ($rows as $row) {
+                $endpointId = (int) $row->endpoint_id;
+                if (isset($failing[$endpointId])) {
+                    continue;
+                }
+                $remaining = $budget - (microtime(true) - $startedAt);
+                if ($remaining <= 0) {
+                    return $result;
+                }
+                $left--;
+                // Audit 4.2.0 (AP-20.5): Zeitlimit höchstens das Restbudget (mindestens 1 s), damit der Lauf nicht bis zu
+                // TIMEOUT Sekunden überzieht.
+                $outcome = $this->deliver((int) $row->id, (int) max(1, min(self::TIMEOUT, floor($remaining))));
+                if ($outcome === 'skipped') {
+                    continue;
+                }
+                $result[$outcome]++;
+                if ($outcome !== 'delivered') {
+                    // (4.4.6) Nach jedem Fehlschlag, nicht nur ohne Antwort: Die übrigen Zustellungen des Empfängers bleiben
+                    // fällig (kein Versuch gezählt) und kommen im nächsten Lauf.
+                    $failing[$endpointId] = true;
+                }
             }
-            $endpointId = (int) ($row->endpoint_id ?? 0);
-            if (isset($disabledEndpoints[$endpointId])) {
-                continue;
-            }
-            // Audit 4.2.0 (AP-20.5): Zeitlimit höchstens das Restbudget (mindestens 1 s), damit der Lauf nicht bis zu
-            // TIMEOUT Sekunden überzieht.
-            $this->lastTransportFailure = false;
-            $outcome = $this->deliver((int) $row->id, (int) max(1, min(self::TIMEOUT, floor($remaining))));
-            if ($this->lastTransportFailure) {
-                // Empfänger antwortet nicht: in diesem Lauf nicht noch einmal warten. Seine übrigen Zustellungen bleiben
-                // fällig (kein Versuch gezählt) und kommen im nächsten Lauf.
-                $disabledEndpoints[$endpointId] = true;
-            }
-            if ($outcome === 'skipped') {
-                continue;
-            }
-            $result[$outcome] = ($result[$outcome] ?? 0) + 1;
-            if ($outcome !== 'delivered' && !$this->isEndpointActive($endpointId)) {
-                $disabledEndpoints[$endpointId] = true;
-            }
-        }
+            // War die Liste voll und fiel ein Empfänger aus, können seine Zustellungen andere verdeckt haben: nachladen.
+        } while ($left > 0 && count($rows) >= $limited && count($failing) > $failed);
 
         return $result;
     }
 
-    /**
-     * Release-Prüfung 4.1.0 (PERF, batch:4): Ist der Empfänger (noch) aktiv? Nur nach einem Fehlschlag abgefragt.
-     */
-    private function isEndpointActive(int $endpointId): bool
+    /** Lief die Reihe schon vor dem Update auf 4.4.6, sagt updated_at nichts über ihren Beginn; eine gelungene Zustellung schon. */
+    private function deliveredSince(int $endpointId, string $since): bool
     {
-        if ($endpointId <= 0) {
-            return false;
-        }
-
         return (int) $this->db->get_var(
-            "SELECT is_active FROM {$this->prefix}webhook_endpoints WHERE id = ? LIMIT 1",
-            [$endpointId]
-        ) === 1;
+            "SELECT COUNT(*) FROM {$this->prefix}webhook_deliveries WHERE endpoint_id = ? AND delivered_at > ?",
+            [$endpointId, $since]
+        ) > 0;
+    }
+
+    /**
+     * Fällige Zustellungen; Audit 4.2.0 (AP-20.5): Empfänger ohne Fehlschläge zuerst, damit gestörte Empfänger gesunde nicht
+     * verdrängen.
+     *
+     * @param list<int> $without Empfänger, die in diesem Lauf schon gescheitert sind
+     * @return list<object>
+     */
+    private function dueDeliveries(int $limit, array $without): array
+    {
+        $exclude = $without !== [] ? ' AND d.endpoint_id NOT IN (' . implode(',', array_map('intval', $without)) . ')' : '';
+
+        return $this->db->get_results(
+            "SELECT d.id, d.endpoint_id FROM {$this->prefix}webhook_deliveries d
+             JOIN {$this->prefix}webhook_endpoints e ON e.id = d.endpoint_id AND e.is_active = 1
+             WHERE d.status = 'pending' AND d.next_attempt_at <= ?{$exclude}
+             ORDER BY CASE WHEN e.consecutive_failures > 0 THEN 1 ELSE 0 END, d.next_attempt_at ASC, d.id ASC LIMIT " . $limit,
+            [$this->now()]
+        ) ?: [];
     }
 
     /**
@@ -521,7 +536,6 @@ final class WebhookService
      */
     public function deliver(int $deliveryId, int $timeout = self::TIMEOUT): string
     {
-        $this->lastTransportFailure = false;
         $timeout = max(1, min(self::TIMEOUT, $timeout));
         // AP-12 INFO-9: übernehmen, bevor gesendet wird. Vorher lasen „Test senden“ im Adminbereich und ein gleichzeitiger
         // Cron-Lauf dieselbe ausstehende Zustellung und sendeten sie beide (praktisch nachgestellt in TESTS/webhooks).
@@ -562,7 +576,6 @@ final class WebhookService
             ? ($this->transport)((string) $endpoint->url, $headers, $body, $timeout)
             : ['success' => false, 'status' => 0, 'error' => $urlError];
         $status = (int) ($response['status'] ?? 0);
-        $this->lastTransportFailure = $urlError === null && $status === 0;
 
         if ($status >= 200 && $status < 300) {
             $this->db->execute(
@@ -705,9 +718,17 @@ final class WebhookService
             [$dead ? 'dead' : 'pending', $attempts, $status ?: null, mb_substr($error, 0, 500), $dead ? null : date('Y-m-d H:i:s', ($this->clock)() + $delay), (int) $delivery->id]
         );
         $endpointId = (int) $endpoint->id;
-        $this->db->execute("UPDATE {$this->prefix}webhook_endpoints SET consecutive_failures = consecutive_failures + 1 WHERE id = ?", [$endpointId]);
-        $failures = (int) $this->db->get_var("SELECT consecutive_failures FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$endpointId]);
-        if ($failures >= self::MAX_CONSECUTIVE_FAILURES) {
+        // (4.4.6) Der erste Fehlschlag einer Reihe setzt updated_at, daran misst sich die Dauer der Störung. Wer den Empfänger
+        // zwischendurch ändert, gibt ihm noch einmal die volle Frist. Reihenfolge: MySQL rechnet Zuweisungen von links.
+        $this->db->execute(
+            "UPDATE {$this->prefix}webhook_endpoints
+             SET updated_at = CASE WHEN consecutive_failures = 0 THEN ? ELSE updated_at END, consecutive_failures = consecutive_failures + 1 WHERE id = ?",
+            [$this->now(), $endpointId]
+        );
+        $state = $this->db->get_row("SELECT consecutive_failures, updated_at FROM {$this->prefix}webhook_endpoints WHERE id = ?", [$endpointId]);
+        $failures = (int) ($state->consecutive_failures ?? 0);
+        $since = date('Y-m-d H:i:s', ($this->clock)() - self::MIN_FAILURE_HOURS * 3600);
+        if ($failures >= self::MAX_CONSECUTIVE_FAILURES && (string) ($state->updated_at ?? '') <= $since && !$this->deliveredSince($endpointId, $since)) {
             $this->disableEndpoint($endpointId, sprintf('%d Fehlschläge in Folge.', $failures));
         }
 

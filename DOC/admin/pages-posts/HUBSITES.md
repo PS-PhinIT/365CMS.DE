@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Hub-Sites
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/hub-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_hub_sites`
 
 ## English (summary)
@@ -62,6 +62,8 @@ Leere Design-Felder übernehmen die Werte des gewählten Template-Profils. Mit �
 
 ### Hinweise
 
+- Tabellen und Hub-Sites teilen sich die Slugs. Heißt eine Tabelle schon `azure`, bekommt die Hub-Site `azure-2`.
+- Hat jemand anderes die Hub-Site oder das Template inzwischen geändert, fragt das Speichern nach, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten).
 - Hub-Sites erscheinen nicht in der Tabellenliste unter `/admin/site-tables`.
 - Beim Löschen einer Hub-Site sollten verweisende Menüs und Weiterleitungen geprüft werden (`/admin/redirect-manager`).
 

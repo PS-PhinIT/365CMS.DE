@@ -1,6 +1,6 @@
 # 365CMS: Admin: Import/Export von Inhalten
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -9,7 +9,8 @@ media, forms, pages, posts and hub sites as a ZIP archive and imports such an ar
 export runs in steps; the archive is kept for 48 hours in private storage. The import validates the upload (structure,
 file names, size, schema version, SHA-256 checksums), shows a preview with new, existing and invalid entries and then
 imports with a conflict strategy (skip, overwrite, create additionally), optional draft status and author mapping.
-There is no target site: content is imported into the installation.
+There is no target site: content is imported into the installation. Since 4.4.6 pages and posts carry SEO data, expiry and
+review dates; categories, tags and embedded tables are matched by address, and overwriting stores a revision first.
 
 ## Deutsch
 
@@ -21,7 +22,8 @@ There is no target site: content is imported into the installation.
 3. *ZIP herunterladen*. Das Archiv liegt 48 Stunden im privaten Speicher (`exchange/exports/`) und wird danach vom
    täglichen Cron gelöscht.
 
-Inhalte im Papierkorb werden nie exportiert.
+Inhalte im Papierkorb werden nie exportiert. Der Export hat keine Obergrenze. Überschreitet das Archiv die Grenzen des Imports
+(siehe unten), nennt das Ergebnis sie seit 4.4.6; dann in mehreren Paketen exportieren.
 
 ### Archivformat
 
@@ -44,9 +46,11 @@ files/media/<pfad>       Mediendateien (ohne Vorschaubilder; sie werden beim Imp
 3. Optionen:
    - **Bei vorhandenen Einträgen:** überspringen, überschreiben oder zusätzlich anlegen (neue Adresse `-2` bzw.
      Dateiname `-2`).
-   - **Als Entwurf importieren** (Seiten und Beiträge, Standard an).
+   - **Als Entwurf importieren** (Seiten und Beiträge, Standard an). Ohne diese Option kommen Seiten mit einem
+     Veröffentlichungsdatum in der Zukunft seit 4.4.6 trotzdem als Entwurf ohne Datum an (Hinweis im Ergebnis), weil Seiten
+     keinen Termin kennen und sonst sofort öffentlich wären. Beiträge behalten ihren Termin.
    - **Autoren zuordnen:** Autoren aus dem Archiv einem Benutzer zuordnen, Standard ist der importierende Benutzer.
-4. *Import starten*: Reihenfolge Kategorien → Schlagwörter → Medien → Formulare → Seiten/Beiträge → Hub-Sites; je
+4. *Import starten*: Reihenfolge Kategorien → Schlagwörter → Medien → Hub-Sites und Tabellen → Formulare → Seiten/Beiträge; je
    Schritt 25 Datensätze. Danach zeigt die Seite das Ergebnis je Typ und alle Meldungen.
 
 Scheitert der Abruf des Ergebnisses (abgelaufene Sitzung, Fehlerseite statt JSON, Meldung des Servers wie „Auftrag
@@ -57,8 +61,24 @@ Konfliktschlüssel: Slug (Kategorien, Schlagwörter, Seiten, Beiträge), Adresse
 (Medien). Kategorien- und Medienverweise werden auf die neuen IDs bzw. Adressen umgeschrieben, Editor.js-Inhalte beim
 Import erneut bereinigt. Domains von Hub-Sites werden nicht übernommen und im Ergebnis genannt. Beim Überschreiben
 behält eine bestehende Hub-Site ihre eigenen Domains (bis 4.3.5 wurden sie geleert, die Produktivdomain lieferte die
-Hub-Site danach nicht mehr). Enthält ein Paket für eine Hub-Site oder Tabelle ungültiges JSON in `columns_json`,
+Hub-Site danach nicht mehr). Eine Hub-Site überschreibt keine Tabelle gleicher Adresse und umgekehrt; der Eintrag bekommt
+eine freie Adresse. Enthält ein Paket für eine Hub-Site oder Tabelle ungültiges JSON in `columns_json`,
 `rows_json` oder `settings_json`, scheitert dieser Datensatz mit Meldung; die vorhandene Zeile bleibt unverändert.
+
+### Seiten und Beiträge (seit 4.4.6)
+
+- **SEO:** noindex/nofollow, Canonical, Social-Angaben, Fokuswort und Schema reisen mit. Ein Canonical auf die Quelladresse wird
+  auf diese Website umgeschrieben. Ablauf- und Wiedervorlagedatum kommen ebenfalls mit.
+- **Kategorien und Schlagwörter** werden über ihre Adresse zugeordnet, auch wenn das Paket sie nicht enthält. Fehlt ein Begriff
+  hier, nennt ihn das Ergebnis; ist keiner bekannt, bleibt die vorhandene Zuordnung stehen.
+- **Tabellen im Text** (`[site-table id="…"]`) erhalten die Nummer, die die Tabelle hier hat: die importierte, sonst die mit
+  derselben Adresse. Gibt es sie nicht, wird die Nummer 0, die Stelle bleibt leer, und das Ergebnis nennt die Tabelle.
+- **Wiederverwendbare Blöcke** werden nicht mitgenommen. Das Ergebnis nennt ihre Nummern, damit Du sie von Hand anlegst.
+- **Überschreiben** legt vorher eine Revision mit dem bisherigen Stand an.
+
+Das Ergebnis führt höchstens 20 solcher Hinweise einzeln auf und zählt die übrigen; Fehlermeldungen bleiben davon unberührt.
+
+Pakete älterer Versionen lassen sich weiter importieren. SEO-Angaben und Termine, die darin fehlen, bleiben beim Überschreiben stehen.
 
 ### Sicherheit
 

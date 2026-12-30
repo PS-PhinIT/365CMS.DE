@@ -6,6 +6,7 @@ namespace CMS\Ops;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
 use CMS\Logger;
+use CMS\Services\Backup\RestoreJournal;
 use CMS\Services\BackupService;
 use CMS\Services\CronRunnerService;
 use CMS\Services\OptionStore;
@@ -85,7 +86,10 @@ final class Preflight
                         : (string) ABSPATH))],
                     'paths' => self::pathRows(self::runtimePathRequirements(self::PROFILE_PATHS[$profile])),
                     'schema' => [self::schemaRow()],
-                    'update_lock' => [self::updateLockRow(self::updateLockUntil())],
+                    'update_lock' => [self::updateLockRow(
+                        // 4.4.6: Sperre eines abgebrochenen Datenbank-Imports; die Wiederherstellung löst sie auf und darf starten.
+                        $profile === 'backup' && RestoreJournal::interrupted() ? 0 : self::updateLockUntil()
+                    )],
                     'update_swap' => [self::updateSwapRow(is_file(UpdateService::swapJournalPath()), UpdateService::findUpdateWorkdirs())],
                     'htaccess_backup' => [self::htaccessBackupRow(UpdateService::findHtaccessBackups())],
                     'cron_user' => [self::cronUserRow(self::lastCronRootRunAt())],

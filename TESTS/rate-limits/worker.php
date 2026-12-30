@@ -86,9 +86,17 @@ $result = match ((string) $job['action']) {
 
         return true;
     })(),
-    'check-only' => (static function () use ($ip, $args): bool {
+    'check-only' => (static function () use ($ip, $args, $job): bool {
         $allowed = Security::checkDbRateLimit($ip, (string) $args['action'], (int) $args['max'], (int) $args['window']);
-        usleep((int) ($args['sleep'] ?? 0) * 1000);
+        // Reservierung halten, bis alle geprüft haben: Die Überschneidung hängt damit nicht von der Last des Rechners ab.
+        touch($job['ready'] . '-checked');
+        $deadline = microtime(true) + 30;
+        while (count(glob(dirname((string) $job['ready']) . '/ready*-checked') ?: []) < (int) $args['hold_for']) {
+            if (microtime(true) > $deadline) {
+                throw new RuntimeException('Nicht alle Prozesse haben geprüft.');
+            }
+            usleep(2000);
+        }
 
         return $allowed;
     })(),

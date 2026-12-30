@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Anti-Spam
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/antispam` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_antispam` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -26,6 +26,8 @@ Nur wenn `antispam_enabled = 1` (ab Werk, siehe Standardwerte):
 Jede Ablehnung wird mit Grund (`honeypot`, `missing_timestamp`, `minimum_time`, `empty_user_agent`, `max_links`, `blacklist`, `known_spammer`) protokolliert und ist im Sicherheits-Log sichtbar.
 
 **Standardwerte**, solange nichts gespeichert wurde: AntiSpam an (bis 4.2.11 aus, dann lief jede Einsendung ungeprüft durch), Honeypot an, Mindestzeit 3 s, leerer User-Agent wird blockiert, höchstens 3 Links. Wer AntiSpam ausdrücklich ausgeschaltet und gespeichert hat, behält diese Einstellung. Seit 4.0.0 zeigt das Formular genau diese wirksamen Werte; vorher waren Honeypot und User-Agent-Prüfung im Formular nicht angehakt und wurden beim ersten Speichern ausgeschaltet. Ein gespeicherter Wert `0` bei Mindestzeit oder Link-Limit wird als `0` angezeigt und bleibt beim nächsten Speichern erhalten (vorher erschien `3`, und ein erneutes Speichern schaltete die Prüfung wieder ein).
+
+Seit 4.4.6 behält ein geleertes oder unbrauchbares Zahlenfeld den gespeicherten Wert, und IP-Einträge der Blacklist gelten unabhängig von der Schreibweise der Adresse.
 
 Der Prüfpunkt *AntiSpam Runtime aktiv* im [Sicherheits-Audit](SECURITY-AUDIT.md) warnt, solange AntiSpam ausgeschaltet ist, aber Kommentare oder Kontaktformulare aktiv sind.
 

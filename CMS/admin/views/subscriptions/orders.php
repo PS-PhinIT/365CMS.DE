@@ -19,6 +19,10 @@ $usageExportUrl = $ordersBaseUrl . '?export=usage';
 $assignments  = $data['assignments'] ?? [];
 $plans        = $data['plans'] ?? [];
 $users        = $data['users'] ?? [];
+$usersTotal   = max(count($users), (int) ($data['users_total'] ?? 0));
+$assignmentsPagination = is_array($data['assignments_pagination'] ?? null) && $data['assignments_pagination'] !== []
+    ? $data['assignments_pagination']
+    : \CMS\Http\ListPagination::resolve(count($assignments), 1, max(1, count($assignments)));
 $renewalInsights = is_array($data['renewal_insights'] ?? null) ? $data['renewal_insights'] : [];
 $renewalItems = is_array($renewalInsights['items'] ?? null) ? $renewalInsights['items'] : [];
 $renewalCounts = is_array($renewalInsights['counts'] ?? null) ? $renewalInsights['counts'] : [];
@@ -131,8 +135,15 @@ $renderOrderDeleteForm = static function (string $csrfToken, int $orderId, strin
 };
 // Audit 4.3.6 (PERF-13): nur die Felder, die admin-subscriptions.js für „Paket zuweisen“ liest (vorher die ganze Bestellung samt
 // Kontaktdaten je Zeile im HTML).
+$userOptionLabel = static function (array $user): string {
+    $primary = (string) ($user['username'] ?: ($user['display_name'] ?: $user['email']));
+    $email = !empty($user['email']) ? ' (' . (string) $user['email'] . ')' : '';
+
+    return $primary . $email;
+};
 $orderAssignPayload = static fn (array $order): string => htmlspecialchars((string) json_encode([
     'user_id' => (int) ($order['user_id'] ?? 0),
+    'user_label' => $userOptionLabel(['username' => $order['username'] ?? '', 'display_name' => '', 'email' => $order['user_email'] ?? '']),
     'plan_id' => (int) ($order['plan_id'] ?? 0),
     'package_id' => (int) ($order['package_id'] ?? 0),
     'linked_plan_id' => (int) ($order['linked_plan_id'] ?? 0),
@@ -196,12 +207,6 @@ $assignmentRangeLabel = static function (array $assignment) use ($formatDate): a
     $endDate = !empty($assignment['end_date']) ? 'bis ' . $formatDate((string) $assignment['end_date']) : '';
 
     return ['start' => $startDate, 'end' => $endDate];
-};
-$userOptionLabel = static function (array $user): string {
-    $primary = (string) ($user['username'] ?: ($user['display_name'] ?: $user['email']));
-    $email = !empty($user['email']) ? ' (' . (string) $user['email'] . ')' : '';
-
-    return $primary . $email;
 };
 $planOptionLabel = static function (array $plan) use ($formatAmount): string {
     $label = (string) ($plan['name'] ?? '–');
@@ -506,14 +511,14 @@ $assignCycleOptions = array_map(
             // Audit 4.3.6 (PERF-03, PERF-13): serverseitig blättern statt fest der neuesten 200 Bestellungen.
             $listPagination = $ordersPagination;
             $listPaginationUrl = $ordersBaseUrl;
-            $listPaginationQuery = ['status' => (string) $statusFilter];
+            $listPaginationQuery = ['status' => (string) $statusFilter, 'assignments_page' => (int) $assignmentsPagination['page'] > 1 ? (int) $assignmentsPagination['page'] : ''];
             $listPaginationSizes = \CMS\Http\ListPagination::PAGE_SIZES;
             $listPaginationLabel = 'Bestellungen';
             require __DIR__ . '/../partials/list-pagination.php';
             ?>
         </div>
 
-        <div class="card">
+        <div class="card" id="assignments">
             <div class="card-header">
                 <h3 class="card-title">Aktive Zuweisungen</h3>
             </div>
@@ -559,6 +564,20 @@ $assignCycleOptions = array_map(
                     </tbody>
                 </table>
             </div>
+            <?php
+            $listPagination = $assignmentsPagination;
+            $listPaginationUrl = $ordersBaseUrl;
+            $listPaginationQuery = [
+                'status' => (string) $statusFilter,
+                'per_page' => (int) $ordersPagination['per_page'] !== \CMS\Http\ListPagination::PAGE_SIZES[0] ? (int) $ordersPagination['per_page'] : '',
+                'page' => (int) $ordersPagination['page'] > 1 ? (int) $ordersPagination['page'] : '',
+            ];
+            $listPaginationSizes = [];
+            $listPaginationLabel = 'Zuweisungen';
+            $listPaginationParam = 'assignments_page';
+            $listPaginationAnchor = 'assignments';
+            require __DIR__ . '/../partials/list-pagination.php';
+            ?>
             <form method="post" id="endSubscriptionForm" data-confirm-title="Abo beenden" data-confirm-message="Das Abo endet sofort, eine wiederkehrende Zahlung beim Anbieter ebenfalls. Bereits bezahlte Beträge werden nicht erstattet." data-confirm-text="Abo beenden" data-confirm-class="btn-danger">
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) $csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                 <input type="hidden" name="action" value="end_subscription">
@@ -578,6 +597,13 @@ $assignCycleOptions = array_map(
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
                 </div>
                 <div class="modal-body">
+                    <?php if ($usersTotal > count($users)): ?>
+                        <div class="mb-3">
+                            <label class="form-label" for="assign-user-search">Benutzer suchen</label>
+                            <input type="search" class="form-control" id="assign-user-search" maxlength="100" autocomplete="off" data-url="<?= htmlspecialchars($ordersBaseUrl, ENT_QUOTES, 'UTF-8') ?>" aria-describedby="assign-user-search-status">
+                            <div class="form-hint" id="assign-user-search-status" role="status">Die Auswahl zeigt <?= count($users) ?> von <?= $usersTotal ?> Konten. Alle anderen findest Du über Benutzername, Anzeigename oder E-Mail-Adresse.</div>
+                        </div>
+                    <?php endif; ?>
                     <?php $renderSelectField('mb-3', 'Benutzer', 'user_id', 'assign-user', $assignUserOptions, true); ?>
                     <?php $renderSelectField('mb-3', 'Paket', 'plan_id', 'assign-plan', $assignPlanOptions, true); ?>
                     <?php $renderSelectField('mb-0', 'Abrechnungsintervall', 'billing_cycle', 'assign-cycle', $assignCycleOptions); ?>

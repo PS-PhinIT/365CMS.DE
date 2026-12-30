@@ -121,5 +121,6 @@ $advancedSeoPanel = $advancedSeoPanel ?? [];
                 <input type="text" class="form-control" id="<?php echo htmlspecialchars((string)($advancedSeoPanel['twitterImageId'] ?? '')); ?>" name="twitter_image" value="<?php echo htmlspecialchars((string)($advancedSeoPanel['twitterImageValue'] ?? '')); ?>">
             </div>
         </div>
+        <input type="hidden" name="<?php echo \CMS\Services\SEOService::FORM_COMPLETE_FIELD; ?>" value="1">
     </div>
 </details>

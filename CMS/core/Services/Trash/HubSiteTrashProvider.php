@@ -350,13 +350,13 @@ final class HubSiteTrashProvider implements TrashableProvider
         return [$where, $params];
     }
 
-    /** Slug belegt durch eine andere Hub-Site (auch im Papierkorb) oder eine Seite? */
+    /** Slug belegt durch eine andere Hub-Site (auch im Papierkorb), eine Tabelle (gemeinsamer Index auf table_slug) oder eine Seite? */
     private function isSlugTaken(string $slug, int $ignoreId): bool
     {
         $hubTaken = $this->db->get_var(
             "SELECT s.id FROM {$this->prefix}site_tables s
-             WHERE s.id <> ? AND " . self::HUB_WHERE . "
-               AND (s.table_slug = ? OR JSON_UNQUOTE(JSON_EXTRACT(s.settings_json, '$.hub_slug')) = ?)
+             WHERE s.id <> ?
+               AND (s.table_slug = ? OR (" . self::HUB_WHERE . " AND JSON_UNQUOTE(JSON_EXTRACT(s.settings_json, '$.hub_slug')) = ?))
              LIMIT 1",
             [$ignoreId, $slug, $slug]
         );

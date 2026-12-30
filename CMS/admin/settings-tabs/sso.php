@@ -38,7 +38,7 @@ $ssoKnownRoles = array_map('strval', array_keys($ssoRoles));
 $ssoMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($ssoMethod === 'POST' && (string) ($_POST['form'] ?? '') === 'sso_settings') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_SSO_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_SSO_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         $input = $_POST;
@@ -87,7 +87,7 @@ if ($ssoMethod === 'POST' && (string) ($_POST['form'] ?? '') === 'sso_settings')
 }
 
 if ($ssoMethod === 'POST' && (string) ($_POST['form'] ?? '') === 'sso_test') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_SSO_TEST_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_SSO_TEST_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         $testSettings = EntraSettings::load($ssoKnownRoles);

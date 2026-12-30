@@ -15,6 +15,9 @@ if (!defined('ABSPATH')) {
  *   $listPaginationQuery   aktuelle Filter (ohne page), z. B. ['status' => 'draft']
  *   $listPaginationSizes   wählbare Seitengrößen (leer = keine Auswahl)
  *   $listPaginationLabel   Bezeichnung der Einträge für den Bereichstext, z. B. 'Beiträge'
+ *   $listPaginationParam   optional: Name des Seitenparameters für eine zweite Liste auf derselben Seite (Standard `page`)
+ *   $listPaginationAnchor  optional: Sprungziel der Liste ohne `#`
+ * Beide optionalen Angaben gelten nur für diesen Aufruf.
  */
 
 $lpData = is_array($listPagination ?? null) ? $listPagination : [];
@@ -27,17 +30,20 @@ $lpQuery = array_filter(is_array($listPaginationQuery ?? null) ? $listPagination
 $lpSizes = is_array($listPaginationSizes ?? null) ? array_values(array_map('intval', $listPaginationSizes)) : [];
 $lpLabel = (string) ($listPaginationLabel ?? 'Einträge');
 $lpDefaultSize = $lpSizes[0] ?? $lpPerPage;
-$lpUrl = static function (int $page, ?int $perPage = null) use ($lpBase, $lpQuery, $lpPerPage, $lpDefaultSize): string {
+$lpParam = is_string($listPaginationParam ?? null) && $listPaginationParam !== '' ? $listPaginationParam : 'page';
+$lpAnchor = is_string($listPaginationAnchor ?? null) && $listPaginationAnchor !== '' ? '#' . $listPaginationAnchor : '';
+unset($listPaginationParam, $listPaginationAnchor);
+$lpUrl = static function (int $page, ?int $perPage = null) use ($lpBase, $lpQuery, $lpPerPage, $lpDefaultSize, $lpParam, $lpAnchor): string {
     $query = $lpQuery;
     $size = $perPage ?? $lpPerPage;
     if ($size !== $lpDefaultSize) {
         $query['per_page'] = $size;
     }
     if ($page > 1) {
-        $query['page'] = $page;
+        $query[$lpParam] = $page;
     }
 
-    return $lpBase . ($query !== [] ? '?' . http_build_query($query) : '');
+    return $lpBase . ($query !== [] ? '?' . http_build_query($query) : '') . $lpAnchor;
 };
 $lpFrom = $lpTotal === 0 ? 0 : ($lpPage - 1) * $lpPerPage + 1;
 $lpTo = min($lpTotal, $lpPage * $lpPerPage);

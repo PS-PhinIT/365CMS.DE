@@ -145,6 +145,10 @@ final class ContentMediaPlacementService
             if ($normalizedPath === '' || !str_starts_with($normalizedPath, $baseFolder . '/temp/')) {
                 continue;
             }
+            // Nur Dateien: In einem Ordner liegen auch Uploads anderer noch nicht gespeicherter Entwürfe (4.4.6).
+            if (is_dir(rtrim((string) UPLOAD_PATH, '/\\') . '/' . $normalizedPath)) {
+                continue;
+            }
 
             $normalizedSources[$normalizedPath] = true;
         }

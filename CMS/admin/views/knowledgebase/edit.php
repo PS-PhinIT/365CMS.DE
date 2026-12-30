@@ -52,6 +52,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
     <input type="hidden" name="csrf_token" value="<?= $kbE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_entry">
     <input type="hidden" name="entry_id" value="<?= $kbIsNew ? 0 : (int) ($kbEntry['id'] ?? 0) ?>">
+    <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEntry['id'] ?? 0)])) ?>
 
     <div class="row g-4">
         <div class="col-xl-8">

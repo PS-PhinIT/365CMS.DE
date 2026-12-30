@@ -1,6 +1,6 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -29,13 +29,15 @@ Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *E
 
 ### Zugriff
 
-`public`, `logged_in`, `roles` (gewählte Rollen) oder `member` (aktive Mitgliedschaft, optional bestimmte Pakete). Besucher ohne Zugriff sehen in Block und Einzelseite ein Schloss und einen Hinweis, nie eine Datei-Adresse; die Auslieferung leitet zur Anmeldung um bzw. antwortet mit 403. Wer `manage_downloads` hat, hat immer Zugriff. Filter: `cms_download_access`.
+`public`, `logged_in`, `roles` (gewählte Rollen) oder `member` (aktive Mitgliedschaft, optional bestimmte Pakete). Besucher ohne Zugriff sehen in Block und Einzelseite ein Schloss und einen Hinweis, nie eine Datei-Adresse; die Auslieferung leitet zur Anmeldung um bzw. antwortet mit 403. Wer `manage_downloads` hat, hat immer Zugriff. Wird ein Paket deaktiviert oder gelöscht, bleibt die Beschränkung bestehen; der Editor zeigt es weiter angehakt mit „(deaktiviert)“ bzw. „(nicht vorhanden)“, bis Du es selbst abwählst (seit 4.4.6). Ohne Auswahl genügt jede aktive Mitgliedschaft. Filter: `cms_download_access`.
 
 ### Auslieferung und Zählung
 
 - Nur über `/download/<slug>[/<version>]`: realpath-geprüft aus dem privaten Speicher, `Content-Disposition: attachment`, Range (206), `X-Robots-Tag: noindex`. Die frühere Plugin-Adresse `/downloads/file/<slug>` leitet per 301 um.
 - Externe Ziele: optional Hinweisseite mit 15 Minuten gültigem, signiertem Link; Domains lassen sich einschränken.
 - Gezählt wird ohne Personendaten: keine IP, Bot-Filter, Zusammenfassen wiederholter Abrufe über einen Schlüssel-Hash (nach 24 h gelöscht), Quellseite nur als signierter Typ/ID-Parameter aus dem Block. Rohzeilen werden täglich zu Tageswerten verdichtet; die Aufbewahrungsregel `downloads.events` löscht sie nach der eingestellten Frist (*Löschfristen*).
+
+Seit 4.4.6 stehen veröffentlichte, für alle freigegebene Downloads ohne `noindex` samt Übersicht in der Sitemap (`plugins.xml`).
 
 ### Editor.js-Block „Download“
 

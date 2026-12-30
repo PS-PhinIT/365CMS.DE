@@ -30,7 +30,7 @@ $save = static function (string $jar, string $kind, array $fields) use ($site): 
     $url = '/admin/' . $kind . 's?action=edit' . (isset($fields['id']) ? '&id=' . $fields['id'] : '');
     $token = LiveSite::csrfToken($site->request($url, $jar)['body'], 'id="' . $kind . 'Form"');
 
-    return $site->request($url, $jar, ['csrf_token' => $token, 'action' => 'save', 'editor_locale' => 'de', 'content' => ''] + $fields);
+    return $site->request($url, $jar, ['csrf_token' => $token, 'action' => 'save', 'editor_locale' => 'de', 'content' => '', 'seo_form_complete' => '1'] + $fields);
 };
 
 T::run('Neuer Inhalt unter einer früher umbenannten Adresse ist erreichbar', static function () use ($site, $pdo, $admin, $save, $complete): void {

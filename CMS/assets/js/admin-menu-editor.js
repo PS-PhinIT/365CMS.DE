@@ -292,7 +292,11 @@
                     return;
                 }
 
-                setFormSubmitting(form, true);
+                // Erst nach dem Absenden sperren: Ein gesperrter Button fehlt sonst in den Formulardaten („Trotzdem speichern“).
+                form.dataset.submitting = '1';
+                window.setTimeout(function () {
+                    setFormSubmitting(form, true);
+                }, 0);
             });
         }
 

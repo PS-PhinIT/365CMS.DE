@@ -23,6 +23,7 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Payments\InvoiceService;
+use CMS\Services\Payments\UnpaidOrders;
 use CMS\Services\Retention\RetentionRule;
 
 if (!defined('ABSPATH')) {
@@ -32,6 +33,7 @@ if (!defined('ABSPATH')) {
 final class InvoiceHooks
 {
     public const RETENTION_RULE = 'invoices.archive';
+    public const UNPAID_ORDERS_RULE = 'orders.unpaid';
     public const MEMBER_LIST_ROUTE = '/member/subscription/invoices';
     public const MEMBER_DOWNLOAD_ROUTE = '/member/invoices/:id';
 
@@ -56,10 +58,18 @@ final class InvoiceHooks
 
         // Rechnungen bleiben erhalten (Aufbewahrungspflicht); Löschungen setzen nur den Sperrvermerk.
         Hooks::addAction('dsgvo_delete_data', static function (mixed $userId = null, mixed $email = null): void {
-            self::guard(static function () use ($userId): void {
-                $count = InvoiceService::getInstance()->restrictForUser(is_numeric($userId) ? (int) $userId : 0);
+            $id = is_numeric($userId) ? (int) $userId : 0;
+            $address = is_string($email) ? $email : '';
+            self::guard(static function () use ($id, $address): void {
+                $count = InvoiceService::getInstance()->restrictForUser($id, $address);
                 if ($count > 0) {
-                    \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_USER, 'invoices.privacy.restrict', 'DSGVO-Löschung: Rechnungen gesperrt statt gelöscht (Aufbewahrungspflicht)', 'invoice', null, ['count' => $count, 'user_id' => (int) $userId], 'warning');
+                    \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_USER, 'invoices.privacy.restrict', 'DSGVO-Löschung: Rechnungen gesperrt statt gelöscht (Aufbewahrungspflicht)', 'invoice', null, ['count' => $count, 'user_id' => $id], 'warning');
+                }
+            });
+            self::guard(static function () use ($id, $address): void {
+                $count = UnpaidOrders::eraseForUser($id, $address);
+                if ($count > 0) {
+                    \CMS\AuditLogger::instance()->log(\CMS\AuditLogger::CAT_USER, 'orders.privacy.erase', 'DSGVO-Löschung: nie bezahlte Bestellungen gelöscht', 'order', null, ['count' => $count, 'user_id' => $id], 'warning');
                 }
             });
         });
@@ -175,6 +185,18 @@ final class InvoiceHooks
             static fn (): int => 0,
             static fn (): int => 0,
             '/admin/invoices',
+        ));
+        DataRetentionService::registerRule(new RetentionRule(
+            self::UNPAID_ORDERS_RULE,
+            RetentionRule::text('retention.rule.' . self::UNPAID_ORDERS_RULE, 'Nie bezahlte Bestellungen'),
+            RetentionRule::text(
+                'retention.rule.' . self::UNPAID_ORDERS_RULE . '_desc',
+                'Stornierte, fehlgeschlagene und abgebrochene Online-Bestellungen ohne Zahlung und ohne Rechnung. Offene Käufe auf Rechnung bleiben.'
+            ),
+            static fn (): int => UnpaidOrders::days(),
+            static fn (): int => UnpaidOrders::countDue(),
+            static fn (): int => UnpaidOrders::prune(),
+            '/admin/packages',
         ));
     }
 

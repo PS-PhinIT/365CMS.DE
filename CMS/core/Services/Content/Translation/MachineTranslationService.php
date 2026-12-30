@@ -3,12 +3,14 @@
  * Übersetzen mit einem Übersetzungsdienst (4.4.0, V44-11.4/.5, D44-16): DeepL, Google Translate oder ein Anbieter aus einem Plugin.
  *
  * Getrennt von den KI-Diensten. Ab Werk aus: Ohne ausdrückliche Zustimmung verlässt kein Text die Website. Das Monatslimit zählt die
- * gesendeten Zeichen und gilt für die ganze Website. Der Dienst speichert nichts; seine Ergebnisse sind Entwürfe oder Vorschläge.
+ * gesendeten Zeichen und gilt für die ganze Website. Die Ergebnisse sind Entwürfe oder Vorschläge; der Dienst selbst speichert nur
+ * fertige Teile langer Texte, verschlüsselt und höchstens eine Stunde, bis der ganze Text übersetzt ist (4.4.6).
  */
 declare(strict_types=1);
 
 namespace CMS\Services\Content\Translation;
 
+use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
@@ -16,6 +18,7 @@ use CMS\Services\Content\Translation\Provider\DeepLProvider;
 use CMS\Services\Content\Translation\Provider\GoogleTranslateProvider;
 use CMS\Services\Content\Translation\Provider\TranslationProviderException;
 use CMS\Services\Content\Translation\Provider\TranslationProviderInterface;
+use CMS\Services\CryptoService;
 use CMS\Services\SettingsService;
 
 if (!defined('ABSPATH')) {
@@ -30,6 +33,7 @@ final class MachineTranslationService
     public const int MAX_LIMIT = 100_000_000;
     private const int BATCH_TEXTS = 40;
     private const int BATCH_CHARACTERS = 20_000;
+    private const int KEEP_SECONDS = 3600;
     private const string SCOPE = 'translation_monthly';
     /** Für den Anbieter gesperrte Stelle, siehe protect(). */
     private const string LOCKED = '#<span\b[^>]*\bdata-cms-code="(\d+)"[^>]*>.*?</span>#is';
@@ -187,9 +191,26 @@ final class MachineTranslationService
                 $pending[$id] = $prepared;
             }
         }
-        foreach (self::batches($pending) as $batch) {
-            $characters = array_sum(array_map(mb_strlen(...), $batch));
-            $this->reserve($provider->slug(), $characters);
+        $batches = self::batches($pending);
+        // (4.4.6) Bricht ein langer Text mittendrin ab, sind die fertigen Stapel bezahlt: Ein neuer Versuch übernimmt sie.
+        $keys = [];
+        $answers = [];
+        foreach (count($batches) > 1 ? $batches : [] as $number => $batch) {
+            $keys[$number] = 'translation_batch_' . hash('sha256', serialize([$provider->slug(), $target, array_values($batch)]));
+            $answers[$number] = self::kept($keys[$number], $batch);
+        }
+        $answers = array_filter($answers);
+        $kept = $answers !== [];
+        $sizes = array_map(static fn (array $batch): int => array_sum(array_map(mb_strlen(...), $batch)), array_diff_key($batches, $answers));
+        if ($sizes !== []) {
+            // Alles auf einmal buchen: Reicht das Limit nicht für den ganzen Text, geht nichts hinaus.
+            $this->reserve($provider->slug(), array_sum($sizes), count($sizes));
+        }
+        foreach ($batches as $number => $batch) {
+            if (isset($answers[$number])) {
+                continue;
+            }
+            $characters = $sizes[$number];
             try {
                 $answer = $provider->translate(array_values($batch), LocaleRegistry::SOURCE, $target, $this->key($provider->slug()));
                 if (count($answer) !== count($batch)) {
@@ -197,16 +218,24 @@ final class MachineTranslationService
                 }
             } catch (\Throwable $e) {
                 $error = $e instanceof TranslationProviderException ? $e : new TranslationProviderException($provider->label() . ' konnte nicht übersetzen.', true);
-                if (!$error->billed) {
-                    $this->release($provider->slug(), $characters);
-                }
+                $unsent = array_filter($sizes, static fn (int $later): bool => $later > $number, ARRAY_FILTER_USE_KEY);
+                $this->release($provider->slug(), array_sum($unsent) + ($error->billed ? 0 : $characters), count($unsent));
                 Logger::instance()->withChannel('translations')->warning('Übersetzungsdienst: Anfrage fehlgeschlagen.', ['provider' => $provider->slug(), 'locale' => $target, 'characters' => $characters, 'message' => $e->getMessage()]);
 
-                throw $error;
+                throw $kept ? new TranslationProviderException($error->getMessage() . ' Die fertigen Teile bleiben eine Stunde lang gespeichert, ein neuer Versuch setzt dort fort.', $error->billed) : $error;
             }
+            $answers[$number] = array_values($answer);
+            if ($keys !== []) {
+                $kept = self::keep($keys[$number], $answers[$number]) || $kept;
+            }
+        }
+        foreach ($batches as $number => $batch) {
             foreach (array_keys($batch) as $position => $id) {
-                $result[$id] = self::restore($answer[$position], $codes[$id]);
+                $result[$id] = self::restore($answers[$number][$position], $codes[$id]);
             }
+        }
+        foreach ($keys as $key) {
+            CacheManager::instance()->delete($key);
         }
 
         $translated = [];
@@ -243,6 +272,41 @@ final class MachineTranslationService
         }
 
         return $batch !== [] ? [...$batches, $batch] : $batches;
+    }
+
+    /**
+     * Antwort eines Stapels aus einem abgebrochenen Versuch.
+     *
+     * @param array<string, string> $batch
+     * @return list<string>|null
+     */
+    private static function kept(string $key, array $batch): ?array
+    {
+        $stored = CacheManager::instance()->get($key);
+        if (!is_string($stored)) {
+            return null;
+        }
+        try {
+            $answer = json_decode(CryptoService::getInstance()->decrypt($stored, 'settings', $key), true);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return is_array($answer) && array_is_list($answer) && count($answer) === count($batch) && array_filter($answer, is_string(...)) === $answer ? $answer : null;
+    }
+
+    /**
+     * Verschlüsselt, weil auch Entwürfe übersetzt werden; geht das nicht, wird nichts aufgehoben.
+     *
+     * @param list<string> $answer
+     */
+    private static function keep(string $key, array $answer): bool
+    {
+        try {
+            return CacheManager::instance()->set($key, CryptoService::getInstance()->encrypt((string) json_encode($answer, JSON_THROW_ON_ERROR), 'settings', $key), self::KEEP_SECONDS);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** Programmcode im Text: für den Anbieter gesperrt und nach der Antwort durch das Original ersetzt. */
@@ -305,7 +369,7 @@ final class MachineTranslationService
     }
 
     /** Vor der Anfrage buchen: Gleichzeitige Übersetzungen können das Limit so nicht gemeinsam überschreiten. */
-    private function reserve(string $provider, int $characters): void
+    private function reserve(string $provider, int $characters, int $requests): void
     {
         $table = $this->db->getPrefix() . 'ai_quota_usage';
         $this->db->execute(
@@ -314,9 +378,9 @@ final class MachineTranslationService
         );
         $limit = $this->limit();
         $booked = $this->db->execute(
-            "UPDATE {$table} SET request_count = request_count + 1, character_count = character_count + ?, updated_at = NOW()
+            "UPDATE {$table} SET request_count = request_count + ?, character_count = character_count + ?, updated_at = NOW()
              WHERE scope_name = ? AND period_key = ? AND user_id = 0 AND provider_id = ? AND character_count + ? <= ?",
-            [$characters, self::SCOPE, gmdate('Y-m'), $provider, $characters, $limit]
+            [$requests, $characters, self::SCOPE, gmdate('Y-m'), $provider, $characters, $limit]
         )->rowCount();
         if ($booked !== 1) {
             throw new TranslationProviderException(sprintf(
@@ -326,12 +390,14 @@ final class MachineTranslationService
         }
     }
 
-    private function release(string $provider, int $characters): void
+    /** @param int $unsent Zahl der gebuchten, aber nicht mehr gesendeten Anfragen */
+    private function release(string $provider, int $characters, int $unsent): void
     {
         $this->db->execute(
-            "UPDATE {$this->db->getPrefix()}ai_quota_usage SET character_count = GREATEST(CAST(character_count AS SIGNED) - ?, 0), updated_at = NOW()
+            "UPDATE {$this->db->getPrefix()}ai_quota_usage SET character_count = GREATEST(CAST(character_count AS SIGNED) - ?, 0),
+                request_count = GREATEST(CAST(request_count AS SIGNED) - ?, 0), updated_at = NOW()
              WHERE scope_name = ? AND period_key = ? AND user_id = 0 AND provider_id = ?",
-            [$characters, self::SCOPE, gmdate('Y-m'), $provider]
+            [$characters, $unsent, self::SCOPE, gmdate('Y-m'), $provider]
         );
     }
 }

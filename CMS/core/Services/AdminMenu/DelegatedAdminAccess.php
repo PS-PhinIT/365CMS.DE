@@ -33,6 +33,7 @@ final class DelegatedAdminAccess
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
     public const CONTENT_ENTRIES_PAGE = 'content-entries';
     public const AI_ASSIST_PAGE = 'ai-assist';
+    public const ADMIN_UI_PAGE = 'admin-ui';
 
     public static function capabilityFor(string $page): ?string
     {
@@ -67,6 +68,11 @@ final class DelegatedAdminAccess
         // 4.4.3 (F8-8): KI-Hilfe im Editor eigener Inhaltstypen; Typ und Aufgabe prüft der Endpunkt.
         if ($page === self::AI_ASSIST_PAGE) {
             return array_any(array_keys(AiRoleAccess::TASKS), AiRoleAccess::allows(...)) && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
+        // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens; alles andere an diesem Endpunkt bleibt Admins vorbehalten.
+        if ($page === self::ADMIN_UI_PAGE) {
+            return Auth::instance()->isLoggedIn() && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'renew_tokens';
         }
 
         return isset(self::PAGES[$page]) && self::canAccess($page);

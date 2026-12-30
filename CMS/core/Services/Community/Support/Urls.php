@@ -47,7 +47,8 @@ final class Urls
     public const LISTINGS = ['new', 'active', 'unanswered'];
 
     /**
-     * Routenmuster je Sprache für den Router (`:name` = ein Pfadsegment). Reihenfolge = Reihenfolge der Eintragung: feste Segmente
+     * Routenmuster je Sprache für den Router (`:name` = ein Pfadsegment), ohne Sprachpräfix: Der Router vergleicht den Pfad ohne
+     * `/en` (4.4.6, vorher liefen die englischen Unterseiten auf 404). Reihenfolge = Reihenfolge der Eintragung: feste Segmente
      * (`thema`, `beitrag`) vor dem Forum-Slug, sonst verdeckte `/forum/:slug/:page` die Themenadressen.
      *
      * @return array<string, string> Name => Muster
@@ -57,7 +58,7 @@ final class Urls
         $base = self::basePath();
         $topic = self::segment('topic', $locale);
         $post = self::segment('post', $locale);
-        $path = static fn (string $suffix): string => FeedI18n::path($base . $suffix, $locale);
+        $path = static fn (string $suffix): string => $base . $suffix;
 
         return [
             // Schreibseiten zuerst: `/thema/12/antworten` und `/<forum>/neues-thema` passten sonst auf `topic_page` bzw. `forum_page`.

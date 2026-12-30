@@ -5,7 +5,7 @@ namespace CMS\Services\Schema;
 
 use CMS\Database;
 use CMS\Services\VisitorKey;
-use CMS\Slug;
+use CMS\Services\Content\PostTags;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -311,9 +311,8 @@ final class SchemaV29
 
     /**
      * Schlagwörter aus `posts.tags` (kommagetrennt, wie bis 4.3.5 vom Beitragseditor und alten Importen geschrieben) in
-     * `post_tags`/`post_tag_rel` übernehmen. Zerlegung und Slug wie PostsModule::normalizeTagInput() (Trennzeichen Komma und
-     * Zeilenumbruch, `Slug::fromText($name, 100)`, Name auf 100 Zeichen gekürzt). Vorhandene Schlagwörter werden über den Slug
-     * gefunden und nicht umbenannt; vorhandene Zuordnungen bleiben (`INSERT IGNORE`). `post_count` der berührten Schlagwörter
+     * `post_tags`/`post_tag_rel` übernehmen. Zerlegung und Zuordnung wie im Beitragseditor (`PostTags`): Vorhandene Schlagwörter
+     * werden über Name und Slug gefunden und nicht umbenannt; vorhandene Zuordnungen bleiben (`INSERT IGNORE`). `post_count` der berührten Schlagwörter
      * wird neu gezählt.
      *
      * @return int neue Zuordnungen
@@ -335,24 +334,14 @@ final class SchemaV29
             $lastId = (int) end($rows)->id;
 
             $wanted = [];
-            $names = [];
             foreach ($rows as $row) {
-                foreach (self::parseLegacyTags((string) ($row->tags ?? '')) as $slug => $name) {
-                    $wanted[(int) $row->id][$slug] = true;
-                    $names[$slug] ??= $name;
-                }
+                $wanted[(int) $row->id] = array_column(PostTags::parse((string) ($row->tags ?? '')), 'name');
             }
+            $names = array_merge(...$wanted);
             if ($names === []) {
                 continue;
             }
-
-            $tagIds = self::tagIds($db, array_keys($names));
-            foreach (array_diff_key($names, $tagIds) as $slug => $name) {
-                $db->execute("INSERT IGNORE INTO {$prefix}post_tags (name, slug) VALUES (?, ?)", [$name, (string) $slug]);
-            }
-            if (count($tagIds) < count($names)) {
-                $tagIds = self::tagIds($db, array_keys($names));
-            }
+            $tagIds = PostTags::ensure($db, $names);
 
             $values = [];
             $params = [];
@@ -361,9 +350,9 @@ final class SchemaV29
                 $sortAt[(int) $row->id] = $row->sort_at;
             }
             $touched = [];
-            foreach ($wanted as $postId => $slugs) {
-                foreach (array_keys($slugs) as $slug) {
-                    $tagId = $tagIds[(string) $slug] ?? 0;
+            foreach ($wanted as $postId => $tagNames) {
+                foreach ($tagNames as $name) {
+                    $tagId = $tagIds[$name] ?? 0;
                     if ($tagId <= 0) {
                         continue;
                     }
@@ -541,48 +530,6 @@ final class SchemaV29
         }
 
         return $merged;
-    }
-
-    /**
-     * Zerlegung wie PostsModule::normalizeTagInput(): Slug => Name, je Beitrag ohne doppelte Slugs.
-     *
-     * @return array<string, string>
-     */
-    public static function parseLegacyTags(string $raw): array
-    {
-        $out = [];
-        foreach (preg_split('/[,\n]+/', $raw) ?: [] as $value) {
-            $name = trim((string) $value);
-            if ($name === '') {
-                continue;
-            }
-            $slug = Slug::fromText($name, 100);
-            if ($slug === '' || isset($out[$slug])) {
-                continue;
-            }
-            $out[$slug] = function_exists('mb_substr') ? mb_substr($name, 0, 100) : substr($name, 0, 100);
-        }
-
-        return $out;
-    }
-
-    /**
-     * @param list<string|int> $slugs
-     * @return array<string, int>
-     */
-    private static function tagIds(Database $db, array $slugs): array
-    {
-        $out = [];
-        foreach (array_chunk(array_map('strval', $slugs), 500) as $chunk) {
-            foreach ($db->get_results(
-                "SELECT id, slug FROM {$db->getPrefix()}post_tags WHERE slug IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')',
-                $chunk
-            ) as $row) {
-                $out[(string) $row->slug] = (int) $row->id;
-            }
-        }
-
-        return $out;
     }
 
     /** @param list<string> $tables Tabellennamen ohne Präfix */

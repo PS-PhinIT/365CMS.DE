@@ -19,6 +19,7 @@ namespace CMS\Services\Newsletter;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\MailQueueService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -105,9 +106,11 @@ final class NewsletterDispatcher
 
             return true;
         }
-        $db->execute("UPDATE {$p}newsletter_sends SET status = 'skipped' WHERE campaign_id = ? AND status = 'queued'", [$campaignId]);
-        self::syncCounts($campaignId);
+        // Zuerst der Status: Ein gleichzeitiger Versandlauf reiht ab dann nichts mehr ein.
         $db->execute("UPDATE {$p}newsletter_campaigns SET status = 'cancelled' WHERE id = ?", [$campaignId]);
+        $db->execute("UPDATE {$p}newsletter_sends SET status = 'skipped' WHERE campaign_id = ? AND status = 'queued'", [$campaignId]);
+        self::discardQueuedMails($db->execute("SELECT id FROM {$p}newsletter_sends WHERE campaign_id = ? AND status = 'sent'", [$campaignId])->fetchAll(\PDO::FETCH_COLUMN) ?: []);
+        self::syncCounts($campaignId);
 
         return true;
     }
@@ -155,19 +158,29 @@ final class NewsletterDispatcher
                 $campaignId = (int) $row['campaign_id'];
                 $campaigns[$campaignId] ??= $repo->campaign($campaignId);
                 $sendId = (int) $row['send_id'];
-                if ($row['status'] !== 'active') {
-                    $db->execute("UPDATE {$p}newsletter_sends SET status = 'skipped' WHERE id = ?", [$sendId]);
+                // Frisch gelesen: Abmeldung und Stopp während des Laufs gelten sofort (4.4.6).
+                $open = $db->get_var(
+                    "SELECT 1 FROM {$p}newsletter_sends s JOIN {$p}newsletter_campaigns c ON c.id = s.campaign_id AND c.status = 'sending'
+                     JOIN {$p}newsletter_subscribers sub ON sub.id = s.subscriber_id AND sub.status = 'active' WHERE s.id = ? AND s.status = 'queued'",
+                    [$sendId]
+                );
+                if (!$open) {
+                    $db->execute("UPDATE {$p}newsletter_sends SET status = 'skipped' WHERE id = ? AND status = 'queued'", [$sendId]);
                     continue;
                 }
                 $outcome = $campaigns[$campaignId] !== null
                     ? NewsletterMailer::sendCampaignTo($campaigns[$campaignId], $row)
                     : ['success' => false, 'error' => 'campaign'];
                 if ($outcome['success']) {
-                    $db->execute("UPDATE {$p}newsletter_sends SET status = 'sent', sent_at = NOW(), last_error = NULL WHERE id = ?", [$sendId]);
+                    if ($db->execute("UPDATE {$p}newsletter_sends SET status = 'sent', sent_at = NOW(), last_error = NULL WHERE id = ? AND status = 'queued'", [$sendId])->rowCount() === 0) {
+                        // Abgemeldet oder gestoppt, während die Mail eingereiht wurde (4.4.6).
+                        self::discardQueuedMails([$sendId]);
+                        continue;
+                    }
                     $db->execute("UPDATE {$p}newsletter_subscribers SET last_sent_at = NOW() WHERE id = ?", [(int) $row['id']]);
                     $result['sent']++;
                 } else {
-                    $db->execute("UPDATE {$p}newsletter_sends SET status = 'failed', last_error = ? WHERE id = ?", [mb_substr((string) ($outcome['error'] ?? ''), 0, 1000), $sendId]);
+                    $db->execute("UPDATE {$p}newsletter_sends SET status = 'failed', last_error = ? WHERE id = ? AND status = 'queued'", [mb_substr((string) ($outcome['error'] ?? ''), 0, 1000), $sendId]);
                     $result['failed']++;
                 }
             }
@@ -176,7 +189,10 @@ final class NewsletterDispatcher
                 self::syncCounts((int) $id);
                 $open = (int) $db->get_var("SELECT COUNT(*) FROM {$p}newsletter_sends WHERE campaign_id = ? AND status = 'queued'", [(int) $id]);
                 if ($open === 0) {
-                    $db->execute("UPDATE {$p}newsletter_campaigns SET status = 'sent', sent_at = NOW() WHERE id = ?", [(int) $id]);
+                    // Ein Stopp in diesem Augenblick bleibt stehen (4.4.6).
+                    if ($db->execute("UPDATE {$p}newsletter_campaigns SET status = 'sent', sent_at = NOW() WHERE id = ? AND status = 'sending'", [(int) $id])->rowCount() === 0) {
+                        continue;
+                    }
                     Hooks::doAction('cms_newsletter_campaign_sent', (int) $id);
                     Logger::instance()->withChannel('newsletter')->info('Newsletter-Versand abgeschlossen.', ['campaign' => (int) $id]);
                 }
@@ -188,6 +204,35 @@ final class NewsletterDispatcher
         }
 
         return $result;
+    }
+
+    /**
+     * Mails, die schon in der Mail-Warteschlange stehen, dort verwerfen (4.4.6): Die Versandzeile gilt danach als übersprungen, die
+     * Zähler der Kampagne stimmen wieder. Vorher gingen sie trotz Abmeldung oder Stopp hinaus.
+     *
+     * @param array<int|string> $sendIds Nummern in `newsletter_sends`
+     * @param string            $email   zusätzlich Mails ohne Nummer an diese Adresse (eingereiht vor 4.4.6, Bestätigungsmail)
+     */
+    public static function discardQueuedMails(array $sendIds, string $email = ''): void
+    {
+        try {
+            $queue = MailQueueService::getInstance();
+            $discarded = $queue->discardPending(array_map(static fn (mixed $id): string => NewsletterMailer::queueSource((int) $id), $sendIds));
+            if ($email !== '') {
+                $queue->discardPending([NewsletterMailer::MAIL_SOURCE], $email);
+            }
+            $db = Database::instance();
+            $p = $db->getPrefix();
+            foreach (array_chunk(array_map(static fn (string $source): int => (int) substr($source, strlen(NewsletterMailer::MAIL_SOURCE) + 1), $discarded), 500) as $ids) {
+                $in = implode(', ', $ids);
+                $db->execute("UPDATE {$p}newsletter_sends SET status = 'skipped', sent_at = NULL WHERE id IN ({$in})");
+                foreach ($db->execute("SELECT DISTINCT campaign_id FROM {$p}newsletter_sends WHERE id IN ({$in})")->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $campaignId) {
+                    self::syncCounts((int) $campaignId);
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('newsletter')->error('Wartende Newsletter-Mails konnten nicht verworfen werden.', ['exception' => $e::class]);
+        }
     }
 
     /** Fehlgeschlagene Zustellungen einer Kampagne erneut einreihen. */

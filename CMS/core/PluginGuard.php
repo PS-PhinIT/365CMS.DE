@@ -105,6 +105,9 @@ final class PluginGuard
      */
     public static function reportThrowable(\Throwable $e): ?array
     {
+        if (Database::isConnectionFailure($e)) {
+            return null; // 4.4.6: Ausfall der Datenbank, kein defektes Plugin
+        }
         $scope = self::scope();
         $slug = self::$loading ?? self::slugFromThrowable($e, $scope === self::SCOPE_INIT);
         if ($slug === null) {
@@ -425,6 +428,7 @@ final class PluginGuard
             return false;
         }
         self::forgetCounters($slug);
+        self::forgetSitemaps();
         self::audit('plugin.paused', sprintf('Plugin „%s“ pausiert.', $slug), $slug, $paused[$slug]['scope'] === 'manual' ? 'warning' : 'critical', [
             'scope' => $paused[$slug]['scope'],
             'type' => $paused[$slug]['type'],
@@ -443,6 +447,7 @@ final class PluginGuard
         unset($paused[$slug]);
         self::write(self::OPTION_PAUSED, $paused);
         self::forgetCounters($slug);
+        self::forgetSitemaps();
         self::audit('plugin.resumed', sprintf('Pause des Plugins „%s“ aufgehoben.', $slug), $slug, 'info', ['reason' => $reason]);
         try {
             $alerts = Services\Alerts\AlertService::instance();
@@ -453,6 +458,18 @@ final class PluginGuard
         }
 
         return true;
+    }
+
+    /**
+     * Gespeicherte Sitemaps verwerfen (4.4.6): Sie nennen sonst weiter Seiten, die ohne das Plugin 404 liefern. Läuft auch nach
+     * einem Absturz am Ende der Anfrage und darf dort nichts auslösen.
+     */
+    public static function forgetSitemaps(): void
+    {
+        try {
+            Services\SEOService::getInstance()->invalidateSavedSitemaps();
+        } catch (\Throwable) {
+        }
     }
 
     /** @return array<string, array<string, mixed>> pausierte Plugins mit Grund */

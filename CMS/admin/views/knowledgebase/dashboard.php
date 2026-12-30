@@ -32,7 +32,7 @@ $kbTrashed = (int) ($kbData['trashed'] ?? 0);
         <div class="col-sm-6 col-xl-3">
             <div class="card card-sm">
                 <div class="card-body d-flex align-items-center gap-3">
-                    <span class="avatar bg-primary-lt"><i class="ti ti-<?= $kbE($kbIcon) ?>" aria-hidden="true"></i></span>
+                    <span class="avatar bg-primary-lt <?= \CMS\Services\AdminMenu\IconTone::cssClass((string) $kbIcon) ?>"><i class="ti ti-<?= $kbE($kbIcon) ?>" aria-hidden="true"></i></span>
                     <div>
                         <div class="h2 mb-0"><?= $kbE($kbNumber($kbValue)) ?></div>
                         <div class="text-secondary">

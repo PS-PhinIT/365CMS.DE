@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
  *           $alert, $csrfToken
  */
 
+$pagination = is_array($data['pagination'] ?? null) ? $data['pagination'] : [];
 $folders    = $data['folders'] ?? [];
 $files      = $data['files'] ?? [];
 $categories = $data['categories'] ?? [];
@@ -307,7 +308,7 @@ function renderMediaDuplicateSummary(array $file, bool $compact = false): string
     if (!$compact) {
         $visiblePaths = array_slice(array_map('strval', $duplicatePaths), 0, 3);
         $html .= '<div class="text-secondary mt-1">Auch vorhanden: ' . htmlspecialchars(implode(', ', $visiblePaths));
-        $remaining = count($duplicatePaths) - count($visiblePaths);
+        $remaining = $duplicateCount - 1 - count($visiblePaths);
         if ($remaining > 0) {
             $html .= ' +' . $remaining . ' weitere';
         }
@@ -517,6 +518,9 @@ if ($modifiedFilter !== 'all') {
                             <form method="get" action="<?php echo htmlspecialchars($baseUrl); ?>" class="media-filters media-filters--collapsible" data-media-filter-form>
                                 <input type="hidden" name="path" value="<?php echo htmlspecialchars($path); ?>">
                                 <input type="hidden" name="view" value="<?php echo htmlspecialchars($view); ?>">
+                                <?php if ((int) ($pagination['per_page'] ?? 100) !== 100): ?>
+                                    <input type="hidden" name="per_page" value="<?php echo (int) $pagination['per_page']; ?>">
+                                <?php endif; ?>
                                 <?php if ($confirmMember): ?>
                                     <input type="hidden" name="confirm_member" value="1">
                                 <?php endif; ?>
@@ -730,8 +734,8 @@ if ($modifiedFilter !== 'all') {
                                 <input type="hidden" name="action" value="bulk_items">
                                 <div class="d-flex align-items-center gap-3 flex-wrap">
                                     <label class="form-check mb-0">
-                                        <input type="checkbox" class="form-check-input bulk-select-all" aria-label="Alle sichtbaren Medien auswählen">
-                                        <span class="form-check-label">Alle sichtbaren auswählen</span>
+                                        <input type="checkbox" class="form-check-input bulk-select-all">
+                                        <span class="form-check-label">Alle auf dieser Seite auswählen</span>
                                     </label>
                                     <span class="badge bg-blue-lt"><span id="mediaBulkSelectedCount">0</span> ausgewählt</span>
                                 </div>
@@ -885,7 +889,7 @@ if ($modifiedFilter !== 'all') {
                                     <tr>
                                         <th class="w-1">
                                             <label class="form-check m-0">
-                                                <input type="checkbox" class="form-check-input bulk-select-all" aria-label="Alle sichtbaren Medien auswählen">
+                                                <input type="checkbox" class="form-check-input bulk-select-all" aria-label="Alle Medien dieser Seite auswählen">
                                             </label>
                                         </th>
                                         <th style="width: 60px;">Typ</th>
@@ -1052,6 +1056,17 @@ if ($modifiedFilter !== 'all') {
                             </table>
                         </div>
                     <?php endif; ?>
+                    <?php
+                    if ((int) ($pagination['total'] ?? 0) > min(MediaModule::LIBRARY_PAGE_SIZES)) {
+                        $listPagination = $pagination;
+                        $listPaginationUrl = strtok($baseUrl, '?');
+                        parse_str((string) parse_url((string) ($data['current_filter_permalink'] ?? ''), PHP_URL_QUERY), $listPaginationQuery);
+                        unset($listPaginationQuery['page'], $listPaginationQuery['per_page']);
+                        $listPaginationSizes = MediaModule::LIBRARY_PAGE_SIZES;
+                        $listPaginationLabel = 'Dateien';
+                        require __DIR__ . '/../partials/list-pagination.php';
+                    }
+                    ?>
                     </div>
                 <?php endif; ?>
             </div>

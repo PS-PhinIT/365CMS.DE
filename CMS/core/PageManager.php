@@ -339,6 +339,14 @@ class PageManager
         return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
+    /** Gespeicherten Stand einer Seite als Revision sichern, bevor sie auf anderem Weg überschrieben wird (Import, 4.4.6). */
+    public function captureRevision(int $pageId): bool
+    {
+        $page = $this->db->execute("SELECT * FROM {$this->prefix}pages WHERE id = ?", [$pageId])->fetch(\PDO::FETCH_ASSOC);
+
+        return is_array($page) && $this->storeRevisionSnapshot($page);
+    }
+
     /**
      * Speichert einen Revisions-Snapshot der aktuellen Seite.
      */
@@ -390,6 +398,7 @@ class PageManager
      */
     private function pruneRevisions(int $pageId): void
     {
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             $oldestKeptId = (int) $this->db->get_var(
                 "SELECT id FROM {$this->prefix}page_revisions WHERE page_id = ? ORDER BY id DESC LIMIT 1 OFFSET " . (self::MAX_REVISIONS_PER_PAGE - 1),
@@ -402,6 +411,10 @@ class PageManager
                 );
             }
         } catch (\Throwable $e) {
+            // Ein Deadlock hat die umgebende Transaktion schon verworfen: Weiterschreiben speicherte nur noch die Hälfte (4.4.6).
+            if ($inTransaction && Services\Community\Support\Transaction::isRetryable($e)) {
+                throw $e;
+            }
             \CMS\Logger::instance()->withChannel('admin.pages')->warning('Alte Seitenrevisionen konnten nicht bereinigt werden.', [
                 'page_id' => $pageId,
                 'exception' => $e->getMessage(),

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung: Leitfaden Schritt für Schritt
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.3.0
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 
@@ -75,7 +75,7 @@ Der schnellste Weg ist eine Kopie des Standard-Themes. Wer bei null anfangen wil
 1. **Kopieren:** `CMS/themes/cms-default/` nach `CMS/themes/mein-theme/`.
 2. **Umbenennen:** in `style.css` `Theme Name`, `Version`, `Author`; in `theme.json` `name`, `slug`, `version`; in `update.json` `slug`, `name`, `version`; in `functions.php` die Konstanten und Funktionsnamen mit Präfix `MERIDIAN_`/`meridian_` auf ein eigenes Präfix (sonst kollidieren sie, sobald beide Themes vorhanden sind).
 3. **Version an vier Stellen gleich halten:** `style.css`, `theme.json`, `update.json`, Versionskonstante in `functions.php`.
-4. **Aktivieren:** `/admin/themes` → *Aktivieren*. Der Core prüft dabei, ob `style.css` und `index.php` oder `functions.php` vorhanden sind und ob alle PHP-Dateien fehlerfrei sind.
+4. **Aktivieren:** `/admin/themes` → *Aktivieren*. Der Core prüft dabei, ob `style.css` und `index.php` oder `functions.php` vorhanden sind und ob alle PHP-Dateien fehlerfrei sind. Seit 4.4.6 lehnt er ein Theme ab, das in `theme.json` oder `update.json` (`requires_cms`, `min_cms_version`) eine neuere 365CMS-Version verlangt; `requires_php` wertet er wie bei Plugins nicht aus.
 5. **Entwickeln:** In `CMS/config/app.php` `CMS_DEBUG` auf `true` setzen. Dann meldet die CSP Verstöße nur in der Browser-Konsole, statt zu blockieren. Vor dem Livegang wieder `false`.
 6. **Prüfen:** Startseite, eine Seite, einen Beitrag, Blog, Suche, `/kategorie`, `/tag`, eine falsche Adresse (404) und die englischen Pfade `/en/…` aufrufen. Die vollständige Prüfliste steht in [DEVELOPMENT.md](DEVELOPMENT.md).
 

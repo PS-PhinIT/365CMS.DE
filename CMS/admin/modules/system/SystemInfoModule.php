@@ -862,18 +862,23 @@ class SystemInfoModule
     private function saveMonitoringSettings(array $post): array
     {
         $settings = $this->getMonitoringSettings();
+        $rejected = new \CMS\Http\RejectedInput();
+        foreach ([
+            'monitor_response_threshold_ms' => ['Antwortzeit', 100, PHP_INT_MAX],
+            'monitor_disk_threshold_percent' => ['Festplattenwarnung', 1, 99],
+            'security_alert_bruteforce_threshold' => ['Schwelle fehlgeschlagene Anmeldungen', 1, 10000],
+            'security_alert_antispam_threshold' => ['Schwelle Spamschutz', 1, 10000],
+            'security_alert_firewall_threshold' => ['Schwelle Firewall', 1, 10000],
+            'security_alert_window_minutes' => ['Zeitfenster', 5, 1440],
+            'security_alert_cooldown_minutes' => ['Wartezeit zwischen Alarmen', 15, 10080],
+        ] as $key => [$label, $min, $max]) {
+            $settings[$key] = (string)$rejected->number($label, $post[$key] ?? null, $min, $max, (int)$settings[$key]);
+        }
         $settings['monitor_email_notifications_enabled'] = !empty($post['monitor_email_notifications_enabled']) ? '1' : '0';
         $settings['monitor_alert_email'] = trim((string)($post['monitor_alert_email'] ?? ''));
-        $settings['monitor_response_threshold_ms'] = (string)max(100, (int)($post['monitor_response_threshold_ms'] ?? $settings['monitor_response_threshold_ms']));
-        $settings['monitor_disk_threshold_percent'] = (string)min(99, max(1, (int)($post['monitor_disk_threshold_percent'] ?? $settings['monitor_disk_threshold_percent'])));
         $settings['monitor_health_endpoint_enabled'] = !empty($post['monitor_health_endpoint_enabled']) ? '1' : '0';
         $settings['monitor_health_endpoint_path'] = $this->normalizeHealthEndpointPath($post['monitor_health_endpoint_path'] ?? $settings['monitor_health_endpoint_path']);
         $settings['security_email_notifications_enabled'] = !empty($post['security_email_notifications_enabled']) ? '1' : '0';
-        $settings['security_alert_bruteforce_threshold'] = (string)max(1, min(10000, (int)($post['security_alert_bruteforce_threshold'] ?? $settings['security_alert_bruteforce_threshold'])));
-        $settings['security_alert_antispam_threshold'] = (string)max(1, min(10000, (int)($post['security_alert_antispam_threshold'] ?? $settings['security_alert_antispam_threshold'])));
-        $settings['security_alert_firewall_threshold'] = (string)max(1, min(10000, (int)($post['security_alert_firewall_threshold'] ?? $settings['security_alert_firewall_threshold'])));
-        $settings['security_alert_window_minutes'] = (string)max(5, min(1440, (int)($post['security_alert_window_minutes'] ?? $settings['security_alert_window_minutes'])));
-        $settings['security_alert_cooldown_minutes'] = (string)max(15, min(10080, (int)($post['security_alert_cooldown_minutes'] ?? $settings['security_alert_cooldown_minutes'])));
 
         // 4.3.0 (W3.5): bis zu fünf Adressen wie im Mail-Kanal der Alarme (Komma, Semikolon oder Leerzeichen).
         $recipients = AlertSettings::normalizeRecipients($settings['monitor_alert_email']);
@@ -916,7 +921,7 @@ class SystemInfoModule
             'warning'
         );
 
-        return ['success' => true, 'message' => 'Monitoring- und E-Mail-Einstellungen gespeichert.'];
+        return $rejected->result('Monitoring- und E-Mail-Einstellungen gespeichert.');
     }
 
     private function sendMonitoringTestEmail(array $post): array

@@ -280,6 +280,10 @@ class ThemeMarketplaceModule
 
         try {
             clearstatcache(true, rtrim($targetDir, '/\\'));
+            // Leeren Ordner einer früher gescheiterten Installation entfernen; rmdir() lässt jeden anderen stehen (4.4.6).
+            if (is_dir(rtrim($targetDir, '/\\')) && !is_link(rtrim($targetDir, '/\\'))) {
+                @rmdir(rtrim($targetDir, '/\\'));
+            }
 
             if (is_dir(rtrim($targetDir, '/\\'))) {
                 return $this->buildInstallFailureResult(

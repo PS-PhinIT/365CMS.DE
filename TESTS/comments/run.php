@@ -47,6 +47,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 
 function current_user_can(string $capability): bool { return $capability === 'comments.moderate'; }
 function time_ago(string|int $datetime): string { return ''; }
+function meridian_current_request_locale(): string { return 'de'; }
 function meridian_t(string $key, array $params = []): string { return $key; }
 function meridian_setting(string $section, string $key, mixed $default = null): mixed { return $default; }
 function meridian_post_url(array|object $post): string { return SITE_URL . '/blog/test'; }

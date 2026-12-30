@@ -11,7 +11,7 @@
  * zeigen statt des Bildes einen Platzhalter (EditorJsRenderer).
  *
  * Bewusst nicht dabei: Bestellungen und Rechnungen (Aufbewahrungspflicht, eigene Hooks `cms_user_deleted` /
- * `dsgvo_delete_data`), Protokolle (Sicherheitsprotokoll, Audit- und Workflow-Einträge: Nachweis, Fristen unter
+ * `dsgvo_delete_data`; nie bezahlte Bestellungen löscht `Payments\UnpaidOrders`), Protokolle (Sicherheitsprotokoll, Audit- und Workflow-Einträge: Nachweis, Fristen unter
  * Einstellungen → Löschfristen), Mail-Queue und Mail-Protokoll (eigene Fristen), Community, Formulare, Newsletter und Feeds
  * (eigene Hooks, seit 4.3.6 auch beim Löschen über die Benutzerverwaltung) sowie Beiträge und Seiten (Inhalt bleibt,
  * siehe Datenschutz-Einstellungen).

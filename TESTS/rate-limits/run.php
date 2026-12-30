@@ -257,14 +257,14 @@ T::run('RACE-02: 30 parallele Anfragen ergeben genau das Limit (Registrierung, S
     // (Security::RATE_LIMIT_UNLOCKED_ACTIONS: API, Suche, Anmeldung): nie mehr als das Limit; eine Ablehnung prüft dort einmal
     // unter der Sperre nach, damit gleichzeitige, gleich wieder zurückgenommene Reservierungen nicht alle Anfragen einer IP
     // ablehnen (ohne die Nachprüfung kamen hier 0 bis 3 von 30 durch). Jede erlaubte Anfrage hat
-    // genau einen Eintrag, keine Reservierung bleibt liegen. „Nur Prüfung“ hält die Reservierung bis zum Ende der Anfrage
-    // (300 ms Arbeit, damit sich alle 30 überschneiden).
+    // genau einen Eintrag, keine Reservierung bleibt liegen. „Nur Prüfung“ hält die Reservierung bis zum Ende der Anfrage;
+    // jeder Prozess wartet dort, bis alle 30 geprüft haben.
     foreach ([
         'Registrierung (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'register', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
         'Passkey-Login, alle schlagen fehl (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
         'Passwort vergessen (5 je 900 s)' => [true, ['action' => 'check-record', 'args' => ['action' => 'forgot_password_request', 'max' => 5, 'window' => 900, 'sleep' => 30]]],
         'Suche (5 je 60 s, ohne Sperre)' => [false, ['action' => 'check-record', 'args' => ['action' => 'site_search', 'max' => 5, 'window' => 60, 'sleep' => 10]]],
-        'Passkey-Login, alle erfolgreich (nur Prüfung, 5 je 900 s)' => [true, ['action' => 'check-only', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'sleep' => 300]]],
+        'Passkey-Login, alle erfolgreich (nur Prüfung, 5 je 900 s)' => [true, ['action' => 'check-only', 'args' => ['action' => 'passkey_login', 'max' => 5, 'window' => 900, 'hold_for' => 30]]],
     ] as $label => [$exact, $job]) {
         $pdo->exec('DELETE FROM cms_login_attempts');
         $allowed = count(array_filter(rlParallel($db, rlJobs(30, $job))));

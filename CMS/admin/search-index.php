@@ -128,7 +128,8 @@ function cms_admin_search_index_handle_post(array $post): array
 
     if ($action === 'save_settings') {
         $logTerms = !empty($post['log_terms']);
-        $retention = (int) ($post['stats_retention_days'] ?? SearchTermStatsService::DEFAULT_RETENTION_DAYS);
+        $rejected = new \CMS\Http\RejectedInput();
+        $retention = $rejected->number(cms_admin_search_index_text('search_index.setting_retention'), $post['stats_retention_days'] ?? null, 0, SearchTermStatsService::MAX_RETENTION_DAYS, $stats->retentionDays());
         if (!$stats->saveSettings($logTerms, $retention)) {
             return ['success' => false, 'error' => cms_admin_search_index_text('search_index.settings_save_failed'), '__redirect' => cms_admin_search_index_url('settings')];
         }
@@ -142,7 +143,7 @@ function cms_admin_search_index_handle_post(array $post): array
             ['log_terms' => $logTerms, 'stats_retention_days' => $stats->retentionDays()]
         );
 
-        return ['success' => true, 'message' => cms_admin_search_index_text('search_index.settings_saved'), '__redirect' => cms_admin_search_index_url('settings')];
+        return $rejected->result(cms_admin_search_index_text('search_index.settings_saved')) + ['__redirect' => cms_admin_search_index_url('settings')];
     }
 
     if (!$stats->isAvailable()) {

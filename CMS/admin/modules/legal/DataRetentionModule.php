@@ -162,7 +162,8 @@ final class DataRetentionModule
     public function saveCommentIpSettings(array $post): array
     {
         $before = CommentIpRetention::settings();
-        $saved = CommentIpRetention::save($post['comment_ip_days'] ?? 0, $post['comment_ip_mode'] ?? '');
+        $rejected = new \CMS\Http\RejectedInput();
+        $saved = CommentIpRetention::save($rejected->number((string) __('retention.comment_ips.days'), $post['comment_ip_days'] ?? null, 0, CommentIpRetention::MAX_DAYS, $before['days']), $post['comment_ip_mode'] ?? '');
         if ($saved === null) {
             return ['success' => false, 'error' => __('retention.error.save_failed')];
         }
@@ -176,7 +177,7 @@ final class DataRetentionModule
             ['before' => $before, 'after' => $saved]
         );
 
-        return ['success' => true, 'message' => __('retention.notice.settings_saved')];
+        return $rejected->result((string) __('retention.notice.settings_saved'));
     }
 
     private function sanitizeAdminUrl(string $url): string

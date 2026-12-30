@@ -1866,6 +1866,7 @@ final class PerformanceModule
         $settings = $this->getSettings();
         $settingKeys = self::SETTING_KEYS_BY_ACTION[$action] ?? self::SETTING_KEYS_BY_ACTION['save_settings'];
         $settingsToSave = [];
+        $rejected = new \CMS\Http\RejectedInput();
         if ($action === 'save_loading_settings') {
             $error = self::validateLoadingInput($post);
             if ($error !== '') {
@@ -1882,13 +1883,13 @@ final class PerformanceModule
 
             $settingsToSave[$key] = match ($key) {
                 'perf_browser_cache_ttl' => $this->normalizeBrowserCacheTtl($post[$key] ?? $default),
-                'perf_html_cache_ttl' => (string)max(0, min(86400, (int)($post[$key] ?? $default))),
-                'perf_lazy_loading_eager_images' => (string)max(0, min(5, (int)($post[$key] ?? $default))),
-                'perf_session_timeout_admin' => (string)max(300, min(604800, (int)($post[$key] ?? $default))),
-                'perf_session_timeout_member' => (string)max(300, min(31536000, (int)($post[$key] ?? $default))),
+                'perf_html_cache_ttl' => (string)$rejected->number('HTML-Cache TTL', $post[$key] ?? null, 0, 86400, (int)$default),
+                'perf_lazy_loading_eager_images' => (string)$rejected->number('Sofort geladene Bilder', $post[$key] ?? null, 0, 5, (int)$default),
+                'perf_session_timeout_admin' => (string)$rejected->number('Session-Timeout Admin', $post[$key] ?? null, 300, 604800, (int)$default),
+                'perf_session_timeout_member' => (string)$rejected->number('Session-Timeout Mitglieder', $post[$key] ?? null, 300, 31536000, (int)$default),
                 'perf_critical_css_themes' => $this->toggleReleasedTheme((string)$default, !empty($post['perf_critical_css_release'])),
                 'perf_critical_css_keep', 'perf_delay_js' => implode("\n", PublicPageOptimizer::lines(is_string($post[$key] ?? null) ? $post[$key] : '')),
-                'perf_delay_js_timeout' => (string)max(1, min(30, (int)($post[$key] ?? $default))),
+                'perf_delay_js_timeout' => (string)$rejected->number('Wartezeit für verzögerte Skripte', $post[$key] ?? null, 1, 30, (int)$default),
                 'perf_embeds_mode' => ($post[$key] ?? '') === 'link' ? 'link' : 'click',
                 'perf_embeds_link_only' => implode(',', array_values(array_intersect(array_keys(EmbedProviders::CATALOG), array_map('strval', array_filter((array)($post[$key] ?? []), 'is_scalar'))))),
                 'embed_peertube_hosts', 'embed_sharepoint_hosts' => implode("\n", EmbedProviders::parseHosts($key === 'embed_sharepoint_hosts' ? 'sharepoint' : 'peertube', is_string($post[$key] ?? null) ? $post[$key] : '')['hosts']),
@@ -1963,7 +1964,7 @@ final class PerformanceModule
             $this->runCriticalCss(true);
         }
 
-        return ['success' => true, 'message' => 'Performance-Einstellungen gespeichert.'];
+        return $rejected->result('Performance-Einstellungen gespeichert.');
     }
 
     /** Leer = in Ordnung, sonst die Meldung für das Formular. */

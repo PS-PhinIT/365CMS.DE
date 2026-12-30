@@ -26,12 +26,14 @@ use CMS\Services\ContentTypes\ExportBatch;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\ContentTypes\PreviewsInBatches;
 use CMS\Services\ContentTypes\SearchDocument;
 use CMS\Services\ContentTypes\SearchDocumentProvider;
 use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashProvider;
 use CMS\Services\ContentTypes\TrashResult;
 use CMS\Services\Exchange\ExchangeSupport;
+use CMS\Services\Exchange\SlugPreload;
 use CMS\Services\Exchange\TranslationExchange;
 use CMS\Services\TranslationStatusService;
 use CMS\Services\Search\ReportsChangedDocuments;
@@ -43,7 +45,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumentProvider, ReportsChangedDocuments, ExchangeProvider
+final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumentProvider, ReportsChangedDocuments, ExchangeProvider, PreviewsInBatches
 {
     public const TYPE = 'kb_entry';
     public const CAPABILITY = 'manage_knowledgebase';
@@ -54,6 +56,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
 
     private Database $db;
     private string $table;
+    private ?SlugPreload $preload = null;
 
     public function __construct()
     {
@@ -262,6 +265,12 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
         return new ExportBatch($rows, [], $next, $done);
     }
 
+    public function preparePreview(array $records): void
+    {
+        $this->preload = $records !== [] ? new SlugPreload() : null;
+        $this->preload?->load($this->table, 'slug', array_map(fn (array $record): string => $this->importSlug($record, ExchangeSupport::text($record['title'] ?? '', 255)), $records));
+    }
+
     public function preview(array $record, ImportContext $context): ImportPreview
     {
         $title = ExchangeSupport::text($record['title'] ?? '', 255);
@@ -346,6 +355,9 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
 
     private function idBySlug(string $slug): ?int
     {
+        if ($this->preload?->knows($slug)) {
+            return $this->preload->id($slug);
+        }
         $id = $this->db->get_var("SELECT id FROM {$this->table} WHERE slug = ? LIMIT 1", [$slug]);
 
         return $id !== null ? (int) $id : null;

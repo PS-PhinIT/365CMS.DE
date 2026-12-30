@@ -69,8 +69,7 @@ $module    = new RolesModule();
 $alert     = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postToken = $_POST['csrf_token'] ?? '';
-    if (!Security::instance()->verifyToken($postToken, 'admin_roles')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_roles')) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.'];
         header('Location: /admin/roles', true, 303);
         exit;
@@ -100,6 +99,7 @@ $activePage = 'roles';
 $pageAssets = [
     'js' => [
         cms_asset_url('js/admin-users.js'),
+        cms_asset_url('js/admin-matrix-form.js'),
     ],
 ];
 

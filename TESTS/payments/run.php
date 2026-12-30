@@ -171,6 +171,7 @@ function pyFixture(array $settings = []): array
     $config = pySettings($settings);
     $afterCancel = new \ArrayObject(['reports' => [], 'throw' => false]);
     $renewals = new \ArrayObject();
+    $openCases = new \ArrayObject();
     $clockFn = static fn (): int => (int) $clock['now'];
     $service = new P(
         $db,
@@ -191,10 +192,13 @@ function pyFixture(array $settings = []): array
         },
         static function (array $renewal) use ($renewals): void {
             $renewals[] = $renewal;
+        },
+        static function (string $case, array $data) use ($openCases, $db): void {
+            $openCases[] = [$case, $data['reason'], $data['subscription_id'], $db->getPdo()->inTransaction()];
         }
     );
 
-    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock, 'afterCancel' => $afterCancel, 'renewals' => $renewals];
+    return ['db' => $db, 'service' => $service, 'calls' => $calls, 'responses' => $responses, 'assigned' => $assigned, 'clock' => $clock, 'afterCancel' => $afterCancel, 'renewals' => $renewals, 'openCases' => $openCases];
 }
 
 function pyOrder(Database $db, array $values = []): int
@@ -443,8 +447,8 @@ T::run('Audit 4.1.0: atomarer Zustandswechsel, Wiederholung nach Fehler, Verlän
     T::same(200, $service->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], 'Wiederholung → 200');
     T::same(['paid', 1], [pyOrderRow($db, $orderId)['status'], count($assigned)], 'Wiederholung bezahlt die Bestellung und weist das Abo zu');
     $source = pySource('core/Services/Payments/PaymentService.php');
-    T::check(preg_match('/payment_events WHERE id = \\?", \\[\\(int\\) \\$rowId\\]\\);\\s*\\} catch \\(\\\\Throwable \\$cleanup\\) \\{.*?->critical\\(/s', $source) === 1,
-        'Audit 4.2.0 (AP-15): scheitert das Entfernen des Ereignisses, wird das kritisch protokolliert (sonst verwirft die Wiederholung es still)');
+    T::check(preg_match('/payment_events WHERE id = \\? AND status = \'received\' AND received_at = \\?", \\[\\$rowId, \\$receivedAt\\]\\);\\s*\\} catch \\(\\\\Throwable \\$cleanup\\) \\{.*?->critical\\(/s', $source) === 1,
+        'Audit 4.2.0 (AP-15): scheitert das Entfernen des Ereignisses, wird das kritisch protokolliert');
 
     // SEC-410-05: Verlängerung mit abweichender Währung steht sichtbar am Ereignis.
     $f['clock']['now'] = PY_NOW + 86400 * 30;
@@ -562,7 +566,7 @@ T::run('Release-Prüfung 4.1.0: Erstattung, Rückbuchung, Kündigung beim Anbiet
     T::check(!empty((new StripeGateway(pySettings(), static fn (): array => ['status' => 404, 'body' => '{}'], static fn (): int => PY_NOW))->cancelRecurring('sub_weg1')['success']), 'bereits gelöschtes Stripe-Abo gilt als beendet');
 
     $src = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/SubscriptionManager.php');
-    T::check(str_contains($src, 'PaymentService::getInstance()->cancelRecurring($row, false);') && str_contains($src, 'PaymentService::$assigningProviderSubscriptionId'), 'Tarifwechsel beendet das alte Anbieter-Abo, nicht das neue');
+    T::check(str_contains($src, 'PaymentService::getInstance()->endRecurring($row, \'plan_change\');') && str_contains($src, 'PaymentService::$assigningProviderSubscriptionId'), 'Tarifwechsel beendet das alte Anbieter-Abo, nicht das neue');
     $member = (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/member/subscription.php');
     T::check(str_contains($member, "verifyCsrf('subscription_cancel')") && str_contains($member, 'name="confirm_cancel"') && !str_contains($member, 'onsubmit='), 'Mitglieder-Kündigung: CSRF, Bestätigung, ohne Inline-Skript (CSP)');
 });
@@ -816,7 +820,7 @@ T::run('Audit 4.3 F7-7: Erstattung und Vorlage nach Zahlungszeit (paid_at), nich
     T::same(['processed', ''], [$event['status'] ?? null, (string) ($event['error'] ?? '')], 'Verlängerung ohne Hinweis „abweichender Betrag“');
 
     // 6) Manuell auf „bezahlt“ gesetzt hält die Zahlungszeit einmal fest.
-    T::check(str_contains(pySource('admin/modules/subscriptions/OrdersModule.php'), "paid_at = CASE WHEN ? = 'paid' AND paid_at IS NULL THEN ? ELSE paid_at END"), 'OrdersModule: manuell bezahlt setzt paid_at einmal');
+    T::check(str_contains(pySource('admin/modules/subscriptions/OrdersModule.php'), "paid_at = CASE WHEN paid_at IS NOT NULL THEN paid_at WHEN ? = 'paid' THEN ? WHEN"), 'OrdersModule: manuell bezahlt setzt paid_at einmal');
 });
 
 T::run('W4.2: livemode und getrennte Webhook-Geheimnisse (AP-08 INFO-1)', static function (): void {
@@ -998,6 +1002,185 @@ T::run('Audit 4.3 REST-02: Abo-Zahlung nach Storno beendet das Anbieter-Abo, fre
 
     $source = (string) file_get_contents(ABSPATH . 'core/Services/Payments/PaymentService.php');
     T::check(strpos($source, "\$this->reportUnexpectedRenewal();") > strpos($source, '$pdo->commit();'), 'Meldung erst nach dem Commit');
+});
+
+T::run('4.4.6: Mollie-Abo beim richtigen Kunden beenden', static function (): void {
+    $payment = static fn (string $id, ?string $customer): array => ['status' => 200, 'body' => (string) json_encode(['id' => $id, 'customerId' => $customer])];
+    $order = static fn (array $f, string $ref, array $values = []): int => pyOrder($f['db'], $values + ['order_number' => 'B-' . $ref, 'provider' => 'mollie', 'status' => 'paid', 'payment_ref' => $ref]);
+    $requests = static fn (array $f): array => array_map(static fn (array $c): string => $c['method'] . ' ' . basename($c['url']), $f['calls']->getArrayCopy());
+    $row = ['id' => 1, 'user_id' => 7, 'plan_id' => 3, 'status' => 'active', 'provider' => 'mollie', 'provider_subscription_id' => 'sub_alt1'];
+
+    // Monatlich → jährlich im selben Paket: Die neueste Bestellung gehört schon zum neuen Kunden, eine Einmalzahlung hat keinen.
+    $f = pyFixture();
+    $order($f, 'tr_alt1');
+    $order($f, 'tr_verl1', ['notes' => 'Automatische Verlängerung']);
+    $order($f, 'tr_einm1');
+    $order($f, 'tr_neu1');
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_alt1'] = $payment('tr_alt1', 'cst_alt1');
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_einm1'] = $payment('tr_einm1', null);
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_neu1'] = $payment('tr_neu1', 'cst_neu1');
+    $f['responses']['DELETE https://api.mollie.com/v2/customers/cst_alt1/subscriptions/sub_alt1'] = ['status' => 200, 'body' => '{"status":"canceled"}'];
+    T::same([['success' => true], []], [$f['service']->cancelRecurring($row, false), $f['openCases']->getArrayCopy()], 'beendet, kein Alarm');
+    T::same(['GET tr_neu1', 'DELETE sub_alt1', 'GET tr_einm1', 'GET tr_alt1', 'DELETE sub_alt1'], $requests($f), 'nacheinander, Verlängerungen erst zuletzt');
+
+    // Kennt es kein Kunde: hier kündbar, aber mit Alarm; nicht für ein schon gekündigtes Abo.
+    $f = pyFixture();
+    $order($f, 'tr_neu1');
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_neu1'] = $payment('tr_neu1', 'cst_neu1');
+    T::same(['success' => true, 'not_found' => true], $f['service']->cancelRecurring($row, false), 'nicht gefunden ist unterscheidbar');
+    T::same([['recurring_open', 'not_found', 'sub_alt1', false]], $f['openCases']->getArrayCopy(), 'Alarm mit Abo-ID');
+    $f['service']->cancelRecurring($row + ['cancelled_at' => '2025-11-01 00:00:00'], false);
+    T::same(1, count($f['openCases']), 'schon gekündigt: kein Alarm');
+
+    // Ein bei Mollie gelöschter anderer Kunde (410) beendet die Suche nicht; ein zweites Abo ruft keine Zahlung erneut ab.
+    $f = pyFixture();
+    $order($f, 'tr_alt1');
+    $order($f, 'tr_weg1');
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_alt1'] = $payment('tr_alt1', 'cst_alt1');
+    $f['responses']['GET https://api.mollie.com/v2/payments/tr_weg1'] = $payment('tr_weg1', 'cst_weg1');
+    $f['responses']['DELETE https://api.mollie.com/v2/customers/cst_weg1/'] = ['status' => 410, 'body' => '{"status":410}'];
+    $f['responses']['DELETE https://api.mollie.com/v2/customers/cst_alt1/subscriptions/sub_alt1'] = ['status' => 200, 'body' => '{"status":"canceled"}'];
+    T::same(['success' => true], $f['service']->cancelRecurring($row, false), 'nach dem gelöschten Kunden weitergesucht');
+    T::same('DELETE https://api.mollie.com/v2/customers/cst_alt1/subscriptions/sub_alt1', $f['calls'][count($f['calls']) - 1]['method'] . ' ' . $f['calls'][count($f['calls']) - 1]['url'], 'Abo beim richtigen Kunden beendet');
+    T::same(['success' => true], $f['service']->cancelRecurring(['provider_subscription_id' => 'sub_anderes1'] + $row, false), 'nur der gelöschte Kunde kommt infrage: beendet');
+    T::same(2, count(array_filter($f['calls']->getArrayCopy(), static fn (array $c): bool => $c['method'] === 'GET')), 'jede Zahlung nur einmal abgerufen');
+
+    // Anbieter gestört: ein Abruf, Fehler; endRecurring() meldet ihn.
+    $f = pyFixture();
+    $order($f, 'tr_neu1');
+    $order($f, 'tr_neu2');
+    $f['responses']['GET '] = ['status' => 503, 'body' => '{}'];
+    T::same([false, 1], [$f['service']->endRecurring($row, 'plan_change'), count($f['calls'])], 'kein weiterer Abruf nach einer Störung');
+    T::same([['recurring_open', 'failed', 'sub_alt1', false]], $f['openCases']->getArrayCopy(), 'Alarm nach gescheitertem Beenden');
+});
+
+T::run('4.4.6: Stripe-Erstattung und Rückbuchung für Abo-Zahlungen', static function (): void {
+    $api = 'GET https://api.stripe.com/v1/';
+    $send = static function (array $f, string $id, string $type, array $object): int {
+        $body = pyStripeBody($id, $type, $object + ['currency' => 'eur']);
+
+        return $f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'];
+    };
+    $bought = static function () use ($send): array {
+        $f = pyFixture();
+        $f['order'] = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_abo']);
+        $f['responses']['DELETE https://api.stripe.com/v1/subscriptions/sub_abo1'] = ['status' => 200, 'body' => '{"status":"canceled"}'];
+        $send($f, 'evt_kauf', 'checkout.session.completed', ['id' => 'cs_abo', 'mode' => 'subscription', 'payment_status' => 'paid', 'amount_total' => 1199,
+            'metadata' => ['order_id' => (string) $f['order']], 'subscription' => 'sub_abo1', 'payment_intent' => null, 'invoice' => 'in_erste']);
+
+        return $f;
+    };
+    $state = static fn (array $f, int $order): array => [
+        pyOrderRow($f['db'], $order)['status'],
+        (string) $f['db']->get_var('SELECT status FROM cms_user_subscriptions ORDER BY id DESC LIMIT 1'),
+        count(array_filter($f['calls']->getArrayCopy(), static fn (array $c): bool => $c['method'] === 'DELETE')),
+    ];
+    $refund = ['refunded' => true, 'amount_refunded' => 1199, 'payment_intent' => 'pi_erste'];
+
+    $f = $bought();
+    $send($f, 'evt_r', 'charge.refunded', $refund + ['invoice' => 'in_erste']);
+    T::same(['refunded', 'cancelled', 1], $state($f, $f['order']), 'Rechnung im Ereignis');
+    T::same(['DELETE'], array_column($f['calls']->getArrayCopy(), 'method'), 'ohne Nachschlagen');
+
+    $f = $bought();
+    $f['responses'][$api . 'payment_intents/pi_erste'] = ['status' => 200, 'body' => '{"id":"pi_erste","invoice":"in_erste"}'];
+    $send($f, 'evt_d', 'charge.dispute.created', ['amount' => 1199, 'payment_intent' => 'pi_erste']);
+    T::same(['refunded', 'cancelled', 1], $state($f, $f['order']), 'Rückbuchung ohne Rechnung: am PaymentIntent nachgeschlagen');
+
+    $f = $bought();
+    $f['responses'][$api . 'payment_intents/pi_erste'] = ['status' => 200, 'body' => '{"id":"pi_erste"}'];
+    $f['responses'][$api . 'invoice_payments?payment%5Btype%5D=payment_intent&payment%5Bpayment_intent%5D=pi_erste'] = ['status' => 200, 'body' => '{"data":[{"invoice":"in_erste"}]}'];
+    $send($f, 'evt_n', 'charge.refunded', $refund);
+    T::same(['refunded', 'cancelled', 1], $state($f, $f['order']), 'neuere API: über invoice_payments');
+
+    // Verlängerung: Der PaymentIntent steht an der Folgebestellung.
+    foreach (['alt' => ['payment_intent' => 'pi_zwei'], 'neu' => ['payments' => ['data' => [['payment' => ['type' => 'payment_intent', 'payment_intent' => 'pi_zwei']]]]]] as $form => $intent) {
+        $f = $bought();
+        $send($f, 'evt_v', 'invoice.paid', ['id' => 'in_zwei', 'billing_reason' => 'subscription_cycle', 'subscription' => 'sub_abo1', 'amount_paid' => 1199] + $intent);
+        $renewal = (int) $f['db']->get_var('SELECT MAX(id) FROM cms_orders');
+        T::same(['in_zwei', 'pi_zwei'], [pyOrderRow($f['db'], $renewal)['payment_ref'], pyOrderRow($f['db'], $renewal)['provider_checkout_id']], "Verlängerung ({$form}): beide Kennungen gespeichert");
+        $f['db']->execute("UPDATE cms_orders SET paid_at = '2025-10-01 00:00:00' WHERE id = ?", [$f['order']]);
+        $send($f, 'evt_vr', 'charge.dispute.created', ['amount' => 1199, 'payment_intent' => 'pi_zwei']);
+        T::same([['refunded', 'cancelled', 1], 'paid'], [$state($f, $renewal), pyOrderRow($f['db'], $f['order'])['status']], "Rückbuchung der Verlängerung ({$form})");
+    }
+
+    // Anbieter nicht erreichbar: Stripe soll wiederholen, das Ereignis bleibt nicht liegen.
+    $f = $bought();
+    $f['responses'][$api . 'payment_intents/'] = ['status' => 503, 'body' => '{}'];
+    T::same([500, 0], [$send($f, 'evt_w', 'charge.refunded', $refund), (int) $f['db']->get_var("SELECT COUNT(*) FROM cms_payment_events WHERE provider_event_id = 'evt_w'")], 'Störung beim Nachschlagen: 500');
+    unset($f['responses'][$api . 'payment_intents/']);
+    $f['responses'][$api . 'payment_intents/pi_erste'] = ['status' => 200, 'body' => '{"invoice":"in_erste"}'];
+    T::same([200, 'refunded'], [$send($f, 'evt_w', 'charge.refunded', $refund), $state($f, $f['order'])[0]], 'Wiederholung verarbeitet');
+
+    // Alarm nur für ein hier geführtes Abo oder ein fehlendes Leserecht, nicht für fremde Zahlungen desselben Kontos.
+    foreach ([['sub_abo1', [['refund_unmatched', 'no_order', 'sub_abo1', false]]], ['sub_fremd1', []]] as [$subscription, $expected]) {
+        $f = $bought();
+        $f['responses'][$api . 'payment_intents/pi_x'] = ['status' => 200, 'body' => '{"invoice":"in_x"}'];
+        $f['responses'][$api . 'invoices/in_x'] = ['status' => 200, 'body' => (string) json_encode(['parent' => ['subscription_details' => ['subscription' => $subscription]]])];
+        T::same([200, $expected, 'paid'], [$send($f, 'evt_x', 'charge.refunded', ['payment_intent' => 'pi_x'] + $refund), $f['openCases']->getArrayCopy(), $state($f, $f['order'])[0]], "ohne Bestellung, {$subscription}");
+    }
+    $f = $bought();
+    $f['responses'][$api] = ['status' => 403, 'body' => '{"error":{"message":"rk"}}'];
+    $send($f, 'evt_403', 'charge.refunded', $refund);
+    T::same([['refund_unmatched', 'denied', '', false]], $f['openCases']->getArrayCopy(), 'Schlüssel ohne Leserecht: Alarm');
+
+    // Erstattung und Rückbuchung gleichzeitig nach „von Hand erstattet“: Die zweite Meldung findet das Abo schon beendet.
+    $f = $bought();
+    $f['db']->execute("UPDATE cms_orders SET status = 'refunded' WHERE id = ?", [$f['order']]);
+    $f['db']->beforeExecute = static function (string $sql) use ($f): void {
+        if (str_starts_with(ltrim($sql), 'UPDATE cms_user_subscriptions')) {
+            $f['db']->beforeExecute = null;
+            $f['db']->sqlite->exec("UPDATE cms_user_subscriptions SET status = 'cancelled'");
+        }
+    };
+    $send($f, 'evt_zwei', 'charge.refunded', $refund + ['invoice' => 'in_erste']);
+    T::same(['ignored', 0], [(string) $f['db']->get_var("SELECT status FROM cms_payment_events WHERE provider_event_id = 'evt_zwei'"), count($f['calls'])], 'gleichzeitige Meldung beendet das Abo nicht noch einmal');
+
+    // Gleiche Bestell-ID aus einem anderen Shop am selben Stripe-Konto.
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'status' => 'paid', 'payment_ref' => 'pi_eigene']);
+    $send($f, 'evt_f', 'charge.refunded', ['payment_intent' => 'pi_fremd', 'metadata' => ['order_id' => (string) $id]] + $refund);
+    T::same('paid', pyOrderRow($f['db'], $id)['status'], 'fremde Zahlung mit gleicher Bestell-ID erstattet nichts');
+});
+
+T::run('4.4.6: Ereignis geht bei Schreibfehler oder Abbruch nicht verloren', static function (): void {
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_v']);
+    $body = pyStripeBody('evt_v', 'checkout.session.completed', ['id' => 'cs_v', 'payment_status' => 'paid', 'amount_total' => 1199, 'currency' => 'eur', 'metadata' => ['order_id' => (string) $id], 'subscription' => 'sub_v1']);
+    $send = static fn (): int => $f['service']->handleWebhook('stripe', pyStripeHeaders($body, (int) $f['clock']['now']), $body)['status'];
+    $result = static fn (): array => [pyOrderRow($f['db'], $id)['status'], count($f['assigned'])];
+    $fail = static fn (string $start): \Closure => static function (string $sql) use ($start): void {
+        if (str_starts_with(ltrim($sql), $start)) {
+            throw new \PDOException('Lock wait timeout exceeded');
+        }
+    };
+
+    $f['db']->beforeExecute = $fail('INSERT INTO cms_payment_events');
+    T::same([500, ['pending', 0]], [$send(), $result()], 'Speichern scheitert: 500, der Anbieter wiederholt');
+
+    // Abschluss scheitert und das Aufräumen auch: wie ein Prozess, der mitten in der Verarbeitung endet.
+    $f['db']->beforeExecute = static function (string $sql) use ($fail): void {
+        $fail('UPDATE cms_payment_events')($sql);
+        $fail('DELETE FROM cms_payment_events')($sql);
+    };
+    T::same([500, ['pending', 1]], [$send(), $result()], 'Endstatus nicht gespeichert: alles zurückgerollt');
+    $f['db']->beforeExecute = null;
+    T::same('received', (string) $f['db']->get_var('SELECT status FROM cms_payment_events'), 'Ereignis liegt auf „empfangen“');
+    T::same([503, ['pending', 1]], [$send(), $result()], 'frisch: 503, weder verworfen noch doppelt verarbeitet');
+    $f['clock']['now'] = PY_NOW + P::EVENT_TAKEOVER_SECONDS;
+    T::same([200, ['paid', 2]], [$send(), $result()], 'nach der Frist übernommen');
+    T::same([200, ['paid', 2]], [$send(), $result()], 'danach Duplikat');
+
+    // Eine zweite Zustellung übernimmt, während die erste noch rechnet: Nur eine verbucht.
+    $f = pyFixture();
+    $id = pyOrder($f['db'], ['provider' => 'stripe', 'provider_checkout_id' => 'cs_v']);
+    $f['db']->beforeExecute = static function (string $sql) use ($f): void {
+        if (str_starts_with(ltrim($sql), 'UPDATE cms_payment_events SET status')) {
+            $f['db']->beforeExecute = null;
+            $f['db']->sqlite->exec("UPDATE cms_payment_events SET received_at = '2030-01-01 00:00:00'");
+        }
+    };
+    T::same([500, 'pending'], [$f['service']->handleWebhook('stripe', pyStripeHeaders($body), $body)['status'], pyOrderRow($f['db'], $id)['status']], 'abgelöste Verarbeitung verbucht nichts');
 });
 
 T::run('Audit 4.2.0 (TMP-AP08-1): failed, cancelled und refunded nur als bedingtes UPDATE', static function (): void {

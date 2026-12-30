@@ -19,6 +19,16 @@ define('CMS_IMPORTER_ADMIN_CLEANUP_TRAIT_LOADED', true);
 
 trait CMS_Importer_Admin_Cleanup_Trait
 {
+    /** Einstellungen, die der Rank-Math-Import schreiben kann; nur für Importe vor 3.2.4, die ihre Werte noch nicht vermerkten. */
+    private const LEGACY_SEO_SETTING_KEYS = [
+        'seo_title_separator', 'seo_homepage_title', 'seo_homepage_description', 'seo_meta_description',
+        'seo_default_robots_index', 'seo_default_robots_follow', 'seo_social_default_twitter_card', 'seo_social_brand_name',
+        'seo_social_default_image', 'seo_social_default_og_type', 'seo_social_facebook_page', 'seo_social_twitter_profile',
+        'seo_schema_org_name', 'seo_schema_org_logo', 'seo_schema_person_enabled', 'seo_schema_organization_enabled',
+        'seo_schema_breadcrumb_enabled', 'seo_technical_breadcrumbs_enabled', 'seo_technical_image_alt_required',
+        'seo_sitemap_image_enabled', 'seo_sitemap_news_enabled', 'seo_sitemap_news_publication_name', 'seo_sitemap_news_language',
+    ];
+
     /**
      * @return array{posts:int,pages:int,tables:int,tables_imported:int,seo_total:int,seo_settings:int,seo_meta:int,logs:int,mappings:int,meta:int,reports:int}
      */
@@ -43,8 +53,8 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $db = CMS\Database::instance();
         $p = $db->getPrefix();
 
-        $seoSettings = $this->count_setting_rows_like($db, $p . 'settings', 'seo\\_%');
-        $seoMeta = $this->count_table_rows($db, $p . 'seo_meta');
+        $seoSettings = count($this->get_resettable_seo_settings($db, $p)['reset']);
+        $seoMeta = $this->count_imported_seo_meta($db, $p);
 
         return [
             'posts' => $this->count_table_rows($db, $p . 'posts'),
@@ -127,19 +137,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
             return ['Bereinigung von Beiträgen/Seiten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
 
-        // FUN-410-33: Caches und Sitemaps verwerfen; Erweiterungen können über den Hook eigene Daten bereinigen.
-        try {
-            if (class_exists('CMS\\CacheManager')) {
-                \CMS\CacheManager::instance()->clear();
-            }
-            if (class_exists('CMS\\Services\\SEOService')) {
-                \CMS\Services\SEOService::getInstance()->invalidateSavedSitemaps();
-            }
-            if (class_exists('CMS\\Hooks')) {
-                \CMS\Hooks::doAction('cms_importer_content_reset');
-            }
-        } catch (\Throwable) {
-        }
+        $this->finish_content_reset('content');
 
         $remainingPosts = $this->count_table_rows($db, $p . 'posts');
         $remainingPages = $this->count_table_rows($db, $p . 'pages');
@@ -269,6 +267,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
         } catch (\Throwable $e) {
             return ['Bereinigung der Beiträge fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
+        $this->finish_content_reset('posts');
 
         $remainingPosts = $this->count_table_rows($db, $p . 'posts');
         $deletedPosts = max(0, $plannedPosts - $remainingPosts);
@@ -369,6 +368,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
         } catch (\Throwable $e) {
             return ['Bereinigung der Seiten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
+        $this->finish_content_reset('pages');
 
         $remainingPages = $this->count_table_rows($db, $p . 'pages');
         $deletedPages = max(0, $plannedPages - $remainingPages);
@@ -457,6 +457,7 @@ trait CMS_Importer_Admin_Cleanup_Trait
         } catch (\Throwable $e) {
             return ['Bereinigung der Tabellen fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
+        $this->finish_content_reset('tables');
 
         $remainingTables = count($this->filter_existing_ids($db, $p . 'site_tables', $importedIds));
         $keptTables = $this->count_table_rows($db, $p . 'site_tables') - $remainingTables;
@@ -548,12 +549,13 @@ trait CMS_Importer_Admin_Cleanup_Trait
         $db = CMS\Database::instance();
         $p = $db->getPrefix();
 
-        $plannedSettings = $this->count_setting_rows_like($db, $p . 'settings', 'seo\\_%');
-        $plannedSeoMeta = $this->count_table_rows($db, $p . 'seo_meta');
+        ['reset' => $resettable, 'changed' => $changedSettings] = $this->get_resettable_seo_settings($db, $p);
+        $plannedSettings = count($resettable);
+        $plannedSeoMeta = $this->count_imported_seo_meta($db, $p);
         $plannedMappings = $this->count_target_type_rows($db, $p . 'import_items', 'setting_bundle');
 
         if ($plannedSettings === 0 && $plannedSeoMeta === 0 && $plannedMappings === 0) {
-            return ['Es sind aktuell keine SEO-Datensätze vorhanden. Es wurden keine SEO-Daten bereinigt.', 'warning', [
+            return ['Es sind aktuell keine importierten SEO-Daten vorhanden. Von Hand gesetzte SEO-Einstellungen und -Metadaten bleiben unberührt; es wurde nichts bereinigt.', 'warning', [
                 'planned_settings' => 0,
                 'planned_seo_meta' => 0,
                 'planned_mappings' => 0,
@@ -569,13 +571,19 @@ trait CMS_Importer_Admin_Cleanup_Trait
 
         try {
             // Audit 4.3.6 AIHUB-06: alle Löschanweisungen in einer Transaktion.
-            $this->run_cleanup_transaction($db, function () use ($db, $p, &$deletedSettings, &$deletedSeoMeta, &$deletedMappings): void {
+            $this->run_cleanup_transaction($db, function () use ($db, $p, $resettable, $plannedSeoMeta, &$deletedSettings, &$deletedSeoMeta, &$deletedMappings): void {
+                foreach ($resettable as $name => $old) {
+                    $statement = $old === null
+                        ? $db->execute("DELETE FROM {$p}settings WHERE option_name = ?", [$name])
+                        : $db->execute("UPDATE {$p}settings SET option_value = ? WHERE option_name = ?", [$old, $name]);
+                    $deletedSettings += (int) ($statement?->rowCount() ?? 0);
+                }
                 if ($this->has_table($db, $p . 'settings')) {
-                    $deletedSettings = (int) ($db->execute("DELETE FROM {$p}settings WHERE option_name LIKE ? ESCAPE '\\\\'", ['seo\\_%'])?->rowCount() ?? 0);
+                    $db->execute("DELETE FROM {$p}settings WHERE option_name = ?", [CMS_Importer_Service::SEO_BACKUP_OPTION]);
                 }
 
-                if ($this->has_table($db, $p . 'seo_meta')) {
-                    $deletedSeoMeta = (int) ($db->execute("DELETE FROM {$p}seo_meta")?->rowCount() ?? 0);
+                if ($plannedSeoMeta > 0) {
+                    $deletedSeoMeta = (int) ($db->execute("DELETE m FROM {$p}seo_meta m WHERE " . $this->imported_seo_meta_condition($p))?->rowCount() ?? 0);
                 }
 
                 if ($this->has_table($db, $p . 'import_items')) {
@@ -585,20 +593,28 @@ trait CMS_Importer_Admin_Cleanup_Trait
         } catch (\Throwable $e) {
             return ['Bereinigung der SEO-Daten fehlgeschlagen: ' . $e->getMessage(), 'error', null];
         }
+        $this->finish_content_reset('seo');
 
         $message = 'SEO-Bereinigung abgeschlossen.';
         $details = [];
         if ($deletedSettings > 0) {
-            $details[] = $deletedSettings . ' globale SEO-Settings';
+            $details[] = $deletedSettings . ' importierte SEO-Einstellungen (vorherige Werte wiederhergestellt, soweit bekannt)';
         }
         if ($deletedSeoMeta > 0) {
-            $details[] = $deletedSeoMeta . ' SEO-Metadaten';
+            $details[] = $deletedSeoMeta . ' SEO-Metadaten importierter Inhalte';
         }
         if ($deletedMappings > 0) {
             $details[] = $deletedMappings . ' Import-Mappings';
         }
         if ($details !== []) {
-            $message .= ' Entfernt: ' . implode(', ', $details) . '.';
+            $message .= ' Zurückgesetzt: ' . implode(', ', $details) . '.';
+        }
+        if ($changedSettings > 0) {
+            $message .= ' ' . $changedSettings . ' nach dem Import geänderte Einstellungen bleiben erhalten.';
+        }
+        $keptSeoMeta = $this->count_table_rows($db, $p . 'seo_meta');
+        if ($keptSeoMeta > 0) {
+            $message .= ' ' . $keptSeoMeta . ' SEO-Metadaten nicht importierter Inhalte bleiben erhalten.';
         }
         $message .= ' Redirect-Regeln bleiben dabei unberührt.';
 
@@ -655,6 +671,9 @@ trait CMS_Importer_Admin_Cleanup_Trait
                 if ($this->has_table($db, $p . 'import_log')) {
                     $db->execute("DELETE FROM {$p}import_log");
                 }
+
+                // Die vermerkten SEO-Werte bleiben: Ohne sie ließe sich „Nur SEO bereinigen“ nicht mehr eingrenzen.
+                $db->execute("DELETE FROM {$p}settings WHERE option_name = ?", [CMS_Importer_Service::SOURCES_OPTION]);
             });
 
             $removedReports = $this->delete_report_files($reportPaths);
@@ -692,6 +711,79 @@ trait CMS_Importer_Admin_Cleanup_Trait
             'meta' => $removedMeta,
             'reports' => $removedReports,
         ]];
+    }
+
+    /**
+     * Nach dem Commit jeder Bereinigung: Cache und Sitemaps verwerfen; Erweiterungen bereinigen über den Hook eigene Daten.
+     * Das Argument nennt den Umfang (4.4.6), denn nur bei `content` sind Beiträge und Seiten beide leer.
+     *
+     * @param string $scope content|posts|pages|seo|tables
+     */
+    private function finish_content_reset(string $scope): void
+    {
+        try {
+            if (class_exists('CMS\\CacheManager')) {
+                \CMS\CacheManager::instance()->clear();
+            }
+            if ($scope === 'tables') {
+                return;
+            }
+            if (class_exists('CMS\\Services\\SEOService')) {
+                \CMS\Services\SEOService::getInstance()->invalidateSavedSitemaps();
+            }
+            // Nicht bei `seo`: Dort bleiben alle Inhalte, ein Empfänger löschte sonst Daten vorhandener Beiträge.
+            if ($scope !== 'seo' && class_exists('CMS\\Hooks')) {
+                \CMS\Hooks::doAction('cms_importer_content_reset', $scope);
+            }
+        } catch (\Throwable) {
+        }
+    }
+
+    /**
+     * SEO-Einstellungen, die noch den importierten Wert tragen.
+     *
+     * @return array{reset: array<string, ?string>, changed: int} Name => vorheriger Wert (null = löschen); Anzahl von Hand geänderter
+     */
+    private function get_resettable_seo_settings(\CMS\Database $db, string $p): array
+    {
+        $result = ['reset' => [], 'changed' => 0];
+        if (!$this->has_table($db, $p . 'settings')) {
+            return $result;
+        }
+
+        $backup = json_decode((string) ($db->get_var("SELECT option_value FROM {$p}settings WHERE option_name = ? LIMIT 1", [CMS_Importer_Service::SEO_BACKUP_OPTION]) ?? ''), true);
+        $known = is_array($backup) && $backup !== [];
+        if (!$known && $this->count_target_type_rows($db, $p . 'import_items', 'setting_bundle') === 0) {
+            return $result;
+        }
+
+        $names = $known ? array_map('strval', array_keys($backup)) : self::LEGACY_SEO_SETTING_KEYS;
+        $rows = $db->get_results("SELECT option_name, option_value FROM {$p}settings WHERE option_name IN (" . implode(',', array_fill(0, count($names), '?')) . ')', $names);
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $entry = $known ? ($backup[$row->option_name] ?? null) : ['old' => null];
+            if ($known && hash('sha256', (string) $row->option_value) !== ($entry['new'] ?? null)) {
+                $result['changed']++;
+                continue;
+            }
+            $result['reset'][(string) $row->option_name] = isset($entry['old']) ? (string) $entry['old'] : null;
+        }
+
+        return $result;
+    }
+
+    private function count_imported_seo_meta(\CMS\Database $db, string $p): int
+    {
+        if (!$this->has_table($db, $p . 'seo_meta') || !$this->has_table($db, $p . 'import_items')) {
+            return 0;
+        }
+
+        return (int) ($db->get_var("SELECT COUNT(*) FROM {$p}seo_meta m WHERE " . $this->imported_seo_meta_condition($p)) ?? 0);
+    }
+
+    /** SEO-Metadaten (Alias `m`) von Beiträgen und Seiten, die der Importer angelegt hat. */
+    private function imported_seo_meta_condition(string $p): string
+    {
+        return "EXISTS (SELECT 1 FROM {$p}import_items i WHERE i.target_type = " . CMS_Importer_DB::comparable('m.content_type') . " AND i.target_id = m.content_id AND i.target_created = 1 AND i.target_type IN ('post', 'page'))";
     }
 
     private function has_table(\CMS\Database $db, string $tableName): bool
@@ -793,19 +885,6 @@ trait CMS_Importer_Admin_Cleanup_Trait
 
         try {
             return (int) ($db->get_var("SELECT COUNT(*) FROM {$tableName}") ?? 0);
-        } catch (\Throwable) {
-            return 0;
-        }
-    }
-
-    private function count_setting_rows_like(\CMS\Database $db, string $tableName, string $pattern): int
-    {
-        if (!$this->has_table($db, $tableName)) {
-            return 0;
-        }
-
-        try {
-            return (int) ($db->get_var("SELECT COUNT(*) FROM {$tableName} WHERE option_name LIKE ? ESCAPE '\\\\'", [$pattern]) ?? 0);
         } catch (\Throwable) {
             return 0;
         }

@@ -30,7 +30,9 @@ use CMS\Services\ContentTypes\ExchangeProvider;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\ContentTypes\PreviewsInBatches;
 use CMS\Services\PrivateStorageService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Version;
 
 if (!defined('ABSPATH')) {
@@ -49,6 +51,11 @@ final class ContentExchangeService
     public const MAX_ENTRIES = 50000;
     public const EXPORT_BATCH = 100;
     public const IMPORT_BATCH = 25;
+    /** Hinweise im Ergebnis; mehr verdrängten die Fehlermeldungen, von denen nur die letzten 50 zu sehen sind. */
+    private const MAX_NOTICES = 20;
+    private const PREVIEW_BATCH = 500;
+    /** Texte im Speicher je Vorschau-Stapel; große Beiträge füllen ihn vor der Stückzahl. */
+    private const PREVIEW_BATCH_BYTES = 16777216;
     public const KEEP_HOURS = 48;
 
     private static ?self $instance = null;
@@ -161,7 +168,7 @@ final class ContentExchangeService
                 if ($handle === false) {
                     throw new \RuntimeException('Exportdatei nicht beschreibbar.');
                 }
-                foreach ($batch->records as $record) {
+                foreach (TableReferences::export(array_values($batch->records)) as $record) {
                     fwrite($handle, json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . "\n");
                     $processed++;
                 }
@@ -194,8 +201,32 @@ final class ContentExchangeService
             $file = $this->buildArchive((string) $state['token'], $state, (int) ($job['created_by'] ?? 0));
             $state['file'] = $file;
 
-            return ['state' => $state, 'done' => true, 'message' => (string) __('exchange.progress.export_done')];
+            return ['state' => $state, 'done' => true, 'errors' => $this->importLimitWarnings($file), 'message' => (string) __('exchange.progress.export_done')];
         });
+    }
+
+    /**
+     * Der Export kennt keine Obergrenze, der Import schon: vor einem Archiv warnen, das sich nicht einspielen lässt.
+     *
+     * @return list<string>
+     */
+    private function importLimitWarnings(string $file): array
+    {
+        $path = (string) $this->exportFile($file);
+        $zip = new \ZipArchive();
+        if ($path === '' || $zip->open($path, \ZipArchive::RDONLY) !== true) {
+            return [];
+        }
+        $entries = $zip->numFiles;
+        $extracted = 0;
+        for ($i = 0; $i < $entries; $i++) {
+            $extracted += (int) ($zip->statIndex($i)['size'] ?? 0);
+        }
+        $zip->close();
+
+        return (int) filesize($path) > self::MAX_UPLOAD_BYTES || $entries > self::MAX_ENTRIES || $extracted > self::MAX_EXTRACT_BYTES
+            ? [sprintf((string) __('exchange.warning.import_limits'), intdiv(self::MAX_UPLOAD_BYTES, 1048576), intdiv(self::MAX_EXTRACT_BYTES, 1073741824), number_format(self::MAX_ENTRIES, 0, ',', '.'))]
+            : [];
     }
 
     /** Pfad eines fertigen Exports (nur Dateiname aus dem Job-Zustand, realpath-geprüft). */
@@ -299,7 +330,7 @@ final class ContentExchangeService
         $result = [];
         foreach ($this->importProviders($manifest) as $type => $provider) {
             $row = ['label' => $provider->label(), 'total' => 0, 'create' => 0, 'conflict' => 0, 'invalid' => 0, 'samples' => []];
-            foreach ($this->iterateRecords($dir, $type) as $record) {
+            foreach ($this->previewBatches($dir, $type, $provider) as $record) {
                 $row['total']++;
                 try {
                     $preview = $provider->preview($record, $context);
@@ -315,6 +346,51 @@ final class ContentExchangeService
         }
 
         return $result;
+    }
+
+    /**
+     * Datensätze für die Vorschau; Provider, die es können, schlagen je Stapel gesammelt nach.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    private function previewBatches(string $dir, string $type, ExchangeProvider $provider): \Generator
+    {
+        if (!$provider instanceof PreviewsInBatches) {
+            yield from $this->iterateRecords($dir, $type);
+
+            return;
+        }
+        $batch = [];
+        $memory = memory_get_usage();
+        $flush = static function () use (&$batch, $provider): \Generator {
+            try {
+                $provider->preparePreview($batch);
+            } catch (\Throwable) {
+                // Ohne Vorabfrage fragt preview() je Datensatz; ein kaputter Datensatz fällt erst dort auf.
+                $provider->preparePreview([]);
+            }
+            foreach ($batch as $record) {
+                yield $record;
+            }
+            $batch = [];
+        };
+        try {
+            foreach ($this->iterateRecords($dir, $type) as $record) {
+                $batch[] = $record;
+                if (count($batch) >= self::PREVIEW_BATCH || memory_get_usage() - $memory > self::PREVIEW_BATCH_BYTES) {
+                    foreach ($flush() as $prepared) {
+                        yield $prepared;
+                    }
+                    unset($record);
+                    $memory = memory_get_usage();
+                }
+            }
+            foreach ($flush() as $prepared) {
+                yield $prepared;
+            }
+        } finally {
+            $provider->preparePreview([]);
+        }
     }
 
     /**
@@ -369,7 +445,13 @@ final class ContentExchangeService
                 return ['done' => true, 'errors' => [(string) __('exchange.error.staging_missing')], 'state' => $state];
             }
             if ((int) $state['index'] >= count($types)) {
-                return $this->finishImport($state, (int) ($job['created_by'] ?? 0));
+                $notices = (array) ($state['notices'] ?? []);
+                $more = (int) ($state['notices_total'] ?? 0) - count($notices);
+                if ($more > 0) {
+                    $notices[] = sprintf((string) __('exchange.notice.more'), $more);
+                }
+
+                return ['errors' => $notices] + $this->finishImport($state, (int) ($job['created_by'] ?? 0));
             }
 
             $type = (string) $types[(int) $state['index']];
@@ -378,10 +460,22 @@ final class ContentExchangeService
             $processed = 0;
             $failed = 0;
             $errors = [];
+            $remember = static function (string $notice) use (&$state): void {
+                $state['notices_total'] = (int) ($state['notices_total'] ?? 0) + 1;
+                if ($state['notices_total'] <= self::MAX_NOTICES) {
+                    $state['notices'][] = $notice;
+                }
+            };
             $records = $provider !== null ? $this->readRecords($dir, $type, (int) $state['offset'], self::IMPORT_BATCH) : [];
             foreach ($records as $record) {
                 $processed++;
+                $notices = [];
                 try {
+                    // Tabellen tragen ihre Verweise erst nach, wenn alle Tabellen da sind.
+                    if ($type !== HubSiteExchangeProvider::TYPE) {
+                        [$record, $missing] = TableReferences::import($record, $context);
+                        $notices[] = TableReferences::notice($missing);
+                    }
                     $result = $provider->import($record, $context);
                 } catch (\Throwable $e) {
                     Logger::instance()->withChannel('exchange')->warning('Import-Datensatz fehlgeschlagen.', ['type' => $type, 'exception' => $e->getMessage()]);
@@ -391,18 +485,29 @@ final class ContentExchangeService
                 if ($result->status === ImportResult::FAILED) {
                     $failed++;
                 }
+                $label = $provider->label() . ' – ' . mb_substr((string) ($record['title'] ?? $record['name'] ?? $record['table_name'] ?? $record['path'] ?? '#' . ($record['id'] ?? '')), 0, 80) . ': ';
                 if ($result->message !== '' && ($result->status === ImportResult::FAILED || $result->status === ImportResult::RENAMED)) {
-                    $label = (string) ($record['title'] ?? $record['name'] ?? $record['table_name'] ?? $record['path'] ?? '#' . ($record['id'] ?? ''));
-                    $errors[] = $provider->label() . ' – ' . mb_substr($label, 0, 80) . ': ' . $result->message;
+                    $errors[] = $label . $result->message;
+                }
+                if ($result->succeeded()) {
+                    $notices = array_filter([...$notices, $result->notice, self::blockNotice($record, $context)], static fn (string $notice): bool => $notice !== '');
+                    if ($notices !== []) {
+                        $remember($label . implode(' ', $notices));
+                    }
                 }
             }
-            $state['context'] = $context->toState();
             if (count($records) < self::IMPORT_BATCH) {
+                if ($type === HubSiteExchangeProvider::TYPE) {
+                    foreach (TableReferences::finishTables($context) as $notice) {
+                        $remember($notice);
+                    }
+                }
                 $state['index']++;
                 $state['offset'] = 0;
             } else {
                 $state['offset'] = (int) $state['offset'] + count($records);
             }
+            $state['context'] = $context->toState();
 
             return [
                 'processed' => $processed,
@@ -412,6 +517,29 @@ final class ContentExchangeService
                 'message' => $provider !== null ? sprintf((string) __('exchange.progress.import'), $provider->label()) : '',
             ];
         });
+    }
+
+    /**
+     * Wiederverwendbare Blöcke reisen nicht mit. Ihre Nummern im Text gehören zur Quelle und können hier einen anderen Block
+     * zeigen, deshalb nennt sie der Bericht.
+     *
+     * @param array<string, mixed> $record
+     */
+    private static function blockNotice(array $record, ImportContext $context): string
+    {
+        if (rtrim((string) ($context->manifest['site_url'] ?? ''), '/') === rtrim((string) SITE_URL, '/')) {
+            return '';
+        }
+        $ids = [];
+        array_walk_recursive($record, static function (mixed $value) use (&$ids): void {
+            if (is_string($value) && str_contains($value, ReusableBlockService::BLOCK_TYPE)) {
+                foreach (ReusableBlockService::extractBlockIds($value) as $id) {
+                    $ids[$id] = $id;
+                }
+            }
+        });
+
+        return $ids !== [] ? sprintf((string) __('exchange.notice.reusable_blocks'), implode(', ', $ids)) : '';
     }
 
     public function cancel(int $jobId): bool

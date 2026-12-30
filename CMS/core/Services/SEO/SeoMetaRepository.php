@@ -24,6 +24,10 @@ final class SeoMetaRepository
         }
     }
 
+    /** Adressfelder mit fester Spaltenbreite */
+    private const URL_FIELDS = ['canonical_url' => 'Die Canonical-URL', 'og_image' => 'Die Adresse des Social-Media-Bilds (OG)', 'twitter_image' => 'Die Adresse des Bilds für Twitter/X'];
+    public const MAX_URL_LENGTH = 500;
+
     /** @var array<string, array<string, mixed>> Pro Request gemerkte Metadaten (Head-Tags und Dokumenttitel lesen dieselbe Zeile). */
     private array $contentMetaCache = [];
 
@@ -69,11 +73,39 @@ final class SeoMetaRepository
         ];
     }
 
+    /**
+     * Fehlermeldung zu Adressen, die nicht in ihre Spalte passen, sonst null (4.4.6). Kürzen wäre keine Lösung: Das ergäbe eine
+     * andere Adresse.
+     *
+     * @param array<string, mixed> $data
+     */
+    public static function lengthError(array $data): ?string
+    {
+        foreach (self::URL_FIELDS as $field => $label) {
+            $value = is_scalar($data[$field] ?? null) ? trim((string) $data[$field]) : '';
+            if (mb_strlen($value) > self::MAX_URL_LENGTH) {
+                return sprintf('%s ist zu lang (%d von höchstens %d Zeichen).', $label, mb_strlen($value), self::MAX_URL_LENGTH);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @throws \InvalidArgumentException zu lange Adresse
+     * @throws \RuntimeException wenn die Datenbank das Schreiben ablehnt: Ohne Angaben gilt eine Seite wieder als „index“
+     */
     public function saveContentMeta(string $contentType, int $contentId, array $data): void
     {
         unset($this->contentMetaCache[$contentType . ':' . $contentId]);
         if ($contentId <= 0) {
             return;
+        }
+
+        $tooLong = self::lengthError($data);
+        if ($tooLong !== null) {
+            throw new \InvalidArgumentException($tooLong);
         }
 
         $payload = [
@@ -100,16 +132,50 @@ final class SeoMetaRepository
         ];
 
         $existing = $this->db->get_row(
-            "SELECT id FROM {$this->prefix}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1",
+            "SELECT id, og_image, twitter_image FROM {$this->prefix}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1",
             [$contentType, $contentId]
         );
 
-        if ($existing) {
-            $this->db->update('seo_meta', $payload, ['id' => (int) $existing->id]);
+        $this->write($payload, (int) ($existing->id ?? 0));
+
+        if ((string) ($existing->og_image ?? '') !== $payload['og_image'] || (string) ($existing->twitter_image ?? '') !== $payload['twitter_image']) {
+            $this->refreshMediaUsage($contentType, $contentId);
+        }
+    }
+
+    /**
+     * execute() statt insert()/update(): Die geben bei einem Fehler nur false zurück, und ein Deadlock bliebe für die umgebende
+     * Transaktion unsichtbar.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function write(array $payload, int $id): void
+    {
+        $columns = array_keys($payload);
+        $this->db->execute(
+            $id > 0
+                ? "UPDATE {$this->prefix}seo_meta SET " . implode(' = ?, ', $columns) . ' = ? WHERE id = ?'
+                : "INSERT INTO {$this->prefix}seo_meta (" . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
+            $id > 0 ? [...array_values($payload), $id] : array_values($payload)
+        );
+    }
+
+    /** SEO-Übersicht und CSV-Import speichern ohne den Speicher-Hook des Inhalts; der Verwendungsindex braucht die Bilder trotzdem. */
+    private function refreshMediaUsage(string $contentType, int $contentId): void
+    {
+        if (!in_array($contentType, ['post', 'page'], true) || !$this->db instanceof \CMS\Database) {
             return;
         }
-
-        $this->db->insert('seo_meta', $payload);
+        $inTransaction = $this->db->getPdo()->inTransaction();
+        try {
+            \CMS\Services\Media\MediaUsageIndex::getInstance()->reindexContent($contentType, $contentId);
+        } catch (\Throwable $e) {
+            // Ein Deadlock hat die umgebende Transaktion schon verworfen; weiterzuschreiben speicherte nur noch die Hälfte.
+            if ($inTransaction && \CMS\Services\Community\Support\Transaction::isRetryable($e)) {
+                throw $e;
+            }
+            \CMS\Logger::instance()->withChannel('media')->warning('Verwendungsindex der Medien konnte nicht aktualisiert werden.', ['exception' => $e->getMessage()]);
+        }
     }
 
     private function ensureSeoMetaTable(): void

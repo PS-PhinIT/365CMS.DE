@@ -439,11 +439,13 @@ class FontManagerModule
             $headingFont = $this->normalizeSelectableFontKey((string) ($post['heading_font'] ?? 'system-ui'), $allowedFonts);
             $bodyFont = $this->normalizeSelectableFontKey((string) ($post['body_font'] ?? 'system-ui'), $allowedFonts);
 
+            $rejected = new \CMS\Http\RejectedInput();
+            $current = \CMS\Services\OptionStore::getInstance()->getMany(['font_size_base', 'font_line_height']);
             $settings = [
                 'font_heading'     => $headingFont,
                 'font_body'        => $bodyFont,
-                'font_size_base'   => max(12, min(24, (int)($post['font_size'] ?? 16))),
-                'font_line_height' => max(1.0, min(2.5, (float)($post['line_height'] ?? 1.6))),
+                'font_size_base'   => $rejected->number('Schriftgröße', $post['font_size'] ?? null, 12, 24, (int)($current['font_size_base'] ?? 0) ?: 16),
+                'font_line_height' => max(1.0, min(2.5, (float)str_replace(',', '.', (string)($post['line_height'] ?? '1.6')))),
                 'privacy_use_local_fonts' => (($post['use_local_fonts'] ?? '0') === '1') ? '1' : '0',
                 // Alle oder nichts gewählt = keine Einschränkung.
                 'font_weights' => implode(',', LocalFontStyles::choice(implode(',', array_filter((array)($post['font_weights'] ?? []), 'is_string')), LocalFontStyles::WEIGHTS)),
@@ -451,6 +453,10 @@ class FontManagerModule
             ];
 
             $existingSettings = $this->loadExistingSettings(array_keys($settings));
+            if (!is_numeric(str_replace(',', '.', (string)($post['line_height'] ?? '1.6')))) {
+                $rejected->reject('Zeilenhöhe');
+                $settings['font_line_height'] = (string)($current['font_line_height'] ?? '1.6');
+            }
             $changedKeys = $this->collectChangedSettingKeys($settings, $existingSettings);
 
             foreach ($settings as $key => $value) {
@@ -459,9 +465,9 @@ class FontManagerModule
 
             return [
                 'success' => true,
-                'message' => (($post['use_local_fonts'] ?? '0') === '1')
+                'message' => ((($post['use_local_fonts'] ?? '0') === '1')
                     ? 'Schrifteinstellungen gespeichert. Lokale On-Prem-Fonts sind jetzt im Frontend aktiv.'
-                    : 'Schrifteinstellungen gespeichert. Google-Fonts-Fallback bleibt aktiv.',
+                    : 'Schrifteinstellungen gespeichert. Google-Fonts-Fallback bleibt aktiv.') . $rejected->note(),
                 'details' => array_values(array_filter([
                     'Heading: ' . $headingFont,
                     'Body: ' . $bodyFont,

@@ -34,7 +34,8 @@ class MailQueueService
      * erst nach allen anderen fälligen Jobs abgearbeitet, damit Passwort-Reset, Registrierung, E-Mail-Änderung
      * und MFA-Hinweise nicht hinter einer laufenden Kampagne warten. Die Werte entsprechen
      * NewsletterMailer::MAIL_SOURCE, DigestMailer::MAIL_SOURCE und (ab 4.2.0) NotificationDispatcher::MAIL_SOURCE
-     * der Community.
+     * der Community. Verglichen wird der Teil vor dem Doppelpunkt: Newsletter und Feed-Abo hängen die Nummer der Versandzeile
+     * bzw. des Kontos an, damit eine Abmeldung die noch wartenden Mails verwerfen kann (4.4.6, `discardPending()`).
      */
     public const BULK_SOURCES = ['newsletter', 'cms-feed-digest', 'community'];
 
@@ -428,11 +429,34 @@ class MailQueueService
             return $summary;
         }
 
-        $jobs = $this->getDueJobs(min($limit, $remainingRateSlots));
+        $batchLimit = min($limit, $remainingRateSlots);
+        $jobs = $this->getDueJobs($batchLimit);
+        /** @var array<string, string> $refusedSenders eigene Absenderadresse => Antwort des Servers */
+        $refusedSenders = [];
+        $postponed = false;
 
-        foreach ($jobs as $job) {
+        while (true) {
+            // Zurückgestellte Mails (eigener Absender abgelehnt) verbrauchen keinen Platz im Lauf: mit den nächsten fälligen auffüllen.
+            if ($jobs === [] && $postponed && $summary['claimed'] < $batchLimit) {
+                $postponed = false;
+                $jobs = $this->getDueJobs($batchLimit - $summary['claimed']);
+            }
+            $job = array_shift($jobs);
+            if ($job === null) {
+                break;
+            }
+
             $jobId = (int) ($job->id ?? 0);
             if ($jobId <= 0) {
+                continue;
+            }
+
+            $headers = $this->decodeHeaders($job->headers ?? null);
+            $ownSender = $this->ownSender($headers);
+            if (isset($refusedSenders[$ownSender])) {
+                $this->postponeRefusedSender($jobId, $refusedSenders[$ownSender], (int) $config['retry_delay_seconds']);
+                $postponed = true;
+                $summary['retried']++;
                 continue;
             }
 
@@ -449,10 +473,11 @@ class MailQueueService
             $summary['claimed']++;
             $attemptNumber = (int) ($job->attempts ?? 0) + 1;
             $maxAttempts = (int) ($job->max_attempts ?? $config['max_attempts']);
-            $headers = $this->decodeHeaders($job->headers ?? null);
             $headers['X-365CMS-Queue-Id'] = (string) $jobId;
             $headers['X-365CMS-Queue-Attempt'] = (string) $attemptNumber;
-            $headers['X-365CMS-Test-Source'] = (string) ($job->source ?? 'queue');
+            // Mail-Protokoll ohne die Nummer: Sie gehört nur zur Warteschlange.
+            $source = (string) ($job->source ?? 'queue');
+            $headers['X-365CMS-Test-Source'] = in_array(strtok($source, ':'), self::BULK_SOURCES, true) ? (string) strtok($source, ':') : $source;
             $contentType = (string) ($job->content_type ?? 'html');
             $attachmentPath = trim((string) ($job->attachment_path ?? ''));
             $attachmentName = (string) ($job->attachment_name ?? '');
@@ -498,6 +523,16 @@ class MailQueueService
 
             // 4.4.4: Falsche Zugangsdaten treffen jede Mail gleich. Der Lauf endet, die Mails bleiben ohne gezählten Versuch offen
             // und gehen nach der Korrektur hinaus; vorher war die ganze fällige Warteschlange danach „failed“.
+            // 4.4.6: Lehnt der Server Absender oder Host ab, kann das auch nur eine Mail betreffen (eigene Absenderzeile, gesperrtes
+            // Relay für eine Domain). Damit sie nicht jeden Lauf beendet, wird sie wie eine Drosselung nach drei Tagen aufgegeben,
+            // aber nie bei der ersten Ablehnung: Eine nur lange wartende Mail bekommt die Zeit für die Korrektur.
+            $created = strtotime((string) ($job->created_at ?? '')) ?: time();
+            if (!empty($result['sender_refused']) && (string) ($job->error_category ?? '') === 'configuration' && $created < time() - self::MAX_THROTTLE_AGE_SECONDS) {
+                $this->markFailed($jobId, $error, $errorCategory);
+                $summary['failed_final']++;
+                continue;
+            }
+
             if ($errorCategory === 'configuration') {
                 $this->rescheduleJob($jobId, $error, $delay, $errorCategory);
                 $this->db->execute(
@@ -505,6 +540,16 @@ class MailQueueService
                     [$attemptNumber - 1, $jobId]
                 );
                 $summary['retried']++;
+                // Nur eine eigene Absenderzeile (etwa der Formulare) ist betroffen: Der Lauf geht mit den übrigen Mails weiter.
+                if (!empty($result['sender_refused']) && $ownSender !== '') {
+                    $refusedSenders[$ownSender] = $error;
+                    $summary['sender_refused'] = true;
+                    $this->logger->warning('Mail-Server lehnt eine eigene Absenderadresse ab; Mails dieses Absenders warten.', [
+                        'job_id' => $jobId,
+                        'error' => $this->truncateError($error),
+                    ]);
+                    continue;
+                }
                 $summary['transport_misconfigured'] = true;
                 $this->logger->error('Mail-Queue-Batch abgebrochen: Der Mail-Server lehnt die Zugangsdaten oder die Einrichtung ab.', [
                     'job_id' => $jobId,
@@ -514,7 +559,6 @@ class MailQueueService
             }
 
             // 4.4.4: Eine Drosselung zählt nicht als Fehlschlag, endet aber nach drei Tagen statt nie.
-            $created = strtotime((string) ($job->created_at ?? '')) ?: time();
             if ($errorCategory === 'throttle' && $attemptNumber >= $maxAttempts && $created < time() - self::MAX_THROTTLE_AGE_SECONDS) {
                 $this->markFailed($jobId, $error, $errorCategory);
                 $summary['failed_final']++;
@@ -568,8 +612,12 @@ class MailQueueService
             $summary['message'] .= ' Mail-Server nicht erreichbar; der Batch wurde abgebrochen und wird im nächsten Lauf fortgesetzt.';
         }
 
+        if (!empty($summary['sender_refused'])) {
+            $summary['message'] .= ' Der Mail-Server lehnt eine eigene Absenderadresse ab (etwa die der Formulare); diese Mails bleiben in der Warteschlange, die übrigen gehen hinaus.';
+        }
+
         if (!empty($summary['transport_misconfigured'])) {
-            $summary['message'] .= ' Der Mail-Server lehnt die Anmeldung ab; bitte die Zugangsdaten prüfen. Die Mails bleiben in der Warteschlange.';
+            $summary['message'] .= ' Der Mail-Server lehnt Anmeldung, Absender oder diesen Server ab; bitte Zugangsdaten, Absenderadresse und Sperrlisten prüfen. Die Mails bleiben in der Warteschlange.';
         }
 
         $this->persistLastRunSummary($summary, $worker);
@@ -588,6 +636,34 @@ class MailQueueService
              WHERE status = 'failed'" . ($jobId > 0 ? ' AND id = ?' : ''),
             $jobId > 0 ? [$jobId] : []
         )->rowCount();
+    }
+
+    /**
+     * Noch nicht versendete Mails einer Quelle verwerfen (4.4.6), etwa nach einer Abmeldung. Laufende Zustellungen und erledigte
+     * Einträge bleiben.
+     *
+     * @param list<string> $sources   genaue Werte der Spalte `source`
+     * @param string       $recipient zusätzlich nur diese Adresse
+     * @return list<string> Quellen der verworfenen Mails
+     */
+    public function discardPending(array $sources, string $recipient = ''): array
+    {
+        $discarded = [];
+        foreach (array_chunk(array_values(array_unique(array_filter($sources))), 500) as $chunk) {
+            $rows = $this->db->execute(
+                "SELECT id, source FROM {$this->prefix}mail_queue WHERE status = 'pending' AND source IN (" . implode(', ', array_fill(0, count($chunk), '?')) . ')'
+                    . ($recipient !== '' ? ' AND recipient = ?' : ''),
+                $recipient !== '' ? [...$chunk, $recipient] : $chunk
+            )->fetchAll(\PDO::FETCH_KEY_PAIR);
+            foreach ($rows as $id => $source) {
+                // Je Zeile mit Status, damit eine eben übernommene Mail nicht als verworfen gilt.
+                if ($this->db->execute("DELETE FROM {$this->prefix}mail_queue WHERE id = ? AND status = 'pending'", [(int) $id])->rowCount() > 0) {
+                    $discarded[] = (string) $source;
+                }
+            }
+        }
+
+        return $discarded;
     }
 
     /** Endgültig fehlgeschlagene Mails löschen: alle oder eine einzelne. */
@@ -751,15 +827,23 @@ class MailQueueService
     {
         // Release-Prüfung 4.1.0 (PERF, batch:1): Massenversand (BULK_SOURCES) nach hinten sortieren, sonst FIFO wie bisher.
         $bulkPlaceholders = implode(', ', array_fill(0, count(self::BULK_SOURCES), '?'));
+        // Auch Quellen mit Nummer (`newsletter:<id>`).
+        $bulkPrefixes = implode(' OR ', array_fill(0, count(self::BULK_SOURCES), 'source LIKE ?'));
 
+        // 4.4.6: Vom Server abgelehnte Mails (Absender, Relay) ganz ans Ende, damit eine einzelne nicht vor allen anderen jeden Lauf beendet.
+        // Nach drei Tagen wieder an ihren Platz: Die nächste Ablehnung ist dann endgültig und hält den Lauf nicht mehr an.
+        // Falsche Zugangsdaten (53x) treffen jede Mail und ändern den Platz nicht. Unter den abgelehnten kommt zuerst, was am längsten
+        // nicht versucht wurde; sonst verdrängen zwei gesperrte Empfänger die übrigen Mails desselben Absenders dauerhaft.
         return $this->db->get_results(
             "SELECT *
              FROM {$this->prefix}mail_queue
              WHERE status = 'pending'
                AND (available_at IS NULL OR available_at <= ?)
-             ORDER BY (source IN ({$bulkPlaceholders})) ASC, COALESCE(available_at, created_at) ASC, id ASC
+             ORDER BY CASE WHEN error_category = 'configuration' AND last_error NOT LIKE '%got code \"53%' AND created_at >= ? THEN 1 ELSE 0 END ASC,
+                 CASE WHEN source IN ({$bulkPlaceholders}) OR {$bulkPrefixes} THEN 1 ELSE 0 END ASC,
+                 CASE WHEN error_category = 'configuration' THEN last_attempt_at END ASC, COALESCE(available_at, created_at) ASC, id ASC
              LIMIT ?",
-            array_merge([date('Y-m-d H:i:s')], self::BULK_SOURCES, [$limit])
+            array_merge([date('Y-m-d H:i:s'), date('Y-m-d H:i:s', time() - self::MAX_THROTTLE_AGE_SECONDS)], self::BULK_SOURCES, array_map(static fn (string $source): string => $source . ':%', self::BULK_SOURCES), [$limit])
         ) ?: [];
     }
 
@@ -831,6 +915,34 @@ class MailQueueService
              SET status = 'pending', locked_at = NULL, available_at = ?, error_category = ?, last_error = ?
              WHERE id = ?",
             [$nextRun, $errorCategory, $this->truncateError($error), $jobId]
+        );
+    }
+
+    /**
+     * Absenderadresse einer Mail mit eigener From-Zeile; leer beim Standard-Absender (4.4.6).
+     *
+     * @param array<string, string> $headers
+     */
+    private function ownSender(array $headers): string
+    {
+        $from = trim((string) (array_change_key_case($headers)['from'] ?? ''));
+        if ($from === '') {
+            return '';
+        }
+        $from = strtolower(preg_match('/<([^<>]+)>\s*$/', $from, $match) === 1 ? trim($match[1]) : $from);
+
+        return $from === strtolower((string) MailService::getInstance()->getTransportInfo()['from_email']) ? '' : $from;
+    }
+
+    /**
+     * Mail eines gerade abgelehnten Absenders zurückstellen, ohne sie zu versuchen. Eine Sekunde früher fällig als die abgelehnte:
+     * Im nächsten Lauf kommt eine andere zuerst, falls nur deren Empfänger der Grund war.
+     */
+    private function postponeRefusedSender(int $jobId, string $error, int $delaySeconds): void
+    {
+        $this->db->execute(
+            "UPDATE {$this->prefix}mail_queue SET available_at = ?, error_category = 'configuration', last_error = ? WHERE id = ? AND status = 'pending'",
+            [date('Y-m-d H:i:s', time() + max(60, $delaySeconds) - 1), $this->truncateError($error), $jobId]
         );
     }
 

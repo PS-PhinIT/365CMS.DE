@@ -53,6 +53,7 @@ $tMissing = count(array_filter(array_keys($data['texts']), static fn (string $ke
                 <?php foreach (['csrf_token' => $csrfToken, 'action' => 'save_hub', 'id' => $data['id'], 'locale' => $tLocale] as $tName => $tValue): ?>
                     <input type="hidden" name="<?= $tName ?>" value="<?= $tE($tValue) ?>">
                 <?php endforeach; ?>
+                <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::hubUrl((int) $data['id'], $tLocale)) ?>
                 <div class="list-group list-group-flush">
                     <?php foreach ($data['texts'] as $tKey => $tText): ?>
                         <?php if ($tText['group'] !== $tGroup): $tGroup = $tText['group']; ?>

@@ -120,6 +120,21 @@
         return element;
     }
 
+    var fieldCount = 0;
+
+    /** Beschriftung mit dem Feld verknüpfen; Editor.js-Felder bekommen den Namen als aria-label, das Textfeld dahinter ist verborgen. */
+    function linkLabel(label, control) {
+        if (control.dataset.editor) {
+            control.setAttribute('aria-label', label.textContent);
+            return;
+        }
+        if (!control.id) {
+            fieldCount += 1;
+            control.id = 'hub-field-' + fieldCount;
+        }
+        label.htmlFor = control.id;
+    }
+
     function createFieldLabel(text) {
         return createElement('label', 'form-label small', text);
     }
@@ -181,13 +196,15 @@
         var column = createElement('div', columnClass);
 
         if (labelText) {
+            var label = createFieldLabel(labelText);
+            linkLabel(label, control);
             if (actionButton) {
                 var labelRow = createElement('div', 'd-flex align-items-center justify-content-between gap-2');
-                labelRow.appendChild(createFieldLabel(labelText));
+                labelRow.appendChild(label);
                 labelRow.appendChild(actionButton);
                 column.appendChild(labelRow);
             } else {
-                column.appendChild(createFieldLabel(labelText));
+                column.appendChild(label);
             }
         }
 
@@ -403,7 +420,9 @@
             }
         });
 
-        column.appendChild(createFieldLabel(options.schema.image_label));
+        var label = createFieldLabel(options.schema.image_label);
+        linkLabel(label, input);
+        column.appendChild(label);
         group.appendChild(input);
         group.appendChild(uploadButton);
         group.appendChild(libraryButton);
@@ -903,6 +922,7 @@
                 holder = document.createElement('div');
                 holder.id = id + 'EditorJs';
                 holder.className = 'editorjs-holder hub-editorjs-holder';
+                holder.setAttribute('role', 'group');
                 holder.setAttribute('aria-label', textarea.getAttribute('aria-label') || 'Hub-Texteditor');
                 textarea.insertAdjacentElement('beforebegin', holder);
                 textarea.hidden = true;
@@ -1809,20 +1829,22 @@
                 return;
             }
             editorSubmitPending = true;
+            var submitter = event.submitter || null;
             Promise.all([pendingEditorCleanup].concat(Array.from(summaryEditors.values()).map(function (editor) {
                 return editor && typeof editor.save === 'function' ? editor.save() : Promise.resolve();
             }))).then(function () {
-                prepareFormSubmission(true);
-                editorSubmitPending = false;
-                editorSubmitReady = true;
-                if (typeof form.requestSubmit === 'function') {
-                    form.requestSubmit();
-                    window.setTimeout(function () {
+                // Erst nach dem laufenden submit-Ereignis: Währenddessen verwirft der Browser requestSubmit() ohne Meldung.
+                window.setTimeout(function () {
+                    editorSubmitPending = false;
+                    if (typeof form.requestSubmit === 'function') {
+                        editorSubmitReady = true;
+                        form.requestSubmit(submitter);
                         editorSubmitReady = false;
-                    }, 0);
-                    return;
-                }
-                form.submit();
+                        return;
+                    }
+                    prepareFormSubmission(true);
+                    form.submit();
+                }, 0);
             }).catch(function (error) {
                 editorSubmitPending = false;
                 log('error', 'EditorJS-Hubinhalte konnten nicht für das Speichern vorbereitet werden.', error);

@@ -50,9 +50,9 @@ T::run('Passwortänderung: aktuelles Passwort läuft über das Re-Auth-Limit', s
     // Audit 4.2.0 (AP-01.2, TMP-AP01-2): Versuch vor der Passwortprüfung eintragen, nur bei Erfolg oder Abweisung zurücknehmen.
     $record = strpos($verify, "Security::recordDbRateLimitAttempt(\$clientIp, 'reauth', \$reauthKey);");
     $check = strpos($verify, "checkDbRateLimit(\$clientIp, 'reauth'");
-    $hashCheck = strpos($verify, 'Security::verifyPassword($password, $hash)');
+    $hashCheck = strpos($verify, 'self::matchingPassword($password, $hash)');
     T::check($record !== false && $check !== false && $hashCheck !== false && $record < $check && $check < $hashCheck, 'Re-Auth: Eintrag vor Limitprüfung und Passwortprüfung (kein Wettlauf)');
-    T::check(substr_count($verify, "releaseDbRateLimitAttempt(\$clientIp, 'reauth', \$reauthKey)") === 2, 'Re-Auth: nur Abweisung und Erfolg nehmen den eigenen Eintrag zurück');
+    T::check(substr_count($verify, "releaseDbRateLimitAttempt(\$clientIp, 'reauth', \$reauthKey)") === 3, 'Re-Auth: nur Abweisung, Erfolg und nicht erreichbares Verzeichnis nehmen den eigenen Eintrag zurück');
     T::check(str_contains($verify, "'reauth_failed'"), 'Fehlversuch wird im Audit-Log festgehalten');
 });
 

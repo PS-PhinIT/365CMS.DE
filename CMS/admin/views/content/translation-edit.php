@@ -102,6 +102,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
 
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
+            <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::editUrl($trType, $trId, $trLocale)) ?>
             <?php // Die Eingabetaste löst die erste Schaltfläche aus; sie muss speichern und darf nichts an den Übersetzungsdienst senden. ?>
             <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
             <div class="row g-4">

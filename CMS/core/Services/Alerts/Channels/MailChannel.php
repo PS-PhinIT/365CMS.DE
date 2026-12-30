@@ -20,7 +20,8 @@ if (!defined('ABSPATH')) {
  * - An nur, wenn `monitor_email_notifications_enabled` gesetzt ist; Alarme der Quelle `security` brauchen zusätzlich
  *   `security_email_notifications_enabled` (wie 4.2). Mindestschwere `alerts.mail_min_severity`.
  * - `critical`/`error` und Entwarnungen gehen direkt über `MailService::sendPlainDetailed()`, weil die Warteschlange
- *   selbst Ursache sein kann; scheitert der Direktversand, wird einmal eingestellt. `warning` geht über die
+ *   selbst Ursache sein kann; scheitert der Direktversand, wird einmal eingestellt (nicht bei abgeschalteter
+ *   Warteschlange, dort bliebe die Mail liegen und gälte als zugestellt). `warning` geht über die
  *   Warteschlange (ist sie aus oder scheitert das Einstellen: direkt).
  * - Alarme der Quelle `mail_queue` mit Schlüssel `mail.*` gehen nur direkt, nie über die Warteschlange.
  * - Betreff `[365CMS][<Schwere>] <Titel> – <Site-Name>`, Link zur Alarmübersicht.
@@ -93,7 +94,7 @@ final class MailChannel implements AlertChannel
         $sent = false;
         foreach (self::recipients($settings) as $recipient) {
             if ($direct) {
-                $ok = ($this->sendDirect)($recipient, $subject, $body, $headers) || (!$directOnly && ($this->enqueue)($recipient, $subject, $body, $headers));
+                $ok = ($this->sendDirect)($recipient, $subject, $body, $headers) || (!$directOnly && ($this->queueEnabled)() && ($this->enqueue)($recipient, $subject, $body, $headers));
             } else {
                 $ok = ($this->enqueue)($recipient, $subject, $body, $headers) || ($this->sendDirect)($recipient, $subject, $body, $headers);
             }

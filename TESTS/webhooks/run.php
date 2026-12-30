@@ -263,6 +263,7 @@ T::run('Wiederholungen und Deaktivieren', static function (): void {
     for ($i = 0; $i < 20; $i++) {
         $g['service']->dispatch('user.registered', ['user_id' => $i]);
         $g['service']->deliverDue();
+        $g['clock']['now'] += 7200;
     }
     $state = $g['service']->endpoint((int) $e2['id']);
     T::check(!$state['is_active'] && str_contains($state['disabled_reason'], '20 Fehlschläge'), '20 Fehlschläge in Folge: deaktiviert');
@@ -410,7 +411,7 @@ T::run('AP-20.5: hängende Empfänger verdrängen keine gesunden und überziehen
     T::check($elapsed < 2.5, '(d) deliverDue(50, 1.5) mit hängendem Empfänger dauert < 2,5 s', sprintf('%.2f s', $elapsed));
     T::same([1], array_column($calls->getArrayCopy(), 'timeout'), '(d) ein Versuch mit 1 s Zeitlimit');
 
-    // Eine URL-Ablehnung ist keine Transportstörung: jede Zustellung zählt wie bisher einen Fehlversuch.
+    // Eine URL-Ablehnung zählt ebenfalls einen Fehlversuch je Lauf.
     $sleep['on'] = false;
     $calls->exchangeArray([]);
     $clock['now'] += 7200;
@@ -419,6 +420,7 @@ T::run('AP-20.5: hängende Empfänger verdrängen keine gesunden und überziehen
     $db->execute("UPDATE cms_webhook_endpoints SET url = 'http://alt.example.com/x' WHERE id = ?", [$bad]);
     $s->dispatch('user.registered', ['user_id' => 5]);
     $s->dispatch('user.registered', ['user_id' => 6]);
+    $s->deliverDue();
     $s->deliverDue();
     T::same(2, (int) $db->get_var('SELECT SUM(attempts) FROM cms_webhook_deliveries WHERE endpoint_id = ?', [$bad]), 'abgelehnte URL: beide Zustellungen mit gezähltem Versuch');
     T::same([], array_values(array_filter(array_column($calls->getArrayCopy(), 'host'), static fn (string $h): bool => $h === 'alt.example.com')), 'abgelehnte URL: kein Transportaufruf');

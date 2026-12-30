@@ -168,7 +168,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
         ? substr($auth, $loginStart, $loginEnd !== false ? $loginEnd - $loginStart : null)
         : '';
     T::check(str_contains($login, 'Security::passwordNeedsRehash((string) $user->password)') && str_contains($login, 'WHERE id = ? AND password = ?'), 'Login aktualisiert alte Hashes atomar per Compare-and-Swap');
-    T::check(str_contains($login, '$user->password = $newHash;') && str_contains($login, '!$security->verifyPassword($password, $currentHash)'), 'aktualisierter Hash bindet die Sitzung; paralleler Passwortwechsel bleibt erhalten');
+    T::check(str_contains($login, '$user->password = $newHash;') && str_contains($login, '!$security->verifyPassword($matchedPassword, $currentHash)'), 'aktualisierter Hash bindet die Sitzung; paralleler Passwortwechsel bleibt erhalten');
     // Nachprüfung AP-01: Der Hash ändert den Sitzungs-Fingerprint (alle anderen Sitzungen und API-Tokens enden). Das darf erst nach
     // vollständig bestandener Anmeldung geschehen: nach den Prüfungen von Status und Sperre „Lokale Anmeldung“ und nach der MFA-Weiche.
     $posRehash = strpos($login, 'Security::passwordNeedsRehash(');
@@ -192,7 +192,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
     T::check(str_contains($reset, "recordChange(\$resetUserId, \$passwordHash, 'reset')"), 'Zurücksetzen schreibt Historie');
     T::check(str_contains($read('admin/views/users/settings.php'), "new RegExp(source || fallback, 'u')"), 'Live-Tester im Admin prüft mit Unicode-Flag wie der Server');
     $tab = $read('admin/settings-tabs/security.php');
-    T::check(str_contains($tab, "CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION = 'admin_password_policy'") && str_contains($tab, 'verifyToken((string) ($_POST[\'csrf_token\'] ?? \'\'), CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION)'), 'Admin-Formular mit eigenem CSRF-Token');
+    T::check(str_contains($tab, "CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION = 'admin_password_policy'") && str_contains($tab, 'AdminFormGuard::verify(CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION)'), 'Admin-Formular mit eigenem CSRF-Token');
     T::check(str_contains($tab, "'password_policy_saved'"), 'Speichern im Audit-Log');
 });
 

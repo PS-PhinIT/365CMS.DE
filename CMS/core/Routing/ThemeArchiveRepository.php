@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Routing;
 
 use CMS\Database;
+use CMS\Services\Content\PostTags;
 use CMS\Services\Content\Translation\TermTranslationService;
 
 if (!defined('ABSPATH')) {
@@ -536,6 +537,36 @@ final class ThemeArchiveRepository
     }
 
     /**
+     * SQL-Bedingung „dieser Begriff hat ein Archiv“ (4.4.6): mindestens ein öffentlicher Beitrag in der Sprache, bei Kategorien auch
+     * in einer Unterkategorie. Dieselbe Regel wie die Archivseiten, damit Suche und Feed keine Begriffe zeigen, deren Archiv 404 ist.
+     *
+     * @param string $type `category` oder `tag`
+     * @param string $alias Alias der Begriffstabelle in der Abfrage
+     */
+    public function publicTermCondition(string $type, string $alias, string $locale, string $localeAvailabilityExpression): string
+    {
+        $prefix = Database::instance()->getPrefix();
+        if ($type === 'tag') {
+            return "EXISTS (SELECT 1 FROM {$prefix}post_tag_rel ptr INNER JOIN {$prefix}posts p ON p.id = ptr.post_id WHERE ptr.tag_id = {$alias}.id AND "
+                . \cms_post_publication_where('p') . " AND {$localeAvailabilityExpression})";
+        }
+
+        $counts = $this->getPublishedCategoryPostCounts($locale, $localeAvailabilityExpression);
+        $parents = [];
+        foreach ($counts !== [] ? Database::instance()->get_results("SELECT id, parent_id FROM {$prefix}post_categories") ?: [] : [] as $row) {
+            $parents[(int) $row->id] = (int) ($row->parent_id ?? 0);
+        }
+        $ids = [];
+        foreach (array_keys(array_filter($counts)) as $id) {
+            for (; $id > 0 && !isset($ids[$id]); $id = $parents[$id] ?? 0) {
+                $ids[$id] = $id;
+            }
+        }
+
+        return $ids !== [] ? "{$alias}.id IN (" . implode(',', $ids) . ')' : '0 = 1';
+    }
+
+    /**
      * Schlagwörter mit Zahl der veröffentlichten Beiträge, meistverwendete zuerst.
      *
      * @param int|null $limit nur die ersten n Einträge (Seitenleiste, Startseite); null = alle (Übersichtsseite /tag)
@@ -669,19 +700,15 @@ final class ThemeArchiveRepository
             return [];
         }
         $db = Database::instance();
-        $rows = $db->get_results(
-            'SELECT id, name, slug, slug_en FROM ' . $db->getPrefix() . 'post_tags WHERE slug IN (' . implode(',', array_fill(0, count($tags), '?')) . ')',
-            array_column($tags, 'slug')
-        ) ?: [];
-        $known = [];
-        foreach ($rows as $row) {
-            $known[(string) $row->slug] = (array) $row;
-        }
-        $result = [];
+        $known = PostTags::find($db, array_column($tags, 'name'));
+        $result = $reserved = [];
         foreach ($tags as $tag) {
-            $stored = $known[$tag['slug']] ?? $tag;
+            if (!isset($known[$tag['name']])) {
+                $tag['slug'] = $reserved[] = PostTags::freeSlug($db, $tag['name'], $reserved);
+            }
+            $stored = $known[$tag['name']] ?? $tag;
             $localized = isset($stored['id']) ? TermTranslationService::getInstance()->localize('tag', $stored, $locale) : $tag;
-            $result[(string) $stored['name'] . "\0" . $tag['slug']] = ['name' => (string) ($localized['name'] ?? $tag['name']), 'slug' => (string) ($localized['slug'] ?? $tag['slug'])];
+            $result[(string) $stored['name'] . "\0" . $stored['slug']] = ['name' => (string) ($localized['name'] ?? $tag['name']), 'slug' => (string) ($localized['slug'] ?? $tag['slug'])];
         }
         uksort($result, 'strcasecmp');
 

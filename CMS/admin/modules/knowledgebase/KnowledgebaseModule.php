@@ -16,7 +16,9 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Logger;
 use CMS\Services\Knowledgebase\KnowledgebaseContentProvider;
@@ -117,8 +119,10 @@ final class KnowledgebaseModule
         $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
         unset($_SESSION[self::DRAFT_SESSION_KEY]);
         $values = $entry ?? [];
+        $form = [];
         if (is_array($draft) && (int) ($draft['id'] ?? -1) === $id) {
             unset($draft['id']);
+            $form = $draft;
             $values = array_replace($values, $draft);
         }
 
@@ -126,6 +130,8 @@ final class KnowledgebaseModule
             'view' => 'edit',
             'is_new' => $entry === null,
             'entry' => $values,
+            'edit_version' => $entry !== null ? self::version($entry) : '',
+            'edit_form' => $form,
             'trashed' => $entry !== null && !empty($entry['trashed_at']),
             'categories' => $this->repository->getCategories(),
             'sections' => ContentSections::definitions(),
@@ -232,6 +238,37 @@ final class KnowledgebaseModule
     private function saveEntry(array $post): array
     {
         $id = (int) ($post['entry_id'] ?? 0);
+        $result = $id <= 0 ? $this->persistEntry($post) : EditVersionGuard::guardedSave('kb:' . $id, $post, function () use ($id): string {
+            $entry = $this->repository->getEntry($id);
+
+            return $entry !== null ? self::version($entry) : '';
+        }, fn (): array => $this->persistEntry($post));
+        if (empty($result['success'])) {
+            $post = EditVersionGuard::rejectedForm($post, $result);
+            // Eingaben für das erneut angezeigte Formular aufbewahren (nur skalare Formularfelder).
+            $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id] + array_map(
+                'strval',
+                array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action', CustomFieldService::COLUMN], true), ARRAY_FILTER_USE_BOTH)
+            ) + (is_array($post[CustomFieldService::FIELD_VALUES] ?? null) ? ['custom_fields_form' => $post[CustomFieldService::FIELD_VALUES]] : []);
+        }
+        $result['__redirect'] = self::url(['section' => 'edit', 'id' => (int) ($result['id'] ?? $id)]);
+
+        return $result;
+    }
+
+    /** @param array<string, mixed> $entry alle Spalten außer denen, die sich ohne Bearbeitung ändern */
+    private static function version(array $entry): string
+    {
+        return EditVersionGuard::fingerprint(array_diff_key($entry, array_flip(['id', 'created_at', 'updated_at', 'expiry_notified_at', 'review_notified_at'])));
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function persistEntry(array $post): array
+    {
+        $id = (int) ($post['entry_id'] ?? 0);
         // Ablauf- und Prüfdaten (4.1.0, 3c): vor dem Speichern prüfen, danach übernehmen.
         $inputError = \CMS\Services\FeatureHooks\ContentExpiryHooks::validate($post);
         // Eigene Felder (4.4.0): Das JSON kommt nur aus der geprüften Eingabe, nie direkt aus der Anfrage.
@@ -239,6 +276,14 @@ final class KnowledgebaseModule
         $stored = $id > 0 ? ($this->repository->getEntry($id)[CustomFieldService::COLUMN] ?? null) : null;
         $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::KB_ENTRY, $post, is_string($stored) ? $stored : null, !empty($post['is_active']));
         $inputError ??= $custom['error'];
+        // Aktiv mit abgelaufenem Datum: Der nächste Stundenlauf schaltete den Eintrag sofort wieder ab (4.4.6).
+        if ($inputError === null && !empty($post['is_active'])) {
+            $text = static fn (string $key): string => is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
+            $expiresAt = array_key_exists('expires_date', $post)
+                ? ContentExpiryService::normalizeInput($text('expires_date'), $text('expires_time'), 'Ablaufdatum')['value']
+                : ($id > 0 ? (string) ($this->repository->getEntry($id)['expires_at'] ?? '') : '');
+            $inputError = ContentExpiryService::instance()->publishError('published', $expiresAt);
+        }
         if ($inputError === null && $custom['json'] !== $stored) {
             $post[CustomFieldService::COLUMN] = $custom['json'];
         }
@@ -249,14 +294,6 @@ final class KnowledgebaseModule
         if (!empty($result['success']) && $savedId > 0) {
             \CMS\Services\FeatureHooks\ContentExpiryHooks::persist('kb', $savedId, $post);
         }
-        if (empty($result['success'])) {
-            // Eingaben für das erneut angezeigte Formular aufbewahren (nur skalare Formularfelder).
-            $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id] + array_map(
-                'strval',
-                array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action', CustomFieldService::COLUMN], true), ARRAY_FILTER_USE_BOTH)
-            ) + (is_array($post[CustomFieldService::FIELD_VALUES] ?? null) ? ['custom_fields_form' => $post[CustomFieldService::FIELD_VALUES]] : []);
-        }
-        $result['__redirect'] = self::url(['section' => 'edit', 'id' => $savedId]);
 
         return $result;
     }
@@ -271,7 +308,21 @@ final class KnowledgebaseModule
         // Das Repository speichert nur die Felder des abgeschickten Tabs (Checkboxen anderer Tabs bleiben erhalten).
         $post['redirect_section'] = $tab;
 
-        return $this->repository->saveSettings($post) + ['__redirect' => self::url(['section' => 'settings', 'tab' => $tab])];
+        $rejected = new \CMS\Http\RejectedInput();
+        $post = $rejected->numbers($post, $this->repository->getSettings(), array_map(static fn (string $key): string => (string) __('knowledgebase.admin.' . $key), [
+            'max_links_per_page' => 'set_max_links',
+            'related_posts_limit' => 'set_related_posts',
+            'content_max_width' => 'set_content_width',
+            'sidebar_width' => 'set_sidebar_width',
+            'design_border_radius' => 'set_radius',
+            'archive_excerpt_lines' => 'set_excerpt_lines',
+        ]));
+        $result = $this->repository->saveSettings($post);
+        if (!empty($result['success']) && !$rejected->isEmpty()) {
+            $result = $rejected->result((string) ($result['message'] ?? '')) + $result;
+        }
+
+        return $result + ['__redirect' => self::url(['section' => 'settings', 'tab' => $tab])];
     }
 
     /**

@@ -39,6 +39,7 @@ spl_autoload_register(static function (string $class) use ($root): void {
 });
 
 use CMS\SchemaManager;
+use CMS\Services\Content\PostTags;
 use CMS\Services\Schema\SchemaV29;
 use CMS\Services\VisitorKey;
 
@@ -170,14 +171,15 @@ T::run('VisitorKey (PRIV-01)', static function (): void {
 });
 
 T::run('Legacy-Schlagwörter: Zerlegung wie im Beitragseditor', static function (): void {
-    T::same(['php' => 'PHP', 'web-entwicklung' => 'Web Entwicklung', 'sicherheit' => 'Sicherheit'], SchemaV29::parseLegacyTags(" PHP, php ,Web Entwicklung\nSicherheit,, ,"), 'Komma und Zeilenumbruch trennen, doppelte Slugs nur einmal, Leeres entfällt');
-    T::same(['ueberblick' => 'Überblick'], SchemaV29::parseLegacyTags('Überblick'), 'Umschrift wie Slug::fromText()');
+    $parse = static fn (string $raw): array => array_column(PostTags::parse($raw), 'name', 'slug');
+    T::same(['php' => 'PHP', 'web-entwicklung' => 'Web Entwicklung', 'sicherheit' => 'Sicherheit'], $parse(" PHP, php ,Web Entwicklung\nSicherheit,, ,"), 'Komma und Zeilenumbruch trennen, doppelte Slugs nur einmal, Leeres entfällt');
+    T::same(['ueberblick' => 'Überblick'], $parse('Überblick'), 'Umschrift wie Slug::fromText()');
     $long = str_repeat('Ä', 150);
-    $parsed = SchemaV29::parseLegacyTags($long);
+    $parsed = $parse($long);
     T::same(100, mb_strlen((string) reset($parsed)), 'Name auf 100 Zeichen gekürzt (post_tags.name VARCHAR(100))');
     T::check(strlen((string) array_key_first($parsed)) <= 100, 'Slug höchstens 100 Zeichen');
-    T::same([], SchemaV29::parseLegacyTags(' , ,'), 'nur Trennzeichen: nichts');
-    T::same(['c' => 'C++'], SchemaV29::parseLegacyTags('C++, c'), 'gleicher Slug aus verschiedenen Schreibweisen: der erste Name gilt');
+    T::same([], $parse(' , ,'), 'nur Trennzeichen: nichts');
+    T::same(['C++', 'c'], array_column(PostTags::parse('C++, c, C'), 'name'), 'C++ und C sind zwei Schlagwörter, je Schlagwort gilt der erste Name');
 });
 
 T::run('Dokumentation', static function () use ($repo, $queries): void {

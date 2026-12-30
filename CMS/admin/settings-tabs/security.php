@@ -41,11 +41,18 @@ unset($_SESSION['admin_alert']);
 
 // 4.1.0: Passwort-Richtlinie (eigenes Formular, eigenes CSRF-Token, Audit-Log).
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form'] ?? '') === 'password_policy') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_PASSWORD_POLICY_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         try {
-            $saved = PasswordPolicyService::save($_POST);
+            // Geleerte Felder lockerten die Richtlinie sonst still auf den Standard (4.4.6). Gespeicherter Stand ohne Filter.
+            $policyRejected = new \CMS\Http\RejectedInput();
+            $policyBefore = PasswordPolicyService::normalize(SettingsService::getInstance()->getGroup(PasswordPolicyService::SETTINGS_GROUP));
+            $saved = PasswordPolicyService::save($policyRejected->numbers($_POST, $policyBefore, [
+                'min_length' => (string) __('password_policy.min_length'),
+                'history' => (string) __('password_policy.history'),
+                'max_age_days' => (string) __('password_policy.max_age'),
+            ]));
             \CMS\AuditLogger::instance()->log(
                 \CMS\AuditLogger::CAT_SECURITY,
                 'password_policy_saved',
@@ -54,7 +61,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form']
                 null,
                 $saved
             );
-            $_SESSION['admin_alert'] = ['type' => 'success', 'message' => __('password_policy.saved')];
+            $_SESSION['admin_alert'] = $policyRejected->result((string) __('password_policy.saved'));
         } catch (\Throwable) {
             $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.save')];
         }
@@ -66,7 +73,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form']
 
 // 4.1.0: MFA-Zwang je Rolle (eigenes Formular, eigenes CSRF-Token, Selbstaussperr-Schutz, Audit-Log).
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form'] ?? '') === 'mfa_policy') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_MFA_POLICY_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_MFA_POLICY_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         $mfaAdmin = Auth::instance()->currentUser();
@@ -104,7 +111,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form']
 // 4.4.3 (V50-55): Mail bei einer Anmeldung von einem neuen Gerät.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form'] ?? '') === 'login_notify') {
     $notifyMode = (string) ($_POST['mode'] ?? '');
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_LOGIN_NOTIFY_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_LOGIN_NOTIFY_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } elseif (!in_array($notifyMode, KnownDeviceService::MODES, true) || !SettingsService::getInstance()->setMany(KnownDeviceService::SETTINGS_GROUP, ['mode' => $notifyMode])) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.save')];
@@ -119,7 +126,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form']
 
 // 4.4.3 (V50-56): Fehlerschutz für Plugins und Mail mit dem Notzugang.
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && (string) ($_POST['form'] ?? '') === 'fault_protection') {
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_FAULT_PROTECTION_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_FAULT_PROTECTION_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         $faultValues = ['auto_pause' => !empty($_POST['auto_pause']) ? '1' : '0', 'emergency_mail' => !empty($_POST['emergency_mail']) ? '1' : '0'];
@@ -146,7 +153,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         return $value === false ? false : (int) $value;
     };
 
-    if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), CMS_ADMIN_SECURITY_SETTINGS_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_SECURITY_SETTINGS_CSRF_ACTION)) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('security_settings.error.csrf')];
     } else {
         $useConstants = !empty($_POST['use_constants']);

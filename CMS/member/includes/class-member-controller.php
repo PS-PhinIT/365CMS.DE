@@ -1049,7 +1049,7 @@ final class MemberController
             return $path;
         }
 
-        if (preg_match('#^[A-Za-z0-9._/-]+$#', $path) !== 1) {
+        if (\CMS\Services\Media\ManagedPath::normalize($path) === '') {
             return $memberRoot;
         }
 
@@ -1136,7 +1136,7 @@ final class MemberController
     {
         $mediaService = MediaService::getInstance();
         $memberRoot = $this->getMemberMediaPath();
-        $path = $this->normalizeMemberMediaPath((string)($_GET['path'] ?? ''), $this->getUserId());
+        $path = $this->normalizeMemberMediaPath(\CMS\Http\Request::stringFromGet('path'), $this->getUserId());
         $items = $this->ensureMemberMediaRootExists() ? $mediaService->getItems($path) : ['folders' => [], 'files' => []];
         if (!is_array($items)) {
             $items = ['folders' => [], 'files' => []];
@@ -1230,14 +1230,17 @@ final class MemberController
             return;
         }
 
-        if (!$this->verifyCsrf('profile_save')) {
-            $this->securityFailed('/member/profile');
-        }
-
         $settings = $this->getSettings();
         $profileDefinitions = is_array($settings['profile_field_definitions'] ?? null)
             ? $settings['profile_field_definitions']
             : $this->getProfileFieldDefinitions();
+        if (!$this->verifyCsrf('profile_save')) {
+            if (!\CMS\Services\Security\AdminFormGuard::isOwnStaleForm()) {
+                $this->securityFailed('/member/profile');
+            }
+            // Abgelaufenes Token (4.4.6): nichts speichern, aber die Eingaben für das zweite Absenden behalten.
+            $this->rejectProfile(MemberI18n::t('member.flash.form_expired'), $profileDefinitions);
+        }
         $requiredFields = array_values(array_unique(array_merge(
             ['username', 'email'],
             array_map('strval', (array)($settings['required_profile_fields'] ?? []))
@@ -1531,6 +1534,10 @@ final class MemberController
         }
 
         if (!$this->verifyCsrf('messages_action')) {
+            if ($action === 'message_send') {
+                // Den geschriebenen Text nicht mit dem Token verfallen lassen (4.4.6).
+                \CMS\Services\Security\AdminFormGuard::offerResubmit('member_messages_action', false, MemberI18n::locale());
+            }
             $this->securityFailed('/member/messages');
         }
 
@@ -1728,6 +1735,7 @@ final class MemberController
                 $this->flash('info', MemberI18n::t('member.security.sso_already_linked'));
                 $this->redirect('/member/security');
             }
+            SsoRouter::rememberLocale(\CMS\Router::instance()->getRequestLocale());
             SsoRouter::redirectToProvider($sso->startUrl(OidcFlowState::PURPOSE_LINK, '/member/security', $userId));
         }
 
@@ -1912,6 +1920,9 @@ final class MemberController
             'mfa_enforced_pending' => $this->isMfaSetupPending($userId),
             'totp_setup' => is_array($setup) ? $setup : null,
             'passkey_payload' => $passkeyPayload,
+            // 4.4.6: Passwort im Verzeichnis – kein Formular zum Ändern, Abfragen verlangen das Firmenpasswort.
+            'directory_managed' => $this->authManager->isDirectoryManaged($userId),
+            'directory_account' => $this->authManager->directoryBinding($userId) !== null,
             // 4.1.0 (1c): Entra-ID-Verknüpfung
             'sso' => $this->buildSsoSecurityData($userId),
         ];

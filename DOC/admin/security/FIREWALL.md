@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Firewall
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/firewall` (Alt-Route `/admin/cms-firewall` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_firewall` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -42,9 +42,13 @@ The firewall limits requests per IP and minute; it does not inspect content. Com
 
 Jede Regel hat optional Grund und Ablaufdatum (`expires_at`) und kann aktiviert/deaktiviert (`toggle_rule`) werden.
 
+**Schreibweise (seit 4.4.6):** Adressen werden einheitlich gespeichert und verglichen. `2001:DB8::1` und `2001:db8:0:0:0:0:0:1` sind dieselbe Adresse, `::ffff:198.51.100.7` gilt wie `198.51.100.7`. Eine Obergrenze für die Zahl der ausgewerteten Regeln gibt es nicht mehr (vorher 500).
+
+**Schutz vor Selbstsperre (seit 4.4.6):** Eine scharfe Regel, die auf Deine eigene Adresse, Deinen Browser oder Dein Land zutrifft, lehnt das CMS beim Anlegen, Einschalten und Scharfschalten ab. Sie ist erst möglich, wenn eine Erlaubnisregel ohne Ablauf für Deine Adresse besteht. Solange eine scharfe Regel auf Dich zutrifft, lässt sich auch diese Erlaubnisregel weder löschen noch ausschalten, und ohne sie lässt sich die Firewall nicht einschalten (auch nicht über ein Härtungsprofil).
+
 **Modus (`set_rule_mode`):**
 - `enforce`: Regel blockiert.
-- `simulate`: Regel blockiert **nicht**, Treffer werden als `simulated` protokolliert. So lassen sich neue Regeln gefahrlos testen; die Auswertung zeigt die Treffer der letzten `firewall_simulation_preview_hours` Stunden.
+- `simulate`: Regel blockiert **nicht**, Treffer werden als `simulated` protokolliert. So lassen sich neue Regeln gefahrlos testen; eine scharfe Regel, die ebenfalls passt, sperrt seit 4.4.6 trotzdem (vorher hebelte eine ältere Simulationsregel sie aus); die Auswertung zeigt die Treffer der letzten `firewall_simulation_preview_hours` Stunden.
 
 ### Ablauf je Anfrage
 

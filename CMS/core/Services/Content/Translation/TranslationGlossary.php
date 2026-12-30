@@ -26,6 +26,24 @@ final class TranslationGlossary
     public const int MAX_NOTE = 500;
     private const string GROUP = 'translation.glossary';
     private const string KEY = 'terms';
+    /**
+     * Stellen, in denen ein Begriff kein Wort des Textes ist (4.4.6): Webadressen, E-Mail-Adressen, Domains und Shortcodes. Ohne
+     * Satzzeichen am Ende; bei Domains entscheidet eine kleingeschriebene Schreibweise, ein Pfad oder eine gängige Endung, damit ein
+     * fehlendes Leerzeichen nach dem Satzpunkt („Ende.Schulung“) keine Adresse ergibt.
+     */
+    private const string ADDRESS = '(?-i:'
+        . '(?i:https?://|(?<![\p{L}\p{N}])www\.)' . self::ADDRESS_CHARACTER . '+(?<![.,;:!?)])'
+        . '|(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+'
+        . '|(?<![\p{L}\p{N}_@.-])(?:'
+            . '(?:[\p{L}\p{N}-]+\.)+[a-z]{2,}/(?:' . self::ADDRESS_CHARACTER . '*(?<![.,;:!?)]))?'
+            . '|(?:[\p{Ll}\p{N}-]+\.)+[a-z]{2,}(?![\p{L}\p{N}_-])'
+            . '|(?:[\p{L}\p{N}-]+\.)+(?:de|com|org|net|eu|at|ch|info|io|biz)(?![\p{L}\p{N}_-])'
+        . ')'
+        . '|\[/?[a-z][a-z0-9]*(?:[-_][a-z0-9]+)+\s*/?\]'
+        . '|\[[a-z][a-z0-9_-]*(?:\s+[a-z][a-z0-9_-]*\s*=\s*(?:"[^"]*"|\'[^\']*\'|&quot;(?:(?!&quot;).)*&quot;|[^\s\]"\'&]+))+\s*/?\]'
+        . ')';
+    /** Ein Zeichen einer Adresse, auch in HTML: `&` und `&amp;` gehören dazu, `&nbsp;` oder `&quot;` beenden sie. */
+    private const string ADDRESS_CHARACTER = '(?:[^\s<>"\'\[\]„“”»«&]|&(?!(?!amp;)\#?\w+;))';
 
     private static ?self $instance = null;
 
@@ -61,6 +79,19 @@ final class TranslationGlossary
         uasort($terms, static fn (array $a, array $b): int => strcmp(self::fold($a['source']), self::fold($b['source'])));
 
         return $this->terms = $terms;
+    }
+
+    /**
+     * Neu aus der Datenbank: Die Einstellungen dieser Anfrage können vor der Änderung eines anderen Kontos geladen worden sein.
+     *
+     * @return array<string, array{source: string, case: bool, keep: bool, note: string, targets: array<string, string>}>
+     */
+    public function refresh(): array
+    {
+        \CMS\Services\OptionStore::getInstance()->flush();
+        $this->terms = null;
+
+        return $this->terms();
     }
 
     /**
@@ -178,13 +209,20 @@ final class TranslationGlossary
     }
 
     /**
-     * Regeln, deren Begriff in einem Text als ganzes Wort vorkommt.
+     * Regeln, deren Begriff in einem Text als ganzes Wort vorkommt. Adressen und Shortcodes zählen nicht (4.4.6), außer der Begriff
+     * ist selbst die ganze Adresse oder enthält sie („Booking.com Partner“).
      *
      * @param list<array{source: string, target: string, case: bool, note: string}> $rules
      * @return list<array{source: string, target: string, case: bool, note: string}>
      */
     public static function matching(array $rules, string $plainText): array
     {
+        $sources = [];
+        foreach ($rules as $rule) {
+            $sources[self::fold($rule['source'])] = true;
+        }
+        $keep = static fn (array $match): string => isset($sources[self::fold((string) preg_replace('/\s+/u', ' ', $match[0]))]) ? $match[0] : '|';
+        $plainText = preg_replace_callback('#' . self::addresses(array_column($rules, 'case', 'source')) . '#su', $keep, $plainText) ?? $plainText;
         $folded = self::fold((string) preg_replace('/\s+/u', ' ', $plainText));
 
         return array_values(array_filter($rules, static fn (array $rule): bool => str_contains($folded, self::fold($rule['source']))
@@ -192,7 +230,7 @@ final class TranslationGlossary
     }
 
     /**
-     * Begriffe in einem HTML-Text ersetzen, nicht in Tags und nicht in gesperrten Stellen (`data-cms-code`).
+     * Begriffe in einem HTML-Text ersetzen, nicht in Tags, gesperrten Stellen (`data-cms-code`), Adressen und Shortcodes.
      *
      * @param list<array{source: string, target: string, case: bool, note: string}> $rules
      * @param callable(string): string $replace bekommt den festgelegten Begriff als HTML-Text
@@ -216,9 +254,10 @@ final class TranslationGlossary
             }
         }
         $pattern = self::pattern($sources);
-        $parts = preg_split('#(<span\b[^>]*\bdata-cms-code="\d+"[^>]*>.*?</span>|<[a-z/!][^>]*>)#isu', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $parts = preg_split('#(<span\b[^>]*\bdata-cms-code="\d+"[^>]*>.*?</span>|<[a-z/!][^>]*>|' . self::addresses($sources) . ')#isu', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
         foreach ($parts !== false ? $parts : [] as $index => $part) {
-            if ($index % 2 === 0 && $part !== '') {
+            // Ungerade Stücke bleiben, außer sie sind selbst ein Begriff, etwa „node.js“.
+            if ($part !== '' && ($index % 2 === 0 || ($part[0] !== '<' && preg_match($pattern, $part, $whole) === 1 && $whole[0] === $part))) {
                 $parts[$index] = preg_replace_callback($pattern, static function (array $match) use ($replace, $exact, $folded): string {
                     $found = (string) preg_replace('/\s+/u', ' ', $match[0]);
 
@@ -230,8 +269,30 @@ final class TranslationGlossary
         return $parts !== false ? implode('', $parts) : $html;
     }
 
+    /**
+     * Muster für Adressen, davor Begriffe, die eine Adresse nur enthalten: Sie blieben sonst zerteilt und ohne Treffer.
+     *
+     * @param array<string, bool> $sources
+     */
+    private static function addresses(array $sources): string
+    {
+        $longer = array_filter(
+            $sources,
+            static fn (string|int $source): bool => preg_match('#' . self::ADDRESS . '#su', (string) $source, $match) === 1 && $match[0] !== (string) $source,
+            ARRAY_FILTER_USE_KEY
+        );
+
+        return ($longer !== [] ? '(?-i:' . self::words($longer) . ')|' : '') . self::ADDRESS;
+    }
+
     /** @param array<string, bool> $sources Begriff => Schreibweise genau beachten; Reihenfolge = Vorrang */
     private static function pattern(array $sources): string
+    {
+        return '/' . self::words($sources) . '/u';
+    }
+
+    /** @param array<string, bool> $sources */
+    private static function words(array $sources): string
     {
         $alternatives = [];
         foreach ($sources as $source => $case) {
@@ -239,7 +300,7 @@ final class TranslationGlossary
             $alternatives[] = $case ? $quoted : '(?i:' . $quoted . ')';
         }
 
-        return '/(?<![\p{L}\p{N}_&])(?:' . implode('|', $alternatives) . ')(?![\p{L}\p{N}_])/u';
+        return '(?<![\p{L}\p{N}_&])(?:' . implode('|', $alternatives) . ')(?![\p{L}\p{N}_])';
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────
@@ -258,9 +319,7 @@ final class TranslationGlossary
             return ['success' => false, 'error' => 'Das Glossar wird gerade geändert. Bitte erneut versuchen.'];
         }
         try {
-            \CMS\Services\OptionStore::getInstance()->flush();
-            $this->terms = null;
-            $terms = $change($this->terms());
+            $terms = $change($this->refresh());
             if (is_string($terms)) {
                 return ['success' => false, 'error' => $terms];
             }

@@ -41,6 +41,11 @@ final class UploadHandler
         if ($name === '' || $name === '.' || $name === '..' || str_starts_with($name, '.') || preg_match('#[\\\\/:*?"<>|\x00-\x1F]#', $name) === 1) {
             return new WP_Error('invalid_folder_name', 'Ungültiger Ordnername');
         }
+        // 4.4.6: Den Ordner so anlegen, dass ihn die Medienverwaltung danach auch öffnen kann.
+        $name = ManagedPath::folderName($name);
+        if ($name === '') {
+            return new WP_Error('invalid_folder_name', 'Ungültiger Ordnername');
+        }
 
         $basePath = $this->resolvePath($path);
         if ($basePath instanceof WP_Error) {
@@ -187,7 +192,7 @@ final class UploadHandler
 
         if (is_file($targetFullPath)) {
             @chmod($targetFullPath, $this->resolveUploadFileMode($targetPath));
-            $this->moveCompanionFiles($sourceFullPath, $targetFullPath);
+            $this->moveCompanionFiles($sourceFullPath, $targetFullPath, $sourcePath);
         }
 
         $this->repository->renameMetaPath($sourcePath, $targetPath);
@@ -196,16 +201,19 @@ final class UploadHandler
 
     /**
      * Release-Prüfung 4.1.0 (FUN-410-17): Erzeugte Größen sowie WebP- und AVIF-Fassungen wandern mit dem Original.
-     * Bisher blieben sie unter dem alten Namen liegen (verwaist, öffentlich erreichbar).
+     * Bisher blieben sie unter dem alten Namen liegen (verwaist, öffentlich erreichbar). Selbst hochgeladene Dateien mit
+     * solchen Namen bleiben, wo sie sind.
      */
-    private function moveCompanionFiles(string $sourceFullPath, string $targetFullPath): void
+    private function moveCompanionFiles(string $sourceFullPath, string $targetFullPath, string $sourceRelative): void
     {
+        $sourceRelative = trim(str_replace('\\', '/', $sourceRelative), '/');
+        [$relativeBase] = \CMS\Services\Trash\MediaTrashProvider::splitFilename($sourceRelative);
         [$sourceBase] = \CMS\Services\Trash\MediaTrashProvider::splitFilename($sourceFullPath);
         [$targetBase] = \CMS\Services\Trash\MediaTrashProvider::splitFilename($targetFullPath);
         foreach (\CMS\Services\Trash\MediaTrashProvider::companionSuffixes(basename($sourceFullPath)) as $suffix) {
             $from = $sourceBase . $suffix;
             $to = $targetBase . $suffix;
-            if (is_file($from) && !file_exists($to) && !@rename($from, $to)) {
+            if (is_file($from) && !file_exists($to) && $this->repository->isCompanionOf($relativeBase . $suffix, $sourceRelative) && !@rename($from, $to)) {
                 $this->logFilesystemFailure('rename', 'Bildfassung konnte nicht mitverschoben werden', ['source' => $from, 'target' => $to]);
             }
         }
@@ -249,7 +257,7 @@ final class UploadHandler
 
         $targetPath = dirname($fullPath) . DIRECTORY_SEPARATOR . $normalizedTargetName;
         if (file_exists($targetPath)) {
-            return new WP_Error('target_exists', 'Ziel existiert bereits');
+            return new WP_Error('target_exists', 'In diesem Ordner gibt es bereits eine Datei oder einen Ordner mit dem Namen „' . $normalizedTargetName . '“.');
         }
 
         $parentDir = dirname($fullPath);
@@ -274,7 +282,7 @@ final class UploadHandler
 
         $newRelativePath = ($parentRelativePath !== '' ? $parentRelativePath . '/' : '') . $normalizedTargetName;
         if (is_file($targetPath)) {
-            $this->moveCompanionFiles($fullPath, $targetPath);
+            $this->moveCompanionFiles($fullPath, $targetPath, $path);
         }
         $this->repository->renameMetaPath($path, $newRelativePath);
 
@@ -676,6 +684,14 @@ final class UploadHandler
         $this->logger->warning($message, array_merge(['operation' => $operation], $context));
     }
 
+    /** Name, den das Element beim Umbenennen tatsächlich bekommt. */
+    public function renameTargetName(string $path, string $newName): string|WP_Error
+    {
+        $fullPath = $this->resolvePath($path);
+
+        return $fullPath instanceof WP_Error ? $fullPath : $this->normalizeRenameTargetName($fullPath, $newName);
+    }
+
     private function normalizeRenameTargetName(string $existingPath, string $newName): string|WP_Error
     {
         $newName = trim($newName);
@@ -689,7 +705,9 @@ final class UploadHandler
         }
 
         if (is_dir($existingPath)) {
-            return $newName;
+            $folderName = ManagedPath::folderName($newName);
+
+            return $folderName !== '' ? $folderName : new WP_Error('invalid_name', 'Ungültiger Name');
         }
 
         $currentExtension = strtolower((string) pathinfo($existingPath, PATHINFO_EXTENSION));

@@ -133,13 +133,30 @@ final class AlertAdmin
         if (!($this->canManage)()) {
             return self::denied();
         }
-        $values = AlertSettings::sanitize($post);
+        // Geleerte Zahlen behalten den bisherigen Wert statt des Standards (4.4.6).
+        $rejected = new \CMS\Http\RejectedInput();
+        $previous = [];
+        foreach ($this->settings->formValues() as $option => $value) {
+            $previous[str_replace('.', '_', $option)] = $value;
+        }
+        $values = AlertSettings::sanitize($rejected->numbers($post, $previous, [
+            'alerts_cooldown_minutes_critical' => 'Cooldown („Kritisch“)',
+            'alerts_cooldown_minutes_error' => 'Cooldown („Fehler“)',
+            'alerts_cooldown_minutes_warning' => 'Cooldown („Warnung“)',
+            'alerts_cooldown_minutes_info' => 'Cooldown („Hinweis“)',
+            'alerts_max_mails_per_hour' => 'Höchstens Mails je Stunde',
+            'alerts_backup_max_age_hours' => 'Sicherung höchstens alt (Std.)',
+            'alerts_mail_queue_max_age_minutes' => 'Mail wartet höchstens (Min.)',
+            'alerts_lock_overdue_percent' => 'Sperre überfällig ab',
+        ]));
         if (!$this->settings->save($values)) {
             return ['success' => false, 'error' => 'Alarm-Einstellungen konnten nicht gespeichert werden. Bitte Logs prüfen.'];
         }
         $this->audit('alerts.settings_saved', 'Alarm-Einstellungen gespeichert', $values, 'warning');
 
-        return ['success' => true, 'message' => 'Alarm-Einstellungen gespeichert.'];
+        $message = 'Alarm-Einstellungen gespeichert.';
+
+        return $rejected->isEmpty() ? ['success' => true, 'message' => $message] : $rejected->result($message);
     }
 
     /**

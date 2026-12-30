@@ -139,3 +139,20 @@
     color: #596373;
     font-size: .875rem;
 }
+
+.cms-mfa-backup {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid #dfe3e8;
+}
+
+.cms-mfa-backup summary {
+    min-height: 1.5rem;
+    color: #596373;
+    cursor: pointer;
+    font-size: .875rem;
+}
+
+.cms-mfa-backup form {
+    margin-top: .75rem;
+}

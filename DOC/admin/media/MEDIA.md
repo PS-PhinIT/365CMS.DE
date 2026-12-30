@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -42,6 +42,10 @@ The media manager at `/admin/media` (`CMS/admin/media.php` → `CMS/admin/module
 ### Tab „Bibliothek“ (`library`)
 
 - **Navigation:** Ordnerbaum über `?path=`; Ansicht `?view=list|grid`.
+- **Seiten:** 100 Dateien je Seite, wählbar 50 oder 200 (`page`, `per_page`, seit 4.4.6). Ordner stehen auf der ersten Seite.
+  Kennzahlen, Filter und Dublettenhinweise gelten für den ganzen Ordner, *Alle auf dieser Seite auswählen* nur für die Seite.
+- **Ordnernamen:** Neue Namen bestehen aus Buchstaben ohne Umlaute, Ziffern, Punkt, Strich und Unterstrich; „Größe & Maße“ wird
+  zu `Groesse-Masse`. Vorhandene Ordner mit Umlaut oder Leerzeichen lassen sich seit 4.4.6 öffnen, umbenennen und löschen.
 - **Filter:** Suche `q` (max. 120 Zeichen), `file_type` (`image`, `document`, `video`, `audio`, `archive`, `other`), `extension`, `size_filter` (`tiny` … `huge`), `modified_filter` (`today`, `7d`, `30d`, `year`), `usage_filter` (`used`, `unused`), `category`, `orphan_days` (0/30/90/180/365 Tage ungenutzt).
 - **Ordner `member/`:** enthält Uploads von Mitgliedern. Das Öffnen verlangt eine Bestätigung (`confirm_member=1`).
 - **Einzelaktionen:** Upload, [Bild bearbeiten](#bild-bearbeiten), [Datei ersetzen](#datei-ersetzen), Umbenennen, Verschieben, Löschen (in den Papierkorb, [../pages-posts/TRASH.md](../pages-posts/TRASH.md)), Kategorie zuweisen.
@@ -88,7 +92,9 @@ Spalte „Verwendet in“, Filter `usage_filter` und die Löschwarnung im Papier
 Verwendungsindex (Tabelle `media_usage`), sobald er einmal vollständig aufgebaut ist (*Medien-Werkzeuge →
 Verwendungsindex neu aufbauen*). Erfasst werden Beiträge und Seiten (Beitragsbild, Inhalt DE/EN, Auszug; bei Editor.js
 getrennt nach Galerie- und Anhang-Blöcken), Hub-Sites (Einstellungen, Karten), Downloads (Titelbild, Beschreibungen),
-Formulare (Felder, Einstellungen) und die Einstellungen des aktiven Themes („Design“). Erzeugte Größen und WebP/AVIF-
+Formulare (Felder, Einstellungen) und die Einstellungen des aktiven Themes („Design“). Seit 4.4.6 kommen dazu: Social-Bilder
+(Open Graph, X) von Beiträgen und Seiten, die Landing Page, Logo und Favicon, Organisationslogo, Standard-Social-Bild und das
+Logo des Mitgliederbereichs. Einen Index aus einer früheren Version ergänzt das CMS beim ersten Zugriff um diese Fundorte. Erzeugte Größen und WebP/AVIF-
 Fassungen zählen für ihr Original. Bis zum ersten Aufbau sucht die Mediathek wie bisher nur in Beiträgen und Seiten und
 weist beim Filtern darauf hin. Danach hält jedes Speichern den Index aktuell. Die Extraktion übernimmt `Media\MediaUsageIndex` mit `Media\MediaPathNormalizer` (erkannt werden `/uploads/…`, absolute URLs der eigenen Domain, `/media-file?path=…`, `srcset` und CSS-`url()`; fremde Domains zählen nie) und je Inhaltsart einem `Media\MediaReferenceExtractor` (`Usage/ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`). Kontexte der Tabelle `media_usage`: `content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`. Weitere Inhaltsarten melden Plugins über
 die Action `cms_register_media_reference_extractors` an (`$index->register(new MeinExtractor())`).
@@ -103,7 +109,7 @@ Editor.js-Bild, Galerie und Medien-Text sowie die `<picture>`-Vorlagen von `cms-
 
 **Bildersatz mit WebP-Ziel:** Wird eine WebP-Datei durch ein Bild ersetzt, das nicht als WebP gespeichert werden kann (z. B. über 16.383 px Kantenlänge), lehnt *Ersetzen* den Ersatz mit „Die neue Bilddatei konnte nicht gespeichert werden.“ ab und das bisherige Bild bleibt erhalten (bis 4.3.3 wurde es durch eine leere Datei ersetzt).
 
-**Löschen:** *Löschen* in der Mediathek verschiebt das Bild in den Papierkorb und nimmt die erzeugten Fassungen mit: Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
+**Löschen:** *Löschen* in der Mediathek verschiebt das Bild in den Papierkorb und nimmt die erzeugten Fassungen mit: Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Eigene Bilder mit Endungen wie `-banner` oder `-large` gelten seit 4.4.6 auch beim Löschen, Umbenennen und Verschieben des gleichnamigen Bildes, bei der Bildverarbeitung und im Export als Original. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
 
 ### Tab „Beitrags- & Site-Medien“ (`featured`)
 

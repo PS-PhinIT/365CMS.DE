@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: EditorJS Block Vorlagen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** veröffentlicht
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** veröffentlicht
 > **Route:** `/admin/reusable-blocks` | **Capability:** `blocks.reusable` | **CSRF-Aktion:** `admin_reusable_blocks` | **Editor.js-Block:** „Vorlagen“ (`reusableBlock`)
 
 ## English (summary)
@@ -25,6 +25,8 @@ Menü: *Bausteine → EditorJS Block Vorlagen* (Profil „Klassisch“) bzw. *Me
 | Verlauf | Bei jedem Speichern wird der vorherige Stand gesichert, die letzten 20 Fassungen bleiben; „Wiederherstellen“ macht den aktuellen Stand selbst wieder zur Fassung |
 | Duplizieren | Kopie mit dem Titel „… (Kopie)“, ohne Verlauf und ohne Verwendungen |
 | Löschen | Bestätigung immer nötig; wird die Vorlage verwendet, nennt die Rückfrage die Zahl der Stellen. Danach erscheint dort im Frontend nichts, der Editor zeigt einen Hinweis |
+
+Wurde die Vorlage inzwischen an anderer Stelle geändert, fragt das Speichern nach, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten).
 
 ### Einbinden im Beitrag oder auf der Seite
 

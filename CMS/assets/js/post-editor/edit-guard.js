@@ -30,6 +30,8 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     const reload = root.querySelector('[data-edit-guard-reload]');
     const back = root.querySelector('[data-edit-guard-back]');
     const versionField = field(form, 'edit_base_version');
+    const approvalForm = document.querySelector('form[data-workflow-form]');
+    const approvalField = approvalForm instanceof HTMLFormElement ? field(approvalForm, 'edit_base_version') : null;
     const interval = Math.max(20, Number.parseInt(root.dataset.pingSeconds || '45', 10) || 45) * 1000;
     let foreign = root.dataset.lockState === 'foreign';
     let changed = root.querySelector('[data-edit-conflict]') !== null;
@@ -148,12 +150,29 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     window.setInterval(ping, interval);
     root.querySelector('[data-edit-conflict]')?.scrollIntoView({ block: 'nearest' });
 
+    /**
+     * „Freigeben“ nach einem Autosave: Die eigene Sprache und die gemeinsamen Angaben sind bekannt, die andere Sprache bleibt beim
+     * geladenen Stand. Eine dort nicht gesehene Änderung verhindert die Freigabe also weiter.
+     */
+    function updateApproval(version) {
+        const seen = approvalField ? approvalField.value.split('.') : [];
+        const next = version.split('.');
+        if (seen.length !== 3 || next.length !== 3) {
+            return;
+        }
+        const own = field(form, 'editor_locale')?.value === 'en' ? 1 : 0;
+        seen[own] = next[own];
+        seen[2] = next[2];
+        approvalField.value = seen.join('.');
+    }
+
     return {
         /** Autosave nur, solange niemand sonst den Inhalt hält oder geändert hat. */
         canAutosave: () => !foreign && !changed,
         setVersion: (version) => {
             if (versionField && typeof version === 'string' && version !== '') {
                 versionField.value = version;
+                updateApproval(version);
             }
         },
         refresh: () => ping(),

@@ -62,7 +62,7 @@ final class MailQueueCheck implements AlertCheck
              WHERE status = 'pending' AND COALESCE(available_at, created_at) <= NOW() - INTERVAL ? MINUTE",
             [$maxMinutes]
         );
-        // 4.4.4: Lehnt der Mail-Server die Zugangsdaten ab, wird jede Mail neu terminiert und wäre nie überfällig.
+        // 4.4.4: Lehnt der Mail-Server Zugangsdaten, Absender oder Server ab, wird jede Mail neu terminiert und wäre nie überfällig.
         $rejected = (int) $this->db->get_var(
             "SELECT COUNT(*) FROM {$table}
              WHERE status = 'pending' AND error_category = 'configuration' AND created_at <= NOW() - INTERVAL ? MINUTE",
@@ -73,9 +73,9 @@ final class MailQueueCheck implements AlertCheck
                 self::STALE_KEY,
                 'mail_queue',
                 'error',
-                'Mail-Server lehnt die Zugangsdaten ab',
+                'Mail-Server lehnt Zugangsdaten oder Absender ab',
                 sprintf(
-                    '%d Mails warten, weil der Mail-Server die Anmeldung oder Einrichtung ablehnt. Bitte die Zugangsdaten unter Einstellungen → E-Mail & OAuth2 prüfen; danach gehen die Mails von selbst hinaus.',
+                    '%d Mails warten, weil der Mail-Server die Anmeldung, die Absenderadresse oder diesen Server ablehnt. Bitte Zugangsdaten und Absender unter Einstellungen → E-Mail & OAuth2 prüfen, ebenso eine mögliche Sperrliste; danach gehen die Mails von selbst hinaus. Bei abgelehntem Absender gelten sie nach drei Tagen als fehlgeschlagen.',
                     $rejected
                 ),
                 ['rejected' => $rejected, 'threshold_minutes' => $maxMinutes]

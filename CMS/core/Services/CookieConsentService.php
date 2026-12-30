@@ -19,6 +19,16 @@ if (!defined('ABSPATH')) {
 
 final class CookieConsentService
 {
+    /** Auch die Vorgabe im Cookie-Manager; weiße Schrift darauf erreicht 5,2:1. */
+    public const DEFAULT_PRIMARY_COLOR = '#2563eb';
+
+    /** Texte des Skripts `cookieconsent-init.js`, Schlüssel ohne `cookie.`. */
+    private const CLIENT_TEXTS = [
+        'banner_title', 'settings', 'privacy', 'privacy_policy', 'imprint', 'close', 'modal_title', 'modal_intro', 'more_details', 'save',
+        'category', 'service', 'service_none', 'service_shared', 'always_active', 'optional', 'info', 'status_none', 'status_none_detail',
+        'status_all', 'status_necessary', 'status_custom', 'status_active', 'status_rejected', 'status_accepted', 'status_pending',
+    ];
+
     private static ?self $instance = null;
 
     private readonly Database $db;
@@ -68,19 +78,22 @@ final class CookieConsentService
             'position' => $this->sanitizePosition($this->getSetting('cookie_banner_position', 'bottom')),
             'theme' => $this->getSetting('cookie_banner_theme', 'light') === 'dark' ? 'dark' : 'light',
             'lifetimeDays' => max(1, min(365, (int) $this->getSetting('cookie_lifetime_days', '182') ?: 182)),
-            'primaryColor' => $this->sanitizeHexColor($this->getSetting('cookie_primary_color', '#3b82f6')),
-            'bannerText' => $this->getSetting('cookie_banner_text', 'Wir nutzen Cookies für eine optimale Website-Erfahrung.'),
-            'acceptText' => $this->getSetting('cookie_accept_text', 'Akzeptieren'),
-            'rejectText' => $this->getSetting('cookie_reject_text', 'Ablehnen'),
-            'essentialText' => $this->getSetting('cookie_essential_text', 'Nur Essenzielle'),
+            'primaryColor' => $this->sanitizeHexColor($this->getSetting('cookie_primary_color', self::DEFAULT_PRIMARY_COLOR)),
+            'bannerText' => $this->settingText('cookie_banner_text', 'banner_text'),
+            'acceptText' => $this->settingText('cookie_accept_text', 'accept'),
+            'rejectText' => $this->settingText('cookie_reject_text', 'reject'),
+            'essentialText' => $this->settingText('cookie_essential_text', 'essential'),
             // Audit 4.3.6 (REFS-18): nur eine veröffentlichte Seite (bzw. externe Adresse); sonst kein Link statt 404.
             'policyUrl' => $this->resolvePolicyUrl(),
             // Audit 4.2.0 (AP-17.6): Impressum im Banner, weil der Banner die Links im Seitenfuß verdeckt.
             'imprintUrl' => Legal\LegalPageLinks::published()['imprint']['path'] ?? '',
-            'preferencesUrl' => SITE_URL . '/cookie-einstellungen',
+            'preferencesUrl' => $this->preferencesUrl(),
+            'texts' => ['category_necessary' => $this->text('category.necessary.name')]
+                + array_combine(self::CLIENT_TEXTS, array_map(fn (string $key): string => $this->text($key), self::CLIENT_TEXTS)),
             'categories' => $consentConfig['categories'],
             'sections' => $consentConfig['sections'],
         ];
+        $config['imprintUrl'] = $this->localizedLink($config['imprintUrl']);
 
         $cookieCssHref = htmlspecialchars(\cms_asset_url('css/cms-cookie-consent.css'), ENT_QUOTES, 'UTF-8');
         echo '<link rel="stylesheet" href="' . $cookieCssHref . '">' . "\n";
@@ -124,7 +137,7 @@ final class CookieConsentService
 
         return [
             'id' => 0,
-            'title' => 'Cookie-Einstellungen & Einwilligung',
+            'title' => $this->text('page.title'),
             'slug' => 'cookie-einstellungen',
             'content_type' => 'cookie_consent',
             'consent_overview' => $overview,
@@ -141,8 +154,8 @@ final class CookieConsentService
         $categories = [];
         $sections = [
             [
-                'title' => 'Essenzielle Cookies',
-                'description' => 'Diese Cookies und Services sind technisch notwendig und immer aktiv.',
+                'title' => $this->text('section.necessary.title'),
+                'description' => $this->text('section.necessary.description'),
             ],
         ];
 
@@ -172,8 +185,8 @@ final class CookieConsentService
 
                 if (!$isRequired) {
                     $sections[] = [
-                        'title' => (string)$row->name,
-                        'description' => (string)($row->description ?: 'Einwilligung für diese Kategorie verwalten.'),
+                        'title' => $this->storedText('category.' . $slug . '.name', (string)$row->name),
+                        'description' => $this->storedText('category.' . $slug . '.description', (string)($row->description ?? '')) ?: $this->text('section.default.description'),
                         'linkedCategory' => $slug,
                     ];
                 }
@@ -195,7 +208,7 @@ final class CookieConsentService
                 }
 
                 $categories[$categorySlug]['services'][(string)$service->slug] = [
-                    'label' => (string)$service->name,
+                    'label' => $this->storedText('service.' . (string)$service->slug . '.name', (string)$service->name),
                 ];
             }
         } catch (\Throwable) {
@@ -211,18 +224,18 @@ final class CookieConsentService
                 'external_media' => ['enabled' => false, 'readOnly' => false, 'services' => []],
             ];
             $sections[] = [
-                'title' => 'Analytics',
-                'description' => 'Hilft uns zu verstehen, wie Besucher die Website nutzen.',
+                'title' => $this->text('section.analytics.title'),
+                'description' => $this->text('section.analytics.description'),
                 'linkedCategory' => 'analytics',
             ];
             $sections[] = [
-                'title' => 'Marketing',
-                'description' => 'Wird für personalisierte Inhalte und Kampagnen verwendet.',
+                'title' => $this->text('section.marketing.title'),
+                'description' => $this->text('section.marketing.description'),
                 'linkedCategory' => 'marketing',
             ];
             $sections[] = [
-                'title' => 'Externe Medien',
-                'description' => 'Eingebettete Videos und Karten (z. B. YouTube, Vimeo, Google Maps) werden ohne Rückfrage geladen.',
+                'title' => $this->text('section.external_media.title'),
+                'description' => $this->text('section.external_media.description'),
                 'linkedCategory' => 'external_media',
             ];
         }
@@ -257,8 +270,8 @@ final class CookieConsentService
                 $slug = (string)$row->slug;
                 $categories[$slug] = [
                     'slug' => $slug,
-                    'name' => (string)$row->name,
-                    'description' => (string)($row->description ?? ''),
+                    'name' => $this->storedText('category.' . $slug . '.name', (string)$row->name),
+                    'description' => $this->storedText('category.' . $slug . '.description', (string)($row->description ?? '')),
                     'required' => (int)($row->is_required ?? 0) === 1 || $slug === 'necessary',
                     'services' => [],
                 ];
@@ -281,11 +294,12 @@ final class CookieConsentService
                     ];
                 }
 
+                $serviceKey = 'service.' . (string)($service->slug ?? '');
                 $servicesByCategory[$categorySlug][] = [
                     'slug' => (string)($service->slug ?? ''),
-                    'name' => (string)($service->name ?? ''),
-                    'provider' => (string)($service->provider ?? ''),
-                    'description' => (string)($service->description ?? ''),
+                    'name' => $this->storedText($serviceKey . '.name', (string)($service->name ?? '')),
+                    'provider' => $this->storedText($serviceKey . '.provider', (string)($service->provider ?? '')),
+                    'description' => $this->storedText($serviceKey . '.description', (string)($service->description ?? '')),
                     'cookie_names' => (string)($service->cookie_names ?? ''),
                     'is_essential' => $isEssential,
                 ];
@@ -310,7 +324,7 @@ final class CookieConsentService
         return [
             'enabled' => $this->isEnabled(),
             'policy_url' => $this->resolvePolicyUrl(),
-            'preferences_url' => SITE_URL . '/cookie-einstellungen',
+            'preferences_url' => $this->preferencesUrl(),
             'updated_at' => $this->getSetting('cookie_scan_last_run', ''),
             'categories' => array_values($categories),
             'service_count' => array_reduce($categories, static fn(int $carry, array $category): int => $carry + count($category['services'] ?? []), 0),
@@ -323,12 +337,13 @@ final class CookieConsentService
      */
     private function buildPublicConsentPageContent(array $overview): string
     {
-        $enabledLabel = !empty($overview['enabled']) ? 'Aktiv verwaltbar' : 'Der Consent-Banner ist derzeit deaktiviert';
+        $enabled = !empty($overview['enabled']);
+        $t = fn (string $key): string => $this->escape($this->text($key));
         $categories = (array)($overview['categories'] ?? []);
         $serviceCount = (int)($overview['service_count'] ?? 0);
         $policyUrl = (string)($overview['policy_url'] ?? '');
-        $acceptText = trim($this->getSetting('cookie_accept_text', 'Akzeptieren'));
-        $rejectText = trim($this->getSetting('cookie_reject_text', 'Ablehnen'));
+        $acceptText = $this->settingText('cookie_accept_text', 'accept');
+        $rejectText = $this->settingText('cookie_reject_text', 'reject');
         $matomo = (array)($overview['matomo'] ?? []);
         $updatedAt = $this->formatOverviewTimestamp((string)($overview['updated_at'] ?? ''));
 
@@ -336,50 +351,53 @@ final class CookieConsentService
         $html .= '<section class="cms-consent-page" data-cms-consent-page data-cms-consent-state="loading">';
         $html .= '<div class="cms-consent-hero">';
         $html .= '<div class="cms-consent-hero__content">';
-        $html .= '<span class="cms-consent-kicker">Datenschutz &amp; Transparenz</span>';
-        $html .= '<p class="cms-consent-lead">Hier können Besucher ihre Cookie-Einwilligung transparent einsehen, jederzeit anpassen und alle aktuell konfigurierten Kategorien, Services und Matomo-Hinweise nachvollziehen.</p>';
+        $html .= '<span class="cms-consent-kicker">' . $t('page.kicker') . '</span>';
+        $html .= '<p class="cms-consent-lead">' . $t($enabled ? 'page.lead' : 'page.lead_disabled') . '</p>';
         $html .= '</div>';
         $html .= '<div class="cms-consent-hero__stats">';
-        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">Kategorien</span><strong>' . count($categories) . '</strong></div>';
-        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">Services</span><strong>' . $serviceCount . '</strong></div>';
-        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">Zuletzt geprüft</span><strong>' . $this->escape($updatedAt !== '' ? $updatedAt : 'Derzeit nicht dokumentiert') . '</strong></div>';
+        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">' . $t('page.categories') . '</span><strong>' . count($categories) . '</strong></div>';
+        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">' . $t('page.services') . '</span><strong>' . $serviceCount . '</strong></div>';
+        $html .= '<div class="cms-consent-stat"><span class="cms-consent-stat__label">' . $t('page.checked') . '</span><strong>' . ($updatedAt !== '' ? $this->escape($updatedAt) : $t('page.not_documented')) . '</strong></div>';
         $html .= '</div>';
         $html .= '</div>';
 
         $html .= '<div class="cms-consent-panel-grid">';
         $html .= '<section class="cms-consent-card cms-consent-summary">';
         $html .= '<div class="cms-consent-card__header">';
-        $html .= '<h2>Aktueller Einwilligungsstatus</h2>';
-        $html .= '<span class="cms-consent-status-pill" data-cms-consent-status-text>' . $this->escape($enabledLabel) . '</span>';
+        $html .= '<h2>' . $t('page.status_heading') . '</h2>';
+        $html .= '<span class="cms-consent-status-pill" data-cms-consent-status-text>' . $t($enabled ? 'page.enabled' : 'page.disabled') . '</span>';
         $html .= '</div>';
-        $html .= '<p data-cms-consent-status-detail>Die aktuelle Auswahl wird in deinem Browser gespeichert. Änderungen wirken sofort und können jederzeit erneut geöffnet werden.</p>';
+        $html .= '<p data-cms-consent-status-detail>' . $t($enabled ? 'page.status_detail' : 'page.disabled_detail') . '</p>';
         $html .= '<div class="cms-consent-meta-list">';
         if ($policyUrl !== '') {
-            $html .= '<div><span>Datenschutzerklärung</span><a href="' . $this->escapeAttr($policyUrl) . '">Jetzt öffnen</a></div>';
+            $html .= '<div><span>' . $t('privacy_policy') . '</span><a href="' . $this->escapeAttr($policyUrl) . '">' . $t('page.open') . '</a></div>';
         }
-        $html .= '<div><span>Essenzielle Dienste</span><strong>Immer aktiv</strong></div>';
-        $html .= '<div><span>Optionale Kategorien</span><strong>' . max(0, count($categories) - 1) . '</strong></div>';
+        $html .= '<div><span>' . $t('page.essential_services') . '</span><strong>' . $t('always_active') . '</strong></div>';
+        $html .= '<div><span>' . $t('page.optional_categories') . '</span><strong>' . max(0, count($categories) - 1) . '</strong></div>';
         $html .= '</div>';
         $html .= '</section>';
 
-        $html .= '<section class="cms-consent-card">';
-        $html .= '<div class="cms-consent-card__header">';
-        $html .= '<h2>Einwilligung verwalten</h2>';
-        $html .= '<span class="cms-consent-hint">Jederzeit änderbar</span>';
-        $html .= '</div>';
-        $html .= '<p class="cms-consent-muted">Öffne die Präferenzen für eine feingranulare Auswahl oder bestätige mit einem Klick alle optionalen Kategorien.</p>';
-        $html .= '<div class="cms-consent-actions">';
-        $html .= '<button type="button" class="cms-consent-button cms-consent-button--primary" data-cms-consent-action="preferences">Auswahl anpassen</button>';
-        $html .= '<button type="button" class="cms-consent-button cms-consent-button--secondary" data-cms-consent-action="accept-all">' . $this->escape($acceptText !== '' ? $acceptText : 'Akzeptieren') . '</button>';
-        $html .= '<button type="button" class="cms-consent-button cms-consent-button--ghost" data-cms-consent-action="reject">' . $this->escape($rejectText !== '' ? $rejectText : 'Ablehnen') . '</button>';
-        $html .= '</div>';
-        $html .= '</section>';
+        // Ohne Banner lädt das Skript nicht: Knöpfe und Auswahlstatus wären wirkungslos (4.4.6).
+        if ($enabled) {
+            $html .= '<section class="cms-consent-card">';
+            $html .= '<div class="cms-consent-card__header">';
+            $html .= '<h2>' . $t('page.manage_heading') . '</h2>';
+            $html .= '<span class="cms-consent-hint">' . $t('page.manage_hint') . '</span>';
+            $html .= '</div>';
+            $html .= '<p class="cms-consent-muted">' . $t('page.manage_text') . '</p>';
+            $html .= '<div class="cms-consent-actions">';
+            $html .= '<button type="button" class="cms-consent-button cms-consent-button--primary" data-cms-consent-action="preferences">' . $t('page.manage_button') . '</button>';
+            $html .= '<button type="button" class="cms-consent-button cms-consent-button--secondary" data-cms-consent-action="accept-all">' . $this->escape($acceptText) . '</button>';
+            $html .= '<button type="button" class="cms-consent-button cms-consent-button--ghost" data-cms-consent-action="reject">' . $this->escape($rejectText) . '</button>';
+            $html .= '</div>';
+            $html .= '</section>';
+        }
         $html .= '</div>';
 
         $html .= '<section class="cms-consent-section">';
         $html .= '<div class="cms-consent-section__header">';
-        $html .= '<h2>Verwendete Kategorien &amp; Services</h2>';
-        $html .= '<p>Die folgende Übersicht zeigt pro Kategorie den aktuellen Status, die eingesetzten Dienste und bekannte Cookie-Namen.</p>';
+        $html .= '<h2>' . $t('page.list_heading') . '</h2>';
+        $html .= '<p>' . $t('page.list_text') . '</p>';
         $html .= '</div>';
         $html .= '<div class="cms-consent-category-grid">';
 
@@ -388,13 +406,15 @@ final class CookieConsentService
             $html .= '<article class="cms-consent-category" data-cms-consent-category="' . $this->escapeAttr($slug) . '">';
             $html .= '<div class="cms-consent-category__header">';
             $html .= '<div>';
-            $html .= '<h3>' . $this->escape((string)($category['name'] ?? 'Kategorie')) . '</h3>';
+            $html .= '<h3>' . $this->escape((string)($category['name'] ?? '')) . '</h3>';
             $html .= '<p>' . $this->escape((string)($category['description'] ?? '')) . '</p>';
             $html .= '</div>';
             $html .= '<div class="cms-consent-category__badges">';
-            $html .= '<span class="cms-consent-category__status" data-cms-consent-category-status="' . $this->escapeAttr($slug) . '">Noch nicht gewählt</span>';
+            if ($enabled) {
+                $html .= '<span class="cms-consent-category__status" data-cms-consent-category-status="' . $this->escapeAttr($slug) . '">' . $t('status_pending') . '</span>';
+            }
             if (!empty($category['required'])) {
-                $html .= '<span class="cms-consent-category__badge cms-consent-category__badge--required">Pflicht</span>';
+                $html .= '<span class="cms-consent-category__badge cms-consent-category__badge--required">' . $t('page.required') . '</span>';
             }
             $html .= '</div>';
             $html .= '</div>';
@@ -405,7 +425,7 @@ final class CookieConsentService
                 foreach ($services as $service) {
                     $html .= '<li class="cms-consent-service-item">';
                     $html .= '<div class="cms-consent-service-item__title">';
-                    $html .= '<strong>' . $this->escape((string)($service['name'] ?? 'Service')) . '</strong>';
+                    $html .= '<strong>' . $this->escape((string)($service['name'] ?? '')) . '</strong>';
                     $provider = trim((string)($service['provider'] ?? ''));
                     if ($provider !== '') {
                         $html .= '<span>' . $this->escape($provider) . '</span>';
@@ -417,16 +437,16 @@ final class CookieConsentService
                     }
                     $cookieNames = $this->formatCookieNames((string)($service['cookie_names'] ?? ''));
                     if ($cookieNames !== '') {
-                        $html .= '<div class="cms-consent-service-item__meta"><span>Cookies</span><small>' . $this->escape($cookieNames) . '</small></div>';
+                        $html .= '<div class="cms-consent-service-item__meta"><span>' . $t('page.cookies') . '</span><small>' . $this->escape($cookieNames) . '</small></div>';
                     }
                     if (!empty($service['is_essential'])) {
-                        $html .= '<div class="cms-consent-service-item__meta"><span>Status</span><small>Essenzieller Dienst</small></div>';
+                        $html .= '<div class="cms-consent-service-item__meta"><span>' . $t('page.status') . '</span><small>' . $t('page.essential_service') . '</small></div>';
                     }
                     $html .= '</li>';
                 }
                 $html .= '</ul>';
             } else {
-                $html .= '<p class="cms-consent-empty">Für diese Kategorie sind derzeit keine Einzelservices hinterlegt.</p>';
+                $html .= '<p class="cms-consent-empty">' . $t('page.no_services') . '</p>';
             }
 
             $html .= '</article>';
@@ -439,25 +459,25 @@ final class CookieConsentService
             $html .= '<section class="cms-consent-section">';
             $html .= '<div class="cms-consent-card cms-consent-card--accent">';
             $html .= '<div class="cms-consent-card__header">';
-            $html .= '<h2>Matomo Self-Hosted &amp; DSGVO-Hinweise</h2>';
-            $html .= '<span class="cms-consent-hint">Transparenzblock</span>';
+            $html .= '<h2>' . $t('matomo.heading') . '</h2>';
+            $html .= '<span class="cms-consent-hint">' . $t('matomo.hint') . '</span>';
             $html .= '</div>';
-            $html .= '<p class="cms-consent-muted">Für diese Website ist eine selbst gehostete Matomo-Konfiguration dokumentiert. Dadurch bleibt die Analyse-Umgebung unter eigener Kontrolle und kann datenschutzfreundlich betrieben werden.</p>';
+            $html .= '<p class="cms-consent-muted">' . $t('matomo.intro') . '</p>';
             $html .= '<div class="cms-consent-info-grid">';
             if (!empty($matomo['url'])) {
-                $html .= '<div class="cms-consent-info-item"><span>Matomo-URL</span><strong><a href="' . $this->escapeAttr((string)$matomo['url']) . '" target="_blank" rel="noopener noreferrer">' . $this->escape((string)$matomo['url']) . '</a></strong></div>';
+                $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.url') . '</span><strong><a href="' . $this->escapeAttr((string)$matomo['url']) . '" target="_blank" rel="noopener noreferrer">' . $this->escape((string)$matomo['url']) . '</a></strong></div>';
             }
             if (!empty($matomo['site_id'])) {
-                $html .= '<div class="cms-consent-info-item"><span>Site-ID</span><strong>' . $this->escape((string)$matomo['site_id']) . '</strong></div>';
+                $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.site_id') . '</span><strong>' . $this->escape((string)$matomo['site_id']) . '</strong></div>';
             }
-            $html .= '<div class="cms-consent-info-item"><span>Hosting</span><strong>' . $this->escape((string)($matomo['hosting_region'] ?? 'Deutschland / EU')) . '</strong></div>';
-            $html .= '<div class="cms-consent-info-item"><span>IP-Anonymisierung</span><strong>' . (!empty($matomo['ip_anonymization']) ? 'Aktiv' : 'Nicht angegeben') . '</strong></div>';
-            $html .= '<div class="cms-consent-info-item"><span>Browser-Do-Not-Track</span><strong>' . (!empty($matomo['respect_dnt']) ? 'Wird respektiert' : 'Nicht dokumentiert') . '</strong></div>';
-            $html .= '<div class="cms-consent-info-item"><span>Matomo-Cookies</span><strong>' . (!empty($matomo['disable_cookies']) ? 'Deaktiviert / cookielos' : 'Aktiv bzw. nicht dokumentiert') . '</strong></div>';
-            $html .= '<div class="cms-consent-info-item"><span>Log-Löschung / Aufbewahrung</span><strong>' . (int)($matomo['log_retention_days'] ?? 180) . ' Tage</strong></div>';
-            $html .= '<div class="cms-consent-info-item"><span>Bewertung</span><strong>' . (!empty($matomo['is_essential']) ? 'Als essenzieller/self-hosted Dienst dokumentiert' : 'Als Analyse-Dienst dokumentiert') . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.hosting') . '</span><strong>' . $this->escape($this->storedText('matomo.hosting_default', (string)($matomo['hosting_region'] ?? ''))) . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.ip') . '</span><strong>' . $t(!empty($matomo['ip_anonymization']) ? 'matomo.ip_yes' : 'matomo.ip_no') . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.dnt') . '</span><strong>' . $t(!empty($matomo['respect_dnt']) ? 'matomo.dnt_yes' : 'matomo.dnt_no') . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.cookies') . '</span><strong>' . $t(!empty($matomo['disable_cookies']) ? 'matomo.cookies_off' : 'matomo.cookies_on') . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.retention') . '</span><strong>' . str_replace('{days}', (string)(int)($matomo['log_retention_days'] ?? 180), $t('matomo.days')) . '</strong></div>';
+            $html .= '<div class="cms-consent-info-item"><span>' . $t('matomo.rating') . '</span><strong>' . $t(!empty($matomo['is_essential']) ? 'matomo.rating_essential' : 'matomo.rating_analytics') . '</strong></div>';
             $html .= '</div>';
-            $html .= '<p class="cms-consent-muted">DSGVO-Konformität hängt immer von der tatsächlichen technischen und organisatorischen Umsetzung ab – insbesondere von IP-Anonymisierung, begrenzter Speicherdauer, Hosting in der EU bzw. ohne Drittlandtransfer und einer sauberen Dokumentation in der Datenschutzerklärung.</p>';
+            $html .= '<p class="cms-consent-muted">' . $t('matomo.disclaimer') . '</p>';
 
             $note = trim((string)($matomo['note'] ?? ''));
             if ($note !== '') {
@@ -601,7 +621,76 @@ final class CookieConsentService
             return $timestamp;
         }
 
-        return $date->format('d.m.Y H:i');
+        return $date->format($this->locale() === 'de' ? 'd.m.Y H:i' : 'Y-m-d H:i');
+    }
+
+    /** Sprache der Texte: unter `/en/…` die der Adresse, sonst die Sprache der Website (wie TranslationService::forRequest()). */
+    private function locale(): string
+    {
+        $locale = $this->urlLocale();
+
+        return $locale !== '' ? $locale : TranslationService::getInstance()->getLocale();
+    }
+
+    /** Sprachpräfix der aufgerufenen Adresse, '' ohne Präfix. */
+    private function urlLocale(): string
+    {
+        try {
+            $context = class_exists(\CMS\Router::class, false) ? \CMS\Router::instance()->getRequestContext() : [];
+        } catch (\Throwable) {
+            $context = [];
+        }
+
+        return !empty($context['is_localized']) ? (string)$context['locale'] : '';
+    }
+
+    private function text(string $key, ?string $locale = null): string
+    {
+        return TranslationService::getInstance()->translate('cookie.' . $key, 'default', [], $locale ?? $this->locale());
+    }
+
+    /**
+     * Gespeicherter Text ohne eigenes Feld je Sprache (Kategorien, Dienste): In anderen Sprachen als Deutsch gilt die Übersetzung,
+     * solange der deutsche Vorgabetext unverändert ist; eigene Texte bleiben.
+     */
+    private function storedText(string $key, string $stored): string
+    {
+        $locale = $this->locale();
+        if ($locale === 'de' || trim($stored) === '' || trim($stored) !== $this->text($key, 'de')) {
+            return $stored;
+        }
+
+        return $this->text($key, $locale);
+    }
+
+    /** Banner- oder Knopftext: außerhalb von Deutsch zuerst das englische Feld, dann der eigene Text, sonst die Vorgabe. */
+    private function settingText(string $option, string $key): string
+    {
+        if ($this->locale() !== 'de') {
+            $english = trim($this->getSetting($option . '_en'));
+            if ($english !== '') {
+                return $english;
+            }
+        }
+        $stored = trim($this->getSetting($option));
+
+        return $stored !== '' ? $this->storedText($key, $stored) : $this->text($key);
+    }
+
+    private function preferencesUrl(): string
+    {
+        return SITE_URL . ContentLocalizationService::getInstance()->buildLocalizedPath('/cookie-einstellungen', $this->urlLocale());
+    }
+
+    /** Interner Link in der Sprache der Seite, wenn es dort eine veröffentlichte Fassung gibt; sonst unverändert. */
+    private function localizedLink(string $url): string
+    {
+        $locale = $this->urlLocale();
+        if ($url === '' || $locale === '') {
+            return $url;
+        }
+
+        return (string)(Content\Translation\MenuLocalizer::localize([['url' => $url]], $locale)[0]['url'] ?? $url);
     }
 
     private function getSetting(string $key, string $default = ''): string
@@ -616,7 +705,7 @@ final class CookieConsentService
 
     private function sanitizeHexColor(string $hex): string
     {
-        return preg_match('/^#[a-f0-9]{6}$/i', $hex) === 1 ? $hex : '#3b82f6';
+        return preg_match('/^#[a-f0-9]{6}$/i', $hex) === 1 ? $hex : self::DEFAULT_PRIMARY_COLOR;
     }
 
     /**
@@ -630,7 +719,7 @@ final class CookieConsentService
             $configured = '';
         }
 
-        return Legal\LegalPageLinks::privacyUrl($configured);
+        return $this->localizedLink(Legal\LegalPageLinks::privacyUrl($configured));
     }
 
     private function sanitizeUrl(string $url): string

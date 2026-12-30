@@ -54,7 +54,11 @@ final class InstallerService
         'cms_encryption_keys_previous' => 'cms_encryption_keys_previous',
         'cms_backup_path' => 'cms_backup_path',
         'cms_private_path' => 'cms_private_path',
+        'site_url_path' => 'site_url_path',
     ];
+
+    /** Geheimnisse, bei denen Leerzeichen am Rand zum Wert gehören. */
+    private const CONFIG_VERBATIM_KEYS = ['db_pass', 'smtp_pass', 'ldap_password'];
 
     /**
      * @var array<string, string>
@@ -488,6 +492,7 @@ final class InstallerService
             'CMS_ENCRYPTION_KEYS_PREVIOUS' => 'cms_encryption_keys_previous',
             'CMS_BACKUP_PATH' => 'cms_backup_path',
             'CMS_PRIVATE_PATH' => 'cms_private_path',
+            'SITE_URL_PATH' => 'site_url_path',
         ];
 
         foreach ($stringConstants as $constant => $key) {
@@ -550,9 +555,7 @@ final class InstallerService
         $results = ['dropped' => [], 'errors' => []];
 
         try {
-            // `_` und `%` sind in LIKE Platzhalter: ohne Maskierung träfe `cms_` auch `cms2_…` einer Nachbar-Installation.
-            $stmt = $pdo->query('SHOW TABLES LIKE ' . $pdo->quote(self::likePrefixPattern($prefix)));
-            $tables = self::filterTablesByPrefix($stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [], $prefix);
+            $tables = $this->tablesWithPrefix($pdo, $prefix);
             if ($tables === []) {
                 return $results;
             }
@@ -572,6 +575,125 @@ final class InstallerService
         }
 
         return $results;
+    }
+
+    /**
+     * Tabellen, die cleanDatabase() löschen würde.
+     *
+     * @return list<string>
+     */
+    public function tablesWithPrefix(PDO $pdo, string $prefix): array
+    {
+        // `_` und `%` sind in LIKE Platzhalter: ohne Maskierung träfe `cms_` auch `cms2_…` einer Nachbar-Installation.
+        $stmt = $pdo->query('SHOW TABLES LIKE ' . $pdo->quote(self::likePrefixPattern($prefix)));
+
+        return self::filterTablesByPrefix($stmt ? $stmt->fetchAll(PDO::FETCH_COLUMN) : [], $prefix);
+    }
+
+    /** Verbindung mit den Zugangsdaten aus Schritt 2 bzw. einer gelesenen Konfiguration. */
+    public function connect(array $config): PDO
+    {
+        return new PDO(
+            'mysql:host=' . ($config['db_host'] ?? '') . ';dbname=' . ($config['db_name'] ?? '') . ';charset=utf8mb4',
+            (string) ($config['db_user'] ?? ''),
+            (string) ($config['db_pass'] ?? ''),
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+    }
+
+    /**
+     * 4.4.6: Prüft mit einer Probetabelle die Rechte, die Installation und Updates brauchen. Fehlten sie, scheiterte die
+     * Installation erst nach dem Schreiben der Konfiguration.
+     */
+    public function testDatabasePrivileges(PDO $pdo, string $prefix): bool|string
+    {
+        $table = '`' . $prefix . 'probe_' . bin2hex(random_bytes(6)) . '`';
+        $step = 'CREATE';
+        $created = false;
+        try {
+            $pdo->exec("CREATE TABLE {$table} (id INT NOT NULL) ENGINE=InnoDB");
+            $created = true;
+            $step = 'ALTER';
+            $pdo->exec("ALTER TABLE {$table} ADD COLUMN probe INT NULL");
+            $step = 'INDEX';
+            $pdo->exec("CREATE INDEX idx_probe ON {$table} (probe)");
+            $step = 'DROP';
+            $pdo->exec("DROP TABLE {$table}");
+
+            return true;
+        } catch (PDOException $e) {
+            if ($created) {
+                try {
+                    $pdo->exec("DROP TABLE IF EXISTS {$table}");
+                } catch (PDOException) {
+                }
+            }
+
+            return 'Dem Datenbankkonto fehlt vermutlich das Recht ' . $step . '. Benötigt werden CREATE, ALTER, INDEX und DROP sowie Lese- und Schreibrechte. Meldung der Datenbank: ' . $e->getMessage();
+        }
+    }
+
+    /**
+     * Stand der Konfiguration vor Schritt 5, für restoreConfigSnapshot().
+     *
+     * @return array{files: array<string, string|null>, backups: list<string>}
+     */
+    public function snapshotConfig(): array
+    {
+        $files = [];
+        foreach ([$this->rootDir . '/config/app.php', $this->rootDir . '/config.php'] as $path) {
+            $content = is_file($path) ? file_get_contents($path) : null;
+            $files[$path] = is_string($content) ? $content : null;
+        }
+
+        return ['files' => $files, 'backups' => glob($this->rootDir . '/config/app.backup-*.php') ?: []];
+    }
+
+    /**
+     * 4.4.6: Nimmt die in Schritt 5 geschriebene Konfiguration zurück. Mit ihr gälte die gescheiterte Installation als vorhanden:
+     * Der Installer sperrte sich aus, und der nächste Seitenaufruf legte einen Standard-Admin an.
+     *
+     * @param array{files: array<string, string|null>, backups: list<string>} $snapshot
+     * @param bool $keepOld bisherige Datei zurückspielen; sonst entfernen, ihre Sicherungskopie bleibt dann liegen
+     */
+    public function restoreConfigSnapshot(array $snapshot, bool $keepOld = true): bool
+    {
+        $ok = true;
+        foreach ($snapshot['files'] as $path => $content) {
+            if ($content !== null && ($keepOld || !str_ends_with($path, '/config/app.php'))) {
+                $ok = file_put_contents($path, $content) !== false && $ok;
+            } elseif (is_file($path)) {
+                $ok = @unlink($path) && $ok;
+            }
+            if (function_exists('opcache_invalidate')) {
+                @opcache_invalidate($path, true);
+            }
+        }
+        if ($keepOld) {
+            foreach (array_diff(glob($this->rootDir . '/config/app.backup-*.php') ?: [], $snapshot['backups']) as $backup) {
+                @unlink($backup);
+            }
+        }
+
+        return $ok;
+    }
+
+    /** Hat die Installation dieser Konfiguration noch Konten? Falls nein, ist sie nicht mehr benutzbar. */
+    public function installationHasUsers(array $config): bool
+    {
+        try {
+            $users = '`' . str_replace('`', '', (string) ($config['db_prefix'] ?? 'cms_')) . 'users`';
+
+            return $this->connect($config)->query("SELECT 1 FROM {$users} LIMIT 1")->fetchColumn() !== false;
+        } catch (PDOException) {
+            return false;
+        }
+    }
+
+    /** Unterordner, unter dem der Installer läuft („/cms“), sonst leer. Das CMS läuft nur auf der obersten Ebene einer Domain. */
+    public function installSubfolder(): string
+    {
+        return rtrim((string) parse_url($this->autoDetectUrl(), PHP_URL_PATH), '/');
     }
 
     /** LIKE-Muster für „beginnt mit dem Präfix“ – Platzhalter im Präfix werden wörtlich genommen. */
@@ -985,6 +1107,7 @@ PHP;
             'cms_encryption_keys_previous' => '',
             'cms_backup_path' => '',
             'cms_private_path' => '',
+            'site_url_path' => '/',
         ];
     }
 
@@ -997,7 +1120,11 @@ PHP;
         $normalized = $this->getConfigDefaults();
 
         foreach (self::CONFIG_STRING_KEYS as $key => $defaultKey) {
-            $normalized[$key] = $this->normalizeString($data[$key] ?? null, (string) $normalized[$defaultKey]);
+            $value = $data[$key] ?? null;
+            // 4.4.6: gekürzt wies die Datenbank das Passwort ab, obwohl der Verbindungstest davor bestanden war.
+            $normalized[$key] = in_array($key, self::CONFIG_VERBATIM_KEYS, true) && is_scalar($value)
+                ? (string) $value
+                : $this->normalizeString($value, (string) $normalized[$defaultKey]);
         }
 
         foreach (self::CONFIG_INT_KEYS as $key => $defaultKey) {
@@ -1089,7 +1216,7 @@ PHP;
             'defined(\'CMS_ERROR_LOG\') || define(\'CMS_ERROR_LOG\', rtrim(LOG_PATH, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . \'error.log\');',
             '',
             '// ─── URLs ──────────────────────────────────────────────────────────────────',
-            'define(\'SITE_URL_PATH\', \'/\');',
+            'define(\'SITE_URL_PATH\', ' . $this->exportPhpValue($data['site_url_path']) . ');',
             'define(\'ASSETS_URL\',    SITE_URL . \'/assets\');',
             'define(\'UPLOAD_URL\',    SITE_URL . \'/uploads\');',
             '',

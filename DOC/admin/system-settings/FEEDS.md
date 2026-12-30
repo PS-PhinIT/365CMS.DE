@@ -1,6 +1,6 @@
 # 365CMS: Admin: Feeds (Feed-Aggregator und RSS-Ausgang)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Umgesetzt
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Umgesetzt
 
 ## Deutsch
 
@@ -43,7 +43,14 @@ werden fällige Quellen eingereiht und höchstens „Quellen je Cron-Lauf“ abg
 Jede Adresse wird vor dem Abruf geprüft (nur `http(s)`, keine internen oder privaten Ziele nach DNS-Auflösung).
 Quellen mit Fehler werden frühestens nach 30 Minuten erneut versucht. Filterlisten (Begriffe, Autoren, Domains)
 verwerfen passende Artikel schon beim Abruf. Alte Artikel (außer hervorgehobenen) und Protokolleinträge werden nach
-den eingestellten Fristen entfernt.
+den eingestellten Fristen entfernt. Die Frist für Artikel zählt seit 4.4.6 ab dem späteren von Erscheinen und Abruf; mit
+aktiven wöchentlichen Digests oder Abos gelten mindestens 8 Tage. Artikel ohne Datum (oder mit einem in der Zukunft)
+erhalten das Abrufdatum; die Quelle merkt sich, welche davon ihr Feed zuletzt enthielt (`feeds_undated_items_<ID>` in
+`cms_settings`), damit sie nach dem Löschen nicht wieder als neu erscheinen.
+
+**Doppelte Artikel:** Entscheidend ist die `guid` je Quelle. Seit 4.4.6 zählt sie vollständig sowie mit Groß-/Kleinschreibung
+und Akzenten; Artikel mit sehr langen oder sehr ähnlichen GUIDs gingen vorher verloren. Lange GUIDs stehen als
+`sha256:<Hash>` in der Tabelle.
 
 **Unterstützte Formate:** RSS 2.0, RSS 1.0 (RDF; seit 4.3.4 auch mit Einträgen neben `<channel>`) und Atom.
 Toleriert werden seit 4.3.4 außerdem häufige Abweichungen realer Feeds:
@@ -63,7 +70,10 @@ aus Titel und Datum (ohne Datum: Titel und Text) statt aus dem Abrufzeitpunkt; s
 nicht erneut. Bis 4.3.3 verloren Artikel mit Umlaut-Link ihren Link und wurden ohne Datum bei jedem Abruf neu
 angelegt. **OPML:** Die Attribute `xmlUrl`/`htmlUrl` werden auch klein geschrieben (`xmlurl`, `htmlurl`) erkannt.
 
-**E-Mails:** Digests und Mitglieder-Abos werden stündlich geprüft und über die Mail-Queue versendet. Mitglieder
+**E-Mails:** Digests und Mitglieder-Abos werden stündlich geprüft und über die Mail-Queue versendet. Ein Digest ist ab
+Beginn der vollen Stunde fällig, in der sein Intervall abläuft. Liegen mehr neue Artikel vor, als „Höchstens Artikel je
+E-Mail“ erlaubt, nennt die E-Mail beide Zahlen („20 von 25“) und verweist auf die Übersicht, sofern alle Bereiche öffentlich
+sind. Abos enthalten nur Artikel aus Bereichen, die beim Versand öffentlich sind. Mitglieder
 verwalten ihr Abo im Mitgliederbereich unter *Feed-Abo* (`/member/plugin/feeds`): Quellen öffentlicher Bereiche,
 täglich um 9 und/oder 15 Uhr oder wöchentlich an einem Wochentag, Sprache der E-Mails. Empfänger ist die Adresse
 des Kontos. Abos gelöschter Konten werden täglich entfernt. Ein DSGVO-Löschantrag (`dsgvo_delete_data`) entfernt
@@ -84,7 +94,8 @@ Die Einstellungen des RSS-Ausgangs liegen unter `/admin/settings?tab=feeds&secti
 
 Unter *Einstellungen → Feeds* lassen sich der Feed aktivieren, die Zahl der Einträge (1–100),
 Auszug oder Volltext, Beitragsbilder sowie Kategorie-, Schlagwort- und Sprach-Feeds konfigurieren.
-Kategorie- und Schlagwort-Varianten verwenden `/feed?category=<slug>` bzw. `/feed?tag=<slug>`;
+Kategorie- und Schlagwort-Varianten verwenden `/feed?category=<slug>` bzw. `/feed?tag=<slug>`
+(seit 4.4.6 mit 404, solange kein öffentlicher Beitrag in der Sprache zugeordnet ist, wie das Archiv);
 Sprachvarianten verwenden `/feed?lang=<locale>`. Bei aktivierter Sprachunterstützung ergänzt das
 Standard-Theme `<link rel="alternate">` für die verfügbaren Sprachen.
 

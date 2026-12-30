@@ -8,6 +8,8 @@
  * - veröffentlichte Seiten (Status `published`, `published_at` erreicht, nicht im Papierkorb),
  * - öffentliche Felder vom Typ „Tabelle“ an veröffentlichten Beiträgen, Seiten und Einträgen (4.4.0),
  * - aktive Wissensdatenbank-Einträge (nicht im Papierkorb),
+ * - veröffentlichte Einträge aktiver eigener Inhaltstypen und veröffentlichte Fassungen eingeschalteter Sprachen (4.4.6),
+ * - aktive wiederverwendbare Blöcke, die in einem dieser Inhalte stehen (4.4.6),
  * - eine Hub-Site (Hub-Sites sind über ihre Adresse immer öffentlich) oder eine andere Tabelle, die selbst öffentlich
  *   ist (Verschachtelung bis {@see self::MAX_DEPTH} Ebenen, Zyklen werden erkannt).
  * Eine Hub-Site selbst gilt als öffentlich. Entwürfe, geplante, private und gelöschte Inhalte zählen nicht.
@@ -27,6 +29,9 @@ use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldReferences;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\CustomFields\CustomFieldTypes;
+use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -38,6 +43,14 @@ final class SiteTableExportGuard
     public const MAX_DEPTH = 5;
 
     private const SHORTCODE_PATTERN = '/\[(?:site-table|table|hub-site)\s+id\s*=\s*["\']?(\d+)["\']?\s*\/?\]/i';
+
+    /** Textspalten je Inhaltsart (Schlüssel wie in TranslationRepository::TYPES). */
+    private const TEXTS = [
+        'post' => ['content', 'content_en'],
+        'page' => ['content', 'content_en'],
+        'content_entry' => ['content', 'content_en'],
+        'kb_entry' => ['content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links'],
+    ];
 
     /** @var array<int, bool> Ergebnis je Tabellen-ID (Request-Cache). */
     private array $cache = [];
@@ -120,42 +133,108 @@ final class SiteTableExportGuard
 
     private function embeddedInPublishedContent(int $tableId): bool
     {
-        $idLike = '%' . $tableId . '%';
-        $postWhere = function_exists('cms_post_publication_where')
-            ? cms_post_publication_where()
-            : "(status = 'published' AND (published_at IS NULL OR published_at <= NOW()))";
+        return $this->inPublicTexts(['%table%', '%' . $tableId . '%'], static fn (string $text): bool => in_array($tableId, self::embeddedIds($text), true))
+            || $this->inPublicCustomField($tableId)
+            || $this->inPublicBlock($tableId);
+    }
 
-        $sources = [
-            "SELECT content, content_en FROM {$this->prefix}posts
-             WHERE {$postWhere} AND trashed_at IS NULL
-               AND ((content LIKE '%table%' AND content LIKE ?) OR (content_en LIKE '%table%' AND content_en LIKE ?))",
-            "SELECT content, content_en FROM {$this->prefix}pages
-             WHERE status = 'published' AND (published_at IS NULL OR published_at <= NOW()) AND trashed_at IS NULL
-               AND ((content LIKE '%table%' AND content LIKE ?) OR (content_en LIKE '%table%' AND content_en LIKE ?))",
-        ];
-        foreach ($sources as $sql) {
-            if ($this->anyRowEmbeds($sql, [$idLike, $idLike], $tableId)) {
-                return true;
+    /** Bedingung „öffentlich sichtbar“ je Inhaltsart für die Ausgangszeile. */
+    private function publicWhere(string $type): string
+    {
+        $now = date('Y-m-d H:i:s');
+        $published = "status = 'published' AND (published_at IS NULL OR published_at <= '{$now}') AND trashed_at IS NULL";
+        if ($type === 'content_entry') {
+            $types = array_map(static fn ($definition): int => $definition->id, array_values(ContentTypeRepository::getInstance()->active()));
+
+            return $types !== [] ? $published . ' AND content_type_id IN (' . implode(',', $types) . ')' : '1 = 0';
+        }
+
+        return match ($type) {
+            'post' => (function_exists('cms_post_publication_where') ? cms_post_publication_where() . ' AND trashed_at IS NULL' : $published),
+            'kb_entry' => 'is_active = 1 AND trashed_at IS NULL',
+            default => $published,
+        };
+    }
+
+    /**
+     * Sucht in allen Texten, die Besucher sehen: Beiträge, Seiten, Einträge eigener Inhaltstypen und Wissensdatenbank, dazu
+     * deren veröffentlichte Fassungen in eingeschalteten Sprachen (4.4.6: Einträge und weitere Sprachen).
+     *
+     * @param list<string>           $likes  Vorfilter, alle müssen zutreffen
+     * @param callable(string): bool $matches genaue Prüfung
+     */
+    private function inPublicTexts(array $likes, callable $matches): bool
+    {
+        $filter = static fn (string $column): string => '(' . implode(' AND ', array_fill(0, count($likes), "{$column} LIKE ?")) . ')';
+        foreach (self::TEXTS as $type => $columns) {
+            $table = $this->prefix . TranslationRepository::TYPES[$type]['table'];
+            try {
+                $where = $this->publicWhere($type);
+                if ($this->anyRowMatches(
+                    'SELECT ' . implode(', ', $columns) . " FROM {$table} WHERE {$where} AND (" . implode(' OR ', array_map($filter, $columns)) . ')',
+                    array_merge(...array_fill(0, count($columns), $likes)),
+                    $matches
+                )) {
+                    return true;
+                }
+                $locales = TranslationRepository::localesOf($type);
+                if ($locales !== [] && $this->anyRowMatches(
+                    "SELECT content_json FROM {$this->prefix}" . TranslationRepository::TABLE . '
+                     WHERE site_id = ? AND entity_type = ? AND status = ? AND (published_at IS NULL OR published_at <= ?)
+                       AND locale IN (' . implode(',', array_fill(0, count($locales), '?')) . ") AND {$filter('content_json')}
+                       AND entity_id IN (SELECT id FROM {$table} WHERE {$where})",
+                    [TranslationRepository::SITE_ID, $type, TranslationRepository::PUBLISHED, date('Y-m-d H:i:s'), ...$locales, ...$likes],
+                    $matches
+                )) {
+                    return true;
+                }
+            } catch (\Throwable) {
+                // Tabelle fehlt (sehr alte Installation, Datenbank-Update steht aus): kein öffentlicher Fundort.
             }
         }
 
-        if ($this->inPublicCustomField($tableId)) {
-            return true;
-        }
+        return false;
+    }
 
-        $kbColumns = ['content', 'content_details', 'content_benefits', 'content_practice', 'content_notes', 'content_license', 'content_conclusion', 'content_links'];
-        $kbFilter = implode(' OR ', array_map(static fn (string $c): string => "({$c} LIKE '%table%' AND {$c} LIKE ?)", $kbColumns));
+    /** 4.4.6: Tabelle in einem aktiven wiederverwendbaren Block, der selbst in öffentlichem Inhalt steht. */
+    private function inPublicBlock(int $tableId): bool
+    {
         try {
-            return $this->anyRowEmbeds(
-                'SELECT ' . implode(', ', $kbColumns) . " FROM {$this->prefix}kb_entries
-                 WHERE is_active = 1 AND trashed_at IS NULL AND ({$kbFilter})",
-                array_fill(0, count($kbColumns), $idLike),
-                $tableId
-            );
+            $rows = $this->db->execute(
+                "SELECT id, content, content_en FROM {$this->prefix}reusable_blocks
+                 WHERE status = 'active' AND (content LIKE '%table%' OR content_en LIKE '%table%' OR content LIKE '%reusableBlock%' OR content_en LIKE '%reusableBlock%')"
+            )->fetchAll(\PDO::FETCH_ASSOC);
         } catch (\Throwable) {
-            // Wissensdatenbank-Tabelle fehlt (sehr alte Installation): kein öffentlicher Fundort.
             return false;
         }
+        $wanted = [];
+        $nested = [];
+        foreach ($rows as $row) {
+            $id = (int) $row['id'];
+            foreach ([(string) $row['content'], (string) $row['content_en']] as $text) {
+                if (in_array($tableId, self::embeddedIds($text), true)) {
+                    $wanted[$id] = $id;
+                }
+                foreach (ReusableBlockService::extractBlockIds($text) as $child) {
+                    $nested[$child][$id] = $id;
+                }
+            }
+        }
+        // Blöcke in Blöcken: auch die umgebenden zählen, bis zur selben Tiefe wie bei Tabellen in Tabellen.
+        $level = $wanted;
+        for ($depth = 0; $depth < self::MAX_DEPTH && $level !== []; $depth++) {
+            $parents = [];
+            foreach ($level as $id) {
+                $parents += $nested[$id] ?? [];
+            }
+            $level = array_diff_key($parents, $wanted);
+            $wanted += $level;
+        }
+
+        return $wanted !== [] && $this->inPublicTexts(
+            ['%' . ReusableBlockService::BLOCK_TYPE . '%'],
+            static fn (string $text): bool => array_intersect($wanted, ReusableBlockService::extractBlockIds($text)) !== []
+        );
     }
 
     /** 4.4.0 (V44-09): Tabelle in einem öffentlichen, sichtbaren Feld eines veröffentlichten Inhalts. */
@@ -189,13 +268,16 @@ final class SiteTableExportGuard
         return false;
     }
 
-    /** @param list<string> $params */
-    private function anyRowEmbeds(string $sql, array $params, int $tableId): bool
+    /**
+     * @param list<mixed>            $params
+     * @param callable(string): bool $matches
+     */
+    private function anyRowMatches(string $sql, array $params, callable $matches): bool
     {
         $stmt = $this->db->execute($sql, $params);
         while (($row = $stmt->fetch(\PDO::FETCH_ASSOC)) !== false) {
             foreach ((array) $row as $value) {
-                if (is_string($value) && in_array($tableId, self::embeddedIds($value), true)) {
+                if (is_string($value) && $matches($value)) {
                     $stmt->closeCursor();
 
                     return true;

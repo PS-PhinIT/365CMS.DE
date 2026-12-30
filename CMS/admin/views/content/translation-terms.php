@@ -64,6 +64,7 @@ $tWithSlug = $tLocale !== 'en';
                     <?php foreach (['csrf_token' => $csrfToken, 'action' => 'save_terms', 'type' => $tType, 'locale' => $tLocale, 'q' => $data['search'], 'page' => $data['page']] as $tName => $tValue): ?>
                         <input type="hidden" name="<?= $tName ?>" value="<?= $tE($tValue) ?>">
                     <?php endforeach; ?>
+                    <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::termsUrl($tType, $tLocale, $data['search'], $data['page'])) ?>
                     <div class="list-group list-group-flush">
                         <?php foreach ($data['items'] as $tItem): $tId = (int) $tItem['id']; $tSource = $tItem['source']; ?>
                             <div class="list-group-item">

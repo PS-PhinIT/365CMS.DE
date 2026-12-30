@@ -27,7 +27,7 @@ if (class_exists(ThemeManager::class)) {
 }
 
 $embedInAdminLayout = (bool) ($embedInAdminLayout ?? true);
-$activeTab = cms_default_theme_customizer_resolve_active_tab($config, (string) ($_GET['tab'] ?? 'header'));
+$activeTab = cms_default_theme_customizer_resolve_active_tab($config, \CMS\Http\Request::stringFromGet('tab', 'header'));
 
 $postResult = cms_default_theme_customizer_handle_post($customizer, $config, $activeTab);
 $success = $postResult['success'];

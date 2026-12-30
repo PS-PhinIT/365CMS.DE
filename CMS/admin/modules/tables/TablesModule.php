@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\PurifierService;
 use CMS\Services\SiteTable\SiteTableContentSource;
 use CMS\Services\SiteTable\SiteTableDisplaySettings;
@@ -147,6 +148,7 @@ class TablesModule
 
         $table = null;
         $missing = false;
+        $version = '';
         if ($id !== null) {
             $table = $this->db->get_row(
                 "SELECT * FROM {$this->prefix}site_tables WHERE id = ? AND " . self::TABLE_SCOPE,
@@ -154,6 +156,7 @@ class TablesModule
             );
             if ($table) {
                 $table = (array)$table;
+                $version = self::version($table);
                 $storedSettings = \CMS\Json::decodeArray($table['settings_json'] ?? null, []);
                 $normalizedColumns = $this->normalizeColumns(\CMS\Json::decodeArray($table['columns_json'] ?? null, []), SiteTableLayouts::get($storedSettings['layout_template'] ?? '') !== null);
                 $table['columns'] = $normalizedColumns['columns'];
@@ -190,6 +193,8 @@ class TablesModule
             'table'            => $table,
             'isNew'            => $table === null,
             'missing'          => $missing,
+            'editVersion'      => $version,
+            'editForm'         => $formValues,
             'defaults'         => self::DEFAULT_SETTINGS,
             'displaySettings'  => $displaySettings,
             'styleOptions'     => $styleOptions,
@@ -247,10 +252,27 @@ class TablesModule
         }
     }
 
+    /** @param array<string, mixed> $row */
+    private static function version(array $row): string
+    {
+        return EditVersionGuard::fingerprint(array_map(static fn (string $column): mixed => $row[$column] ?? null, ['table_name', 'description', 'columns_json', 'rows_json', 'settings_json']));
+    }
+
     /**
      * Tabelle speichern
      */
     public function save(array $post): array
+    {
+        $id = (int) ($post['id'] ?? 0);
+
+        return $id <= 0 ? $this->persist($post) : EditVersionGuard::guardedSave('table:' . $id, $post, function () use ($id): string {
+            $row = $this->db->get_row("SELECT * FROM {$this->prefix}site_tables WHERE id = ? AND " . self::TABLE_SCOPE, [$id]);
+
+            return $row ? self::version((array) $row) : '';
+        }, fn (): array => $this->persist($post));
+    }
+
+    private function persist(array $post): array
     {
         $id          = (int)($post['id'] ?? 0);
         $tableName   = $this->sanitizeText((string)($post['table_name'] ?? ''), self::MAX_TABLE_NAME_LENGTH);
@@ -727,6 +749,7 @@ class TablesModule
         }
 
         $normalizedRows = [];
+        $error = '';
         $columnLabels = array_map(static fn (array $column): string => (string)($column['label'] ?? ''), $columns);
 
         foreach ($rows as $rowIndex => $row) {
@@ -744,7 +767,13 @@ class TablesModule
                     $cellValue = '';
                 }
 
-                $normalizedRow[$label] = $this->sanitizeTableCell((string)$cellValue, self::MAX_CELL_LENGTH);
+                $normalizedRow[$label] = $this->sanitizeTableCell((string)$cellValue);
+                // Wie zu viele Zeilen ablehnen statt still zu kürzen (4.4.6).
+                $length = mb_strlen($normalizedRow[$label]);
+                if ($error === '' && $length > self::MAX_CELL_LENGTH) {
+                    $error = 'Zeile ' . ($rowIndex + 1) . ', Spalte „' . $label . '“: Der Text ist mit ' . number_format($length, 0, ',', '.')
+                        . ' Zeichen zu lang. Erlaubt sind ' . number_format(self::MAX_CELL_LENGTH, 0, ',', '.') . '.';
+                }
             }
 
             $normalizedRows[] = $normalizedRow;
@@ -752,7 +781,7 @@ class TablesModule
 
         return [
             'rows' => $normalizedRows,
-            'error' => '',
+            'error' => $error,
         ];
     }
 
@@ -794,12 +823,9 @@ class TablesModule
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
     }
 
-    private function sanitizeTableCell(string $value, int $maxLength): string
+    private function sanitizeTableCell(string $value): string
     {
         $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', trim($value)) ?? '';
-        $value = function_exists('mb_substr')
-            ? mb_substr($value, 0, $maxLength)
-            : substr($value, 0, $maxLength);
 
         if ($value === '') {
             return '';

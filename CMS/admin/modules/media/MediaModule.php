@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Database;
+use CMS\Http\ListPagination;
 use CMS\Logger;
 use CMS\Services\MediaDeliveryService;
 use CMS\Services\MediaService;
@@ -42,6 +43,7 @@ if (!function_exists('cms_admin_media_module_load_core_dependencies')) {
             MediaDeliveryService::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'MediaDeliveryService.php',
             ErrorReportService::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'ErrorReportService.php',
             CMS\Services\Media\ImageProcessor::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'Media' . DIRECTORY_SEPARATOR . 'ImageProcessor.php',
+            CMS\Services\Media\ManagedPath::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'Media' . DIRECTORY_SEPARATOR . 'ManagedPath.php',
             CMS\Services\Media\MediaRepository::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'Media' . DIRECTORY_SEPARATOR . 'MediaRepository.php',
             CMS\Services\Media\UploadHandler::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'Media' . DIRECTORY_SEPARATOR . 'UploadHandler.php',
             MediaUsageService::class => $corePath . 'Services' . DIRECTORY_SEPARATOR . 'MediaUsageService.php',
@@ -285,6 +287,11 @@ class MediaModule
         ]);
     }
 
+    /** Dateien je Seite der Bibliothek; der erste Wert ist der Standard. */
+    public const LIBRARY_PAGE_SIZES = [100, 50, 200];
+
+    private int $libraryPerPage = self::LIBRARY_PAGE_SIZES[0];
+
     public function __construct()
     {
         $this->service = MediaService::getInstance();
@@ -313,6 +320,7 @@ class MediaModule
         ];
         $orphanDays = $this->normalizeOrphanDays($_GET['orphan_days'] ?? 0);
         $confirmMember = (string)($_GET['confirm_member'] ?? '') === '1';
+        $this->libraryPerPage = ListPagination::perPage($_GET['per_page'] ?? null, self::LIBRARY_PAGE_SIZES);
 
         if ($category !== '' && !$this->categoryExists($category)) {
             $category = '';
@@ -354,7 +362,6 @@ class MediaModule
 
         $categories = $this->getCategories();
         $diskUsage  = $this->service->getDiskUsage();
-        $stateParams = $this->buildLibraryStateParams($path, $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays);
         $rootStateParams = $this->buildLibraryStateParams('', $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays);
 
         $usageMap = $this->usageService->buildUsageMap(array_map(
@@ -376,11 +383,17 @@ class MediaModule
             is_array($items['files'] ?? null) ? $items['files'] : []
         ));
         $stats = $this->buildLibraryStats($items, $categories, $diskUsage, $duplicateMap, $usageMap);
+        // Erst jetzt schneiden: Filter, Dubletten und Kennzahlen gelten für den ganzen Ordner (4.4.6).
+        $pagination = ListPagination::resolve(count($items['files'] ?? []), ListPagination::page($_GET['page'] ?? 1), $this->libraryPerPage);
+        $items['files'] = array_slice($items['files'] ?? [], $pagination['offset'], $pagination['per_page']);
+        $stateParams = $this->buildLibraryStateParams($path, $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays, $pagination['page']);
         $orphanMedia = $this->buildOrphanMediaData($orphanDays);
         $altTextBulkAvailable = $this->mediaTableExists();
 
         return [
-            'folders'    => $this->buildFolderViewModels($items['folders'] ?? [], $path, $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays),
+            'pagination' => $pagination,
+            // Ordner stehen vor den Dateien, also auf der ersten Seite.
+            'folders'    => $this->buildFolderViewModels($pagination['page'] === 1 ? ($items['folders'] ?? []) : [], $path, $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays),
             'files'      => $this->buildFileViewModels($items['files'] ?? [], $path, $usageMap, $duplicateMap),
             'categories' => $categories,
             'diskUsage'  => $diskUsage,
@@ -400,8 +413,8 @@ class MediaModule
             'breadcrumbs' => $this->buildBreadcrumbs($path, $view, $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays),
             'stats' => $stats,
             'base_url' => $this->buildAdminUrl(),
-            'list_url' => $this->buildAdminUrl($this->buildLibraryStateParams($path, 'list', $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays)),
-            'grid_url' => $this->buildAdminUrl($this->buildLibraryStateParams($path, 'grid', $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays)),
+            'list_url' => $this->buildAdminUrl($this->buildLibraryStateParams($path, 'list', $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays, $pagination['page'])),
+            'grid_url' => $this->buildAdminUrl($this->buildLibraryStateParams($path, 'grid', $category, $search, $usageFilter, $confirmMember, $advancedFilters, $orphanDays, $pagination['page'])),
             'root_url' => $this->buildAdminUrl($rootStateParams),
             'reset_filter_url' => $this->buildAdminUrl($this->buildLibraryStateParams($path, $view, '', '', 'all', $confirmMember, [], $orphanDays)),
             'current_filter_permalink' => $this->buildAdminUrl($stateParams),
@@ -774,6 +787,14 @@ class MediaModule
         if ($sanitizedName === '') {
             return ['success' => false, 'error' => 'Ordnername ist ungültig.'];
         }
+        if ($this->isInvalidParentPath($parentPath)) {
+            return ['success' => false, 'error' => 'Der übergeordnete Ordner ist ungültig oder existiert nicht mehr.'];
+        }
+        // Der Ordner entsteht unter dem umgeschriebenen Namen („Bücher“ → „Buecher“); die Meldung nennt diesen.
+        $sanitizedName = \CMS\Services\Media\ManagedPath::folderName($sanitizedName);
+        if ($sanitizedName === '') {
+            return ['success' => false, 'error' => 'Ordnername ist ungültig.'];
+        }
 
         $result = $this->service->createFolder($sanitizedName, $normalizedParentPath);
         if ($result instanceof WP_Error) {
@@ -788,7 +809,7 @@ class MediaModule
         }
         return [
             'success' => true,
-            'message' => 'Ordner erstellt.',
+            'message' => 'Ordner „' . $sanitizedName . '“ erstellt.',
             'details' => [
                 'Ordner: ' . $sanitizedName,
                 'Zielpfad: ' . ($normalizedParentPath !== '' ? $normalizedParentPath : '/'),
@@ -808,7 +829,7 @@ class MediaModule
             return ['success' => false, 'error' => 'Upload-Datei ist ungültig.'];
         }
 
-        if ($normalizedTargetPath !== '' && !$this->directoryExists($normalizedTargetPath)) {
+        if ($this->isInvalidParentPath($targetPath) || ($normalizedTargetPath !== '' && !$this->directoryExists($normalizedTargetPath))) {
             return ['success' => false, 'error' => 'Der Zielordner für den Upload existiert nicht mehr.'];
         }
 
@@ -1130,8 +1151,18 @@ class MediaModule
             return ['success' => false, 'error' => 'Das gewählte Element existiert nicht mehr.'];
         }
 
+        // Der Dienst bereinigt den Namen; Pfade in der Datenbank müssen dem tatsächlich vergebenen folgen.
+        $storedName = $this->service->renameTargetName($normalizedPath, $sanitizedName);
+        if (is_string($storedName)) {
+            $sanitizedName = $storedName;
+        }
+
         $parentPath = $this->resolveParentPathFromActionPath($normalizedPath);
         $targetPath = ltrim(($parentPath !== '' ? $parentPath . '/' : '') . $sanitizedName, '/');
+        // Ein Ordner namens „member“ gälte danach als Systemordner und ließe sich nicht mehr zurückbenennen.
+        if ($this->isProtectedPath($targetPath)) {
+            return ['success' => false, 'error' => 'Dieser Name ist für einen Systemordner reserviert.'];
+        }
 
         $inUse = $this->mediaUsageBlocker($normalizedPath);
         if ($inUse !== null) {
@@ -1140,6 +1171,9 @@ class MediaModule
 
         $result = $this->service->renameItem($normalizedPath, $sanitizedName);
         if ($result instanceof WP_Error) {
+            if ($result->get_error_code() === 'target_exists') {
+                return ['success' => false, 'error' => $result->get_error_message()];
+            }
             return $this->buildGenericFailureFromWpError($result, [
                 'title' => 'Element konnte nicht umbenannt werden',
                 'source' => '/admin/media',
@@ -1156,7 +1190,7 @@ class MediaModule
 
         return [
             'success' => true,
-            'message' => 'Element umbenannt.',
+            'message' => 'Element umbenannt in „' . $sanitizedName . '“.',
             'details' => [
                 'Pfad: ' . $normalizedPath,
                 'Neuer Name: ' . $sanitizedName,
@@ -1184,7 +1218,7 @@ class MediaModule
             return ['success' => false, 'error' => 'Das gewählte Element existiert nicht mehr.'];
         }
 
-        if ($normalizedTargetParentPath !== '' && !$this->directoryExists($normalizedTargetParentPath)) {
+        if ($this->isInvalidParentPath($targetParentPath) || ($normalizedTargetParentPath !== '' && !$this->directoryExists($normalizedTargetParentPath))) {
             return ['success' => false, 'error' => 'Der gewählte Zielordner existiert nicht mehr.'];
         }
 
@@ -1264,6 +1298,9 @@ class MediaModule
         }
 
         $normalizedTargetParentPath = $this->normalizeRelativePath($targetParentPath);
+        if ($normalizedBulkAction === 'move' && $this->isInvalidParentPath($targetParentPath)) {
+            return ['success' => false, 'error' => 'Der gewählte Zielordner existiert nicht mehr.'];
+        }
         $normalizedCategory = $this->normalizeCategorySlug($categorySlug);
         $normalizedTags = $this->normalizeTags($tagList);
         $normalizedAltTexts = $this->normalizeAltTextMap($altTextMap);
@@ -1881,6 +1918,29 @@ class MediaModule
         $allTypes = array_map('strval', (array) ($options['allowed_types'] ?? []));
         $memberTypes = array_map('strval', (array) ($options['member_allowed_types'] ?? []));
 
+        $current = $this->buildSettingsViewModel($settings);
+        $labels = [
+            'max_upload_size' => 'Maximale Upload-Größe (MB)',
+            'member_max_upload_size' => 'Max. Upload-Größe (MB) für Mitglieder',
+            'jpeg_quality' => 'JPEG-Qualität (%)',
+            'avif_quality' => 'AVIF-Qualität',
+            'avif_speed' => 'AVIF-Geschwindigkeit',
+            'max_width' => 'Max. Breite (px)',
+            'max_height' => 'Max. Höhe (px)',
+        ];
+        foreach ((array) $options['thumbnail_sizes'] as $size) {
+            $labels[$size['width_field']] = $size['label'] . ' – Breite';
+            $labels[$size['height_field']] = $size['label'] . ' – Höhe';
+        }
+        $rejected = new \CMS\Http\RejectedInput();
+        // Größen dürfen auch als „64M“ kommen, das liest der Block darunter.
+        foreach (['max_upload_size', 'member_max_upload_size'] as $key) {
+            if (isset($input[$key]) && preg_match('/^\d+(?:\.\d+)?M?$/iD', trim((string) $input[$key])) === 1) {
+                unset($labels[$key]);
+            }
+        }
+        $input = $rejected->numbers($input, $current, $labels);
+
         // Size fields: form sends a plain number (MB); append 'M' if no unit suffix
         foreach (['max_upload_size', 'member_max_upload_size'] as $key) {
             if (isset($input[$key])) {
@@ -1986,9 +2046,7 @@ class MediaModule
                 'changed_fields' => $this->collectChangedSettingKeys($originalSettings, $settings),
             ]);
         }
-        return [
-            'success' => true,
-            'message' => 'Einstellungen gespeichert.',
+        return $rejected->result('Einstellungen gespeichert.') + [
             'details' => [
                 $this->buildSettingsChangeSummary($originalSettings, $settings),
             ],
@@ -2203,15 +2261,16 @@ class MediaModule
 
     private function normalizeRelativePath(string $path): string
     {
-        $path = trim(str_replace('\\', '/', $path));
-        $path = preg_replace('#/+#', '/', $path) ?? '';
-        $path = trim($path, '/');
+        return \CMS\Services\Media\ManagedPath::normalize($path, defined('UPLOAD_PATH') ? (string) UPLOAD_PATH : ABSPATH . 'uploads');
+    }
 
-        if ($path === '' || str_contains($path, '..') || preg_match('/[\x00-\x1F\x7F]/', $path) === 1) {
-            return '';
-        }
-
-        return preg_match('#^[A-Za-z0-9._\-/]+$#', $path) === 1 ? $path : '';
+    /**
+     * Angegebener, aber unbrauchbarer Ordnerpfad. normalizeRelativePath() liefert dafür '' und damit die Hauptebene; dort
+     * landeten Unterordner und verschobene Dateien dann ohne Hinweis (4.4.6).
+     */
+    public function isInvalidParentPath(string $path): bool
+    {
+        return trim($path, " \t\n\r/\\") !== '' && $this->normalizeRelativePath($path) === '';
     }
 
     private function normalizeCategorySlug(string $slug): string
@@ -2531,7 +2590,7 @@ class MediaModule
     /**
      * @return array<string, string>
      */
-    private function buildLibraryStateParams(string $path, string $view, string $category, string $search, string $usageFilter, bool $confirmMember, array $advancedFilters = [], int $orphanDays = 0): array
+    private function buildLibraryStateParams(string $path, string $view, string $category, string $search, string $usageFilter, bool $confirmMember, array $advancedFilters = [], int $orphanDays = 0, int $page = 1): array
     {
         $params = [];
 
@@ -2582,6 +2641,13 @@ class MediaModule
 
         if ($confirmMember) {
             $params['confirm_member'] = '1';
+        }
+
+        if ($this->libraryPerPage !== self::LIBRARY_PAGE_SIZES[0]) {
+            $params['per_page'] = (string) $this->libraryPerPage;
+        }
+        if ($page > 1) {
+            $params['page'] = (string) $page;
         }
 
         return $params;
@@ -3797,9 +3863,13 @@ class MediaModule
             if (!$db->tableExists($db->getPrefix() . 'media_usage')) {
                 return null;
             }
+            // isBuilt() ergänzt nach einem Update neue Fundorte. Eigene Bilder mit Namen wie „sommer-banner.jpg“ stehen im Index
+            // unter „sommer.jpg“, deshalb zählen wie in der Anzeige beide Pfade.
+            \CMS\Services\Media\MediaUsageIndex::getInstance()->isBuilt();
+            $paths = \CMS\Services\Media\MediaPathNormalizer::forSite()->lookupPaths($clean) ?: [$clean];
             $count = (int) $db->get_var(
-                "SELECT COUNT(DISTINCT CONCAT(content_type, ':', content_id)) FROM {$db->getPrefix()}media_usage WHERE media_path = ? OR media_path LIKE ?",
-                [$clean, addcslashes($clean, '%_\\') . '/%']
+                "SELECT COUNT(DISTINCT CONCAT(content_type, ':', content_id)) FROM {$db->getPrefix()}media_usage WHERE media_path IN (" . implode(',', array_fill(0, count($paths), '?')) . ') OR media_path LIKE ?',
+                [...$paths, addcslashes($clean, '%_\\') . '/%']
             );
         } catch (\Throwable) {
             return null;

@@ -98,11 +98,15 @@ class LandingPageModule
 
         try {
             $this->ensureDefaultsLoaded();
-            if (!$this->service->updateContentSettings($this->sanitizeContentPayload($post))) {
+            $rejected = new \CMS\Http\RejectedInput();
+            // Zahlenfelder erst nach dem Säubern einsetzen; Grenzen wie LandingSectionProfileService.
+            $payload = $this->sanitizeContentPayload($post);
+            $payload['posts_count'] = $rejected->number('Anzahl Beiträge', $post['posts_count'] ?? null, 1, 50, (int) $this->service->getContentSettings()['posts_count']);
+            if (!$this->service->updateContentSettings($payload)) {
                 return ['success' => false, 'error' => 'Content-Einstellungen konnten nicht gespeichert werden.'];
             }
 
-            return ['success' => true, 'message' => 'Content-Einstellungen gespeichert.'];
+            return $rejected->result('Content-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('Content-Einstellungen konnten nicht gespeichert werden.', 'save_content', $e);
         }
@@ -134,7 +138,11 @@ class LandingPageModule
 
         try {
             $this->ensureDefaultsLoaded();
+            $rejected = new \CMS\Http\RejectedInput();
+            $current = $this->service->getDesign();
             $payload = $this->sanitizeDesignPayload($post);
+            $payload['card_border_radius'] = $rejected->number('Kartenradius', $post['card_border_radius'] ?? null, 0, 48, (int) $current['card_border_radius']);
+            $payload['button_border_radius'] = $rejected->number('Button-Radius', $post['button_border_radius'] ?? null, 0, 50, (int) $current['button_border_radius']);
             $colorsSaved = $this->service->updateColors($payload);
             $designSaved = $this->service->updateDesign($payload);
 
@@ -142,7 +150,7 @@ class LandingPageModule
                 return ['success' => false, 'error' => 'Design konnte nicht vollständig gespeichert werden.'];
             }
 
-            return ['success' => true, 'message' => 'Design gespeichert.'];
+            return $rejected->result('Design gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('Design konnte nicht gespeichert werden.', 'save_design', $e);
         }
@@ -157,7 +165,10 @@ class LandingPageModule
         try {
             $this->ensureDefaultsLoaded();
             $id = !empty($post['feature_id']) ? (int)$post['feature_id'] : null;
+            $rejected = new \CMS\Http\RejectedInput();
             $payload = $this->sanitizeFeaturePayload($post);
+            $current = array_find($this->service->getFeatures(), static fn (array $feature): bool => $id !== null && (int) ($feature['id'] ?? 0) === $id);
+            $payload['sort_order'] = $rejected->number('Reihenfolge', $post['sort_order'] ?? null, 0, self::MAX_SORT_ORDER, (int) ($current['sort_order'] ?? 0));
             if ($payload['title'] === '') {
                 return ['success' => false, 'error' => 'Feature-Titel fehlt.'];
             }
@@ -166,7 +177,7 @@ class LandingPageModule
                 return ['success' => false, 'error' => 'Feature konnte nicht gespeichert werden.'];
             }
 
-            return ['success' => true, 'message' => 'Feature gespeichert.'];
+            return $rejected->result('Feature gespeichert.');
         } catch (\Throwable $e) {
             return $this->failResult('Feature konnte nicht gespeichert werden.', 'save_feature', $e);
         }
@@ -308,7 +319,6 @@ class LandingPageModule
         return [
             'content_type' => $this->sanitizer->sanitizeEnum((string)($post['content_type'] ?? 'features'), ['features', 'text', 'posts'], 'features'),
             'content_text' => $this->sanitizer->normalizeHtml($post['content_text'] ?? ''),
-            'posts_count' => $this->clampInt($post['posts_count'] ?? 5, 1, 50),
         ];
     }
 
@@ -344,8 +354,6 @@ class LandingPageModule
             'primary_button' => $this->sanitizer->sanitizeColor((string)($post['primary_button'] ?? ''), '#3b82f6'),
             'card_icon_layout' => $this->sanitizer->sanitizeEnum((string)($post['card_icon_layout'] ?? 'top'), ['top', 'left'], 'top'),
             'feature_columns' => $this->sanitizer->sanitizeEnum((string)($post['feature_columns'] ?? 'auto'), ['auto', '2', '3', '4'], 'auto'),
-            'card_border_radius' => $this->clampInt($post['card_border_radius'] ?? 18, 0, 48),
-            'button_border_radius' => $this->clampInt($post['button_border_radius'] ?? 12, 0, 50),
             'card_border_width' => $this->sanitizer->sanitizeEnum((string)($post['card_border_width'] ?? '1px'), ['0', '1px', '2px', '3px'], '1px'),
             'card_shadow' => $this->sanitizer->sanitizeEnum((string)($post['card_shadow'] ?? 'md'), ['none', 'sm', 'md', 'lg'], 'md'),
             'card_border_color' => $this->sanitizer->sanitizeColor((string)($post['card_border_color'] ?? ''), '#e2e8f0'),
@@ -367,7 +375,6 @@ class LandingPageModule
             'title' => $this->sanitizer->sanitizePlainText((string)($post['title'] ?? ''), 120),
             'icon' => $this->sanitizeFeatureIcon((string)($post['icon'] ?? '')),
             'description' => $this->sanitizer->sanitizePlainText((string)($post['description'] ?? ''), 500),
-            'sort_order' => $this->clampInt($post['sort_order'] ?? 0, 0, self::MAX_SORT_ORDER),
         ];
     }
 
@@ -549,21 +556,6 @@ class LandingPageModule
         }
 
         return preg_replace('/[^\p{L}\p{N}_\- ]/u', '', $value) ?? '';
-    }
-
-    private function clampInt(mixed $value, int $min, int $max): int
-    {
-        $intValue = (int)$value;
-
-        if ($intValue < $min) {
-            return $min;
-        }
-
-        if ($intValue > $max) {
-            return $max;
-        }
-
-        return $intValue;
     }
 
     /**

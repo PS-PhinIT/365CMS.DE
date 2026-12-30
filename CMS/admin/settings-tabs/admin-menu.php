@@ -269,7 +269,7 @@ if ($adminMenuIsPost) {
     $adminMenuReturnEditor = cms_admin_menu_settings_input($_POST, 'return') === 'editor';
     $adminMenuReturnQuery = static fn (string $scope): array => $adminMenuReturnEditor ? ['view' => 'editor', 'scope' => $scope] : [];
 
-    if (!Security::instance()->verifyToken(cms_admin_menu_settings_input($_POST, 'csrf_token'), CMS_ADMIN_MENU_SETTINGS_CSRF_ACTION)) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify(CMS_ADMIN_MENU_SETTINGS_CSRF_ACTION)) {
         cms_admin_menu_settings_redirect($adminMenuScopeValid ? $adminMenuReturnQuery($adminMenuScope) : [], [
             'type' => 'danger',
             'message' => 'Sicherheitstoken ungültig. Bitte die Seite neu laden und erneut speichern.',

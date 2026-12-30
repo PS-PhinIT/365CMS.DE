@@ -126,17 +126,27 @@ class PackagesModule
         $name        = $this->sanitizeText((string)($post['name'] ?? ''), self::MAX_NAME_LENGTH);
         $slug        = $this->sanitizeSlug((string)($post['slug'] ?? ''));
         $description = $this->sanitizeText((string)($post['description'] ?? ''), self::MAX_DESCRIPTION_LENGTH);
+        // Ein leeres Preisfeld hieße 0 und damit kostenlos für alle; 0 muss ausdrücklich dastehen (4.4.6).
+        foreach (['price_monthly' => 'Monatspreis', 'price_yearly' => 'Jahrespreis'] as $field => $label) {
+            if (isset($post[$field]) && !is_numeric($post[$field])) {
+                return ['success' => false, 'error' => $label . ': Bitte eine Zahl eintragen, 0 für kostenlos.'];
+            }
+        }
         $priceMonthly = max(0, (float)($post['price_monthly'] ?? 0));
         $priceYearly  = max(0, (float)($post['price_yearly'] ?? 0));
-        $sortOrder   = max(0, (int)($post['sort_order'] ?? 0));
+        // Leere Zahlenfelder behalten den bisherigen Wert; als 0 gelesen sperrte ein geleertes Limit den Bereich (4.4.6).
+        $stored   = $id > 0 ? $this->db->get_row("SELECT * FROM {$this->prefix}subscription_plans WHERE id = ?", [$id]) : null;
+        $rejected = new \CMS\Http\RejectedInput();
+        $number   = static fn (string $field, string $label, int $min, int $default): int => $rejected->number($label, $post[$field] ?? $default, $min, PHP_INT_MAX, (int)($stored->{$field} ?? $default));
+        $sortOrder   = $number('sort_order', 'Sortierung', 0, 0);
         $isActive    = isset($post['is_active']) ? 1 : 0;
         $isFeatured  = isset($post['is_featured']) ? 1 : 0;
         $limits = [
-            'limit_experts'     => (int)($post['limit_experts'] ?? -1),
-            'limit_companies'   => (int)($post['limit_companies'] ?? -1),
-            'limit_events'      => (int)($post['limit_events'] ?? -1),
-            'limit_speakers'    => (int)($post['limit_speakers'] ?? -1),
-            'limit_storage_mb'  => max(0, (int)($post['limit_storage_mb'] ?? 0)),
+            'limit_experts'     => $number('limit_experts', 'Experts-Limit', PHP_INT_MIN, -1),
+            'limit_companies'   => $number('limit_companies', 'Firmen-Limit', PHP_INT_MIN, -1),
+            'limit_events'      => $number('limit_events', 'Events-Limit', PHP_INT_MIN, -1),
+            'limit_speakers'    => $number('limit_speakers', 'Speaker-Limit', PHP_INT_MIN, -1),
+            'limit_storage_mb'  => $number('limit_storage_mb', 'Speicher', 0, 0),
         ];
         $plugins = [
             'plugin_experts'   => isset($post['plugin_experts']) ? 1 : 0,
@@ -200,7 +210,7 @@ class PackagesModule
                     ['id' => $id, 'slug' => $slug, 'featured' => $isFeatured],
                     'info'
                 );
-                return ['success' => true, 'message' => 'Paket aktualisiert.'];
+                return $rejected->result('Paket aktualisiert.');
             } else {
                 if ($isFeatured === 1) {
                     $this->db->execute("UPDATE {$table} SET is_featured = 0");
@@ -219,7 +229,7 @@ class PackagesModule
                     ['id' => (int) $insertId, 'slug' => $slug, 'featured' => $isFeatured],
                     'info'
                 );
-                return ['success' => true, 'message' => 'Paket erstellt.'];
+                return $rejected->result('Paket erstellt.');
             }
         } catch (\Throwable $e) {
             return $this->failResult('subscriptions.packages.save_failed', 'Paket konnte nicht gespeichert werden.', $e);
@@ -248,6 +258,22 @@ class PackagesModule
             );
             if ($activeSubscriptions > 0) {
                 return ['success' => false, 'error' => 'Das Paket ist noch aktiven Benutzern zugewiesen.'];
+            }
+            // 4.4.6: Probe- und pausierte Abos sowie Gruppen verlören das Paket ohne Hinweis.
+            $otherSubscriptions = (int)$this->db->get_var(
+                "SELECT COUNT(*) FROM {$this->prefix}user_subscriptions WHERE plan_id = ? AND status IN ('trial', 'suspended')",
+                [$id]
+            );
+            if ($otherSubscriptions > 0) {
+                return ['success' => false, 'error' => 'Das Paket hat noch ' . $otherSubscriptions . ' Probe- oder pausierte Abos. Bitte die Abos zuerst beenden oder das Paket deaktivieren.'];
+            }
+            $groups = array_map('strval', $this->db->get_col("SELECT name FROM {$this->prefix}user_groups WHERE plan_id = ? ORDER BY name LIMIT 6", [$id]));
+            if ($groups !== []) {
+                return ['success' => false, 'error' => 'Das Paket ist noch Gruppen zugewiesen: ' . implode(', ', array_slice($groups, 0, 5)) . (count($groups) > 5 ? ' und weiteren' : '') . '. Bitte dort zuerst ein anderes Paket wählen.'];
+            }
+            $defaultPlanId = (int)$this->db->get_var("SELECT option_value FROM {$this->prefix}settings WHERE option_name = 'subscription_default_plan_id' LIMIT 1");
+            if ($defaultPlanId === $id) {
+                return ['success' => false, 'error' => 'Das Paket ist als Standardpaket für neue Mitglieder eingestellt. Bitte unter Abo-Einstellungen zuerst ein anderes Paket wählen.'];
             }
 
             // 4.4.4: Bestellungen zeigen den Paketnamen über die Verknüpfung; nach dem Löschen stünde dort nur noch „–“.

@@ -1293,12 +1293,8 @@ class DashboardModule
             default => 'Guten Abend',
         };
 
-        $displayName = 'im Admin';
-        if (!empty($_SESSION['user_display_name'])) {
-            $displayName = (string) $_SESSION['user_display_name'];
-        } elseif (!empty($_SESSION['username'])) {
-            $displayName = (string) $_SESSION['username'];
-        }
+        $user = \CMS\Auth::instance()->currentUser();
+        $displayName = trim((string) ($user->display_name ?? '')) ?: trim((string) ($user->username ?? '')) ?: 'im Admin';
 
         return [
             'greeting' => $greeting,

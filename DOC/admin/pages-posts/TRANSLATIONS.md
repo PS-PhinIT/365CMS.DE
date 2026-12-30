@@ -1,6 +1,6 @@
 # 365CMS: Admin: Übersetzungen
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -69,7 +69,15 @@ eine Fassung, wenn sie gespeichert, aus dem Deutschen angelegt oder als aktuell 
 Titel, Slug, Kurztext, Inhalt und SEO-Angaben (Titel, Beschreibung, Canonical, Vorschau für soziale Netzwerke), daneben der
 deutsche Text zum Vergleich. Öffentlich ist eine Fassung nur mit dem Status *Veröffentlicht* und solange der Inhalt selbst
 öffentlich ist. Ein neuer Slug legt eine Weiterleitung von der alten Adresse an. Die letzten 20 Versionen lassen sich
-wiederherstellen.
+wiederherstellen. Eine wiederhergestellte Version trägt den Stand der deutschen Fassung von damals: Wurde der deutsche Text
+seitdem geändert, steht sie auf *Veraltet* (Versionen aus der Zeit vor 4.4.6 immer).
+
+Hat jemand anderes die Fassung inzwischen gespeichert, fragt das Speichern nach, siehe
+[POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Das gilt seit 4.4.6 auch für die englischen SEO-Angaben, Begriffe, Hub-Texte und
+das Fachglossar.
+
+Die englischen SEO-Angaben bleiben erhalten, wenn Titel und Text der englischen Fassung geleert werden (seit 4.4.6): Sobald es
+wieder eine englische Fassung gibt, gelten sie wieder.
 
 ### Downloads und Wissensdatenbank
 
@@ -111,7 +119,10 @@ gehören Dienst, API-Schlüssel, Zeichenlimit je Monat und die Zustimmung *Texte
 - Vorhandene Fassungen überschreibt der Dienst nie von selbst.
 - Programmcode im Text bleibt unverändert, Code-Blöcke werden nicht gesendet.
 - Gezählt werden die gesendeten Zeichen samt HTML, also etwas mehr, als der Anbieter berechnet. Reicht das Limit nicht, geht
-  nichts hinaus. Das Limit gilt je Dienst für die ganze Website und beginnt mit jedem Monat (UTC) neu.
+  nichts hinaus; seit 4.4.6 gilt das auch für lange Texte, die in mehreren Teilen gesendet werden. Das Limit gilt je Dienst für die ganze Website und beginnt mit jedem Monat (UTC) neu.
+- Bricht ein langer Text (über 20.000 Zeichen oder 40 Textstellen) mittendrin ab, bleiben die fertigen Teile seit 4.4.6
+  verschlüsselt höchstens eine Stunde im Cache. Ein neuer Versuch setzt dort fort und zählt sie nicht noch einmal. Danach oder
+  nach *Cache leeren* beginnt er von vorn; ist der ganze Text übersetzt, werden sie gelöscht.
 - Die Schlüssel sind verschlüsselt gespeichert. DeepL-Schlüssel mit der Endung `:fx` nutzen den kostenlosen Tarif; bei Google
   muss im Projekt die Cloud Translation API eingeschaltet sein.
 - Gesendet wird auch der Text von Entwürfen. Enthält er personenbezogene Daten, ist ein Vertrag zur Auftragsverarbeitung mit dem
@@ -131,6 +142,8 @@ halten sich daran, in XLIFF-Dateien und im Übersetzungseditor stehen passende B
 
 - Gesucht wird das ganze Wort in genau dieser Form. Mehrzahl und gebeugte Formen sind eigene Begriffe. Bei mehreren Treffern gilt
   der längste.
+- In Webadressen, E-Mail-Adressen, Domains und Shortcodes (`[site-table id="4"]`) ersetzt das CMS seit 4.4.6 nichts und zählt
+  Begriffe dort nicht als Treffer, außer der Begriff ist selbst die ganze Adresse oder enthält sie („Booking.com Partner“).
 - Beim Übersetzungsdienst setzt das CMS die Begriffe selbst ein. Bei der KI-Übersetzung stehen sie als Vorgabe in der Anfrage; das
   Ergebnis bitte prüfen.
 - Höchstens 1000 Begriffe. CSV-Spalten: `begriff`, `nicht_uebersetzen` (`ja`), `schreibweise_beachten` (`ja`), `hinweis` und eine

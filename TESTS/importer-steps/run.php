@@ -507,13 +507,13 @@ T::run('Oberfläche: importer.js sendet weiter, wartet bei busy, wiederholt Fehl
     $waits = array_map(static fn (int $ms): bool => $ms >= 3000, $ok['gaps']);
     T::check($waits === [false, true, true, true, false, true, true, false], 'Wartezeit 3 s nach busy und Fehlern, sofort nach Fortschritt (' . implode(',', $ok['gaps']) . ' ms)');
     T::same(['Importiere… 0 von 30 Einträgen', 'Importiere… 10 von 30 Einträgen', 'Importiere… 20 von 30 Einträgen'], $ok['labels'], 'Fortschrittsanzeige: Position von Gesamt');
-    T::same([['text' => 'Vorgang erfolgreich abgeschlossen.', 'className' => 'ci-notice ci-notice--success']], $ok['notices'], 'Erfolg: ein Abschlusshinweis');
+    T::same([['text' => 'Import abgeschlossen: 30 importiert, 0 übersprungen, 0 Fehler.', 'className' => 'ci-notice ci-notice--success']], $ok['notices'], 'Erfolg: ein Abschlusshinweis');
     T::check($ok['progressHidden'] === true && $ok['reloaded'] === true, 'Erfolg: Fortschritt ausgeblendet, Seite neu geladen');
     T::check(in_array(true, array_map(static fn (string $l): bool => str_contains($l, 'Import abgeschlossen: 30 importiert'), $ok['console']), true), 'Zusammenfassung des letzten Schritts protokolliert');
 
     $fail = $out['fail'];
     T::same(array_merge(['cms_importer_folder_import'], array_fill(0, 4, $step)), $actions($fail), 'Fehler: ein Schritt und drei Wiederholungen, dann Schluss');
-    T::same([['text' => 'Der Vorgang konnte nicht abgeschlossen werden.', 'className' => 'ci-notice ci-notice--error']], $fail['notices'], 'Fehler: Fehlerhinweis');
+    T::same([['text' => 'Import bei 0 von 30 Einträgen unterbrochen (HTTP 504). Fortsetzen im Import-Protokoll; ein erneuter Import derselben Datei überspringt bereits importierte Einträge.', 'className' => 'ci-notice ci-notice--error']], $fail['notices'], 'Fehler: Fehlerhinweis nennt Stand und Ausweg');
     T::check($fail['reloaded'] === false && $fail['progressHidden'] === true, 'Fehler: kein Neuladen, Fortschritt ausgeblendet');
     T::check(in_array(true, array_map(static fn (string $l): bool => str_contains($l, 'Import bei 0 von 30 Einträgen unterbrochen'), $fail['console']), true), 'Fehler: Stand protokolliert');
 

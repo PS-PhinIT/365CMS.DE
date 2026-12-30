@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5, Schema v30 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6, Schema v30 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
@@ -62,9 +62,9 @@ Capability-Namen werden normalisiert (Kleinschreibung, `/`, `\` und `:` werden z
 
 | Aktion | Wirkung |
 |---|---|
-| `save_permissions` | Matrix speichern → `cms_role_permissions (role, capability, granted)` |
+| `save_permissions` | geänderte Rechte speichern → `cms_role_permissions (role, capability, granted)`. Seit 4.4.6 sendet die Seite nur die Änderungen; Rechte anderer, inzwischen angelegter Rollen bleiben unberührt. Ohne JavaScript kommt die ganze Matrix; kürzt PHP sie (`max_input_vars`), wird sie abgelehnt statt lückenhaft gespeichert |
 | `reset_permissions` | schreibt die Standardrechte der Rollen (`getDefaultPermissions()`) als ausdrückliche Zeilen (`granted` 0/1) neu; weicht in Einzelfällen von den Code-Standards in `roles.php` ab |
-| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen |
+| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen. Seit 4.4.6 ziehen MFA-Pflicht, SSO-Zuordnung und -Standardrolle, Registrierungsrolle, KI-Kontingente, Downloads und Feldgruppen mit (`RoleReferences`); beim Löschen entfallen die Einträge, eine Standardrolle wird `member`, Downloads bleiben gesperrt. `LDAP_DEFAULT_ROLE` steht in der Konfigurationsdatei und muss dort angepasst werden |
 | `add_capability` / `update_capability` / `delete_capability` | Eigene Capabilities (z. B. für Plugins) verwalten |
 
 ### Veröffentlichungsrechte

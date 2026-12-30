@@ -253,20 +253,39 @@ final class TranslationRepository
      */
     public function publishedSlugs(string $type, int $id): array
     {
+        return $this->publishedSlugsFor($type, [$id])[$id] ?? [];
+    }
+
+    /**
+     * Wie publishedSlugs() für viele Inhalte, je 500 eine Abfrage (4.4.6, Sitemap).
+     *
+     * @param list<int> $ids
+     * @return array<int, array<string, string>> ID => Sprache => Slug, nur Inhalte mit veröffentlichter Fassung
+     */
+    public function publishedSlugsFor(string $type, array $ids): array
+    {
         $locales = self::localesOf($type);
-        if ($locales === [] || $id <= 0 || !isset(self::TYPES[$type])) {
+        $ids = array_filter($ids, static fn (int $id): bool => $id > 0);
+        if ($locales === [] || !isset(self::TYPES[$type])) {
             return [];
         }
+        $slugs = [];
         try {
-            $rows = $this->db->execute(
-                "SELECT locale, slug FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND status = ? AND locale IN (" . implode(',', array_fill(0, count($locales), '?')) . ') ORDER BY locale',
-                [self::SITE_ID, $type, $id, self::PUBLISHED, ...$locales]
-            )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $rows = $this->db->execute(
+                    "SELECT entity_id, locale, slug FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id IN (" . implode(',', array_fill(0, count($chunk), '?'))
+                        . ') AND status = ? AND locale IN (' . implode(',', array_fill(0, count($locales), '?')) . ') ORDER BY locale',
+                    [self::SITE_ID, $type, ...$chunk, self::PUBLISHED, ...$locales]
+                )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+                foreach ($rows as $row) {
+                    $slugs[(int) $row['entity_id']][(string) $row['locale']] = (string) $row['slug'];
+                }
+            }
         } catch (\Throwable) {
             return [];
         }
 
-        return array_map('strval', array_column($rows, 'slug', 'locale'));
+        return $slugs;
     }
 
     /** Verwendet ein anderer Inhalt die Adresse in dieser Sprache (oder, ohne `$locale`, in einer der weiteren Sprachen)? */
@@ -281,6 +300,31 @@ final class TranslationRepository
                 . ($locale !== null ? 'locale = ?' : 'locale NOT IN ' . self::mirroredSql($type)),
             array_merge([self::SITE_ID, $type, $scopeId, $slug, $ignoreId], $locale !== null ? [$locale] : [])
         ) > 0;
+    }
+
+    /**
+     * Zusatz zu „Slug vergeben“, wenn ihn nur Inhalte im Papierkorb halten (4.4.6): In den Listen sucht man sie sonst vergeblich.
+     * Übersetzte Adressen bleiben dort reserviert, damit das Wiederherstellen sie nicht verliert.
+     */
+    public function trashNote(string $type, string $slug, int $ignoreId, int $scopeId = 0): string
+    {
+        $source = self::TYPES[$type] ?? null;
+        if ($source === null || $slug === '') {
+            return '';
+        }
+        try {
+            $onlyTrash = $this->db->get_var(
+                "SELECT MIN(c.trashed_at IS NOT NULL) FROM {$this->db->getPrefix()}{$source['table']} c WHERE c.id <> ?"
+                    . ($source['scope'] !== '' ? " AND c.{$source['scope']} = ?" : '')
+                    . ' AND (c.slug = ?' . ($source['columns'] ? ' OR c.slug_en = ?' : '')
+                    . " OR c.id IN (SELECT ct.entity_id FROM {$this->table} ct WHERE ct.site_id = ? AND ct.entity_type = ? AND ct.slug = ?))",
+                [$ignoreId, ...($source['scope'] !== '' ? [$scopeId] : []), $slug, ...($source['columns'] ? [$slug] : []), self::SITE_ID, $type, $slug]
+            );
+        } catch (\Throwable) {
+            return '';
+        }
+
+        return (int) $onlyTrash === 1 ? ' ' . \CMS\Services\Trash\TrashSupport::t('trash.slug_held') : '';
     }
 
     /** Verwendet ein anderer Inhalt die Adresse in seiner deutschen Fassung? */
@@ -461,6 +505,18 @@ final class TranslationRepository
                 'user_name' => (string) $row['user_name'],
             ];
         }, $rows);
+    }
+
+    /** @return array<string, mixed>|null jüngste aufbewahrte Version */
+    public function latestRevision(string $type, int $id, string $locale): ?array
+    {
+        $json = $this->db->get_var(
+            "SELECT snapshot_json FROM {$this->revisions} WHERE entity_type = ? AND entity_id = ? AND locale = ? ORDER BY id DESC LIMIT 1",
+            [$type, $id, $locale]
+        );
+        $snapshot = is_string($json) ? json_decode($json, true) : null;
+
+        return is_array($snapshot) ? $snapshot : null;
     }
 
     /** @return array<string, mixed>|null */

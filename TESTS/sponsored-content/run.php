@@ -262,6 +262,14 @@ T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nur mit 
     SponsoredContentHooks::setCapabilityResolver(static fn (string $capability): bool => false);
     $db->sqlite->exec('DROP TABLE IF EXISTS cms_posts');
     $db->sqlite->exec("CREATE TABLE cms_posts (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, slug_en TEXT, status TEXT DEFAULT 'draft', author_id INTEGER DEFAULT 1, post_meta_json TEXT, created_at TEXT, updated_at TEXT)");
+    // Seit 4.4.6 sichert das Überschreiben den bisherigen Stand als Revision; dafür die übrigen Spalten und Tabellen.
+    $columns = 'title_en, content, content_en, excerpt, excerpt_en, category_id, featured_image, tags, meta_title, meta_description, author_display_name, author_display_url, published_at, content_updated_at, custom_fields_json';
+    foreach (explode(', ', $columns) as $column) {
+        $db->sqlite->exec("ALTER TABLE cms_posts ADD COLUMN {$column} TEXT");
+    }
+    $db->sqlite->exec("CREATE TABLE IF NOT EXISTS cms_post_revisions (id INTEGER PRIMARY KEY, post_id, revision_type, title, slug, slug_en, status, category_name, author_id, created_by, fingerprint, created_at, {$columns})");
+    $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_categories (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
+    $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_tags (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_category_rel (post_id INTEGER, category_id INTEGER)');
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_tag_rel (post_id INTEGER, tag_id INTEGER)');
     $db->sqlite->exec('DELETE FROM cms_audit_log');

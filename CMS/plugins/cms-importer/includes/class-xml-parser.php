@@ -35,6 +35,31 @@ class CMS_Importer_XML_Parser
     /** Maximale Dateigröße (50 MB) */
     private const MAX_FILE_SIZE = 52_428_800;
 
+    /**
+     * Interne Datentypen von WordPress und verbreiteten Plugins (4.4.6): Formulareingänge, Formulare, Vorlagen, Bestellungen,
+     * Technik. Sie sind keine Inhalte und enthalten oft personenbezogene Daten; der Import übernimmt sie nie.
+     */
+    private const INTERNAL_POST_TYPES = [
+        'nav_menu_item', 'custom_css', 'user_request', 'revision', 'oembed_cache', 'customize_changeset', 'scheduled-action',
+        'wpcf7_contact_form', 'wpcf7s', 'feedback', 'wpforms', 'wpforms-template', 'wpforms_log', 'nf_sub', 'frm_form_actions',
+        'frm_styles', 'forminator_forms', 'forminator_polls', 'forminator_quizzes', 'mc4wp-form', 'mailpoet_page', 'jp_pay_order',
+        'elementor_library', 'elementor_snippet', 'elementor_font', 'elementor_icons', 'et_pb_layout', 'et_template',
+        'fl-builder-template', 'ct_template', 'oxy_user_library', 'bricks_template', 'brizy_template', 'vc_grid_item', 'vc4_templates',
+        'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_subscription', 'shop_webhook', 'shop_coupon', 'product_variation', 'edd_payment',
+    ];
+
+    /** Namensanfänge interner Typen (Vorlagen, Schriften, globale Stile, Flamingo-Adressbuch, ACF-Feldgruppen). */
+    private const INTERNAL_POST_TYPE_PREFIXES = ['wp_', 'flamingo_', 'acf-'];
+
+    /** Technische Taxonomien (Sprache, Format, Produktmerkmale, Menüs): weder Kategorie noch Eintrag im Bericht. */
+    private const TECHNICAL_TAXONOMIES = [
+        'language', 'post_translations', 'term_language', 'term_translations', 'translation_priority', 'post_format',
+        'product_type', 'product_visibility', 'product_shipping_class', 'nav_menu', 'link_category', 'wp_theme', 'wp_template_part_area',
+    ];
+
+    /** @var array<string, int> beim Lesen ausgelassene interne Typen mit Anzahl */
+    private array $excluded_types = [];
+
     public function parse(string $file_path): array
     {
         $result = [
@@ -48,8 +73,10 @@ class CMS_Importer_XML_Parser
             'tables'      => [],
             'redirects'   => [],
             'others'      => [],
+            'excluded_types' => [],
             'errors'      => [],
         ];
+        $this->excluded_types = [];
 
         if (!file_exists($file_path)) {
             $result['errors'][] = 'Datei nicht gefunden: ' . $file_path;
@@ -144,6 +171,8 @@ class CMS_Importer_XML_Parser
         }
 
         $result = $this->resolve_attachment_references($result);
+        ksort($this->excluded_types);
+        $result['excluded_types'] = $this->excluded_types;
 
         return $result;
     }
@@ -248,8 +277,12 @@ class CMS_Importer_XML_Parser
             'Twitter Card'
         );
 
-        $brandName = trim((string) ($titles['knowledgegraph_name'] ?? $titles['website_name'] ?? ''));
-        $brandSource = trim((string) ($titles['knowledgegraph_name'] ?? '')) !== '' ? 'titles.knowledgegraph_name' : 'titles.website_name';
+        $brandName = $this->resolve_rank_math_name((string) ($titles['knowledgegraph_name'] ?? ''));
+        $brandSource = 'titles.knowledgegraph_name';
+        if ($brandName === '') {
+            $brandName = $this->resolve_rank_math_name((string) ($titles['website_name'] ?? ''));
+            $brandSource = 'titles.website_name';
+        }
         $this->append_rank_math_setting($settings, $mappedFields, 'seo_social_brand_name', $brandName, $brandSource, 'Brand-Name');
         $this->append_rank_math_setting($settings, $mappedFields, 'seo_schema_org_name', $brandName, $brandSource, 'Schema-Name');
 
@@ -319,7 +352,7 @@ class CMS_Importer_XML_Parser
 
         $newsEnabled = $this->normalize_rank_math_news_sitemap_enabled($sitemap, $modules);
         $this->append_rank_math_setting($settings, $mappedFields, 'seo_sitemap_news_enabled', $newsEnabled ? '1' : '0', 'sitemap.news_sitemap_post_type', 'News-Sitemap', true);
-        $newsPublication = trim((string) ($sitemap['news_sitemap_publication_name'] ?? ''));
+        $newsPublication = $this->resolve_rank_math_name((string) ($sitemap['news_sitemap_publication_name'] ?? ''));
         if ($newsPublication === '') {
             $newsPublication = trim((string) ($site['title'] ?? ''));
         }
@@ -329,7 +362,27 @@ class CMS_Importer_XML_Parser
         return [
             'settings' => $settings,
             'mapped_fields' => $mappedFields,
+            // Titel und Beschreibungen behalten ihre Platzhalter; aufgelöst werden sie bei der Ausgabe (4.4.6).
+            'placeholder_fields' => array_keys(array_filter($settings, fn (string $value): bool => $this->has_rank_math_placeholder($value))),
         ];
+    }
+
+    private function has_rank_math_placeholder(string $value): bool
+    {
+        return preg_match('/%[a-z][a-z0-9_]*(?:\([^)%]*\))?%/i', $value) === 1;
+    }
+
+    /** Namen (Marke, Publikation) erscheinen ohne Vorlagenauflösung: %sitename% ersetzen, Unauflösbares leer lassen. */
+    private function resolve_rank_math_name(string $value): string
+    {
+        $value = trim($value);
+        if (!$this->has_rank_math_placeholder($value)) {
+            return $value;
+        }
+        $siteName = defined('SITE_NAME') ? (string) SITE_NAME : '';
+        $value = trim((string) preg_replace('/%%?(?:sitename|site_title|org_name)%%?/i', addcslashes($siteName, '\\$'), $value));
+
+        return $this->has_rank_math_placeholder($value) ? '' : $value;
     }
 
     /**
@@ -585,11 +638,13 @@ class CMS_Importer_XML_Parser
             return $this->parse_attachment($item, $wp);
         }
 
-        if (in_array($post_type, ['nav_menu_item', 'custom_css', 'user_request'], true)) {
+        if (in_array($post_status, ['auto-draft', 'inherit'], true)) {
             return null;
         }
 
-        if (in_array($post_status, ['auto-draft', 'inherit'], true)) {
+        if ($this->is_internal_post_type($post_type)) {
+            $this->excluded_types[$post_type] = ($this->excluded_types[$post_type] ?? 0) + 1;
+
             return null;
         }
 
@@ -615,6 +670,8 @@ class CMS_Importer_XML_Parser
             'author_login'         => trim((string) ($dc_ns->creator ?? '')),
             'post_type'            => $post_type,
             'post_status'          => $post_status,
+            // Nur das Kennzeichen, nie das Passwort: 365CMS kennt keinen Passwortschutz je Beitrag (4.4.6).
+            'password_protected'   => trim((string) $wp->post_password) !== '',
             'date'                 => $resolvedDate,
             'date_gmt'             => trim((string) $wp->post_date_gmt),
             'modified'             => $resolvedModified,
@@ -628,6 +685,7 @@ class CMS_Importer_XML_Parser
             'locale'               => 'de',
             'categories'           => [],
             'tags'                 => [],
+            'taxonomies'           => [],
             'meta'                 => $meta,
             'mapped_meta_keys'     => [],
             'meta_title'           => '',
@@ -665,7 +723,19 @@ class CMS_Importer_XML_Parser
                 continue;
             }
 
-            $parsed['categories'][] = $value;
+            if ($domain === '' || $domain === 'category') {
+                $parsed['categories'][] = $value;
+                continue;
+            }
+
+            if (!in_array($domain, self::TECHNICAL_TAXONOMIES, true)) {
+                $parsed['taxonomies'][$domain][] = $value;
+            }
+        }
+
+        // Eigene Inhaltstypen ordnen sich oft nur über ihre eigene Taxonomie; sie ersetzt dann die Kategorie.
+        if ($parsed['categories'] === [] && $parsed['taxonomies'] !== [] && !in_array($post_type, ['post', 'page', 'tablepress_table'], true)) {
+            $parsed['categories'] = array_shift($parsed['taxonomies']);
         }
 
         $parsed = $this->map_known_meta($parsed);
@@ -683,6 +753,20 @@ class CMS_Importer_XML_Parser
         }
 
         return $parsed;
+    }
+
+    private function is_internal_post_type(string $post_type): bool
+    {
+        if (in_array($post_type, self::INTERNAL_POST_TYPES, true)) {
+            return true;
+        }
+        foreach (self::INTERNAL_POST_TYPE_PREFIXES as $prefix) {
+            if (str_starts_with($post_type, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function parse_attachment(\SimpleXMLElement $item, \SimpleXMLElement $wp): ?array
@@ -1005,7 +1089,10 @@ class CMS_Importer_XML_Parser
         $seo = $this->default_seo_payload();
         $canonicalMatch = $this->first_non_empty_meta($meta, ['_yoast_wpseo_canonical', 'rank_math_canonical_url', '_seopress_robots_canonical', '_aioseo_canonical_url', 'aioseo_canonical_url', '_aioseop_custom_link', '_aioseop_canonical_link']);
         if ($canonicalMatch !== null) {
-            $seo['canonical_url'] = trim($canonicalMatch['value']);
+            // SEO-Plugins speichern hier oft die eigene Adresse. Übernommen zeigte sie nach dem Umzug auf die alte Website,
+            // und die Sitemap ließe den Beitrag aus (4.4.6). Nur ein Verweis auf eine andere Seite bleibt.
+            $canonical = trim($canonicalMatch['value']);
+            $seo['canonical_url'] = $this->is_own_address($canonical, $parsed) ? '' : $canonical;
             $parsed['mapped_meta_keys'][] = $canonicalMatch['key'];
         }
 
@@ -1058,13 +1145,6 @@ class CMS_Importer_XML_Parser
             }
         }
 
-        if ($seo['canonical_url'] === '') {
-            $fallbackCanonical = trim((string) ($parsed['link'] ?? ''));
-            if ($fallbackCanonical !== '' && filter_var($fallbackCanonical, FILTER_VALIDATE_URL) !== false) {
-                $seo['canonical_url'] = $fallbackCanonical;
-            }
-        }
-
         if ($seo['schema_type'] === '') {
             $seo['schema_type'] = $this->default_schema_type_for_post_type((string) ($parsed['post_type'] ?? ''));
         } else {
@@ -1107,6 +1187,15 @@ class CMS_Importer_XML_Parser
         $parsed['mapped_meta_keys'] = array_values(array_unique($parsed['mapped_meta_keys']));
 
         return $parsed;
+    }
+
+    /** Alter Permalink oder Kurzadresse (guid) des Eintrags selbst; Schema, „www.“ und Schrägstrich am Ende zählen nicht. */
+    private function is_own_address(string $url, array $parsed): bool
+    {
+        $normalize = static fn (string $address): string => rtrim((string) preg_replace('#^(?:https?:)?//(?:www\.)?#i', '', trim($address)), '/');
+        $url = $normalize($url);
+
+        return $url !== '' && in_array($url, [$normalize((string) ($parsed['link'] ?? '')), $normalize((string) ($parsed['guid'] ?? ''))], true);
     }
 
     private function collect_image_urls(string $content, array $meta, array $seo): array

@@ -98,6 +98,7 @@ class MemberService
     public function updateProfile(int $userId, array $data, ?string &$notice = null): bool|string
     {
         $notice = '';
+        $account = [];
 
         if (array_key_exists('username', $data)) {
             $username = trim((string)($data['username'] ?? ''));
@@ -114,12 +115,25 @@ class MemberService
             if ($conflict) {
                 return 'Benutzername wird bereits verwendet.';
             }
-            $this->db->execute(
-                "UPDATE {$this->prefix}users SET username = ? WHERE id = ?",
-                [$username, $userId]
-            );
+            $account['username'] = $username;
         }
 
+        if (array_key_exists('website', $data)) {
+            $website = $this->sanitizePublicUrl((string) ($data['website'] ?? ''));
+            if (trim((string) ($data['website'] ?? '')) !== '' && $website === '') {
+                return 'Ungültige Website-URL.';
+            }
+
+            $data['website'] = $website;
+        }
+
+        if (array_key_exists('display_name', $data)) {
+            // users.display_name ist VARCHAR(100).
+            $account['display_name'] = mb_substr(trim((string)($data['display_name'] ?? '')), 0, 100);
+        }
+
+        // Letzte Prüfung vor dem Schreiben: Sie verschickt schon eine Mail. Bis hierher ist nichts gespeichert, eine
+        // Fehlermeldung heißt also, dass sich nichts geändert hat (4.4.6).
         if (!empty($data['email'])) {
             $email = trim((string) $data['email']);
             $currentEmail = (string) ($this->db->get_var(
@@ -135,22 +149,24 @@ class MemberService
             }
         }
 
-        if (array_key_exists('display_name', $data)) {
-            // users.display_name ist VARCHAR(100).
-            $displayName = mb_substr(trim((string)($data['display_name'] ?? '')), 0, 100);
-            $this->db->execute(
-                "UPDATE {$this->prefix}users SET display_name = ? WHERE id = ?",
-                [$displayName, $userId]
-            );
-        }
+        if ($account !== []) {
+            try {
+                $this->db->execute(
+                    "UPDATE {$this->prefix}users SET " . implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($account))) . ' WHERE id = ?',
+                    [...array_values($account), $userId]
+                );
+            } catch (\PDOException $e) {
+                // Der Name wurde zwischen Prüfung und Schreiben vergeben.
+                if ((string) $e->getCode() !== '23000') {
+                    throw $e;
+                }
+                if ($notice !== '') {
+                    EmailChangeService::getInstance()->cancel($userId);
+                    $notice = '';
+                }
 
-        if (array_key_exists('website', $data)) {
-            $website = $this->sanitizePublicUrl((string) ($data['website'] ?? ''));
-            if (trim((string) ($data['website'] ?? '')) !== '' && $website === '') {
-                return 'Ungültige Website-URL.';
+                return 'Benutzername wird bereits verwendet.';
             }
-
-            $data['website'] = $website;
         }
 
         // Meta-Felder
@@ -211,6 +227,9 @@ class MemberService
      */
     public function changePassword(int $userId, string $current, string $new, string $confirm): bool|string
     {
+        if (\CMS\Auth\AuthManager::instance()->isDirectoryManaged($userId)) {
+            return \CMS\Auth\AuthManager::DIRECTORY_PASSWORD_MESSAGE;
+        }
         if (empty($current) || empty($new) || empty($confirm)) {
             return 'Alle Felder müssen ausgefüllt sein.';
         }

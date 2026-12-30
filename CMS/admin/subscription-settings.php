@@ -60,7 +60,7 @@ $module    = new SubscriptionSettingsModule();
 $alert     = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!Security::instance()->verifyToken($_POST['csrf_token'] ?? '', 'admin_sub_settings')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_sub_settings')) {
         cms_admin_subscription_settings_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
         cms_admin_subscription_settings_redirect();
     } else {

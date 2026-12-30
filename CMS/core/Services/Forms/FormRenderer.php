@@ -299,6 +299,15 @@ final class FormRenderer
     }
 
     /**
+     * Feldwerte zusätzlich ohne eckige Klammern ausgeben (4.4.6): Der Router ersetzt `[site-table id=…]` und Ähnliches erst im
+     * fertigen HTML, also auch in Eingaben von Besuchern. Nicht in esc(), linkify() sucht dort nach `[Text](URL)`.
+     */
+    private static function escInput(string $value): string
+    {
+        return str_replace(['[', ']'], ['&#91;', '&#93;'], self::esc($value));
+    }
+
+    /**
      * @param array<string, mixed> $form
      * @param list<array<string, mixed>> $fields
      * @param array<string, mixed> $settings
@@ -404,7 +413,7 @@ final class FormRenderer
         if ($type === 'hidden') {
             $value = $old[$name] ?? ($field['default'] ?? '');
 
-            return $preview ? '' : '<input type="hidden" name="fields[' . self::esc($name) . ']" value="' . self::esc(is_scalar($value) ? (string) $value : '') . '">';
+            return $preview ? '' : '<input type="hidden" name="fields[' . self::esc($name) . ']" value="' . self::escInput(is_scalar($value) ? (string) $value : '') . '">';
         }
 
         $required = !empty($field['required']);
@@ -505,7 +514,7 @@ final class FormRenderer
         if ($type === 'textarea') {
             $rows = ($settings['layout'] ?? '') === 'compact' ? 4 : 6;
 
-            return '<textarea' . $common . $placeholderAttr . ' rows="' . $rows . '"' . self::lengthAttrs($field, $validation) . '>' . self::esc($value) . '</textarea>';
+            return '<textarea' . $common . $placeholderAttr . ' rows="' . $rows . '"' . self::lengthAttrs($field, $validation) . '>' . self::escInput($value) . '</textarea>';
         }
         if ($type === 'select') {
             $html = '<select' . $common . '>';
@@ -574,7 +583,7 @@ final class FormRenderer
             }
         }
 
-        return '<input type="' . $inputType . '"' . $common . $attrs . ' value="' . self::esc($value) . '">';
+        return '<input type="' . $inputType . '"' . $common . $attrs . ' value="' . self::escInput($value) . '">';
     }
 
     /**

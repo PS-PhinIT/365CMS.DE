@@ -25,8 +25,7 @@ $module = new UserSettingsModule();
 $alert = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $postToken = (string) ($_POST['csrf_token'] ?? '');
-    if (!Security::instance()->verifyToken($postToken, 'admin_user_settings')) {
+    if (!\CMS\Services\Security\AdminFormGuard::verify('admin_user_settings')) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.'];
         header('Location: /admin/user-settings');
         exit;

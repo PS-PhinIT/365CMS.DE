@@ -243,8 +243,8 @@ final class ApiRouter
         $this->requireAdminCapability('manage_settings', 'Zugriff auf die Mailprotokolle verweigert');
         header('Content-Type: application/json; charset=utf-8');
 
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = min(200, max(10, (int)($_GET['limit'] ?? 50)));
+        $page = max(1, (int)\CMS\Http\Request::stringFromGet('page', '1'));
+        $limit = min(200, max(10, (int)\CMS\Http\Request::stringFromGet('limit', '50')));
         $page = min($page, intdiv(PHP_INT_MAX, $limit));
         $search = $this->normalizeSearchFilter($_GET['search'] ?? '');
         $status = $this->normalizeTextFilter($_GET['status'] ?? '', 32);
@@ -309,18 +309,18 @@ final class ApiRouter
         $prefix = $db->getPrefix();
         $currentDateTime = date('Y-m-d H:i:s');
 
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = min(100, max(5, (int)($_GET['limit'] ?? 20)));
+        $page = max(1, (int)\CMS\Http\Request::stringFromGet('page', '1'));
+        $limit = min(100, max(5, (int)\CMS\Http\Request::stringFromGet('limit', '20')));
         // Seitenzahl begrenzen, damit der Offset ein Integer bleibt (kein Float im LIMIT)
         $page = min($page, intdiv(PHP_INT_MAX, $limit));
         $offset = ($page - 1) * $limit;
         $search = $this->normalizeSearchFilter($_GET['search'] ?? '');
-        $status = trim((string)($_GET['status'] ?? 'all'));
-        $category = max(0, (int)($_GET['category'] ?? 0));
+        $status = trim(\CMS\Http\Request::stringFromGet('status', 'all'));
+        $category = max(0, (int)\CMS\Http\Request::stringFromGet('category', '0'));
         $sort = in_array($_GET['sort'] ?? '', ['title', 'status', 'published_at', 'views', 'updated_at', 'created_at'], true)
             ? (string)$_GET['sort']
             : 'created_at';
-        $order = strtoupper((string)($_GET['order'] ?? 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
+        $order = strtoupper(\CMS\Http\Request::stringFromGet('order', 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
 
         $where = [];
         $params = [];
@@ -436,18 +436,18 @@ final class ApiRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
 
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = min(100, max(5, (int)($_GET['limit'] ?? 20)));
+        $page = max(1, (int)\CMS\Http\Request::stringFromGet('page', '1'));
+        $limit = min(100, max(5, (int)\CMS\Http\Request::stringFromGet('limit', '20')));
         // Seitenzahl begrenzen, damit der Offset ein Integer bleibt (kein Float im LIMIT)
         $page = min($page, intdiv(PHP_INT_MAX, $limit));
         $offset = ($page - 1) * $limit;
         $search = $this->normalizeSearchFilter($_GET['search'] ?? '');
         $status = $this->normalizeTextFilter($_GET['status'] ?? '', 32);
-        $category = max(0, (int)($_GET['category'] ?? 0));
+        $category = max(0, (int)\CMS\Http\Request::stringFromGet('category', '0'));
         $sort = in_array($_GET['sort'] ?? '', ['title', 'slug', 'status', 'updated_at', 'created_at'], true)
             ? (string)$_GET['sort']
             : 'created_at';
-        $order = strtoupper((string)($_GET['order'] ?? 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
+        $order = strtoupper(\CMS\Http\Request::stringFromGet('order', 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
 
         $where = [];
         $params = [];
@@ -529,8 +529,8 @@ final class ApiRouter
         $db = Database::instance();
         $prefix = $db->getPrefix();
 
-        $page = max(1, (int)($_GET['page'] ?? 1));
-        $limit = min(100, max(5, (int)($_GET['limit'] ?? 20)));
+        $page = max(1, (int)\CMS\Http\Request::stringFromGet('page', '1'));
+        $limit = min(100, max(5, (int)\CMS\Http\Request::stringFromGet('limit', '20')));
         // Seitenzahl begrenzen, damit der Offset ein Integer bleibt (kein Float im LIMIT)
         $page = min($page, intdiv(PHP_INT_MAX, $limit));
         $offset = ($page - 1) * $limit;
@@ -540,7 +540,7 @@ final class ApiRouter
         $sort = in_array($_GET['sort'] ?? '', ['username', 'email', 'display_name', 'role', 'status', 'created_at'], true)
             ? (string)$_GET['sort']
             : 'created_at';
-        $order = strtoupper((string)($_GET['order'] ?? 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
+        $order = strtoupper(\CMS\Http\Request::stringFromGet('order', 'DESC')) === 'ASC' ? 'ASC' : 'DESC';
 
         $where = [];
         $params = [];
@@ -821,7 +821,7 @@ final class ApiRouter
 
     private function normalizeAllowedString(mixed $value, array $allowed, int $maxLength): string
     {
-        $normalized = mb_substr(strtolower(trim((string) $value)), 0, $maxLength);
+        $normalized = mb_substr(strtolower(trim(is_scalar($value) ? (string) $value : '')), 0, $maxLength);
 
         return in_array($normalized, $allowed, true) ? $normalized : '';
     }
@@ -833,7 +833,7 @@ final class ApiRouter
 
     private function normalizeTextFilter(mixed $value, int $maxLength): string
     {
-        $normalized = trim((string) $value);
+        $normalized = trim(is_scalar($value) ? (string) $value : '');
         $normalized = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $normalized) ?? '';
 
         return mb_substr($normalized, 0, max(1, $maxLength));

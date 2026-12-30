@@ -144,6 +144,25 @@ final class NewsletterRepository
         return $this->row("SELECT * FROM {$this->p}newsletter_subscribers WHERE email = ? LIMIT 1", [self::normalizeEmail($email)]);
     }
 
+    /**
+     * Welche dieser Adressen gibt es schon (Import, 4.4.6)? Adressen in der Form von normalizeEmail().
+     *
+     * @param list<string> $emails
+     * @return array<string, true>
+     */
+    public function existingEmails(array $emails): array
+    {
+        $found = [];
+        foreach (array_chunk(array_values(array_unique($emails)), 500) as $chunk) {
+            $in = implode(', ', array_fill(0, count($chunk), '?'));
+            foreach ($this->db->execute("SELECT email FROM {$this->p}newsletter_subscribers WHERE email IN ({$in})", $chunk)->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $email) {
+                $found[self::normalizeEmail((string) $email)] = true;
+            }
+        }
+
+        return $found;
+    }
+
     /** @return array<string, mixed>|null */
     public function subscriberByToken(string $token): ?array
     {
@@ -425,8 +444,7 @@ final class NewsletterRepository
             return false;
         }
         $this->db->execute("UPDATE {$this->p}newsletter_subscribers SET status = 'unsubscribed', unsubscribed_at = NOW() WHERE id = ?", [$id]);
-        // Noch nicht versendete Mails laufender Kampagnen nicht mehr zustellen.
-        $this->db->execute("UPDATE {$this->p}newsletter_sends SET status = 'skipped' WHERE subscriber_id = ? AND status = 'queued'", [$id]);
+        $this->skipOpenSends($id);
         Hooks::doAction('cms_newsletter_unsubscribed', $id);
 
         return true;
@@ -434,6 +452,8 @@ final class NewsletterRepository
 
     public function deleteSubscriber(int $id): bool
     {
+        // Vor dem Löschen der Versandzeilen: Ihre Nummern verbinden die Mails in der Warteschlange mit der Person.
+        $this->skipOpenSends($id);
         $this->db->execute("DELETE FROM {$this->p}newsletter_sends WHERE subscriber_id = ?", [$id]);
         $deleted = $this->db->execute("DELETE FROM {$this->p}newsletter_subscribers WHERE id = ?", [$id])->rowCount() > 0;
         if ($deleted) {
@@ -740,12 +760,24 @@ final class NewsletterRepository
         return is_array($row) ? $row : null;
     }
 
+    /** Noch nicht versendete Mails eines Abonnenten nicht mehr zustellen, auch die schon an die Mail-Warteschlange übergebenen (4.4.6). */
+    private function skipOpenSends(int $id): void
+    {
+        $this->db->execute("UPDATE {$this->p}newsletter_sends SET status = 'skipped' WHERE subscriber_id = ? AND status = 'queued'", [$id]);
+        NewsletterDispatcher::discardQueuedMails(
+            $this->db->execute("SELECT id FROM {$this->p}newsletter_sends WHERE subscriber_id = ? AND status = 'sent' ORDER BY id DESC LIMIT 1000", [$id])->fetchAll(\PDO::FETCH_COLUMN) ?: [],
+            (string) ($this->subscriber($id)['email'] ?? '')
+        );
+    }
+
     private function fireStatusHooks(int $id, string $previous, string $status): void
     {
         if ($status === 'active' && $previous !== 'active') {
             Hooks::doAction('cms_newsletter_subscribed', $id);
         } elseif ($status === 'unsubscribed' && $previous !== 'unsubscribed') {
-            $this->db->execute("UPDATE {$this->p}newsletter_sends SET status = 'skipped' WHERE subscriber_id = ? AND status = 'queued'", [$id]);
+            if ($previous !== '') {
+                $this->skipOpenSends($id);
+            }
             Hooks::doAction('cms_newsletter_unsubscribed', $id);
         }
     }

@@ -100,6 +100,9 @@ final class MediaUsageRebuildService
     {
         $job = $this->activeJob();
         if ($job === null) {
+            // Ergänzt nach einem Update die neuen Fundorte, falls es noch keine Anfrage getan hat.
+            $this->index()->isBuilt();
+
             return 0;
         }
         $deadline = microtime(true) + $budget;

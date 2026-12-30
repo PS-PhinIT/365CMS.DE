@@ -957,7 +957,8 @@ class Bootstrap
         }, 46);
         // Sitemaps nach Inhaltsänderungen verwerfen: die nächste Anfrage auf /sitemap.xml erzeugt
         // das Bundle neu, statt bis zum nächsten Tages-Cron veraltete URLs auszuliefern.
-        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted', 'cms_after_translation_save'] as $sitemapInvalidationHook) {
+        foreach (['cms_after_post_save', 'cms_after_page_save', 'post_deleted', 'page_deleted', 'cms_after_content_entry_save', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted', 'cms_after_translation_save',
+            'cms_after_download_save', 'cms_download_trashed', 'download_deleted', 'plugin_activated', 'plugin_deactivated', 'plugin_deleted', 'cms_modules_updated'] as $sitemapInvalidationHook) {
             Hooks::addAction($sitemapInvalidationHook, static function (): void {
                 try {
                     Services\SEOService::getInstance()->invalidateSavedSitemaps();

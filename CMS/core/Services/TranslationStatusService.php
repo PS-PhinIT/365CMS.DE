@@ -35,6 +35,7 @@ final class TranslationStatusService
 {
     public const TYPES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', 'download' => 'downloads_items', 'kb_entry' => 'kb_entries'];
     public const STATUSES = ['missing', 'current', 'outdated'];
+    private const READ_BLOCK = 200;
     public const PER_PAGE = 50;
 
     /** Inhaltssprachen mit eigenen Spalten in posts/pages. */
@@ -107,50 +108,46 @@ final class TranslationStatusService
             return $empty;
         }
 
-        $rows = [];
-        foreach ($types as $type) {
-            $rows = array_merge($rows, $this->loadRows($type, (string) ($filters['search'] ?? ''), $filters['entry_types'] ?? null));
-        }
-
-        $this->baselineUntracked($rows, $locales);
-        $sync = $this->syncRecords($rows);
-
         $items = [];
         $counts = array_fill_keys(self::STATUSES, 0);
         $statusFilter = in_array($filters['status'] ?? '', self::STATUSES, true) ? (string) $filters['status'] : '';
         $localeFilter = in_array($filters['locale'] ?? '', $locales, true) ? (string) $filters['locale'] : '';
-        foreach ($rows as $row) {
-            $cells = [];
-            $matches = $statusFilter === '';
-            foreach ($locales as $locale) {
-                $record = $sync[$row['type'] . ':' . $row['id'] . ':' . $locale] ?? null;
-                $status = $this->statusFor($row, $locale, $record);
-                $cells[$locale] = [
-                    'status' => $status,
-                    'synced_at' => $record['synced_at'] ?? '',
-                    'method' => $record['method'] ?? '',
-                    'publication' => $record['publication'] ?? '',
-                ];
-                if ($localeFilter === '' || $localeFilter === $locale) {
-                    $counts[$status]++;
-                    if ($statusFilter === $status) {
-                        $matches = true;
+        // In Blöcken lesen und nur Titel, Status und Zellen behalten: Die Texte aller Inhalte passen nicht in den Speicher.
+        foreach ($this->rowBlocks($types, (string) ($filters['search'] ?? ''), $filters['entry_types'] ?? null) as $rows) {
+            $sync = $this->baselineUntracked($rows, $locales, $this->syncRecords($rows));
+            foreach ($rows as $row) {
+                $cells = [];
+                $matches = $statusFilter === '';
+                foreach ($locales as $locale) {
+                    $record = $sync[$row['type'] . ':' . $row['id'] . ':' . $locale] ?? null;
+                    $status = $this->statusFor($row, $locale, $record);
+                    $cells[$locale] = [
+                        'status' => $status,
+                        'synced_at' => $record['synced_at'] ?? '',
+                        'method' => $record['method'] ?? '',
+                        'publication' => $record['publication'] ?? '',
+                    ];
+                    if ($localeFilter === '' || $localeFilter === $locale) {
+                        $counts[$status]++;
+                        if ($statusFilter === $status) {
+                            $matches = true;
+                        }
                     }
                 }
-            }
-            if ($matches) {
-                $items[] = [
-                    'type' => $row['type'],
-                    'id' => $row['id'],
-                    'title' => $row['title'],
-                    'status' => $row['status'],
-                    'updated_at' => $row['updated_at'],
-                    'cells' => $cells,
-                ];
+                if ($matches) {
+                    $items[] = [
+                        'type' => $row['type'],
+                        'id' => $row['id'],
+                        'title' => $row['title'],
+                        'status' => $row['status'],
+                        'updated_at' => $row['updated_at'],
+                        'cells' => $cells,
+                    ];
+                }
             }
         }
 
-        usort($items, static fn (array $a, array $b): int => strcmp((string) $b['updated_at'], (string) $a['updated_at']));
+        usort($items, static fn (array $a, array $b): int => [(string) $b['updated_at'], $b['id'], $b['type']] <=> [(string) $a['updated_at'], $a['id'], $a['type']]);
         $total = count($items);
         $pages = max(1, (int) ceil($total / max(1, $perPage)));
         $page = max(1, min($pages, $page));
@@ -242,33 +239,44 @@ final class TranslationStatusService
     // ── Intern ──────────────────────────────────────────────────────────────
 
     /**
+     * Inhalte in Blöcken nach ID.
+     *
+     * @param list<string>   $types
      * @param list<int>|null $entryTypes erlaubte Inhaltstypen bei Einträgen, null = alle
-     * @return list<array<string, mixed>>
+     * @return \Generator<int, list<array<string, mixed>>>
      */
-    private function loadRows(string $type, string $search, ?array $entryTypes = null): array
+    private function rowBlocks(array $types, string $search, ?array $entryTypes): \Generator
     {
-        $table = $this->prefix . self::TYPES[$type];
-        $sql = 'SELECT ' . self::columns($type) . "
-                FROM {$table}
-                WHERE trashed_at IS NULL";
-        $params = [];
-        if ($type === 'content_entry' && $entryTypes !== null) {
-            if ($entryTypes === []) {
-                return [];
+        foreach ($types as $type) {
+            $where = 'trashed_at IS NULL';
+            $params = [];
+            if ($type === 'content_entry' && $entryTypes !== null) {
+                if ($entryTypes === []) {
+                    continue;
+                }
+                $where .= ' AND content_type_id IN (' . implode(',', array_fill(0, count($entryTypes), '?')) . ')';
+                $params = array_values($entryTypes);
             }
-            $sql .= ' AND content_type_id IN (' . implode(',', array_fill(0, count($entryTypes), '?')) . ')';
-            $params = array_values($entryTypes);
+            $search = trim($search);
+            if ($search !== '') {
+                $like = '%' . addcslashes(mb_substr($search, 0, 100), '\\%_') . '%';
+                $columns = TranslationRepository::isTableOnly($type) ? ['title'] : ['title', 'title_en'];
+                $where .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE ?", $columns)) . ')';
+                array_push($params, ...array_fill(0, count($columns), $like));
+            }
+            $after = 0;
+            do {
+                $rows = $this->db->execute(
+                    'SELECT ' . self::columns($type) . " FROM {$this->prefix}" . self::TYPES[$type] . " WHERE id > ? AND {$where} ORDER BY id LIMIT " . self::READ_BLOCK,
+                    [$after, ...$params]
+                )->fetchAll(\PDO::FETCH_ASSOC);
+                if ($rows === []) {
+                    break;
+                }
+                $after = (int) $rows[array_key_last($rows)]['id'];
+                yield array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row), $rows);
+            } while (count($rows) === self::READ_BLOCK);
         }
-        $search = trim($search);
-        if ($search !== '') {
-            $like = '%' . addcslashes(mb_substr($search, 0, 100), '\\%_') . '%';
-            $columns = TranslationRepository::isTableOnly($type) ? ['title'] : ['title', 'title_en'];
-            $sql .= ' AND (' . implode(' OR ', array_map(static fn (string $column): string => "{$column} LIKE ?", $columns)) . ')';
-            array_push($params, ...array_fill(0, count($columns), $like));
-        }
-        $sql .= ' ORDER BY updated_at DESC LIMIT 2000';
-
-        return array_map(static fn (array $row): array => ['type' => $type, 'id' => (int) $row['id']] + FeatureTranslation::source($type, $row), $this->db->execute($sql, $params)->fetchAll(\PDO::FETCH_ASSOC));
     }
 
     /** @return array<string, mixed>|null */
@@ -299,27 +307,22 @@ final class TranslationStatusService
     private function syncRecords(array $rows): array
     {
         $records = [];
-        foreach (array_chunk($rows, 500) as $chunk) {
-            $conditions = [];
-            $params = [];
-            foreach ($chunk as $row) {
-                $conditions[] = '(content_type = ? AND content_id = ?)';
-                $params[] = $row['type'];
-                $params[] = $row['id'];
-            }
-            if ($conditions === []) {
-                continue;
-            }
-            foreach ($this->db->execute("SELECT * FROM {$this->prefix}translation_sync WHERE " . implode(' OR ', $conditions), $params)->fetchAll(\PDO::FETCH_ASSOC) as $record) {
-                $records[$record['content_type'] . ':' . (int) $record['content_id'] . ':' . $record['locale']] = $record;
-            }
-        }
-
-        // Weitere Sprachen führen Quelle und Stand in content_translations selbst.
         $ids = [];
         foreach ($rows as $row) {
             $ids[(string) $row['type']][] = (int) $row['id'];
         }
+        foreach ($ids as $type => $typeIds) {
+            foreach (array_chunk($typeIds, 500) as $chunk) {
+                foreach ($this->db->execute(
+                    "SELECT * FROM {$this->prefix}translation_sync WHERE content_type = ? AND content_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')',
+                    [$type, ...$chunk]
+                )->fetchAll(\PDO::FETCH_ASSOC) as $record) {
+                    $records[$record['content_type'] . ':' . (int) $record['content_id'] . ':' . $record['locale']] = $record;
+                }
+            }
+        }
+
+        // Weitere Sprachen führen Quelle und Stand in content_translations selbst.
         foreach ($ids as $type => $typeIds) {
             foreach (TranslationRepository::getInstance()->states($type, $typeIds) as $state) {
                 $records[$type . ':' . (int) $state['entity_id'] . ':' . $state['locale']] = [
@@ -335,21 +338,41 @@ final class TranslationStatusService
     }
 
     /**
-     * Vorhandene Übersetzungen ohne Abgleich gelten ab Einführung des Übersetzungsstatus als aktuell.
+     * Vorhandene Übersetzungen ohne Abgleich gelten ab Einführung des Übersetzungsstatus als aktuell. Ein gleichzeitig
+     * gespeicherter Abgleich gewinnt (INSERT IGNORE).
      *
-     * @param list<array<string, mixed>> $rows
-     * @param list<string> $locales
+     * @param list<array<string, mixed>>          $rows
+     * @param list<string>                        $locales
+     * @param array<string, array<string, mixed>> $records
+     * @return array<string, array<string, mixed>> Abgleiche samt neu angelegten
      */
-    private function baselineUntracked(array $rows, array $locales): void
+    private function baselineUntracked(array $rows, array $locales, array $records): array
     {
-        $records = $this->syncRecords($rows);
+        $now = date('Y-m-d H:i:s');
+        $params = [];
         foreach ($rows as $row) {
             foreach (array_intersect($locales, self::COLUMN_LOCALES) as $locale) {
-                if ($this->hasTranslation($row, $locale) && !isset($records[$row['type'] . ':' . $row['id'] . ':' . $locale])) {
-                    $this->store((string) $row['type'], (int) $row['id'], $locale, $row, null, 'baseline');
+                $key = $row['type'] . ':' . $row['id'] . ':' . $locale;
+                if (!isset($records[$key]) && $this->hasTranslation($row, $locale)) {
+                    $hash = self::sourceHash($row);
+                    $records[$key] = ['source_hash' => $hash, 'synced_at' => $now, 'method' => 'baseline'];
+                    array_push($params, $row['type'], $row['id'], $locale, $hash, self::targetHash($row, $locale), 'baseline', null, $now);
                 }
             }
         }
+        if ($params !== []) {
+            try {
+                $this->db->execute(
+                    "INSERT IGNORE INTO {$this->prefix}translation_sync (content_type, content_id, locale, source_hash, target_hash, method, synced_by, synced_at) VALUES "
+                        . implode(', ', array_fill(0, intdiv(count($params), 8), '(?, ?, ?, ?, ?, ?, ?, ?)')),
+                    $params
+                );
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('translations')->warning('Übersetzungsabgleich konnte nicht gespeichert werden.', ['exception' => $e->getMessage()]);
+            }
+        }
+
+        return $records;
     }
 
     /**

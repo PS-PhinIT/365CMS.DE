@@ -21,18 +21,20 @@ use CMS\Services\ContentTypes\ExportBatch;
 use CMS\Services\ContentTypes\ImportContext;
 use CMS\Services\ContentTypes\ImportPreview;
 use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\ContentTypes\PreviewsInBatches;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-final class TaxonomyExchangeProvider implements ExchangeProvider
+final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatches
 {
     /** ImportContext-Namensraum: Ziel-ID einer Kategorie => alte ID ihrer noch nicht importierten Oberkategorie. */
     private const PENDING_PARENTS = 'category_parent_pending';
 
     private Database $db;
     private string $table;
+    private ?SlugPreload $preload = null;
 
     /**
      * @param 'category'|'tag' $type
@@ -97,6 +99,12 @@ final class TaxonomyExchangeProvider implements ExchangeProvider
         }
 
         return new ExportBatch($records, [], $next, $done);
+    }
+
+    public function preparePreview(array $records): void
+    {
+        $this->preload = $records !== [] ? new SlugPreload() : null;
+        $this->preload?->load($this->table, 'slug', array_map(static fn (array $record): string => ExchangeSupport::slug((string) ($record['slug'] ?? ''), ExchangeSupport::text($record['name'] ?? '', 150)), $records));
     }
 
     public function preview(array $record, ImportContext $context): ImportPreview
@@ -219,6 +227,11 @@ final class TaxonomyExchangeProvider implements ExchangeProvider
     /** @return array<string, mixed>|null */
     private function findBySlug(string $slug): ?array
     {
+        if ($this->preload?->knows($slug)) {
+            $id = $this->preload->id($slug);
+
+            return $id !== null ? ['id' => $id] : null;
+        }
         $row = $this->db->execute("SELECT id FROM {$this->table} WHERE slug = ? LIMIT 1", [$slug])->fetch(\PDO::FETCH_ASSOC);
 
         return is_array($row) ? $row : null;

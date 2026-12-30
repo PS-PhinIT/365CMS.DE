@@ -5,7 +5,6 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-use CMS\Security;
 
 function cms_admin_post_action_shell_flash(string $sessionKey, array $payload): void
 {
@@ -50,7 +49,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     cms_admin_post_action_shell_redirect($redirectUrl);
 }
 
-if (!Security::instance()->verifyToken((string) ($_POST['csrf_token'] ?? ''), $csrfAction)) {
+if (!\CMS\Services\Security\AdminFormGuard::verify($csrfAction)) {
     cms_admin_post_action_shell_flash($alertSessionKey, ['type' => 'danger', 'message' => $invalidTokenMessage]);
     cms_admin_post_action_shell_redirect($redirectUrl);
 }

@@ -93,6 +93,9 @@ exit((static function (array $args): int {
     clearstatcache();
     if (!is_file($journalFile)) {
         $say('Kein unterbrochenes Core-Update gefunden (cache/.update-swap.json fehlt). Nichts zu tun.');
+        if (is_file(__DIR__ . '/cache/.restore-journal.json')) {
+            $say('Hinweis: Eine Wiederherstellung wurde mitten im Datenbank-Import abgebrochen. Stand: php CMS/cli.php status');
+        }
 
         return $finish(0, 'clean');
     }

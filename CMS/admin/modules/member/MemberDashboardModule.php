@@ -19,6 +19,16 @@ use CMS\Security;
 
 class MemberDashboardModule
 {
+    /** Farbfelder unter „Design“: Bezeichnung und Vorgabe. */
+    private const DESIGN_COLORS = [
+        'color_primary' => ['Primärfarbe', '#6366f1'],
+        'color_accent' => ['Akzentfarbe', '#8b5cf6'],
+        'color_bg' => ['Hintergrund', '#f1f5f9'],
+        'color_card_bg' => ['Kartenhintergrund', '#ffffff'],
+        'color_text' => ['Textfarbe', '#1e293b'],
+        'color_border' => ['Rahmenfarbe', '#e2e8f0'],
+    ];
+
     private const CSRF_ACTION = 'admin_member_dashboard';
     private const READ_CAPABILITIES = ['manage_settings', 'manage_users'];
     private const SECTION_CAPABILITIES = [
@@ -450,18 +460,17 @@ class MemberDashboardModule
     private function saveDesignSettings(array $post): array
     {
         try {
-            $values = [
-                'member_dashboard_color_primary' => $this->sanitizeColor((string)($post['color_primary'] ?? '#6366f1'), '#6366f1'),
-                'member_dashboard_color_accent' => $this->sanitizeColor((string)($post['color_accent'] ?? '#8b5cf6'), '#8b5cf6'),
-                'member_dashboard_color_bg' => $this->sanitizeColor((string)($post['color_bg'] ?? '#f1f5f9'), '#f1f5f9'),
-                'member_dashboard_color_card_bg' => $this->sanitizeColor((string)($post['color_card_bg'] ?? '#ffffff'), '#ffffff'),
-                'member_dashboard_color_text' => $this->sanitizeColor((string)($post['color_text'] ?? '#1e293b'), '#1e293b'),
-                'member_dashboard_color_border' => $this->sanitizeColor((string)($post['color_border'] ?? '#e2e8f0'), '#e2e8f0'),
-            ];
+            $rejected = new \CMS\Http\RejectedInput();
+            $values = [];
+            $current = $this->loadSettingsMap(array_map(static fn (string $key): string => 'member_dashboard_' . $key, array_keys(self::DESIGN_COLORS)));
+            foreach (self::DESIGN_COLORS as $key => [$label, $default]) {
+                $option = 'member_dashboard_' . $key;
+                $values[$option] = $rejected->color($label, $post[$key] ?? null, $this->sanitizeColor((string)($current[$option] ?? ''), $default));
+            }
 
             $this->persistSettings($values);
 
-            return ['success' => true, 'message' => 'Design- und Farbvorgaben gespeichert.'];
+            return $rejected->result('Design- und Farbvorgaben gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('member.dashboard.design.save_failed', 'Design- und Farbvorgaben konnten nicht gespeichert werden.', $e);
         }
@@ -552,6 +561,7 @@ class MemberDashboardModule
                 explode(',', (string)($post['plugin_widget_order'] ?? ''))
             ), static fn(string $value): bool => in_array($value, $allowedPlugins, true)));
 
+            $rejected = new \CMS\Http\RejectedInput();
             $values = [
                 'member_dashboard_plugin_order' => json_encode($order, JSON_UNESCAPED_UNICODE),
             ];
@@ -570,7 +580,7 @@ class MemberDashboardModule
                     'title' => $this->sanitizeTextSetting((string) ($post['plugin_meta'][$pluginSlug]['title'] ?? ($widget['label'] ?? '')), 120),
                     'description' => $this->sanitizeTextSetting((string) ($post['plugin_meta'][$pluginSlug]['description'] ?? ($widget['description'] ?? '')), 255),
                     'icon' => $this->sanitizeTextSetting((string) ($post['plugin_meta'][$pluginSlug]['icon'] ?? ($widget['icon'] ?? '🔌')), 16),
-                    'color' => $this->sanitizeColor((string) ($post['plugin_meta'][$pluginSlug]['color'] ?? ($widget['color'] ?? '#4f46e5')), (string) ($widget['color'] ?? '#4f46e5')),
+                    'color' => $rejected->color('Farbe von ' . (string) ($widget['label'] ?? $pluginSlug), $post['plugin_meta'][$pluginSlug]['color'] ?? null, (string) ($widget['color'] ?? '#4f46e5')),
                 ];
 
                 $values['member_dashboard_widget_meta_' . $pluginSlug] = json_encode($meta, JSON_UNESCAPED_UNICODE);
@@ -578,7 +588,7 @@ class MemberDashboardModule
 
             $this->persistSettings($values);
 
-            return ['success' => true, 'message' => 'Plugin-Widgets gespeichert.'];
+            return $rejected->result('Plugin-Widgets gespeichert.');
         } catch (\Throwable $e) {
 			return $this->failResult('member.dashboard.plugin_widgets.save_failed', 'Plugin-Widgets konnten nicht gespeichert werden.', $e);
         }
@@ -1214,6 +1224,9 @@ class MemberDashboardModule
 
         foreach ($values as $key => $value) {
             $this->upsertSetting((string)$key, (string)$value, array_key_exists((string)$key, $existingSettings));
+        }
+        if (isset($values['member_dashboard_logo'])) {
+            \CMS\Services\Media\Usage\SiteReferenceExtractor::refreshLater(\CMS\Services\Media\Usage\SiteReferenceExtractor::SETTINGS);
         }
     }
 

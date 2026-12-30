@@ -174,6 +174,16 @@ class DeletionRequestsModule
             }
         }
 
+        // 4.4.6: Abos beim Zahlungsanbieter vor jedem Löschschritt beenden; danach sind sie nicht mehr zuzuordnen.
+        $userId = (int) ($request->user_id ?? 0);
+        if ($userId > 0 && $userId === (int) ($_SESSION['user_id'] ?? 0)) {
+            // deleteUser() lehnt das ohnehin ab, aber erst nach dem Beenden der Abos und dem Löschen der Plugin-Daten.
+            return ['success' => false, 'error' => 'Dein eigenes Konto kannst Du nicht löschen. Bitte ein anderes Administratorkonto, den Antrag auszuführen.'];
+        }
+        if ($userId > 0) {
+            \CMS\Services\Payments\PaymentService::getInstance()->endRecurringForUser($userId);
+        }
+
         // Trigger DSGVO delete hook
         $matchEmail = '';
         $emailSkipped = false;
@@ -198,6 +208,14 @@ class DeletionRequestsModule
             \CMS\Services\UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, (int) ($request->user_id ?? 0), $matchEmail);
         } catch (\Throwable) {
             // Die übrige Löschung läuft weiter; die Kommentarverwaltung erlaubt das Nacharbeiten.
+        }
+
+        // Zählen, solange Konto und Adresse bekannt sind: Offene Bestellungen kann nur der Admin beurteilen.
+        $openOrders = 0;
+        try {
+            $openOrders = \CMS\Services\Payments\UnpaidOrders::countOpen((int) ($request->user_id ?? 0), $matchEmail);
+        } catch (\Throwable) {
+            // Ohne Bestelltabellen gibt es nichts zu melden.
         }
 
         // Benutzerkonto vollständig löschen wenn vorhanden
@@ -239,7 +257,9 @@ class DeletionRequestsModule
         );
 
         return ['success' => true, 'message' => 'Löschung durchgeführt. Das Benutzerkonto wurde entfernt.'
-            . ($emailSkipped ? ' Hinweis: Die Adresse des Kontos war nicht bestätigt – Daten ohne Kontobezug (z. B. Newsletter-Abonnement, anonyme Formulareingänge) wurden nicht gelöscht.' : '')];
+            . ($userId > 0 ? \CMS\Services\Payments\PaymentService::getInstance()->openRecurringNotice($userId) : '')
+            . ($emailSkipped ? ' Hinweis: Die Adresse des Kontos war nicht bestätigt – Daten ohne Kontobezug (z. B. Newsletter-Abonnement, anonyme Formulareingänge) wurden nicht gelöscht.' : '')
+            . ($openOrders > 0 ? ' Hinweis: ' . $openOrders . ($openOrders === 1 ? ' unbezahlte Bestellung enthält' : ' unbezahlte Bestellungen enthalten') . ' noch Daten der Person (Kauf auf Rechnung, laufende Online-Zahlung oder ungeklärte Zahlung). Bitte unter Bestellungen prüfen und stornieren oder löschen.' : '')];
     }
 
     public function rejectRequest(int $id, string $reason): array

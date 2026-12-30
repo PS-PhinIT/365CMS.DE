@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -97,7 +97,7 @@ Lesender Zugriff auf Veröffentlichtes für andere Systeme, ohne Konto und ohne 
 | GET | `/api/v1/content/{type}` | `content:read` | Liste ohne Text; `page`, `per_page` (bis 50), `locale`, `fallback`, `slug`, `category`, `tag`, `updated_since`, `order` |
 | GET | `/api/v1/content/{type}/{id}` | `content:read` | ein Inhalt mit Text als HTML, öffentlichen eigenen Feldern und verfügbaren Sprachen |
 | GET | `/api/v1/taxonomies/categories`, `/tags` | `content:read` | Begriffe mit veröffentlichten Beiträgen |
-| GET | `/api/v1/media` | `media:read` | Dateien aus veröffentlichten Inhalten, mit Fokuspunkt `focus` (`x`, `y` in Prozent oder `null`, 4.4.1); `type`, `content_id` |
+| GET | `/api/v1/media` | `media:read` | Dateien aus veröffentlichten Inhalten, mit Fokuspunkt `focus` (`x`, `y` in Prozent oder `null`, 4.4.1); `type`, `content_id`. Die Liste wird höchstens fünf Minuten zwischengespeichert und nach dem Speichern von Inhalten neu gelesen (4.4.6) |
 | GET | `/api/v1/search` | `search:read` | Treffer nach Relevanz; `q`, `type`, `locale` |
 | GET | `/api/v1/sitemap` | `content:read` | Adressen eines Typs mit letzter Änderung, ohne „noindex“ |
 

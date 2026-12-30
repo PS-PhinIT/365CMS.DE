@@ -36,7 +36,7 @@ T::run('PERF blocking:4: Anmeldeverzögerung ohne sleep() im Request', static fu
     T::check(preg_match('/private function delayRepeatedAccountFailures\(string \$accountKey, string \$loginIdentifier, \?string \$secondKey = null\): \?string/', $auth) === 1, 'Verzögerung liefert eine Meldung statt zu schlafen');
     T::check(substr_count($auth, 'sleep($delay);') === 1 && str_contains($auth, 'if (session_status() !== PHP_SESSION_ACTIVE) {'), 'sleep() nur noch ohne Session (bisheriges Verhalten)');
     T::check(str_contains($auth, 'unset($tickets[$ticketId]);'), 'Freigabe wird beim Verbrauch entfernt (einmalig)');
-    $verifyPos = strpos($auth, '$security->verifyPassword($password, $user->password)');
+    $verifyPos = strpos($auth, 'self::matchingPassword($password, (string) $user->password)');
     $delayPos = strpos($auth, '$accountDelayMessage = $this->delayRepeatedAccountFailures(');
     T::check($delayPos !== false && $verifyPos !== false && $delayPos < $verifyPos, 'Wartezeit weiterhin vor der Passwortprüfung');
 });

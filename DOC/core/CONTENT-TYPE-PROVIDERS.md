@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Inhaltstyp-Provider
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -51,6 +51,7 @@ Hooks::addAction(ContentTypeRegistry::REGISTER_ACTION, static function (ContentT
 | `restore($id, $userId)` | stellt den vorherigen Status wieder her und löst Konflikte auf (Slug, Dateiname); der neue Wert steht in `TrashResult::$data['slug']` |
 | `deletionWarnings($id)` | Hinweise vor dem endgültigen Löschen, z. B. Verwendungen eines Mediums; leer = unbedenklich |
 | `deletePermanently($id, $userId, $confirmed)` | löscht samt abhängiger Daten (Revisionen, Verwendungen, Dateien). Gibt es Warnungen und ist `$confirmed` nicht gesetzt, liefert der Provider `TrashResult::CODE_CONFIRMATION_REQUIRED` mit den Hinweisen in `$data['warnings']` |
+| `prepareDeletion($ids)` | optional, Schnittstelle `BatchDeleteProvider` (seit 4.4.6): Vorarbeit für bis zu 100 Einträge vor den einzelnen Aufrufen von `deletePermanently()`, etwa abhängige Daten mit einer Abfrage entfernen. Fehler darin halten das Löschen nicht auf |
 | `expiredIds($trashedBefore, $limit)` | Einträge, deren Frist abgelaufen ist. Das automatische Leeren löscht ohne Bestätigung; Einträge mit Warnungen bleiben deshalb liegen |
 
 - In den Papierkorb verschiebt der Inhaltstyp selbst (Liste, Editor, Bulk-Aktion). Dabei merkt er sich vorherigen Status, Zeitpunkt und Benutzer (`previous_status`, `trashed_at`, `trashed_by`); der Eintrag verschwindet aus Frontend, Sitemap, Feeds und Suche. Für Beiträge, Seiten und Hub-Sites gibt es diese Spalten seit Schema v25 ([DATABASE-SCHEMA.md](DATABASE-SCHEMA.md#schema-v25)); Hub-Sites haben keinen Status und gelten mit gesetztem `trashed_at` als gelöscht.
@@ -62,10 +63,14 @@ Hooks::addAction(ContentTypeRegistry::REGISTER_ACTION, static function (ContentT
 
 | Methode | Vertrag |
 |---|---|
-| `importPriority()` | Importreihenfolge, kleiner zuerst: Kategorien 10, Schlagwörter 11, Medien 20, Formulare 40, Seiten 50, Beiträge 51, Hub-Sites 60 |
+| `importPriority()` | Importreihenfolge, kleiner zuerst: Kategorien 10, Schlagwörter 11, Medien 20, Hub-Sites und Tabellen 30 (bis 4.4.5: 60), Formulare 40, Seiten 50, Beiträge 51 |
 | `countExport($filter)`, `exportBatch($filter, $cursor, $limit)` | Export in Stapeln über einen providerspezifischen Cursor (letzte ID oder Position, 0 = Anfang). `ExportBatch` enthält JSON-serialisierbare Datensätze mit mindestens `id` (bei Medien der relative Pfad), die zugehörigen Dateien (Archivpfad unter `files/` ⇒ absoluter Quellpfad), den nächsten Cursor und `done` |
 | `preview($record, $context)` | schreibt nie; liefert `ImportPreview` mit `ACTION_CREATE`, `ACTION_CONFLICT` oder `ACTION_INVALID`, Bezeichnung, Konfliktschlüssel und Hinweis |
-| `import($record, $context)` | legt an oder löst Konflikte nach `ImportContext::$conflictStrategy` (`skip`, `overwrite`, `rename`) und beachtet `$importAsDraft`; Ergebnis `ImportResult` (`created`, `updated`, `renamed`, `skipped`, `failed`) mit neuer ID |
+| `import($record, $context)` | legt an oder löst Konflikte nach `ImportContext::$conflictStrategy` (`skip`, `overwrite`, `rename`) und beachtet `$importAsDraft`; Ergebnis `ImportResult` (`created`, `updated`, `renamed`, `skipped`, `failed`) mit neuer ID und optionalem `notice` für das Ergebnis (4.4.6) |
+
+Optional (4.4.6): Mit `PreviewsInBatches::preparePreview($records)` schlägt ein Provider vor der Vorschau je 500 Datensätze
+gesammelt nach. Eine leere Liste leert den Vorabspeicher; beim Import gilt er nicht. Tabellennummern in allen Texten eines
+Datensatzes schreibt der Dienst vor `import()` um, das gilt auch für Provider aus Plugins.
 
 `ExchangeFilter` beschreibt die Auswahl (Status, Zeitraum, Mediendateien ja/nein, typspezifische Optionen). `ImportContext` trägt Strategie, importierenden Benutzer, Autorenzuordnung (`authorFor()`), das Manifest und die ID-Zuordnungen früherer Typen (`map()`, `resolve()`, `mapOf()` mit Namensräumen wie `category`, `media`, `media_url`). So schreiben spätere Typen Verweise auf Kategorien, Medien und Autoren um. Entpackte Dateien liefert nur `stagedFile()`; die Methode prüft per `realpath`, dass der Pfad im Staging-Verzeichnis liegt. Filter und Kontext lassen sich über `toArray()`/`toState()` im Zustand eines `BatchJobService`-Auftrags speichern und fortsetzen. Editor.js-Inhalte werden beim Import über die bestehenden Services erneut bereinigt.
 

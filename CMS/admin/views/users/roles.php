@@ -301,9 +301,10 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
         <?php endif; ?>
 
         <!-- Permissions Matrix -->
-        <form method="post">
+        <form method="post" data-cms-matrix>
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
             <input type="hidden" name="action" value="save_permissions">
+            <?php echo \CMS\Http\MatrixForm::head(array_values(array_diff($roles, ['admin'])), array_values(array_unique(array_merge([], ...array_values($capabilities))))); ?>
 
             <div class="card">
                 <div class="card-header d-flex align-items-center justify-content-between">
@@ -366,7 +367,6 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                         <?php foreach ($roles as $role): ?>
                                             <td class="text-center">
                                                 <?php if ($role === 'admin'): ?>
-                                                    <input type="hidden" name="permissions[admin][<?php echo htmlspecialchars($cap); ?>]" value="1">
                                                     <input type="checkbox" class="form-check-input" checked disabled aria-disabled="true" title="Admin hat immer alle Rechte" aria-label="<?php echo htmlspecialchars('Admin: ' . ($capLabels[$shortCap] ?? $formatLabel($shortCap)) . ' (immer erlaubt)', ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php else: ?>
                                                     <?php $isGranted = !empty($permissions[$role][$cap]); ?>
@@ -380,6 +380,8 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                                                value="1"
                                                                data-group="<?php echo htmlspecialchars($group); ?>"
                                                                data-role="<?php echo htmlspecialchars($role); ?>"
+                                                               data-matrix-row="<?php echo htmlspecialchars($role); ?>"
+                                                               data-matrix-column="<?php echo htmlspecialchars($cap); ?>"
                                                                <?php echo $isGranted ? 'checked' : ''; ?>>
                                                         <span class="roles-permission-toggle__text">
                                                             <?php echo $isGranted ? 'Erlaubt' : 'Nicht erlaubt'; ?>
@@ -404,6 +406,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
             <button type="submit" class="btn btn-primary roles-floating-save" aria-label="Berechtigungen speichern">
                 Speichern
             </button>
+            <?php echo \CMS\Http\MatrixForm::tail(); ?>
         </form>
     </div>
 </div>

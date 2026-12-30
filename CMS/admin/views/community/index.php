@@ -519,9 +519,10 @@ $failure = static function (mixed $result): ?string {
         <?php elseif ((array) ($cd['rows'] ?? []) === []): ?>
             <div class="alert alert-info"><?= $e(I18n::t('community.admin.permissions.defaults')) ?></div>
         <?php endif; ?>
-        <form method="post" class="vstack gap-4">
+        <form method="post" class="vstack gap-4" data-cms-matrix>
             <input type="hidden" name="csrf_token" value="<?= $e($csrfToken) ?>">
             <input type="hidden" name="action" value="save_permissions">
+            <?= \CMS\Http\MatrixForm::head(array_map('strval', array_keys($subjects)), array_keys($permLabels)) ?>
             <input type="hidden" name="forum_id" value="<?= (int) $cd['forum_id'] ?>">
             <input type="hidden" name="return" value="<?= $returnQuery ?>">
             <div class="card"><div class="card-body pb-0">            <p class="text-secondary"><?= $e(I18n::t('community.admin.permissions.hint')) ?></p></div>
@@ -531,7 +532,7 @@ $failure = static function (mixed $result): ?string {
                 <?php foreach ($subjects as $key => $label): $row = (array) (($cd['rows'] ?? [])[$key] ?? []); ?>
                     <tr><th scope="row"><?= $e($label) ?></th>
                     <?php foreach ($permLabels as $perm => $permLabel): $value = array_key_exists($perm, $row) ? (string) (int) $row[$perm] : ''; ?>
-                        <td><select class="form-select form-select-sm" name="perm[<?= $e($key) ?>][<?= $e($perm) ?>]" aria-label="<?= $e($label . ': ' . $permLabel) ?>">
+                        <td><select class="form-select form-select-sm" name="perm[<?= $e($key) ?>][<?= $e($perm) ?>]" data-matrix-row="<?= $e($key) ?>" data-matrix-column="<?= $e($perm) ?>" aria-label="<?= $e($label . ': ' . $permLabel) ?>">
                             <option value="">–</option><option value="1"<?= $value === '1' ? ' selected' : '' ?>><?= $e(I18n::t('community.admin.common.yes')) ?></option><option value="0"<?= $value === '0' ? ' selected' : '' ?>><?= $e(I18n::t('community.admin.common.no')) ?></option>
                         </select></td>
                     <?php endforeach; ?></tr>
@@ -552,6 +553,7 @@ $failure = static function (mixed $result): ?string {
                 <label class="form-check"><input class="form-check-input" type="checkbox" name="mod_children" value="1"<?= $modChildren ? ' checked' : '' ?>><span class="form-check-label"><?= $e(I18n::t('community.admin.permissions.children')) ?></span></label>
             </div></div>
             <div><button class="btn btn-primary" type="submit"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $e(I18n::t('community.admin.permissions.save')) ?></button></div>
+            <?= \CMS\Http\MatrixForm::tail() ?>
         </form>
     <?php endif; ?>
 

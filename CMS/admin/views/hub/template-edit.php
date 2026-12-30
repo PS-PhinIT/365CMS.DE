@@ -28,7 +28,7 @@ $sanitizeColor = static function (mixed $value, string $fallback): string {
 $templatePreviewStyle = implode('; ', [
     '--hub-preview-hero-start: ' . $sanitizeColor($templateColors['hero_start'] ?? '#1e3a5f', '#1e3a5f'),
     '--hub-preview-hero-end: ' . $sanitizeColor($templateColors['hero_end'] ?? '#0f2240', '#0f2240'),
-    '--hub-preview-accent: ' . $sanitizeColor($templateColors['accent'] ?? '#0d9488', '#0d9488'),
+    '--hub-preview-accent: ' . $sanitizeColor($templateColors['accent'] ?? '#0f766e', '#0f766e'),
     '--hub-preview-surface: ' . $sanitizeColor($templateColors['surface'] ?? '#ffffff', '#ffffff'),
     '--hub-preview-section: ' . $sanitizeColor($templateColors['section_background'] ?? '#f1f5f9', '#f1f5f9'),
     '--hub-preview-card-bg: ' . $sanitizeColor($templateColors['card_background'] ?? '#ffffff', '#ffffff'),
@@ -83,6 +83,7 @@ if ($editorPayload === false) {
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
             <input type="hidden" name="action" value="save-template">
             <input type="hidden" name="template_key" value="<?php echo htmlspecialchars((string)($template['key'] ?? '')); ?>">
+            <?php echo \CMS\Services\Content\EditVersionGuard::fields((string) ($data['editVersion'] ?? ''), (array) ($data['editForm'] ?? []), $hubBaseUrl . '?action=template-edit&key=' . rawurlencode((string) ($template['key'] ?? ''))); ?>
             <input type="hidden" name="template_links_json" id="templateLinksJsonInput" value="<?php echo htmlspecialchars(json_encode($templateLinks, JSON_UNESCAPED_UNICODE)); ?>">
             <input type="hidden" name="template_sections_json" id="templateSectionsJsonInput" value="<?php echo htmlspecialchars(json_encode($templateSections, JSON_UNESCAPED_UNICODE)); ?>">
             <input type="hidden" name="template_starter_cards_json" id="templateStarterCardsJsonInput" value="<?php echo htmlspecialchars(json_encode($starterCards, JSON_UNESCAPED_UNICODE)); ?>">

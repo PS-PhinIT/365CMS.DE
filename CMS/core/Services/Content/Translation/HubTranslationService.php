@@ -234,8 +234,8 @@ final class HubTranslationService
             $this->db->execute(
                 "INSERT IGNORE INTO {$this->table} (site_id, entity_type, entity_id, scope_id, locale, title, content_json, status, source_locale, method, updated_by, created_at, updated_at, published_at)
                  SELECT site_id, entity_type, ?, scope_id, locale, title, content_json, status, source_locale, method, updated_by, created_at, updated_at, published_at
-                 FROM {$this->table} WHERE entity_type = ? AND entity_id = ?",
-                [$to, self::TYPE, $from]
+                 FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ?",
+                [$to, TranslationRepository::SITE_ID, self::TYPE, $from]
             );
         } catch (\Throwable) {
         }
@@ -244,7 +244,7 @@ final class HubTranslationService
     public function delete(int $id): void
     {
         try {
-            $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND entity_id = ?", [self::TYPE, $id]);
+            $this->db->execute("DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ?", [TranslationRepository::SITE_ID, self::TYPE, $id]);
             $this->maps = [];
         } catch (\Throwable) {
         }

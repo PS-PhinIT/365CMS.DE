@@ -16,6 +16,7 @@ use CMS\Services\AI\AiRoleAccess;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryRevisions;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -104,6 +105,7 @@ final class ContentEntriesModule
             'view' => 'edit',
             'type' => $this->type,
             'entry' => $entry,
+            'edit_version' => $id > 0 ? self::version($entry) : '',
             'revisions' => $id > 0 ? (new ContentEntryRevisions())->list($id) : [],
             'can_publish' => ContentWorkflow::instance()->canPublish($this->type->key, $this->userId, (int) ($entry['author_id'] ?? 0)),
             'is_public' => $id > 0 && $this->type->active && cms_post_is_publicly_visible($entry),
@@ -145,10 +147,22 @@ final class ContentEntriesModule
         };
     }
 
+    /** @param array<string, mixed> $entry */
+    private static function version(array $entry): string
+    {
+        return EditVersionGuard::fingerprint(array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...self::FORM_FIELDS, 'author_id', 'custom_fields_json', 'published_at']));
+    }
+
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function save(int $id, array $post): array
     {
-        $saved = ContentEntryService::getInstance()->save($this->type, $id, $post, $this->userId);
+        $save = fn (): array => ContentEntryService::getInstance()->save($this->type, $id, $post, $this->userId);
+        $saved = $id <= 0 ? $save() : EditVersionGuard::guardedSave('entry:' . $id, $post, function () use ($id): string {
+            $entry = $this->entries->find($this->type, $id);
+
+            // Fremde Einträge: Die Ablehnung kommt aus save(), nicht von der Konfliktprüfung.
+            return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? self::version($entry) : '';
+        }, $save);
         if ($saved['success']) {
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];
         }
@@ -162,6 +176,7 @@ final class ContentEntriesModule
                 $data['entry'][$field] = $post[$field];
             }
         }
+        $data['edit_form'] = EditVersionGuard::rejectedForm($post, $saved);
         $data['form'] = [];
         foreach (['published_date', 'published_time', 'featured_image_temp_path'] as $field) {
             $data['form'][$field] = is_string($post[$field] ?? null) ? $post[$field] : '';
@@ -184,7 +199,17 @@ final class ContentEntriesModule
         $key = $this->type->key;
         $comment = ContentWorkflow::cleanComment(is_string($post['workflow_comment'] ?? null) ? $post['workflow_comment'] : '');
         $result = match ($post['workflow_action'] ?? '') {
-            'approve' => $workflow->approve($key, $id, $this->userId, $comment),
+            'approve' => EditVersionGuard::ifUnchanged(
+                'entry:' . $id,
+                is_string($post[EditVersionGuard::FIELD_VERSION] ?? null) ? $post[EditVersionGuard::FIELD_VERSION] : '',
+                function () use ($id): string {
+                    $stored = $this->entries->find($this->type, $id);
+
+                    // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
+                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? self::version($stored) : '';
+                },
+                fn (): array => $workflow->approve($key, $id, $this->userId, $comment)
+            ),
             'return' => $workflow->returnToAuthor($key, $id, $this->userId, $comment),
             'submit' => $workflow->submit($key, $id, $this->userId, $comment),
             'comment' => $workflow->addComment($key, $id, $this->userId, $comment),
@@ -204,10 +229,14 @@ final class ContentEntriesModule
     {
         $action = is_string($post['bulk_action'] ?? null) ? $post['bulk_action'] : '';
         $ids = [];
-        $foreignTrash = 0;
+        $foreignTrash = $denied = 0;
         foreach (array_slice(is_array($post['ids'] ?? null) ? $post['ids'] : [], 0, TrashService::BULK_LIMIT) as $id) {
             $entry = is_scalar($id) && (int) $id > 0 ? $this->entries->find($this->type, (int) $id) : null;
-            if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
+            if ($entry === null) {
+                continue;
+            }
+            if (!ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
+                $denied++;
                 continue;
             }
             // Hat jemand anderes den eigenen Eintrag entfernt, wäre er nach dem Wiederherstellen ohne Freigabe wieder öffentlich.
@@ -231,6 +260,12 @@ final class ContentEntriesModule
             'delete_permanently' => $this->canManage ? $actions->delete($ids, $this->userId, !empty($post['confirmed'])) : ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'],
             default => ['success' => false, 'error' => 'Bitte eine Aktion wählen.'],
         };
+        // Nur die Anzahl: Titel fremder Einträge gehen das Konto nichts an.
+        $skipped = $denied + $foreignTrash;
+        if ($skipped > 0 && !empty($result['success'])) {
+            $result['type'] = 'warning';
+            $result['message'] = trim((string) ($result['message'] ?? '')) . ' ' . ($skipped === 1 ? '1 Eintrag' : $skipped . ' Einträge') . ' übergangen: keine Berechtigung.';
+        }
 
         return $result + ['__redirect' => $this->listUrl($inTrash)];
     }

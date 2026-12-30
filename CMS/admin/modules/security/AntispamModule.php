@@ -84,11 +84,13 @@ class AntispamModule
 
     public function saveSettings(array $post): array
     {
+        $current = $this->loadSettings();
+        $rejected = new \CMS\Http\RejectedInput();
         $keys = [
             'antispam_enabled'         => isset($post['antispam_enabled']) ? '1' : '0',
             'antispam_honeypot'        => isset($post['antispam_honeypot']) ? '1' : '0',
-            'antispam_min_time'        => (string)max(0, min(60, (int)($post['antispam_min_time'] ?? 3))),
-            'antispam_max_links'       => (string)max(0, min(50, (int)($post['antispam_max_links'] ?? 3))),
+            'antispam_min_time'        => (string)$rejected->number('Mindestzeit', $post['antispam_min_time'] ?? null, 0, 60, (int)($current['antispam_min_time'] ?? 3)),
+            'antispam_max_links'       => (string)$rejected->number('Max. Links', $post['antispam_max_links'] ?? null, 0, 50, (int)($current['antispam_max_links'] ?? 3)),
             'antispam_block_empty_ua'  => isset($post['antispam_block_empty_ua']) ? '1' : '0',
         ];
 
@@ -110,7 +112,7 @@ class AntispamModule
                 $keys,
                 'warning'
             );
-            return ['success' => true, 'message' => 'AntiSpam-Einstellungen gespeichert.'];
+            return $rejected->result('AntiSpam-Einstellungen gespeichert.');
         } catch (\Throwable $e) {
             AuditLogger::instance()->log(
                 AuditLogger::CAT_SECURITY,
@@ -134,8 +136,11 @@ class AntispamModule
         if ($value === '') {
             return ['success' => false, 'error' => 'Wert ist erforderlich.'];
         }
-        if ($type === 'ip' && !filter_var($value, FILTER_VALIDATE_IP)) {
-            return ['success' => false, 'error' => 'Ungültige IP-Adresse.'];
+        if ($type === 'ip') {
+            $value = \CMS\Services\TrustedProxyService::canonicalIp($value);
+            if ($value === '') {
+                return ['success' => false, 'error' => 'Ungültige IP-Adresse.'];
+            }
         }
         if ($type === 'email' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'error' => 'Ungültige E-Mail-Adresse.'];

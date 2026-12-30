@@ -143,9 +143,10 @@ final class TranslationEditorService
      * Formular speichern.
      *
      * @param array<string, mixed> $input title, slug, excerpt, content, status, meta (Feld => Wert)
+     * @param string|null $sourceVersion Stand der deutschen Fassung, zu dem der Text passt; null = der heutige
      * @return array{success: bool, error?: string, message?: string, status?: string}
      */
-    public function save(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit'): array
+    public function save(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null): array
     {
         $entity = $this->entity($type, $id);
         if ($entity === null) {
@@ -157,7 +158,7 @@ final class TranslationEditorService
             return self::error($meta['error']);
         }
         if ($locale === 'en' && !TranslationRepository::isTableOnly($type)) {
-            return $this->saveEnglishMeta($type, $id, $meta['values'], $userId);
+            return $this->saveEnglishMeta($type, $id, $entity, $meta['values'], $userId);
         }
         if (!TranslationRepository::storesLocale($type, $locale)) {
             return self::error('Diese Sprache ist nicht eingeschaltet.');
@@ -198,7 +199,7 @@ final class TranslationEditorService
         if ($slugInput === '') {
             $slug = $this->freeSlug($type, $slug, $id, $locale, $scopeId);
         } elseif ($this->slugInUse($type, $slug, $id, $locale, $scopeId)) {
-            return self::error(sprintf('Den Slug „%s“ verwendet auf %s schon ein anderer Inhalt.', $slug, LocaleRegistry::label($locale)));
+            return self::error(sprintf('Den Slug „%s“ verwendet auf %s schon ein anderer Inhalt.', $slug, LocaleRegistry::label($locale)) . $this->repository->trashNote($type, $slug, $id, $scopeId));
         }
         $path = $this->path($type, $entity, $locale, $slug);
         $oldPath = $existing !== null ? $this->path($type, $entity, $locale, (string) ($existing['slug'] ?? '')) : '';
@@ -216,7 +217,7 @@ final class TranslationEditorService
             'meta' => $meta['values'],
             'source_locale' => LocaleRegistry::SOURCE,
             // Wer die Übersetzung speichert, hat sie mit dem heutigen Stand der deutschen Fassung vor Augen.
-            'source_version' => TranslationStatusService::sourceHash($entity),
+            'source_version' => $sourceVersion ?? TranslationStatusService::sourceHash($entity),
             'method' => $method,
             'updated_by' => $userId,
         ];
@@ -270,8 +271,9 @@ final class TranslationEditorService
         if ($snapshot === null || $existing === null) {
             return self::error('Diese Version gibt es nicht mehr.');
         }
-        // Der Status bleibt: Eine alte Version darf nichts veröffentlichen.
-        $result = $this->save($type, $id, $locale, ['status' => $existing['status']] + $snapshot, $userId, 'restore');
+        // Der Status bleibt: Eine alte Version darf nichts veröffentlichen. Sie passt zum deutschen Text von damals (4.4.6); ältere
+        // Versionen nennen ihn nicht und gelten als veraltet.
+        $result = $this->save($type, $id, $locale, ['status' => $existing['status']] + $snapshot, $userId, 'restore', (string) ($snapshot['source_version'] ?? ''));
         if ($result['success']) {
             $result['message'] = 'Version wiederhergestellt.';
         }
@@ -303,11 +305,16 @@ final class TranslationEditorService
      * @param array<string, string> $meta
      * @return array{success: bool, error?: string, message?: string}
      */
-    private function saveEnglishMeta(string $type, int $id, array $meta, int $userId): array
+    private function saveEnglishMeta(string $type, int $id, array $entity, array $meta, int $userId): array
     {
         TranslationMirror::getInstance()->sync($type, $id);
-        if ($this->repository->find($type, $id, 'en') === null) {
+        $existing = $this->repository->find($type, $id, 'en');
+        if ($existing === null) {
             return self::error('Es gibt noch keine englische Fassung.');
+        }
+        // Wie bei den übrigen Sprachen: noindex und Canonical einer öffentlichen Fassung ändert nur, wer veröffentlichen darf (4.4.6).
+        if ($existing['status'] === TranslationRepository::PUBLISHED && !$this->canPublish($type, $entity, $userId)) {
+            return self::error('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
         $this->repository->saveMeta($type, $id, 'en', $meta);
         $this->finish($type, $id, 'en', 'translations.saved', 'SEO-Angaben gespeichert', $userId);
@@ -431,6 +438,7 @@ final class TranslationEditorService
             'content' => (string) ($row['content_json'] ?? ''),
             'status' => (string) $row['status'],
             'meta' => $row['meta'],
+            'source_version' => (string) ($row['source_version'] ?? ''),
         ];
     }
 

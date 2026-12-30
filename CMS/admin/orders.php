@@ -166,6 +166,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['export'])) {
     cms_admin_orders_redirect_to($redirectPath);
 }
 
+// Zuweisungsfenster: Konten suchen, als JSON (4.4.6).
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['users'])) {
+    \CMS\CacheManager::instance()->sendResponseHeaders('private');
+    header('Content-Type: application/json; charset=UTF-8');
+    header('X-Robots-Tag: noindex, nofollow, noarchive');
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request -- JSON-Antwort mit Content-Type application/json
+    echo json_encode(
+        ['success' => true] + (new OrdersModule())->searchUsers(is_string($_GET['q'] ?? null) ? $_GET['q'] : ''),
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+    );
+    exit;
+}
+
 $sectionPageConfig = [
     'route_path' => '/admin/orders',
     'view_file' => __DIR__ . '/views/subscriptions/orders.php',
@@ -186,7 +199,8 @@ $sectionPageConfig = [
             'data' => $module->getData(
                 $statusFilter,
                 \CMS\Http\ListPagination::page($_GET['page'] ?? 1),
-                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null)
+                \CMS\Http\ListPagination::perPage($_GET['per_page'] ?? null),
+                \CMS\Http\ListPagination::page($_GET['assignments_page'] ?? 1)
             )->toArray(),
         ];
     },

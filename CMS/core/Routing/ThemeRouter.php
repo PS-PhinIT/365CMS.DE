@@ -479,7 +479,7 @@ final class ThemeRouter
         $rows = $siteSearch->searchTable($parsed, $this->translatedSearchSource('page', $locale) + [
             'table' => "{$prefix}pages",
             'alias' => 'pg',
-            'where' => "pg.status = 'published'",
+            'where' => "pg.status = 'published' AND " . Services\ContentLocalizationService::getInstance()->buildPageAvailabilitySql('pg', $locale),
             'title' => $english ? ['title_en', 'title'] : ['title'],
             'excerpt' => ['excerpt'],
             'content' => $english ? ['content_en', 'content'] : ['content'],
@@ -598,7 +598,7 @@ final class ThemeRouter
     /**
      * Kategorien bzw. Tags: alle Begriffe müssen in Name oder Beschreibung vorkommen. Unter einer anderen Sprache als Deutsch
      * führt der Treffer zum Archiv mit Sprachpräfix und übersetztem Slug (`/en/category/<slug_en>`, wie die Kategorielinks
-     * des Themes).
+     * des Themes). Nur Begriffe, deren Archiv es in der Sprache gibt (4.4.6).
      *
      * @param array{query:string, terms:list<string>, words:list<string>} $parsed
      * @return list<array<string, mixed>>
@@ -607,17 +607,18 @@ final class ThemeRouter
     {
         $label = $this->searchTypeLabel($type, $locale);
         $prefix = Database::instance()->getPrefix();
+        $visible = $this->archiveRepository->publicTermCondition($type, 't', $locale, $this->buildPostLocaleAvailabilityExpression('p', $locale));
         $rows = $siteSearch->searchTable($parsed, [
             'table' => "{$prefix}{$table}",
             'alias' => 't',
-            'where' => '1=1',
+            'where' => $visible,
             'title' => ['name'],
             'excerpt' => ['description'],
             'content' => [],
             'date' => [],
         ]);
         $terms = Services\Content\Translation\TermTranslationService::getInstance();
-        $rows = $this->addTranslatedTermMatches($rows, $parsed, $prefix . $table, $type, $locale);
+        $rows = $this->addTranslatedTermMatches($rows, $parsed, $prefix . $table, $type, $locale, $visible);
 
         foreach ($rows as &$row) {
             $row = $terms->localize($type, $row, $locale);
@@ -638,9 +639,10 @@ final class ThemeRouter
      * Begriffe, deren übersetzter Name oder deren übersetzte Beschreibung alle Suchwörter enthält (4.4.0).
      *
      * @param array<int, array<string, mixed>> $rows Treffer im deutschen Text
+     * @param string $visible Bedingung aus ThemeArchiveRepository::publicTermCondition() für den Alias `t`
      * @return array<int, array<string, mixed>>
      */
-    private function addTranslatedTermMatches(array $rows, array $parsed, string $table, string $type, string $locale): array
+    private function addTranslatedTermMatches(array $rows, array $parsed, string $table, string $type, string $locale, string $visible): array
     {
         $known = array_map('intval', array_column($rows, 'id'));
         $ids = [];
@@ -658,8 +660,8 @@ final class ThemeRouter
         if ($ids === [] || ($parsed['words'] ?? []) === []) {
             return $rows;
         }
-        $ids = array_slice($ids, 0, 50);
-        $found = Database::instance()->get_results("SELECT * FROM {$table} WHERE id IN (" . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY name ASC', $ids) ?: [];
+        // Bedingung vor der Obergrenze: Begriffe ohne Archiv verdrängen keine sichtbaren.
+        $found = Database::instance()->get_results("SELECT t.* FROM {$table} t WHERE t.id IN (" . implode(',', array_fill(0, count($ids), '?')) . ") AND {$visible} ORDER BY t.name ASC LIMIT 50", $ids) ?: [];
 
         return array_merge($rows, array_map(static fn (object $row): array => (array) $row, $found));
     }
@@ -899,7 +901,8 @@ final class ThemeRouter
         $requestedCategory = trim(Request::stringFromGet('category'));
         if ($requestedCategory !== '') {
             $resolvedCategorySlug = $this->resolveRequestedCategorySlug($requestedCategory);
-            if ($resolvedCategorySlug === '') {
+            // Ohne Archiv in dieser Sprache gleich 404 statt einer Weiterleitung, die den Begriff bestätigt (4.4.6).
+            if ($resolvedCategorySlug === '' || !$this->termHasArchive('category', $resolvedCategorySlug)) {
                 $this->router->render404();
                 return;
             }
@@ -912,7 +915,8 @@ final class ThemeRouter
         $requestedTag = trim(Request::stringFromGet('tag'));
         if ($requestedTag !== '') {
             $resolvedTagSlug = $this->resolveRequestedTagSlug($requestedTag);
-            if ($resolvedTagSlug === '') {
+            // Bis zur Übernahme der Freitext-Schlagwörter kann es das Archiv auch ohne Eintrag geben; dann entscheidet das Archiv selbst.
+            if ($resolvedTagSlug === '' || ($this->archiveRepository->legacyTagsMigrated() && !$this->termHasArchive('tag', $resolvedTagSlug))) {
                 $this->router->render404();
                 return;
             }
@@ -2209,6 +2213,17 @@ final class ThemeRouter
         return $locale === 'en'
             ? "COALESCE(NULLIF({$alias}.slug_en, ''), {$alias}.slug) AS category_slug"
             : "{$alias}.slug AS category_slug";
+    }
+
+    /** Hat der Begriff (deutscher Slug) in der Sprache der Anfrage ein öffentliches Archiv? */
+    private function termHasArchive(string $type, string $slug): bool
+    {
+        $db = Database::instance();
+        $locale = $this->getResolvedContentLocale();
+        $table = $db->getPrefix() . ($type === 'tag' ? 'post_tags' : 'post_categories');
+        $visible = $this->archiveRepository->publicTermCondition($type, 't', $locale, $this->buildPostLocaleAvailabilityExpression('p', $locale));
+
+        return $db->get_var("SELECT 1 FROM {$table} t WHERE t.slug = ? AND {$visible} LIMIT 1", [$slug]) !== null;
     }
 
     private function resolveRequestedCategorySlug(string $value): string

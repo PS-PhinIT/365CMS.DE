@@ -115,6 +115,39 @@ class Database implements DatabaseInterface
     }
 
     /**
+     * 4.4.6: Ist die Datenbank nicht erreichbar (Aufbau gescheitert oder Verbindung abgerissen)? Fehlerhafte Anweisungen und
+     * fehlende Tabellen zählen nicht: Sie gehen durch Warten nicht weg.
+     */
+    public static function isConnectionFailure(\Throwable $e): bool
+    {
+        for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof \RuntimeException && str_starts_with($current->getMessage(), 'Database connection failed')) {
+                return true;
+            }
+            if ($current instanceof PDOException && in_array((int) ($current->errorInfo[1] ?? 0), [2002, 2003, ...self::CONNECTION_LOST_CODES], true)) {
+                // Ein Plugin kann eine eigene, fremde Datenbank ansprechen. Antwortet die des CMS noch, ist es dessen Fehler.
+                return !self::isReachable();
+            }
+        }
+
+        return false;
+    }
+
+    private static function isReachable(): bool
+    {
+        if (self::$instance?->pdo === null) {
+            return false;
+        }
+        try {
+            @self::$instance->pdo->query('SELECT 1')->closeCursor();
+        } catch (PDOException $e) {
+            return !self::isConnectionLost($e);
+        }
+
+        return true;
+    }
+
+    /**
      * Connect to database
      */
     private function connect(): void

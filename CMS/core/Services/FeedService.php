@@ -32,7 +32,8 @@ final class FeedService
     private const MAX_CONTENT_LENGTH = 40000;
     private const MAX_CATEGORY_LENGTH = 80;
     private const MAX_CATEGORY_COUNT = 10;
-    private const MAX_GUID_LENGTH = 255;
+    /** Längere GUIDs werden durch ihren Hash ersetzt, nicht gekürzt: Gekürzt wären verschiedene Einträge gleich. */
+    private const MAX_GUID_LENGTH = 4096;
     private const MAX_ERROR_LENGTH = 180;
     private const MAX_FEED_BYTES = 2097152;
     private const MAX_REMOTE_REDIRECTS = 5;
@@ -151,14 +152,17 @@ final class FeedService
         $language = str_replace('_', '-', $locale);
 
         // Archive routes accept the German and the English slug in every locale; unknown terms are 404.
+        // Begriffe ohne öffentlichen Beitrag ebenso (4.4.6), sonst bestätigt der Feed Namen, die das Archiv verbirgt.
+        $archives = new \CMS\Routing\ThemeArchiveRepository();
         $categoryIds = [];
         $tagId = 0;
         $termName = '';
         $terms = Content\Translation\TermTranslationService::getInstance();
         if ($categorySlug !== '') {
             $category = $db->get_row(
-                "SELECT id, name FROM {$prefix}post_categories
-                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                "SELECT id, name FROM {$prefix}post_categories t
+                 WHERE (id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?))
+                   AND {$archives->publicTermCondition('category', 't', $locale, $localeFilter)}
                  ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
                 [$translatedId = $terms->idBySlug('category', $categorySlug, $locale), $categorySlug, $categorySlug, $translatedId, $categorySlug]
@@ -167,7 +171,7 @@ final class FeedService
                 http_response_code(404);
                 exit;
             }
-            $categoryIds = (new \CMS\Routing\ThemeArchiveRepository())->getCategoryArchiveIds((int) ($category->id ?? 0));
+            $categoryIds = $archives->getCategoryArchiveIds((int) ($category->id ?? 0));
             if ($categoryIds === []) {
                 $categoryIds = [(int) ($category->id ?? 0)];
             }
@@ -175,8 +179,9 @@ final class FeedService
         }
         if ($tagSlug !== '') {
             $tag = $db->get_row(
-                "SELECT id, name FROM {$prefix}post_tags
-                 WHERE id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?)
+                "SELECT id, name FROM {$prefix}post_tags t
+                 WHERE (id = ? OR slug = ? OR (slug_en IS NOT NULL AND slug_en != '' AND slug_en = ?))
+                   AND {$archives->publicTermCondition('tag', 't', $locale, $localeFilter)}
                  ORDER BY (id = ?) DESC, (slug = ?) DESC, id ASC
                  LIMIT 1",
                 [$translatedId = $terms->idBySlug('tag', $tagSlug, $locale), $tagSlug, $tagSlug, $translatedId, $tagSlug]
@@ -215,7 +220,6 @@ final class FeedService
 
         $where = \cms_post_publication_where('p') . " AND {$localeFilter}";
         $params = [];
-        $archives = new \CMS\Routing\ThemeArchiveRepository();
         // 4.3.6 (PERF-21, CORE-07): wie Blog und Archive nach published_at (Schema v29 füllt es für alle veröffentlichten Beiträge;
         // sonst COALESCE(published_at, created_at)), bei Gleichstand nach id. Ganze Zeilen nur für die Einträge des Feeds.
         $sortKey = $archives->postSortKey('p');
@@ -1505,7 +1509,7 @@ final class FeedService
     private function sanitizeGuid(string $value): string
     {
         $value = trim($value);
-        return $value !== '' ? $this->truncate($value, self::MAX_GUID_LENGTH) : '';
+        return strlen($value) > self::MAX_GUID_LENGTH ? 'sha256:' . hash('sha256', $value) : $value;
     }
 
     private function sanitizeErrorMessage(string $value): string

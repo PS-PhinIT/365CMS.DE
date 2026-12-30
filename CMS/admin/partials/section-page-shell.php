@@ -449,6 +449,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $postToken = $_POST['csrf_token'] ?? '';
     $verifiedCsrfAction = cms_admin_section_shell_verify_csrf_token($postToken, $csrfActions, $csrfPersistentValidation);
     if ($verifiedCsrfAction === null) {
+        // Abgelaufen statt gefälscht: Eingaben mit neuem Token noch einmal anbieten (4.4.6). Hierher zurück nur, wenn das nicht geht.
+        \CMS\Services\Security\AdminFormGuard::offerResubmit($csrfAction);
         cms_admin_section_shell_flash($alertSessionKey, ['type' => 'danger', 'message' => $invalidTokenMessage]);
         cms_admin_section_shell_redirect($redirectTarget, 303);
     }

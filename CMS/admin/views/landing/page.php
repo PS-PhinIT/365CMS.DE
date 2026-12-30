@@ -121,7 +121,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                     </div>
                     <div class="mb-3">
                         <label for="fld-posts_count" class="form-label">Anzahl Beiträge</label>
-                        <input id="fld-posts_count" type="number" name="posts_count" min="1" max="50" class="form-control" value="<?php echo (int)($content['posts_count'] ?? 5); ?>">
+                        <input id="fld-posts_count" type="number" name="posts_count" required min="1" max="50" class="form-control" value="<?php echo (int)($content['posts_count'] ?? 5); ?>">
                         <div class="form-hint">Wird nur verwendet, wenn „Aktuelle Beiträge“ aktiv ist.</div>
                     </div>
 
@@ -165,7 +165,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                                                 </div>
                                                 <div class="col-6">
                                                     <label class="form-label" for="featureOrder<?php echo $featureId; ?>">Reihenfolge</label>
-                                                    <input id="featureOrder<?php echo $featureId; ?>" type="number" name="sort_order" class="form-control" min="1" max="999" value="<?php echo (int) ($feature['sort_order'] ?? 1); ?>">
+                                                    <input id="featureOrder<?php echo $featureId; ?>" type="number" name="sort_order" class="form-control" required min="1" max="999" value="<?php echo (int) ($feature['sort_order'] ?? 1); ?>">
                                                 </div>
                                             </div>
                                             <div class="mb-3">
@@ -213,7 +213,7 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                                 </div>
                                 <div class="col-md-4 mb-3">
                                     <label for="fld-sort_order" class="form-label">Reihenfolge</label>
-                                    <input id="fld-sort_order" type="number" name="sort_order" class="form-control" value="0">
+                                    <input id="fld-sort_order" type="number" name="sort_order" class="form-control" required value="0">
                                 </div>
                             </div>
                             <div class="mb-3">
@@ -335,11 +335,11 @@ $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, 
                     <div class="row mb-4">
                         <div class="col-md-3 mb-3">
                             <label for="fld-card_border_radius" class="form-label">Kartenradius</label>
-                            <input id="fld-card_border_radius" type="number" name="card_border_radius" min="0" max="48" class="form-control" value="<?php echo (int)($design['card_border_radius'] ?? 18); ?>">
+                            <input id="fld-card_border_radius" type="number" name="card_border_radius" required min="0" max="48" class="form-control" value="<?php echo (int)($design['card_border_radius'] ?? 18); ?>">
                         </div>
                         <div class="col-md-3 mb-3">
                             <label for="fld-button_border_radius" class="form-label">Button-Radius</label>
-                            <input id="fld-button_border_radius" type="number" name="button_border_radius" min="0" max="50" class="form-control" value="<?php echo (int)($design['button_border_radius'] ?? 12); ?>">
+                            <input id="fld-button_border_radius" type="number" name="button_border_radius" required min="0" max="50" class="form-control" value="<?php echo (int)($design['button_border_radius'] ?? 12); ?>">
                         </div>
                         <div class="col-md-3 mb-3">
                             <label for="fld-card_border_width" class="form-label">Kartenrand</label>

@@ -206,15 +206,17 @@ final class NewsletterFrontendController
         $repo = NewsletterRepository::instance();
         $campaign = ctype_digit($id) ? $repo->campaign((int) $id) : null;
         $subscriber = is_string($_GET['t'] ?? null) ? $repo->subscriberByToken($_GET['t']) : null;
-        $allowed = $campaign !== null && $campaign['status'] === 'sent'
-            && ((int) $campaign['is_public'] === 1 || ($subscriber !== null && self::received((int) $campaign['id'], (int) $subscriber['id'])));
+        // 4.4.6: Wer die Mail schon hat, sieht sie auch während des Versands und nach einem Stopp; das Archiv zeigt nur fertige Ausgaben.
+        $public = $campaign !== null && $campaign['status'] === 'sent' && (int) $campaign['is_public'] === 1;
+        $allowed = $public || ($campaign !== null && in_array($campaign['status'], ['sending', 'sent', 'cancelled'], true)
+            && $subscriber !== null && self::received((int) $campaign['id'], (int) $subscriber['id']));
         if (!$allowed) {
             http_response_code(404);
             self::render('issue', NewsletterI18n::t('newsletter.public.not_found', $locale), ['locale' => $locale, 'campaign' => null, 'html' => '']);
 
             return;
         }
-        header('X-Robots-Tag: ' . ((int) $campaign['is_public'] === 1 ? 'index, follow' : 'noindex, nofollow'));
+        header('X-Robots-Tag: ' . ($public ? 'index, follow' : 'noindex, nofollow'));
         self::render('issue', (string) $campaign['subject'], [
             'locale' => $locale,
             'campaign' => $campaign,

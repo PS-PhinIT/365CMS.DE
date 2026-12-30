@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bedienleitfaden
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.5 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
 
 ## English (summary)
 
@@ -59,7 +59,10 @@ Abmelden über das Benutzermenü im Fußbereich der Seitenleiste (Klick auf den 
 
 | Meldung | Bedeutung / Lösung |
 |---|---|
-| „Sicherheitstoken ungültig.“ | Seite war zu lange offen oder wurde in einem anderen Tab erneut geladen → Seite neu laden, erneut speichern |
+| „Formular abgelaufen“ | Seite war länger als eine Stunde offen oder viele weitere Seiten kamen dazu. Es wurde nichts ausgeführt, die Eingaben sind noch da → **Erneut absenden** (seit 4.4.6). Dateien danach neu auswählen |
+| „Formular schon abgesendet“ | Doppelklick, oder nach **Zurück** noch einmal abgesendet. Die Aktion lief schon → zuerst nachsehen, nur nach weiteren Änderungen **Erneut absenden** (seit 4.4.6) |
+| „Übertragung zu groß“ | Der Inhalt überschreitet `post_max_size` in der PHP-Konfiguration; meist sind Bilder direkt in den Text eingefügt → in die Medienverwaltung hochladen |
+| „Sicherheitstoken ungültig.“ | Die Anfrage kam nicht erkennbar aus dieser Website oder ohne Token → Seite neu laden, erneut speichern |
 | „Die Admin-Sektion konnte nicht geladen werden …“ | Datei fehlt oder Cache veraltet → Deployment prüfen, OPcache leeren (`/admin/performance-cache`) |
 | Fehlerkarte auf Plugin-Seite | Exception im Plugin → `/admin/logs/php-errors` prüfen, Plugin aktualisieren/deaktivieren |
 | Menüpunkt fehlt | Modul deaktiviert oder fehlende Capability |

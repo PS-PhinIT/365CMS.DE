@@ -906,7 +906,7 @@ if (empty($summary['translation_ready'])) {
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label for="fld-retention_days" class="form-label">Aufbewahrung (Tage)</label>
-                                <input id="fld-retention_days" type="number" class="form-control" name="retention_days" min="31" max="3650" value="<?php echo (int) ($logging['retention_days'] ?? 31); ?>" aria-describedby="hint-retention_days">
+                                <input id="fld-retention_days" type="number" class="form-control" name="retention_days" required min="31" max="3650" value="<?php echo (int) ($logging['retention_days'] ?? 31); ?>" aria-describedby="hint-retention_days">
                                 <div id="hint-retention_days" class="form-hint">Gilt für Audit-Einträge zu KI-Anfragen und Kontingentzähler, täglich per Cron. Mindestens 31 Tage, weil monatlich gezählt wird.</div>
                             </div>
                             <div class="col-md-6"><?php $renderSwitch('store_content_hashes', 'Content-Hashes speichern', !empty($logging['store_content_hashes'])); ?></div>
@@ -928,36 +928,36 @@ if (empty($summary['translation_ready'])) {
                         <div class="row g-3">
                             <div class="col-md-6">
                                 <label for="fld-max_chars_per_request" class="form-label">Max. Zeichen pro Anfrage</label>
-                                <input id="fld-max_chars_per_request" type="number" class="form-control" name="max_chars_per_request" min="250" max="250000" value="<?php echo (int) ($quotas['max_chars_per_request'] ?? 12000); ?>">
+                                <input id="fld-max_chars_per_request" type="number" class="form-control" name="max_chars_per_request" required min="250" max="250000" value="<?php echo (int) ($quotas['max_chars_per_request'] ?? 12000); ?>">
                             </div>
                             <div class="col-md-6">
                                 <label for="fld-max_blocks_per_request" class="form-label">Max. Blöcke pro Anfrage</label>
-                                <input id="fld-max_blocks_per_request" type="number" class="form-control" name="max_blocks_per_request" min="1" max="500" value="<?php echo (int) ($quotas['max_blocks_per_request'] ?? 40); ?>">
+                                <input id="fld-max_blocks_per_request" type="number" class="form-control" name="max_blocks_per_request" required min="1" max="500" value="<?php echo (int) ($quotas['max_blocks_per_request'] ?? 40); ?>">
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-timeout_seconds" class="form-label">Timeout (Sekunden)</label>
-                                <input id="fld-timeout_seconds" type="number" class="form-control" name="timeout_seconds" min="5" max="300" value="<?php echo (int) ($quotas['timeout_seconds'] ?? 25); ?>">
+                                <input id="fld-timeout_seconds" type="number" class="form-control" name="timeout_seconds" required min="5" max="300" value="<?php echo (int) ($quotas['timeout_seconds'] ?? 25); ?>">
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-retry_count" class="form-label">Retry Count</label>
-                                <input id="fld-retry_count" type="number" class="form-control" name="retry_count" min="0" max="2" value="<?php echo (int) ($quotas['retry_count'] ?? 1); ?>">
+                                <input id="fld-retry_count" type="number" class="form-control" name="retry_count" required min="0" max="2" value="<?php echo (int) ($quotas['retry_count'] ?? 1); ?>">
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-daily_requests_per_user" class="form-label">Anfragen pro Nutzer / Tag</label>
-                                <input id="fld-daily_requests_per_user" type="number" class="form-control" name="daily_requests_per_user" min="1" max="5000" value="<?php echo (int) ($quotas['daily_requests_per_user'] ?? 40); ?>">
+                                <input id="fld-daily_requests_per_user" type="number" class="form-control" name="daily_requests_per_user" required min="1" max="5000" value="<?php echo (int) ($quotas['daily_requests_per_user'] ?? 40); ?>">
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-daily_chars_per_user" class="form-label">Zeichen pro Nutzer / Tag</label>
-                                <input id="fld-daily_chars_per_user" type="number" class="form-control" name="daily_chars_per_user" min="500" max="2000000" value="<?php echo (int) ($quotas['daily_chars_per_user'] ?? 120000); ?>">
+                                <input id="fld-daily_chars_per_user" type="number" class="form-control" name="daily_chars_per_user" required min="500" max="2000000" value="<?php echo (int) ($quotas['daily_chars_per_user'] ?? 120000); ?>">
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-daily_provider_calls_per_user" class="form-label">Provider-Aufrufe pro Nutzer / Tag</label>
-                                <input id="fld-daily_provider_calls_per_user" type="number" class="form-control" name="daily_provider_calls_per_user" min="10" max="1000000" value="<?php echo (int) ($quotas['daily_provider_calls_per_user'] ?? 1000); ?>" aria-describedby="fld-daily_provider_calls_per_user-help">
+                                <input id="fld-daily_provider_calls_per_user" type="number" class="form-control" name="daily_provider_calls_per_user" required min="10" max="1000000" value="<?php echo (int) ($quotas['daily_provider_calls_per_user'] ?? 1000); ?>" aria-describedby="fld-daily_provider_calls_per_user-help">
                                 <div id="fld-daily_provider_calls_per_user-help" class="form-hint">Zählt jeden echten Aufruf (Batches, Wiederholungen). Je Anfrage sind höchstens 40 Aufrufe erlaubt.</div>
                             </div>
                             <div class="col-md-4">
                                 <label for="fld-monthly_requests_per_provider" class="form-label">Anfragen pro Provider / Monat</label>
-                                <input id="fld-monthly_requests_per_provider" type="number" class="form-control" name="monthly_requests_per_provider" min="10" max="1000000" value="<?php echo (int) ($quotas['monthly_requests_per_provider'] ?? 5000); ?>">
+                                <input id="fld-monthly_requests_per_provider" type="number" class="form-control" name="monthly_requests_per_provider" required min="10" max="1000000" value="<?php echo (int) ($quotas['monthly_requests_per_provider'] ?? 5000); ?>">
                             </div>
                         </div>
                         <?php $quotaRoles = (array) ($data['quota_roles'] ?? []); if ($quotaRoles !== []): ?>

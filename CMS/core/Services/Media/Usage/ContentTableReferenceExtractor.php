@@ -20,7 +20,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Beiträge, Seiten und Einträge eigener Inhaltstypen: Beitragsbild, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
+ * Beiträge, Seiten und Einträge eigener Inhaltstypen: Beitragsbild, Social-Bilder, Inhalt (DE/EN, Editor.js oder HTML), Auszug.
  */
 final class ContentTableReferenceExtractor implements MediaReferenceExtractor, MediaReferenceTitles
 {
@@ -83,10 +83,17 @@ final class ContentTableReferenceExtractor implements MediaReferenceExtractor, M
             return null;
         }
 
+        // 4.4.6: Vorschaubilder für soziale Netzwerke; seo_meta kennt nur Beiträge und Seiten.
+        $social = in_array($this->type, ['post', 'page'], true)
+            ? $db->get_row("SELECT og_image, twitter_image FROM {$db->getPrefix()}seo_meta WHERE content_type = ? AND content_id = ? LIMIT 1", [$this->type, $id])
+            : null;
+
         return [
             'title' => self::title((string) ($row->title ?? ''), (string) ($row->slug ?? ''), $this->label, $id),
             'edit_url' => $this->editUrl . $id,
             'values' => [
+                ['context' => 'setting', 'value' => (string) ($social->og_image ?? '')],
+                ['context' => 'setting', 'value' => (string) ($social->twitter_image ?? '')],
                 ['context' => 'featured', 'value' => (string) ($row->featured_image ?? '')],
                 ['context' => 'content', 'value' => (string) ($row->content ?? '')],
                 ['context' => 'content', 'value' => (string) ($row->excerpt ?? '')],

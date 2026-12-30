@@ -2748,6 +2748,12 @@ class SchemaManager
         if (file_exists($flagFile) && file_exists($this->getRuntimeFlagFile())) {
             return;   // nichts ausstehend: ohne Sperre
         }
+        // 4.4.6: Letzter Versuch gescheitert (z. B. Recht CREATE fehlt). Nach einer Minute erneut, nicht bei jedem Request.
+        $retryFlag = $this->getRetryFlagFile();
+        clearstatcache(true, $retryFlag);
+        if ((int) @filemtime($retryFlag) > time() - 60) {
+            return;
+        }
         // Audit 4.3 F7-2 (4.3.3): Tabellenanlage, Migration und Laufzeitprüfung nur unter der Sperre schema; belegt
         // (Datenbank-Update, Wiederherstellung, anderer Request) überspringt dieser Request. Unter der Sperre neu prüfen.
         MigrationManager::runUnderSchemaLock(function () use ($flagFile): void {
@@ -2761,6 +2767,12 @@ class SchemaManager
         }, 'bootstrap:' . PHP_SAPI);
     }
 
+    /** Zeitmarke eines gescheiterten Versuchs; der Name fällt unter clearFlag(). */
+    private function getRetryFlagFile(): string
+    {
+        return ABSPATH . 'cache/db_runtime_retry_' . self::SCHEMA_VERSION . '.flag';
+    }
+
     /** Tabellen anlegen, Migrationen, Laufzeitprüfung, Standard-Admin, Flag-Datei (unter der Sperre schema). */
     private function createTablesLocked(string $flagFile): void
     {
@@ -2769,10 +2781,13 @@ class SchemaManager
         $queries = array_values(self::getSchemaQueries($p, $c));
 
         $pdo = $this->db->getPdo();
+        $failed = false;
         foreach ($queries as $query) {
             try {
                 $pdo->exec($query);
             } catch (PDOException $e) {
+                // Ohne das Recht CREATE scheitert die Anweisung auch, wenn es die Tabelle schon gibt; dann fehlt nichts.
+                $failed = $failed || !$this->tableOfQueryExists($pdo, $query);
                 error_log('SchemaManager::createTables() failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));
             }
         }
@@ -2781,7 +2796,9 @@ class SchemaManager
         (new MigrationManager($this->db))->run();
         $this->ensureContentColumns();
         $this->ensureRuntimeSchema();
-        $this->markRuntimeSchemaDone();
+        if (!$failed) {
+            $this->markRuntimeSchemaDone();
+        }
 
         // Standard-Admin anlegen falls noch kein Admin existiert
         $this->createDefaultAdmin();
@@ -2793,8 +2810,29 @@ class SchemaManager
                 error_log('SchemaManager: Cache-Verzeichnis konnte nicht erstellt werden: ' . $cacheDir);
             }
         }
+        if ($failed) {
+            // 4.4.6: Mit den Flags gälte ein unvollständiges Schema dauerhaft als fertig (Konten-Tabelle fehlt, Seite antwortet 200).
+            @file_put_contents($this->getRetryFlagFile(), date('Y-m-d H:i:s'));
+
+            return;
+        }
+        @unlink($this->getRetryFlagFile());
         if (file_put_contents($flagFile, date('Y-m-d H:i:s')) === false) {
             error_log('SchemaManager: Flag-Datei konnte nicht geschrieben werden: ' . $flagFile);
+        }
+    }
+
+    private function tableOfQueryExists(\PDO $pdo, string $query): bool
+    {
+        if (preg_match('/^\s*CREATE TABLE IF NOT EXISTS\s+`?([a-z0-9_]+)`?/i', $query, $match) !== 1) {
+            return false;
+        }
+        try {
+            $pdo->query("SELECT 1 FROM `{$match[1]}` LIMIT 0")->closeCursor();
+
+            return true;
+        } catch (PDOException) {
+            return false;
         }
     }
 

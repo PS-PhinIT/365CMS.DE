@@ -92,7 +92,7 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                                             <input type="checkbox" class="form-check-input" name="is_active" value="1"<?= $whEndpoint['is_active'] ? ' checked' : '' ?>>
                                             <span class="form-check-label">Aktiv (setzt den Fehlerzähler zurück)</span>
                                         </label>
-                                        <div class="form-hint">Fehlschläge in Folge: <?= (int) $whEndpoint['consecutive_failures'] ?> (bei 20 wird automatisch deaktiviert).</div>
+                                        <div class="form-hint">Fehlschläge in Folge: <?= (int) $whEndpoint['consecutive_failures'] ?> (ab 20 über mindestens 24 Stunden wird automatisch deaktiviert).</div>
                                     </div>
                                 </div>
                                 <button type="submit" class="btn btn-primary mt-3">Speichern</button>

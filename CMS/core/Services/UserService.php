@@ -389,6 +389,9 @@ class UserService {
         }
         
         if ($hard_delete) {
+            // 4.4.6: zuerst die Abos bei Stripe/Mollie beenden, danach fehlen Konto und Abo-ID; ein Löschantrag hat das
+            // schon getan. Scheitert es, wird trotzdem gelöscht und ein Alarm nennt das Abo.
+            Payments\PaymentService::getInstance()->endRecurringForUser($user_id);
             if ($fireErasureHooks) {
                 $matchEmail = '';
                 try {
@@ -425,6 +428,14 @@ class UserService {
                 UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, $user_id);
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.
+            }
+            // 4.4.6: Wartende Forenbenachrichtigungen an das gelöschte Konto (Newsletter und Feeds verwerfen ihre Mails selbst).
+            try {
+                if ((string) ($user->email ?? '') !== '') {
+                    MailQueueService::getInstance()->discardPending(['community'], (string) $user->email);
+                }
+            } catch (\Throwable) {
+                // Ohne Warteschlange gibt es nichts zu verwerfen.
             }
             // Audit 4.3.6 (PRIV-05, F8-11): Upload-Ordner des Mitglieds samt Medienzeilen; zuerst über die Mediathek
             // (Bildfassungen, Metadaten), den Rest räumt der Eraser selbst.

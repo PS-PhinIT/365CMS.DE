@@ -13,6 +13,7 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\DataRetentionService;
 use CMS\Services\PublicApi\ApiClientService;
+use CMS\Services\PublicApi\ApiMediaReader;
 use CMS\Services\Retention\RetentionRule;
 
 if (!defined('ABSPATH')) {
@@ -26,6 +27,11 @@ final class PublicApiHooks
     public static function register(): void
     {
         Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRule'], 20);
+        // 4.4.6: Dateiliste der API neu bilden, nachdem der Verwendungsindex (Priorität 70) den Inhalt gelesen hat.
+        foreach (['cms_after_post_save', 'cms_after_page_save', 'cms_after_content_entry_save', 'cms_after_translation_save', 'cms_after_post_copy_de_to_en',
+            'cms_after_page_copy_de_to_en', 'post_deleted', 'page_deleted', 'content_entry_deleted', 'cms_content_type_saved', 'cms_content_type_deleted'] as $hook) {
+            Hooks::addAction($hook, [ApiMediaReader::class, 'forgetPaths'], 75);
+        }
         foreach (['dsgvo_delete_data', 'cms_user_deleted'] as $hook) {
             Hooks::addAction($hook, static function (mixed $userId = 0): void {
                 try {
