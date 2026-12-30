@@ -314,7 +314,7 @@ $isEnglishEditorView = $editorLocale === 'en';
             $pageTwitterCardValue = (string)($seoMeta['twitter_card'] ?? 'summary_large_image');
             $pageSchemaTypeValue = (string)($seoMeta['schema_type'] ?? 'WebPage');
             $pageSitemapPriorityValue = (string)($seoMeta['sitemap_priority'] ?? '');
-            $pageSitemapChangefreqValue = (string)($seoMeta['sitemap_changefreq'] ?? 'weekly');
+            $pageSitemapChangefreqValue = (string)(($seoMeta['sitemap_changefreq'] ?? '') ?: 'weekly');
             $pageHreflangGroupValue = (string)($seoMeta['hreflang_group'] ?? '');
             $pageEditorDraftKey = $isNew
                 ? substr(hash('sha256', 'page:' . ($pageTitleValue !== '' ? $pageTitleValue : microtime((bool) true)) . ':' . session_id()), 0, 12)

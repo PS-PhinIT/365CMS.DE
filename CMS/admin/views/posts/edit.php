@@ -236,7 +236,7 @@ $twitterImage = htmlspecialchars((string)($seoMeta['twitter_image'] ?? ''));
 $twitterCard = htmlspecialchars((string)($seoMeta['twitter_card'] ?? 'summary_large_image'));
 $schemaType = htmlspecialchars((string)($seoMeta['schema_type'] ?? 'Article'));
 $sitemapPriority = htmlspecialchars((string)($seoMeta['sitemap_priority'] ?? ''));
-$sitemapChangefreq = htmlspecialchars((string)($seoMeta['sitemap_changefreq'] ?? 'monthly'));
+$sitemapChangefreq = htmlspecialchars((string)(($seoMeta['sitemap_changefreq'] ?? '') ?: 'monthly'));
 $hreflangGroup = htmlspecialchars((string)($seoMeta['hreflang_group'] ?? ''));
 $hasGermanVariant = trim((string)($post['title'] ?? '')) !== ''
     || trim((string)($post['content'] ?? '')) !== ''

@@ -110,7 +110,7 @@ final class PostDraftProvider implements DraftProvider
             'robots_index', 'robots_follow', SponsoredContentService::FIELD_ENABLED => empty($value) ? '0' : '1',
             // Nichts gespeichert heißt Standard; das Formular schickt ihn ausgeschrieben.
             'schema_type' => SeoSchemaRenderer::effectiveTypeFor(is_scalar($value) ? (string) $value : '', self::TYPE),
-            'sitemap_changefreq' => DraftFields::comparable($value) ?: 'always',
+            'sitemap_changefreq' => DraftFields::comparable($value) ?: 'monthly',
             'twitter_card' => DraftFields::comparable($value) ?: 'summary_large_image',
             default => DraftFields::comparable($value),
         };

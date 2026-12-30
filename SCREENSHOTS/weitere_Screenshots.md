@@ -8,6 +8,11 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 ## 4.5.0 (in Vorbereitung)
 
 Beispieldaten. Neue Links sind im Block-Editor auf „Nicht folgen“ (`nofollow`) voreingestellt.
+Änderungen an veröffentlichten Beiträgen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.
+
+| Arbeitsfassung im Beitrag | Unterschiede ansehen | Rückfrage je Feld | Kennzeichen in der Liste |
+|:---:|:---:|:---:|:---:|
+| ![Beitrag mit gespeicherter Arbeitsfassung](365CMS-Arbeitsfassung_1.png) | ![Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung](365CMS-Arbeitsfassung_2.png) | ![Rückfrage, welcher von zwei geänderten Titeln gilt](365CMS-Arbeitsfassung_3.png) | ![Beitragsliste mit dem Zusatz Arbeitsfassung beim Status](365CMS-Arbeitsfassung_4.png) |
 
 | Befehlspalette (Strg+K) | Suche in der Palette | Link-Eigenschaften |
 |:---:|:---:|:---:|
