@@ -33,6 +33,7 @@ final class SeoSitemapService
     public function __construct(
         private readonly DatabaseInterface $db,
         private readonly LoggerInterface $logger,
+        HttpClient $httpClient, // ungenutzt; bleibt für Aufrufer außerhalb des Kerns
         private readonly string $prefix,
         private readonly SeoMetaService $metaService
     ) {

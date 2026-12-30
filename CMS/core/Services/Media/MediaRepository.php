@@ -39,6 +39,7 @@ final class MediaRepository
 
     public function __construct(
         private readonly string $uploadPath,
+        string $uploadUrl, // ungenutzt; bleibt für Aufrufer außerhalb des Kerns
         private readonly string $metaFile,
         private readonly array $systemFolders,
         ?LoggerInterface $logger = null

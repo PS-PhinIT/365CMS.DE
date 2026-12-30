@@ -58,7 +58,7 @@ class SEOService
         $prefix = $db->getPrefix();
 
         $this->metaService = new SeoMetaService($db, $prefix);
-        $this->sitemapService = new SeoSitemapService($db, $logger, $prefix, $this->metaService);
+        $this->sitemapService = new SeoSitemapService($db, $logger, HttpClient::getInstance(), $prefix, $this->metaService);
         $this->auditService = new SeoAuditService($db, $prefix);
     }
 

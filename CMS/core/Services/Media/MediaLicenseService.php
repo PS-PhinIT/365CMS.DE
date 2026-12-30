@@ -615,6 +615,7 @@ final class MediaLicenseService
     {
         return $this->repository ??= new MediaRepository(
             rtrim((string) UPLOAD_PATH, '/\\'),
+            rtrim((string) UPLOAD_URL, '/\\'),
             self::metaFile(),
             self::SYSTEM_FOLDERS
         );

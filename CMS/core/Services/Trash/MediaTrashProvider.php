@@ -903,6 +903,7 @@ final class MediaTrashProvider implements TrashProvider
     {
         return $this->repository ??= new MediaRepository(
             $this->uploadRoot,
+            rtrim(defined('UPLOAD_URL') ? (string) UPLOAD_URL : '/uploads', '/\\'),
             ABSPATH . 'config/media-meta.json',
             self::SYSTEM_FOLDERS,
             Logger::instance()->withChannel('media.trash')

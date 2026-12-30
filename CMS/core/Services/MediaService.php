@@ -114,7 +114,7 @@ class MediaService {
         $this->metaFile = ABSPATH . 'config/media-meta.json';
         $this->logger = Logger::instance()->withChannel('media.service');
 
-        $this->repository = new MediaRepository($this->uploadPath, $this->metaFile, $this->systemFolders, $this->logger);
+        $this->repository = new MediaRepository($this->uploadPath, $this->uploadUrl, $this->metaFile, $this->systemFolders, $this->logger);
         $this->imageProcessor = new ImageProcessor();
         $this->uploadHandler = new UploadHandler(
             $this->uploadPath,
