@@ -26,6 +26,7 @@ if (!class_exists('CMS\\Hooks')) {
         public static function doAction(string $tag, ...$args): void { self::$actions[] = [$tag, $args]; }
     }');
 }
+require_once $root . 'core/Services/Security/LeakedPasswordService.php';
 require_once $root . 'core/Services/Security/PasswordPolicyService.php';
 require_once $root . 'core/Security.php';
 

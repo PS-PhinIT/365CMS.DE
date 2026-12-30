@@ -66,6 +66,9 @@ final class PasswordPolicyService
     /** @var \Closure(): int */
     private \Closure $clock;
 
+    /** @var \Closure(string): bool Passwort aus einer Sammlung geleakter Passwörter? */
+    private \Closure $leakedChecker;
+
     public static function getInstance(): self
     {
         return self::$instance ??= new self();
@@ -74,7 +77,7 @@ final class PasswordPolicyService
     /**
      * Alle Abhängigkeiten sind für Tests injizierbar; ohne Angabe gelten Einstellungen und Datenbank des Cores.
      *
-     * @param array<string, \Closure> $overrides settings, history, currentHash, changedAt, historyWriter, clock
+     * @param array<string, \Closure> $overrides settings, history, currentHash, changedAt, historyWriter, clock, leaked
      */
     public function __construct(array $overrides = [])
     {
@@ -133,6 +136,8 @@ final class PasswordPolicyService
             }
         };
         $this->clock = $overrides['clock'] ?? static fn(): int => time();
+        $this->leakedChecker = $overrides['leaked'] ?? static fn (#[\SensitiveParameter] string $password): bool
+            => LeakedPasswordService::enabled() && LeakedPasswordService::getInstance()->isLeaked($password);
     }
 
     /**
@@ -229,7 +234,7 @@ final class PasswordPolicyService
         ]);
         SettingsService::getInstance()->setMany(self::SETTINGS_GROUP, array_map(
             static fn(int|bool $value): string => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
-            $values
+            $values + [LeakedPasswordService::SETTING => !empty($input[LeakedPasswordService::SETTING])]
         ));
 
         return $values;
@@ -305,7 +310,12 @@ final class PasswordPolicyService
     {
         $evaluation = $this->evaluate($password, $userId);
 
-        return $evaluation['valid'] ? true : (string) ($evaluation['message'] ?? 'Die Passwort-Richtlinie ist nicht erfüllt.');
+        if (!$evaluation['valid']) {
+            return (string) ($evaluation['message'] ?? 'Die Passwort-Richtlinie ist nicht erfüllt.');
+        }
+
+        // 4.4.3 (V50-55): zuletzt, weil der Abgleich einen fremden Dienst fragt.
+        return ($this->leakedChecker)($password) ? LeakedPasswordService::MESSAGE : true;
     }
 
     /**

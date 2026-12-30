@@ -15,6 +15,9 @@ if (!defined('ABSPATH')) {
  * @var list<string> $mfaPolicyEnforced
  * @var bool $mfaPolicyOwnFactor
  * @var string $mfaPolicyCsrfToken
+ * @var bool $passwordPolicyLeaked
+ * @var string $loginNotifyMode
+ * @var string $loginNotifyCsrfToken
  * @var array{auto_pause:bool,emergency_mail:bool,recipient:string} $faultProtection
  * @var string $faultProtectionCsrfToken
  */
@@ -148,6 +151,11 @@ $secTimeout = $securityThresholds['timeout'];
                             </label>
                         <?php endforeach; ?>
                     </fieldset>
+                    <label class="form-check mt-3">
+                        <input class="form-check-input" type="checkbox" name="check_leaked" value="1"<?= $passwordPolicyLeaked ? ' checked' : '' ?>>
+                        <span class="form-check-label"><?= $secT('password_policy.check_leaked') ?></span>
+                        <span class="form-check-description"><?= $secT('password_policy.check_leaked_hint') ?></span>
+                    </label>
                     <p class="form-hint mt-3 mb-0"><?= $secT('password_policy.scope_hint') ?></p>
                 </div>
                 <div class="card-footer text-end">
@@ -176,6 +184,30 @@ $secTimeout = $securityThresholds['timeout'];
                         <?php endforeach; ?>
                     </fieldset>
                     <p class="form-hint mt-3 mb-0"><?= $secT('mfa_policy.factors_hint') ?></p>
+                </div>
+                <div class="card-footer text-end">
+                    <button class="btn btn-primary" type="submit"><?= $secEsc((string) __('Save Changes')) ?></button>
+                </div>
+            </form>
+
+            <form method="post" action="/admin/settings?tab=security" class="card mt-3" id="login-notify">
+                <input type="hidden" name="csrf_token" value="<?= $secEsc($loginNotifyCsrfToken) ?>">
+                <input type="hidden" name="form" value="login_notify">
+                <div class="card-header">
+                    <h2 class="card-title"><?= $secT('login_notify.heading') ?></h2>
+                </div>
+                <div class="card-body">
+                    <p class="text-secondary"><?= $secT('login_notify.intro') ?></p>
+                    <fieldset>
+                        <legend class="form-label"><?= $secT('login_notify.legend') ?></legend>
+                        <?php foreach (\CMS\Services\Security\KnownDeviceService::MODES as $notifyMode): ?>
+                            <label class="form-check">
+                                <input class="form-check-input" type="radio" name="mode" value="<?= $notifyMode ?>"<?= $loginNotifyMode === $notifyMode ? ' checked' : '' ?>>
+                                <span class="form-check-label"><?= $secT('login_notify.mode.' . $notifyMode) ?></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </fieldset>
+                    <p class="form-hint mb-0"><?= $secT('login_notify.hint') ?></p>
                 </div>
                 <div class="card-footer text-end">
                     <button class="btn btn-primary" type="submit"><?= $secEsc((string) __('Save Changes')) ?></button>

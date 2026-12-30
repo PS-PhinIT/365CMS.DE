@@ -14,7 +14,7 @@ use CMS\Auth;
 use CMS\Security;
 use CMS\Services\CoreModuleService;
 
-const CMS_ADMIN_SECURITY_AUDIT_ALLOWED_ACTIONS = ['run_audit', 'clear_log', 'save_log_retention'];
+const CMS_ADMIN_SECURITY_AUDIT_ALLOWED_ACTIONS = ['run_audit', 'clear_log', 'save_log_retention', 'verify_files', 'accept_files', 'reset_files'];
 
 function cms_admin_security_audit_normalize_action(mixed $action): string
 {
@@ -49,6 +49,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
             case 'save_log_retention':
                 $result = $module->saveLogRetention($_POST);
+                break;
+            case 'verify_files':
+            case 'accept_files':
+            case 'reset_files':
+                $result = $module->fileIntegrityAction($action, $_POST);
                 break;
             default:
                 $result = ['success' => false, 'error' => 'Unbekannte Aktion.'];

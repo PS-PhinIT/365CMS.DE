@@ -667,6 +667,10 @@ class MemberService
      */
     private function filterExportableUserMeta(array $meta): array
     {
+        if (isset($meta[\CMS\Services\Security\KnownDeviceService::META_KEY])) {
+            $meta[\CMS\Services\Security\KnownDeviceService::META_KEY] = \CMS\Services\Security\KnownDeviceService::exportValue($meta[\CMS\Services\Security\KnownDeviceService::META_KEY]);
+        }
+
         return array_filter(
             $meta,
             static fn (int|string $key): bool => preg_match('/^(?:mfa_|2fa_|ldap_|passkey)|token|secret|password|passwd|hash|nonce|backup_code|api_key/i', (string) $key) !== 1,

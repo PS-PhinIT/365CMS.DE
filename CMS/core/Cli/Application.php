@@ -160,6 +160,7 @@ final class Application
             'media:repair-paths' => new Commands\MediaRepairPathsCommand(), // Audit 4.3.6 FILES-01
             'media:repair-references' => new Commands\MediaRepairReferencesCommand(), // 4.3.11
             'backup:run-due' => new Commands\BackupRunDueCommand(), // 4.4.0 V44-07
+            'files:verify' => new Commands\FilesVerifyCommand(), // 4.4.3 V50-54
             'plugin:list' => new Commands\PluginListCommand(), // 4.4.3 V50-56
             'plugin:pause' => new Commands\PluginPauseCommand(true),
             'plugin:resume' => new Commands\PluginPauseCommand(false),

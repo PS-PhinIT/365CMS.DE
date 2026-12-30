@@ -68,6 +68,7 @@ Verwenden Sie ein einzigartiges Passwort, aktivieren Sie TOTP/MFA oder einen Pas
 - **Microsoft-Konto:** Verknüpfen (`sso_link`) und Trennen (`sso_unlink`) mit aktuellem Passwort, sofern Entra-ID-SSO eingerichtet ist.
 - **Aktive Sitzungen:** Liste der eigenen Sessions (Gerät, IP, letzte Aktivität).
 - **Überall sonst abmelden** (`sessions_revoke_all`): beendet nach Eingabe des aktuellen Passworts alle anderen Browser-Sitzungen und macht ausgestellte API-Tokens ungültig; das Passwort bleibt unverändert.
+- **Bekannte Geräte** (seit 4.4.3): Liste der wiedererkannten Browser mit erster und letzter Anmeldung; `device_forget` entfernt einen Eintrag. Meldet sich dieser Browser erneut an, gilt er wieder als neu. Das Entfernen beendet keine Sitzung, dafür ist „Überall sonst abmelden“ da.
 
 ### E-Mail-Adresse ändern (`/member/profile`)
 

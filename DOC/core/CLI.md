@@ -215,6 +215,7 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4/4.3-DE
 
 | Befehl | Art | Optionen | Wirkung |
 |---|---|---|---|
+| `files:verify` | S | `--online` | seit 4.4.3: Dateien gegen die Prüfsummen des Release prüfen ([SECURITY-AUDIT.md](../admin/security/SECURITY-AUDIT.md#dateien-gegen-das-release-prüfen-seit-443)), Ergebnis speichern und Alarm melden. Exit 1 bei Abweichungen, 0 ohne Prüfsummenliste (Git). `--online` vergleicht zusätzlich die Liste mit dem veröffentlichten Wert |
 | `plugin:list` | L | – | seit 4.4.3: eingeschaltete Plugins mit Pause (`paused`, `paused_since`, `reason`) und letztem Absturz (`last_crash`, `last_error`); Zeiten in UTC |
 | `plugin:pause` | S | `<plugin>` | seit 4.4.3: Plugin pausieren wie *Plugins → Pausieren* ([Fehlerschutz](../admin/plugins/PLUGINS.md#fehlerschutz-und-abgesicherter-modus-seit-443)). Mit `--no-plugins` auch, wenn ein Plugin die Konsole am Start hindert. Nicht eingeschaltet: Exit 1 |
 | `plugin:resume` | S | `<plugin>` | seit 4.4.3: Pause aufheben |

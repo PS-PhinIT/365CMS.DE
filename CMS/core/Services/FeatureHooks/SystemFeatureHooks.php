@@ -36,6 +36,14 @@ final class SystemFeatureHooks
 {
     public static function register(): void
     {
+        // 4.4.3 (V50-55): Nach einer Passwortänderung gelten andere Geräte wieder als neu.
+        Hooks::addAction('cms_password_changed', static function (mixed $userId = 0): void {
+            \CMS\Services\Security\KnownDeviceService::getInstance()->keepOnlyCurrent((int) $userId);
+        });
+        // 4.4.3 (V50-54): tägliche Dateiprüfung; ohne Prüfsummenliste (Git-Checkout) endet sie sofort.
+        Hooks::addAction('cms_cron_daily', static function (): void {
+            \CMS\Services\Security\FileIntegrityService::getInstance()->run();
+        });
         Hooks::addAction('cms_init_admin', [self::class, 'registerRetentionRules'], 5);
         Hooks::addAction('cms_cron_daily', [self::class, 'registerRetentionRules'], 1);
         // 4.3.4 (NEW-BC-01): auch für `retention:run` auf der Konsole und jeden anderen Leser der Regeln.

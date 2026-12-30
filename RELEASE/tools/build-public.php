@@ -274,6 +274,11 @@ foreach ((array) ($catalog['items'] ?? []) as $item) {
     }
 }
 $release = readJson($releaseDir . '/365CMS-' . $coreVersion . '-update.json');
+// 4.4.3 (V50-54): core/365cms/checksums/<version>.txt nennt je Version die SHA-256 der Prüfsummenliste im Paket. Ältere Werte bleiben.
+$checksumValues = [];
+foreach (glob($finalOutDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums/*.txt') ?: [] as $file) {
+    $checksumValues[basename($file)] = (string) file_get_contents($file);
+}
 $updateSource = $releaseDir . '/365CMS-' . $coreVersion . '-update.zip';
 $fullSource = $releaseDir . '/365CMS-' . $coreVersion . '-full.zip';
 if (!is_file($updateSource)) {
@@ -440,6 +445,16 @@ writeJson($outDir . '/index.json', [
         'themes' => array_values($collections['theme']),
     ],
 ]);
+
+$packageZip = new ZipArchive();
+$checksumList = $packageZip->open($updateSource) === true ? $packageZip->getFromName('CMS/core/checksums.sha256') : false;
+if (is_string($checksumList)) {
+    $checksumValues[$coreVersion . '.txt'] = hash('sha256', $checksumList) . "\n";
+}
+foreach ($checksumValues as $name => $value) {
+    @mkdir($outDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums', 0775, true);
+    file_put_contents($outDir . '/core/' . PUBLIC_CMS_SLUG . '/checksums/' . $name, $value);
+}
 
 // Prüfsummen aller erzeugten Dateien
 $files = [];

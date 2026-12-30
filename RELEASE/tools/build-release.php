@@ -40,6 +40,8 @@ const RELEASE_RUNTIME_DIRS = ['config', 'logs', 'uploads', 'backups', 'cache', '
 const RELEASE_GUARD_FILES = ['.htaccess', 'index.html', '.gitkeep', '.gitignore'];
 /** Dateien einer einzelnen Website: im Repository erlaubt, in keinem Paket (würden die Datei der Installation überschreiben). */
 const RELEASE_SITE_FILES = ['CMS/robots.txt'];
+/** Nur in den Paketen, nicht im Repository (4.4.3, V50-54). */
+const RELEASE_CHECKSUMS = 'CMS/core/checksums.sha256';
 const RELEASE_ROOT_FILES = ['README.md', 'Changelog.md', 'LICENSE', 'CODE_OF_CONDUCT.md'];
 
 $options = getopt('', ['ref:', 'out:', 'check:']);
@@ -202,6 +204,11 @@ function releaseEntries(array $files, string $version, string $manifestJson, str
     $update = [];
     $full = [];
     $prefix = '365CMS-' . $version . '/';
+    // 4.4.3 (V50-54): Prüfsummen aller Dateien des Update-Pakets für die Dateiprüfung im Admin. Ältere Versionen haben keine.
+    if (version_compare($version, '4.4.3', '>=')) {
+        $files[RELEASE_CHECKSUMS] = releaseChecksumList($files, $version);
+        ksort($files, SORT_STRING);
+    }
     foreach ($files as $path => $content) {
         if (releaseInUpdate($path)) {
             $update[$path] = $content;
@@ -217,6 +224,26 @@ function releaseEntries(array $files, string $version, string $manifestJson, str
     ksort($full, SORT_STRING);
 
     return ['update' => $update, 'full' => $full];
+}
+
+/**
+ * Liste im Format von `sha256sum`, Pfade ab dem CMS-Verzeichnis, letzte Zeile mit der Version. Gelesen von
+ * `CMS\Services\Security\FileIntegrityService`.
+ *
+ * @param array<string, string> $files
+ */
+function releaseChecksumList(array $files, string $version): string
+{
+    unset($files[RELEASE_CHECKSUMS]);
+    ksort($files, SORT_STRING);
+    $lines = '';
+    foreach ($files as $path => $content) {
+        if (releaseInUpdate($path)) {
+            $lines .= hash('sha256', $content) . '  ' . substr($path, 4) . "\n";
+        }
+    }
+
+    return $lines . '# 365CMS ' . $version . "\n";
 }
 
 function releaseBuild(string $root, string $ref, string $out): string

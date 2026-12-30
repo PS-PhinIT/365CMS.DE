@@ -1963,6 +1963,7 @@ class Auth
 
         Database::instance()->update('users', ['last_login' => date('Y-m-d H:i:s')], ['id' => $user->id]);
         $this->currentUser = $user;
+        Services\Security\KnownDeviceService::getInstance()->recordLogin((int) $user->id, (string) ($user->role ?? 'member'));
     }
 
     private function getConfiguredSessionLifetime(string $role): int

@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Services\Security\FileIntegrityService;
 use CMS\Logger;
 
 class SecurityAuditModule
@@ -48,6 +49,7 @@ class SecurityAuditModule
             'stats'   => $this->summarizeChecks($checks),
             'audit_log' => $this->fetchRecentAuditLog(),
             'log_retention' => $this->getLogRetention(),
+            'files' => ['result' => FileIntegrityService::getInstance()->lastResult(), 'accepted' => count(FileIntegrityService::getInstance()->accepted())],
         ];
     }
 
@@ -123,6 +125,50 @@ class SecurityAuditModule
         );
 
         return ['success' => true, 'message' => "Audit abgeschlossen. {$stats['critical']} kritische Probleme gefunden."];
+    }
+
+    /**
+     * Dateiprüfung (4.4.3, V50-54): prüfen, gemeldete Abweichungen übernehmen, übernommene zurücksetzen.
+     *
+     * @param array<string, mixed> $post
+     * @return array{success: bool, message?: string, error?: string}
+     */
+    public function fileIntegrityAction(string $action, array $post): array
+    {
+        if (!$this->canAccess()) {
+            return ['success' => false, 'error' => 'Sie dürfen diese Prüfung nicht ausführen.'];
+        }
+        $service = FileIntegrityService::getInstance();
+        if ($action === 'accept_files') {
+            $paths = array_values(array_filter(is_array($post['files'] ?? null) ? $post['files'] : [], 'is_string'));
+            $count = $service->accept($paths);
+
+            return $count > 0
+                ? ['success' => true, 'message' => $count . ' Abweichung(en) übernommen. Sie gelten, bis sich die Datei erneut ändert.']
+                : ['success' => false, 'error' => 'Keine Datei ausgewählt.'];
+        }
+        if ($action === 'reset_files') {
+            $service->resetAccepted();
+
+            return ['success' => true, 'message' => 'Übernommene Abweichungen zurückgesetzt und neu geprüft.'];
+        }
+        $result = $service->run();
+        if ($result['state'] === FileIntegrityService::STATE_NO_LIST) {
+            return ['success' => true, 'message' => 'Diese Installation hat keine Prüfsummenliste (aus dem Git installiert oder älter als 4.4.3).'];
+        }
+        if ($result['state'] === FileIntegrityService::STATE_VERSION) {
+            return ['success' => false, 'error' => 'Die Prüfsummenliste gehört zu Version ' . $result['version'] . '. Bitte alle Dateien des Updates vollständig übertragen.'];
+        }
+        $list = $service->verifyList();
+        if ($list === 'mismatch') {
+            return ['success' => false, 'error' => 'Die Prüfsummenliste selbst weicht vom veröffentlichten Release ab. Das Ergebnis ist nicht verlässlich; bitte die Dateien von außen prüfen.'];
+        }
+        $note = $list === 'match' ? ' Die Prüfsummenliste entspricht dem veröffentlichten Release.' : ' Der veröffentlichte Wert der Prüfsummenliste war nicht abrufbar.';
+        $count = array_sum($result['counts']);
+
+        return $count === 0
+            ? ['success' => true, 'message' => $result['files'] . ' Dateien geprüft, keine Abweichung.' . $note]
+            : ['success' => false, 'error' => $result['files'] . ' Dateien geprüft, ' . $count . ' Abweichung(en).' . $note];
     }
 
     public function clearLog(): array

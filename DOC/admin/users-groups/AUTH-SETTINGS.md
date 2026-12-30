@@ -59,6 +59,8 @@ Den vollen Schutz gegen das Ausprobieren von Adressen gibt es nur mit aktiver E-
 | Verzögerung je Konto | `Auth::accountFailureDelaySeconds()` (Aktion `login_account`) | nach 5 Fehlversuchen in 15 min: 1, 2, 4, 8, 16, max. 30 s je weiterem Versuch, unabhängig von der IP; ein richtiges Passwort setzt den Zähler zurück. Seit 4.1.0 ohne `sleep()`: Der erste Versuch startet die Wartezeit in der eigenen Session und antwortet sofort mit „Bitte versuchen Sie es in N Sekunden erneut.“, nach Ablauf ist genau eine Passwortprüfung frei (10 Minuten gültig). Dritte können diese Freigabe nicht verschieben |
 | Passwort-Mindestlänge | Passwort-Richtlinie (`PasswordPolicyService`, seit 4.1.0 unter *Einstellungen → Sicherheit* einstellbar) | 12 |
 | Zeichenklassen | Passwort-Richtlinie | Groß-, Kleinbuchstabe, Ziffer, Sonderzeichen |
+| Geleakte Passwörter | Passwort-Richtlinie, seit 4.4.3 | gesperrt (abschaltbar) |
+| Hinweis bei neuem Gerät | *Einstellungen → Sicherheit*, seit 4.4.3 | alle Rollen außer „Mitglied“ |
 | Session Admin | Option `perf_session_timeout_admin` | 8 Stunden |
 | Session Mitglied | Option `perf_session_timeout_member` | 30 Tage |
 

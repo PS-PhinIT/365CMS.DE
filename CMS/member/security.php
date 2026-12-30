@@ -17,6 +17,9 @@ $pageAssets = [];
 $securityData = $controller->getSecurityPageData();
 $security = is_array($securityData['security'] ?? null) ? $securityData['security'] : [];
 $sessions = is_array($securityData['sessions'] ?? null) ? $securityData['sessions'] : [];
+// 4.4.3 (V50-55): null, wenn die Überwachung für die Rolle aus ist.
+$knownDeviceService = \CMS\Services\Security\KnownDeviceService::getInstance();
+$knownDevices = $knownDeviceService->appliesTo((string) (\CMS\Auth::instance()->currentUser()->role ?? '')) ? $knownDeviceService->devices($controller->getUserId()) : null;
 $credentials = is_array($securityData['credentials'] ?? null) ? $securityData['credentials'] : [];
 $passkeyPayload = is_array($securityData['passkey_payload'] ?? null) ? $securityData['passkey_payload'] : ['available' => false, 'options_json' => '{}'];
 $totpSetup = is_array($securityData['totp_setup'] ?? null) ? $securityData['totp_setup'] : null;
@@ -352,6 +355,48 @@ include __DIR__ . '/partials/header.php';
                 <p class="text-secondary small mt-2 mb-0"><?= $e($t('member.security.revoke_hint')) ?></p>
             </div>
         </section>
+
+        <?php if ($knownDevices !== null): ?>
+        <section class="card" aria-labelledby="member-devices-title">
+            <div class="card-header"><h2 class="card-title" id="member-devices-title"><?= $e($t('member.security.devices')) ?></h2></div>
+            <div class="table-responsive">
+                <table class="table card-table table-vcenter">
+                    <caption class="visually-hidden"><?= $e($t('member.security.devices')) ?></caption>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= $e($t('member.security.device')) ?></th>
+                            <th scope="col"><?= $e($t('member.security.device_first')) ?></th>
+                            <th scope="col"><?= $e($t('member.security.device_last')) ?></th>
+                            <th scope="col"><span class="visually-hidden"><?= $e($t('member.security.device_actions')) ?></span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php if ($knownDevices === []): ?>
+                            <tr><td colspan="4" class="text-secondary"><?= $e($t('member.security.devices_empty')) ?></td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($knownDevices as $device): ?>
+                            <tr>
+                                <td><?= $e($device['label']) ?>
+                                    <?php if ($device['current']): ?><span class="badge bg-green-lt ms-1"><?= $e($t('member.security.this_device')) ?></span><?php endif; ?>
+                                </td>
+                                <td><?= $e(MemberI18n::formatDate(date('Y-m-d H:i:s', $device['first']))) ?></td>
+                                <td><?= $e(MemberI18n::formatDate(date('Y-m-d H:i:s', $device['last']))) ?></td>
+                                <td class="text-end">
+                                    <form method="post" action="">
+                                        <input type="hidden" name="action" value="device_forget">
+                                        <input type="hidden" name="device" value="<?= $e($device['id']) ?>">
+                                        <input type="hidden" name="csrf_token" value="<?= $e($controller->csrfToken('security_sessions')) ?>">
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="<?= $e($t('member.security.device_forget') . ': ' . $device['label']) ?>"><?= $e($t('member.security.device_forget')) ?></button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer text-secondary small"><?= $e($t('member.security.devices_hint')) ?></div>
+        </section>
+        <?php endif; ?>
     </div>
 </div>
 <?php include __DIR__ . '/partials/footer.php';

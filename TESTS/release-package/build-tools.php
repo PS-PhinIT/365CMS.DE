@@ -105,6 +105,28 @@ T::run('Audit 4.3.6 UPD-09 (ohne Git): build-release.php --check an einem erzeug
     };
     $build = $tool(['--ref=v' . $v, '--out=' . $out]);
     T::check($build['code'] === 0 && is_file($out . '/365CMS-' . $v . '-update.zip') && is_file($out . '/365CMS-' . $v . '-full.zip'), 'Release aus dem erzeugten Stand gebaut', $build['output']);
+    // 4.4.3 (V50-54): Prüfsummenliste in beiden Paketen, vollständig, ohne sich selbst.
+    $lists = [];
+    foreach (['update' => 'CMS/', 'full' => '365CMS-' . $v . '/CMS/'] as $kind => $prefix) {
+        $zip = new ZipArchive();
+        $zip->open($out . '/365CMS-' . $v . '-' . $kind . '.zip');
+        $lists[$kind] = (string) $zip->getFromName($prefix . 'core/checksums.sha256');
+        if ($kind === 'update') {
+            $expected = [];
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $name = (string) $zip->getNameIndex($i);
+                if (str_starts_with($name, 'CMS/') && !str_ends_with($name, '/') && $name !== 'CMS/core/checksums.sha256') {
+                    $expected[] = hash('sha256', (string) $zip->getFromIndex($i)) . '  ' . substr($name, 4);
+                }
+            }
+        }
+        $zip->close();
+    }
+    $listed = array_filter(explode("\n", $lists['update']), static fn (string $line): bool => $line !== '' && $line[0] !== '#');
+    sort($expected);
+    sort($listed);
+    T::check($expected !== [] && $expected === $listed && str_ends_with($lists['update'], '# 365CMS ' . $v . "\n"), 'Prüfsummenliste nennt jede Datei des Update-Pakets', $lists['update']);
+    T::check($lists['full'] === $lists['update'], 'Vollpaket enthält dieselbe Liste');
     $updateHash = (string) @hash_file('sha256', $out . '/365CMS-' . $v . '-update.zip');
     $localManifest = $out . '/365CMS-' . $v . '-update.json';
     $feed = $out . '/PUBLIC/core/365cms/update.json';
