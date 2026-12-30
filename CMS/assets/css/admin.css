@@ -7624,3 +7624,13 @@ body.admin-body .admin-section-toolbar__actions {
 .cms-media-edit__crop > [data-corner="se"] { top: 100%; left: 100%; cursor: nwse-resize; }
 .cms-media-edit__focus[hidden],
 .cms-media-edit__crop[hidden] { display: none; }
+
+/* Strukturierte Daten am Inhaltstyp (4.4.2): nur die Angaben der gewählten Art zeigen */
+@supports selector(:has(a)) {
+    .ct-schema:not(:has(option[value="LocalBusiness"]:checked)) .ct-schema__map[data-schema="LocalBusiness"],
+    .ct-schema:not(:has(option[value="Event"]:checked)) .ct-schema__map[data-schema="Event"],
+    .ct-schema:not(:has(option[value="JobPosting"]:checked)) .ct-schema__map[data-schema="JobPosting"],
+    .ct-schema:not(:has(option[value="Product"]:checked)) .ct-schema__map[data-schema="Product"] {
+        display: none;
+    }
+}

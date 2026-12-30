@@ -124,6 +124,24 @@ $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
                 </div>
             </div>
 
+            <?php if (($ceData['schema'] ?? null) !== null): ?>
+                <div class="card mb-4">
+                    <div class="card-header"><h3 class="card-title">Strukturierte Daten</h3></div>
+                    <div class="card-body">
+                        <p class="mb-1"><?= $ceE(\CMS\Services\SEO\EntrySchema::TYPES[$ceData['schema']['type']][0]) ?>:
+                            <?php if ($ceData['schema']['missing'] === []): ?>
+                                <span class="badge bg-green-lt">vollständig</span>
+                            <?php else: ?>
+                                <span class="badge bg-yellow-lt">unvollständig</span>
+                            <?php endif; ?>
+                        </p>
+                        <div class="form-hint"><?= $ceData['schema']['missing'] === []
+                            ? 'Stand der letzten Speicherung. Suchmaschinen erhalten alle Pflichtangaben.'
+                            : 'Es fehlt: ' . $ceE(implode(', ', $ceData['schema']['missing'])) . '. Bis dahin gilt der Eintrag als allgemeine Seite.' ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <?php if ($ceType->hasImage): ?>
                 <div class="card mb-4">
                     <div class="card-header"><h3 class="card-title">Beitragsbild</h3></div>

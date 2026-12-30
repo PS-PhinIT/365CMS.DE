@@ -90,6 +90,7 @@ final class ContentTypeExchangeProvider implements ExchangeProvider
             'search' => $type->searchable,
             'sitemap' => $type->inSitemap,
             'is_active' => $type->active,
+            'schema' => $type->schema,
         ], $batch));
 
         return new ExportBatch($records, [], (int) (array_key_last($batch) ?? $cursor), count($batch) === count($types));

@@ -21,6 +21,8 @@ use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\SEO\EntrySchema;
+use CMS\Services\TranslationStatusService;
 use CMS\Services\Trash\TrashConfirmationStore;
 use CMS\Services\Trash\TrashListActions;
 use CMS\Services\Trash\TrashService;
@@ -104,6 +106,7 @@ final class ContentEntriesModule
             'revisions' => $id > 0 ? (new ContentEntryRevisions())->list($id) : [],
             'can_publish' => ContentWorkflow::instance()->canPublish($this->type->key, $this->userId, (int) ($entry['author_id'] ?? 0)),
             'is_public' => $id > 0 && $this->type->active && cms_post_is_publicly_visible($entry),
+            'schema' => $id > 0 ? EntrySchema::forEntry($this->type, $entry, rtrim((string) SITE_URL, '/') . $this->type->entryPath($entry), 'de', TranslationStatusService::hasBody((string) ($entry['content'] ?? '')) ? '…' : '') : null,
         ];
     }
 

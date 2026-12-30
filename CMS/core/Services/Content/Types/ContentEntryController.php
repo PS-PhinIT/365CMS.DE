@@ -17,6 +17,7 @@ use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Router;
 use CMS\Routing\ContentVisibility;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\SEO\EntrySchema;
 use CMS\Services\SEOService;
 use CMS\Services\SiteTableService;
 use CMS\Services\TrackingService;
@@ -177,7 +178,7 @@ final class ContentEntryController
             ? $router->prepareRenderableContent((string) $entry['content'], $type->key, (int) $entry['id'])
             : '';
 
-        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview);
+        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview, $preview ? null : $this->schema($type, $entry, $canonical, $locale));
         $this->render('single', $type, [
             'entry' => $entry,
             'archiveUrl' => $type->hasArchive ? self::absolute($type->archivePath($locale)) : '',
@@ -214,8 +215,26 @@ final class ContentEntryController
         return ABSPATH . 'views/content-types/' . $view . '.php';
     }
 
-    /** @param array<string, string> $alternates */
-    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false): void
+    /**
+     * @param array<string, mixed> $entry
+     * @return array<string, mixed>|null
+     */
+    private function schema(ContentTypeDefinition $type, array $entry, string $url, string $locale): ?array
+    {
+        try {
+            return EntrySchema::forEntry($type, $entry, $url, $locale, (string) $entry['content'])['data'] ?? null;
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('content.types')->warning('Strukturierte Daten konnten nicht gebildet werden.', ['type' => $type->key, 'exception' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
+     * @param array<string, string> $alternates
+     * @param array<string, mixed>|null $schema
+     */
+    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false, ?array $schema = null): void
     {
         try {
             $seo = SEOService::getInstance();
@@ -230,6 +249,7 @@ final class ContentEntryController
                 'og_image' => $image,
                 'og_type' => $ogType,
                 'alternates' => $alternates,
+                'schema_entity' => $schema ?? [],
             ], static fn (mixed $value): bool => $value !== '' && $value !== []) + ($noindex ? ['robots_index' => false, 'robots_follow' => false] : []));
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('content.types')->warning('Kopfdaten konnten nicht gesetzt werden.', ['exception' => $e->getMessage()]);

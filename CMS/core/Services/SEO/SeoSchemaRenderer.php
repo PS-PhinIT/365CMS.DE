@@ -112,7 +112,10 @@ final class SeoSchemaRenderer
                 $things[] = $breadcrumb;
             }
         } else {
-            $primary = $this->buildPrimarySchemaThing($schemaType, $payload);
+            $entity = is_array($payload['schema_entity'] ?? null) ? $payload['schema_entity'] : [];
+            $primary = is_string($entity['@type'] ?? null)
+                ? new Thing(type: $entity['@type'], props: array_diff_key($entity, ['@type' => true, '@context' => true]))
+                : $this->buildPrimarySchemaThing($schemaType, $payload);
             if ($primary !== null) {
                 $things[] = $primary;
             }

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Types;
 
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\SEO\EntrySchema;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -28,6 +29,7 @@ final class ContentTypeDefinition
     /** Auswahl für das Admin-Menü; alle Symbole liegen im Admin-Teilsatz der Schrift. */
     public const ICONS = ['box', 'list-details', 'photo', 'calendar', 'tags', 'users', 'star', 'book', 'map', 'building'];
 
+    /** @param array{type: string, map: array<string, string>, fixed: array<string, string>}|array{} $schema Strukturierte Daten, siehe EntrySchema */
     public function __construct(
         public readonly int $id,
         public readonly string $key,
@@ -47,6 +49,7 @@ final class ContentTypeDefinition
         public readonly bool $searchable = true,
         public readonly bool $inSitemap = true,
         public readonly bool $active = true,
+        public readonly array $schema = [],
     ) {
     }
 
@@ -78,6 +81,7 @@ final class ContentTypeDefinition
             $flag('search'),
             $flag('sitemap'),
             !empty($row['is_active']),
+            EntrySchema::normalize($settings['schema'] ?? null),
         );
     }
 

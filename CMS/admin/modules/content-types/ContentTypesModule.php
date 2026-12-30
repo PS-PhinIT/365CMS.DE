@@ -13,7 +13,10 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\CacheManager;
+use CMS\Services\Content\CustomFields\CustomFieldDefinition;
+use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\SEO\EntrySchema;
 
 final class ContentTypesModule
 {
@@ -48,7 +51,7 @@ final class ContentTypesModule
                 'singular_en' => $type->singularEn, 'description' => $type->description, 'description_en' => $type->descriptionEn,
                 'route_prefix' => $type->routePrefix, 'icon' => $type->icon, 'per_page' => $type->perPage,
                 'content' => $type->hasContent, 'excerpt' => $type->hasExcerpt, 'image' => $type->hasImage, 'archive' => $type->hasArchive,
-                'search' => $type->searchable, 'sitemap' => $type->inSitemap, 'is_active' => $type->active,
+                'search' => $type->searchable, 'sitemap' => $type->inSitemap, 'is_active' => $type->active, 'schema' => $type->schema,
             ];
         if ($type === null) {
             $values['per_page'] = 12;
@@ -60,6 +63,10 @@ final class ContentTypesModule
             'type' => $type,
             'entries' => $type !== null ? (int) ($this->repository->entryCounts()[$type->id] ?? 0) : 0,
             'field_groups' => $type !== null ? $this->repository->fieldGroupNames($type->key) : [],
+            'schema_fields' => $type !== null ? array_filter(
+                CustomFieldDefinitionRepository::getInstance()->fields(),
+                static fn (CustomFieldDefinition $field): bool => $field->active && $field->public && $field->appliesTo($type->key)
+            ) : [],
         ];
     }
 
@@ -81,6 +88,12 @@ final class ContentTypesModule
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function save(int $id, array $post): array
     {
+        $schema = is_array($post['schema'] ?? null) ? $post['schema'] : null;
+        if ($schema !== null) {
+            // Das Formular zeigt die Angaben aller Arten; gespeichert wird nur die gewählte.
+            $kind = is_string($schema['type'] ?? null) ? $schema['type'] : '';
+            $post['schema'] = EntrySchema::normalize(['type' => $kind, 'map' => $schema['map'][$kind] ?? [], 'fixed' => $schema['fixed'][$kind] ?? []]);
+        }
         $saved = $this->repository->save($id, $post);
         if (!$saved['success']) {
             $data = $this->getTypeData($id);
@@ -96,6 +109,7 @@ final class ContentTypesModule
             foreach (self::FLAGS as $flag) {
                 $data['values'][$flag] = !empty($post[$flag]);
             }
+            $data['values']['schema'] = $post['schema'] ?? [];
 
             return ['success' => false, 'error' => $saved['error'], 'render_inline' => true, 'runtime_context' => ['section' => 'type', 'data' => $data]];
         }

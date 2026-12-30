@@ -610,6 +610,7 @@ final class SeoHeadRenderer
             'url' => $canonicalUrl,
             'content_type' => 'request',
             'alternates' => (array) ($this->requestMeta['alternates'] ?? []),
+            'schema_entity' => (array) ($this->requestMeta['schema_entity'] ?? []),
             'updated_at' => date(DATE_W3C),
         ];
     }
@@ -660,6 +661,10 @@ final class SeoHeadRenderer
         $schemaType = trim((string) ($payload['schema_type'] ?? ''));
         if (in_array($schemaType, SeoSchemaRenderer::SUPPORTED_TYPES, true)) {
             $normalized['schema_type'] = $schemaType;
+        }
+        // Fertige Strukturdaten eigener Inhaltstypen (4.4.2); der Renderer maskiert sie bei der Ausgabe.
+        if (is_array($payload['schema_entity'] ?? null) && is_string($payload['schema_entity']['@type'] ?? null)) {
+            $normalized['schema_entity'] = $payload['schema_entity'];
         }
 
         return $normalized;

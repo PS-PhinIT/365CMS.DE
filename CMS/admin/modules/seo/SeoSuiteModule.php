@@ -91,6 +91,7 @@ final class SeoSuiteModule
 		'seo_analytics_exclude_admins' => '1',
 		'seo_analytics_respect_dnt' => '1',
 		'seo_analytics_anonymize_ip' => '1',
+		'seo_analytics_consent_mode' => '1',
 		'seo_analytics_web_vitals_enabled' => '1',
 		'seo_analytics_web_vitals_sample_rate' => '100',
 	];
@@ -626,6 +627,7 @@ final class SeoSuiteModule
 			'seo_analytics_exclude_admins' => !empty($post['exclude_admins']) ? '1' : '0',
 			'seo_analytics_respect_dnt' => !empty($post['respect_dnt']) ? '1' : '0',
 			'seo_analytics_anonymize_ip' => !empty($post['anonymize_ip']) ? '1' : '0',
+			'seo_analytics_consent_mode' => !empty($post['consent_mode']) ? '1' : '0',
 			'seo_analytics_web_vitals_enabled' => !empty($post['web_vitals_enabled']) ? '1' : '0',
 			'seo_analytics_web_vitals_sample_rate' => (string)max(1, min(100, (int)($post['web_vitals_sample_rate'] ?? 100))),
 		];
