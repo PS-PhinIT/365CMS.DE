@@ -26,7 +26,7 @@ $buildSiteTablesEditUrl = static fn (int $id): string => $siteTablesBaseUrl . '?
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Tabellen</h2>
+                <h1 class="page-title mb-1">Tabellen</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)$total; ?> Tabellen</span>
                     <span>Wiederverwendbare Site Tables mit Suche/Sortierung/Paginierung</span>

@@ -350,7 +350,7 @@ function cms_admin_section_shell_render_view_failure(\Throwable $exception, stri
     echo '<div class="page-body"><div class="container-xl">';
     echo '<div class="alert alert-danger" role="alert">';
     echo '<div class="d-flex"><div>';
-    echo '<h4 class="alert-title">Admin-Ansicht konnte nicht geladen werden</h4>';
+    echo '<h2 class="h4 alert-title">Admin-Ansicht konnte nicht geladen werden</h2>';
     echo '<div class="text-secondary">' . $safeMessage . '</div>';
     echo '<div class="small text-muted mt-2">Route: <code>' . $safeRoute . '</code> · View: <code>' . $safeView . '</code></div>';
     echo '<div class="small text-muted mt-1">Fehler: <code>' . $safeException . '</code> · Quelle: <code>' . $safeLocation . '</code></div>';

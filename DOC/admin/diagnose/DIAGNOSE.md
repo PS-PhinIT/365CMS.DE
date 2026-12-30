@@ -18,6 +18,7 @@ Diagnostic screens are rendered by `CMS/admin/system-monitor-page.php` (sections
 | Berechtigungen | Schreibrechte kritischer Verzeichnisse |
 | Runtime-Telemetrie | PHP-Version, Speicherlimit, OPcache, Ausführungszeit |
 | Fehlerreports | letzte 15 Einträge aus `cms_error_reports` |
+| Veralteter Zugriff auf englische Texte | seit 4.5.0, nur bei Funden: Plugins und Themes, die Spalten wie `title_en` selbst abfragen, mit Datei, Zeile und letztem Tag. Die Spalten entfallen mit 5.0.0; aktualisiere die Erweiterung oder gib die Fundstelle an den Hersteller weiter. Höchstens 200 Stellen, nach 30 Tagen ohne Zugriff verschwinden sie |
 
 | Aktion | Wirkung |
 |---|---|

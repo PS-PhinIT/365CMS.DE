@@ -223,6 +223,7 @@ T::run('Importer: vorhandene englische Fassungen bleiben, private werden nicht �
     T::check(str_contains((string) $value("SELECT content_en FROM cms_posts WHERE slug = 'eigener'"), 'AUSWP'), 'ohne „Duplikate überspringen“ ersetzt');
     T::same(1, (int) $value("SELECT COUNT(*) FROM cms_post_revisions WHERE content_en LIKE '%MEINE%'"), 'vorher Revision (Beitrag)');
     T::same(1, (int) $value("SELECT COUNT(*) FROM cms_page_revisions WHERE content_en LIKE '%MEINE%'"), 'vorher Revision (Seite)');
+    T::same(['import', 'import'], [$value("SELECT source FROM cms_post_revisions WHERE content_en LIKE '%MEINE%'"), $value("SELECT source FROM cms_page_revisions WHERE content_en LIKE '%MEINE%'")], 'Quelle der Revisionen: Import (4.5.0)');
 });
 
 T::run('Importer: zweite WordPress-Website wird nicht mit der ersten verwechselt', static function () use ($import, $wxr, $value, $get, $content, $json): void {

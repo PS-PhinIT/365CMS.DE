@@ -27,7 +27,7 @@ $tMissing = count(array_filter(array_keys($data['texts']), static fn (string $ke
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
                 <div class="page-pretitle"><a href="<?= $tE(TranslationsModule::ROUTE) ?>">Übersetzungen</a> · Hub-Site · <?= $tE(LocaleRegistry::label($tLocale)) ?></div>
-                <h2 class="page-title mb-0"><?= $tE($data['name']) ?></h2>
+                <h1 class="page-title mb-0"><?= $tE($data['name']) ?></h1>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-outline-secondary" href="/admin/hub-sites?action=edit&amp;id=<?= (int) $data['id'] ?>">Deutsche Fassung bearbeiten</a>
@@ -57,7 +57,7 @@ $tMissing = count(array_filter(array_keys($data['texts']), static fn (string $ke
                 <div class="list-group list-group-flush">
                     <?php foreach ($data['texts'] as $tKey => $tText): ?>
                         <?php if ($tText['group'] !== $tGroup): $tGroup = $tText['group']; ?>
-                            <div class="list-group-item bg-body-secondary"><h3 class="card-title mb-0"><?= $tE($tGroup) ?></h3></div>
+                            <div class="list-group-item bg-body-secondary"><h2 class="card-title mb-0"><?= $tE($tGroup) ?></h2></div>
                         <?php endif; ?>
                         <div class="list-group-item">
                             <div class="row g-3">

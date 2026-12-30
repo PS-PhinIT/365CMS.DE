@@ -13,6 +13,6 @@
     padding-right: .5rem;
 }
 
-.cms-fd-settings h3 {
+.cms-fd-settings :is(h2, h3) {
     font-size: 1rem;
 }

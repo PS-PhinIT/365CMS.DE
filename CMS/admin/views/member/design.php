@@ -17,7 +17,7 @@ $design = $settings['design'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Design &amp; Farben</h2>
+                <h1 class="page-title">Member Dashboard – Design &amp; Farben</h1>
                 <div class="text-muted mt-1">Pflege die zentrale Farbwelt des Frontend-Dashboards mit sofort wirksamen Design-Tokens.</div>
             </div>
         </div>
@@ -39,7 +39,7 @@ $design = $settings['design'] ?? [];
                 <div class="col-lg-8">
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title">Farbpalette</h3>
+                            <h2 class="card-title">Farbpalette</h2>
                         </div>
                         <div class="card-body">
                             <div class="row g-3">
@@ -75,7 +75,7 @@ $design = $settings['design'] ?? [];
                 <div class="col-lg-4">
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title">Live-Stimmung</h3>
+                            <h2 class="card-title">Live-Stimmung</h2>
                         </div>
                         <div class="card-body">
                             <div style="background:<?php echo htmlspecialchars((string)($design['bg'] ?? '#f1f5f9')); ?>; border:1px solid <?php echo htmlspecialchars((string)($design['border'] ?? '#e2e8f0')); ?>; border-radius:2px; padding:1rem;">

@@ -16,7 +16,7 @@ $settings = $data['settings'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Allgemein</h2>
+                <h1 class="page-title">Member Dashboard – Allgemein</h1>
                 <div class="text-muted mt-1">Grundfunktionen, Begrüßungslogik und Dashboard-Einstieg des Member-Bereichs steuern.</div>
             </div>
         </div>
@@ -38,7 +38,7 @@ $settings = $data['settings'] ?? [];
                 <div class="col-lg-8">
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title">Zugang zum Member-Dashboard</h3>
+                            <h2 class="card-title">Zugang zum Member-Dashboard</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
@@ -64,7 +64,7 @@ $settings = $data['settings'] ?? [];
 
                     <div class="card">
                         <div class="card-header">
-                            <h3 class="card-title">Header &amp; Begrüßung</h3>
+                            <h2 class="card-title">Header &amp; Begrüßung</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
@@ -99,7 +99,7 @@ $settings = $data['settings'] ?? [];
                 <div class="col-lg-4">
                     <div class="card sticky-top" style="top: 1rem;">
                         <div class="card-header">
-                            <h3 class="card-title">Speichern</h3>
+                            <h2 class="card-title">Speichern</h2>
                         </div>
                         <div class="card-body">
                             <p class="text-muted small">Diese Seite steuert den Einstieg in den Member-Bereich: Aktivierung, Begrüßung und Dashboard-Header.</p>

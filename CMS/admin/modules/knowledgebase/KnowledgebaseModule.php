@@ -16,10 +16,8 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
-use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\EditVersionGuard;
-use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Logger;
 use CMS\Services\Knowledgebase\KnowledgebaseContentProvider;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
@@ -268,34 +266,7 @@ final class KnowledgebaseModule
      */
     private function persistEntry(array $post): array
     {
-        $id = (int) ($post['entry_id'] ?? 0);
-        // Ablauf- und Prüfdaten (4.1.0, 3c): vor dem Speichern prüfen, danach übernehmen.
-        $inputError = \CMS\Services\FeatureHooks\ContentExpiryHooks::validate($post);
-        // Eigene Felder (4.4.0): Das JSON kommt nur aus der geprüften Eingabe, nie direkt aus der Anfrage.
-        unset($post[CustomFieldService::COLUMN]);
-        $stored = $id > 0 ? ($this->repository->getEntry($id)[CustomFieldService::COLUMN] ?? null) : null;
-        $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::KB_ENTRY, $post, is_string($stored) ? $stored : null, !empty($post['is_active']));
-        $inputError ??= $custom['error'];
-        // Aktiv mit abgelaufenem Datum: Der nächste Stundenlauf schaltete den Eintrag sofort wieder ab (4.4.6).
-        if ($inputError === null && !empty($post['is_active'])) {
-            $text = static fn (string $key): string => is_scalar($post[$key] ?? null) ? (string) $post[$key] : '';
-            $expiresAt = array_key_exists('expires_date', $post)
-                ? ContentExpiryService::normalizeInput($text('expires_date'), $text('expires_time'), 'Ablaufdatum')['value']
-                : ($id > 0 ? (string) ($this->repository->getEntry($id)['expires_at'] ?? '') : '');
-            $inputError = ContentExpiryService::instance()->publishError('published', $expiresAt);
-        }
-        if ($inputError === null && $custom['json'] !== $stored) {
-            $post[CustomFieldService::COLUMN] = $custom['json'];
-        }
-        $result = $inputError !== null
-            ? ['success' => false, 'error' => $inputError]
-            : $this->repository->saveEntry($post, false);
-        $savedId = (int) ($result['id'] ?? $id);
-        if (!empty($result['success']) && $savedId > 0) {
-            \CMS\Services\FeatureHooks\ContentExpiryHooks::persist('kb', $savedId, $post);
-        }
-
-        return $result;
+        return \CMS\Services\Knowledgebase\Service\EntryEditorService::getInstance()->save($post);
     }
 
     /**
@@ -335,7 +306,7 @@ final class KnowledgebaseModule
     private function withIndexRefresh(\Closure $import): array
     {
         $since = (string) Database::instance()->get_var('SELECT DATE_SUB(NOW(), INTERVAL 1 SECOND)');
-        $result = $import();
+        $result = \CMS\Services\Content\ChangeSource::during(\CMS\Services\Content\ChangeSource::IMPORT, $import);
         try {
             $ids = (new KnowledgebaseContentProvider())->changedDocumentIds($since, date('Y-m-d H:i:s'), 5000);
             SearchIndexService::getInstance()->refreshMany(KnowledgebaseContentProvider::TYPE, $ids);

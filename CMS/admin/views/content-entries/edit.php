@@ -95,7 +95,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
             <?php endif; ?>
             <?php foreach ($ceLocales as $ceSuffix => $ceLocaleLabel): ?>
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title"><?= $ceE($ceLocaleLabel) ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?= $ceE($ceLocaleLabel) ?></h2></div>
                     <div class="card-body">
                         <?php if ($ceSuffix === '_en'): ?><p class="form-hint mt-0">Optional. Ohne englische Fassung zeigt die englische Website den deutschen Text.</p><div class="mb-3"><?php $ceAiButtons('_en', ['translate' => 'Mit KI aus dem Deutschen übersetzen']); ?></div><?php endif; ?>
                         <div class="row g-3 mb-3">
@@ -132,7 +132,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 
         <div class="col-xl-4">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title">Veröffentlichen</h3></div>
+                <div class="card-header"><h2 class="card-title">Veröffentlichen</h2></div>
                 <div class="card-body">
                     <div class="mb-3">
                         <label class="form-label" for="entryStatus">Status</label>
@@ -155,7 +155,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 
             <?php if (($ceData['schema'] ?? null) !== null): ?>
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title">Strukturierte Daten</h3></div>
+                    <div class="card-header"><h2 class="card-title">Strukturierte Daten</h2></div>
                     <div class="card-body">
                         <p class="mb-1"><?= $ceE(\CMS\Services\SEO\EntrySchema::TYPES[$ceData['schema']['type']][0]) ?>:
                             <?php if ($ceData['schema']['missing'] === []): ?>
@@ -173,7 +173,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 
             <?php if ($ceType->hasImage): ?>
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title">Beitragsbild</h3></div>
+                    <div class="card-header"><h2 class="card-title">Beitragsbild</h2></div>
                     <div class="card-body d-flex flex-column gap-2">
                         <div id="featuredImagePreview"><?php if ($ceImage !== ''): ?><img src="<?= $ceE(MediaDeliveryService::getInstance()->normalizeUrl($ceImage, true)) ?>" alt="" class="img-fluid rounded cms-featured-image-preview"><?php endif; ?></div>
                         <input type="hidden" name="featured_image" id="featuredImageInput" value="<?= $ceE($ceImage) ?>">
@@ -197,14 +197,14 @@ require __DIR__ . '/../partials/content-workflow-form.php';
     <div class="row g-4">
         <div class="col-xl-8">
             <div class="card mb-4" id="entryRevisions">
-                <div class="card-header"><h3 class="card-title">Fassungen</h3></div>
+                <div class="card-header"><h2 class="card-title">Fassungen</h2></div>
                 <?php if (($ceData['revisions'] ?? []) === []): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Noch keine gespeicherten Fassungen.</p></div>
                 <?php else: ?>
                     <ul class="list-group list-group-flush">
                         <?php foreach ($ceData['revisions'] as $ceIndex => $ceRevision): ?>
                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                                <span><?= $ceE($ceDate($ceRevision['created_at'])) ?> · <?= $ceE($ceRevision['label']) ?><span class="text-secondary small d-block"><?= $ceE(implode(' · ', array_filter([$ceRevision['user_name'], $ceRevision['title']]))) ?></span></span>
+                                <span><?= $ceE($ceDate($ceRevision['created_at'])) ?> · <?= $ceE($ceRevision['label']) ?><span class="text-secondary small d-block"><?= $ceE(implode(' · ', array_filter([$ceRevision['user_name'], $ceRevision['source_label'], $ceRevision['title']]))) ?></span></span>
                                 <?php if ($ceIndex === 0): ?>
                                     <span class="text-secondary small">Aktuell</span>
                                 <?php elseif (!$ceIsTrash): ?>

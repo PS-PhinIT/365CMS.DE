@@ -111,7 +111,7 @@ Sidebar presentation: the registration contract above is unchanged, the hook `cm
 
 #### Unified admin design
 
-The admin router loads `assets/css/admin-plugins.css` after the plugin stylesheets on every plugin page. It styles the shared building blocks inside `.cms-plugin-admin-content` in the flat 365CMS core look: `.admin-page-header` (title, description, `.header-actions`), `.dashboard-grid` with `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` with `*-panel-header`, info/note/action cards (`*-info-card`, `*-note-card`, `*-action-card` with `__eyebrow`, `__value`, `__title`, `__text`), left sub-navigation, `.users-table` and empty states. Use these classes instead of plugin-specific card, hero or emoji styling; decorative icon tiles are hidden. Icon-only buttons use Tabler icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus a `title`. The top-level menu title follows the pattern `<family> | <name>`: `365CMS | …` for the public plugins (e.g. `365CMS | Kontakt`), `M365 | …` for the M365 plugins by PhinIT and `PHINIT | …` for the other PhinIT plugins. The core sorts plugin menus alphabetically in the section **"Aktive Plugins"**, so each family stays together; submenus and page titles keep the plain feature name.
+The admin router loads `assets/css/admin-plugins.css` after the plugin stylesheets on every plugin page. It styles the shared building blocks inside `.cms-plugin-admin-content` in the flat 365CMS core look: `.admin-page-header` (title as `<h1>`, exactly one per page, with cards starting at `<h2>`; description, `.header-actions`), `.dashboard-grid` with `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` with `*-panel-header`, info/note/action cards (`*-info-card`, `*-note-card`, `*-action-card` with `__eyebrow`, `__value`, `__title`, `__text`), left sub-navigation, `.users-table` and empty states. Use these classes instead of plugin-specific card, hero or emoji styling; decorative icon tiles are hidden. Icon-only buttons use Tabler icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus a `title`. The top-level menu title follows the pattern `<family> | <name>`: `365CMS | …` for the public plugins (e.g. `365CMS | Kontakt`), `M365 | …` for the M365 plugins by PhinIT and `PHINIT | …` for the other PhinIT plugins. The core sorts plugin menus alphabetically in the section **"Aktive Plugins"**, so each family stays together; submenus and page titles keep the plain feature name.
 
 For path routes (`/admin/plugins/:plugin/:page`) the router sets `$_GET['page']` to the requested page before calling the callback, so dispatchers and the active sidebar entry can rely on it. Pass the active page slug to `renderAdminLayoutStart()`.
 
@@ -300,6 +300,37 @@ $rows = $statement->fetchAll() ?: [];
 
 Only trusted, internally generated identifiers may appear in interpolated SQL. Values always use bindings. Use `getPrefix()` rather than hard-coded table names, add indexes for `user_id` and status fields, and use an explicit schema version for migrations.
 
+#### English texts (since 4.5.0)
+
+The columns `title_en`, `slug_en`, `content_en` and `excerpt_en` of `posts`, `pages` and `content_entries` will be removed in 5.0.0. Use the core helpers instead of naming the columns:
+
+```php
+use CMS\Services\Content\Translation\EnglishTextReader;
+use CMS\Services\Content\Translation\EnglishTextWriter;
+use CMS\Services\ContentLocalizationService;
+
+// List in the language of the page
+$localization = ContentLocalizationService::getInstance();
+$rows = $db->get_results(
+    'SELECT p.id, ' . EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt'])
+    . " FROM {$prefix}posts p WHERE " . cms_post_publication_where('p')
+    . ' AND ' . $localization->buildPostAvailabilitySql('p', $locale)
+);
+$posts = array_map(static fn (object $row): array => $localization->localizePost((array) $row, $locale), $rows);
+
+// Single texts and lookup by German or English slug or title
+$text = EnglishTextReader::find('page', $id, ['title', 'content'])['english'] ?? null;
+$match = EnglishTextReader::match('post', 'slug', 'first-post', ['status'])[0] ?? null;
+
+// Write; the mirror in content_translations follows immediately
+$id = EnglishTextWriter::insert('post', ['title' => 'Hallo', 'slug' => 'hallo', 'status' => 'draft'], ['title' => 'Hello', 'slug' => 'hello']);
+EnglishTextWriter::update('post', $id, ['excerpt' => 'Short text']);
+```
+
+Permissions, sanitizing, unique slugs, revisions and the save hooks remain the task of the caller. In translated lists of further languages call `$localization->primeTranslations('post', $ids, $locale)` first, so that they are loaded in one query.
+
+365CMS reports queries of plugins and themes that name these columns: one line per location and day in the log channel `schema.deprecated` and an overview under `/admin/diagnose` (up to 200 locations, removed after 30 days without access), both without query text and values. The location is the line that calls `CMS\Database`. Not detected: `SELECT *`, queries through `Database::getPdo()` or `Database::getConnection()`, and column names in upper case. Search the code for `_en` as well.
+
 #### REST, AJAX, and routes
 
 Expose an endpoint only when the feature requires it. Use the core router or the established CMS endpoint registration, restrict methods, require authentication for member data, require a capability for admin data, and validate CSRF for browser state changes. Return explicit JSON errors with appropriate status codes. Never use an unrestricted public permission callback for private plugin data.
@@ -429,7 +460,7 @@ Darstellung in der Seitenleiste: Der Registrierungsvertrag oben bleibt unveränd
 
 #### Einheitliches Admin-Design
 
-Der AdminRouter lädt auf jeder Plugin-Seite `assets/css/admin-plugins.css` nach den Plugin-Stylesheets. Die Datei gestaltet die gemeinsamen Bausteine innerhalb von `.cms-plugin-admin-content` im flachen Stil der 365CMS-Kernseiten: `.admin-page-header` (Titel, Beschreibung, `.header-actions`), `.dashboard-grid` mit `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` mit `*-panel-header`, Info-/Hinweis-/Schnellzugriffskarten (`*-info-card`, `*-note-card`, `*-action-card` mit `__eyebrow`, `__value`, `__title`, `__text`), linke Unternavigation, `.users-table` und Leerzustände. Plugins verwenden diese Klassen statt eigener Karten-, Hero- oder Emoji-Gestaltung; dekorative Icon-Kacheln werden ausgeblendet. Reine Icon-Buttons nutzen Tabler-Icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus `title`. Der Hauptmenütitel folgt dem Schema `<Familie> | <Name>`: `365CMS | …` für die öffentlichen Plugins (z. B. `365CMS | Kontakt`), `M365 | …` für die M365-Plugins von PhinIT und `PHINIT | …` für die weiteren PhinIT-Plugins. Der Core sortiert Plugin-Menüs im Abschnitt **„Aktive Plugins“** alphabetisch, dadurch stehen die Familien zusammen; Untermenüs und Seitentitel behalten den schlichten Funktionsnamen.
+Der AdminRouter lädt auf jeder Plugin-Seite `assets/css/admin-plugins.css` nach den Plugin-Stylesheets. Die Datei gestaltet die gemeinsamen Bausteine innerhalb von `.cms-plugin-admin-content` im flachen Stil der 365CMS-Kernseiten: `.admin-page-header` (Titel als `<h1>`, genau eine je Seite, Karten beginnen mit `<h2>`; Beschreibung, `.header-actions`), `.dashboard-grid` mit `.stat-card` (`.stat-number`, `.stat-label`), `.admin-card` mit `*-panel-header`, Info-/Hinweis-/Schnellzugriffskarten (`*-info-card`, `*-note-card`, `*-action-card` mit `__eyebrow`, `__value`, `__title`, `__text`), linke Unternavigation, `.users-table` und Leerzustände. Plugins verwenden diese Klassen statt eigener Karten-, Hero- oder Emoji-Gestaltung; dekorative Icon-Kacheln werden ausgeblendet. Reine Icon-Buttons nutzen Tabler-Icons (`<i class="ti ti-pencil" aria-hidden="true"></i>`) plus `title`. Der Hauptmenütitel folgt dem Schema `<Familie> | <Name>`: `365CMS | …` für die öffentlichen Plugins (z. B. `365CMS | Kontakt`), `M365 | …` für die M365-Plugins von PhinIT und `PHINIT | …` für die weiteren PhinIT-Plugins. Der Core sortiert Plugin-Menüs im Abschnitt **„Aktive Plugins“** alphabetisch, dadurch stehen die Familien zusammen; Untermenüs und Seitentitel behalten den schlichten Funktionsnamen.
 
 Bei Pfad-Routen (`/admin/plugins/:plugin/:page`) setzt der Router vor dem Callback `$_GET['page']` auf die angeforderte Seite, sodass Dispatcher und aktive Sidebar-Markierung sich darauf verlassen können. Den aktiven Seiten-Slug an `renderAdminLayoutStart()` übergeben.
 
@@ -645,6 +676,37 @@ $rows = $statement->fetchAll() ?: [];
 ```
 
 Nur vertrauenswürdige, intern erzeugte Bezeichner dürfen in interpoliertem SQL erscheinen. Werte werden immer gebunden. Verwenden Sie `getPrefix()` statt harter Tabellennamen, indizieren Sie `user_id` und Statusfelder und führen Sie Migrationen mit einer expliziten Schema-Version.
+
+#### Englische Texte (seit 4.5.0)
+
+Die Spalten `title_en`, `slug_en`, `content_en` und `excerpt_en` von `posts`, `pages` und `content_entries` entfallen mit 5.0.0. Nutzen Sie statt der Spaltennamen die Helfer des Kerns:
+
+```php
+use CMS\Services\Content\Translation\EnglishTextReader;
+use CMS\Services\Content\Translation\EnglishTextWriter;
+use CMS\Services\ContentLocalizationService;
+
+// Liste in der Sprache der Seite
+$localization = ContentLocalizationService::getInstance();
+$rows = $db->get_results(
+    'SELECT p.id, ' . EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt'])
+    . " FROM {$prefix}posts p WHERE " . cms_post_publication_where('p')
+    . ' AND ' . $localization->buildPostAvailabilitySql('p', $locale)
+);
+$posts = array_map(static fn (object $row): array => $localization->localizePost((array) $row, $locale), $rows);
+
+// Einzelne Texte und Suche nach deutscher oder englischer Adresse oder Titel
+$text = EnglishTextReader::find('page', $id, ['title', 'content'])['english'] ?? null;
+$match = EnglishTextReader::match('post', 'slug', 'first-post', ['status'])[0] ?? null;
+
+// Schreiben; der Spiegel in content_translations folgt sofort
+$id = EnglishTextWriter::insert('post', ['title' => 'Hallo', 'slug' => 'hallo', 'status' => 'draft'], ['title' => 'Hello', 'slug' => 'hello']);
+EnglishTextWriter::update('post', $id, ['excerpt' => 'Short text']);
+```
+
+Rechte, Bereinigung, eindeutige Adressen, Revisionen und die Speicher-Hooks bleiben Aufgabe des Aufrufers. Rufen Sie bei Listen in weiteren Sprachen zuerst `$localization->primeTranslations('post', $ids, $locale)` auf, dann kommen alle Fassungen aus einer Abfrage.
+
+365CMS meldet Abfragen aus Plugins und Themes, die diese Spalten nennen: eine Zeile je Stelle und Tag im Protokollkanal `schema.deprecated` und eine Übersicht unter `/admin/diagnose` (höchstens 200 Stellen, nach 30 Tagen ohne Zugriff entfernt), beides ohne Abfragetext und Werte. Als Stelle gilt die Zeile, die `CMS\Database` aufruft. Nicht erkannt werden `SELECT *`, Abfragen über `Database::getPdo()` oder `Database::getConnection()` und groß geschriebene Spaltennamen. Durchsuchen Sie den Code deshalb zusätzlich nach `_en`.
 
 #### REST, AJAX und Routen
 

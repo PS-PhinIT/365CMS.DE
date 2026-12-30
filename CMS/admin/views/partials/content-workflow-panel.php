@@ -45,12 +45,12 @@ $wfCommentId = 'workflowComment' . ucfirst($wfType);
 ?>
 <?php if ($wfVariant === 'section'): ?>
 <section class="border-top pt-3 mt-3 cms-workflow-panel" id="contentWorkflowPanel" aria-labelledby="contentWorkflowPanelTitle">
-    <h4 class="h4 mb-2" id="contentWorkflowPanelTitle"><i class="ti ti-users-group me-1" aria-hidden="true"></i>Freigabe</h4>
+    <h3 class="h4 mb-2" id="contentWorkflowPanelTitle"><i class="ti ti-users-group me-1" aria-hidden="true"></i>Freigabe</h3>
     <div>
 <?php else: ?>
 <details class="cms-editor-panel cms-workflow-panel" id="contentWorkflowPanel"<?php echo $wfStatus === ContentStatus::PENDING ? ' open' : ''; ?>>
     <summary class="cms-editor-panel__summary">
-        <h3 class="cms-editor-panel__title"><i class="ti ti-users-group" aria-hidden="true"></i>Freigabe</h3>
+        <h2 class="h3 cms-editor-panel__title"><i class="ti ti-users-group" aria-hidden="true"></i>Freigabe</h2>
         <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
     </summary>
     <div class="cms-editor-panel__body">
@@ -80,7 +80,7 @@ $wfCommentId = 'workflowComment' . ucfirst($wfType);
         </div>
 
         <?php if ($wfStatus !== ContentStatus::TRASH && empty($workflowPanel['is_public'])): ?>
-            <h4 class="h5 mb-1">Vorschau-Link</h4>
+            <h3 class="h5 mb-1">Vorschau-Link</h3>
             <p class="form-hint mb-2">Für Personen ohne Login, <?php echo (int) (ContentWorkflow::PREVIEW_TTL_SECONDS / 86400); ?> Tage gültig, nicht in Suchmaschinen. Der Link wird nur direkt nach dem Erstellen angezeigt.</p>
             <div class="d-flex flex-wrap gap-2 mb-2">
                 <button type="submit" class="btn btn-sm btn-outline-secondary" form="<?php echo $wfEsc($wfFormId); ?>" name="workflow_action" value="preview_link"><i class="ti ti-link me-1" aria-hidden="true"></i>Vorschau-Link erstellen</button>
@@ -97,7 +97,7 @@ $wfCommentId = 'workflowComment' . ucfirst($wfType);
             <?php endif; ?>
         <?php endif; ?>
 
-        <h4 class="h5 mb-1">Verlauf</h4>
+        <h3 class="h5 mb-1">Verlauf</h3>
         <?php if ($wfHistory === []): ?>
             <p class="form-hint mb-0">Noch keine Einträge im Verlauf.</p>
         <?php else: ?>

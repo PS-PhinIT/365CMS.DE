@@ -95,7 +95,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Disk-Usage</h2>
+                <h1 class="page-title">Disk-Usage</h1>
                 <div class="text-secondary mt-1">Dateisystem-Auslastung und Verzeichnisgrößen für Uploads, Cache, Logs und Assets — inklusive stündlich verdichteter Verlaufssicht.</div>
             </div>
         </div>
@@ -137,7 +137,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
             <div class="card mb-4">
                 <div class="card-header">
                     <div>
-                        <h3 class="card-title mb-1">Trendhistorie</h3>
+                        <h2 class="card-title mb-1">Trendhistorie</h2>
                         <div class="text-secondary small">
                             <?php echo htmlspecialchars($trendNote); ?>
                             <?php if ($trendLastCapturedAt !== ''): ?>
@@ -183,7 +183,7 @@ $renderSparkline = static function (array $points, string $strokeColor, string $
         <?php endif; ?>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Verzeichnisgrößen</h3></div>
+            <div class="card-header"><h2 class="card-title">Verzeichnisgrößen</h2></div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>

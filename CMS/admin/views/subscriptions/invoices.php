@@ -47,7 +47,7 @@ $invSenderFields = [
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
         <div class="page-pretitle">Abos</div>
-        <h2 class="page-title">Rechnungen</h2>
+        <h1 class="page-title">Rechnungen</h1>
     </div>
 </div>
 
@@ -69,7 +69,7 @@ $invSenderFields = [
             <div class="col-xl-8">
                 <div class="card mb-4">
                     <div class="card-header">
-                        <h3 class="card-title">Rechnungen</h3>
+                        <h2 class="card-title">Rechnungen</h2>
                         <div class="card-actions">
                             <form method="get" action="/admin/invoices" class="d-flex gap-2" role="search">
                                 <label class="visually-hidden" for="invSearch">Rechnungsnummer suchen</label>
@@ -163,7 +163,7 @@ $invSenderFields = [
                 <form method="post" action="/admin/invoices" class="card mb-4">
                     <input type="hidden" name="csrf_token" value="<?= $invE($csrfToken) ?>">
                     <input type="hidden" name="action" value="create">
-                    <div class="card-header"><h3 class="card-title">Rechnung für Bestellung erstellen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Rechnung für Bestellung erstellen</h2></div>
                     <div class="card-body">
                         <?php if ($invOrders === []): ?>
                             <p class="text-secondary mb-0">Keine bezahlte Bestellung ohne gültige Rechnung.</p>
@@ -206,7 +206,7 @@ $invSenderFields = [
                 <form method="post" action="/admin/invoices" class="card">
                     <input type="hidden" name="csrf_token" value="<?= $invE($csrfToken) ?>">
                     <input type="hidden" name="action" value="settings">
-                    <div class="card-header"><h3 class="card-title">Einstellungen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Einstellungen</h2></div>
                     <div class="card-body">
                         <fieldset class="mb-3">
                             <legend class="form-label">Nummernkreis</legend>
@@ -262,7 +262,7 @@ $invSenderFields = [
                 <?php endif; ?>
 
                 <div class="card mt-4">
-                    <div class="card-header"><h3 class="card-title">DSGVO-Auskünfte (Rechnungen)</h3></div>
+                    <div class="card-header"><h2 class="card-title">DSGVO-Auskünfte (Rechnungen)</h2></div>
                     <div class="card-body small">
                         <p class="text-secondary">Entstehen beim Abschließen einer Auskunftsanfrage unter <a href="/admin/data-requests">Auskunft &amp; Löschen</a>; werden nach 30 Tagen gelöscht. Rechnungen selbst werden wegen der Aufbewahrungspflicht nicht gelöscht, sondern gesperrt.</p>
                         <?php $invExports = (array) ($data['privacy_exports'] ?? []); ?>

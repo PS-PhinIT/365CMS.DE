@@ -655,8 +655,9 @@ final class EditorJsRenderer
             }
             $html .= '<tr>';
             foreach ($row as $cell) {
-                $tag = $withHeadings && $rowIndex === 0 ? 'th' : 'td';
-                $html .= '<' . $tag . '>' . $this->sanitizeInline((string)$cell) . '</' . $tag . '>';
+                $isHeading = $withHeadings && $rowIndex === 0;
+                $tag = $isHeading ? 'th' : 'td';
+                $html .= '<' . $tag . ($isHeading ? ' scope="col"' : '') . '>' . $this->sanitizeInline((string)$cell) . '</' . $tag . '>';
             }
             $html .= '</tr>';
         }
@@ -749,7 +750,7 @@ final class EditorJsRenderer
             . ' data-rounded="' . ((array_key_exists('rounded', $data) ? !empty($data['rounded']) : false) ? '1' : '0') . '"'
             . ' data-shadow="' . (!empty($data['shadow']) ? '1' : '0') . '"';
 
-        $isGeneratedCaption = $caption !== '' && $this->isGeneratedFilenameCaption($caption, $imageUrl);
+        $isGeneratedCaption = $caption !== '' && self::isGeneratedFilenameCaption($caption, $imageUrl);
         $altText = $isGeneratedCaption ? '' : $caption;
 
         $html = '<figure class="' . implode(' ', $classes) . '"' . $dataAttributes . '>';
@@ -1032,7 +1033,7 @@ final class EditorJsRenderer
             }
 
             $itemCaption = $this->sanitizeInline((string)($itemData['caption'] ?? $itemData['alt'] ?? ''));
-            $isGeneratedItemCaption = $itemCaption !== '' && $this->isGeneratedFilenameCaption($itemCaption, $url);
+            $isGeneratedItemCaption = $itemCaption !== '' && self::isGeneratedFilenameCaption($itemCaption, $url);
 
             $images[] = [
                 'url' => $url,
@@ -1485,7 +1486,7 @@ final class EditorJsRenderer
             // Release-Prüfung 4.1.0 (PERF, cwv:7): width/height für lokale Uploads gegen Layout-Verschiebung.
             $html .= '<img src="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" alt=""' . $this->getImageDimensionAttributes($url, $item) . $this->getLazyLoadingAttribute() . '>';
             $html .= $this->renderImageFigcaption(
-                $caption !== '' && !$this->isGeneratedFilenameCaption($caption, $url) ? $caption : '',
+                $caption !== '' && !self::isGeneratedFilenameCaption($caption, $url) ? $caption : '',
                 $url,
                 'carousel'
             );
@@ -1843,7 +1844,8 @@ final class EditorJsRenderer
         return $inline !== '' ? '<p>' . $inline . '</p>' : '';
     }
 
-    private function isGeneratedFilenameCaption(string $caption, string $assetUrl): bool
+    /** Ist die Bildunterschrift nur der Dateiname? Die Ausgabe lässt sie dann weg. Öffentlich für Prüfungen am Inhalt (4.5.0). */
+    public static function isGeneratedFilenameCaption(string $caption, string $assetUrl): bool
     {
         $plainCaption = trim(html_entity_decode(strip_tags($caption), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if ($plainCaption === '' || $assetUrl === '') {
@@ -1863,9 +1865,9 @@ final class EditorJsRenderer
             str_replace(['-', '_'], ' ', $filename),
         ]), static fn(string $value): bool => trim($value) !== '');
 
-        $normalizedCaption = $this->normalizeFilenameCaptionComparison($plainCaption);
+        $normalizedCaption = self::normalizeFilenameCaptionComparison($plainCaption);
         foreach ($candidates as $candidate) {
-            if ($normalizedCaption === $this->normalizeFilenameCaptionComparison($candidate)) {
+            if ($normalizedCaption === self::normalizeFilenameCaptionComparison($candidate)) {
                 return true;
             }
         }
@@ -1873,7 +1875,7 @@ final class EditorJsRenderer
         return false;
     }
 
-    private function normalizeFilenameCaptionComparison(string $value): string
+    private static function normalizeFilenameCaptionComparison(string $value): string
     {
         $value = trim(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $value = preg_replace('/\.[a-z0-9]{2,5}$/iu', '', $value) ?? $value;

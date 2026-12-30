@@ -32,7 +32,7 @@ if ($order !== []) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Plugin-Widgets</h2>
+                <h1 class="page-title">Member Dashboard – Plugin-Widgets</h1>
                 <div class="text-muted mt-1">Sortiere Plugin-Kacheln per Drag &amp; Drop und steuere ihre Sichtbarkeit im Frontend-Dashboard.</div>
             </div>
         </div>
@@ -53,7 +53,7 @@ if ($order !== []) {
 
             <div class="card">
                 <div class="card-header d-flex align-items-center justify-content-between">
-                    <h3 class="card-title">Reihenfolge &amp; Sichtbarkeit</h3>
+                    <h2 class="card-title">Reihenfolge &amp; Sichtbarkeit</h2>
                     <button type="submit" class="btn btn-primary btn-sm">Plugin-Widgets speichern</button>
                 </div>
                 <div class="card-body">

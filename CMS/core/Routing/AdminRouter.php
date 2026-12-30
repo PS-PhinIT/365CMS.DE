@@ -562,7 +562,7 @@ final class AdminRouter
     {
         return '<div class="page-body"><div class="container-xl">'
             . '<div class="alert alert-warning" role="alert">'
-            . '<h2 class="alert-title">Plugin-Adminseite nicht gefunden</h2>'
+            . '<h1 class="h2 alert-title">Plugin-Adminseite nicht gefunden</h1>'
             . '<div>Für <strong>' . htmlspecialchars($plugin, ENT_QUOTES, 'UTF-8') . '</strong> wurde keine passende Admin-Callback-Seite für <strong>' . htmlspecialchars($page, ENT_QUOTES, 'UTF-8') . '</strong> registriert.</div>'
             . '</div></div></div>';
     }
@@ -576,7 +576,7 @@ final class AdminRouter
 
         return '<div class="page-body"><div class="container-xl">'
             . '<div class="alert alert-danger" role="alert">'
-            . '<h2 class="alert-title">Plugin-Adminseite konnte nicht geladen werden</h2>'
+            . '<h1 class="h2 alert-title">Plugin-Adminseite konnte nicht geladen werden</h1>'
             . '<div>Die Seite <strong>' . htmlspecialchars($plugin . ' / ' . $page, ENT_QUOTES, 'UTF-8') . '</strong> hat einen Fehler ausgelöst. Der Fehler wurde protokolliert; die Admin-Shell bleibt weiterhin nutzbar.</div>'
             . $details
             . '</div></div></div>';

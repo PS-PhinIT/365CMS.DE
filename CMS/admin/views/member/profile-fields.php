@@ -23,7 +23,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Profil-Felder</h2>
+                <h1 class="page-title">Member Dashboard – Profil-Felder</h1>
                 <div class="text-muted mt-1">Pflege sichtbare Profilinformationen und steuere zusätzliche Menüpunkte für Mitglieder.</div>
             </div>
         </div>
@@ -45,7 +45,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
                 <div class="col-lg-8">
                     <div class="card mb-4" id="profileFieldCompatibilityCard">
                         <div class="card-header d-flex justify-content-between align-items-center gap-2">
-                            <h3 class="card-title mb-0">Kompatibilitätsvorschau</h3>
+                            <h2 class="card-title mb-0">Kompatibilitätsvorschau</h2>
                             <span class="badge bg-blue-lt text-blue">Read-only</span>
                         </div>
                         <div class="card-body">
@@ -98,7 +98,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
 
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title">Standard-Profilfelder</h3>
+                            <h2 class="card-title">Standard-Profilfelder</h2>
                         </div>
                         <div class="card-body">
                             <div class="alert alert-info" role="note">
@@ -139,7 +139,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
 
                     <div class="card">
                         <div class="card-header">
-                            <h3 class="card-title">Zusätzliche Eingabefelder</h3>
+                            <h2 class="card-title">Zusätzliche Eingabefelder</h2>
                         </div>
                         <div class="card-body">
                             <p class="text-secondary small">Definiere projektspezifische Profilfelder. Der Schlüssel wird als User-Meta-Key gespeichert; ohne Präfix ergänzt 365CMS automatisch <code>custom_</code>.</p>
@@ -193,7 +193,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
                 <div class="col-lg-4">
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title">Navigation</h3>
+                            <h2 class="card-title">Navigation</h2>
                         </div>
                         <div class="card-body">
                             <label class="form-check form-switch">
@@ -206,7 +206,7 @@ $currentIncompleteSamples = is_array($profileFieldCompatibility['current_incompl
 
                     <div class="card sticky-top" style="top: 1rem;">
                         <div class="card-header">
-                            <h3 class="card-title">Speichern</h3>
+                            <h2 class="card-title">Speichern</h2>
                         </div>
                         <div class="card-body">
                             <p class="text-muted small">Änderungen wirken sich direkt auf die Profilansicht und optionale Menüpunkte im Member-Bereich aus.</p>

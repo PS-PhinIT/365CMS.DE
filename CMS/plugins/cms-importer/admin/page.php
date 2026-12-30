@@ -32,7 +32,7 @@ $selectedAuthorDisplayName = htmlspecialchars($selected_author_display_name ?? '
 
     <div class="admin-page-header">
         <div>
-            <h2>Import</h2>
+            <h1>Import</h1>
             <p>Importiere WXR-Exporte, Kommentare, Tabellen, SEO-Daten, Bilder sowie Rank-Math-SEO-Settings und Weiterleitungen nach 365CMS.</p>
         </div>
         <div class="header-actions">

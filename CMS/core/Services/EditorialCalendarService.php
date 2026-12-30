@@ -611,7 +611,7 @@ final class EditorialCalendarService
         if ($decision === self::MOVE_RESCHEDULE || $decision === self::MOVE_PUBLISH_NOW) {
             // SEC-410-14: Termin einer geplanten Veröffentlichung ändern bzw. sofort veröffentlichen verlangt das
             // Freigaberecht (posts.publish) – Bearbeitungsrecht allein reicht nicht (Sperrfrist).
-            if (!\CMS\Services\Content\ContentWorkflow::canPublishWith($type, $userId, (int) ($row->author_id ?? 0), $can, false)) {
+            if (!\CMS\Services\Content\ContentWorkflow::canChangePublished($type, $userId, (int) ($row->author_id ?? 0), $can)) {
                 return $this->moveResult(403, false, 'forbidden', self::t('calendar.move.error_forbidden'));
             }
             $checklistError = $this->checkPublishChecklist($row, $newValue);

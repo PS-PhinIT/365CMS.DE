@@ -10,6 +10,7 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\ContentTexts;
 use CMS\Services\Content\Translation\FeatureTranslation;
@@ -484,7 +485,7 @@ final class TranslationsModule
             return ['success' => false, 'error' => 'Diese Sprachfassung gibt es schon.'];
         }
 
-        return $this->editor->save($type, $id, $locale, $translated + ['slug' => '', 'status' => TranslationRepository::DRAFT], $this->userId, MachineTranslationService::METHOD);
+        return ChangeSource::during(ChangeSource::AI, fn (): array => $this->editor->save($type, $id, $locale, $translated + ['slug' => '', 'status' => TranslationRepository::DRAFT], $this->userId, MachineTranslationService::METHOD));
     }
 
     /**

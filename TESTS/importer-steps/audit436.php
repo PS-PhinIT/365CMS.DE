@@ -279,6 +279,7 @@ T::run('Audit 4.3.6 AIHUB-05: „Nur Beiträge“ und „Nur Seiten“ hinterlas
         $db->execute("INSERT INTO cms_content_workflow_events (content_type, content_id, action, created_at) VALUES (?, ?, 'submit', NOW())", [$type, $id]);
         $db->execute("INSERT INTO cms_content_preview_links (content_type, content_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, NOW(), NOW())", [$type, $id, hash('sha256', $type . $id)]);
         $db->execute("INSERT INTO cms_translation_sync (content_type, content_id, locale, source_hash, target_hash, synced_at) VALUES (?, ?, 'en', ?, ?, NOW())", [$type, $id, sha1('a'), sha1('b')]);
+        $db->execute("INSERT INTO cms_content_drafts (entity_type, entity_id, fields_json, base_json, editors_json, created_at, updated_at) VALUES (?, ?, '{}', '{}', '[1]', NOW(), NOW())", [$type, $id]);
         $db->execute('INSERT INTO cms_downloads_usage (download_id, content_type, content_id) VALUES (?, ?, ?)', [$downloadId, $type, $id]);
     };
     $seed('post', $postId);
@@ -289,23 +290,24 @@ T::run('Audit 4.3.6 AIHUB-05: „Nur Beiträge“ und „Nur Seiten“ hinterlas
         foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage'] as $table) {
             $out[$table] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$table} WHERE content_type = ?", [$type]);
         }
+        $out['content_drafts'] = (int) $db->get_var('SELECT COUNT(*) FROM cms_content_drafts WHERE entity_type = ?', [$type]);
         $out[$type . '_revisions'] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$type}_revisions");
 
         return $out;
     };
-    T::same(7, array_sum($dependents('post')), 'vorher: 7 abhängige Zeilen je Beitrag');
+    T::same(8, array_sum($dependents('post')), 'vorher: 8 abhängige Zeilen je Beitrag');
 
     [$message, $type, $result] = aihubAdmin('cleanup_posts_entries', false);
     T::same('success', $type, 'Nur Beiträge: erfolgreich (' . $message . ')');
-    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'post_revisions'], 0), $dependents('post'), 'Nur Beiträge: keine verwaisten Zeilen (Verwendungen, Freigabeverlauf, Vorschau-Links, Übersetzungsstand, Revisionen)');
-    T::same(7, array_sum($dependents('page')), 'Nur Beiträge: Zeilen der Seiten unberührt');
+    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_drafts', 'post_revisions'], 0), $dependents('post'), 'Nur Beiträge: keine verwaisten Zeilen (Verwendungen, Freigabeverlauf, Vorschau-Links, Übersetzungsstand, Revisionen)');
+    T::same(8, array_sum($dependents('page')), 'Nur Beiträge: Zeilen der Seiten unberührt');
     T::same(1, (int) $db->get_var("SELECT COUNT(*) FROM cms_media_usage WHERE content_type = 'menu'"), 'Nur Beiträge: Verwendungen anderer Inhaltstypen unberührt');
     T::same(0, (int) $db->get_var('SELECT COUNT(*) FROM cms_comments'), 'Nur Beiträge: Kommentare entfernt');
     T::check(($result['dependents'] ?? 0) >= 7, 'Ergebnis zählt die abhängigen Zeilen (' . ($result['dependents'] ?? '–') . ')');
 
     [$message, $type] = aihubAdmin('cleanup_pages_entries', false);
     T::same('success', $type, 'Nur Seiten: erfolgreich (' . $message . ')');
-    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'page_revisions'], 0), $dependents('page'), 'Nur Seiten: keine verwaisten Zeilen');
+    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_drafts', 'page_revisions'], 0), $dependents('page'), 'Nur Seiten: keine verwaisten Zeilen');
     T::same(1, (int) $db->get_var("SELECT COUNT(*) FROM cms_media_usage WHERE content_type = 'menu'"), 'Nur Seiten: Verwendungen anderer Inhaltstypen unberührt');
 
     // „Alle Inhalte löschen“ nutzt dieselbe Methode für beide Typen.

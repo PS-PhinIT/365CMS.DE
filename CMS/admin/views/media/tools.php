@@ -55,7 +55,7 @@ $mtSizeLabels = ['small' => 'media_tools.size.small', 'medium' => 'media_tools.s
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $mtT('media_tools.pretitle'); ?></div>
-                <h2 class="page-title mb-1"><?php echo $mtT('media_tools.title'); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $mtT('media_tools.title'); ?></h1>
                 <div class="content-listing-header__meta"><span><?php echo $mtT('media_tools.intro'); ?></span></div>
             </div>
         </div>
@@ -71,7 +71,7 @@ $mtSizeLabels = ['small' => 'media_tools.size.small', 'medium' => 'media_tools.s
         <div class="row row-cards">
             <div class="col-lg-7">
                 <div class="card" id="thumbnails" data-media-tools="<?php echo $mtE(json_encode($mtConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>">
-                    <div class="card-header"><h3 class="card-title"><?php echo $mtT('media_tools.thumbs.title'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?php echo $mtT('media_tools.thumbs.title'); ?></h2></div>
                     <div class="card-body">
                         <p class="text-secondary"><?php echo $mtT('media_tools.thumbs.intro'); ?></p>
 
@@ -166,7 +166,7 @@ $mtSizeLabels = ['small' => 'media_tools.size.small', 'medium' => 'media_tools.s
                 $mtAvifConfig['labels']['cancelMessage'] = $mtAvifConfig['runnerLabels']['cancelMessage'];
                 ?>
                 <div class="card mt-3" id="avif" data-media-tools="<?php echo $mtE(json_encode($mtAvifConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>">
-                    <div class="card-header"><h3 class="card-title"><?php echo $mtT('media_tools.avif.title'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?php echo $mtT('media_tools.avif.title'); ?></h2></div>
                     <div class="card-body">
                         <p class="text-secondary"><?php echo $mtT('media_tools.avif.intro'); ?></p>
                         <?php if (empty($mtAvif['supported'])): ?>
@@ -226,7 +226,7 @@ $mtSizeLabels = ['small' => 'media_tools.size.small', 'medium' => 'media_tools.s
                 $mtUsageConfig['labels']['cancelMessage'] = $mtUsageConfig['runnerLabels']['cancelMessage'];
                 ?>
                 <div class="card mb-3" id="usage-index" data-media-tools="<?php echo $mtE(json_encode($mtUsageConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>">
-                    <div class="card-header"><h3 class="card-title"><?php echo $mtT('media_tools.usage.title'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?php echo $mtT('media_tools.usage.title'); ?></h2></div>
                     <div class="card-body">
                         <p class="text-secondary"><?php echo $mtT('media_tools.usage.intro'); ?></p>
                         <?php if ($mtUsageActive !== null): ?>
@@ -256,7 +256,7 @@ $mtSizeLabels = ['small' => 'media_tools.size.small', 'medium' => 'media_tools.s
                 <form class="card" method="post" action="/admin/media-tools" id="credits">
                     <input type="hidden" name="csrf_token" value="<?php echo $mtE($csrfToken); ?>">
                     <input type="hidden" name="action" value="save_license_output">
-                    <div class="card-header"><h3 class="card-title"><?php echo $mtT('media_tools.license.title'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title"><?php echo $mtT('media_tools.license.title'); ?></h2></div>
                     <div class="card-body">
                         <p class="text-secondary"><?php echo $mtT('media_tools.license.intro'); ?></p>
                         <?php foreach (['credit_line', 'schema', 'prefill'] as $mtKey): ?>

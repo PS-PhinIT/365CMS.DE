@@ -21,7 +21,7 @@ $kbAction = $kbE(KnowledgebaseModule::url(['section' => 'categories']));
 <div class="row g-4">
     <div class="col-lg-7">
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.tab_categories') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.tab_categories') ?></h2></div>
             <?php if ($kbList === []): ?>
                 <div class="card-body text-secondary"><?= $kbT('knowledgebase.admin.categories_empty') ?></div>
             <?php else: ?>
@@ -61,7 +61,7 @@ $kbAction = $kbE(KnowledgebaseModule::url(['section' => 'categories']));
             <input type="hidden" name="csrf_token" value="<?= $kbE($csrfToken) ?>">
             <input type="hidden" name="action" value="save_category">
             <input type="hidden" name="category_id" value="<?= $kbEdit !== null ? (int) $kbEdit['id'] : 0 ?>">
-            <div class="card-header"><h3 class="card-title"><?= $kbT($kbEdit !== null ? 'knowledgebase.admin.category_edit' : 'knowledgebase.admin.category_new') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $kbT($kbEdit !== null ? 'knowledgebase.admin.category_edit' : 'knowledgebase.admin.category_new') ?></h2></div>
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label required" for="kbCatName"><?= $kbT('knowledgebase.admin.field_name') ?></label>

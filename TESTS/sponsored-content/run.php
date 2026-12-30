@@ -77,14 +77,26 @@ final class SponsoredTestDatabase extends \CMS\Database
 
     public function prepare(string $sql): \PDOStatement|false
     {
+        // Der SEO-Dienst legt seine Tabelle beim ersten Zugriff in MySQL-Syntax an; SQLite genügen die Spaltennamen.
+        if (preg_match('/^\s*CREATE TABLE IF NOT EXISTS (\w+) \((.+)\) ENGINE=/s', $sql, $table) === 1) {
+            preg_match_all('/^\s*(?!INDEX|KEY|UNIQUE|PRIMARY)(\w+) /m', $table[2], $columns);
+            $sql = "CREATE TABLE IF NOT EXISTS {$table[1]} (" . implode(', ', array_map(static fn (string $column): string => $column === 'id' ? 'id INTEGER PRIMARY KEY' : $column, $columns[1])) . ')';
+        }
+
         return $this->sqlite->prepare(str_replace('NOW()', "datetime('now')", $sql));
+    }
+
+    /** SQLite kennt kein information_schema; Versionen fragen seit Schema v31 nach der Spalte `source`. */
+    public function columnExists(string $table, string $column): bool
+    {
+        return in_array($column, $this->sqlite->query("SELECT name FROM pragma_table_info('{$table}')")->fetchAll(PDO::FETCH_COLUMN), true);
     }
 
     public function execute(string $sql, array $params = []): \PDOStatement
     {
         // Inhaltsaustausch fragt die Spalten per MySQL-Syntax ab.
-        if (preg_match('/^SHOW COLUMNS FROM (\w+)$/', $sql, $match) === 1) {
-            return $this->sqlite->query("SELECT name AS Field FROM pragma_table_info('{$match[1]}')");
+        if (preg_match("/^SHOW COLUMNS FROM (\\w+)(?: LIKE '(\\w+)')?$/", $sql, $match) === 1) {
+            return $this->sqlite->query("SELECT name AS Field FROM pragma_table_info('{$match[1]}')" . (isset($match[2]) ? " WHERE name = '{$match[2]}'" : ''));
         }
         $stmt = $this->prepare($sql);
         $stmt->execute(array_values($params));
@@ -235,7 +247,9 @@ T::run('S-04: Mitglieder-Entwurf und Vorlagenfelder können _cms nicht setzen', 
     $start = strpos($source, 'function saveMemberDraft(');
     $body = $start !== false ? substr($source, $start, 4000) : '';
     T::check(str_contains($body, 'SponsoredContentService::FIELD_PRESENT') && str_contains($body, 'SponsoredContentService::FIELD_ENABLED'), 'Mitglieder-Entwurf entfernt die Formularfelder');
-    T::check(str_contains($body, 'SponsoredContentService::META_NAMESPACE'), 'Mitglieder-Entwurf verwirft _cms aus dem Bestand');
+    // Den Bestand liest saveMemberDraft() seit 4.5.0 über rowFields(), die Vorlagenfelder dort über templateValues().
+    T::check(str_contains($body, '$this->rowFields(') && str_contains($source, "'post_meta' => ContentFormFields::templateValues("), 'Mitglieder-Entwurf liest Vorlagenfelder über templateValues()');
+    T::same(['subtitle' => 'x', 'liste' => "a\nb"], \CMS\Services\Content\ContentFormFields::templateValues('{"_cms":{"sponsored":{"enabled":true}},"subtitle":"x","liste":["a","b"]}'), 'Mitglieder-Entwurf verwirft _cms aus dem Bestand');
 });
 
 T::run('S-04/S-12: Inhaltsaustausch normalisiert _cms und trägt content_updated_at', static function (): void {
@@ -267,7 +281,7 @@ T::run('S-03/S-04: Import mit Überschreiben entfernt die Kennzeichnung nur mit 
     foreach (explode(', ', $columns) as $column) {
         $db->sqlite->exec("ALTER TABLE cms_posts ADD COLUMN {$column} TEXT");
     }
-    $db->sqlite->exec("CREATE TABLE IF NOT EXISTS cms_post_revisions (id INTEGER PRIMARY KEY, post_id, revision_type, title, slug, slug_en, status, category_name, author_id, created_by, fingerprint, created_at, {$columns})");
+    $db->sqlite->exec("CREATE TABLE IF NOT EXISTS cms_post_revisions (id INTEGER PRIMARY KEY, post_id, revision_type, title, slug, slug_en, status, category_name, author_id, created_by, fingerprint, source TEXT, created_at, {$columns})");
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_categories (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_tags (id INTEGER PRIMARY KEY, name TEXT, slug TEXT)');
     $db->sqlite->exec('CREATE TABLE IF NOT EXISTS cms_post_category_rel (post_id INTEGER, category_id INTEGER)');

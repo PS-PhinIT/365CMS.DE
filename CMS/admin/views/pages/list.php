@@ -58,7 +58,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten & Beiträge</div>
-                <h2 class="page-title mb-1">Seiten</h2>
+                <h1 class="page-title mb-1">Seiten</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($counts['total'] ?? 0); ?> Einträge</span>
                     <span>Veröffentlicht: <?php echo (int)($counts['published'] ?? 0); ?></span>
@@ -137,7 +137,7 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                             <span class="input-group-text">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><circle cx="10" cy="10" r="7"/><path d="M21 21l-6 -6"/></svg>
                             </span>
-                            <input id="pagesSearchInput" type="text" name="q" form="pagesFilterForm" class="form-control form-control-sm" placeholder="Titel, Slug oder Autor suchen" value="<?= htmlspecialchars($search) ?>">
+                            <input id="pagesSearchInput" type="text" name="q" form="pagesFilterForm" class="form-control form-control-sm" placeholder="Titel oder Slug suchen" value="<?= htmlspecialchars($search) ?>">
                             <button type="submit" form="pagesFilterForm" class="btn btn-outline-secondary">Suchen</button>
                         </div>
                     </div>

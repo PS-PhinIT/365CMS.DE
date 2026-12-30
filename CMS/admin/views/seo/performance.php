@@ -54,7 +54,7 @@ $sessionScore = $normalizeScore($sessions['health_score'] ?? 0);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Performance</div>
-                <h2 class="page-title">Performance-Übersicht</h2>
+                <h1 class="page-title">Performance-Übersicht</h1>
                 <div class="text-secondary mt-1">Die neue Zentrale für Cache, Medien, Datenbank, Sessions und technische Laufzeitwerte.</div>
             </div>
         </div>
@@ -81,7 +81,7 @@ $sessionScore = $normalizeScore($sessions['health_score'] ?? 0);
     <div class="row row-cards mb-4">
         <div class="col-lg-8">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Bereiche mit Handlungsbedarf</h3></div>
+                <div class="card-header"><h2 class="card-title">Bereiche mit Handlungsbedarf</h2></div>
                 <div class="table-responsive">
                     <table class="table table-vcenter card-table">
                         <thead><tr><th>Bereich</th><th>Status</th><th>Hinweis</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
@@ -97,7 +97,7 @@ $sessionScore = $normalizeScore($sessions['health_score'] ?? 0);
         </div>
         <div class="col-lg-4">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title">Laufzeit-Snapshot</h3></div>
+                <div class="card-header"><h2 class="card-title">Laufzeit-Snapshot</h2></div>
                 <div class="table-responsive">
                     <table class="table table-vcenter card-table table-sm">
                         <tbody>
@@ -123,7 +123,7 @@ $sessionScore = $normalizeScore($sessions['health_score'] ?? 0);
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
             <div>
-                <h3 class="card-title mb-0">Historie der Performance-Maßnahmen</h3>
+                <h2 class="card-title mb-0">Historie der Performance-Maßnahmen</h2>
                 <div class="text-secondary small mt-1">Zeitpunkt, Maßnahme, Auslöser, Ergebnis und Laufzeit auf Basis des bestehenden <code>audit_log</code>.</div>
             </div>
         </div>

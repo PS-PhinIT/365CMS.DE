@@ -21,10 +21,10 @@ $esc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT
         <div class="row align-items-center">
             <div class="col">
                 <div class="page-pretitle">Fehler 404</div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <i class="ti ti-layout-grid-remove icon me-2" aria-hidden="true"></i>
                     Seite nicht gefunden
-                </h2>
+                </h1>
             </div>
         </div>
     </div>

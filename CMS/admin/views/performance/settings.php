@@ -20,7 +20,7 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Performance</div>
-                <h2 class="page-title mb-1">Performance-Einstellungen</h2>
+                <h1 class="page-title mb-1">Performance-Einstellungen</h1>
                 <div class="content-listing-header__meta">
                     <span>Frontend-Auslieferung</span>
                     <span>Caching &amp; Sessions zentral</span>
@@ -52,12 +52,12 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
 
             <div class="row g-4 mb-4 performance-delivery-grid">
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Auslieferung und Frontend</h3>
+                    <h2 class="h3 cms-settings-section-heading">Auslieferung und Frontend</h2>
                 </div>
                 <div class="col-12 col-xl-8">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Frontend-Auslieferung</h3>
+                            <h2 class="card-title">Frontend-Auslieferung</h2>
                         </div>
                         <div class="card-body">
                             <div class="row">
@@ -103,7 +103,7 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
                 <div class="col-12 col-xl-4">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Betriebsleitfaden</h3>
+                            <h2 class="card-title">Betriebsleitfaden</h2>
                         </div>
                         <div class="card-body">
                             <ul class="list-unstyled mb-0 text-secondary">
@@ -120,12 +120,12 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
 
             <div class="row g-4 mb-4 performance-runtime-grid">
                 <div class="col-12">
-                    <h3 class="cms-settings-section-heading">Caching und Sessions</h3>
+                    <h2 class="h3 cms-settings-section-heading">Caching und Sessions</h2>
                 </div>
                 <div class="col-12 col-xl-8">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Caching</h3>
+                            <h2 class="card-title">Caching</h2>
                         </div>
                         <div class="card-body">
                             <label class="form-check form-switch mb-3">
@@ -161,7 +161,7 @@ if (!array_key_exists($browserCacheTtl, $browserCacheTtlOptions)) {
                 <div class="col-12 col-xl-4">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Sessions</h3>
+                            <h2 class="card-title">Sessions</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">

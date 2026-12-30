@@ -33,7 +33,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Performance</div>
-                <h2 class="page-title">Cache-Verwaltung</h2>
+                <h1 class="page-title">Cache-Verwaltung</h1>
                 <div class="text-secondary mt-1">Datei-Cache, APCu, OPcache und DB-Cache mit gezielten Bereinigungsaktionen.</div>
             </div>
         </div>
@@ -58,7 +58,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
         <div class="row row-cards mb-4">
             <div class="col-lg-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Schnellaktionen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Schnellaktionen</h2></div>
                     <div class="card-body d-flex flex-column gap-3">
                         <div class="performance-cache-legend">Blau = alle Layer · Outline = einzelner Layer · Orange = OPcache · Teal = Warmup</div>
                         <form method="post" data-confirm-title="Alle Cache-Layer leeren" data-confirm-message="<?php echo htmlspecialchars($buildConfirmMessage('Wirklich Datei-Cache plus flüchtige Runtime-Caches leeren? Vorab wird automatisch ein Datei-Cache-Snapshot für ein zeitlich begrenztes Rollback angelegt.'), ENT_QUOTES); ?>" data-confirm-text="Jetzt leeren" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>"><input type="hidden" name="action" value="clear_all_cache"><button type="submit" class="btn btn-primary w-100">Alle Cache-Layer leeren</button></form>
@@ -72,7 +72,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
                 </div>
             </div>
             <div class="col-lg-8">
-                <div class="card h-100"><div class="card-header"><h3 class="card-title">Cache-Status</h3></div><div class="table-responsive"><table class="table table-vcenter card-table"><tbody>
+                <div class="card h-100"><div class="card-header"><h2 class="card-title">Cache-Status</h2></div><div class="table-responsive"><table class="table table-vcenter card-table"><tbody>
                     <tr><td class="text-muted w-50">Cache-Verzeichnis</td><td class="text-break"><?php echo htmlspecialchars((string) ($fileCache['directory'] ?? '')); ?></td></tr>
                     <tr><td class="text-muted">Beschreibbar</td><td><span class="badge bg-<?php echo !empty($fileCache['writable']) ? 'success' : 'danger'; ?>-lt"><?php echo !empty($fileCache['writable']) ? 'Ja' : 'Nein'; ?></span></td></tr>
                     <tr><td class="text-muted">Älteste Cache-Datei</td><td><?php echo htmlspecialchars($formatAge($fileCache['oldest_age'] ?? null)); ?></td></tr>
@@ -87,7 +87,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
         <div class="row row-cards mb-4">
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Vorschau</h3></div>
+                    <div class="card-header"><h2 class="card-title">Vorschau</h2></div>
                     <div class="card-body">
                         <div class="list-group list-group-flush">
                             <div class="list-group-item px-0 d-flex justify-content-between"><span>Datei-Cache-Dateien</span><strong><?php echo (int) ($preview['file_count'] ?? 0); ?></strong></div>
@@ -103,7 +103,7 @@ $hasRollback = !empty($safety['available']) && empty($safety['is_expired']) && e
             </div>
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Rollback-Fenster</h3></div>
+                    <div class="card-header"><h2 class="card-title">Rollback-Fenster</h2></div>
                     <div class="card-body">
                         <?php if (!empty($safety['available'])): ?>
                             <div class="list-group list-group-flush">

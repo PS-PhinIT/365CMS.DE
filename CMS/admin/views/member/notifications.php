@@ -19,7 +19,7 @@ $frequencies = $data['digestFrequencies'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Benachrichtigungen</h2>
+                <h1 class="page-title">Member Dashboard – Benachrichtigungen</h1>
                 <div class="text-muted mt-1">Definiere, welche Meldungen sichtbar sind, wie oft E-Mail-Digests versendet werden und wie der Notification-Hub wirkt.</div>
             </div>
         </div>
@@ -40,7 +40,7 @@ $frequencies = $data['digestFrequencies'] ?? [];
             <div class="row row-cards">
                 <div class="col-lg-8">
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">Zentrale Steuerung</h3></div>
+                        <div class="card-header"><h2 class="card-title">Zentrale Steuerung</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-check form-switch">
@@ -77,7 +77,7 @@ $frequencies = $data['digestFrequencies'] ?? [];
                     </div>
 
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Benachrichtigungstypen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Benachrichtigungstypen</h2></div>
                         <div class="card-body">
                             <div class="row row-cards">
                                 <?php foreach ($types as $key => $label): ?>
@@ -103,7 +103,7 @@ $frequencies = $data['digestFrequencies'] ?? [];
 
                 <div class="col-lg-4">
                     <div class="card sticky-top" style="top: 1rem;">
-                        <div class="card-header"><h3 class="card-title">Speichern</h3></div>
+                        <div class="card-header"><h2 class="card-title">Speichern</h2></div>
                         <div class="card-body">
                             <p class="text-muted small">Die Einstellungen steuern sowohl das Notification-Panel im Dashboard als auch spätere Mail-Digests.</p>
                             <button type="submit" class="btn btn-primary w-100">Benachrichtigungen speichern</button>

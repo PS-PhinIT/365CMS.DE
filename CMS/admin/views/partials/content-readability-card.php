@@ -19,7 +19,7 @@ $readabilityMetrics = is_array($readabilityCard['metrics'] ?? null) ? $readabili
 ?>
 <details class="card cms-edit-card h-100 w-100 cms-collapsible-card">
     <summary class="card-header d-flex justify-content-between align-items-center cms-collapsible-card__summary">
-        <h3 class="card-title mb-0">Lesbarkeits-Card</h3>
+        <h2 class="card-title mb-0">Lesbarkeits-Card</h2>
         <div class="d-flex align-items-center gap-2">
             <span class="badge bg-danger-lt text-danger" id="<?php echo htmlspecialchars((string)($readabilityCard['badgeId'] ?? '')); ?>">Kritisch</span>
             <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>

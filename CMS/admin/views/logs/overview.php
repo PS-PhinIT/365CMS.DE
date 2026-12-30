@@ -93,7 +93,7 @@ $areaRows = [
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Logs &amp; Audit</div>
-                <h2 class="page-title">Logs &amp; Audit</h2>
+                <h1 class="page-title">Logs &amp; Audit</h1>
                 <div class="text-secondary mt-1">Zentrales Log-Center — Betrieb, Sicherheit, Fehler und Updates an einem Ort.</div>
             </div>
             <div class="col-auto d-flex flex-wrap gap-2">
@@ -138,7 +138,7 @@ $areaRows = [
 
         <div class="card mb-4">
             <div class="card-header">
-                <h3 class="card-title mb-0">Schnellübersicht — Log-Bereiche</h3>
+                <h2 class="card-title mb-0">Schnellübersicht — Log-Bereiche</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table table-striped">
@@ -165,7 +165,7 @@ $areaRows = [
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title mb-0">Letzte Aktivitäten</h3></div>
+            <div class="card-header"><h2 class="card-title mb-0">Letzte Aktivitäten</h2></div>
             <div class="card-body border-bottom">
                 <div class="row g-2">
                     <div class="col-md-4"><input type="search" class="form-control" id="logsActivitySearch" aria-label="Aktivitäten durchsuchen" placeholder="Suche in Aktionen oder Meldungen..."></div>

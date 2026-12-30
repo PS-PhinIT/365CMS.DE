@@ -28,10 +28,13 @@ $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
 $source = static fn (string $file): string => (string) file_get_contents(ABSPATH . $file);
 
 T::run('Definitionen', static function () use ($queries, $source): void {
-    T::same(['v30', 'v30'], [SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION], 'Marke v30 in SchemaManager und MigrationManager');
+    T::check(version_compare(substr(SchemaManager::SCHEMA_VERSION, 1), '30', '>='), 'Marke ist mindestens v30');
+    T::same(SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager nennt dieselbe Marke');
+    // Seit 4.5.0 (v31) folgt content_drafts (Suite schema-v31).
+    $after = count(SchemaManager::FEATURE_TABLES_V31);
     T::same(['custom_field_groups', 'custom_fields', 'content_types', 'content_entries', 'content_entry_revisions', 'content_translations', 'content_translation_revisions', 'link_targets', 'link_usages', 'content_edit_locks', 'api_clients', 'api_client_usage'], SchemaManager::FEATURE_TABLES_V30, 'zwölf neue Tabellen');
-    T::same(133, count($queries), '133 Tabellendefinitionen (121 bis v29 + 12)');
-    T::same(SchemaManager::FEATURE_TABLES_V30, array_slice(array_keys($queries), -12), 'Definitionen stehen am Ende');
+    T::same(133 + $after, count($queries), '133 Tabellendefinitionen bis v30 (121 bis v29 + 12), dazu die späterer Versionen');
+    T::same(SchemaManager::FEATURE_TABLES_V30, array_slice(array_keys($queries), -12 - $after, 12), 'Definitionen stehen hinter v29 und vor v31');
     foreach (SchemaManager::CUSTOM_FIELD_VALUE_TABLES as $table) {
         T::check(str_contains($queries[$table], 'custom_fields_json LONGTEXT DEFAULT NULL'), "{$table}.custom_fields_json in der Neuinstallation");
         T::check(in_array('custom_fields_json', SchemaManager::REQUIRED_COLUMNS[$table] ?? [], true), "{$table}: Integritätsprüfung kennt die Spalte");
@@ -76,7 +79,7 @@ T::run('Neuinstallation und Update von v29', static function () use ($site, $pdo
     $fresh = $structure();
     T::same(8, count(array_filter($fresh[0], static fn (array $column): bool => str_ends_with($column['name'], '.custom_fields_json'))), 'Neuinstallation: Wertespalte an acht Tabellen');
     $version = static fn (): mixed => $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'db_schema_version'")->fetchColumn();
-    T::same('v30', $version(), 'Marke v30 gespeichert');
+    T::same(SchemaManager::SCHEMA_VERSION, $version(), 'Marke gespeichert');
 
     // Stand v29 herstellen: neue Tabellen und Spalten entfernen, Marke zurücksetzen, Bestand anlegen.
     $pdo->exec('DROP TABLE cms_api_client_usage, cms_api_clients, cms_content_edit_locks, cms_link_usages, cms_link_targets, cms_content_translation_revisions, cms_content_translations, cms_custom_fields, cms_custom_field_groups, cms_content_entry_revisions, cms_content_entries, cms_content_types');
@@ -94,7 +97,7 @@ T::run('Neuinstallation und Update von v29', static function () use ($site, $pdo
     $page = $site->request('/');
     T::same(200, $page['status'], 'erster Aufruf nach dem Update lädt');
     T::same($fresh, $structure(), 'Struktur nach dem Update wie bei der Neuinstallation');
-    T::same('v30', $version(), 'Marke auf v30 gehoben');
+    T::same(SchemaManager::SCHEMA_VERSION, $version(), 'Marke auf den aktuellen Stand gehoben');
     $after = $pdo->query("SELECT * FROM cms_posts WHERE slug = 'bestand'")->fetch();
     T::same(null, $after['custom_fields_json'] ?? null, 'Bestand ohne Werte');
     T::same($before, array_diff_key($after, ['custom_fields_json' => 1]), 'Bestand sonst unverändert (auch updated_at)');

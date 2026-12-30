@@ -183,7 +183,7 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
         <form method="post" action="/admin/forms" class="card">
             <input type="hidden" name="csrf_token" value="<?= $fmE($csrfToken) ?>">
             <input type="hidden" name="action" value="create">
-            <div class="card-header"><h3 class="card-title"><?= $fmT('forms.admin.create_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $fmT('forms.admin.create_title') ?></h2></div>
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label" for="fmCreateTemplate"><?= $fmT('forms.admin.field_template') ?></label>
@@ -216,7 +216,7 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
 
         <div class="card mt-4">
             <div class="card-body">
-                <h3 class="card-title"><?= $fmT('forms.admin.embed_title') ?></h3>
+                <h2 class="card-title"><?= $fmT('forms.admin.embed_title') ?></h2>
                 <p class="text-secondary mb-0"><?= $fmT('forms.admin.embed_text') ?></p>
             </div>
         </div>

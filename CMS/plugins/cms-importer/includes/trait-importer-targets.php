@@ -10,6 +10,8 @@
 
 declare(strict_types=1);
 
+use CMS\Services\Content\Translation\EnglishTextReader;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -388,7 +390,7 @@ trait CMS_Importer_Service_Targets_Trait
 
     private function stored_target_skip_reason(\CMS\Database $db, string $p, string $targetType, int $targetId, string $sourceType, int $wpId, string $status, ?array $context): string
     {
-        $row = $db->get_row('SELECT status, title_en, content_en FROM ' . $p . ($targetType === 'page' ? 'pages' : 'posts') . ' WHERE id = ? LIMIT 1', [$targetId]);
+        $row = EnglishTextReader::find($targetType === 'page' ? 'page' : 'post', $targetId, ['title', 'content'], ['status']);
         if ($row === null) {
             return '';
         }
@@ -413,9 +415,9 @@ trait CMS_Importer_Service_Targets_Trait
             }
         }
 
-        $hasEnglish = trim((string) ($row->title_en ?? '')) !== '' || !$this->is_empty_content((string) ($row->content_en ?? ''));
+        $hasEnglish = $this->is_english_filled($row['english']);
 
-        return $this->localized_skip_reason($status, (string) ($row->status ?? ''), $hasEnglish || isset($context['english_targets'][$targetType . '|' . $targetId]), $entry);
+        return $this->localized_skip_reason($status, (string) ($row['status'] ?? ''), $hasEnglish || isset($context['english_targets'][$targetType . '|' . $targetId]), $entry);
     }
 
     /** Leer = die englische Fassung darf in das Ziel geschrieben werden. */

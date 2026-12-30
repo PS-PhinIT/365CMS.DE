@@ -32,7 +32,7 @@ $a11yCsrf = $a11yEsc($csrfToken ?? '');
 <div class="card mb-4 admin-content-card" id="legal-accessibility">
     <div class="card-header d-flex align-items-center justify-content-between gap-3 flex-wrap">
         <div>
-            <h3 class="card-title mb-1"><?php echo $a11yEsc(__('a11y.card.title')); ?></h3>
+            <h2 class="card-title mb-1"><?php echo $a11yEsc(__('a11y.card.title')); ?></h2>
             <div class="text-secondary small"><?php echo $a11yEsc(__('a11y.card.subtitle')); ?></div>
         </div>
         <div class="d-flex gap-2 flex-wrap">

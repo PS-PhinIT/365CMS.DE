@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v30'; // Release 4.4.0, eigene Felder (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v31'; // Release 4.5.0, Arbeitsfassungen (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -441,7 +441,7 @@ class MigrationManager
         // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0), v29 `spam_blacklist`
         // und `monitoring_trends` (4.3.6).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
@@ -540,6 +540,19 @@ class MigrationManager
         } catch (\Throwable $e) {
             error_log('MigrationManager: schema_v30: ' . $e->getMessage());
             $this->failures[] = 'schema_v30: ' . mb_substr($e->getMessage(), 0, 300);
+        }
+
+        // v31 (4.5.0): Quelle an den Revisionstabellen, Sprache und Arbeitsfassung an den Vorschau-Links; Regeln wie bei v29.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV31::migrate($this->db, $explicit) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v31 ' . $column . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v31 ' . $column . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v31: ' . $e->getMessage());
+            $this->failures[] = 'schema_v31: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

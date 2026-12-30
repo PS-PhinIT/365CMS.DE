@@ -1423,7 +1423,7 @@ final class RedirectService
         $logs = $this->db->get_results(
             "SELECT *
              FROM {$this->prefix}not_found_logs
-             ORDER BY last_seen_at DESC
+             ORDER BY last_seen_at DESC, id DESC
              LIMIT 200"
         ) ?: [];
 

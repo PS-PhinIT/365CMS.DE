@@ -28,7 +28,7 @@ $explorerLink = (string) ($links['explorer'] ?? '/admin/theme-explorer');
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Themes</div>
-                <h2 class="page-title mb-1">Theme Editor</h2>
+                <h1 class="page-title mb-1">Theme Editor</h1>
                 <div class="content-listing-header__meta">
                     <span>Fallback aktiv</span>
                     <?php if ($activeThemeSlug !== ''): ?><span>Theme: <?php echo htmlspecialchars($activeThemeSlug, ENT_QUOTES); ?></span><?php endif; ?>

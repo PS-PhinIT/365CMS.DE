@@ -29,7 +29,7 @@ $viewerContent = $viewerLines === [] ? 'Keine lesbaren Einträge für die gewäh
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Logs &amp; Audit</div>
-                <h2 class="page-title">Kanal-Logs &amp; Update-Historie.</h2>
+                <h1 class="page-title">Kanal-Logs &amp; Update-Historie.</h1>
             </div>
         </div>
     </div>
@@ -40,7 +40,7 @@ $viewerContent = $viewerLines === [] ? 'Keine lesbaren Einträge für die gewäh
         <?php $alertData = $alert ?? []; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
 
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title mb-0">Kanal-Logs</h3></div>
+            <div class="card-header"><h2 class="card-title mb-0">Kanal-Logs</h2></div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table table-striped">
                     <thead><tr><th>Kanalname</th><th>Datei</th><th>Größe</th><th>Zuletzt geändert</th></tr></thead>
@@ -72,7 +72,7 @@ $viewerContent = $viewerLines === [] ? 'Keine lesbaren Einträge für die gewäh
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title mb-0">Update-Historie</h3></div>
+            <div class="card-header"><h2 class="card-title mb-0">Update-Historie</h2></div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table table-striped">
                     <thead><tr><th>Zeit</th><th>Typ</th><th>Komponente</th><th>Version</th><th>Resultat</th></tr></thead>

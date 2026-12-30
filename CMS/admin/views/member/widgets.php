@@ -40,7 +40,7 @@ foreach (['1', '2', '3', '4'] as $widgetKey) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Widgets</h2>
+                <h1 class="page-title">Member Dashboard – Widgets</h1>
                 <div class="text-muted mt-1">Kern-Widgets auswählen, Dashboard-Layout strukturieren und eigene Infoboxen pflegen.</div>
             </div>
         </div>
@@ -64,7 +64,7 @@ foreach (['1', '2', '3', '4'] as $widgetKey) {
                 <div class="col-lg-8">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Kern-Widgets</h3>
+                            <h2 class="card-title">Kern-Widgets</h2>
                         </div>
                         <div class="card-body">
                             <p class="text-secondary small mb-3">Sortiere die Widget-Reihenfolge per Drag &amp; Drop oder über die Pfeilbuttons. Gespeichert wird nur die allowlist-geprüfte Reihenfolge aktiver Widgets.</p>
@@ -101,7 +101,7 @@ foreach (['1', '2', '3', '4'] as $widgetKey) {
                 <div class="col-lg-4">
                     <div class="card h-100">
                         <div class="card-header">
-                            <h3 class="card-title">Layout</h3>
+                            <h2 class="card-title">Layout</h2>
                         </div>
                         <div class="card-body">
                             <div class="mb-3">
@@ -131,7 +131,7 @@ foreach (['1', '2', '3', '4'] as $widgetKey) {
 
             <div class="card mb-4">
                 <div class="card-header">
-                    <h3 class="card-title">Eigene Info-Widgets</h3>
+                    <h2 class="card-title">Eigene Info-Widgets</h2>
                 </div>
                 <div class="card-body">
                     <p class="text-secondary small mb-3">Die Reihenfolge steuert die Auslieferung der eigenen Info-Widgets im Preview- und Member-Runtime-Pfad. Die Inhalte bleiben auf ihren sicheren Slot-IDs gespeichert.</p>
@@ -143,7 +143,7 @@ foreach (['1', '2', '3', '4'] as $widgetKey) {
                                 <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                                     <div class="d-flex align-items-center gap-2">
                                         <span class="badge bg-secondary-lt dashboard-sortable-handle" data-sort-handle="1" aria-hidden="true">⇅</span>
-                                        <h4 class="card-title mb-0">Infobox</h4>
+                                        <h3 class="card-title mb-0">Infobox</h3>
                                         <span class="badge bg-secondary-lt text-secondary">Slot <?php echo $i; ?></span>
                                     </div>
                                     <div class="dashboard-sortable-actions d-flex gap-2" aria-label="Reihenfolge für Infobox <?php echo $i; ?> anpassen">

@@ -39,7 +39,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     <input type="hidden" name="action" value="save_settings">
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.set_display') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_display') ?></h2></div>
         <div class="card-body row g-3">
             <div class="col-md-4">
                 <label class="form-label" for="dlSetTemplate"><?= $dlT('downloads.admin.set_template') ?></label>
@@ -62,7 +62,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.set_upload') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_upload') ?></h2></div>
         <div class="card-body row g-3">
             <div class="col-md-4"><?= $dlNum('max_size_mb', 'downloads.admin.set_max_size', 1, 4096, 'downloads.admin.unit_mb') ?>
                 <?php if ((string) ($dlData['server_limit'] ?? '') !== ''): ?><div class="form-hint"><?= $dlT('downloads.admin.set_server_limit', (string) $dlData['server_limit']) ?></div><?php endif; ?>
@@ -93,7 +93,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.set_access') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_access') ?></h2></div>
         <div class="card-body row g-3">
             <div class="col-md-4">
                 <label class="form-label" for="dlSetAccess"><?= $dlT('downloads.admin.set_default_access') ?></label>
@@ -116,7 +116,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.set_counting') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_counting') ?></h2></div>
         <div class="card-body row g-3">
             <div class="col-md-4"><?= $dlNum('dedupe_window_minutes', 'downloads.admin.set_dedupe', 0, 1440, 'downloads.admin.unit_minutes') ?></div>
             <div class="col-md-4"><?= $dlNum('stats_retention_days', 'downloads.admin.set_retention', 7, 3650, 'downloads.admin.unit_days') ?></div>
@@ -126,7 +126,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.set_properties') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_properties') ?></h2></div>
         <div class="card-body">
             <label class="form-label" for="dlSetProps"><?= $dlT('downloads.admin.set_properties_label') ?></label>
             <textarea class="form-control font-monospace" id="dlSetProps" name="property_lines" rows="6" spellcheck="false" aria-describedby="dlSetPropsHint"><?= $dlE((string) ($dlData['property_lines'] ?? '')) ?></textarea>

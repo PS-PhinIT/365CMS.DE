@@ -20,7 +20,7 @@ if ($data['texts'] === [] && $data['hubs'] === []) {
 }
 ?>
 <div class="card mt-4" id="translationTexts">
-    <div class="card-header"><h3 class="card-title">Kategorien, Schlagwörter und Hub-Sites</h3></div>
+    <div class="card-header"><h2 class="card-title">Kategorien, Schlagwörter und Hub-Sites</h2></div>
     <div class="table-responsive">
         <table class="table table-vcenter card-table">
             <thead><tr><th>Bereich</th><th>Sprachen</th></tr></thead>

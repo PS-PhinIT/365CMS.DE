@@ -26,7 +26,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title">Sitemap &amp; robots.txt</h2>
+                <h1 class="page-title">Sitemap &amp; robots.txt</h1>
             </div>
         </div>
     </div>
@@ -54,7 +54,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             <div class="col-lg-7">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Dateistatus &amp; öffentliche URLs</h3>
+                        <h2 class="card-title">Dateistatus &amp; öffentliche URLs</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table card-table table-vcenter">
@@ -131,7 +131,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             <div class="col-lg-5">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Sitemap-Defaults</h3>
+                        <h2 class="card-title">Sitemap-Defaults</h2>
                     </div>
                     <div class="card-body">
                         <form method="post" class="row g-3">
@@ -196,7 +196,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             <div class="col-lg-7">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Sitemap bei Suchmaschinen einreichen</h3>
+                        <h2 class="card-title">Sitemap bei Suchmaschinen einreichen</h2>
                     </div>
                     <div class="card-body">
                         <p class="text-secondary small">
@@ -223,7 +223,7 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
             <div class="col-lg-5">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Bundle-Struktur</h3>
+                        <h2 class="card-title">Bundle-Struktur</h2>
                     </div>
                     <div class="card-body">
                         <div class="timeline-simple">

@@ -24,6 +24,9 @@ use CMS\WP_Error;
  * @package CMS\Services
  */
 class UserService {
+    /** Sortierbare Spalten von getUsers(). */
+    private const LIST_ORDER_COLUMNS = ['id', 'username', 'email', 'role', 'status', 'created_at'];
+
 
     private const DEFAULT_ROLES = [
         'admin' => 'Administrator',
@@ -566,9 +569,10 @@ class UserService {
         );
         
         // Allowed orderby columns
-        $allowed_orderby = ['id', 'username', 'email', 'role', 'status', 'created_at'];
-        $orderby = in_array($args['orderby'], $allowed_orderby) ? $args['orderby'] : 'created_at';
+        $orderby = in_array($args['orderby'], self::LIST_ORDER_COLUMNS) ? $args['orderby'] : 'created_at';
         $order = strtoupper($args['order']) === 'ASC' ? 'ASC' : 'DESC';
+        // Die Nummer hält Seiten bei gleichen Werten stabil (4.5.0).
+        $order_sql = "u.{$orderby} {$order}" . ($orderby === 'id' ? '' : ", u.id {$order}");
         
         // Users abrufen
         $users = $this->db->get_results(
@@ -579,7 +583,7 @@ class UserService {
                 ) AS group_count
              FROM {$this->prefix}users u
              {$where_sql}
-             ORDER BY u.{$orderby} {$order} LIMIT ? OFFSET ?",
+             ORDER BY {$order_sql} LIMIT ? OFFSET ?",
             array_merge($params, [self::listBound($args['limit'], 0, PHP_INT_MAX, 20), self::listBound($args['offset'], 0, PHP_INT_MAX, 0)])
         );
         

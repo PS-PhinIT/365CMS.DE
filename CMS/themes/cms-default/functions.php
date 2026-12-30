@@ -1986,10 +1986,10 @@ function meridian_optional_page_slugs(): array
 
 if (!function_exists('meridian_published_page_slugs')) {
 /**
- * Veröffentlichte optionale Seiten je Sprache (PERF-10, seit 1.2.0): eine Abfrage
- * `SELECT slug, slug_en FROM pages WHERE status = 'published' AND (slug IN (…) OR slug_en IN (…))` ohne Seiteninhalt, gemerkt je
- * Anfrage und im CacheManager bis zur nächsten seitenweiten Änderung (`CacheManager::siteContentVersion()`, jedes Speichern
- * einer Seite setzt sie neu) bzw. höchstens zehn Minuten. Bis 1.1.1 lud jedes geprüfte Ziel die ganze Seitenzeile per
+ * Veröffentlichte optionale Seiten je Sprache (PERF-10, seit 1.2.0): eine Abfrage ohne Seiteninhalt
+ * (`EnglishTextReader::publishedPageSlugs()`), gemerkt je Anfrage und im CacheManager bis zur nächsten seitenweiten Änderung
+ * (`CacheManager::siteContentVersion()`, jedes Speichern einer Seite setzt sie neu) bzw. höchstens zehn Minuten. Bis 1.1.1 lud
+ * jedes geprüfte Ziel die ganze Seitenzeile per
  * `SELECT *` (bis zu fünf Abfragen je Seitenaufruf, mit zwei getrennten statischen Caches).
  *
  * @return array{de: array<string, true>, en: array<string, true>}
@@ -2001,7 +2001,6 @@ function meridian_published_page_slugs(): array
         return $resolved;
     }
 
-    $empty = ['de' => [], 'en' => []];
     $version = class_exists('\\CMS\\CacheManager') ? \CMS\CacheManager::siteContentVersion() : 0;
     $cacheKey = 'meridian_optional_page_slugs';
     $cache = null;
@@ -2018,31 +2017,11 @@ function meridian_published_page_slugs(): array
         $cache = null;
     }
 
-    $slugs = meridian_optional_page_slugs();
-    $placeholders = implode(', ', array_fill(0, count($slugs), '?'));
     try {
-        $db = \CMS\Database::instance();
-        $rows = $db->get_results(
-            "SELECT slug, slug_en FROM {$db->getPrefix()}pages WHERE status = 'published' AND (slug IN ({$placeholders}) OR slug_en IN ({$placeholders}))",
-            array_merge($slugs, $slugs)
-        ) ?: [];
+        $found = \CMS\Services\Content\Translation\EnglishTextReader::publishedPageSlugs(meridian_optional_page_slugs());
     } catch (\Throwable) {
         // Ohne Tabelle oder Verbindung gilt keine optionale Seite als vorhanden (wie bisher).
-        return $resolved = $empty;
-    }
-
-    $found = $empty;
-    foreach ($rows as $row) {
-        $slug = (string) ($row->slug ?? '');
-        $slugEn = (string) ($row->slug_en ?? '');
-        if (in_array($slug, $slugs, true)) {
-            $found['de'][$slug] = true;
-            // Englische Anfrage: Seiten werden auch über den deutschen Slug gefunden (PageManager::getPageBySlug()).
-            $found['en'][$slug] = true;
-        }
-        if ($slugEn !== '' && in_array($slugEn, $slugs, true)) {
-            $found['en'][$slugEn] = true;
-        }
+        return $resolved = ['de' => [], 'en' => []];
     }
 
     if ($cache !== null) {
@@ -2338,12 +2317,10 @@ function meridian_html_sitemap_pages(int $limit = 500): array
     try {
         $db = \CMS\Database::instance();
         $localization = \CMS\Services\ContentLocalizationService::getInstance();
-        $where = 'AND ' . match ($locale) {
-            'en' => "(CHAR_LENGTH(TRIM(COALESCE(pg.title_en, ''))) > 0 OR CHAR_LENGTH(TRIM(COALESCE(pg.content_en, ''))) > 0)",
-            default => $localization->buildPageAvailabilitySql('pg', $locale),
-        };
+        $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('page', 'pg', ['title', 'slug']);
+        $where = \CMS\Services\Content\Translation\EnglishTextReader::pageTextSql('pg', $locale);
         $rows = $db->get_results(
-            "SELECT pg.id, pg.title, pg.title_en, pg.slug, pg.slug_en FROM {$db->getPrefix()}pages pg WHERE pg.status = 'published' {$where} ORDER BY pg.title ASC LIMIT {$limit}"
+            "SELECT pg.id, {$columns} FROM {$db->getPrefix()}pages pg WHERE pg.status = 'published' AND {$where} ORDER BY pg.title ASC LIMIT {$limit}"
         ) ?: [];
         $localization->primeTranslations('page', array_map(static fn (object $row): int => (int) $row->id, $rows), $locale);
     } catch (\Throwable) {
@@ -2378,7 +2355,7 @@ function meridian_html_sitemap_posts(int $limit = 100): array
     try {
         $db = \CMS\Database::instance();
         $rows = $db->get_results(
-            "SELECT p.id, p.title, p.title_en, p.slug, p.slug_en, p.published_at, p.created_at
+            'SELECT p.id, ' . \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug']) . ", p.published_at, p.created_at
              FROM {$db->getPrefix()}posts p
              WHERE " . cms_post_publication_where('p') . ' AND ' . meridian_post_locale_availability_expression('p') . "
              ORDER BY COALESCE(p.published_at, p.created_at) DESC
@@ -3078,56 +3055,13 @@ function meridian_show_author(): bool
     return (bool) meridian_setting('blog', 'show_author', true);
 }
 
-function meridian_build_base_post_content_expression(string $alias): string
-{
-    return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.content, ''))) > 0"
-        . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.excerpt, ''))) > 0"
-        . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.title, ''))) > 0)";
-}
-
-function meridian_build_localized_post_content_expression(string $alias, string $locale): string
-{
-    return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.content_{$locale}, ''))) > 0"
-        . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.excerpt_{$locale}, ''))) > 0"
-        . " OR CHAR_LENGTH(TRIM(COALESCE({$alias}.title_{$locale}, ''))) > 0)";
-}
-
-function meridian_build_legacy_english_only_post_expression(string $alias): string
-{
-    $englishContent = meridian_build_localized_post_content_expression($alias, 'en');
-
-    return "(CHAR_LENGTH(TRIM(COALESCE({$alias}.slug_en, ''))) > 0 AND NOT {$englishContent})";
-}
-
 function meridian_post_locale_availability_expression(string $alias = 'p', ?string $locale = null): string
 {
     try {
         $localization = \CMS\Services\ContentLocalizationService::getInstance();
-        $resolvedLocale = $localization->normalizeLocale($locale ?? meridian_current_request_locale());
 
-        // Core ab 3.5.0: indizierte Spalten has_locale_* (mit gleichwertigem Fallback).
-        if (method_exists($localization, 'buildPostAvailabilitySql')) {
-            return $localization->buildPostAvailabilitySql($alias, $resolvedLocale);
-        }
-
-        $baseContent = meridian_build_base_post_content_expression($alias);
-        $englishLegacyOnly = meridian_build_legacy_english_only_post_expression($alias);
-
-        if ($resolvedLocale === '' || $resolvedLocale === 'de') {
-            return "{$baseContent} AND NOT {$englishLegacyOnly}";
-        }
-
-        if (!in_array($resolvedLocale, $localization->getContentLocales(), true)) {
-            return '1=1';
-        }
-
-        $localizedContent = meridian_build_localized_post_content_expression($alias, $resolvedLocale);
-
-        if ($resolvedLocale === 'en') {
-            return "({$localizedContent} OR {$englishLegacyOnly})";
-        }
-
-        return $localizedContent;
+        // Indizierte Spalten has_locale_* des Kerns (mit gleichwertigem Fallback).
+        return $localization->buildPostAvailabilitySql($alias, $localization->normalizeLocale($locale ?? meridian_current_request_locale()));
     } catch (\Throwable $e) {
         return '1=1';
     }
@@ -3226,7 +3160,7 @@ function meridian_load_categories(string $localeAvailability): array
         $db = \CMS\Database::instance();
         $prefix = $db->getPrefix();
         $categories = $db->get_results(
-            "SELECT id, name, slug, slug_en, parent_id, sort_order
+            'SELECT id, name, ' . \CMS\Services\Content\Translation\EnglishTextReader::columns('category', '', ['slug']) . ", parent_id, sort_order
              FROM {$prefix}post_categories
              ORDER BY sort_order ASC, name ASC"
         ) ?: [];
@@ -3235,7 +3169,7 @@ function meridian_load_categories(string $localeAvailability): array
             return [];
         }
 
-        // Audit 4.3.6 (CORE-04): unter /en der englische Slug (kanonische Archiv-URL /en/category/<slug_en>).
+        // Audit 4.3.6 (CORE-04): unter /en der englische Slug (kanonische Archiv-URL).
         $locale = meridian_current_request_locale();
         $terms = \CMS\Services\Content\Translation\TermTranslationService::getInstance();
         $rows = array_map(static fn (object $category): array => $terms->localize('category', (array) $category, $locale), $categories);
@@ -3336,7 +3270,8 @@ function meridian_get_recent_posts(int $limit = 5, ?int $excludeId = null): arra
     try {
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
-        $sql    = "SELECT p.id, p.category_id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+        $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
+        $sql    = "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
                    FROM {$prefix}posts p
                    LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id
                    WHERE " . (function_exists('cms_post_publication_where') ? cms_post_publication_where('p') : "p.status = 'published'")
@@ -3369,8 +3304,9 @@ function meridian_get_related_posts(int $categoryId, int $excludeId, int $limit 
     try {
         $db     = \CMS\Database::instance();
         $prefix = $db->getPrefix();
+        $columns = \CMS\Services\Content\Translation\EnglishTextReader::columns('post', 'p', ['title', 'slug', 'excerpt']);
         $rows   = $db->get_results(
-            "SELECT p.id, p.category_id, p.title, p.title_en, p.slug, p.slug_en, p.excerpt, p.excerpt_en, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
+            "SELECT p.id, p.category_id, {$columns}, p.featured_image, p.published_at, p.created_at, p.content_updated_at, p.post_meta_json, c.name AS category_name
              FROM (SELECT id FROM {$prefix}posts WHERE category_id = ? UNION SELECT post_id FROM {$prefix}post_category_rel WHERE category_id = ?) cat
              JOIN {$prefix}posts p ON p.id = cat.id
              LEFT JOIN {$prefix}post_categories c ON c.id = p.category_id

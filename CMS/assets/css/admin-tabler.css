@@ -292,6 +292,7 @@ body.admin-body .card-header {
 
 body.admin-body .card-title,
 body.admin-body .admin-card h3,
+body.admin-body .admin-card > h2.h3,
 body.admin-body .admin-section h3,
 body.admin-body .stat-card h3,
 body.admin-body .info-card h3,
@@ -988,6 +989,7 @@ body.admin-body .gridjs-cms .gridjs-table th.gridjs-action-cell {
 }
 
 .admin-card h3,
+.admin-card > h2.h3,
 .admin-section h3,
 .card:not(:has(.card-header)) > h3 {
     color: var(--cms-admin-text);

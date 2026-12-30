@@ -16,7 +16,7 @@ $previewEntries = array_slice($entries, 0, 10);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Logs &amp; Audit</div>
-                <h2 class="page-title">PHP-Fehlerlog</h2>
+                <h1 class="page-title">PHP-Fehlerlog</h1>
                 <div class="text-secondary mt-1">Laufzeitfehler, Notices und Stack Traces aus der PHP-Runtime.</div>
             </div>
             <div class="col-auto">

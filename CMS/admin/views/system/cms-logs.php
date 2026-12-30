@@ -59,7 +59,7 @@ ksort($channelSummary);
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Logs &amp; Protokolle</h2>
+                <h1 class="page-title">Logs &amp; Protokolle</h1>
                 <div class="text-secondary mt-1">Zentrale Logzentrale für CMS-Dateilogs, PHP Error-Log, operative Audit-Spuren aus Backup/Update/Performance sowie wichtige Kanalspuren wie <code>admin.documentation</code>.</div>
             </div>
             <div class="col-auto d-flex gap-2 flex-wrap">
@@ -99,7 +99,7 @@ ksort($channelSummary);
         <div class="row row-cards mb-4">
             <div class="col-12 col-xl-5">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Aktive Datei</h3></div>
+                    <div class="card-header"><h2 class="card-title">Aktive Datei</h2></div>
                     <div class="card-body">
                         <?php if ($selectedFileInfo === []): ?>
                             <div class="text-secondary">Keine Logdatei ausgewählt oder im aktuellen Pfad vorhanden.</div>
@@ -125,7 +125,7 @@ ksort($channelSummary);
 
             <div class="col-12 col-xl-7">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Kanal-Überblick</h3></div>
+                    <div class="card-header"><h2 class="card-title">Kanal-Überblick</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -159,7 +159,7 @@ ksort($channelSummary);
         <div class="row row-cards mb-4">
             <div class="col-12 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Operative Bereiche</h3></div>
+                    <div class="card-header"><h2 class="card-title">Operative Bereiche</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -189,7 +189,7 @@ ksort($channelSummary);
 
             <div class="col-12 col-xl-8">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Betriebs-Audit</h3></div>
+                    <div class="card-header"><h2 class="card-title">Betriebs-Audit</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -231,7 +231,7 @@ ksort($channelSummary);
         </div>
 
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title">Update-Historie im Diagnose-Kontext</h3></div>
+            <div class="card-header"><h2 class="card-title">Update-Historie im Diagnose-Kontext</h2></div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table table-striped">
                     <thead>
@@ -274,7 +274,7 @@ ksort($channelSummary);
         <div class="row row-cards mb-4">
             <div class="col-12 col-xl-5">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Logdateien</h3></div>
+                    <div class="card-header"><h2 class="card-title">Logdateien</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -318,7 +318,7 @@ ksort($channelSummary);
 
             <div class="col-12 col-xl-7">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Log-Ansicht: <?php echo htmlspecialchars($selectedFile !== '' ? $selectedFile : '–', ENT_QUOTES, 'UTF-8'); ?></h3></div>
+                    <div class="card-header"><h2 class="card-title">Log-Ansicht: <?php echo htmlspecialchars($selectedFile !== '' ? $selectedFile : '–', ENT_QUOTES, 'UTF-8'); ?></h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>
@@ -350,12 +350,12 @@ ksort($channelSummary);
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Protokollvorschau</h3></div>
+            <div class="card-header"><h2 class="card-title">Protokollvorschau</h2></div>
             <div class="card-body">
                 <div class="row row-cards">
                     <div class="col-12 col-xl-6">
                         <div class="card h-100">
-                            <div class="card-header"><h3 class="card-title">PHP Error-Log</h3></div>
+                            <div class="card-header"><h2 class="card-title">PHP Error-Log</h2></div>
                             <div class="table-responsive">
                                 <table class="table table-vcenter card-table table-striped">
                                     <thead>
@@ -385,7 +385,7 @@ ksort($channelSummary);
 
                     <div class="col-12 col-xl-6">
                         <div class="card h-100">
-                            <div class="card-header"><h3 class="card-title">Kanal <code>admin.documentation</code></h3></div>
+                            <div class="card-header"><h2 class="card-title">Kanal <code>admin.documentation</code></h2></div>
                             <div class="table-responsive">
                                 <table class="table table-vcenter card-table table-striped">
                                     <thead>

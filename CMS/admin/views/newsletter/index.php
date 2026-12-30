@@ -46,7 +46,7 @@ $nlTabs = [
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $nlT('newsletter.admin.pretitle') ?></div>
-                <h2 class="page-title"><?= $nlT('newsletter.admin.page_title') ?></h2>
+                <h1 class="page-title"><?= $nlT('newsletter.admin.page_title') ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <a class="btn" href="/newsletter" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $nlT('newsletter.admin.open_public') ?></a>

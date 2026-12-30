@@ -27,7 +27,7 @@ $tWithSlug = $tLocale !== 'en';
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
                 <div class="page-pretitle"><a href="<?= $tE(TranslationsModule::ROUTE) ?>">Übersetzungen</a> · <?= $tE(LocaleRegistry::label($tLocale)) ?></div>
-                <h2 class="page-title mb-0"><?= $tTitle ?></h2>
+                <h1 class="page-title mb-0"><?= $tTitle ?></h1>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <?php foreach (array_diff($data['locales'], [$tLocale]) as $tOther): ?>

@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
+use CMS\Services\Content\ChangeSource;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -470,9 +471,11 @@ final class TranslationRepository
     /** @param array<string, mixed> $snapshot */
     public function addRevision(string $type, int $id, string $locale, array $snapshot, int $userId): void
     {
+        $source = ChangeSource::values($this->db, self::REVISION_TABLE);
         $this->db->execute(
-            "INSERT INTO {$this->revisions} (entity_type, entity_id, locale, snapshot_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            [$type, $id, $locale, (string) json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $userId > 0 ? $userId : null, date('Y-m-d H:i:s')]
+            "INSERT INTO {$this->revisions} (entity_type, entity_id, locale, snapshot_json, created_by, created_at" . ($source !== [] ? ', source' : '')
+                . ') VALUES (?, ?, ?, ?, ?, ?' . ($source !== [] ? ', ?' : '') . ')',
+            [$type, $id, $locale, (string) json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $userId > 0 ? $userId : null, date('Y-m-d H:i:s'), ...array_values($source)]
         );
         $oldest = $this->db->get_var(
             "SELECT id FROM {$this->revisions} WHERE entity_type = ? AND entity_id = ? AND locale = ? ORDER BY id DESC LIMIT 1 OFFSET " . (self::REVISIONS_KEPT - 1),
@@ -483,12 +486,13 @@ final class TranslationRepository
         }
     }
 
-    /** @return list<array{id: int, title: string, status: string, created_at: string, user_name: string}> */
+    /** @return list<array{id: int, title: string, status: string, created_at: string, user_name: string, source_label: string}> */
     public function revisions(string $type, int $id, string $locale): array
     {
         $prefix = $this->db->getPrefix();
+        $source = ChangeSource::available($this->db, self::REVISION_TABLE) ? ', r.source' : '';
         $rows = $this->db->execute(
-            "SELECT r.id, r.snapshot_json, r.created_at, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS user_name
+            "SELECT r.id, r.snapshot_json, r.created_at, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS user_name{$source}
              FROM {$this->revisions} r LEFT JOIN {$prefix}users u ON u.id = r.created_by
              WHERE r.entity_type = ? AND r.entity_id = ? AND r.locale = ? ORDER BY r.id DESC",
             [$type, $id, $locale]
@@ -503,6 +507,7 @@ final class TranslationRepository
                 'status' => (string) ($snapshot['status'] ?? ''),
                 'created_at' => (string) $row['created_at'],
                 'user_name' => (string) $row['user_name'],
+                'source_label' => ChangeSource::note($row['source'] ?? null, true),
             ];
         }, $rows);
     }

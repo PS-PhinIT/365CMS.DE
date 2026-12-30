@@ -76,7 +76,7 @@ $renderEmptyTableRow = static function (int $colspan, string $message): void {
 $renderInfoCard = static function (string $title, callable $contentRenderer): void {
     ?>
     <div class="card h-100">
-        <div class="card-header"><h3 class="card-title"><?php echo htmlspecialchars($title); ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?php echo htmlspecialchars($title); ?></h2></div>
         <div class="card-body">
             <?php $contentRenderer(); ?>
         </div>
@@ -85,13 +85,13 @@ $renderInfoCard = static function (string $title, callable $contentRenderer): vo
 };
 $renderCardHeaderTitle = static function (string $title): void {
     ?>
-    <div class="card-header"><h3 class="card-title"><?php echo htmlspecialchars($title); ?></h3></div>
+    <div class="card-header"><h2 class="card-title"><?php echo htmlspecialchars($title); ?></h2></div>
     <?php
 };
 $renderStatusCardHeader = static function (string $title, bool $configured) use ($renderStatusBadge, $statusBadge, $statusLabel): void {
     ?>
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h3 class="card-title mb-0"><?php echo htmlspecialchars($title); ?></h3>
+        <h2 class="card-title mb-0"><?php echo htmlspecialchars($title); ?></h2>
         <?php $renderStatusBadge($statusBadge($configured), $statusLabel($configured, 'Konfiguriert', 'Unvollständig')); ?>
     </div>
     <?php
@@ -163,7 +163,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
         <div class="row align-items-center g-3">
             <div class="col">
                 <div class="page-pretitle">System</div>
-                <h2 class="page-title">Mail &amp; Azure OAuth2</h2>
+                <h1 class="page-title">Mail &amp; Azure OAuth2</h1>
                 <div class="text-secondary mt-1">Zentraler Mailversand, Microsoft 365 SMTP-XOAUTH2, Graph-Zugang und Versandprotokolle.</div>
             </div>
             <div class="col-auto">
@@ -194,7 +194,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
     </div>
 
     <?php if ($isCurrentTab('transport')): ?>
-        <h3 class="cms-settings-section-heading">Transport und Laufzeit</h3>
+        <h2 class="h3 cms-settings-section-heading">Transport und Laufzeit</h2>
         <div class="row row-cards">
             <div class="col-12">
                 <form method="post" class="card">
@@ -287,7 +287,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
             </div>
         </div>
     <?php elseif ($isCurrentTab('azure')): ?>
-        <h3 class="cms-settings-section-heading">Azure OAuth2</h3>
+        <h2 class="h3 cms-settings-section-heading">Azure OAuth2</h2>
         <div class="row row-cards">
             <div class="col-12">
                 <form method="post" class="card">
@@ -345,7 +345,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
             </div>
         </div>
     <?php elseif ($isCurrentTab('graph')): ?>
-        <h3 class="cms-settings-section-heading">Microsoft Graph</h3>
+        <h2 class="h3 cms-settings-section-heading">Microsoft Graph</h2>
         <div class="row row-cards">
             <div class="col-12">
                 <form method="post" class="card">
@@ -400,12 +400,12 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
             </div>
         </div>
     <?php elseif ($isCurrentTab('logs')): ?>
-        <h3 class="cms-settings-section-heading">Mail-Logs und Kennzahlen</h3>
+        <h2 class="h3 cms-settings-section-heading">Mail-Logs und Kennzahlen</h2>
         <?php $renderMetricCardsRow($logMetricCards); ?>
 
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title mb-0">Mail-Log</h3>
+                <h2 class="card-title mb-0">Mail-Log</h2>
                 <form method="post" class="m-0">
                     <?php $renderFormContext('logs'); ?>
                     <?php $renderActionButton('clear_logs', 'Logs leeren', 'btn btn-outline-danger btn-sm'); ?>
@@ -448,7 +448,7 @@ $queueLastRunText = !empty($queueLastRun['executed_at'])
             </div>
         </div>
     <?php else: ?>
-        <h3 class="cms-settings-section-heading">Queue-Betrieb</h3>
+        <h2 class="h3 cms-settings-section-heading">Queue-Betrieb</h2>
         <?php $renderMetricCardsRow($queueMetricCards); ?>
 
         <div class="row row-cards mb-4">

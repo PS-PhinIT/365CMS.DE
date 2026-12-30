@@ -36,7 +36,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Aboverwaltung</div>
-                <h2 class="page-title">Pakete &amp; Abo-Einstellungen</h2>
+                <h1 class="page-title">Pakete &amp; Abo-Einstellungen</h1>
             </div>
             <div class="col-auto ms-auto d-flex gap-2">
                 <form method="post" class="d-inline" data-subscription-submit-lock="1">
@@ -103,7 +103,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                     <div class="mb-3">
                         <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-lg text-muted" width="40" height="40" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/></svg>
                     </div>
-                    <h3 class="text-muted">Noch keine Pakete hinterlegt</h3>
+                    <h2 class="h3 text-muted">Noch keine Pakete hinterlegt</h2>
                     <p class="text-secondary">Legen Sie per Klick die 6 Standardpakete an oder erstellen Sie eigene Pakete für Limits, Plugins und Premium-Funktionen.</p>
                 </div>
             </div>
@@ -124,7 +124,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                             <div class="card-body">
                                 <div class="d-flex justify-content-between align-items-start mb-3">
                                     <div>
-                                        <h3 class="card-title mb-1"><?= htmlspecialchars($pkg['name']) ?></h3>
+                                        <h2 class="card-title mb-1"><?= htmlspecialchars($pkg['name']) ?></h2>
                                         <span class="badge <?= (int)$pkg['is_active'] ? 'bg-success' : 'bg-secondary' ?>">
                                             <?= (int)$pkg['is_active'] ? 'Aktiv' : 'Inaktiv' ?>
                                         </span>
@@ -195,7 +195,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
 
         <div class="card mt-4">
             <div class="card-header">
-                <h3 class="card-title">Pakethistorie</h3>
+                <h2 class="card-title">Pakethistorie</h2>
             </div>
             <div class="card-body">
                 <p class="text-secondary mb-0">Read-only Auszug aus dem Audit-Log für Paket-Erstellung, Aktualisierung, Statuswechsel und Löschung. Es werden keine rohen Metadaten ausgegeben.</p>
@@ -244,7 +244,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
             <div class="col-lg-7">
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Abo-Einstellungen für Pakete & Prozesse</h3>
+                        <h2 class="card-title">Abo-Einstellungen für Pakete & Prozesse</h2>
                     </div>
                     <div class="card-body">
                         <form method="post" data-subscription-submit-lock="1">
@@ -335,7 +335,7 @@ $packageHistorySeverityMeta = static function (string $severity): array {
             <div class="col-lg-5">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Hinweis</h3>
+                        <h2 class="card-title">Hinweis</h2>
                     </div>
                     <div class="card-body">
                         <div class="alert alert-primary" role="alert">

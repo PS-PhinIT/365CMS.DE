@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -195,7 +197,8 @@ class PageManager
         }
 
         // Aktualisierungsdatum nur bei tatsächlich geänderten Werten setzen, nicht bei bloßem erneuten Speichern.
-        if ($stmt->rowCount() > 0) {
+        // Neue Block-Kennungen allein zählen nicht (4.5.0).
+        if ($stmt->rowCount() > 0 && !EditorJsBlockIdentity::onlyIdsDiffer($currentPage, array_intersect_key($data, $currentPage), ['content', 'content_en'])) {
             $this->db->execute("UPDATE {$this->prefix}pages SET updated_at = NOW() WHERE id = ?", [$id]);
         }
 
@@ -212,7 +215,9 @@ class PageManager
                 continue;
             }
 
-            if ((string)($currentPage[$field] ?? '') !== (string)$newData[$field]) {
+            $old = (string)($currentPage[$field] ?? '');
+            $new = (string)$newData[$field];
+            if ($old !== $new && (!in_array($field, ['content', 'content_en'], true) || !EditorJsBlockIdentity::same($old, $new))) {
                 return true;
             }
         }
@@ -358,8 +363,10 @@ class PageManager
         }
 
         $hasCreatedBy = $this->db->columnExists($this->prefix . 'page_revisions', 'created_by');
+        $source = Services\Content\ChangeSource::values($this->db, 'page_revisions');
         $sql = "INSERT INTO {$this->prefix}page_revisions (page_id, title, title_en, slug, slug_en, content, content_en, excerpt, status, author_id, content_updated_at, page_template, page_meta_json, custom_fields_json"
-            . ($hasCreatedBy ? ', created_by' : '') . ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($hasCreatedBy ? ', ?' : '') . ")";
+            . ($hasCreatedBy ? ', created_by' : '') . ($source !== [] ? ', source' : '')
+            . ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?" . ($hasCreatedBy ? ', ?' : '') . ($source !== [] ? ', ?' : '') . ")";
         $stmt = $this->db->prepare($sql);
 
         $params = [
@@ -382,6 +389,7 @@ class PageManager
             $currentUserId = (int) (\CMS\Auth::instance()->currentUser()->id ?? 0);
             $params[] = $currentUserId > 0 ? $currentUserId : null;
         }
+        array_push($params, ...array_values($source));
 
         if (!$stmt->execute($params)) {
             return false;
@@ -433,6 +441,7 @@ class PageManager
             return [];
         }
 
+        $source = Services\Content\ChangeSource::available($this->db, 'page_revisions') ? ', pr.source' : '';
         $sql = "SELECT pr.id,
                        pr.page_id,
                        pr.title,
@@ -450,7 +459,7 @@ class PageManager
                        pr.custom_fields_json,
                        pr.created_at,
                        u.username,
-                       u.display_name
+                       u.display_name{$source}
                 FROM {$this->prefix}page_revisions pr
                 LEFT JOIN {$this->prefix}users u ON pr.author_id = u.id
                 WHERE pr.page_id = ?

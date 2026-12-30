@@ -14,6 +14,7 @@ $tables      = $data['tables'] ?? [];
 $permissions = $data['permissions'] ?? [];
 $runtime     = $data['runtime'] ?? [];
 $errorReports = $data['error_reports'] ?? [];
+$localeColumnSites = $data['locale_column_sites'] ?? [];
 $bootstrapProfile = is_array($runtime['bootstrap'] ?? null) ? $runtime['bootstrap'] : [];
 
 $missingCount = 0;
@@ -44,7 +45,7 @@ foreach ($tables as $tableInfo) {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Diagnose</div>
-                <h2 class="page-title">Datenbank</h2>
+                <h1 class="page-title">Datenbank</h1>
                 <div class="text-secondary mt-1">Wartungsaktionen, Tabellenprüfung und technische Datenbank-/Runtime-Diagnose für das System.</div>
             </div>
             <div class="col-auto d-flex gap-2 flex-wrap">
@@ -98,7 +99,7 @@ foreach ($tables as $tableInfo) {
         <div class="card mb-4">
             <div class="card-header d-flex align-items-center justify-content-between gap-3 flex-wrap">
                 <div>
-                    <h3 class="card-title mb-0">Fehlerreports</h3>
+                    <h2 class="card-title mb-0">Fehlerreports</h2>
                     <div class="text-secondary small">Reports aus CMS_Error-Alerts und Debug-Ausgaben</div>
                 </div>
                 <form method="post" class="d-inline" data-confirm-message="Wirklich alle gespeicherten Fehlerreports löschen?" data-confirm-title="Fehlerreports löschen" data-confirm-text="Löschen" data-confirm-class="btn-danger" data-confirm-status-class="bg-danger">
@@ -157,10 +158,43 @@ foreach ($tables as $tableInfo) {
             </div>
         </div>
 
+        <?php if ($localeColumnSites !== []): ?>
+        <div class="card mb-4" id="locale-columns">
+            <div class="card-header">
+                <div>
+                    <h3 class="card-title mb-0"><?php echo htmlspecialchars(__('diagnose.locale_columns.title')); ?></h3>
+                    <div class="text-secondary small"><?php echo htmlspecialchars(__('diagnose.locale_columns.intro')); ?></div>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table table-striped">
+                    <thead>
+                        <tr>
+                            <?php foreach (['source', 'site', 'columns', 'last'] as $localeColumnHead): ?>
+                                <th scope="col"><?php echo htmlspecialchars(__('diagnose.locale_columns.' . $localeColumnHead)); ?></th>
+                            <?php endforeach; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($localeColumnSites as $localeColumnSite): ?>
+                            <?php [$localeColumnType, $localeColumnSlug] = array_pad(explode(':', (string) $localeColumnSite['owner'], 2), 2, ''); ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars(__($localeColumnType === 'theme' ? 'diagnose.locale_columns.theme' : 'diagnose.locale_columns.plugin') . ' ' . $localeColumnSlug); ?></td>
+                                <td class="text-break"><code><?php echo htmlspecialchars($localeColumnSite['file'] . ':' . $localeColumnSite['line']); ?></code></td>
+                                <td><?php echo htmlspecialchars(implode(', ', $localeColumnSite['columns'])); ?></td>
+                                <td class="text-nowrap"><?php echo htmlspecialchars(date('d.m.Y', (int) strtotime((string) $localeColumnSite['last']))); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <div class="row row-cards">
             <div class="col-12 col-xl-4">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Datenbank-Tools</h3></div>
+                    <div class="card-header"><h2 class="card-title">Datenbank-Tools</h2></div>
                     <div class="card-body d-flex flex-column gap-3">
                         <div>
                             <div class="fw-semibold">Schema prüfen</div>
@@ -182,7 +216,7 @@ foreach ($tables as $tableInfo) {
 
             <div class="col-12 col-xl-8">
                 <div class="card h-100">
-                    <div class="card-header"><h3 class="card-title">Dateiberechtigungen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Dateiberechtigungen</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead><tr><th>Pfad</th><th>Lesbar</th><th>Schreibbar</th></tr></thead>
@@ -206,13 +240,13 @@ foreach ($tables as $tableInfo) {
 
             <div class="col-12">
                 <div class="card mb-4">
-                    <div class="card-header"><h3 class="card-title">Runtime- &amp; Query-Telemetrie</h3></div>
+                    <div class="card-header"><h2 class="card-title">Runtime- &amp; Query-Telemetrie</h2></div>
                     <div class="card-body">
                         <?php if (empty($runtime['enabled']) && empty($bootstrapProfile['active'])): ?>
                             <div class="text-secondary">Debug-Modus ist derzeit nicht aktiv. Ohne Profil- oder Debug-Laufzeitdaten können hier keine Bootstrap- oder Query-Messwerte gezeigt werden.</div>
                         <?php else: ?>
                             <div class="card border-0 shadow-none mb-4">
-                                <div class="card-header px-0 pt-0"><h3 class="card-title">Bootstrap-Profil</h3></div>
+                                <div class="card-header px-0 pt-0"><h2 class="card-title">Bootstrap-Profil</h2></div>
                                 <div class="card-body px-0 pb-0">
                                     <div class="row row-deck row-cards mb-3">
                                         <div class="col-md-3"><div class="card"><div class="card-body"><div class="subheader">Kaltstart bis Ready</div><div class="h2 mb-0"><?php echo htmlspecialchars((string)($bootstrapProfile['bootstrap_ready_ms'] ?? '0')); ?> <span class="fs-5 text-secondary">ms</span></div></div></div></div>
@@ -389,7 +423,7 @@ foreach ($tables as $tableInfo) {
                 </div>
 
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Datenbank-Tabellen</h3></div>
+                    <div class="card-header"><h2 class="card-title">Datenbank-Tabellen</h2></div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table table-striped">
                             <thead>

@@ -54,7 +54,7 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
             <input type="hidden" name="csrf_token" value="<?= $dlE($csrfToken) ?>">
             <input type="hidden" name="action" value="save_category">
             <input type="hidden" name="category_id" value="<?= $dlEdit !== null ? (int) $dlEdit['id'] : 0 ?>">
-            <div class="card-header"><h3 class="card-title"><?= $dlT($dlEdit !== null ? 'downloads.admin.category_edit' : 'downloads.admin.category_new') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $dlT($dlEdit !== null ? 'downloads.admin.category_edit' : 'downloads.admin.category_new') ?></h2></div>
             <div class="card-body">
                 <div class="mb-3"><label class="form-label required" for="dlCatName"><?= $dlT('downloads.admin.field_name') ?></label><input type="text" class="form-control" id="dlCatName" name="name" maxlength="190" required value="<?= $dlE($dlV('name')) ?>"></div>
                 <div class="mb-3"><label class="form-label" for="dlCatSlug"><?= $dlT('downloads.admin.field_slug') ?></label><input type="text" class="form-control" id="dlCatSlug" name="slug" maxlength="190" value="<?= $dlE($dlV('slug')) ?>"></div>

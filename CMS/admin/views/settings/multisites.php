@@ -45,10 +45,10 @@ $accentPresets = [
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle">Einstellungen</div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <i class="ti ti-world-www icon me-2" aria-hidden="true"></i>
                     MultiSites
-                </h2>
+                </h1>
             </div>
         </div>
     </div>
@@ -77,7 +77,7 @@ $accentPresets = [
         <div class="col-12 col-xl-7">
             <section class="card cms-multisites" aria-labelledby="cms-multisites-title">
                 <div class="card-header">
-                    <h3 class="card-title" id="cms-multisites-title">Sites</h3>
+                    <h2 class="card-title" id="cms-multisites-title">Sites</h2>
                     <div class="card-actions">
                         <span class="cms-multisites__count"><?= $esc($siteCount === 1 ? '1 Site' : $siteCount . ' Sites') ?></span>
                     </div>
@@ -201,9 +201,9 @@ $accentPresets = [
                 <input type="hidden" name="site_key" value="<?= $esc($isEdit ? $formKey : '') ?>">
 
                 <div class="card-header">
-                    <h3 class="card-title">
+                    <h2 class="card-title">
                         <?= $isEdit ? 'Site bearbeiten: ' . $esc($multisitesSites[$formKey]['label']) : 'Site hinzufügen' ?>
-                    </h3>
+                    </h2>
                 </div>
                 <div class="card-body">
                     <div class="mb-3">
@@ -281,7 +281,7 @@ $accentPresets = [
 
     <section class="card cms-multisites-help mt-4" aria-labelledby="cms-multisites-help-title">
         <div class="card-header">
-            <h3 class="card-title" id="cms-multisites-help-title">So funktionieren MultiSites</h3>
+            <h2 class="card-title" id="cms-multisites-help-title">So funktionieren MultiSites</h2>
         </div>
         <div class="card-body">
             <ul class="cms-multisites-help__list">

@@ -31,7 +31,7 @@ $cfBack = $cfView === 'field' ? CustomFieldsModule::url(['action' => 'group', 'i
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Inhalte</div>
-                <h2 class="page-title"><?= $cfE($cfTitle) ?></h2>
+                <h1 class="page-title"><?= $cfE($cfTitle) ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($cfView !== 'list'): ?>

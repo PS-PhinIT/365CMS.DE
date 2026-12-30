@@ -26,7 +26,7 @@ $ctType = $ctData['type'] ?? null;
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Inhalte</div>
-                <h2 class="page-title"><?= $ctView === 'list' ? 'Inhaltstypen' : ($ctId > 0 ? 'Inhaltstyp bearbeiten' : 'Neuer Inhaltstyp') ?></h2>
+                <h1 class="page-title"><?= $ctView === 'list' ? 'Inhaltstypen' : ($ctId > 0 ? 'Inhaltstyp bearbeiten' : 'Neuer Inhaltstyp') ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($ctView === 'type'): ?>

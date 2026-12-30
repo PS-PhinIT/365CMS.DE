@@ -3417,7 +3417,7 @@
             var column = document.createElement('div');
             var card = document.createElement('div');
             var body = document.createElement('div');
-            var title = document.createElement('h4');
+            var title = document.createElement('h3');
 
             column.className = 'col-lg-6';
             card.className = 'card card-sm h-100';
@@ -3450,7 +3450,7 @@
             var fieldsRow = document.createElement('div');
             var statsCard = document.createElement('div');
             var statsBody = document.createElement('div');
-            var statsTitle = document.createElement('h4');
+            var statsTitle = document.createElement('h3');
             var statsList = document.createElement('div');
             var blockList = document.createElement('div');
             var footer = document.createElement('div');

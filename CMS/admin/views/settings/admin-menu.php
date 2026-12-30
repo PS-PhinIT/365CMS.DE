@@ -54,10 +54,10 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
         <div class="row align-items-center">
             <div class="col-auto">
                 <div class="page-pretitle">Einstellungen</div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <i class="ti ti-layout-sidebar icon me-2" aria-hidden="true"></i>
                     Admin-Menü
-                </h2>
+                </h1>
             </div>
         </div>
     </div>
@@ -76,7 +76,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
 
     <section class="card cms-am-profiles mb-4" aria-labelledby="cms-am-profiles-title">
         <div class="card-header">
-            <h3 class="card-title" id="cms-am-profiles-title">Menü-Profil</h3>
+            <h2 class="card-title" id="cms-am-profiles-title">Menü-Profil</h2>
             <div class="card-actions">
                 <span class="cms-am-chip cms-am-chip--active">Aktiv: <?= $esc($activeLabel) ?></span>
             </div>
@@ -194,7 +194,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
     <?php if ($adminMenuSiteScopesEnabled): ?>
         <section class="card cms-am-scopes mb-4" aria-labelledby="cms-am-scopes-title">
             <div class="card-header">
-                <h3 class="card-title" id="cms-am-scopes-title">Layouts je Site</h3>
+                <h2 class="card-title" id="cms-am-scopes-title">Layouts je Site</h2>
             </div>
             <div class="table-responsive">
                 <table class="table card-table table-vcenter cms-am-scopes__table">
@@ -273,7 +273,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
 
     <section class="card cms-am-exchange mb-4" aria-labelledby="cms-am-exchange-title">
         <div class="card-header">
-            <h3 class="card-title" id="cms-am-exchange-title">Import und Export</h3>
+            <h2 class="card-title" id="cms-am-exchange-title">Import und Export</h2>
         </div>
         <div class="card-body">
             <div class="row g-4">
@@ -281,7 +281,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
                     <form method="get" action="/admin/settings" class="cms-am-exchange__form">
                         <input type="hidden" name="tab" value="admin-menu">
                         <input type="hidden" name="action" value="export">
-                        <h4 class="cms-am-exchange__title">Exportieren</h4>
+                        <h3 class="h4 cms-am-exchange__title">Exportieren</h3>
                         <p class="cms-am-exchange__text">Lädt ein Layout als JSON-Datei herunter, etwa zur Sicherung oder für eine andere Installation. Ohne eigenes Layout wird das dort wirksame Profil exportiert.</p>
                         <?php if (count($scopeOptions) > 1): ?>
                             <div class="mb-3">
@@ -307,7 +307,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
                         <input type="hidden" name="csrf_token" value="<?= $esc($adminMenuCsrfToken) ?>">
                         <input type="hidden" name="action" value="import">
                         <input type="hidden" name="MAX_FILE_SIZE" value="<?= (int) LayoutValidator::MAX_JSON_BYTES ?>">
-                        <h4 class="cms-am-exchange__title">Importieren</h4>
+                        <h3 class="h4 cms-am-exchange__title">Importieren</h3>
                         <p class="cms-am-exchange__text">Unbekannte oder doppelte Einträge werden übersprungen, gesperrte Einträge bleiben erhalten. Wer vorher prüfen möchte, importiert im Menü-Editor – dort wird erst beim Speichern übernommen.</p>
                         <?php if (count($scopeOptions) > 1): ?>
                             <div class="mb-3">
@@ -338,7 +338,7 @@ $scopeOptionLabel = static fn (array $row): string => $row['key'] === '' ? 'Glob
 
     <section class="card cms-am-help" aria-labelledby="cms-am-help-title">
         <div class="card-header">
-            <h3 class="card-title" id="cms-am-help-title">So funktioniert das Admin-Menü</h3>
+            <h2 class="card-title" id="cms-am-help-title">So funktioniert das Admin-Menü</h2>
         </div>
         <div class="card-body">
             <ul class="cms-am-help__list">

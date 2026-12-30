@@ -179,8 +179,8 @@ T::run('Die 28 Tabellen', static function () use ($queries, $migrationSource, $s
     T::same(28, count(SchemaManager::FEATURE_TABLES_V27), 'Anzahl 28');
     // Seit 4.3.0 (v28) folgt die Tabelle alert_state (FEATURE_TABLES_V28, Suite schema-v28) auf die 28 Community-Tabellen, seit
     // 4.3.6 (v29) spam_blacklist und monitoring_trends (FEATURE_TABLES_V29, Suite schema-v29), seit 4.4.0 (v30)
-    // custom_field_groups und custom_fields (FEATURE_TABLES_V30, Suite schema-v30).
-    $after = count(SchemaManager::FEATURE_TABLES_V28) + (defined(SchemaManager::class . '::FEATURE_TABLES_V29') ? count(SchemaManager::FEATURE_TABLES_V29) : 0) + count(SchemaManager::FEATURE_TABLES_V30);
+    // custom_field_groups und custom_fields (FEATURE_TABLES_V30, Suite schema-v30), seit 4.5.0 (v31) content_drafts (Suite schema-v31).
+    $after = count(SchemaManager::FEATURE_TABLES_V28) + (defined(SchemaManager::class . '::FEATURE_TABLES_V29') ? count(SchemaManager::FEATURE_TABLES_V29) : 0) + count(SchemaManager::FEATURE_TABLES_V30) + count(SchemaManager::FEATURE_TABLES_V31);
     T::same(118 + $after, count($queries), 'Gesamtstand: 118 Tabellendefinitionen bis v27 (90 bis v26 + 28), dazu die Tabellen ab v28');
     T::same(count($queries), count(array_unique(array_keys($queries))), 'jede Tabelle genau einmal definiert');
     T::same(array_values(SchemaManager::FEATURE_TABLES_V27), array_slice(array_keys($queries), -28 - $after, 28), 'Definitionen stehen hinter den v26-Tabellen, vor denen ab v28, in derselben Reihenfolge');

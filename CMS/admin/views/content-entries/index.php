@@ -31,7 +31,7 @@ $ceDate = static function (mixed $value): string {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle"><?= $ceView === 'edit' ? $ceE($ceType->label) : 'Inhalte' ?></div>
-                <h2 class="page-title"><?= $ceView === 'edit' ? $ceE($ceType->singular . ($ceId > 0 ? ' bearbeiten' : ' anlegen')) : $ceE($ceType->label) ?></h2>
+                <h1 class="page-title"><?= $ceView === 'edit' ? $ceE($ceType->singular . ($ceId > 0 ? ' bearbeiten' : ' anlegen')) : $ceE($ceType->label) ?></h1>
             </div>
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($ceView === 'edit'): ?>

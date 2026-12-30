@@ -287,6 +287,17 @@ T::run('Weitere Quellen', static function () use ($insert, $pdo, $send, $paragra
     T::same(['cta' => 'hub_site  broken', 'en' => 'post en broken', 'fr' => 'page fr broken', 'karte' => 'hub_site  broken', 'kb' => 'kb_entry  broken', 'menue' => 'menu_item  broken', 'menue-en' => 'menu_item en broken', 'spalte' => 'site_table  broken', 'vorlage' => 'reusable_block de broken', 'weiterleitung' => 'redirect  broken', 'zelle' => 'site_table  broken'], $rows, 'alle Quellen, kein Papierkorb');
 });
 
+T::run('Sprachfassungen nennen ihren Status (4.5.0)', static function () use ($insert, $page, $paragraph, $site): void {
+    $id = $page('q-status', ['content' => $paragraph('Text')]);
+    foreach (['fr' => 'draft', 'it' => 'published'] as $locale => $status) {
+        $insert('content_translations', ['site_id' => 1, 'entity_type' => 'page', 'entity_id' => $id, 'scope_id' => 0, 'locale' => $locale, 'slug' => 'q-status-' . $locale, 'title' => $locale, 'content_json' => $paragraph('Text'), 'status' => $status, 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
+    }
+    $output = $site->runPhp("echo json_encode((new CMS\\Services\\Links\\LinkSources())->load('page', {$id})['parts']);");
+    $parts = json_decode($output, true);
+    T::same(['fr' => 'draft', 'it' => 'published'], array_column(array_filter((array) $parts, static fn (array $part): bool => isset($part['status'])), 'status', 'locale'), 'Entwurf und veröffentlicht unterscheidbar', $output);
+    T::same(['de'], array_values(array_unique(array_column(array_filter((array) $parts, static fn (array $part): bool => !isset($part['status'])), 'locale'))), 'die Seite selbst ohne diese Angabe');
+});
+
 T::run('Ersetzen mit Vorschau und Revision', static function () use ($site, $pdo, $send, $target, $url, $admin, $paragraph, $post, $page, $insert): void {
     $a = $post('ersetzen-a', ['content' => $paragraph('Ä <a href="/alte-seite#teil">eins</a> <a href="https://127.0.0.1/alte-seite">fremd</a> <a href="/alte-seite/">zwei</a>'), 'content_en' => $paragraph('<a href="/alte-seite">en</a>')]);
     $b = $page('ersetzen-b', ['content' => '<p><a href="/alte-seite">HTML</a></p>']);

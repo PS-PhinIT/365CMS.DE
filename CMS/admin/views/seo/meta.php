@@ -63,7 +63,7 @@ $buildRuntimePublicUrl = static function (string $path): string {
     return rtrim((string) SITE_URL, '/') . $normalizedPath;
 };
 ?>
-<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="content-listing-header"><div><div class="page-pretitle">SEO</div><h2 class="page-title mb-1">Meta-Daten & Variablen</h2><div class="content-listing-header__meta"><span>Site: <?= htmlspecialchars($siteName) ?></span><span>Kontexte: <?= count($previewContexts) ?></span></div></div><div class="admin-section-toolbar__actions"><a href="/admin/seo-meta?export=posts_csv" class="btn btn-outline-primary btn-sm">Beitrags-Metadaten als CSV</a><a href="/admin/seo-audit" class="btn btn-outline-secondary btn-sm">Audit</a><a href="/admin/seo-social" class="btn btn-outline-primary btn-sm">Social</a></div></div></div></div>
+<div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="content-listing-header"><div><div class="page-pretitle">SEO</div><h1 class="page-title mb-1">Meta-Daten & Variablen</h1><div class="content-listing-header__meta"><span>Site: <?= htmlspecialchars($siteName) ?></span><span>Kontexte: <?= count($previewContexts) ?></span></div></div><div class="admin-section-toolbar__actions"><a href="/admin/seo-meta?export=posts_csv" class="btn btn-outline-primary btn-sm">Beitrags-Metadaten als CSV</a><a href="/admin/seo-audit" class="btn btn-outline-secondary btn-sm">Audit</a><a href="/admin/seo-social" class="btn btn-outline-primary btn-sm">Social</a></div></div></div></div>
 <div class="page-body admin-redesign-page"><div class="container-xl admin-redesign-shell">
     <?php if (!empty($alert)): ?>
         <?php
@@ -77,7 +77,7 @@ $buildRuntimePublicUrl = static function (string $path): string {
     <?php endif; ?>
     <div class="row g-4">
         <div class="col-lg-7">
-            <div class="card h-100"><div class="card-header"><h3 class="card-title">Globale Meta-Defaults</h3></div><div class="card-body">
+            <div class="card h-100"><div class="card-header"><h2 class="card-title">Globale Meta-Defaults</h2></div><div class="card-body">
                 <form method="post" class="row g-3">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="save_meta_defaults">
@@ -92,12 +92,12 @@ $buildRuntimePublicUrl = static function (string $path): string {
             </div></div>
         </div>
         <div class="col-lg-5">
-            <div class="card mb-4"><div class="card-header"><h3 class="card-title">Variablen</h3></div><div class="list-group list-group-flush">
+            <div class="card mb-4"><div class="card-header"><h2 class="card-title">Variablen</h2></div><div class="list-group list-group-flush">
                 <?php foreach (($meta['variables'] ?? []) as $variable): ?>
                     <div class="list-group-item"><code><?= htmlspecialchars((string)$variable['token']) ?></code><div class="text-secondary small"><?= htmlspecialchars((string)$variable['description']) ?></div></div>
                 <?php endforeach; ?>
             </div></div>
-            <div class="card mb-4"><div class="card-header"><h3 class="card-title">Globaler Vorschau-Modus</h3></div><div class="card-body">
+            <div class="card mb-4"><div class="card-header"><h2 class="card-title">Globaler Vorschau-Modus</h2></div><div class="card-body">
                 <p class="text-secondary small mb-3">Testet live, wie globale Meta-Defaults im Editor-freien Kontext für Startseite, Archive und Taxonomien wirken – ohne zusätzlichen Schreibpfad und ohne Token in URLs.</p>
                 <div class="btn-list mb-3" role="group" aria-label="Preview-Kontexte">
                     <?php foreach ($previewContexts as $index => $previewContext): ?>
@@ -146,7 +146,7 @@ $buildRuntimePublicUrl = static function (string $path): string {
                 require dirname(__DIR__) . '/partials/content-preview-card.php';
                 ?>
             </div></div>
-            <div class="card"><div class="card-header"><h3 class="card-title">SERP-Beispiele</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h2 class="card-title">SERP-Beispiele</h2></div><div class="card-body">
                 <?php foreach ($examples as $example): ?>
                     <?php
                     $examplePath = (string)(($example['type'] ?? '') === 'post'
@@ -165,7 +165,7 @@ $buildRuntimePublicUrl = static function (string $path): string {
             </div></div>
         </div>
         <div class="col-12">
-            <div class="card"><div class="card-header"><h3 class="card-title">Titel-Template & Analyse-Regeln</h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h2 class="card-title">Titel-Template & Analyse-Regeln</h2></div><div class="card-body">
                 <form method="post" class="row g-3">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                     <input type="hidden" name="action" value="save_templates">
@@ -179,15 +179,15 @@ $buildRuntimePublicUrl = static function (string $path): string {
             </div></div>
         </div>
         <div class="col-12">
-            <div class="card" id="post-seo-meta-csv"><div class="card-header"><div><h3 class="card-title mb-1">SEO-Metadaten der Beiträge per CSV</h3><div class="text-secondary small">Alle Beitrags-Metadaten exportieren, in Excel o. Ä. anpassen und wieder importieren. Titel, Slug, Inhalt, Auszug und Status der Beiträge werden dabei nicht verändert.</div></div></div><div class="card-body">
+            <div class="card" id="post-seo-meta-csv"><div class="card-header"><div><h2 class="card-title mb-1">SEO-Metadaten der Beiträge per CSV</h2><div class="text-secondary small">Alle Beitrags-Metadaten exportieren, in Excel o. Ä. anpassen und wieder importieren. Titel, Slug, Inhalt, Auszug und Status der Beiträge werden dabei nicht verändert.</div></div></div><div class="card-body">
                 <div class="row g-4">
                     <div class="col-lg-4">
-                        <h4 class="mb-2">1. Exportieren</h4>
+                        <h3 class="h4 mb-2">1. Exportieren</h3>
                         <p class="text-secondary small mb-3">CSV mit allen Beiträgen (ohne Papierkorb), Semikolon-getrennt, UTF-8.</p>
                         <a href="/admin/seo-meta?export=posts_csv" class="btn btn-outline-primary">CSV exportieren</a>
                     </div>
                     <div class="col-lg-8">
-                        <h4 class="mb-2">2. Bearbeitete CSV importieren</h4>
+                        <h3 class="h4 mb-2">2. Bearbeitete CSV importieren</h3>
                         <form method="post" enctype="multipart/form-data" class="row g-3 align-items-end">
                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
                             <input type="hidden" name="action" value="import_post_meta_csv">

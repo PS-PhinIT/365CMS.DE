@@ -60,7 +60,7 @@ class MessageService
                 FROM {$this->prefix}messages m
                 JOIN {$this->prefix}users u ON u.id = m.sender_id
                 WHERE m.recipient_id = ? AND m.deleted_by_recipient = 0
-                ORDER BY m.created_at DESC
+                ORDER BY m.created_at DESC, m.id DESC
                 LIMIT ? OFFSET ?";
 
         return $this->db->get_results($sql, [$userId, $limit, $offset]) ?: [];
@@ -80,7 +80,7 @@ class MessageService
                 FROM {$this->prefix}messages m
                 JOIN {$this->prefix}users u ON u.id = m.recipient_id
                 WHERE m.sender_id = ? AND m.deleted_by_sender = 0
-                ORDER BY m.created_at DESC
+                ORDER BY m.created_at DESC, m.id DESC
                 LIMIT ? OFFSET ?";
 
         return $this->db->get_results($sql, [$userId, $limit, $offset]) ?: [];
@@ -397,7 +397,7 @@ class MessageService
                 JOIN {$this->prefix}users r ON r.id = m.recipient_id
                 WHERE (m.recipient_id = ? AND m.deleted_by_recipient = 0)
                    OR (m.sender_id = ? AND m.deleted_by_sender = 0)
-                ORDER BY m.created_at DESC
+                ORDER BY m.created_at DESC, m.id DESC
                 LIMIT ? OFFSET ?";
 
         $all = $this->db->get_results($sql, [$userId, $userId, $limit * 3, $offset]) ?: [];

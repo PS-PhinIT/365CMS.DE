@@ -582,7 +582,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     <div class="cms-editor-extras" id="postEditorExtras">
                         <details class="card cms-edit-card cms-collapsible-card cms-collapsible-card--post-template" open>
                             <summary class="card-header cms-collapsible-card__summary">
-                                <h3 class="card-title mb-0">Beitrags-Template & Zusatzkarte</h3>
+                                <h2 class="card-title mb-0">Beitrags-Template & Zusatzkarte</h2>
                                 <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
                             </summary>
                             <div class="card-body">
@@ -673,7 +673,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                         <details class="card cms-edit-card cms-collapsible-card cms-collapsible-card--seo">
                             <summary class="card-header cms-collapsible-card__summary">
-                                <h3 class="card-title mb-0">SEO-Card</h3>
+                                <h2 class="card-title mb-0">SEO-Card</h2>
                                 <span class="cms-collapsible-card__chevron" aria-hidden="true"></span>
                             </summary>
                             <div class="card-body">
@@ -866,7 +866,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelPublication" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-calendar-event" aria-hidden="true"></i>Veröffentlichung</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-calendar-event" aria-hidden="true"></i>Veröffentlichung</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -965,7 +965,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelCategory" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-folder" aria-hidden="true"></i>Kategorie</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-folder" aria-hidden="true"></i>Kategorie</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -999,7 +999,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelTags" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-tags" aria-hidden="true"></i>Tags</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-tags" aria-hidden="true"></i>Tags</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -1018,7 +1018,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelFeatured" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-photo" aria-hidden="true"></i>Beitragsbild</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-photo" aria-hidden="true"></i>Beitragsbild</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body cms-editor-featured">
@@ -1045,7 +1045,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelSeoDescription" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-file-description" aria-hidden="true"></i>SEO-Beschreibung</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-file-description" aria-hidden="true"></i>SEO-Beschreibung</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -1061,7 +1061,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelPermalink" open>
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-link" aria-hidden="true"></i>Permalink</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-link" aria-hidden="true"></i>Permalink</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -1080,7 +1080,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 
                     <details class="cms-editor-panel" id="postPanelAuthor">
                         <summary class="cms-editor-panel__summary">
-                            <h3 class="cms-editor-panel__title"><i class="ti ti-user-edit" aria-hidden="true"></i>Autor</h3>
+                            <h2 class="h3 cms-editor-panel__title"><i class="ti ti-user-edit" aria-hidden="true"></i>Autor</h2>
                             <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                         </summary>
                         <div class="cms-editor-panel__body">
@@ -1100,7 +1100,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     <?php if (!$isNew): ?>
                         <details class="cms-editor-panel cms-editor-panel--revisions" id="postRevisionPanel">
                             <summary class="cms-editor-panel__summary">
-                                <h3 class="cms-editor-panel__title"><i class="ti ti-history" aria-hidden="true"></i>Revisionen</h3>
+                                <h2 class="h3 cms-editor-panel__title"><i class="ti ti-history" aria-hidden="true"></i>Revisionen</h2>
                                 <span class="cms-editor-panel__badge" id="postRevisionCount"><?php echo count($postRevisions); ?></span>
                                 <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                             </summary>
@@ -1115,7 +1115,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         <li class="cms-revision-list__item" data-revision-id="<?php echo $revisionId; ?>">
                                             <div class="cms-revision-list__meta">
                                                 <time class="cms-revision-list__time" datetime="<?php echo htmlspecialchars((string) ($revision['created_at'] ?? ''), ENT_QUOTES); ?>"><?php echo htmlspecialchars($revisionDateLabel); ?></time>
-                                                <span class="cms-revision-list__author"><?php echo htmlspecialchars((string) ($revision['author_label'] ?? 'Unbekannt')); ?> · <?php echo htmlspecialchars((string) ($revision['type_label'] ?? '')); ?></span>
+                                                <span class="cms-revision-list__author"><?php echo htmlspecialchars((string) ($revision['author_label'] ?? 'Unbekannt')); ?> · <?php echo htmlspecialchars(implode(' · ', array_filter([(string) ($revision['type_label'] ?? ''), (string) ($revision['source_label'] ?? '')]))); ?></span>
                                             </div>
                                             <button type="button" class="btn btn-sm btn-outline-secondary cms-revision-list__compare" data-revision-compare="<?php echo $revisionId; ?>" aria-label="Revision vom <?php echo htmlspecialchars($revisionDateLabel, ENT_QUOTES); ?> vergleichen">Vergleichen</button>
                                         </li>

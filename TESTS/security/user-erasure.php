@@ -36,6 +36,20 @@ T::run('AP-17 / 17.1: Konto-Löschung räumt Tabellen ohne Fremdschlüssel auf',
     T::same([], UserDataEraser::erase($pdo, "cms_'; DROP TABLE x; --", 7), 'unzulässiges Präfix löscht nichts');
 });
 
+T::run('Arbeitsfassungen (4.5.0): Konto-Löschung leert Bezüge und Bearbeiterliste, die Fassung bleibt', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        T::info('pdo_sqlite fehlt: Prüfung übersprungen');
+
+        return;
+    }
+    $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    T::check(!array_key_exists('content_drafts', UserDataEraser::erase($pdo, 'cms_', 7)), 'ohne Tabelle (Update steht aus) kein Abbruch');
+    $pdo->exec('CREATE TABLE cms_content_drafts (id INTEGER PRIMARY KEY, created_by INTEGER NULL, updated_by INTEGER NULL, submitted_by INTEGER NULL, editors_json TEXT NOT NULL)');
+    $pdo->exec("INSERT INTO cms_content_drafts (created_by, updated_by, submitted_by, editors_json) VALUES (7, 8, 7, '[7,8,77]'), (8, 8, NULL, '[8,77]')");
+    T::same(2, UserDataEraser::erase($pdo, 'cms_', 7)['content_drafts'] ?? null, 'zwei Felder geleert');
+    T::same([[null, 8, null, '[8,77]'], [8, 8, null, '[8,77]']], $pdo->query('SELECT created_by, updated_by, submitted_by, editors_json FROM cms_content_drafts ORDER BY id')->fetchAll(PDO::FETCH_NUM), 'nur Konto 7 entfernt');
+});
+
 T::run('AP-17 / 17.1: UserService ruft die Bereinigung beim endgültigen Löschen auf', static function (): void {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(ABSPATH . 'core/Services/UserService.php'));
     $start = strpos($source, 'public function deleteUser(');

@@ -12,6 +12,7 @@ use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
 use PDO;
 use CMS\Services\Knowledgebase\Service\SectionContent;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Knowledgebase\Support\Defaults;
 use CMS\Services\Knowledgebase\Support\LoggerFactory;
@@ -760,8 +761,27 @@ final class EntryRepository
      */
     public function saveEntry(array $input, bool $createMissingCategory = true): array
     {
-        $db = Database::instance();
-        $table = $this->entriesTable();
+        $change = $this->cleanEntry($input, $createMissingCategory);
+        if ($change['error'] !== null) {
+            return ['success' => false, 'error' => $change['error']];
+        }
+        $this->prepareCategory((string) $change['values']['category']);
+        $id = $this->writeEntry($change['id'], $change['values']);
+        $created = $change['id'] <= 0;
+        $this->entrySaved($id, (string) $change['values']['slug'], $created);
+
+        return ['success' => true, 'message' => (string) __($created ? 'knowledgebase.admin.entry_created' : 'knowledgebase.admin.entry_updated'), 'id' => $id];
+    }
+
+    /**
+     * Eingaben eines Eintrags prüfen und bereinigen, ohne etwas zu schreiben (4.5.0).
+     *
+     * @param array<string, mixed> $input
+     * @param bool $allowMissingCategory false: Eine unbekannte Kategorie ist ein Fehler
+     * @return array{error: ?string, id?: int, values?: array<string, mixed>}
+     */
+    public function cleanEntry(array $input, bool $allowMissingCategory = false): array
+    {
         $id = (int) ($input['entry_id'] ?? 0);
         $title = $this->sanitizeText((string) ($input['title'] ?? ''), 255);
         $keyword = $this->sanitizeText((string) ($input['keyword'] ?? ''), 190);
@@ -784,18 +804,14 @@ final class EntryRepository
         $maxLinksPerPage = max(1, min(20, (int) ($input['max_links_per_page'] ?? 1)));
 
         if ($title === '' || $keyword === '') {
-            return ['success' => false, 'error' => (string) __('knowledgebase.admin.error_title_keyword')];
+            return ['error' => (string) __('knowledgebase.admin.error_title_keyword')];
         }
 
-        if ($category !== '') {
-            if ($createMissingCategory) {
-                $this->ensureCategoryExists($category);
-            } elseif (!$this->categoryExists($category)) {
-                return ['success' => false, 'error' => (string) __('knowledgebase.admin.error_category_unknown')];
-            }
+        if ($category !== '' && !$allowMissingCategory && !$this->categoryExists($category)) {
+            return ['error' => (string) __('knowledgebase.admin.error_category_unknown')];
         }
 
-        $params = [
+        $values = [
             'title' => $title,
             'keyword' => $keyword,
             'slug' => $slug,
@@ -812,32 +828,56 @@ final class EntryRepository
         ];
         // Eigene Felder (4.4.0): geprüft von CustomFieldService; ohne Angabe bleiben sie unverändert.
         if (array_key_exists(CustomFieldService::COLUMN, $input)) {
-            $params[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
+            $values[CustomFieldService::COLUMN] = is_string($input[CustomFieldService::COLUMN]) ? $input[CustomFieldService::COLUMN] : null;
         }
-        $columns = array_keys($params);
 
+        return ['error' => null, 'id' => $id, 'values' => $values];
+    }
+
+    /** Fehlende Kategorie anlegen, bevor der Eintrag geschrieben wird (4.5.0). */
+    public function prepareCategory(string $category): void
+    {
+        if ($category !== '') {
+            $this->ensureCategoryExists($category);
+        }
+    }
+
+    /**
+     * Geprüfte Werte schreiben, ohne Hooks (4.5.0). Danach gehört `entrySaved()` aufgerufen, in einer Transaktion nach dem Commit.
+     *
+     * @param array<string, mixed> $values aus `cleanEntry()`
+     * @return int Nummer des Eintrags
+     */
+    public function writeEntry(int $id, array $values): int
+    {
+        $db = Database::instance();
+        $table = $this->entriesTable();
+        $columns = array_keys($values);
         if ($id > 0) {
             $assignments = implode(', ', array_map(static fn(string $column): string => "{$column} = :{$column}", $columns));
+            // Neue Block-Kennungen allein ändern das Datum nicht.
+            if (EditorJsBlockIdentity::onlyIdsDiffer($this->getEntry($id) ?? [], $values, ContentSections::columns())) {
+                $assignments .= ', updated_at = updated_at';
+            }
             $stmt = $db->prepare("UPDATE {$table} SET {$assignments} WHERE id = :id");
-            $stmt->execute([...$params, 'id' => $id]);
-            $this->resetCaches();
+            $stmt->execute([...$values, 'id' => $id]);
 
-            $this->logger->info('Knowledgebase-Eintrag aktualisiert.', ['entry_id' => $id, 'slug' => $slug]);
-            \CMS\Hooks::doAction('cms_knowledgebase_entry_saved', $id);
-
-            return ['success' => true, 'message' => (string) __('knowledgebase.admin.entry_updated'), 'id' => $id];
+            return $id;
         }
 
         $stmt = $db->prepare("INSERT INTO {$table} (" . implode(', ', $columns) . ')
             VALUES (:' . implode(', :', $columns) . ')');
-        $stmt->execute($params);
+        $stmt->execute($values);
+
+        return (int) $db->lastInsertId();
+    }
+
+    /** Zwischenspeicher leeren, protokollieren und `cms_knowledgebase_entry_saved` auslösen (4.5.0). */
+    public function entrySaved(int $id, string $slug, bool $created): void
+    {
         $this->resetCaches();
-
-        $newId = (int) $db->lastInsertId();
-        $this->logger->info('Knowledgebase-Eintrag erstellt.', ['entry_id' => $newId, 'slug' => $slug]);
-        \CMS\Hooks::doAction('cms_knowledgebase_entry_saved', $newId);
-
-        return ['success' => true, 'message' => (string) __('knowledgebase.admin.entry_created'), 'id' => $newId];
+        $this->logger->info($created ? 'Knowledgebase-Eintrag erstellt.' : 'Knowledgebase-Eintrag aktualisiert.', ['entry_id' => $id, 'slug' => $slug]);
+        \CMS\Hooks::doAction('cms_knowledgebase_entry_saved', $id);
     }
 
     public function sanitizePublicRichText(string $value): string
@@ -1218,7 +1258,7 @@ final class EntryRepository
         if ($conditions !== []) {
             $sql .= ' WHERE ' . implode(' AND ', $conditions);
         }
-        $sql .= ' ORDER BY is_active DESC, priority ASC, title ASC';
+        $sql .= ' ORDER BY is_active DESC, priority ASC, title ASC, id ASC';
 
         $limit = isset($filters['limit']) ? max(1, min(200, (int) $filters['limit'])) : 0;
         $offset = isset($filters['offset']) ? max(0, (int) $filters['offset']) : 0;

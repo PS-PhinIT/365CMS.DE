@@ -38,7 +38,7 @@ $trCsrf = '<input type="hidden" name="csrf_token" value="' . $trEsc($csrfToken) 
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $trT('trash.central.pretitle'); ?></div>
-                <h2 class="page-title mb-1"><?php echo $trT('trash.central.page_title'); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $trT('trash.central.page_title'); ?></h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo $trT('trash.list.bar.count', $trTotalAll); ?></span>
                     <span><?php echo $trRetention > 0 ? $trT('trash.list.bar.retention', $trRetention) : $trT('trash.list.bar.retention_off'); ?></span>
@@ -189,7 +189,7 @@ $trCsrf = '<input type="hidden" name="csrf_token" value="' . $trEsc($csrfToken) 
             <?php echo $trCsrf; ?>
             <input type="hidden" name="action" value="save_retention">
             <input type="hidden" name="type" value="<?php echo $trEsc($trType); ?>">
-            <div class="card-header"><h3 class="card-title"><?php echo $trT('trash.central.retention_title'); ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?php echo $trT('trash.central.retention_title'); ?></h2></div>
             <div class="card-body">
                 <div class="row g-3 align-items-end">
                     <div class="col-sm-4 col-lg-3">

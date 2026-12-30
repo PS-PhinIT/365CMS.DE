@@ -21,6 +21,8 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Slug;
 use CMS\Services\Content\ContentExpiryService;
+use CMS\Services\Content\ContentFormFields;
+use CMS\Services\Content\ContentSave;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -30,6 +32,8 @@ use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\PostTags;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\EditorJsService;
+use CMS\Services\EditorialCalendarService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
 use CMS\Services\PermalinkService;
@@ -47,6 +51,21 @@ use CMS\Services\Trash\TrashSupport;
 if (!class_exists('PostsModule', false)) {
 class PostsModule
 {
+    /**
+     * Felder des Editors, die zum Inhalt gehören (4.5.0). Ein neues Formularfeld muss hier oder in den Steuerfeldern
+     * (`ContentFormFields::CONTROL`) stehen, sonst fehlte es in Arbeitsfassungen.
+     */
+    public const FIELDS = [
+        'de' => ['title', 'slug', 'excerpt', 'content'],
+        'en' => ['title_en', 'slug_en', 'excerpt_en', 'content_en'],
+        'shared' => [
+            'category_id', 'additional_category_ids', 'tags', 'post_template', 'post_meta', 'featured_image', 'featured_image_temp_path', 'author_display_name', 'author_display_url',
+            SponsoredContentService::FIELD_PRESENT, SponsoredContentService::FIELD_ENABLED, SponsoredContentService::FIELD_LABEL, SponsoredContentService::FIELD_SPONSOR_NAME,
+            SponsoredContentService::FIELD_SPONSOR_URL, SponsoredContentService::FIELD_DISCLOSURE,
+            ...ContentFormFields::DATES, ...ContentFormFields::SEO_FORM, ...ContentFormFields::CUSTOM,
+        ],
+    ];
+
     private Database $db;
     private string $prefix;
     private PostsCategoryViewModelBuilder $categoryViewModelBuilder;
@@ -140,6 +159,10 @@ class PostsModule
             ],
         ],
     ];
+
+    /** Feste Reihenfolge der Liste, die Nummer hält Seiten bei gleichen Werten stabil (4.5.0). */
+    private const LIST_ORDER = 'p.created_at DESC, p.id DESC';
+    private const TRASH_ORDER = 'p.trashed_at DESC, p.id DESC';
 
     /** @var string[] */
     private const ALLOWED_LIST_STATUSES = ['published', 'scheduled', 'pending', 'draft', 'private', 'trash'];
@@ -663,7 +686,7 @@ class PostsModule
              LEFT JOIN {$this->prefix}post_categories c ON p.category_id = c.id
              LEFT JOIN {$this->prefix}users tu ON p.trashed_by = tu.id
              {$whereClause}
-             ORDER BY " . ($isTrashView ? 'p.trashed_at DESC, p.id DESC' : 'p.created_at DESC, p.id DESC') . "
+             ORDER BY " . ($isTrashView ? self::TRASH_ORDER : self::LIST_ORDER) . "
              LIMIT " . $paging['per_page'] . ' OFFSET ' . $paging['offset'],
             array_merge($fromParams, $params)
         ) ?: [];
@@ -728,25 +751,13 @@ class PostsModule
             "SELECT id, name, slug FROM {$this->prefix}post_tags ORDER BY name ASC"
         ) ?: [];
 
-        $postTags = [];
-        if ($postData !== null) {
-            $postTags = $this->db->get_results(
-                "SELECT t.id, t.name, t.slug
-                 FROM {$this->prefix}post_tags t
-                 INNER JOIN {$this->prefix}post_tag_rel ptr ON ptr.tag_id = t.id
-                 WHERE ptr.post_id = ?
-                 ORDER BY t.name ASC",
-                [(int)($postData['id'] ?? 0)]
-            ) ?: [];
-        }
-
         return [
             'post'       => $postData,
             'isNew'      => $post === null,
             'categories' => $this->categoryViewModelBuilder->buildOrderedCategoryOptions(array_map(fn($c) => (array)$c, $categories)),
             'assignedCategoryIds' => $postData !== null ? $this->getPostCategoryIds((int) ($postData['id'] ?? 0)) : [],
             'tags'       => array_map(fn($t) => (array)$t, $tags),
-            'postTags'   => array_map(fn($t) => (array)$t, $postTags),
+            'postTags'   => $postData !== null ? $this->getPostTags((int) ($postData['id'] ?? 0)) : [],
             'postTemplates' => $this->getPostTemplateDefinitions(),
             'seoMeta'    => $id !== null ? SEOService::getInstance()->getContentMeta('post', $id) : SEOService::getInstance()->getContentMeta('post', 0),
             'revisions'  => $postData !== null ? $this->listPostRevisions((int) ($postData['id'] ?? 0)) : [],
@@ -755,6 +766,19 @@ class PostsModule
                 ? ['status' => (string) ($postData['status'] ?? ''), 'published_at' => $postData['published_at'] ?? null]
                 : null,
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function getPostTags(int $postId): array
+    {
+        return array_map(static fn (object $tag): array => (array) $tag, $this->db->get_results(
+            "SELECT t.id, t.name, t.slug
+             FROM {$this->prefix}post_tags t
+             INNER JOIN {$this->prefix}post_tag_rel ptr ON ptr.tag_id = t.id
+             WHERE ptr.post_id = ?
+             ORDER BY t.name ASC",
+            [$postId]
+        ) ?: []);
     }
 
     /**
@@ -872,43 +896,21 @@ class PostsModule
             return $this->save($post, $userId);
         }
 
-        $existing = $this->db->get_row(
-            "SELECT title, excerpt, meta_title, meta_description, author_display_name, author_display_url,
-                    post_template, post_meta_json, published_at, content_updated_at
-             FROM {$this->prefix}posts WHERE id = ? LIMIT 1",
-            [$id]
-        );
+        $existing = $this->db->get_row("SELECT * FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]);
         if (!$existing) {
             return $this->save($post, $userId);
         }
 
+        // Was das Mitgliederformular nicht zeigt, kommt aus der Zeile, in der Form, in der das Admin-Formular es schickt.
+        $stored = $this->rowFields((array) $existing);
         $keep = static function (string $key, mixed $value) use (&$post): void {
             if (!array_key_exists($key, $post)) {
                 $post[$key] = $value;
             }
         };
-
-        $keep('author_display_name', (string) ($existing->author_display_name ?? ''));
-        $keep('author_display_url', (string) ($existing->author_display_url ?? ''));
-        $keep('post_template', (string) ($existing->post_template ?? ''));
-        // Wie das Admin-Formular: Listenfelder als Zeilen-Text übergeben, findUnexpectedNonScalarInput()
-        // lässt in post_meta nur skalare Werte zu.
-        $existingMeta = json_decode((string) ($existing->post_meta_json ?? ''), true);
-        $existingMeta = is_array($existingMeta) ? $existingMeta : [];
-        // Reservierter Kernblock (`_cms`, z. B. Kennzeichnung „Anzeige“) ist kein Vorlagenfeld; er bleibt über den
-        // Speicherfilter aus der gespeicherten Zeile erhalten.
-        unset($existingMeta[SponsoredContentService::META_NAMESPACE]);
-        foreach ($existingMeta as $metaKey => $metaValue) {
-            if (is_array($metaValue)) {
-                $existingMeta[$metaKey] = implode("\n", array_map(
-                    static fn(mixed $line): string => is_scalar($line) ? (string) $line : '',
-                    $metaValue
-                ));
-            } elseif (!is_scalar($metaValue) && $metaValue !== null) {
-                unset($existingMeta[$metaKey]);
-            }
+        foreach (['author_display_name', 'author_display_url', 'post_template', 'post_meta'] as $field) {
+            $keep($field, $stored[$field]);
         }
-        $keep('post_meta', $existingMeta);
 
         // Zusatzkategorien (Hauptkategorie kommt aus dem Formular).
         $primaryCategoryId = (int) ($post['category_id'] ?? 0);
@@ -917,12 +919,10 @@ class PostsModule
             static fn(int $categoryId): bool => $categoryId !== $primaryCategoryId
         )));
 
-        foreach (['published_at' => 'publish', 'content_updated_at' => 'content_updated'] as $column => $prefix) {
-            $timestamp = strtotime((string) ($existing->{$column} ?? ''));
-            if ($timestamp !== false && !empty($existing->{$column})) {
-                $keep($prefix . '_date', date('Y-m-d', $timestamp));
-                $keep($prefix . '_time', date('H:i', $timestamp));
-            }
+        $dates = array_combine(['publish_date', 'publish_time'], ContentFormFields::splitDateTime($existing->published_at ?? null))
+            + array_combine(['content_updated_date', 'content_updated_time'], ContentFormFields::splitDateTime($existing->content_updated_at ?? null));
+        foreach (array_filter($dates, static fn (string $value): bool => $value !== '') as $field => $value) {
+            $keep($field, $value);
         }
 
         // Meta-Titel/-Beschreibung nur nachziehen, wenn sie bisher automatisch Titel/Auszug entsprachen.
@@ -995,36 +995,59 @@ class PostsModule
         }
     }
 
-    /** @return array<string,mixed> */
     /**
-     * Live-Vorschau (4.4.0, V44-03): der Beitrag, wie er nach dem Speichern aussähe. Gleiche Aufbereitung der Felder wie in persist(),
-     * aber ohne Schreiben, Hooks und Medienverschiebung; halb getippte Datumsangaben und Feldwerte zählen noch nicht.
+     * Live-Vorschau (4.4.0, V44-03): der Beitrag, wie er nach dem Speichern aussähe. Ohne Schreiben, Hooks und Medienverschiebung;
+     * halb getippte Datumsangaben und Feldwerte zählen noch nicht.
      *
      * @param array<string, mixed> $post
      * @return array{row: array<string, mixed>}|array{error: string}
      */
     public function previewRow(array $post, int $userId): array
     {
-        if ($this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']) !== '') {
+        if ($this->findUnexpectedInput($post) !== '') {
             return ['error' => 'Die Vorschau konnte das Formular nicht lesen. Bitte die Seite neu laden.'];
         }
         $id = (int) ($post['id'] ?? 0);
-        $stored = $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+        $stored = $id > 0 ? $this->storedRow($id) : [];
         if ($id > 0 && ($stored === [] || !$this->canAccessPost($id))) {
             return ['error' => 'Dieser Beitrag ist nicht verfügbar.'];
         }
         if (($stored['status'] ?? '') === 'trash') {
             return ['error' => TrashSupport::t('trash.edit.blocked')];
         }
-        $now = date('Y-m-d H:i:s');
-        $row = $stored + ['id' => 0, 'author_id' => $userId, 'created_at' => $now, 'updated_at' => $now, 'views' => 0, 'allow_comments' => 1, 'title_en' => '', 'slug_en' => null, 'content_en' => '', 'excerpt_en' => '', 'title' => '', 'slug' => '', 'content' => '', 'excerpt' => ''];
 
-        $suffix = strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
-        foreach ($stored === [] ? ['', '_en'] : [$suffix] as $field) {
-            $row['title' . $field] = $this->sanitizePlainText($this->collapseLineBreaks((string) ($post['title' . $field] ?? '')), 255);
-            $row['content' . $field] = $this->preserveOriginalEditorContentIfUnchanged($post['content' . $field] ?? '', $post['content' . $field . '_original'] ?? '');
-            $row['excerpt' . $field] = $this->sanitizePlainText((string) ($post['excerpt' . $field] ?? ''), 2000);
-            $row['slug' . $field] = $this->normalizeSlug(trim((string) ($post['slug' . $field] ?? '')), 255);
+        return ['row' => $this->buildPreviewRow($post, $stored, $userId)];
+    }
+
+    /**
+     * Vorschauzeile einer vollständigen Feldmenge (4.5.0), etwa einer Arbeitsfassung: beide Sprachen aus den Feldern, Status und
+     * Veröffentlichungsdatum aus der Zeile. null, wenn es den Beitrag nicht gibt.
+     *
+     * @internal Prüft keine Rechte; wer die Zeile ausgibt, muss das vorher tun.
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>|null
+     */
+    public function previewFields(int $id, array $fields): ?array
+    {
+        $stored = $this->storedRow($id);
+        $post = $stored !== [] ? $this->completeInput($stored, $fields) : [];
+
+        return $post !== [] && $this->findUnexpectedInput($post) === '' ? $this->buildPreviewRow($post, $stored, (int) ($stored['author_id'] ?? 0), true) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $stored
+     * @return array<string, mixed>
+     */
+    private function buildPreviewRow(array $post, array $stored, int $authorId, bool $bothLocales = false): array
+    {
+        $now = date('Y-m-d H:i:s');
+        $row = $stored + ['id' => 0, 'author_id' => $authorId, 'created_at' => $now, 'updated_at' => $now, 'views' => 0, 'allow_comments' => 1, 'title_en' => '', 'slug_en' => null, 'content_en' => '', 'excerpt_en' => '', 'title' => '', 'slug' => '', 'content' => '', 'excerpt' => ''];
+
+        foreach ($bothLocales || $stored === [] ? ['', '_en'] : [$this->editedSuffix($post)] as $suffix) {
+            $texts = $this->cleanTexts($post, $suffix);
+            $row = array_replace($row, $texts, ['slug' . $suffix => $this->normalizeSlug($texts['slug' . $suffix], 255)]);
         }
         $row['slug'] = $row['slug'] !== '' ? $row['slug'] : $this->normalizeSlug($this->generateSlug($row['title'] !== '' ? $row['title'] : ($row['title_en'] !== '' ? $row['title_en'] : 'vorschau')), 255);
 
@@ -1055,496 +1078,833 @@ class PostsModule
         );
         $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('post', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
 
-        return ['row' => $row];
+        return $row;
     }
 
-    private function persist(array $post, int $userId, string $revisionType): array
+    // ── Felder (4.5.0) ───────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Werte, die das Formular für den gespeicherten Beitrag zeigt, zu allen Feldern aus `FIELDS`. null, wenn es ihn nicht gibt.
+     *
+     * @internal Prüft keine Rechte.
+     * @return array<string, mixed>|null
+     */
+    public function currentFields(int $id): ?array
     {
-        $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
-        if ($invalidInputField !== '') {
-            return ['success' => false, 'error' => 'Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden und erneut speichern.'];
+        $row = $this->storedRow($id);
+        if ($row === []) {
+            return null;
         }
+        $primaryCategoryId = (int) ($row['category_id'] ?? 0);
 
-        $id         = (int)($post['id'] ?? 0);
-        $editorLocale = in_array(strtolower(trim((string) ($post['editor_locale'] ?? 'de'))), ['de', 'en'], true)
-            ? strtolower(trim((string) ($post['editor_locale'] ?? 'de')))
-            : 'de';
-        $existingPost = $id > 0
-            ? (array) ($this->db->get_row("SELECT title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, author_id, custom_fields_json, meta_title, meta_description, published_at, expires_at, content_updated_at FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: [])
-            : [];
-        if ($id > 0 && !$this->canAccessPost($id)) {
-            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
-        }
-        if ($this->isPostTrashed($id)) {
-            return ['success' => false, 'error' => TrashSupport::t('trash.edit.blocked')];
-        }
-        // Titel sind einzeilig (Editor nutzt eine Textarea) – Zeilenumbrüche werden zu Leerzeichen.
-        $title      = $this->sanitizePlainText($this->collapseLineBreaks((string)($post['title'] ?? '')), 255);
-        $slug       = trim((string)($post['slug'] ?? ''));
-        $slugEn     = trim((string)($post['slug_en'] ?? ''));
-        $defaultStatus = function_exists('get_option') ? (string)get_option('setting_post_default_status', 'draft') : 'draft';
-        if (!in_array($defaultStatus, ['published', 'draft', 'private'], true)) {
-            $defaultStatus = 'draft';
-        }
-
-        $status     = in_array((string)($post['status'] ?? ''), ['published', 'draft', 'private', 'pending'], true) ? (string)$post['status'] : $defaultStatus;
-        // „Veröffentlichen“/„Planen“ in der Editor-Kopfleiste setzen den Zielstatus unabhängig vom Statusfeld.
-        $publishIntent = strtolower(trim(is_scalar($post['publish_intent'] ?? null) ? (string) $post['publish_intent'] : ''));
-        if (!in_array($publishIntent, ['publish', 'schedule', 'submit'], true)) {
-            $publishIntent = '';
-        }
-        if ($publishIntent === 'submit') {
-            // „Zur Prüfung einreichen“ (Vier-Augen-Prinzip): speichern und einreichen; ein Datum bleibt für die Freigabe stehen.
-            $status = 'pending';
-            $publishIntent = '';
-        } elseif ($publishIntent !== '') {
-            $status = 'published';
-        }
-        $content    = $this->preserveOriginalEditorContentIfUnchanged($post['content'] ?? '', $post['content_original'] ?? '');
-        $titleEn    = $this->sanitizePlainText($this->collapseLineBreaks((string)($post['title_en'] ?? '')), 255);
-        $contentEn  = $this->preserveOriginalEditorContentIfUnchanged($post['content_en'] ?? '', $post['content_en_original'] ?? '');
-        $excerpt    = $this->sanitizePlainText((string)($post['excerpt'] ?? ''), 2000);
-        $excerptEn  = $this->sanitizePlainText((string)($post['excerpt_en'] ?? ''), 2000);
-        $categoryId = (int)($post['category_id'] ?? 0);
-        $assignedCategoryIds = $this->normalizeSelectedCategoryIds($categoryId, $post['additional_category_ids'] ?? []);
-        if ($categoryId <= 0 && $assignedCategoryIds !== []) {
-            $categoryId = (int) ($assignedCategoryIds[0] ?? 0);
-        }
-        $featuredImage = $this->sanitizeMediaReference((string)($post['featured_image'] ?? ''));
-        $featuredImageTempPath = $this->sanitizeMediaReference((string)($post['featured_image_temp_path'] ?? ''));
-        $publishDateRaw = trim((string)($post['publish_date'] ?? ''));
-        $publishTimeRaw = trim((string)($post['publish_time'] ?? ''));
-        $metaTitle  = $this->sanitizePlainText((string)($post['meta_title'] ?? ''), 255);
-        $metaDesc   = $this->sanitizePlainText((string)($post['meta_description'] ?? ''), 2000);
-        $keepSeo = $existingPost !== [] && !SEOService::formIsComplete($post);
-        if ($keepSeo) {
-            $metaTitle = (string) ($existingPost['meta_title'] ?? '');
-        }
-        // Die Meta-Beschreibung steht im Beitragseditor weit hinter der SEO-Karte, das Kennzeichen deckt sie nicht ab.
-        if ($existingPost !== [] && ($keepSeo || !isset($post['meta_description']))) {
-            $metaDesc = (string) ($existingPost['meta_description'] ?? '');
-        }
-        $authorDisplayName = $this->sanitizeAuthorDisplayName((string)($post['author_display_name'] ?? ''));
-        $authorDisplayUrl = $this->sanitizeAuthorDisplayUrl((string)($post['author_display_url'] ?? ''));
-        $postTemplates = $this->getPostTemplateDefinitions();
-        $postTemplate = $this->sanitizePostTemplate((string)($post['post_template'] ?? ''), $postTemplates);
-        $postMetaJson = $this->sanitizePostTemplateMeta($post['post_meta'] ?? [], $postTemplate, $postTemplates);
-        $rawTags    = $post['tags'] ?? '';
-
-        if ($id > 0 && $existingPost === []) {
-            return ['success' => false, 'error' => 'Der Beitrag existiert nicht mehr. Bitte Liste neu laden.'];
-        }
-
-        if ($editorLocale === 'en' && $existingPost !== []) {
-            $title = $this->sanitizePlainText((string) ($existingPost['title'] ?? ''), 255);
-            $slug = trim((string) ($existingPost['slug'] ?? ''));
-            $content = $existingPost['content'] ?? '';
-            $excerpt = $this->sanitizePlainText((string) ($existingPost['excerpt'] ?? ''), 2000);
-        }
-
-        if ($editorLocale === 'de' && $existingPost !== []) {
-            $titleEn = $this->sanitizePlainText((string) ($existingPost['title_en'] ?? ''), 255);
-            $slugEn = trim((string) ($existingPost['slug_en'] ?? ''));
-            $contentEn = $existingPost['content_en'] ?? '';
-            $excerptEn = $this->sanitizePlainText((string) ($existingPost['excerpt_en'] ?? ''), 2000);
-        }
-
-        $slugEn     = $this->normalizeSlug($slugEn, 255);
-        $slugSource = $slug !== ''
-            ? $slug
-            : ($slugEn !== ''
-                ? $slugEn
-                : $this->generateSlug($title !== '' ? $title : $titleEn));
-        $slug       = $this->normalizeSlug($slugSource, 255);
-        $legacyTags = $this->serializeTagsForLegacyColumn($rawTags);
-
-        if ($title === '' && $titleEn === '') {
-            return ['success' => false, 'error' => 'Bitte mindestens einen deutschen oder englischen Titel angeben.'];
-        }
-
-        if ($slug === '') {
-            return ['success' => false, 'error' => 'Bitte einen gültigen Slug angeben.'];
-        }
-
-        if ($categoryId > 0 && !$this->categoryExists($categoryId)) {
-            return ['success' => false, 'error' => 'Die ausgewählte Kategorie existiert nicht mehr.'];
-        }
-
-        if ($this->isSlugTaken($slug, $id)) {
-            return ['success' => false, 'error' => 'Dieser Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('post', $slug, $id)];
-        }
-
-        if ($slugEn !== '' && $this->isLocalizedSlugTaken($slugEn, $id)) {
-            return ['success' => false, 'error' => 'Dieser englische Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('post', $slugEn, $id)];
-        }
-
-        // Datums- und Checklistenprüfung vor dem Verschieben temporärer Medien: abgelehnte
-        // Speichervorgänge sollen keine Dateien bewegen, auf die das Formular noch verweist.
-        $publishedAtInput = $this->normalizePublishedAtInput($publishDateRaw, $publishTimeRaw);
-        if ($publishedAtInput['error'] !== null) {
-            return ['success' => false, 'error' => (string) $publishedAtInput['error']];
-        }
-
-        $contentUpdatedAtInput = $this->normalizeContentUpdatedAtInput(
-            trim((string) ($post['content_updated_date'] ?? '')),
-            trim((string) ($post['content_updated_time'] ?? ''))
-        );
-        if ($contentUpdatedAtInput['error'] !== null) {
-            return ['success' => false, 'error' => (string) $contentUpdatedAtInput['error']];
-        }
-        $publishedAtInput['value'] = ContentExpiryService::keepSeconds($publishedAtInput['value'], $existingPost['published_at'] ?? null);
-        $contentUpdatedAtInput['value'] = ContentExpiryService::keepSeconds($contentUpdatedAtInput['value'], $existingPost['content_updated_at'] ?? null);
-        $treatUpdateAsNew = !empty($post['treat_update_as_new']);
-        if ($treatUpdateAsNew && $contentUpdatedAtInput['value'] === null) {
-            return ['success' => false, 'error' => 'Bitte zuerst ein Aktualisierungsdatum angeben, um den Beitrag als neu zu behandeln.'];
-        }
-
-        // Redaktionskalender: „Geplantes Datum“ prüfen; gespeichert wird es über FeatureHooks\EditorialCalendarHooks.
-        $plannedAtInput = \CMS\Services\EditorialCalendarService::normalizePlannedAtInput(
-            is_scalar($post['planned_date'] ?? null) ? (string) $post['planned_date'] : '',
-            is_scalar($post['planned_time'] ?? null) ? (string) $post['planned_time'] : ''
-        );
-        if ($plannedAtInput['error'] !== null) {
-            return ['success' => false, 'error' => (string) $plannedAtInput['error']];
-        }
-
-        // Ablauf- und Prüfdaten (4.1.0, 3c): prüfen, gespeichert wird über FeatureHooks\ContentExpiryHooks.
-        $dateInputs = [
-            ContentExpiryService::normalizeInput(is_scalar($post['expires_date'] ?? null) ? (string) $post['expires_date'] : '', is_scalar($post['expires_time'] ?? null) ? (string) $post['expires_time'] : '', 'Ablaufdatum'),
-            ContentExpiryService::normalizeInput(is_scalar($post['review_due_date'] ?? null) ? (string) $post['review_due_date'] : '', '', 'Wiedervorlage'),
+        return $this->rowFields($row) + ContentFormFields::fromRow('post', $row) + [
+            'additional_category_ids' => array_values(array_filter($this->getPostCategoryIds($id), static fn (int $categoryId): bool => $categoryId !== $primaryCategoryId)),
+            'tags' => implode(', ', array_column($this->getPostTags($id), 'name')),
         ];
-        foreach ($dateInputs as $expiryInput) {
-            if ($expiryInput['error'] !== null) {
-                return ['success' => false, 'error' => (string) $expiryInput['error']];
+    }
+
+    /**
+     * Feldwerte, die allein aus der Zeile feststehen, ohne `seo_meta` und Zuordnungstabellen.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function rowFields(array $row): array
+    {
+        $fields = [];
+        foreach ([...self::FIELDS['de'], ...self::FIELDS['en'], 'author_display_name', 'author_display_url', 'post_template'] as $field) {
+            $fields[$field] = (string) ($row[$field] ?? '');
+        }
+        $metaJson = isset($row['post_meta_json']) ? (string) $row['post_meta_json'] : null;
+
+        return $fields
+            + ['post_meta' => ContentFormFields::templateValues($metaJson)]
+            + $this->sponsoredFields(SponsoredContentService::getInstance()->fromMetaJson($metaJson));
+    }
+
+    /**
+     * @param array<string, mixed>|null $sponsored
+     * @return array<string, string>
+     */
+    private function sponsoredFields(?array $sponsored): array
+    {
+        return [
+            SponsoredContentService::FIELD_PRESENT => '1',
+            SponsoredContentService::FIELD_ENABLED => $sponsored !== null ? '1' : '0',
+            SponsoredContentService::FIELD_LABEL => (string) ($sponsored['label'] ?? SponsoredContentService::DEFAULT_LABEL),
+            SponsoredContentService::FIELD_SPONSOR_NAME => (string) ($sponsored['sponsor_name'] ?? ''),
+            SponsoredContentService::FIELD_SPONSOR_URL => (string) ($sponsored['sponsor_url'] ?? ''),
+            SponsoredContentService::FIELD_DISCLOSURE => (string) ($sponsored['disclosure'] ?? ''),
+        ];
+    }
+
+    /**
+     * Feldwerte aus einem abgeschickten Formular. Der Browser lässt leere Kästchen weg; hier bedeuten sie „aus“ statt „unverändert“.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public function formFields(array $post): array
+    {
+        $fields = array_intersect_key($post, array_flip(array_merge(...array_values(self::FIELDS)))) + ['additional_category_ids' => []];
+        if (($post[SponsoredContentService::FIELD_PRESENT] ?? '') === '1') {
+            $fields += [SponsoredContentService::FIELD_ENABLED => '0'];
+        }
+        foreach (['content', 'content_en'] as $field) {
+            if (is_string($post[$field] ?? null)) {
+                $fields[$field] = $this->preserveOriginalEditorContentIfUnchanged($post[$field], is_string($post[$field . '_original'] ?? null) ? $post[$field . '_original'] : '');
             }
         }
 
-        // Zu lange Adressen passen nicht in die Datenbank (4.4.6): vor dem Verschieben von Medien ablehnen.
-        $seoError = $keepSeo ? null : SeoMetaRepository::lengthError($post);
-        if ($seoError !== null) {
-            return ['success' => false, 'error' => $seoError];
+        return SEOService::formIsComplete($post) ? $fields : array_diff_key($fields, array_flip(ContentFormFields::SEO_FORM));
+    }
+
+    /**
+     * Vollständige Eingabe für einen gespeicherten Beitrag: Felder aus `$fields`, der Rest samt Status und Veröffentlichungsdatum aus der Zeile.
+     *
+     * @param array<string, mixed> $stored
+     * @param array<string, mixed> $fields
+     * @return array<string, mixed>
+     */
+    private function completeInput(array $stored, array $fields): array
+    {
+        $id = (int) $stored['id'];
+        [$publishDate, $publishTime] = ContentFormFields::splitDateTime($stored['published_at'] ?? null);
+        $current = $this->currentFields($id) ?? [];
+        $fields = array_replace($current, array_intersect_key($fields, $current));
+        foreach (['content', 'content_en'] as $field) {
+            if (is_string($fields[$field]) && trim($fields[$field]) !== '' && $fields[$field] !== $current[$field]) {
+                $fields[$field] = EditorJsService::getInstance()->sanitize($fields[$field]);
+            }
         }
 
-        // Kennzeichnung „Anzeige“ (4.3.5, S-02): eine ungültige Sponsor-URL lehnt das Speichern ab, statt sie still zu
-        // verwerfen; übernommen wird die Gruppe über FeatureHooks\SponsoredContentHooks.
-        $sponsoredInput = SponsoredContentService::getInstance()->normalizeInput($post);
-        if ($sponsoredInput['error'] !== null) {
-            return ['success' => false, 'error' => (string) $sponsoredInput['error']];
+        return ['id' => $id, 'editor_locale' => 'de', 'status' => (string) $stored['status'], 'publish_date' => $publishDate, 'publish_time' => $publishTime] + $fields;
+    }
+
+    /**
+     * Feldmenge einer Arbeitsfassung prüfen und bereinigen (4.5.0), ohne zu schreiben: dieselben Regeln wie beim Speichern, aber mit beiden
+     * Sprachen. Was fehlt, kommt aus der Zeile; Unbekanntes, Status und Termine in `$fields` zählen nicht. Gründe gegen die
+     * Veröffentlichung nennt `checkPublish()`.
+     *
+     * @internal Prüft keine Rechte; das ist Sache des Aufrufers.
+     * @param array<string, mixed> $fields
+     * @return array{success: true, fields: array<string, mixed>, save: ContentSave}|array{success: false, error: string}
+     */
+    public function checkFields(int $id, array $fields, int $userId, bool $autosave = false): array
+    {
+        $stored = $this->storedRow($id);
+        $post = $stored !== [] ? $this->completeInput($stored, $fields) : ['id' => $id];
+        $save = $this->checkInput($post, $userId, $autosave ? PostRevisionService::TYPE_AUTOSAVE : PostRevisionService::TYPE_MANUAL, true);
+
+        return $save instanceof ContentSave ? ['success' => true, 'fields' => $this->cleanedFields($save), 'save' => $save] : $save;
+    }
+
+    /** @return array<string, mixed> Feldwerte nach der Bereinigung */
+    private function cleanedFields(ContentSave $save): array
+    {
+        $payload = $save->payload;
+        $fields = [];
+        foreach ([...self::FIELDS['de'], ...self::FIELDS['en'], 'tags', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'post_template'] as $field) {
+            $fields[$field] = (string) ($payload[$field] ?? '');
+        }
+        $categoryId = (int) ($payload['category_id'] ?? 0);
+
+        return array_replace(array_intersect_key($save->post, array_flip(array_merge(...array_values(self::FIELDS)))), $fields, [
+            'category_id' => $categoryId,
+            'additional_category_ids' => array_values(array_diff($save->categoryIds, [$categoryId])),
+            'featured_image_temp_path' => $save->temporaryImage,
+            'post_meta' => ContentFormFields::templateValues($payload['post_meta_json']),
+            CustomFieldService::FIELD_VALUES => CustomFieldService::getInstance()->formValues($payload['custom_fields_json']),
+        ], $this->sponsoredFields(SponsoredContentService::getInstance()->normalizeInput($save->post)['value']));
+    }
+
+    /**
+     * Daten für den Editor aus Feldwerten statt aus der Zeile: nach abgelehntem Speichern, beim Sprachwechsel und für Arbeitsfassungen.
+     * Zeigt Eingaben unverändert, damit sie korrigiert werden können.
+     *
+     * @param array<string, mixed> $post bis auf Kategorien, Vorlagen- und eigene Felder nur einfache Werte
+     * @param bool $bothLocales Texte beider Sprachen aus `$post` statt nur die der geöffneten
+     * @return array<string, mixed> wie `getEditData()`
+     */
+    public function formEditData(array $post, string $editorLocale, bool $bothLocales = false): array
+    {
+        $id = max(0, (int) ($post['id'] ?? 0));
+        $editData = $this->getEditData($id > 0 ? $id : null);
+        $stored = is_array($editData['post'] ?? null) ? $editData['post'] : [];
+        $draft = ['id' => $id > 0 ? $id : (int) ($stored['id'] ?? 0)];
+        foreach (['de' => '', 'en' => '_en'] as $locale => $suffix) {
+            // Die andere Sprache zeigt den gespeicherten Stand; beim neuen Beitrag bleibt der englische Teil der Eingabe erhalten.
+            $fromInput = $bothLocales || $locale === $editorLocale;
+            foreach (['title', 'slug', 'content', 'excerpt'] as $field) {
+                $value = $stored[$field . $suffix] ?? null;
+                $draft[$field . $suffix] = (string) ($fromInput ? ($post[$field . $suffix] ?? $value) : ($value ?? ($suffix === '_en' ? ($post[$field . $suffix] ?? null) : null)));
+            }
+        }
+        foreach (['status' => 'draft', 'featured_image' => '', 'meta_title' => '', 'meta_description' => '', 'author_display_name' => '', 'author_display_url' => '', 'post_template' => 'default'] as $field => $default) {
+            $draft[$field] = (string) ($post[$field] ?? $stored[$field] ?? $default);
+        }
+        $draft['category_id'] = max(0, (int) ($post['category_id'] ?? $stored['category_id'] ?? 0));
+        $draft['post_meta_json'] = $this->draftMetaJson($post, isset($stored['post_meta_json']) ? (string) $stored['post_meta_json'] : null);
+        $draft['published_at'] = ContentFormFields::submittedDateTime($post, 'publish', $stored['published_at'] ?? null);
+        $draft['content_updated_at'] = ContentFormFields::submittedDateTime($post, 'content_updated', $stored['content_updated_at'] ?? null);
+        $draft['treat_update_as_new'] = !empty($post['treat_update_as_new']);
+
+        $draft += $this->sponsoredForm($post) + ContentFormFields::customFieldsDraft('post', $post, $stored) + ContentFormFields::plannedDraft($post);
+        $tagNames = array_values(array_filter(array_map(trim(...), preg_split('/[\r\n,]+/', (string) ($post['tags'] ?? '')) ?: []), static fn (string $name): bool => $name !== ''));
+
+        return array_replace($editData, [
+            'post' => array_merge($stored, $draft),
+            'assignedCategoryIds' => array_slice(array_values(array_unique(array_filter(
+                array_map(intval(...), [$post['category_id'] ?? 0, ...(array) ($post['additional_category_ids'] ?? [])]),
+                static fn (int $categoryId): bool => $categoryId > 0
+            ))), 0, 200),
+            'postTags' => $tagNames !== [] ? array_map(static fn (string $name): array => ['name' => $name, 'slug' => ''], $tagNames) : ($editData['postTags'] ?? []),
+            'seoMeta' => array_merge(is_array($editData['seoMeta'] ?? null) ? $editData['seoMeta'] : [], ContentFormFields::seoEditorData($post, 'Article', 'monthly')),
+        ]);
+    }
+
+    /**
+     * Kennzeichnung „Anzeige“ (S-02): Eingaben nach einem abgelehnten Speichervorgang unverändert zeigen, auch eine ungültige Sponsor-URL.
+     *
+     * @param array<string, mixed> $post
+     * @return array{sponsored_form?: array<string, mixed>}
+     */
+    private function sponsoredForm(array $post): array
+    {
+        $value = static fn (string $field): string => is_scalar($post[$field] ?? null) ? (string) $post[$field] : '';
+        if ($value(SponsoredContentService::FIELD_PRESENT) !== '1') {
+            return [];
         }
 
-        if ($publishIntent === 'schedule' && !$this->isFutureDateTime($publishedAtInput['value'])) {
-            return ['success' => false, 'error' => 'Zum Planen bitte Datum und Uhrzeit in der Zukunft wählen.'];
+        return ['sponsored_form' => [
+            'enabled' => in_array($value(SponsoredContentService::FIELD_ENABLED), ['1', 'on', 'true'], true),
+            'label' => $value(SponsoredContentService::FIELD_LABEL),
+            'sponsor_name' => $value(SponsoredContentService::FIELD_SPONSOR_NAME),
+            'sponsor_url' => $value(SponsoredContentService::FIELD_SPONSOR_URL),
+            'disclosure' => $value(SponsoredContentService::FIELD_DISCLOSURE),
+        ]];
+    }
+
+    /**
+     * `post_meta_json` für das erneute Anzeigen: Vorlagenfelder aus dem Formular, reservierter Block `_cms` aus dem Bestand und die
+     * Kennzeichnung „Anzeige“ aus dem Formular (S-04).
+     *
+     * @param array<string, mixed> $post
+     */
+    private function draftMetaJson(array $post, ?string $storedJson): string
+    {
+        $json = is_array($post['post_meta'] ?? null)
+            ? (string) json_encode($post['post_meta'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            : (string) $storedJson;
+
+        try {
+            $service = SponsoredContentService::getInstance();
+            $json = $service->carryReservedNamespace($json, $storedJson) ?? '';
+            $input = $service->normalizeInput($post);
+            if ($input['present']) {
+                $json = $service->mergeIntoMetaJson($json, $input['value']) ?? '';
+            }
+        } catch (\Throwable) {
+            // Editor ohne Kennzeichnung ist besser als kein Editor.
         }
 
-        $existing = $id > 0
-            ? $this->db->get_row("SELECT slug, slug_en, status, published_at, created_at FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id])
-            : null;
+        return $json;
+    }
 
-        // Vier-Augen-Prinzip (4.1.0, 3a): ohne Veröffentlichungsrecht – oder bei eigenen Inhalten, wenn eine zweite
-        // Person freigeben muss – wird aus „Veröffentlichen“/„Planen“/„Privat“ eine Einreichung zur Prüfung.
-        $workflow = ContentWorkflow::instance();
-        $currentStatus = (string) ($existing->status ?? '');
-        $workflowAuthorId = $id > 0 ? (int) ($existingPost['author_id'] ?? 0) : $userId;
-        $canPublishPost = $workflow->canPublish(
-            ContentWorkflow::TYPE_POST,
-            $userId,
-            $workflowAuthorId,
-            null,
-            $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_POST, $id) : 0
-        );
-        $statusDecision = ContentWorkflow::resolveSaveStatus($status, $currentStatus, $canPublishPost);
-        $status = $statusDecision['status'];
-        $submittedForReview = $statusDecision['downgraded'];
-        if ($submittedForReview) {
-            $publishIntent = '';
-        }
-        // SEC-410-28: Ein freigegebener, geplanter Beitrag behält seinen Termin, wenn das Konto nicht veröffentlichen
-        // darf – sonst ließe er sich im Editor (wie bis SEC-410-14 im Kalender) sofort veröffentlichen oder umplanen.
-        if ($existing !== null && $status === ContentStatus::PUBLISHED
-            && PostPublishChecklistService::getInstance()->isScheduled(['status' => (string) $existing->status, 'published_at' => $existing->published_at])
-            && !ContentWorkflow::canPublishWith(ContentWorkflow::TYPE_POST, $userId, $workflowAuthorId, static fn (string $cap): bool => Auth::instance()->hasCapability($cap), false)) {
-            $publishedAtInput['value'] = (string) $existing->published_at;
-            $publishIntent = '';
-            $treatUpdateAsNew = false;
-        }
-        $workflowComment = ContentWorkflow::cleanComment(is_scalar($post['workflow_comment'] ?? null) ? (string) $post['workflow_comment'] : '');
-        $treatAsNewPublishedAt = $id > 0 && $treatUpdateAsNew ? $contentUpdatedAtInput['value'] : null;
+    // ── Speichern in Phasen (4.5.0): prüfen, vorbereiten, schreiben, bekanntgeben ────────────────────────────────
 
-        $checklistError = $this->checkPublishChecklist(
-            $status,
-            $this->resolveTargetPublishedAt($status, $publishedAtInput['value'], $existing, $publishIntent, $treatAsNewPublishedAt),
-            $existing,
-            $featuredImage !== '' ? $featuredImage : $featuredImageTempPath,
-            $metaDesc,
-            $categoryId
-        );
-        if ($checklistError !== null) {
-            return $checklistError;
+    private function persist(array $post, int $userId, string $revisionType): array
+    {
+        $save = $this->checkInput($post, $userId, $revisionType);
+        if (!$save instanceof ContentSave) {
+            return $save;
+        }
+        $error = $this->prepareSave($save);
+        if ($error !== null) {
+            return $error;
         }
 
-        // Ablaufdatum vor der Veröffentlichung (4.4.6); ohne Feld im Formular gilt das gespeicherte. Autosave meldet nichts.
-        $expiresAt = array_key_exists('expires_date', $post) ? $dateInputs[0]['value'] : (string) ($existingPost['expires_at'] ?? '');
-        $expiryError = $revisionType === PostRevisionService::TYPE_AUTOSAVE ? null : ContentExpiryService::instance()->publishError(
-            $status,
-            $expiresAt,
-            $this->resolveTargetPublishedAt($status, $publishedAtInput['value'], $existing, $publishIntent, $treatAsNewPublishedAt)
-        );
-        if ($expiryError !== null) {
-            return ['success' => false, 'error' => $expiryError];
+        try {
+            $this->applySave($save);
+
+            return $this->announceSave($save);
+        } catch (\Throwable $e) {
+            return $this->saveFailed($e, $save);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function storedRow(int $id): array
+    {
+        return $id > 0 ? (array) ($this->db->get_row("SELECT * FROM {$this->prefix}posts WHERE id = ? LIMIT 1", [$id]) ?: []) : [];
+    }
+
+    /** @param array<string, mixed> $post */
+    private function findUnexpectedInput(array $post): string
+    {
+        return $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function editedSuffix(array $post): string
+    {
+        return strtolower(trim((string) ($post['editor_locale'] ?? 'de'))) === 'en' ? '_en' : '';
+    }
+
+    /**
+     * Texte einer Sprache aus der Eingabe. Titel sind einzeilig (der Editor nutzt eine Textarea), Zeilenumbrüche werden Leerzeichen.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, string>
+     */
+    private function cleanTexts(array $post, string $suffix): array
+    {
+        return [
+            'title' . $suffix => $this->sanitizePlainText($this->collapseLineBreaks((string) ($post['title' . $suffix] ?? '')), 255),
+            'slug' . $suffix => trim((string) ($post['slug' . $suffix] ?? '')),
+            'content' . $suffix => $this->preserveOriginalEditorContentIfUnchanged($post['content' . $suffix] ?? '', $post['content' . $suffix . '_original'] ?? ''),
+            'excerpt' . $suffix => $this->sanitizePlainText((string) ($post['excerpt' . $suffix] ?? ''), 2000),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $stored
+     * @return array<string, string>
+     */
+    private function storedTexts(array $stored, string $suffix): array
+    {
+        return [
+            'title' . $suffix => $this->sanitizePlainText((string) ($stored['title' . $suffix] ?? ''), 255),
+            'slug' . $suffix => trim((string) ($stored['slug' . $suffix] ?? '')),
+            'content' . $suffix => (string) ($stored['content' . $suffix] ?? ''),
+            'excerpt' . $suffix => $this->sanitizePlainText((string) ($stored['excerpt' . $suffix] ?? ''), 2000),
+        ];
+    }
+
+    /**
+     * Eingabe prüfen und bereinigen, für Speichern und Arbeitsfassung gleich. Schreibt nichts, löst keine Speicher-Hooks aus und verschiebt keine Medien.
+     *
+     * @param array<string, mixed> $post
+     * @param bool $draft Arbeitsfassung: Texte beider Sprachen aus der Eingabe, keine Prüfung auf Veröffentlichung
+     * @return ContentSave|array{success: false, error: string}
+     */
+    private function checkInput(array $post, int $userId, string $revisionType, bool $draft = false): ContentSave|array
+    {
+        $invalidInputField = $this->findUnexpectedInput($post);
+        if ($invalidInputField !== '') {
+            return $this->rejected('Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden und erneut speichern.');
+        }
+
+        $id = (int) ($post['id'] ?? 0);
+        $stored = $this->storedRow($id);
+        if (!$draft && $id > 0 && !$this->canAccessPost($id)) {
+            return $this->rejected('Sie dürfen nur Ihre eigenen Beiträge bearbeiten.');
+        }
+        if (($stored['status'] ?? '') === 'trash') {
+            return $this->rejected(TrashSupport::t('trash.edit.blocked'));
+        }
+        if ($id > 0 && $stored === []) {
+            return $this->rejected('Der Beitrag existiert nicht mehr. Bitte Liste neu laden.');
+        }
+
+        $save = new ContentSave(ContentWorkflow::TYPE_POST, $id, $post, $userId, $revisionType);
+        $save->existing = $stored !== [] ? (object) $stored : null;
+        $save->keepSeo = $stored !== [] && !SEOService::formIsComplete($post);
+        $texts = [];
+        foreach (['', '_en'] as $suffix) {
+            $texts += $draft || $stored === [] || $suffix === $this->editedSuffix($post) ? $this->cleanTexts($post, $suffix) : $this->storedTexts($stored, $suffix);
+        }
+        $texts = $this->resolveSlugs($texts);
+        $shared = $this->cleanSharedValues($save, $stored);
+
+        $error = $this->checkTexts($texts, (int) $shared['category_id'], $id);
+        if ($error !== null) {
+            return $this->rejected($error);
+        }
+        $dates = $this->checkDates($post, $stored);
+        // Zu lange Adressen passen nicht in die Datenbank (4.4.6): vor dem Verschieben von Medien ablehnen. Kennzeichnung „Anzeige“
+        // (4.3.5, S-02): eine ungültige Sponsor-URL lehnt das Speichern ab, statt sie still zu verwerfen; übernommen wird die
+        // Gruppe über FeatureHooks\SponsoredContentHooks.
+        $error = $dates['error']
+            ?? ($save->keepSeo ? null : SeoMetaRepository::lengthError($post))
+            ?? SponsoredContentService::getInstance()->normalizeInput($post)['error'];
+        if ($error !== null) {
+            return $this->rejected($error);
+        }
+
+        [$status, $save->publishIntent] = $this->requestedStatus($post);
+        if ($save->publishIntent === 'schedule' && !$this->isFutureDateTime($dates['published_at'])) {
+            return $this->rejected('Zum Planen bitte Datum und Uhrzeit in der Zukunft wählen.');
+        }
+
+        $save->slug = $texts['slug'];
+        $save->expiresAt = $dates['expires_at'];
+        $save->treatAsNewPublishedAt = $id > 0 && $dates['treat_as_new'] ? $dates['content_updated_at'] : null;
+        $save->payload = [
+            'title' => $texts['title'],
+            'title_en' => $texts['title_en'],
+            'slug' => $texts['slug'],
+            'slug_en' => $texts['slug_en'] !== '' ? $texts['slug_en'] : null,
+            'content' => $texts['content'],
+            'content_en' => $texts['content_en'],
+            'excerpt' => $texts['excerpt'],
+            'excerpt_en' => $texts['excerpt_en'],
+            'status' => $status,
+            ...$shared,
+            'custom_fields_json' => null,
+            'published_at' => $dates['published_at'],
+            'content_updated_at' => $dates['content_updated_at'],
+        ];
+        $this->decideStatus($save);
+
+        $publishError = $draft ? null : $this->checkPublish($save);
+        if ($publishError !== null) {
+            return $publishError;
         }
 
         // Eigene Felder (4.4.0, V44-01): prüfen vor dem Verschieben temporärer Medien. Pflichtfelder gelten erst beim Einreichen
         // und Veröffentlichen; Autosave überspringt halb getippte Werte.
-        $isCustomFieldAutosave = $revisionType === PostRevisionService::TYPE_AUTOSAVE;
-        $customFields = CustomFieldService::getInstance()->applyInput(
-            'post',
-            $post,
-            isset($existingPost['custom_fields_json']) ? (string) $existingPost['custom_fields_json'] : null,
-            !$isCustomFieldAutosave && $status !== ContentStatus::DRAFT,
-            $isCustomFieldAutosave
-        );
+        $customFields = $this->applyCustomFields($save, !$draft && !$save->isAutosave() && $save->payload['status'] !== ContentStatus::DRAFT);
         if ($customFields['error'] !== null) {
-            return ['success' => false, 'error' => $customFields['error']];
+            return $this->rejected($customFields['error']);
         }
+        $save->payload['custom_fields_json'] = $customFields['json'];
 
-        // Autosave verschiebt keine temporären Medien: Der geöffnete Editor verweist weiter auf die
-        // temp-URLs; erst das manuelle Speichern (mit Neuladen des Editors) verschiebt sie.
-        $isAutosave = $revisionType === PostRevisionService::TYPE_AUTOSAVE;
         // EditorJS vergibt bei jedem Speichern einen neuen Zeitstempel („time“). Bei einem Autosave ohne
         // inhaltliche Änderung (z. B. ausgelöst durch nicht-semantische DOM-Mutationen im Editor) bleibt der
         // gespeicherte JSON-String erhalten – Zeile und updated_at bleiben dann unverändert.
-        if ($isAutosave && $existingPost !== []) {
-            $content = $this->keepStoredEditorContentWhenBlocksUnchanged((string) $content, (string) ($existingPost['content'] ?? ''));
-            $contentEn = $this->keepStoredEditorContentWhenBlocksUnchanged((string) $contentEn, (string) ($existingPost['content_en'] ?? ''));
+        foreach ($save->isAutosave() && $stored !== [] ? ['content', 'content_en'] : [] as $field) {
+            $save->payload[$field] = $this->keepStoredEditorContentWhenBlocksUnchanged($save->payload[$field], (string) ($stored[$field] ?? ''));
         }
+        $save->logContext = ['post_id' => $id, 'status' => $save->payload['status'], 'category_id' => (int) $save->payload['category_id'], 'user_id' => $userId];
+
+        return $save;
+    }
+
+    /** @return array{success: false, error: string} */
+    private function rejected(string $error): array
+    {
+        return ['success' => false, 'error' => $error];
+    }
+
+    /**
+     * @param array<string, string> $texts
+     * @return array<string, string>
+     */
+    private function resolveSlugs(array $texts): array
+    {
+        $texts['slug_en'] = $this->normalizeSlug($texts['slug_en'], 255);
+        $source = $texts['slug'] !== '' ? $texts['slug'] : $texts['slug_en'];
+        $texts['slug'] = $this->normalizeSlug($source !== '' ? $source : $this->generateSlug($texts['title'] !== '' ? $texts['title'] : $texts['title_en']), 255);
+
+        return $texts;
+    }
+
+    /**
+     * Angaben, die für beide Sprachen gelten, in der Reihenfolge der Speicherdaten. Kategorien und temporäres Bild stehen danach im Vorgang.
+     *
+     * @param array<string, mixed> $stored
+     * @return array<string, mixed>
+     */
+    private function cleanSharedValues(ContentSave $save, array $stored): array
+    {
+        $post = $save->post;
+        $categoryId = (int) ($post['category_id'] ?? 0);
+        $save->categoryIds = $this->normalizeSelectedCategoryIds($categoryId, $post['additional_category_ids'] ?? []);
+        if ($categoryId <= 0 && $save->categoryIds !== []) {
+            $categoryId = $save->categoryIds[0];
+        }
+        $save->temporaryImage = $this->sanitizeMediaReference((string) ($post['featured_image_temp_path'] ?? ''));
+        // Die Meta-Beschreibung steht im Beitragseditor weit hinter der SEO-Karte, das Kennzeichen deckt sie nicht ab.
+        $keepDescription = $stored !== [] && ($save->keepSeo || !isset($post['meta_description']));
+        $templates = $this->getPostTemplateDefinitions();
+        $template = $this->sanitizePostTemplate((string) ($post['post_template'] ?? ''), $templates);
+
+        return [
+            'category_id' => $categoryId ?: null,
+            'featured_image' => $this->sanitizeMediaReference((string) ($post['featured_image'] ?? '')),
+            'tags' => $this->serializeTagsForLegacyColumn($post['tags'] ?? ''),
+            'meta_title' => $save->keepSeo ? (string) ($stored['meta_title'] ?? '') : $this->sanitizePlainText((string) ($post['meta_title'] ?? ''), 255),
+            'meta_description' => $keepDescription ? (string) ($stored['meta_description'] ?? '') : $this->sanitizePlainText((string) ($post['meta_description'] ?? ''), 2000),
+            'author_display_name' => $this->sanitizeAuthorDisplayName((string) ($post['author_display_name'] ?? '')),
+            'author_display_url' => $this->sanitizeAuthorDisplayUrl((string) ($post['author_display_url'] ?? '')),
+            'post_template' => $template,
+            'post_meta_json' => $this->sanitizePostTemplateMeta($post['post_meta'] ?? [], $template, $templates),
+        ];
+    }
+
+    /** @param array<string, string> $texts */
+    private function checkTexts(array $texts, int $categoryId, int $id): ?string
+    {
+        if ($texts['title'] === '' && $texts['title_en'] === '') {
+            return 'Bitte mindestens einen deutschen oder englischen Titel angeben.';
+        }
+        if ($texts['slug'] === '') {
+            return 'Bitte einen gültigen Slug angeben.';
+        }
+        if ($categoryId > 0 && !$this->categoryExists($categoryId)) {
+            return 'Die ausgewählte Kategorie existiert nicht mehr.';
+        }
+        if ($this->isSlugTaken($texts['slug'], $id)) {
+            return 'Dieser Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('post', $texts['slug'], $id);
+        }
+        if ($texts['slug_en'] !== '' && $this->isLocalizedSlugTaken($texts['slug_en'], $id)) {
+            return 'Dieser englische Slug ist bereits vergeben.' . \CMS\Services\Content\Translation\TranslationRepository::getInstance()->trashNote('post', $texts['slug_en'], $id);
+        }
+
+        return null;
+    }
+
+    /**
+     * Datumsfelder prüfen, bevor temporäre Medien verschoben werden: Ein abgelehntes Speichern soll keine Dateien bewegen, auf die das
+     * Formular noch verweist. Geplantes Datum, Ablauf und Prüftermin schreiben FeatureHooks\EditorialCalendarHooks und ContentExpiryHooks.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $stored
+     * @return array{error: ?string, published_at: ?string, content_updated_at: ?string, treat_as_new: bool, expires_at: ?string}
+     */
+    private function checkDates(array $post, array $stored): array
+    {
+        $text = static fn (string $field): string => is_scalar($post[$field] ?? null) ? (string) $post[$field] : '';
+        $publishedAtInput = $this->normalizePublishedAtInput(trim($text('publish_date')), trim($text('publish_time')));
+        $contentUpdatedAtInput = $this->normalizeContentUpdatedAtInput(trim($text('content_updated_date')), trim($text('content_updated_time')));
+        $treatUpdateAsNew = !empty($post['treat_update_as_new']);
+        $plannedAtInput = EditorialCalendarService::normalizePlannedAtInput($text('planned_date'), $text('planned_time'));
+        $expiresAtInput = ContentExpiryService::normalizeInput($text('expires_date'), $text('expires_time'), 'Ablaufdatum');
+        $reviewDueInput = ContentExpiryService::normalizeInput($text('review_due_date'), '', 'Wiedervorlage');
+        $error = $publishedAtInput['error']
+            ?? $contentUpdatedAtInput['error']
+            ?? ($treatUpdateAsNew && $contentUpdatedAtInput['value'] === null ? 'Bitte zuerst ein Aktualisierungsdatum angeben, um den Beitrag als neu zu behandeln.' : null)
+            ?? $plannedAtInput['error']
+            ?? $expiresAtInput['error']
+            ?? $reviewDueInput['error'];
+
+        return [
+            'error' => $error,
+            'published_at' => ContentExpiryService::keepSeconds($publishedAtInput['value'], $stored['published_at'] ?? null),
+            'content_updated_at' => ContentExpiryService::keepSeconds($contentUpdatedAtInput['value'], $stored['content_updated_at'] ?? null),
+            'treat_as_new' => $treatUpdateAsNew,
+            // Ohne Feld im Formular gilt das gespeicherte Ablaufdatum.
+            'expires_at' => array_key_exists('expires_date', $post) ? $expiresAtInput['value'] : (string) ($stored['expires_at'] ?? ''),
+        ];
+    }
+
+    /**
+     * Gewünschter Status aus Statusfeld und Schaltfläche. „Veröffentlichen“, „Planen“ und „Zur Prüfung einreichen“ in der Kopfleiste
+     * gehen dem Statusfeld vor.
+     *
+     * @param array<string, mixed> $post
+     * @return array{string, string} Status und Absicht (`publish`, `schedule` oder leer)
+     */
+    private function requestedStatus(array $post): array
+    {
+        $intent = strtolower(trim(is_scalar($post['publish_intent'] ?? null) ? (string) $post['publish_intent'] : ''));
+        if ($intent === 'submit') {
+            // Vier-Augen-Prinzip: speichern und einreichen; ein Datum bleibt für die Freigabe stehen.
+            return [ContentStatus::PENDING, ''];
+        }
+        if (in_array($intent, ['publish', 'schedule'], true)) {
+            return [ContentStatus::PUBLISHED, $intent];
+        }
+        $status = (string) ($post['status'] ?? '');
+        if (in_array($status, ['published', 'draft', 'private', 'pending'], true)) {
+            return [$status, ''];
+        }
+        $defaultStatus = function_exists('get_option') ? (string) get_option('setting_post_default_status', 'draft') : 'draft';
+
+        return [in_array($defaultStatus, ['published', 'draft', 'private'], true) ? $defaultStatus : 'draft', ''];
+    }
+
+    /**
+     * Vier-Augen-Prinzip (4.1.0, 3a): ohne Veröffentlichungsrecht – oder bei eigenen Inhalten, wenn eine zweite Person freigeben
+     * muss – wird aus „Veröffentlichen“/„Planen“/„Privat“ eine Einreichung zur Prüfung.
+     */
+    private function decideStatus(ContentSave $save): void
+    {
+        $workflow = ContentWorkflow::instance();
+        $currentStatus = $save->currentStatus();
+        $existing = $save->existing;
+        $authorId = $existing !== null ? (int) ($existing->author_id ?? 0) : $save->userId;
+        $save->canPublish = $workflow->canPublish(
+            ContentWorkflow::TYPE_POST,
+            $save->userId,
+            $authorId,
+            null,
+            $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_POST, $save->id) : 0
+        );
+        $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish);
+        $save->payload['status'] = $statusDecision['status'];
+        $save->submittedForReview = $statusDecision['downgraded'];
+        if ($save->submittedForReview) {
+            $save->publishIntent = '';
+        }
+        // SEC-410-28: Ein freigegebener, geplanter Beitrag behält seinen Termin, wenn das Konto nicht veröffentlichen
+        // darf – sonst ließe er sich im Editor (wie bis SEC-410-14 im Kalender) sofort veröffentlichen oder umplanen.
+        if ($existing !== null && $save->payload['status'] === ContentStatus::PUBLISHED
+            && PostPublishChecklistService::getInstance()->isScheduled(['status' => (string) $existing->status, 'published_at' => $existing->published_at])
+            && !ContentWorkflow::canChangePublished(ContentWorkflow::TYPE_POST, $save->userId, $authorId)) {
+            $save->payload['published_at'] = (string) $existing->published_at;
+            $save->publishIntent = '';
+            $save->treatAsNewPublishedAt = null;
+        }
+        $save->workflowComment = ContentWorkflow::cleanComment(is_scalar($save->post['workflow_comment'] ?? null) ? (string) $save->post['workflow_comment'] : '');
+    }
+
+    /**
+     * Gründe gegen die Veröffentlichung im Zielstatus: Checkliste und Ablaufdatum, bei Arbeitsfassungen auch Pflichtfelder. Liest nur.
+     *
+     * @param bool $customFields auch die Pflichtfelder prüfen; beim Speichern geschieht das mit der Übernahme der eigenen Felder
+     * @return array<string, mixed>|null Fehlerantwort oder null
+     */
+    public function checkPublish(ContentSave $save, bool $customFields = false): ?array
+    {
+        $error = $this->checkChecklist($save, (string) $save->payload['featured_image'] !== '' ? (string) $save->payload['featured_image'] : $save->temporaryImage);
+        if ($error !== null) {
+            return $error;
+        }
+        // Ablaufdatum vor der Veröffentlichung (4.4.6). Autosave meldet nichts.
+        $error = $save->isAutosave() ? null : ContentExpiryService::instance()->publishError((string) $save->payload['status'], $save->expiresAt, $this->targetPublishedAt($save));
+        if ($error === null && $customFields && $save->payload['status'] !== ContentStatus::DRAFT) {
+            $error = $this->applyCustomFields($save, true)['error'];
+        }
+
+        return $error !== null ? $this->rejected($error) : null;
+    }
+
+    /** @return array{error: ?string, json: ?string} */
+    private function applyCustomFields(ContentSave $save, bool $enforceRequired): array
+    {
+        $storedJson = $save->existing->custom_fields_json ?? null;
+
+        return CustomFieldService::getInstance()->applyInput('post', $save->post, $storedJson !== null ? (string) $storedJson : null, $enforceRequired, $save->isAutosave());
+    }
+
+    private function targetPublishedAt(ContentSave $save): ?string
+    {
+        return $this->resolveTargetPublishedAt((string) $save->payload['status'], $save->payload['published_at'], $save->existing, $save->publishIntent, $save->treatAsNewPublishedAt);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function checkChecklist(ContentSave $save, string $featuredImage): ?array
+    {
+        return $this->checkPublishChecklist(
+            (string) $save->payload['status'],
+            $this->targetPublishedAt($save),
+            $save->existing,
+            $featuredImage,
+            (string) $save->payload['meta_description'],
+            (int) ($save->payload['category_id'] ?? 0)
+        );
+    }
+
+    /**
+     * Phase „vorbereiten“, vor der Transaktion: alles, was sich nicht zurückrollen lässt oder eine Transaktion beenden könnte –
+     * temporäre Medien, Speicherfilter, Dienste mit Tabellenprüfung, Sicherung des Stands ohne Revision, Schlagwörter.
+     *
+     * @internal für PostsModule und Arbeitsfassungen
+     * @return array<string, mixed>|null Fehlerantwort oder null, wenn geschrieben werden darf
+     */
+    public function prepareSave(ContentSave $save): ?array
+    {
+        // Autosave verschiebt keine temporären Medien: Der geöffnete Editor verweist weiter auf die
+        // temp-URLs; erst das manuelle Speichern (mit Neuladen des Editors) verschiebt sie.
+        if (!$save->isAutosave()) {
+            $this->relocateMedia($save);
+        }
+        $this->filterPayload($save);
+
         try {
-            if (!$isAutosave) {
-                $contentMediaPlacement = ContentMediaPlacementService::getInstance();
-                [$content, $contentEn] = $contentMediaPlacement->relocateTemporaryContentMediaBatch([$content, $contentEn], 'post', $slug);
-                $featuredImage = $contentMediaPlacement->relocateTemporaryFeaturedImage($featuredImage, $featuredImageTempPath, 'post', $slug);
+            SEOService::getInstance();
+            $save->publishedAt = $this->targetPublishedAt($save);
+            // Erneut mit den endgültigen Werten (nach Medienverschiebung und Filter cms_prepare_post_save_payload).
+            $checklistError = $this->checkChecklist($save, (string) $save->payload['featured_image']);
+            if ($checklistError !== null) {
+                return $checklistError;
             }
+            if (!$save->isNew() && !$this->captureUntrackedState($save)) {
+                return $this->failResult('posts.revision.snapshot_failed', 'Beitragsrevision konnte vor dem Speichern nicht gesichert werden.', null, ['post_id' => $save->id]);
+            }
+            $this->ensurePostTags($save->post['tags'] ?? '');
+        } catch (\Throwable $e) {
+            return $this->saveFailed($e, $save);
+        }
+
+        return null;
+    }
+
+    private function relocateMedia(ContentSave $save): void
+    {
+        $payload = &$save->payload;
+        try {
+            $contentMediaPlacement = ContentMediaPlacementService::getInstance();
+            [$payload['content'], $payload['content_en']] = $contentMediaPlacement->relocateTemporaryContentMediaBatch([$payload['content'], $payload['content_en']], 'post', $save->slug);
+            $payload['featured_image'] = $contentMediaPlacement->relocateTemporaryFeaturedImage($payload['featured_image'], $save->temporaryImage, 'post', $save->slug);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('admin.posts')->warning('Temporäre Beitragsmedien konnten beim Speichern nicht vollständig verarbeitet werden.', [
-                'post_id' => $id,
-                'slug' => $slug,
-                'featured_image' => $featuredImage,
-                'featured_image_temp_path' => $featuredImageTempPath,
+                'post_id' => $save->id,
+                'slug' => $save->slug,
+                'featured_image' => $payload['featured_image'],
+                'featured_image_temp_path' => $save->temporaryImage,
                 'exception' => $e->getMessage(),
             ]);
         }
+    }
 
-        $savePayload = [
-            'title' => $title,
-            'title_en' => $titleEn,
-            'slug' => $slug,
-            'slug_en' => $slugEn !== '' ? $slugEn : null,
-            'content' => $content,
-            'content_en' => $contentEn,
-            'excerpt' => $excerpt,
-            'excerpt_en' => $excerptEn,
-            'status' => $status,
-            'category_id' => $categoryId ?: null,
-            'featured_image' => $featuredImage,
-            'tags' => $legacyTags,
-            'meta_title' => $metaTitle,
-            'meta_description' => $metaDesc,
-            'author_display_name' => $authorDisplayName,
-            'author_display_url' => $authorDisplayUrl,
-            'post_template' => $postTemplate,
-            'post_meta_json' => $postMetaJson,
-            'custom_fields_json' => $customFields['json'],
-            'published_at' => $publishedAtInput['value'],
-            'content_updated_at' => $contentUpdatedAtInput['value'],
-        ];
-
-        $filteredPayload = Hooks::applyFilters('cms_prepare_post_save_payload', $savePayload, $post, $id, $userId);
+    private function filterPayload(ContentSave $save): void
+    {
+        $status = (string) $save->payload['status'];
+        $savePayload = $save->payload;
+        $filteredPayload = Hooks::applyFilters('cms_prepare_post_save_payload', $savePayload, $save->post, $save->id, $save->userId);
         if (is_array($filteredPayload)) {
             $savePayload = array_merge($savePayload, $filteredPayload);
         }
         // Auch ein Filter darf das Freigaberecht nicht umgehen.
         $filteredStatus = (string) ($savePayload['status'] ?? $status);
-        if (!ContentStatus::isEditable($filteredStatus)) {
-            $filteredStatus = $status;
-        }
-        $filteredDecision = ContentWorkflow::resolveSaveStatus($filteredStatus, $currentStatus, $canPublishPost);
+        $filteredDecision = ContentWorkflow::resolveSaveStatus(ContentStatus::isEditable($filteredStatus) ? $filteredStatus : $status, $save->currentStatus(), $save->canPublish);
         $savePayload['status'] = $filteredDecision['status'];
-        $submittedForReview = $submittedForReview || $filteredDecision['downgraded'];
-
-        $categoryIdsToSave = $assignedCategoryIds !== [] ? $assignedCategoryIds : ($savePayload['category_id'] !== null ? [(int) $savePayload['category_id']] : []);
-        try {
-            $seoService = SEOService::getInstance();
-            if ($id > 0) {
-                $resolvedPublishedAt = $this->resolveTargetPublishedAt((string) $savePayload['status'], $savePayload['published_at'], $existing, $publishIntent, $treatAsNewPublishedAt);
-                // Erneut mit den endgültigen Werten (nach Medienverschiebung und Filter cms_prepare_post_save_payload).
-                $checklistError = $this->checkPublishChecklist(
-                    (string) $savePayload['status'],
-                    $resolvedPublishedAt,
-                    $existing,
-                    (string) $savePayload['featured_image'],
-                    (string) $savePayload['meta_description'],
-                    (int) ($savePayload['category_id'] ?? 0)
-                );
-                if ($checklistError !== null) {
-                    return $checklistError;
-                }
-
-                // Bestandsbeiträge ohne Revision aus 4.0.0: bisherigen Stand vor dem Überschreiben sichern.
-                $revisionService = PostRevisionService::getInstance();
-                if (!$revisionService->hasTrackedRevisions($id)) {
-                    $currentRevisionSource = $revisionService->buildSnapshotFromPost($id);
-                    $revisionComparisonPayload = $savePayload;
-                    $revisionComparisonPayload['published_at'] = $resolvedPublishedAt;
-                    if (
-                        $currentRevisionSource !== null
-                        && $this->hasTrackedPostRevisionChanges($currentRevisionSource, $revisionComparisonPayload)
-                        && !$revisionService->captureBaseline($id, $currentRevisionSource)
-                    ) {
-                        return $this->failResult(
-                            'posts.revision.snapshot_failed',
-                            'Beitragsrevision konnte vor dem Speichern nicht gesichert werden.',
-                            null,
-                            ['post_id' => $id]
-                        );
-                    }
-                }
-
-                // Alles oder nichts (4.4.6): Ein halb gespeicherter Beitrag wäre etwa ohne sein „noindex“ öffentlich.
-                $this->ensurePostTags($rawTags);
-                Transaction::run($this->db, function () use ($savePayload, $resolvedPublishedAt, $id, $keepSeo, $seoService, $post, $rawTags, $categoryIdsToSave): void {
-                    $saveStatement = $this->db->execute(
-                        "UPDATE {$this->prefix}posts 
-                         SET title = ?, title_en = ?, slug = ?, slug_en = ?, content = ?, content_en = ?, excerpt = ?, excerpt_en = ?, status = ?,
-                             category_id = ?, featured_image = ?, tags = ?,
-                             meta_title = ?, meta_description = ?, author_display_name = ?, author_display_url = ?, post_template = ?, post_meta_json = ?, custom_fields_json = ?, published_at = ?,
-                             content_updated_at = ?,
-                             updated_at = updated_at
-                         WHERE id = ?",
-                        [
-                            (string)$savePayload['title'],
-                            (string)($savePayload['title_en'] ?? ''),
-                            (string)$savePayload['slug'],
-                            $savePayload['slug_en'],
-                            (string)$savePayload['content'],
-                            (string)($savePayload['content_en'] ?? ''),
-                            (string)$savePayload['excerpt'],
-                            (string)($savePayload['excerpt_en'] ?? ''),
-                            (string)$savePayload['status'],
-                            $savePayload['category_id'],
-                            (string)$savePayload['featured_image'],
-                            (string)($savePayload['tags'] ?? ''),
-                            (string)$savePayload['meta_title'],
-                            (string)$savePayload['meta_description'],
-                            (string)($savePayload['author_display_name'] ?? ''),
-                            (string)($savePayload['author_display_url'] ?? ''),
-                            (string)($savePayload['post_template'] ?? 'default'),
-                            $savePayload['post_meta_json'],
-                            $savePayload['custom_fields_json'],
-                            $resolvedPublishedAt,
-                            $savePayload['content_updated_at'],
-                            $id,
-                        ]
-                    );
-                    // Aktualisierungsdatum nur bei tatsächlich geänderten Werten setzen, nicht bei bloßem erneuten Speichern.
-                    if ($saveStatement->rowCount() > 0) {
-                        $this->db->execute("UPDATE {$this->prefix}posts SET updated_at = NOW() WHERE id = ?", [$id]);
-                    }
-
-                    if (!$keepSeo) {
-                        $seoService->saveContentMeta('post', $id, $post);
-                    }
-                    $this->syncPostTags($id, $rawTags);
-                    $this->syncPostCategories($id, $categoryIdsToSave);
-                });
-                // FUN-410-43: nur für Beiträge, die öffentlich waren, und nie beim Autosave (halb getippte Slugs).
-                $wasLive = $existing !== null && PostPublishChecklistService::getInstance()->isLive(['status' => (string) $existing->status, 'published_at' => $existing->published_at]);
-                if (!$isAutosave && $wasLive) {
-                    $this->createSlugRedirectIfNeeded(
-                        (string)($existing->slug ?? ''),
-                        $slug,
-                        (string)($existing->slug_en ?? ''),
-                        (string)($savePayload['slug_en'] ?? ''),
-                        [
-                            'published_at' => (string)($existing->published_at ?? ''),
-                            'created_at' => (string)($existing->created_at ?? ''),
-                                'target_published_at' => $resolvedPublishedAt,
-                                'target_created_at' => (string)($existing->created_at ?? ''),
-                        ]
-                    );
-                }
-                $hookNotice = $this->runSaveHook($id, $savePayload, $post);
-                $revision = $this->recordPostRevision($id, $revisionType, $userId);
-                $workflowAction = $workflow->recordTransition(ContentWorkflow::TYPE_POST, $id, $currentStatus, (string) $savePayload['status'], $userId, $workflowComment);
-                // Autosave betrifft nur Entwürfe (nicht öffentlich) – kein minütliches Leeren des gesamten Caches.
-                if (!$isAutosave) {
-                    $this->clearContentCacheIfEnabled('post_update', $id);
-                }
-                return ['success' => true, 'id' => $id, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendSponsoredNotice($this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag aktualisiert.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), $id) . $hookNotice . ($keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : ''), 'revision' => $revision];
-            } else {
-                $resolvedPublishedAt = $this->resolveTargetPublishedAt((string) $savePayload['status'], $savePayload['published_at'], null, $publishIntent, null);
-                $checklistError = $this->checkPublishChecklist(
-                    (string) $savePayload['status'],
-                    $resolvedPublishedAt,
-                    null,
-                    (string) $savePayload['featured_image'],
-                    (string) $savePayload['meta_description'],
-                    (int) ($savePayload['category_id'] ?? 0)
-                );
-                if ($checklistError !== null) {
-                    return $checklistError;
-                }
-
-                $this->ensurePostTags($rawTags);
-                $newId = Transaction::run($this->db, function () use ($savePayload, $resolvedPublishedAt, $userId, $seoService, $post, $rawTags, $categoryIdsToSave): int {
-                    $this->db->execute(
-                        "INSERT INTO {$this->prefix}posts
-                         (title, title_en, slug, slug_en, content, content_en, excerpt, excerpt_en, status, category_id, featured_image, tags, meta_title, meta_description, author_id, author_display_name, author_display_url, post_template, post_meta_json, custom_fields_json, published_at, content_updated_at, created_at, updated_at)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
-                        [
-                            (string)$savePayload['title'],
-                            (string)($savePayload['title_en'] ?? ''),
-                            (string)$savePayload['slug'],
-                            $savePayload['slug_en'],
-                            (string)$savePayload['content'],
-                            (string)($savePayload['content_en'] ?? ''),
-                            (string)$savePayload['excerpt'],
-                            (string)($savePayload['excerpt_en'] ?? ''),
-                            (string)$savePayload['status'],
-                            $savePayload['category_id'],
-                            (string)$savePayload['featured_image'],
-                            (string)($savePayload['tags'] ?? ''),
-                            (string)$savePayload['meta_title'],
-                            (string)$savePayload['meta_description'],
-                            $userId,
-                            (string)($savePayload['author_display_name'] ?? ''),
-                            (string)($savePayload['author_display_url'] ?? ''),
-                            (string)($savePayload['post_template'] ?? 'default'),
-                            $savePayload['post_meta_json'],
-                            $savePayload['custom_fields_json'],
-                            $resolvedPublishedAt,
-                            $savePayload['content_updated_at'],
-                        ]
-                    );
-                    $newId = (int)$this->db->lastInsertId();
-                    $seoService->saveContentMeta('post', $newId, $post);
-                    $this->syncPostTags($newId, $rawTags);
-                    $this->syncPostCategories($newId, $categoryIdsToSave);
-
-                    return $newId;
-                });
-                $hookNotice = $this->runSaveHook($newId, $savePayload, $post);
-                $revision = $this->recordPostRevision($newId, $revisionType, $userId);
-                $workflowAction = $workflow->recordTransition(ContentWorkflow::TYPE_POST, $newId, '', (string) $savePayload['status'], $userId, $workflowComment);
-                $this->clearContentCacheIfEnabled('post_create', $newId);
-                return ['success' => true, 'id' => $newId, 'status' => (string) $savePayload['status'], 'workflow_action' => $workflowAction, 'message' => $this->appendSponsoredNotice($this->appendRevisionWarning($this->appendWorkflowNotice($this->buildSaveMessage('Beitrag erstellt.', $publishIntent, $resolvedPublishedAt), $submittedForReview, $workflowAction), $revision), $newId) . $hookNotice, 'revision' => $revision];
-            }
-        } catch (\Throwable $e) {
-            return $this->failResult(
-                'posts.save.failed',
-                'Beitrag konnte nicht gespeichert werden.',
-                $e,
-                ['post_id' => $id, 'status' => $status, 'category_id' => $categoryId, 'user_id' => $userId]
-            );
+        $save->payload = $savePayload;
+        $save->submittedForReview = $save->submittedForReview || $filteredDecision['downgraded'];
+        if ($save->categoryIds === [] && $savePayload['category_id'] !== null) {
+            $save->categoryIds = [(int) $savePayload['category_id']];
         }
+    }
+
+    /** Bestandsbeiträge ohne Revision aus 4.0.0: bisherigen Stand vor dem Überschreiben sichern. */
+    private function captureUntrackedState(ContentSave $save): bool
+    {
+        $revisionService = PostRevisionService::getInstance();
+        if ($revisionService->hasTrackedRevisions($save->id)) {
+            return true;
+        }
+        $current = $revisionService->buildSnapshotFromPost($save->id);
+
+        return $current === null
+            || !$this->hasTrackedPostRevisionChanges($current, ['published_at' => $save->publishedAt] + $save->payload)
+            || $revisionService->captureBaseline($save->id, $current);
+    }
+
+    /**
+     * Phase „schreiben“: nur Datenbank, alles oder nichts (4.4.6) – ein halb gespeicherter Beitrag wäre etwa ohne sein „noindex“ öffentlich.
+     * Läuft auch in einer äußeren Transaktion; Fehler gehen als Ausnahme an den Aufrufer.
+     *
+     * @internal für PostsModule und Arbeitsfassungen, nach `prepareSave()`
+     */
+    public function applySave(ContentSave $save): void
+    {
+        $save->savedId = Transaction::run($this->db, function () use ($save): int {
+            $id = $save->isNew() ? $this->insertRow($save) : $this->updateRow($save);
+            if (!$save->keepSeo) {
+                SEOService::getInstance()->saveContentMeta('post', $id, $save->post);
+            }
+            $this->syncPostTags($id, $save->post['tags'] ?? '');
+            $this->syncPostCategories($id, $save->categoryIds);
+
+            return $id;
+        });
+    }
+
+    /** @return array<string, mixed> Spalten der Zeile mit den geprüften Werten */
+    private function rowValues(ContentSave $save): array
+    {
+        $payload = $save->payload;
+        $text = static fn (string $field, string $default = ''): string => (string) ($payload[$field] ?? $default);
+
+        return [
+            'title' => $text('title'),
+            'title_en' => $text('title_en'),
+            'slug' => $text('slug'),
+            'slug_en' => $payload['slug_en'],
+            'content' => $text('content'),
+            'content_en' => $text('content_en'),
+            'excerpt' => $text('excerpt'),
+            'excerpt_en' => $text('excerpt_en'),
+            'status' => $text('status'),
+            'category_id' => $payload['category_id'],
+            'featured_image' => $text('featured_image'),
+            'tags' => $text('tags'),
+            'meta_title' => $text('meta_title'),
+            'meta_description' => $text('meta_description'),
+            'author_display_name' => $text('author_display_name'),
+            'author_display_url' => $text('author_display_url'),
+            'post_template' => $text('post_template', 'default'),
+            'post_meta_json' => $payload['post_meta_json'],
+            'custom_fields_json' => $payload['custom_fields_json'],
+            'published_at' => $save->publishedAt,
+            'content_updated_at' => $payload['content_updated_at'],
+        ];
+    }
+
+    private function updateRow(ContentSave $save): int
+    {
+        $values = $this->rowValues($save);
+        $columns = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($values)));
+        $statement = $this->db->execute("UPDATE {$this->prefix}posts SET {$columns}, updated_at = updated_at WHERE id = ?", [...array_values($values), $save->id]);
+        // Aktualisierungsdatum nur bei tatsächlich geänderten Werten setzen, nicht bei bloßem erneuten Speichern.
+        if ($statement->rowCount() > 0) {
+            $this->db->execute("UPDATE {$this->prefix}posts SET updated_at = NOW() WHERE id = ?", [$save->id]);
+        }
+
+        return $save->id;
+    }
+
+    private function insertRow(ContentSave $save): int
+    {
+        $values = $this->rowValues($save) + ['author_id' => $save->userId];
+        $this->db->execute(
+            "INSERT INTO {$this->prefix}posts (" . implode(', ', array_keys($values)) . ', created_at, updated_at) VALUES (' . implode(', ', array_fill(0, count($values), '?')) . ', NOW(), NOW())',
+            array_values($values)
+        );
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    /**
+     * Phase „bekanntgeben“, nach dem Commit: Weiterleitung, Hooks, Revision, Freigabeverlauf, Cache und Meldung.
+     *
+     * @internal für PostsModule und Arbeitsfassungen, nach `applySave()`
+     * @return array<string, mixed> Antwort des Speicherns
+     */
+    public function announceSave(ContentSave $save): array
+    {
+        $id = $save->savedId;
+        $isAutosave = $save->isAutosave();
+        $status = (string) $save->payload['status'];
+        $this->redirectChangedSlugs($save);
+        $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
+        $revision = $this->recordPostRevision($id, $save->revisionType, $save->userId);
+        $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_POST, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
+        // Autosave betrifft nur Entwürfe (nicht öffentlich) – kein minütliches Leeren des gesamten Caches.
+        if (!$isAutosave) {
+            $this->clearContentCacheIfEnabled($save->isNew() ? 'post_create' : 'post_update', $id);
+        }
+        $message = $this->buildSaveMessage($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.', $save->publishIntent, $save->publishedAt);
+        $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction), $revision);
+        $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : '');
+
+        return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message, 'revision' => $revision];
+    }
+
+    /** FUN-410-43: Weiterleitungen nur für Beiträge, die öffentlich waren, und nie beim Autosave (halb getippte Slugs). */
+    private function redirectChangedSlugs(ContentSave $save): void
+    {
+        $existing = $save->existing;
+        $isAutosave = $save->isAutosave();
+        $wasLive = $existing !== null && PostPublishChecklistService::getInstance()->isLive(['status' => (string) $existing->status, 'published_at' => $existing->published_at]);
+        if (!$isAutosave && $wasLive) {
+            $createdAt = (string) ($existing->created_at ?? '');
+            $this->createSlugRedirectIfNeeded((string) ($existing->slug ?? ''), $save->slug, (string) ($existing->slug_en ?? ''), (string) ($save->payload['slug_en'] ?? ''), [
+                'published_at' => (string) ($existing->published_at ?? ''),
+                'created_at' => $createdAt,
+                'target_published_at' => $save->publishedAt,
+                'target_created_at' => $createdAt,
+            ]);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function saveFailed(\Throwable $e, ContentSave $save): array
+    {
+        return $this->failResult('posts.save.failed', 'Beitrag konnte nicht gespeichert werden.', $e, $save->logContext);
     }
 
     /**
@@ -3186,9 +3546,11 @@ class PostsModule
      */
     private function recordPostRevision(int $postId, string $type, int $userId): array
     {
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             return PostRevisionService::getInstance()->record($postId, $type, $userId > 0 ? $userId : null);
         } catch (\Throwable $e) {
+            PostRevisionService::rethrowInTransaction($e, $inTransaction);
             Logger::instance()->withChannel('admin.posts')->warning('Beitragsrevision konnte nach dem Speichern nicht angelegt werden.', [
                 'post_id' => $postId,
                 'revision_type' => $type,
@@ -3716,20 +4078,7 @@ class PostsModule
 
     private function keepStoredEditorContentWhenBlocksUnchanged(string $submitted, string $stored): string
     {
-        if ($submitted === $stored || $submitted === '' || $stored === '') {
-            return $submitted;
-        }
-
-        $decodedSubmitted = json_decode(trim($submitted), true);
-        $decodedStored = json_decode(trim($stored), true);
-        if (
-            !is_array($decodedSubmitted) || !is_array($decodedSubmitted['blocks'] ?? null)
-            || !is_array($decodedStored) || !is_array($decodedStored['blocks'] ?? null)
-        ) {
-            return $submitted;
-        }
-
-        return $decodedSubmitted['blocks'] === $decodedStored['blocks'] ? $stored : $submitted;
+        return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $stored) ? $stored : $submitted;
     }
 
     private function preserveOriginalEditorContentIfUnchanged(mixed $submittedValue, mixed $originalValue): string
@@ -3750,7 +4099,8 @@ class PostsModule
         $submittedIsFallbackPayload = $submittedIsEditorPayload && (string) ($decodedSubmitted['version'] ?? '') === 'cms-editor-fallback';
 
         if ($submittedIsEditorPayload && !$submittedIsFallbackPayload) {
-            return $submitted;
+            // Neue Kennungen oder ein neuer Zeitstempel allein sind keine Änderung (4.5.0).
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $original) ? $original : $submitted;
         }
 
         $decodedOriginal = json_decode(trim($original), true);
@@ -3834,20 +4184,7 @@ class PostsModule
      */
     private function removeEditorBlockIds(array $blocks): array
     {
-        foreach ($blocks as $index => $block) {
-            if (!is_array($block)) {
-                continue;
-            }
-
-            unset($block['id']);
-            if (isset($block['data']['blocks']) && is_array($block['data']['blocks'])) {
-                $block['data']['blocks'] = $this->removeEditorBlockIds($block['data']['blocks']);
-            }
-
-            $blocks[$index] = $block;
-        }
-
-        return $blocks;
+        return \CMS\Services\EditorJs\EditorJsBlockIdentity::strip($blocks);
     }
 
     private function sanitizeSearchTerm(string $value): string

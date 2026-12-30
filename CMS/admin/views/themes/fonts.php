@@ -47,7 +47,7 @@ $fontManagerConfig = [
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Themes &amp; Design</div>
-                <h2 class="page-title">Font Manager</h2>
+                <h1 class="page-title">Font Manager</h1>
                 <div class="text-secondary mt-1">Schriften prüfen, Theme-Fonts scannen und lokal self-hosten</div>
             </div>
         </div>
@@ -66,7 +66,7 @@ $fontManagerConfig = [
             <div class="card mb-3">
                 <div class="card-header d-flex align-items-center justify-content-between">
                     <div>
-                        <h3 class="card-title mb-1">Schritt 1 · Theme-Fonts scannen</h3>
+                        <h2 class="card-title mb-1">Schritt 1 · Theme-Fonts scannen</h2>
                         <div class="text-muted small">Aktives Theme: <code><?php echo htmlspecialchars($activeThemeSlug); ?></code></div>
                     </div>
                     <div class="d-flex gap-2">
@@ -235,7 +235,7 @@ $fontManagerConfig = [
                 <div class="card mb-3">
                     <div class="card-header d-flex align-items-center justify-content-between gap-3">
                         <div>
-                            <h3 class="card-title mb-1">Schritt 1b · Font-Nutzungsanalyse</h3>
+                            <h2 class="card-title mb-1">Schritt 1b · Font-Nutzungsanalyse</h2>
                             <div class="text-muted small">Read-only Auswertung aus Runtime-Konfiguration, lokaler Font-Bibliothek und Theme-Scan</div>
                         </div>
                         <span class="badge <?php echo htmlspecialchars((string) ($fontUsageAnalysis['runtime_mode_badge_class'] ?? 'bg-secondary-lt')); ?>">
@@ -364,7 +364,7 @@ $fontManagerConfig = [
 
             <div class="card mb-3">
                 <div class="card-header">
-                    <h3 class="card-title">Schritt 2 · Empfohlene Schriftbibliothek</h3>
+                    <h2 class="card-title">Schritt 2 · Empfohlene Schriftbibliothek</h2>
                 </div>
                 <div class="card-body">
                     <?php
@@ -393,7 +393,7 @@ $fontManagerConfig = [
                         <input type="search" id="fontManagerSearch" class="form-control" placeholder="Schriften in aktiven und verfügbaren Bereichen filtern …" autocomplete="off" spellcheck="false">
                     </div>
 
-                    <h4 class="font-manager-section-title">Aktive Schriften</h4>
+                    <h3 class="h4 font-manager-section-title">Aktive Schriften</h3>
                     <?php if (!empty($customFontRows)): ?>
                         <div class="list-group mb-4" data-font-manager-active-section>
                             <?php foreach ($customFontRows as $font): ?>
@@ -445,7 +445,7 @@ $fontManagerConfig = [
 
                     <hr class="my-4">
 
-                    <h4 class="font-manager-section-title">Verfügbare Schriften</h4>
+                    <h3 class="h4 font-manager-section-title">Verfügbare Schriften</h3>
                     <?php
                     $fontCatalogGroups = [
                         'Serif' => [],
@@ -522,7 +522,7 @@ $fontManagerConfig = [
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                 <input type="hidden" name="action" value="save">
                 <div class="card-header">
-                    <h3 class="card-title">Schritt 3 · Typografie-Zuordnung</h3>
+                    <h2 class="card-title">Schritt 3 · Typografie-Zuordnung</h2>
                 </div>
                 <div class="card-body">
                     <div class="row mb-3">
@@ -587,7 +587,7 @@ $fontManagerConfig = [
 
             <div class="card mb-3">
                 <div class="card-header">
-                    <h3 class="card-title">Direktdownload einer Google Font</h3>
+                    <h2 class="card-title">Direktdownload einer Google Font</h2>
                 </div>
                 <div class="card-body">
                     <form method="post" data-font-manager-form="direct-download-font">

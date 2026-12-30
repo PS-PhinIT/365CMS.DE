@@ -237,7 +237,7 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
     </div>
     <?php if (!$dlIsTrash): ?>
         <?= $dlFormStart('add_version', ' class="card" enctype="multipart/form-data"') ?>
-            <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.add_version') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.add_version') ?></h2></div>
             <div class="card-body">
                 <div class="row g-3">
                     <div class="col-md-3">
@@ -361,7 +361,7 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
     <?php $dlPeriod = (int) ($dlData['period'] ?? 30); $dlSummary = (array) ($dlData['summary'] ?? []); $dlSeries = (array) ($dlData['series'] ?? []); ?>
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title"><?= $dlT('downloads.admin.stats_period', $dlPeriod) ?></h3>
+            <h2 class="card-title"><?= $dlT('downloads.admin.stats_period', $dlPeriod) ?></h2>
             <div class="card-actions btn-group">
                 <?php foreach (\CMS\Services\Downloads\DownloadStatsService::PERIODS as $dlP): ?>
                     <a class="btn btn-sm<?= $dlP === $dlPeriod ? ' active' : '' ?>"<?= $dlP === $dlPeriod ? ' aria-current="true"' : '' ?> href="<?= $dlE(DownloadsModule::url(['action' => 'edit', 'id' => $dlId, 'section' => 'stats', 'period' => $dlP])) ?>"><?= $dlT('downloads.admin.days', $dlP) ?></a>
@@ -380,7 +380,7 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
     <div class="row g-4">
         <div class="col-lg-6">
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $dlT('downloads.admin.by_version') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.by_version') ?></h2></div>
                 <table class="table card-table">
                     <thead><tr><th><?= $dlT('downloads.admin.col_version') ?></th><th class="text-end"><?= $dlT('downloads.admin.kpi_period') ?></th><th class="text-end"><?= $dlT('downloads.admin.kpi_total') ?></th></tr></thead>
                     <tbody>

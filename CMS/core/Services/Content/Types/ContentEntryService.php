@@ -22,6 +22,7 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJsService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
@@ -39,6 +40,17 @@ final class ContentEntryService
     public const INDEX_TYPE = 'content_entry';
     public const SLUG_MAX = 190;
 
+    /**
+     * Felder der Arbeitsfassung und ihre Gruppe (4.5.0): `de` und `en` gehören zu einer Sprache, `shared` zu beiden. Status und
+     * Veröffentlichungsdatum fehlen, sie gelten immer sofort. Die eingeschalteten Felder eines Typs liefert `fields()`.
+     */
+    public const FIELDS = [
+        'title' => 'de', 'slug' => 'de', 'excerpt' => 'de', 'content' => 'de',
+        'title_en' => 'en', 'slug_en' => 'en', 'excerpt_en' => 'en', 'content_en' => 'en',
+        'featured_image' => 'shared', 'custom_fields_json' => 'shared',
+    ];
+    private const CONTENT_FIELDS = ['content', 'content_en'];
+
     private static ?self $instance = null;
 
     private Database $db;
@@ -55,6 +67,18 @@ final class ContentEntryService
         $this->db = Database::instance();
         $this->entries = ContentEntryRepository::getInstance();
         $this->revisions = new ContentEntryRevisions();
+    }
+
+    /** @return array<string, string> Feld => Gruppe, ohne abgeschaltete Bereiche */
+    public static function fields(ContentTypeDefinition $type): array
+    {
+        $off = [
+            ...($type->hasContent ? [] : ['content', 'content_en']),
+            ...($type->hasExcerpt ? [] : ['excerpt', 'excerpt_en']),
+            ...($type->hasImage ? [] : ['featured_image']),
+        ];
+
+        return array_diff_key(self::FIELDS, array_flip($off));
     }
 
     // ── Rechte des angemeldeten Kontos ──────────────────────────────────────
@@ -80,6 +104,8 @@ final class ContentEntryService
     // ── Speichern ───────────────────────────────────────────────────────────
 
     /**
+     * Formular speichern: `clean()`, `prepare()`, `apply()` und `announce()` nacheinander.
+     *
      * @param array<string, mixed> $post Formularwerte
      * @return array{success:bool, id?:int, status?:string, message?:string, error?:string}
      */
@@ -92,65 +118,113 @@ final class ContentEntryService
         if ($existing !== null ? !self::canEdit($type, $existing, $userId) : !self::canCreate($type)) {
             return self::error('Dafür fehlt die Berechtigung.');
         }
+        $change = $this->clean($type, $existing, $post, $userId);
+        if ($change['error'] !== null) {
+            return self::error($change['error']);
+        }
+        $change = $this->prepare($type, $change);
+        try {
+            $change = $this->apply($type, $change);
+        } catch (\DomainException $e) {
+            return self::error($e->getMessage());
+        } catch (\Throwable $e) {
+            $this->logWarning('Eintrag konnte nicht gespeichert werden.', $id, $e);
+
+            return self::error($this->entries->slugTaken($type, (string) $change['slug'], $id)
+                ? sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $change['slug'], $type->label)
+                : 'Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        }
+        $action = $this->announce($type, $change);
+
+        $message = $existing !== null ? 'Eintrag gespeichert.' : 'Eintrag angelegt.';
+        if ($change['downgraded']) {
+            $message .= ' Er wartet jetzt auf die Freigabe.';
+        } elseif ($action === ContentWorkflow::ACTION_SUBMITTED) {
+            $message .= ' Zur Prüfung eingereicht.';
+        }
+
+        return ['success' => true, 'id' => $change['id'], 'status' => (string) $change['values']['status'], 'message' => $message];
+    }
+
+    /**
+     * Phase 1: Eingaben prüfen und bereinigen, ohne etwas zu schreiben. Das Recht am Eintrag prüft der Aufrufer.
+     *
+     * Die Rückgabe durchläuft `prepare()`, `apply()` und `announce()`. `values` enthält die bereinigten Spalten.
+     *
+     * @param array<string, mixed>|null $existing gespeicherte Zeile, null = neuer Eintrag
+     * @param array<string, mixed> $post Formularwerte
+     * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Status und Termin bleiben, Pflichtfelder prüft erst die Veröffentlichung
+     * @return array{error:?string, id:int, existing:?array<string, mixed>, values:array<string, mixed>, slug:string, approved_status:string,
+     *     can_publish:bool, downgraded:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int}
+     */
+    public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false): array
+    {
+        $id = (int) ($existing['id'] ?? 0);
         $currentStatus = (string) ($existing['status'] ?? '');
         if ($currentStatus === ContentStatus::TRASH) {
-            return self::error('Der Eintrag liegt im Papierkorb. Stelle ihn zuerst wieder her.');
+            return self::rejected('Der Eintrag liegt im Papierkorb. Stelle ihn zuerst wieder her.');
         }
         $text = static fn (string $key): string => is_string($post[$key] ?? null) ? $post[$key] : '';
 
         $title = self::line($text('title'), 255);
         $titleEn = self::line($text('title_en'), 255);
         if ($title === '' && $titleEn === '') {
-            return self::error('Bitte einen Titel angeben.');
+            return self::rejected('Bitte einen Titel angeben.');
         }
         $slug = self::slug(trim($text('slug')) !== '' ? $text('slug') : ($title !== '' ? $title : $titleEn));
         if ($slug === '') {
-            return self::error('Aus dem Titel lässt sich keine Adresse bilden. Bitte einen Slug angeben.');
+            return self::rejected('Aus dem Titel lässt sich keine Adresse bilden. Bitte einen Slug angeben.');
         }
         $slugEn = self::slug($text('slug_en'));
         // Automatisch gebildete Slugs weichen aus, eingetippte melden den Konflikt.
         if (trim($text('slug')) === '') {
             $slug = $this->freeSlug($type, $slug, $id);
         } elseif ($this->entries->slugTaken($type, $slug, $id)) {
-            return self::error(sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slug, $id, $type->id));
+            return self::rejected(sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slug, $id, $type->id));
         }
         if ($slugEn !== '' && $this->entries->slugTaken($type, $slugEn, $id)) {
-            return self::error(sprintf('Den englischen Slug „%s“ gibt es bei „%s“ schon.', $slugEn, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slugEn, $id, $type->id));
+            return self::rejected(sprintf('Den englischen Slug „%s“ gibt es bei „%s“ schon.', $slugEn, $type->label) . TranslationRepository::getInstance()->trashNote('content_entry', $slugEn, $id, $type->id));
         }
         $blocked = $this->redirectedPath($type, $existing, ['title' => $title, 'slug' => $slug, 'slug_en' => $slugEn]);
         if ($blocked !== null) {
-            return self::error(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Anderen Slug wählen oder die Weiterleitung unter „Werkzeuge → Weiterleitungen“ entfernen lassen.', $blocked));
+            return self::rejected(sprintf('Für „%s“ ist eine Weiterleitung eingerichtet. Anderen Slug wählen oder die Weiterleitung unter „Werkzeuge → Weiterleitungen“ entfernen lassen.', $blocked));
         }
 
-        $publishedAt = ContentExpiryService::normalizeInput($text('published_date'), $text('published_time'), 'Veröffentlichung');
-        if ($publishedAt['error'] !== null) {
-            return self::error($publishedAt['error']);
+        if ($fieldsOnly) {
+            // Status und Termin gehören nicht zur Arbeitsfassung.
+            $publishedAt = ['value' => $existing['published_at'] ?? null, 'error' => null];
+            $approvedStatus = $currentStatus !== '' ? $currentStatus : ContentStatus::DRAFT;
+            $canPublish = false;
+            $decision = ['status' => $approvedStatus, 'downgraded' => false];
+        } else {
+            $publishedAt = ContentExpiryService::normalizeInput($text('published_date'), $text('published_time'), 'Veröffentlichung');
+            if ($publishedAt['error'] !== null) {
+                return self::rejected($publishedAt['error']);
+            }
+            $publishedAt['value'] = ContentExpiryService::keepSeconds($publishedAt['value'], $existing['published_at'] ?? null);
+            $requested = $text('publish_intent') === 'submit' ? ContentStatus::PENDING : $text('status');
+            $requested = ContentStatus::isEditable($requested) ? $requested : ($currentStatus !== '' ? $currentStatus : ContentStatus::DRAFT);
+            $workflow = ContentWorkflow::instance();
+            $canPublish = $workflow->canPublish(
+                $type->key,
+                $userId,
+                (int) ($existing['author_id'] ?? $userId),
+                null,
+                $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId($type->key, $id) : 0
+            );
+            // Geplant heißt freigegeben, aber noch nicht erschienen: Ohne Freigaberecht verlangt jede Änderung eine neue Freigabe.
+            $approvedStatus = $currentStatus === ContentStatus::PUBLISHED && self::isScheduled($existing ?? []) ? ContentStatus::DRAFT : $currentStatus;
+            $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish);
         }
-
-        $publishedAt['value'] = ContentExpiryService::keepSeconds($publishedAt['value'], $existing['published_at'] ?? null);
-
-        $requested = $text('publish_intent') === 'submit' ? ContentStatus::PENDING : $text('status');
-        $requested = ContentStatus::isEditable($requested) ? $requested : ($currentStatus !== '' ? $currentStatus : ContentStatus::DRAFT);
-        $workflow = ContentWorkflow::instance();
-        $canPublish = $workflow->canPublish(
-            $type->key,
-            $userId,
-            (int) ($existing['author_id'] ?? $userId),
-            null,
-            $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId($type->key, $id) : 0
-        );
-        // Geplant heißt freigegeben, aber noch nicht erschienen: Ohne Freigaberecht verlangt jede Änderung eine neue Freigabe.
-        $approvedStatus = $currentStatus === ContentStatus::PUBLISHED && self::isScheduled($existing ?? []) ? ContentStatus::DRAFT : $currentStatus;
-        $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish);
 
         $customFields = CustomFieldService::getInstance()->applyInput(
             $type->key,
             $post,
             is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null,
-            $decision['status'] !== ContentStatus::DRAFT
+            !$fieldsOnly && $decision['status'] !== ContentStatus::DRAFT
         );
         if ($customFields['error'] !== null) {
-            return self::error($customFields['error']);
+            return self::rejected($customFields['error']);
         }
 
         // Abgeschaltete Bereiche stehen nicht im Formular: gespeicherte Werte bleiben. Das gilt auch, wenn jemand den Bereich
@@ -160,24 +234,6 @@ final class ContentEntryService
         $content = $sent($type->hasContent, 'content') ? $this->content($text('content'), $stored('content')) : $stored('content');
         $contentEn = $sent($type->hasContent, 'content_en') ? $this->content($text('content_en'), $stored('content_en')) : $stored('content_en');
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
-        try {
-            $placement = ContentMediaPlacementService::getInstance();
-            // Nur Administratoren laden nach pages/temp/ hoch (EditorJsMediaPolicy). Für andere Konten stünde dort höchstens das Bild
-            // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6).
-            $mayRelocate = Auth::instance()->isAdmin();
-            if ($mayRelocate && $type->hasContent) {
-                [$content, $contentEn] = array_map(
-                    static fn (string $value): ?string => $value !== '' ? $value : null,
-                    $placement->relocateTemporaryContentMediaBatch([(string) $content, (string) $contentEn], 'page', $slug)
-                );
-            }
-            if ($mayRelocate && $sent($type->hasImage, 'featured_image')) {
-                $image = $placement->relocateTemporaryFeaturedImage((string) $image, self::image($text('featured_image_temp_path')), 'page', $slug);
-            }
-        } catch (\Throwable $e) {
-            $this->logWarning('Hochgeladene Medien konnten nicht in den Zielordner verschoben werden.', $id, $e);
-        }
-
         $values = [
             'title' => $title,
             'title_en' => $titleEn !== '' ? $titleEn : null,
@@ -192,59 +248,128 @@ final class ContentEntryService
             'custom_fields_json' => $customFields['json'],
             'published_at' => $publishedAt['value'] ?? ($decision['status'] === ContentStatus::PUBLISHED ? date('Y-m-d H:i:s') : null),
         ];
-        $filtered = Hooks::applyFilters('cms_prepare_content_entry_save_payload', $values, $type->key, $post, $id, $userId);
-        if (is_array($filtered)) {
-            $values = array_merge($values, array_intersect_key($filtered, $values));
-            // Auch ein Filter darf das Freigaberecht nicht umgehen.
-            $status = ContentStatus::isEditable((string) $values['status']) ? (string) $values['status'] : $decision['status'];
-            $again = ContentWorkflow::resolveSaveStatus($status, $approvedStatus, $canPublish);
-            $values['status'] = $again['status'];
-            $decision['downgraded'] = $decision['downgraded'] || $again['downgraded'];
-        }
 
-        if ($existing !== null) {
-            $this->revisions->record($existing, PostRevisionService::TYPE_BASELINE, 0);
-        }
+        return [
+            'error' => null, 'id' => $id, 'existing' => $existing, 'values' => $values, 'slug' => $slug, 'approved_status' => $approvedStatus,
+            'can_publish' => $canPublish, 'downgraded' => $decision['downgraded'], 'fields_only' => $fieldsOnly,
+            'image_sent' => $sent($type->hasImage, 'featured_image'), 'post' => $post, 'user_id' => $userId,
+        ];
+    }
+
+    /**
+     * Phase 2, vor einer Transaktion: Dienste mit eigenem Tabellenaufbau erzeugen, hochgeladene Medien in den Zielordner
+     * verschieben und den Filter `cms_prepare_content_entry_save_payload` anwenden.
+     *
+     * @param array<string, mixed> $change aus `clean()`
+     * @return array<string, mixed>
+     */
+    public function prepare(ContentTypeDefinition $type, array $change): array
+    {
+        PostRevisionService::getInstance();
+        RedirectService::getInstance();
+        $values = $change['values'];
+        $post = $change['post'];
         try {
-            if ($existing !== null) {
-                // Status in der Bedingung: Verschiebt jemand den Eintrag gleichzeitig in den Papierkorb, gewinnt der Papierkorb.
-                $set = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($values)));
-                $statement = $this->db->execute(
-                    "UPDATE {$this->db->getPrefix()}content_entries SET {$set} WHERE id = ? AND content_type_id = ? AND status = ?",
-                    [...array_values($values), $id, $type->id, $currentStatus]
+            $placement = ContentMediaPlacementService::getInstance();
+            // Nur Administratoren laden nach pages/temp/ hoch (EditorJsMediaPolicy). Für andere Konten stünde dort höchstens das Bild
+            // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6).
+            $mayRelocate = Auth::instance()->isAdmin();
+            if ($mayRelocate && $type->hasContent) {
+                [$values['content'], $values['content_en']] = array_map(
+                    static fn (string $value): ?string => $value !== '' ? $value : null,
+                    $placement->relocateTemporaryContentMediaBatch([(string) $values['content'], (string) $values['content_en']], 'page', $change['slug'])
                 );
-                if ($statement->rowCount() < 1 && ($this->entries->find($type, $id)['status'] ?? '') !== $currentStatus) {
-                    return self::error('Der Eintrag wurde zwischenzeitlich geändert. Bitte neu laden.');
-                }
-            } else {
-                $id = (int) $this->db->insert('content_entries', $values + ['content_type_id' => $type->id, 'author_id' => $userId > 0 ? $userId : null]);
-                if ($id <= 0) {
-                    throw new \RuntimeException('Keine ID erhalten.');
-                }
+            }
+            if ($mayRelocate && $change['image_sent']) {
+                $uploaded = is_string($post['featured_image_temp_path'] ?? null) ? $post['featured_image_temp_path'] : '';
+                $image = (string) $placement->relocateTemporaryFeaturedImage((string) $values['featured_image'], self::image($uploaded), 'page', $change['slug']);
+                $values['featured_image'] = $image !== '' ? $image : null;
             }
         } catch (\Throwable $e) {
-            $this->logWarning('Eintrag konnte nicht gespeichert werden.', $id, $e);
-
-            return self::error($this->entries->slugTaken($type, $slug, (int) ($existing['id'] ?? 0))
-                ? sprintf('Den Slug „%s“ gibt es bei „%s“ schon.', $slug, $type->label)
-                : 'Speichern fehlgeschlagen. Bitte erneut versuchen.');
+            $this->logWarning('Hochgeladene Medien konnten nicht in den Zielordner verschoben werden.', (int) $change['id'], $e);
         }
 
+        $filtered = Hooks::applyFilters('cms_prepare_content_entry_save_payload', $values, $type->key, $post, $change['id'], $change['user_id']);
+        if (is_array($filtered)) {
+            $cleanStatus = (string) $values['status'];
+            $values = array_merge($values, array_intersect_key($filtered, $values));
+            // Auch ein Filter darf das Freigaberecht nicht umgehen.
+            $status = !$change['fields_only'] && ContentStatus::isEditable((string) $values['status']) ? (string) $values['status'] : $cleanStatus;
+            $again = ContentWorkflow::resolveSaveStatus($status, $change['approved_status'], $change['can_publish']);
+            $values['status'] = $again['status'];
+            $change['downgraded'] = $change['downgraded'] || $again['downgraded'];
+        }
+
+        return ['values' => $values] + $change;
+    }
+
+    /**
+     * Phase 3: Zeile und Revisionen schreiben. Nur Datenbank, läuft auch in einer äußeren Transaktion.
+     *
+     * @param array<string, mixed> $change aus `prepare()`
+     * @return array<string, mixed> $change mit der Nummer eines neuen Eintrags
+     * @throws \DomainException wenn sich der Eintrag inzwischen geändert hat (Meldung für die Oberfläche)
+     * @throws \Throwable bei einem Fehler der Datenbank
+     */
+    public function apply(ContentTypeDefinition $type, array $change): array
+    {
+        $values = $change['values'];
+        $existing = $change['existing'];
+        $table = $this->db->getPrefix() . 'content_entries';
         if ($existing !== null) {
-            $this->redirectOldSlugs($type, $existing, $values);
+            $currentStatus = (string) $existing['status'];
+            $this->revisions->record($existing, PostRevisionService::TYPE_BASELINE, 0);
+            $set = implode(', ', array_map(static fn (string $column): string => $column . ' = ?', array_keys($values)));
+            if (EditorJsBlockIdentity::onlyIdsDiffer($existing, $values, self::CONTENT_FIELDS)) {
+                $set .= ', updated_at = updated_at';
+            }
+            // Status in der Bedingung: Verschiebt jemand den Eintrag gleichzeitig in den Papierkorb, gewinnt der Papierkorb.
+            $statement = $this->db->execute(
+                "UPDATE {$table} SET {$set} WHERE id = ? AND content_type_id = ? AND status = ?",
+                [...array_values($values), $change['id'], $type->id, $currentStatus]
+            );
+            if ($statement->rowCount() < 1 && ($this->entries->find($type, $change['id'])['status'] ?? '') !== $currentStatus) {
+                throw new \DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte neu laden.');
+            }
+        } else {
+            $row = $values + ['content_type_id' => $type->id, 'author_id' => $change['user_id'] > 0 ? $change['user_id'] : null];
+            $this->db->execute(
+                "INSERT INTO {$table} (" . implode(', ', array_keys($row)) . ') VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')',
+                array_values($row)
+            );
+            $change['id'] = (int) $this->db->getPdo()->lastInsertId();
+            if ($change['id'] <= 0) {
+                throw new \RuntimeException('Keine ID erhalten.');
+            }
         }
-        $this->revisions->record(['id' => $id] + $values, PostRevisionService::TYPE_MANUAL, $userId);
-        Hooks::doAction(self::SAVE_HOOK, $id, $values, $post);
-        $action = $workflow->recordTransition($type->key, $id, $currentStatus, (string) $values['status'], $userId, ContentWorkflow::cleanComment($text('workflow_comment')));
+        $this->revisions->record(['id' => $change['id']] + $values, PostRevisionService::TYPE_MANUAL, $change['user_id']);
 
-        $message = $existing !== null ? 'Eintrag gespeichert.' : 'Eintrag angelegt.';
-        if ($decision['downgraded']) {
-            $message .= ' Er wartet jetzt auf die Freigabe.';
-        } elseif ($action === ContentWorkflow::ACTION_SUBMITTED) {
-            $message .= ' Zur Prüfung eingereicht.';
+        return $change;
+    }
+
+    /**
+     * Phase 4, nach dem Commit: Weiterleitungen, `cms_after_content_entry_save` (Suchindex, Cache, Webhooks) und Statuswechsel.
+     *
+     * @param array<string, mixed> $change aus `apply()`
+     * @return string|null Schritt im Freigabeablauf (ContentWorkflow::ACTION_*)
+     */
+    public function announce(ContentTypeDefinition $type, array $change): ?string
+    {
+        $existing = $change['existing'];
+        if ($existing !== null) {
+            $this->redirectOldSlugs($type, $existing, $change['values']);
         }
+        Hooks::doAction(self::SAVE_HOOK, $change['id'], $change['values'], $change['post']);
+        $comment = $change['post']['workflow_comment'] ?? null;
 
-        return ['success' => true, 'id' => $id, 'status' => (string) $values['status'], 'message' => $message];
+        return ContentWorkflow::instance()->recordTransition(
+            $type->key,
+            $change['id'],
+            (string) ($existing['status'] ?? ''),
+            (string) $change['values']['status'],
+            $change['user_id'],
+            ContentWorkflow::cleanComment(is_string($comment) ? $comment : '')
+        );
     }
 
     /**
@@ -413,6 +538,12 @@ final class ContentEntryService
     private function logWarning(string $message, int $id, \Throwable $e): void
     {
         Logger::instance()->withChannel('content.types')->warning($message, ['entry_id' => $id, 'exception' => $e->getMessage()]);
+    }
+
+    /** @return array{error:string} */
+    private static function rejected(string $message): array
+    {
+        return ['error' => $message];
     }
 
     /** @return array{success:false, error:string} */

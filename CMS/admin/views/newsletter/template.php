@@ -23,7 +23,7 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'template', 'id' => $nlNew 
     <?= $nlCsrf ?>
     <input type="hidden" name="action" value="save_template">
     <input type="hidden" name="id" value="<?= $nlId ?>">
-    <div class="card-header"><h3 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_template' : 'newsletter.admin.edit_template') ?></h3></div>
+    <div class="card-header"><h2 class="card-title"><?= $nlT($nlNew ? 'newsletter.admin.new_template' : 'newsletter.admin.edit_template') ?></h2></div>
     <div class="card-body row g-3">
         <div class="col-md-6"><label class="form-label required" for="nlTName"><?= $nlT('newsletter.admin.field_name') ?></label><input type="text" class="form-control" id="nlTName" name="name" maxlength="180" required value="<?= $nlE($nlTpl['name'] ?? '') ?>"></div>
         <div class="col-md-6"><label class="form-label" for="nlTStatus"><?= $nlT('newsletter.admin.col_status') ?></label>

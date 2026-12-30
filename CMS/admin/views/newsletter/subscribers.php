@@ -48,7 +48,7 @@ $nlFiltered = ($nlF['search'] ?? '') !== '' || ($nlF['status'] ?? '') !== '' || 
     <?= $nlCsrf ?>
     <input type="hidden" name="action" value="bulk_subscribers">
     <div class="card-header flex-wrap gap-2">
-        <h3 class="card-title"><?= $nlT('newsletter.admin.subscribers_count', $nlNumber((int) ($nlData['total'] ?? 0))) ?></h3>
+        <h2 class="card-title"><?= $nlT('newsletter.admin.subscribers_count', $nlNumber((int) ($nlData['total'] ?? 0))) ?></h2>
         <div class="card-actions d-flex flex-wrap gap-2">
             <a class="btn" href="<?= $nlE(NewsletterModule::url($nlBase + ['export' => 'csv'])) ?>"><i class="ti ti-download me-1" aria-hidden="true"></i><?= $nlT('newsletter.admin.export_csv') ?></a>
             <a class="btn btn-primary" href="<?= $nlE(NewsletterModule::url(['section' => 'subscriber'])) ?>"><i class="ti ti-plus me-1" aria-hidden="true"></i><?= $nlT('newsletter.admin.new_subscriber') ?></a>
@@ -102,7 +102,7 @@ $nlFiltered = ($nlF['search'] ?? '') !== '' || ($nlF['status'] ?? '') !== '' || 
         <form method="post" action="<?= $nlE(NewsletterModule::url(['section' => 'subscribers'])) ?>" enctype="multipart/form-data" class="card">
             <?= $nlCsrf ?>
             <input type="hidden" name="action" value="import_subscribers">
-            <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.import_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.import_title') ?></h2></div>
             <div class="card-body">
                 <p class="text-secondary"><?= $nlT('newsletter.admin.import_hint') ?></p>
                 <div class="mb-3"><label class="form-label" for="nlCsvFile"><?= $nlT('newsletter.admin.import_file') ?></label><input type="file" class="form-control" id="nlCsvFile" name="csv_file" accept=".csv,text/csv,text/plain"></div>
@@ -120,7 +120,7 @@ $nlFiltered = ($nlF['search'] ?? '') !== '' || ($nlF['status'] ?? '') !== '' || 
     </div>
     <div class="col-lg-5">
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.exports_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.exports_title') ?></h2></div>
             <?php if (empty($nlData['exports'])): ?>
                 <div class="card-body text-secondary"><?= $nlT('newsletter.admin.exports_empty') ?></div>
             <?php else: ?>

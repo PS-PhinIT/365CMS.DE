@@ -29,7 +29,7 @@ $scVerify = (array) ($scData['verify'] ?? []);
 <form method="post" action="/admin/backup-settings" class="card mb-4" id="backup-schedule">
     <input type="hidden" name="csrf_token" value="<?= $bsE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_schedule">
-    <div class="card-header"><h3 class="card-title">Zeitplan</h3></div>
+    <div class="card-header"><h2 class="card-title">Zeitplan</h2></div>
     <div class="card-body">
         <p class="form-hint mt-0">Der stündliche Cron startet eine Sicherung beim ersten Lauf nach der gewählten Uhrzeit, prüft sie und räumt danach alte geplante Sicherungen auf. Verpasste Termine holt er einmal nach. Von Hand erstellte Sicherungen löscht der Zeitplan nie.</p>
         <?php foreach ((array) ($scData['plans'] ?? []) as $scType => $scPlan): ?>

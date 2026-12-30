@@ -449,12 +449,14 @@ T::run('Einbindung: Speichern, Sammelaktionen, Autosave', static function (): vo
         T::check(substr_count($source, 'ContentWorkflow::resolveSaveStatus(') >= 2, $name . ': Status wird vor und nach dem Payload-Filter geprüft');
         T::check(str_contains($source, "\$savePayload['status'] = \$filteredDecision['status'];"), $name . ': ein Filter kann das Freigaberecht nicht umgehen');
         T::check(str_contains($source, 'partitionByPublishRight('), $name . ': Sammelaktion „Veröffentlichen“ prüft das Freigaberecht');
-        T::check(substr_count($source, '->recordTransition(') >= 2, $name . ': Speichern schreibt den Verlauf (Anlegen und Aktualisieren)');
+        // Anlegen und Aktualisieren enden seit 4.5.0 gemeinsam in announceSave(); beide Einträge vergleicht content-save-contract.
+        $announce = substr($source, (int) strpos($source, 'public function announceSave('), 4000);
+        T::check(str_contains($announce, '->recordTransition(') && str_contains($source, 'return $this->announceSave($save);'), $name . ': Speichern schreibt den Verlauf (Anlegen und Aktualisieren)');
         T::check(str_contains($source, 'public function workflowAction('), $name . ': Freigabe-Aktionen');
         T::check(str_contains($source, "'publish_intent'") && str_contains($source, "'submit'"), $name . ': „Zur Prüfung einreichen“ (publish_intent=submit)');
     }
-    $resolvePos = strpos($posts, '$statusDecision = ContentWorkflow::resolveSaveStatus(');
-    $checklistPos = strpos($posts, '$checklistError = $this->checkPublishChecklist(');
+    $resolvePos = strpos($posts, '$this->decideStatus($save);');
+    $checklistPos = strpos($posts, '$this->checkPublish($save)');
     T::check($resolvePos !== false && $checklistPos !== false && $resolvePos < $checklistPos, 'PostsModule: Statusentscheidung vor der Veröffentlichungs-Checkliste');
     T::check(str_contains($posts, "if (\$status === 'draft' || \$status === ContentStatus::PENDING) {"), 'Autosave speichert eingereichte Beiträge direkt (nicht öffentlich)');
     $api = wfSource('admin/post-editor-api.php');
@@ -505,6 +507,30 @@ T::run('Einbindung: Vorschau-Route, Schema, Menü, Einstellung', static function
         T::check(str_contains($source, "partials/content-workflow-panel.php") && str_contains($source, "partials/content-workflow-form.php"), $editor . ': Freigabe-Bereich eingebunden');
         T::check(str_contains($source, 'ContentStatus::badgeMap()'), $editor . ': Status-Badges aus ContentStatus');
     }
+});
+
+T::run('Aufrufer von canPublishWith(): keine neue Stelle entscheidet selbst über das Veröffentlichen (4.5.0)', static function (): void {
+    // Bekannte Stellen. Ziehen sie in eine gemeinsame Methode (PublishGate) um, darf die Liste kürzer werden, nie länger.
+    $known = ['admin/modules/posts/PostsModule.php', 'core/Services/EditorialCalendarService.php', 'core/Services/FeatureHooks/SponsoredContentHooks.php'];
+    $shared = '~^core/Services/Content/(?:ContentWorkflow|PublishGate)\.php$~';
+    $callers = [];
+    foreach (['admin', 'core', 'includes', 'member', 'plugins', 'themes', 'views'] as $dir) {
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(ABSPATH . $dir, FilesystemIterator::SKIP_DOTS)) as $file) {
+            if ($file->getExtension() !== 'php' || !str_contains($source = (string) file_get_contents($file->getPathname()), 'canPublishWith')) {
+                continue;
+            }
+            // Kommentare zählen nicht als Aufruf.
+            $code = implode('', array_map(static fn (PhpToken $token): string => $token->is([T_COMMENT, T_DOC_COMMENT]) ? '' : $token->text, PhpToken::tokenize($source)));
+            $calls = preg_match_all('/::canPublishWith\s*\(/', $code);
+            if ($calls > 0) {
+                $callers[str_replace('\\', '/', substr($file->getPathname(), strlen(ABSPATH)))] = $calls;
+            }
+        }
+    }
+    $outside = array_filter($callers, static fn (string $file): bool => preg_match($shared, $file) !== 1, ARRAY_FILTER_USE_KEY);
+    T::check(isset($callers['core/Services/Content/ContentWorkflow.php']), 'Suche findet die Aufrufe', T::export($callers));
+    T::same([], array_values(array_diff(array_keys($outside), $known)), 'kein weiterer Aufrufer');
+    T::same([], array_filter($outside, static fn (int $calls): bool => $calls > 1), 'je Stelle höchstens ein Aufruf');
 });
 
 T::finish();

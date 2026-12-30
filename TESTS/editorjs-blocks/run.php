@@ -602,4 +602,63 @@ T::run('Sanitizer: tiefe Verschachtelung kostet keine Sekunden (Audit 4.3.6 XSS-
     T::same('<div><div>xyz</div>w</div>', $guard::rebuild('<div><div><div><div>x</div>y</div>z</div>w', 2), 'rebuild verwirft Elemente unterhalb der Grenze, ihr Text bleibt');
 });
 
+T::run('Kopfzeile der Tabelle mit scope, Dateiname als Bildunterschrift (4.5.0)', static function (): void {
+    $table = static fn (array $data): string => \CMS\Services\EditorJsRenderer::getInstance()->render(['blocks' => [['type' => 'table', 'data' => $data]]]);
+    $rows = [['Kopf', 'Wert'], ['a', 'b']];
+    T::check(str_contains($table(['withHeadings' => true, 'content' => $rows]), '<tr><th scope="col">Kopf</th><th scope="col">Wert</th></tr><tr><td>a</td><td>b</td></tr>'), 'nur die Kopfzeile trägt scope');
+    T::check(!str_contains($table(['content' => $rows]), 'scope='), 'ohne Kopfzeile unverändert');
+
+    $rule = \CMS\Services\EditorJsRenderer::isGeneratedFilenameCaption(...);
+    foreach ([['Mein-Bild_01', '/uploads/mein-bild_01.jpg', true], ['mein bild 01.jpg', '/uploads/mein-bild_01.jpg?v=1', true], ['Büro', '/uploads/B%C3%BCro.png', true], ['Team im Büro', '/uploads/buero.png', false], ['', '/uploads/a.png', false], ['a', '', false]] as [$caption, $url, $expected]) {
+        T::same($expected, $rule($caption, $url), "„{$caption}“ zu {$url}");
+    }
+});
+
+T::run('Ausgabe ist mit und ohne Block-Kennungen gleich (4.5.0)', static function (): void {
+    $text = static fn (string $value): array => ['type' => 'paragraph', 'data' => ['text' => $value]];
+    $blocks = [
+        ['type' => 'header', 'data' => ['text' => 'Kapitel', 'level' => 2]], $text('Absatz mit <a href="/x">Link</a>'),
+        ['type' => 'header', 'data' => ['text' => 'Kapitel', 'level' => 2]],
+        ['type' => 'list', 'data' => ['style' => 'unordered', 'items' => [['content' => 'Eins', 'items' => [['content' => 'Zwei', 'items' => []]]]]]],
+        ['type' => 'checklist', 'data' => ['items' => [['text' => 'Punkt', 'checked' => true]]]],
+        ['type' => 'quote', 'data' => ['text' => 'Zitat', 'caption' => 'Quelle']], ['type' => 'warning', 'data' => ['title' => 'Achtung', 'message' => 'Text']],
+        ['type' => 'code', 'data' => ['code' => 'echo 1;']], ['type' => 'raw', 'data' => ['html' => '<p>roh</p>']],
+        ['type' => 'table', 'data' => ['withHeadings' => true, 'content' => [['A'], ['b']]]], ['type' => 'table', 'data' => ['content' => [['c']]]],
+        ['type' => 'image', 'data' => ['file' => ['url' => '/uploads/a.jpg'], 'caption' => 'Bild']],
+        ['type' => 'imageGallery', 'data' => ['images' => [['url' => '/uploads/a.jpg', 'caption' => 'a'], ['url' => '/uploads/b.jpg']], 'urls' => ['/uploads/a.jpg']]],
+        ['type' => 'carousel', 'data' => ['items' => [['url' => '/uploads/a.jpg', 'caption' => 'Karussell']]]],
+        ['type' => 'columns', 'data' => ['cols' => [['blocks' => [$text('links')]], ['blocks' => [$text('rechts')]]]]],
+        ['type' => 'mediaText', 'data' => ['url' => '/uploads/a.jpg', 'text' => 'Text', 'heading' => 'Kopf']],
+        ['type' => 'button', 'data' => ['text' => 'Los', 'link' => '/los']], ['type' => 'callout', 'data' => ['title' => 'Hinweis', 'message' => 'Text']],
+        ['type' => 'codeTabs', 'data' => ['tabs' => [['label' => 'PHP', 'code' => '1'], ['label' => 'JS', 'code' => '2']]]],
+        ['type' => 'details', 'data' => ['summary' => 'Mehr', 'content' => 'Text']], ['type' => 'delimiter', 'data' => []],
+        ['type' => 'accordion', 'data' => ['settings' => ['blockCount' => 1], 'title' => 'Klappe']], $text('im Akkordeon'),
+        ['type' => 'incidents', 'data' => ['title' => 'Störungen', 'items' => [['title' => 'A', 'status' => 'resolved', 'date' => '2026-01-01']]]],
+        ['type' => 'timeline', 'data' => ['title' => 'Verlauf', 'items' => [['title' => 'Start', 'date' => '2026-01-01', 'text' => 'Text']]]],
+        ['type' => 'unbekannt', 'data' => ['text' => 'x']],
+    ];
+    $number = 0;
+    $label = static function (array $blocks) use (&$label, &$number): array {
+        foreach ($blocks as &$block) {
+            $block = ['id' => sprintf('blk%07d', ++$number)] + $block;
+            foreach ($block['data']['cols'] ?? [] as $index => $column) {
+                $block['data']['cols'][$index]['blocks'] = $label($column['blocks']);
+            }
+        }
+
+        return $blocks;
+    };
+    // Element-IDs zählen über Aufrufe im selben Prozess weiter; hier beginnt jede Ausgabe bei ihrer ersten Nummer.
+    $render = static function (array $blocks): string {
+        $renderer = (new ReflectionClass(\CMS\Services\EditorJsRenderer::class))->newInstanceWithoutConstructor();
+
+        return (string) preg_replace('/([0-9a-f]{12}|cms-incidents|cms-timeline)-\d+/', '$1-N', $renderer->render(['blocks' => $blocks]));
+    };
+    $plain = $render($blocks);
+    $labelled = $render($label($blocks));
+    T::check(strlen($plain) > 2000 && $number > count($blocks), 'alle Blöcke ausgegeben, auch verschachtelte mit Kennung (' . $number . ')');
+    T::same($plain, $labelled, 'byteweise gleich');
+    T::check(!str_contains($labelled, 'blk0000'), 'keine Kennung in der Ausgabe');
+});
+
 T::finish();

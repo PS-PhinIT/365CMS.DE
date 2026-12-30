@@ -43,10 +43,10 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
     <div class="page-header d-print-none mb-4">
         <div class="row align-items-center">
             <div class="col">
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-refresh me-2" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
                     Updates
-                </h2>
+                </h1>
             </div>
             <div class="col-auto">
                 <form method="post" class="d-inline">
@@ -81,7 +81,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
 
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">Update-Vorabprüfung</h3>
+            <h2 class="card-title">Update-Vorabprüfung</h2>
             <div class="card-actions">
                 <?php if (!empty($globalPreflight['ready'])): ?>
                     <span class="badge bg-success-lt text-success">Installationen freigegeben</span>
@@ -151,7 +151,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
 
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">Datenbankschema</h3>
+            <h2 class="card-title">Datenbankschema</h2>
             <div class="card-actions">
                 <?php if (!empty($databaseStatus['downgrade_detected'])): ?>
                     <span class="badge bg-danger-lt text-danger">Downgrade blockiert</span>
@@ -188,7 +188,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
     <!-- CMS Core -->
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">CMS Core</h3>
+            <h2 class="card-title">CMS Core</h2>
             <div class="card-actions">
                 <span class="badge bg-blue-lt">v<?php echo htmlspecialchars($core['current_version'] ?? '?.?.?'); ?></span>
             </div>
@@ -260,7 +260,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
     <!-- Plugin-Updates -->
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">Plugins</h3>
+            <h2 class="card-title">Plugins</h2>
             <div class="card-actions">
                 <span class="badge bg-blue-lt"><?php echo count($plugins); ?> <?php echo count($plugins) === 1 ? 'Update' : 'Updates'; ?></span>
             </div>
@@ -353,7 +353,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
     <!-- Theme -->
     <div class="card mb-4">
         <div class="card-header">
-            <h3 class="card-title">Theme</h3>
+            <h2 class="card-title">Theme</h2>
         </div>
         <div class="card-body">
             <?php if (!empty($theme['update_available'])): ?>
@@ -428,7 +428,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
     <?php if (!empty($history)): ?>
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title">Update-Historie</h3>
+                <h2 class="card-title">Update-Historie</h2>
             </div>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">

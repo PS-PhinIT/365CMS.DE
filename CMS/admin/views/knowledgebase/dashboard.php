@@ -49,7 +49,7 @@ $kbTrashed = (int) ($kbData['trashed'] ?? 0);
     <div class="col-lg-8">
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title"><?= $kbT('knowledgebase.admin.latest_title') ?></h3>
+                <h2 class="card-title"><?= $kbT('knowledgebase.admin.latest_title') ?></h2>
                 <div class="card-actions"><a href="<?= $kbE(KnowledgebaseModule::url(['section' => 'entries'])) ?>"><?= $kbT('knowledgebase.admin.show_all') ?></a></div>
             </div>
             <?php if ($kbLatest === []): ?>
@@ -78,7 +78,7 @@ $kbTrashed = (int) ($kbData['trashed'] ?? 0);
     </div>
     <div class="col-lg-4">
         <div class="card mb-4">
-            <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.status_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.status_title') ?></h2></div>
             <div class="list-group list-group-flush">
                 <?php foreach (['enable_autolink' => 'knowledgebase.admin.set_autolink', 'enable_tooltips' => 'knowledgebase.admin.set_tooltips', 'show_nav_link' => 'knowledgebase.admin.set_nav_link', 'enable_output_buffer' => 'knowledgebase.admin.set_output_buffer'] as $kbKey => $kbLabel): ?>
                     <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
@@ -90,7 +90,7 @@ $kbTrashed = (int) ($kbData['trashed'] ?? 0);
             <div class="card-footer"><a href="<?= $kbE(KnowledgebaseModule::url(['section' => 'settings'])) ?>"><?= $kbT('knowledgebase.admin.edit_settings') ?></a></div>
         </div>
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.links_title') ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.links_title') ?></h2></div>
             <div class="list-group list-group-flush">
                 <a class="list-group-item list-group-item-action" href="/kb" target="_blank" rel="noopener"><i class="ti ti-book me-2" aria-hidden="true"></i><code>/kb</code></a>
                 <a class="list-group-item list-group-item-action" href="/glossar" target="_blank" rel="noopener"><i class="ti ti-abc me-2" aria-hidden="true"></i><code>/glossar</code></a>

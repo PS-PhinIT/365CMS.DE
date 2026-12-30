@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
  */
 ?>
 <div class="card">
-    <div class="card-header"><h3 class="card-title"><?= $nlT('newsletter.admin.tab_templates') ?></h3>
+    <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.tab_templates') ?></h2>
         <div class="card-actions"><a class="btn btn-primary" href="<?= $nlE(NewsletterModule::url(['section' => 'template'])) ?>"><i class="ti ti-plus me-1" aria-hidden="true"></i><?= $nlT('newsletter.admin.new_template') ?></a></div></div>
     <?php if (empty($nlData['templates'])): ?>
         <div class="card-body text-secondary"><?= $nlT('newsletter.admin.templates_empty') ?></div>

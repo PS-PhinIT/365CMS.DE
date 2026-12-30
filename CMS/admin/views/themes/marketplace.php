@@ -65,7 +65,7 @@ $resolvePreviewColor = static function (array $theme): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Themes</div>
-                <h2 class="page-title mb-1">Theme Marketplace</h2>
+                <h1 class="page-title mb-1">Theme Marketplace</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo $total; ?> verfügbar</span>
                     <span>Installierbar: <?php echo (int) ($stats['installable'] ?? 0); ?></span>
@@ -112,7 +112,7 @@ $resolvePreviewColor = static function (array $theme): string {
         <div class="card">
             <div class="card-body text-center py-5">
                 <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-packages mb-3" width="48" height="48" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3;"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 16.5l-5 -3l5 -3l5 3v5.5l-5 3z"/><path d="M2 13.5v5.5l5 3"/><path d="M7 16.5l5 -3"/><path d="M12 19v5.5"/><path d="M17 16.5l-5 -3l5 -3l5 3v5.5l-5 3z"/><path d="M12 13.5v5.5l5 3"/><path d="M17 16.5l5 -3"/><path d="M12 8l-5 -3l5 -3l5 3v5.5l-5 3z"/><path d="M7 5v5.5l5 3"/><path d="M12 8l5 -3"/></svg>
-                <h3>Kein Theme-Katalog verfügbar</h3>
+                <h2 class="h3">Kein Theme-Katalog verfügbar</h2>
                 <p class="text-muted">Die index.json wurde nicht gefunden oder enthält keine Themes.</p>
             </div>
         </div>
@@ -283,7 +283,7 @@ $resolvePreviewColor = static function (array $theme): string {
                         </div>
                         <div class="card-body">
                             <div class="d-flex align-items-center mb-2">
-                                <h3 class="card-title mb-0"><?php echo $escape($name); ?></h3>
+                                <h2 class="card-title mb-0"><?php echo $escape($name); ?></h2>
                                 <?php if (!empty($theme['active'])): ?>
                                     <span class="badge bg-primary ms-2">Aktiv</span>
                                 <?php elseif (!empty($theme['installed'])): ?>

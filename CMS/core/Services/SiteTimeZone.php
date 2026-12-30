@@ -28,6 +28,7 @@ final class SiteTimeZone
         'backup_offsite_uploads' => ['created_at', 'updated_at', 'uploaded_at'],
         'batch_jobs' => ['created_at', 'finished_at', 'locked_until', 'updated_at'],
         'blocked_ips' => ['expires_at'],
+        'content_drafts' => ['created_at', 'submitted_at', 'updated_at'],
         'content_entries' => ['published_at', 'trashed_at'],
         'content_preview_links' => ['created_at', 'expires_at'],
         'content_translation_revisions' => ['created_at'],

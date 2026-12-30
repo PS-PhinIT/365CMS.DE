@@ -14,7 +14,7 @@ $entries = is_array($logs['operational_audit_entries'] ?? null) ? $logs['operati
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Logs &amp; Audit</div>
-                <h2 class="page-title">Operativer Log</h2>
+                <h1 class="page-title">Operativer Log</h1>
                 <div class="text-secondary mt-1">System-, Backup-, Cron- und Performance-Ereignisse chronologisch.</div>
             </div>
         </div>

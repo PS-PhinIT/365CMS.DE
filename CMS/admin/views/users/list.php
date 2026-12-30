@@ -77,7 +77,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Benutzer & Gruppen</div>
-                <h2 class="page-title mb-1">Benutzer</h2>
+                <h1 class="page-title mb-1">Benutzer</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($stats['total_users'] ?? 0); ?> Gesamt</span>
                     <span><?php echo (int)($stats['active_users'] ?? 0); ?> aktiv</span>
@@ -107,7 +107,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Benutzerverwaltung</h3>
+                <h2 class="h3 cms-admin-info-box__title">Benutzerverwaltung</h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/groups" class="btn btn-sm btn-outline-secondary">Gruppen</a>
                     <a href="/admin/roles" class="btn btn-sm btn-outline-secondary">Rollen</a>

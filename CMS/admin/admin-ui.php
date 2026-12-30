@@ -10,6 +10,8 @@ if (!defined('ABSPATH')) {
  *
  * GET  ?action=notices        Systemhinweise für den Sidebar-Footer (Capability manage_system, 5 Minuten Cache)
  * GET  ?action=token          frisches CSRF-Token (nach Ablauf)
+ * GET  ?action=commands       Seiten und Aktionen der Befehlspalette; recent = Kennungen zuletzt genutzter Inhalte (4.5.0, auch delegierte Rollen)
+ * GET  ?action=command_search Inhalte nach Titel, Adresse oder #Nummer: q (4.5.0, auch delegierte Rollen, 60 je Minute)
  * POST action=renew_tokens    noch gültige Formular-Tokens der offenen Seite verlängern: tokens[] (4.4.6, auch delegierte Rollen)
  * POST action=prefs           Sidebar-Zustand speichern: sidebar_collapsed (0/1) und/oder groups (JSON {id: bool})
  * POST action=switch_site     Site-Kontext wechseln: site (Schlüssel aus AdminSiteContextService)
@@ -21,6 +23,9 @@ use CMS\Auth;
 use CMS\Json;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\AdminMenu\CommandCatalog;
+use CMS\Services\AdminMenu\CommandSearchService;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\AdminNoticeService;
 use CMS\Services\AdminSiteContextService;
 use CMS\Services\AdminUiPreferenceService;
@@ -47,6 +52,45 @@ if ($action === 'renew_tokens' && $auth->isLoggedIn()) {
         $cmsAdminUiRespond(405, ['success' => false, 'error' => 'Diese Aktion erlaubt nur POST.']);
     }
     $cmsAdminUiRespond(200, ['success' => true, 'renewed' => $security->renewTokens(is_array($_POST['tokens'] ?? null) ? array_slice($_POST['tokens'], 0, 200) : [])]);
+}
+
+if (in_array($action, DelegatedAdminAccess::COMMAND_ACTIONS, true) && $auth->isLoggedIn()) {
+    if ($method !== 'GET') {
+        $cmsAdminUiRespond(405, ['success' => false, 'error' => 'Diese Aktion erlaubt nur GET.']);
+    }
+    $fetchSite = strtolower(trim((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')));
+    if ($fetchSite !== '' && $fetchSite !== 'same-origin') {
+        $cmsAdminUiRespond(403, ['success' => false, 'error' => 'Nur für Anfragen derselben Herkunft.']);
+    }
+    if (!$auth->isAdmin() && !DelegatedAdminAccess::hasDelegatedPage()) {
+        $cmsAdminUiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung.']);
+    }
+
+    try {
+        if ($action === 'command_search') {
+            $query = CommandSearchService::normalize($_GET['q'] ?? '');
+            if ($query !== '' && !Security::consumeDbIdentifierRateLimit('user:' . (int) ($auth->currentUser()->id ?? 0), CommandSearchService::RATE_ACTION, CommandSearchService::RATE_LIMIT, CommandSearchService::RATE_WINDOW)) {
+                header('Retry-After: ' . CommandSearchService::RATE_WINDOW);
+                $cmsAdminUiRespond(429, ['success' => false, 'error' => (string) __('command_palette.error_content')]);
+            }
+        }
+        // Lesend: Ein langsamer Treffer hält andere Seiten derselben Sitzung nicht auf.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if ($action === 'command_search') {
+            $cmsAdminUiRespond(200, ['success' => true, 'results' => (new CommandSearchService())->search($query)]);
+        }
+
+        $commands = (new CommandCatalog())->commands();
+        if ($commands['pages'] === []) {
+            $cmsAdminUiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung.']);
+        }
+        $cmsAdminUiRespond(200, ['success' => true] + $commands + ['recent' => (new CommandSearchService())->recent($_GET['recent'] ?? '')]);
+    } catch (\Throwable $e) {
+        Logger::instance()->withChannel('admin.ui')->warning('Befehlspalette konnte nicht geladen werden.', ['action' => $action, 'exception' => $e->getMessage()]);
+        $cmsAdminUiRespond(500, ['success' => false, 'error' => (string) __('command_palette.error_content')]);
+    }
 }
 
 if (!$auth->isLoggedIn() || !$auth->isAdmin() || !$auth->hasCapability('read')) {

@@ -40,8 +40,8 @@ final class DownloadRepository
         'updated' => 'i.updated_at DESC, i.id DESC',
         'created' => 'i.created_at DESC, i.id DESC',
         'title' => 'i.title ASC, i.id ASC',
-        'downloads' => 'i.download_count DESC, i.title ASC',
-        'manual' => 'i.is_featured DESC, i.sort_order ASC, i.title ASC',
+        'downloads' => 'i.download_count DESC, i.title ASC, i.id ASC',
+        'manual' => 'i.is_featured DESC, i.sort_order ASC, i.title ASC, i.id ASC',
         'newest' => 'COALESCE(v.release_date, DATE(i.published_at), DATE(i.created_at)) DESC, i.id DESC',
     ];
 

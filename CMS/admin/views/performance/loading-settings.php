@@ -24,7 +24,7 @@ $ldKb = static fn (int $bytes): string => number_format($bytes / 1024, 1, ',', '
 <form method="post" class="card mb-4 mt-4" id="ladeverhalten">
     <input type="hidden" name="csrf_token" value="<?php echo $ldEsc($csrfToken ?? ''); ?>">
     <input type="hidden" name="action" value="save_loading_settings">
-    <div class="card-header"><h3 class="card-title">Ladeverhalten</h3></div>
+    <div class="card-header"><h2 class="card-title">Ladeverhalten</h2></div>
     <div class="card-body">
         <fieldset class="mb-4">
             <legend class="h4">Kritisches CSS</legend>
@@ -94,7 +94,7 @@ $ldKb = static fn (int $bytes): string => number_format($bytes / 1024, 1, ',', '
 
 <?php if (($settings['perf_critical_css'] ?? '0') === '1'): ?>
 <div class="card mb-4" id="kritisches-css">
-    <div class="card-header"><h3 class="card-title">Kritisches CSS: Stand</h3></div>
+    <div class="card-header"><h2 class="card-title">Kritisches CSS: Stand</h2></div>
     <div class="card-body">
         <?php if ($ldOverview === []): ?>
             <p class="text-secondary mb-0"><?php echo $ldPending ? 'Seiten sind erfasst. Die Kurzfassungen entstehen mit dem nächsten stündlichen Lauf oder sofort über den Knopf.' : 'Noch keine Seite erfasst. Die Website dafür einmal abgemeldet aufrufen.'; ?></p>

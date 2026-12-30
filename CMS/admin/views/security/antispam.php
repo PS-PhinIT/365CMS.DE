@@ -15,7 +15,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Sicherheit</div>
-                <h2 class="page-title">AntiSpam</h2>
+                <h1 class="page-title">AntiSpam</h1>
             </div>
         </div>
     </div>
@@ -90,7 +90,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Schutzprofil</p>
-                            <h3 class="card-title">AntiSpam-Einstellungen</h3>
+                            <h2 class="card-title">AntiSpam-Einstellungen</h2>
                             <div class="card-title-meta">Definiert, welche lokalen Prüfungen bei öffentlichen Formularen aktiv sind.</div>
                         </div>
                     </div>
@@ -141,7 +141,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Blacklist</p>
-                            <h3 class="card-title">Blacklist-Eintrag hinzufügen</h3>
+                            <h2 class="card-title">Blacklist-Eintrag hinzufügen</h2>
                             <div class="card-title-meta">Wörter, Domains, E-Mails und IP-Adressen schnell ergänzen.</div>
                         </div>
                     </div>
@@ -176,7 +176,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                     <div class="card-header">
                         <div class="card-title-wrap">
                             <p class="card-eyebrow">Übersicht</p>
-                            <h3 class="card-title">Blacklist (<?php echo count($blacklist); ?> Einträge)</h3>
+                            <h2 class="card-title">Blacklist (<?php echo count($blacklist); ?> Einträge)</h2>
                             <div class="card-title-meta">Alle lokalen Sperrlisten-Einträge mit schneller Entfernung pro Zeile.</div>
                         </div>
                     </div>

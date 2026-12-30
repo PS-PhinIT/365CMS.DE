@@ -30,7 +30,7 @@ $cfLocations = CustomFieldLocation::normalize($cfGroup['locations'] ?? null);
             <input type="hidden" name="csrf_token" value="<?= $cfE($csrfToken) ?>">
             <input type="hidden" name="action" value="save_group">
             <input type="hidden" name="id" value="<?= $cfGroupId ?>">
-            <div class="card-header"><h3 class="card-title">Einstellungen</h3></div>
+            <div class="card-header"><h2 class="card-title">Einstellungen</h2></div>
             <div class="card-body">
                 <div class="mb-3">
                     <label class="form-label required" for="cfGroupName">Name</label>
@@ -102,7 +102,7 @@ $cfLocations = CustomFieldLocation::normalize($cfGroup['locations'] ?? null);
         <div class="col-lg-7">
             <div class="card mb-4">
                 <div class="card-header">
-                    <h3 class="card-title">Felder</h3>
+                    <h2 class="card-title">Felder</h2>
                     <div class="card-actions">
                         <a class="btn btn-primary btn-sm" href="<?= $cfE(CustomFieldsModule::url(['action' => 'field', 'group' => $cfGroupId])) ?>"><i class="ti ti-plus me-1" aria-hidden="true"></i>Neues Feld</a>
                     </div>

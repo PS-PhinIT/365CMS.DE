@@ -57,7 +57,7 @@ $running = (string) ($state['type'] ?? '') !== '';
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">SEO</div>
-                <h2 class="page-title mb-1">Broken Link Checker</h2>
+                <h1 class="page-title mb-1">Broken Link Checker</h1>
                 <div class="content-listing-header__meta">
                     <?php if ($running): ?>
                         <span>Durchgang läuft seit <?= $e($date($state['started_at'] ?? '')) ?></span>
@@ -100,7 +100,7 @@ $running = (string) ($state['type'] ?? '') !== '';
             ?>
             <div class="card mb-4" id="link-detail">
                 <div class="card-header">
-                    <h3 class="card-title text-break">Link ändern: <?= $e($target['url']) ?></h3>
+                    <h2 class="card-title text-break">Link ändern: <?= $e($target['url']) ?></h2>
                     <div class="card-actions"><a class="btn btn-outline-secondary btn-sm" href="<?= $e($baseUrl . '?status=' . $filter) ?>">Zurück zur Liste</a></div>
                 </div>
                 <div class="card-body">
@@ -125,7 +125,7 @@ $running = (string) ($state['type'] ?? '') !== '';
                         <?php if ($detail['new_problem'] !== ''): ?>
                             <div class="alert alert-warning mt-3 mb-0" role="alert">Auch die neue Adresse ist nicht erreichbar: <?= $e($detail['new_problem']) ?>.</div>
                         <?php endif; ?>
-                        <h4 class="mt-4">Das würde ersetzt</h4>
+                        <h3 class="h4 mt-4">Das würde ersetzt</h3>
                         <?php if ($preview['rows'] === []): ?>
                             <p class="text-secondary">Kein Vorkommen lässt sich automatisch ersetzen. Öffne die Inhalte unten im Editor.</p>
                         <?php else: ?>
@@ -158,7 +158,7 @@ $running = (string) ($state['type'] ?? '') !== '';
 
                     <?php $manual = is_array($preview) ? $preview['manual'] : $detail['usages']; ?>
                     <?php if ($manual !== []): ?>
-                        <h4 class="mt-4"><?= is_array($preview) ? 'Bitte im Editor ändern' : 'Fundstellen' ?></h4>
+                        <h3 class="h4 mt-4"><?= is_array($preview) ? 'Bitte im Editor ändern' : 'Fundstellen' ?></h3>
                         <ul class="mb-0">
                             <?php foreach ($manual as $usage): ?><li class="mb-1"><?= $usageLine($usage) ?></li><?php endforeach; ?>
                         </ul>
@@ -238,7 +238,7 @@ $running = (string) ($state['type'] ?? '') !== '';
         </div>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Einstellungen</h3></div>
+            <div class="card-header"><h2 class="card-title">Einstellungen</h2></div>
             <div class="card-body">
                 <form method="post" action="<?= $baseUrl ?>">
                     <input type="hidden" name="csrf_token" value="<?= $e($csrfToken) ?>">

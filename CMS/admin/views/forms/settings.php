@@ -43,7 +43,7 @@ $fmMailTemplates = [
     <input type="hidden" name="action" value="save_settings">
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_general') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $fmT('forms.settings.section_general') ?></h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-6">
@@ -75,7 +75,7 @@ $fmMailTemplates = [
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_privacy') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $fmT('forms.settings.section_privacy') ?></h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-6"><?= $fmInput('privacy_url', 'forms.settings.privacy_url', 'text', 500, 'forms.settings.privacy_url_hint_legal') ?></div>
@@ -93,7 +93,7 @@ $fmMailTemplates = [
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_uploads') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $fmT('forms.settings.section_uploads') ?></h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-4">
@@ -110,7 +110,7 @@ $fmMailTemplates = [
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_mail') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $fmT('forms.settings.section_mail') ?></h2></div>
         <div class="card-body">
             <p class="text-secondary"><?= $fmT('forms.settings.mail_intro') ?> <code>{form_title} {site_name} {site_url} {date} {name} {email} {subject} {message} {fields} {page_url} {admin_url} {from_name} {field:feldname}</code></p>
             <?php foreach ($fmMailTemplates as $fmTemplate => [$fmTemplateLabel, $fmTemplateMultiline]): ?>
@@ -138,7 +138,7 @@ $fmMailTemplates = [
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title"><?= $fmT('forms.settings.section_design') ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $fmT('forms.settings.section_design') ?></h2></div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-3">

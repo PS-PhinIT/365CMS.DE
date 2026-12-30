@@ -42,7 +42,7 @@ $pyCheck = static function (string $key, string $label, string $hint = '') use (
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
         <div class="page-pretitle">Abos</div>
-        <h2 class="page-title">Zahlungen</h2>
+        <h1 class="page-title">Zahlungen</h1>
     </div>
 </div>
 
@@ -62,7 +62,7 @@ $pyCheck = static function (string $key, string $label, string $hint = '') use (
             <div class="row g-4">
                 <div class="col-xl-4">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Allgemein</h3></div>
+                        <div class="card-header"><h2 class="card-title">Allgemein</h2></div>
                         <div class="card-body">
                             <?= $pyCheck('test_mode', 'Testmodus', 'Test-Schlüssel verwenden (sk_test_…, test_…).') ?>
                             <?= $pyCheck('recurring', 'Abos automatisch verlängern', 'Nur für angemeldete Kunden; monatlich bzw. jährlich beim Anbieter abbuchen.') ?>
@@ -72,7 +72,7 @@ $pyCheck = static function (string $key, string $label, string $hint = '') use (
                 </div>
                 <div class="col-xl-4">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Stripe</h3></div>
+                        <div class="card-header"><h2 class="card-title">Stripe</h2></div>
                         <div class="card-body">
                             <?= $pyCheck('stripe_enabled', 'Stripe anbieten') ?>
                             <?php if (!empty($pyFlags['stripe_enabled']) && !empty($pyMissing['stripe'])): ?>
@@ -90,7 +90,7 @@ $pyCheck = static function (string $key, string $label, string $hint = '') use (
                 </div>
                 <div class="col-xl-4">
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Mollie (auch PayPal)</h3></div>
+                        <div class="card-header"><h2 class="card-title">Mollie (auch PayPal)</h2></div>
                         <div class="card-body">
                             <?= $pyCheck('mollie_enabled', 'Mollie anbieten', 'Zahlart „PayPal“ läuft über Mollie.') ?>
                             <?php if (!empty($pyFlags['mollie_enabled']) && !empty($pyMissing['mollie'])): ?>
@@ -110,7 +110,7 @@ $pyCheck = static function (string $key, string $label, string $hint = '') use (
         </form>
 
         <div class="card">
-            <div class="card-header"><h3 class="card-title">Letzte Anbieter-Ereignisse</h3></div>
+            <div class="card-header"><h2 class="card-title">Letzte Anbieter-Ereignisse</h2></div>
             <?php if ($pyEvents === []): ?>
                 <div class="card-body"><p class="text-secondary mb-0">Noch keine Ereignisse.</p></div>
             <?php else: ?>

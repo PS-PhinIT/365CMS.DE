@@ -191,4 +191,19 @@ T::run('Einstellungen speichern und Auskunft ohne Hash', static function () use 
     T::check(is_array($data) && isset($data[0]['device'], $data[0]['last_login']) && !str_contains($export, 'hash'), 'Auskunft nennt Geräte ohne Hash', $export);
 });
 
+T::run('Rollenwechsel tauscht die Sitzungsnummer (rotateCurrentSession, 4.5.0)', static function () use ($site, $pdo, $free): void {
+    $id = $site->createUser('wechsel', 'Wechsel-Live-2026!x');
+    $free();
+    $jar = (string) $site->login('wechsel', 'Wechsel-Live-2026!x');
+    $number = static fn (): string => preg_match('/\tPHPSESSID\t(\S+)/', (string) file_get_contents($jar), $m) === 1 ? $m[1] : '';
+    $rows = static fn (): array => $pdo->query("SELECT id FROM cms_sessions WHERE user_id = {$id}")->fetchAll(\PDO::FETCH_COLUMN);
+    $site->request('/member/dashboard', $jar);
+    $before = $number();
+    T::same([hash('sha256', $before)], $rows(), 'eine Sitzung eingetragen');
+    $pdo->exec("UPDATE cms_users SET role = 'editor' WHERE id = {$id}");
+    T::same(200, $site->request('/member/dashboard', $jar)['status'], 'weiter angemeldet');
+    T::check($before !== '' && $number() !== $before, 'neue Sitzungsnummer');
+    T::same([hash('sha256', $number())], $rows(), 'alter Eintrag ersetzt, neuer steht sofort da');
+});
+
 T::finish();

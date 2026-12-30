@@ -146,7 +146,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
     <div class="container-xl">
         <div class="row g-2 align-items-center">
             <div class="col">
-                <h2 class="page-title dashboard-page-title mb-0">Dashboard</h2>
+                <h1 class="page-title dashboard-page-title mb-0">Dashboard</h1>
                 <div class="text-secondary dashboard-header-line">
                     <?php echo htmlspecialchars((string) ($welcome['greeting'] ?? 'Willkommen')); ?>,
                     <?php echo htmlspecialchars((string) ($welcome['display_name'] ?? 'im Admin')); ?> ·
@@ -289,7 +289,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                             <input type="hidden" name="work_overview_widget_order" id="dashboard-work-widget-order" value="<?php echo htmlspecialchars(implode(',', array_map('strval', $workOverviewWidgetOrder)), ENT_QUOTES, 'UTF-8'); ?>">
                             <div class="dashboard-preferences-group-title">
                                 <div>
-                                    <h3 class="card-title mb-1">Widgets in „Zentrale Arbeitsübersicht“</h3>
+                                    <h2 class="card-title mb-1">Widgets in „Zentrale Arbeitsübersicht“</h2>
                                     <p class="text-secondary small mb-0">Hier steuerst du einzelne Infokarten innerhalb der Hauptübersicht – unabhängig von den übrigen Dashboard-Bereichen.</p>
                                 </div>
                                 <span class="badge bg-primary-lt"><?php echo count($visibleWorkOverviewWidgets); ?> aktiv</span>
@@ -321,7 +321,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                             <input type="hidden" name="favorite_shortcut_order" id="dashboard-favorite-shortcut-order" value="<?php echo htmlspecialchars(implode(',', array_map('strval', $favoriteShortcutOrder)), ENT_QUOTES, 'UTF-8'); ?>">
                             <div class="dashboard-preferences-group-title">
                                 <div>
-                                    <h3 class="card-title mb-1">Favoriten-Schnellzugriffe</h3>
+                                    <h2 class="card-title mb-1">Favoriten-Schnellzugriffe</h2>
                                     <p class="text-secondary small mb-0">Lege fest, welche Admin-Ziele im Favoritenbereich deines Dashboards direkt als Buttons erscheinen.</p>
                                 </div>
                                 <span class="badge bg-primary-lt"><?php echo count($selectedFavoriteShortcuts); ?> gewählt</span>
@@ -368,7 +368,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                     <?= dashIcon('activity') ?>
                     <span class="dashboard-section-label">ZENTRALE ARBEITSÜBERSICHT</span>
                 </div>
-                <h3 class="mb-2">Aktuelle Prioritäten</h3>
+                <h2 class="h3 mb-2">Aktuelle Prioritäten</h2>
                 <p class="text-secondary mb-0">
                     Schnellaktionen und Aktivitätszusammenfassung statt doppelter Kennzahlen.
                 </p>
@@ -456,7 +456,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <?php if ($editorialPendingReviews !== []): ?>
             <div class="card dashboard-compact-card" id="dashboard-pending-reviews">
                 <div class="card-header">
-                    <h3 class="card-title">Ausstehende Prüfungen</h3>
+                    <h2 class="card-title">Ausstehende Prüfungen</h2>
                     <span class="badge bg-orange-lt text-orange ms-2"><?= count($editorialPendingReviews) ?></span>
                 </div>
                 <div class="list-group list-group-flush">
@@ -491,7 +491,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <?php if ($editorialDueReviews !== []): ?>
             <div class="card dashboard-compact-card" id="dashboard-due-reviews">
                 <div class="card-header">
-                    <h3 class="card-title">Fällige Prüfungen</h3>
+                    <h2 class="card-title">Fällige Prüfungen</h2>
                     <span class="badge bg-purple-lt text-purple ms-2"><?= count($editorialDueReviews) ?></span>
                 </div>
                 <div class="list-group list-group-flush">
@@ -511,7 +511,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <?php if ($editorialDrafts !== []): ?>
             <div class="card dashboard-compact-card" id="dashboard-my-drafts">
                 <div class="card-header">
-                    <h3 class="card-title"><?= $editorialEsc(__('calendar.widget.my_drafts')) ?></h3>
+                    <h2 class="card-title"><?= $editorialEsc(__('calendar.widget.my_drafts')) ?></h2>
                 </div>
                 <div class="list-group list-group-flush">
                     <?php foreach ($editorialDrafts as $draft): ?>
@@ -539,7 +539,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <?php if ($editorialUpcoming !== []): ?>
             <div class="card dashboard-compact-card" id="dashboard-upcoming">
                 <div class="card-header">
-                    <h3 class="card-title"><?= $editorialEsc(__('calendar.widget.upcoming')) ?></h3>
+                    <h2 class="card-title"><?= $editorialEsc(__('calendar.widget.upcoming')) ?></h2>
                     <span class="card-subtitle ms-2 text-secondary"><?= $editorialEsc(__('calendar.widget.upcoming_hint')) ?></span>
                 </div>
                 <div class="list-group list-group-flush">
@@ -581,7 +581,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
         <div class="dashboard-overview-grid">
             <div class="card dashboard-compact-card">
                 <div class="card-header">
-                    <h3 class="card-title">Favoriten</h3>
+                    <h2 class="card-title">Favoriten</h2>
                 </div>
                 <div class="card-body">
                     <?php if ($favoriteShortcuts !== []): ?>
@@ -604,7 +604,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
 
             <div class="card dashboard-compact-card">
                 <div class="card-header">
-                    <h3 class="card-title">Zuletzt genutzt</h3>
+                    <h2 class="card-title">Zuletzt genutzt</h2>
                 </div>
                 <div class="card-body dashboard-recent-list" id="dashboard-recent-links" aria-live="polite" data-empty-text="Noch keine zuletzt genutzten Admin-Ziele gespeichert.">
                     <div class="text-secondary">Zuletzt genutzte Ziele werden geladen ...</div>
@@ -620,7 +620,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <div class="dashboard-overview-card">
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Nächste Aufmerksamkeit</h3>
+                        <h2 class="card-title">Nächste Aufmerksamkeit</h2>
                     </div>
                     <div class="list-group list-group-flush">
                         <?php if ($attentionItems !== []): ?>
@@ -652,7 +652,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                 <div class="dashboard-overview-card">
                     <div class="card">
                         <div class="card-header">
-                            <h3 class="card-title">Neueste Bestellungen</h3>
+                            <h2 class="card-title">Neueste Bestellungen</h2>
                         </div>
                         <?php if ($recentOrders !== []): ?>
                             <div class="list-group list-group-flush">
@@ -695,7 +695,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <div class="dashboard-overview-card">
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Systemstatus</h3>
+                        <h2 class="card-title">Systemstatus</h2>
                     </div>
                     <div class="card-body p-0">
                         <table class="table table-vcenter card-table mb-0">
@@ -742,7 +742,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
             <div class="dashboard-overview-card">
                 <div class="card dashboard-security-card<?= $hasFailedLogins ? ' is-danger' : '' ?>">
                     <div class="card-header">
-                        <h3 class="card-title">Sicherheit & Performance</h3>
+                        <h2 class="card-title">Sicherheit & Performance</h2>
                     </div>
                     <div class="card-body">
                         <div class="d-flex align-items-center justify-content-between mb-3">
@@ -796,7 +796,7 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
         <!-- ─── Letzte Aktivitäten ─────────────────────────────── -->
         <div class="card">
             <div class="card-header">
-                <h3 class="card-title">Letzte Aktivitäten</h3>
+                <h2 class="card-title">Letzte Aktivitäten</h2>
             </div>
             <?php if ($activityEntries !== []): ?>
                 <div class="card-body p-0 table-responsive">

@@ -160,16 +160,11 @@ class Auth
                 return;
             }
             if ($roleDecision === 'rotate') {
-                $this->removeSessionRegistryEntry();
-                if (!headers_sent()) {
-                    session_regenerate_id(true);
-                }
                 $_SESSION['user_role'] = $currentRole;
                 $role = $currentRole;
                 $maxLifetime = $this->getConfiguredSessionLifetime($role);
+                $this->rotateCurrentSession();
                 $this->bindCurrentSessionToDeviceCookie($userId);
-                $this->keepRememberedCookie($role, $sessionStart);
-                unset($_SESSION['session_registry_touched_at']);
             }
         }
 
@@ -276,6 +271,24 @@ class Auth
     }
 
     /**
+     * Neue Sitzungsnummer für die laufende Anmeldung (4.5.0): Der alte Eintrag in `sessions` entfällt, „Angemeldet bleiben“ gilt
+     * für die Restzeit weiter. Rolle und Beginn stammen aus der Sitzung; den neuen Eintrag schreibt der nächste touchSessionRegistry().
+     */
+    public function rotateCurrentSession(): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE || (int) ($_SESSION['user_id'] ?? 0) <= 0) {
+            return;
+        }
+
+        $this->removeSessionRegistryEntry();
+        if (!headers_sent()) {
+            session_regenerate_id(true);
+            $this->keepRememberedCookie((string) ($_SESSION['user_role'] ?? 'member'), (int) ($_SESSION['session_start_time'] ?? time()));
+        }
+        unset($_SESSION['session_registry_touched_at']);
+    }
+
+    /**
      * Nach einer Passwortänderung durch den angemeldeten Benutzer selbst aufrufen, damit nur
      * die anderen Sitzungen enden und die aktuelle gültig bleibt.
      */
@@ -286,11 +299,7 @@ class Auth
         }
 
         $_SESSION['auth_password_fingerprint'] = $this->loadPasswordFingerprint($userId);
-        $this->removeSessionRegistryEntry();
-        if (!headers_sent()) {
-            session_regenerate_id(true);
-            $this->keepRememberedCookie((string) ($_SESSION['user_role'] ?? 'member'), (int) ($_SESSION['session_start_time'] ?? time()));
-        }
+        $this->rotateCurrentSession();
         try {
             // Andere Sitzungen sind mit dem neuen Passwort ungültig – Einträge entfernen.
             Database::instance()->execute(

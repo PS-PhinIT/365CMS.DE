@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content;
 
-use CMS\Database;
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -28,7 +26,6 @@ final class EditVersionGuard
     public const CONFLICT = 'edit_conflict_version';
 
     private const SESSION_KEY = 'edit_version_saves';
-    private const WAIT_SECONDS = 10;
 
     /** @param array<array-key, mixed> $values nur Inhalte: keine Zeitstempel, Zähler oder IDs, die sich ohne Bearbeitung ändern */
     public static function fingerprint(array $values): string
@@ -57,7 +54,7 @@ final class EditVersionGuard
             return $save();
         }
 
-        return self::locked($key, static function () use ($base, $post, $version, $save): array {
+        return ContentLock::run($key, static function () use ($base, $post, $version, $save): array {
             $current = $version();
             $session = self::text($post, self::FIELD_SESSION);
             $session = preg_match('/^[a-f0-9]{32}$/', $session) === 1 ? $session : '';
@@ -98,7 +95,7 @@ final class EditVersionGuard
             return $then();
         }
 
-        return self::locked($key, static function () use ($base, $version, $then): array {
+        return ContentLock::run($key, static function () use ($base, $version, $then): array {
             $current = $version();
 
             return $current === '' || $current === $base ? $then() : [
@@ -106,21 +103,6 @@ final class EditVersionGuard
                 'error' => 'Nicht freigegeben: Der Inhalt wurde seit dem Öffnen geändert. Hier steht jetzt der aktuelle Stand, bitte prüfe ihn erneut.',
             ];
         });
-    }
-
-    /** @param \Closure(): array<string, mixed> $work @return array<string, mixed> */
-    private static function locked(string $key, \Closure $work): array
-    {
-        $db = Database::instance();
-        $lockName = substr('365cms_edit_' . hash('sha256', DB_NAME . $db->getPrefix() . $key), 0, 60);
-        if ((int) $db->get_var('SELECT GET_LOCK(?, ?)', [$lockName, self::WAIT_SECONDS]) !== 1) {
-            return ['success' => false, 'error' => 'Der Inhalt wird gerade von einer anderen Anfrage gespeichert. Bitte gleich noch einmal versuchen. Deine Eingaben sind noch da.'];
-        }
-        try {
-            return $work();
-        } finally {
-            $db->get_var('SELECT RELEASE_LOCK(?)', [$lockName]);
-        }
     }
 
     /**

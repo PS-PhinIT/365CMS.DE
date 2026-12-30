@@ -29,7 +29,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
         <div class="row g-2 align-items-center justify-content-between">
             <div class="col text-start">
                 <div class="page-pretitle">Themes &amp; Design</div>
-                <h2 class="page-title">Menü Editor</h2>
+                <h1 class="page-title">Menü Editor</h1>
                 <div class="text-muted mt-1">Navigationsmenüs verwalten</div>
             </div>
             <div class="col-auto ms-auto">
@@ -59,7 +59,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
         <div class="col-md-3">
             <div class="card">
                 <div class="card-header">
-                    <h3 class="card-title">Menüs</h3>
+                    <h2 class="card-title">Menüs</h2>
                 </div>
                 <div class="list-group list-group-flush">
                     <?php foreach ($menus as $menu): ?>
@@ -85,7 +85,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
             <?php if (!empty($locationOverview)): ?>
             <div class="card mt-3">
                 <div class="card-header">
-                    <h3 class="card-title">Theme-Positionen</h3>
+                    <h2 class="card-title">Theme-Positionen</h2>
                 </div>
                 <div class="list-group list-group-flush menu-theme-locations">
                     <?php foreach ($locationOverview as $locationInfo): ?>
@@ -138,7 +138,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                 <!-- Menu Settings -->
                 <div class="card mb-3">
                     <div class="card-header d-flex align-items-center justify-content-between">
-                        <h3 class="card-title mb-0"><?php echo htmlspecialchars($currentMenu->name); ?></h3>
+                        <h2 class="card-title mb-0"><?php echo htmlspecialchars($currentMenu->name); ?></h2>
                         <div class="d-flex gap-2">
                             <button type="button" class="btn btn-outline-secondary btn-sm js-menu-modal-trigger"
                                     data-menu-id="<?php echo (int)$currentMenu->id; ?>"
@@ -160,7 +160,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                 <!-- Add Item Card -->
                 <div class="card mb-3">
                     <div class="card-header">
-                        <h3 class="card-title">Item hinzufügen</h3>
+                        <h2 class="card-title">Item hinzufügen</h2>
                     </div>
                     <div class="card-body">
                         <div class="row g-2">
@@ -223,7 +223,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
 
                     <div class="card">
                         <div class="card-header d-flex align-items-center justify-content-between">
-                            <h3 class="card-title mb-0">Menü-Items</h3>
+                            <h2 class="card-title mb-0">Menü-Items</h2>
                             <button type="submit" class="btn btn-primary btn-sm">
                                 <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-device-floppy" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M6 4h10l4 4v10a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2"/><path d="M12 14m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M14 4l0 4l-6 0l0 -4"/></svg>
                                 Speichern
@@ -245,7 +245,7 @@ $menuEditorBaseUrl = '/admin/menu-editor';
                 <div class="card">
                     <div class="card-body text-center py-5">
                         <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-tabler icon-tabler-menu-2 mb-3" width="48" height="48" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3;"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M4 6l16 0"/><path d="M4 12l16 0"/><path d="M4 18l16 0"/></svg>
-                        <h3>Wähle ein Menü aus</h3>
+                        <h2 class="h3">Wähle ein Menü aus</h2>
                         <p class="text-muted">Wähle ein Menü aus der Liste oder erstelle ein neues.</p>
                     </div>
                 </div>

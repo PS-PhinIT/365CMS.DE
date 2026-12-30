@@ -17,7 +17,7 @@ $modules = $settings['frontend_modules'] ?? [];
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Mitglieder &amp; Zugriff</div>
-                <h2 class="page-title">Member Dashboard – Frontend-Module</h2>
+                <h1 class="page-title">Member Dashboard – Frontend-Module</h1>
                 <div class="text-muted mt-1">Steuere, welche Frontend-Sektionen das Member-Dashboard sichtbar, prominent oder bewusst schlank halten.</div>
             </div>
         </div>

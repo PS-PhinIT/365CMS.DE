@@ -47,7 +47,7 @@ $actionClass = static function (string $variant): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Kommentare</h2>
+                <h1 class="page-title mb-1">Kommentare</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int) ($counts['all'] ?? 0); ?> gesamt</span>
                     <span><?php echo (int) ($counts['pending'] ?? 0); ?> offen</span>

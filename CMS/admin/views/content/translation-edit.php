@@ -41,7 +41,7 @@ if (!$trSeoOnly) {
         if ($trType === FeatureTranslation::KB_ENTRY) {
             $trSourceSections = FeatureTranslation::split((string) $trEntity['content']);
             foreach (SectionContent::instance()->renderEntrySections($trSourceSections) as $trSection) {
-                $trSourceHtml .= '<h4>' . $trE($trSection['heading']) . '</h4>' . $trSection['html'];
+                $trSourceHtml .= '<h3 class="h4">' . $trE($trSection['heading']) . '</h3>' . $trSection['html'];
             }
         } else {
             $trSourceHtml = \CMS\Services\EditorService::getInstance()->renderContent((string) ($trEntity['content'] ?? ''));
@@ -66,7 +66,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
                 <div class="page-pretitle"><a href="<?= $trE($trRoute) ?>">Übersetzungen</a> · <?= $trE($trLabel) ?></div>
-                <h2 class="page-title mb-0"><?= $trE($trEntity['title'] !== '' ? $trEntity['title'] : '#' . $trId) ?></h2>
+                <h1 class="page-title mb-0"><?= $trE($trEntity['title'] !== '' ? $trEntity['title'] : '#' . $trId) ?></h1>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-outline-secondary" href="<?= $trE($trSourceUrl) ?>">Deutsche Fassung bearbeiten</a>
@@ -112,7 +112,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                     <?php else: ?>
                         <div class="card mb-4">
                             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                <h3 class="card-title"><?= $trE($trLabel) ?></h3>
+                                <h2 class="card-title"><?= $trE($trLabel) ?></h2>
                                 <?php if (!$trLocked && ($trService = TranslationsModule::serviceLabel()) !== ''): ?>
                                     <button type="submit" name="action" value="suggest" class="btn btn-sm btn-outline-primary" formnovalidate>Aus dem Deutschen mit <?= $trE($trService) ?> übersetzen</button>
                                 <?php endif; ?>
@@ -160,7 +160,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                     <?php $trSections = FeatureTranslation::split((string) $trValues['content']);
                                     foreach (ContentSections::definitions() as $trSection): ?>
                                         <section class="mb-4">
-                                            <h4 class="mb-2"><?= $trE($trSection['label']) ?><?= ($trSourceSections[$trSection['column']] ?? '') === '' ? ' <span class="text-secondary fw-normal small">(im Deutschen leer)</span>' : '' ?></h4>
+                                            <h3 class="h4 mb-2"><?= $trE($trSection['label']) ?><?= ($trSourceSections[$trSection['column']] ?? '') === '' ? ' <span class="text-secondary fw-normal small">(im Deutschen leer)</span>' : '' ?></h3>
                                             <?= $trEditor('section_' . $trSection['column'], $trSections[$trSection['column']] ?? '', $trSection['label'] . ' (' . $trLabel . ')', $trSection['height']) ?>
                                         </section>
                                     <?php endforeach; ?>
@@ -177,7 +177,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                     <?php endif; ?>
 
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">SEO (<?= $trE($trLabel) ?>)</h3></div>
+                        <div class="card-header"><h2 class="card-title">SEO (<?= $trE($trLabel) ?>)</h2></div>
                         <div class="card-body">
                             <p class="form-hint mt-0">Leere Felder bildet das CMS aus Titel, Kurztext und Text dieser Sprache.<?= isset($trMetaFields['og_image']) ? ' Vorschaubild, Robots-Angaben und Schema-Typ gelten für alle Sprachen und stehen beim deutschen Inhalt.' : '' ?></p>
                             <div class="mb-3">
@@ -214,7 +214,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
 
                 <div class="col-xl-4">
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">Speichern</h3></div>
+                        <div class="card-header"><h2 class="card-title">Speichern</h2></div>
                         <div class="card-body">
                             <?php if (!$trSeoOnly): ?>
                                 <div class="mb-3">
@@ -238,14 +238,14 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
             <div class="row g-4">
                 <div class="col-xl-8">
                     <div class="card mb-4">
-                        <div class="card-header"><h3 class="card-title">Frühere Versionen</h3></div>
+                        <div class="card-header"><h2 class="card-title">Frühere Versionen</h2></div>
                         <?php if ($data['revisions'] === []): ?>
                             <div class="card-body"><p class="text-secondary mb-0">Noch keine früheren Versionen.</p></div>
                         <?php else: ?>
                             <ul class="list-group list-group-flush">
                                 <?php foreach ($data['revisions'] as $trRevision): ?>
                                     <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                                        <span><?= $trE($trDate($trRevision['created_at'])) ?><span class="text-secondary small d-block"><?= $trE(implode(' · ', array_filter([$trRevision['user_name'], $trRevision['title']]))) ?></span></span>
+                                        <span><?= $trE($trDate($trRevision['created_at'])) ?><span class="text-secondary small d-block"><?= $trE(implode(' · ', array_filter([$trRevision['user_name'], $trRevision['source_label'], $trRevision['title']]))) ?></span></span>
                                         <?php if (!$trLocked): ?>
                                             <form method="post" action="<?= $trE($trRoute) ?>">
                                                 <?= $trHidden('restore') ?>

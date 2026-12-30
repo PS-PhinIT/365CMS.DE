@@ -52,7 +52,7 @@
     background: var(--kb-preview-card-bg);
 }
 
-.admin-kb-preview__card h4 {
+.admin-kb-preview__card h3 {
     margin: 0 0 .375rem;
     color: #111827;
 }

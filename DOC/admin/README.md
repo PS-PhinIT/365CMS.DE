@@ -99,7 +99,7 @@ Technik:
 - Styles: `CMS/assets/css/admin-shell.css`, Tokens in `CMS/assets/css/admin-tabler.css` ([PANEL-INTEGRATION.md](PANEL-INTEGRATION.md#gestaltung)).
 - Verhalten: ES-Module unter `CMS/assets/js/admin-shell/` (`shell.js` als Einstieg, `sidebar.js`, `drawer.js`, `site-switcher.js`, `user-menu.js`, `recent-links.js`, `api.js`, `dom.js`), aufgelöst über eine Importmap in `header.php`, ohne Build-Schritt.
 - Benutzer-Präferenzen: `cms_user_meta.meta_key = 'admin_ui_prefs'` (`CMS\Services\AdminUiPreferenceService`) mit `sidebar_collapsed`, Gruppen-Zuständen und der gewählten Site.
-- JSON-Endpunkt `/admin/admin-ui` (`CMS/admin/admin-ui.php`): `GET action=notices` (Systemhinweise, `manage_system`, 5 Minuten Cache), `GET action=token`, `POST action=prefs` und `POST action=switch_site` (CSRF-Aktion `admin_ui`). Details: [ADMIN-API-AJAX.md](ADMIN-API-AJAX.md).
+- JSON-Endpunkt `/admin/admin-ui` (`CMS/admin/admin-ui.php`): `GET action=notices` (Systemhinweise, `manage_system`, 5 Minuten Cache), `GET action=token`, `GET action=commands` und `GET action=command_search` (Befehlspalette, auch delegierte Rollen), `POST action=prefs` und `POST action=switch_site` (CSRF-Aktion `admin_ui`). Details: [ADMIN-API-AJAX.md](ADMIN-API-AJAX.md).
 
 ### Querschnittsdokumente
 

@@ -76,7 +76,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 };
 ?>
 <div class="page-header d-print-none admin-redesign-header"><div class="container-xl"><div class="row g-2 align-items-center">
-    <div class="col"><div class="page-pretitle">Diagnose</div><h2 class="page-title">Webserver &amp; .htaccess</h2><div class="text-secondary mt-1">Schutz- und Weiterleitungsregeln prüfen, fehlende Dateien anlegen und Fehler beheben.</div></div>
+    <div class="col"><div class="page-pretitle">Diagnose</div><h1 class="page-title">Webserver &amp; .htaccess</h1><div class="text-secondary mt-1">Schutz- und Weiterleitungsregeln prüfen, fehlende Dateien anlegen und Fehler beheben.</div></div>
     <div class="col-auto d-flex gap-2">
         <form method="post"><?php echo $token; ?><input type="hidden" name="action" value="live_check"><button type="submit" class="btn btn-outline-primary">Live-Prüfung starten</button></form>
         <?php if ((int) ($summary['fixable'] ?? 0) > 0): ?>
@@ -97,7 +97,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 
     <div class="row row-cards mb-4">
         <div class="col-lg-6"><div class="card h-100">
-            <div class="card-header"><h3 class="card-title">Webserver</h3></div>
+            <div class="card-header"><h2 class="card-title">Webserver</h2></div>
             <div class="card-body">
                 <form method="post" class="mb-3"><?php echo $token; ?><input type="hidden" name="action" value="save_server">
                     <label class="form-label" for="fld-webserver">Regeln prüfen für</label>
@@ -114,7 +114,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
             </div>
         </div></div>
         <div class="col-lg-6"><div class="card h-100">
-            <div class="card-header"><h3 class="card-title">Live-Prüfung</h3></div>
+            <div class="card-header"><h2 class="card-title">Live-Prüfung</h2></div>
             <div class="card-body">
                 <?php if ($live === null): ?>
                     <p class="text-secondary mb-0">Noch nicht ausgeführt. Die Live-Prüfung legt kurz eine Testdatei in jeden geschützten Ordner und ruft sie über die Adresse der Website ab. So zeigt sich, ob die Regeln auf diesem Webserver wirklich greifen.</p>
@@ -131,7 +131,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 
     <?php if ($webconfig !== null): $state = $states[$webconfig['state']] ?? $states['ok']; ?>
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">web.config (IIS)</h3>
+        <div class="card-header"><h2 class="card-title">web.config (IIS)</h2>
             <?php if (!empty($webconfig['fixable'])): ?><div class="card-actions"><form method="post"><?php echo $token; ?><input type="hidden" name="action" value="fix"><input type="hidden" name="file" value="webconfig"><button type="submit" class="btn btn-primary btn-sm"><?php echo $webconfig['state'] === 'missing' ? 'Anlegen' : 'Automatisch beheben'; ?></button></form></div><?php endif; ?>
         </div>
         <div class="card-body">
@@ -143,7 +143,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 
     <?php if ($snippet !== ''): ?>
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">Regeln für <?php echo $e($server['label'] ?? ''); ?></h3></div>
+        <div class="card-header"><h2 class="card-title">Regeln für <?php echo $e($server['label'] ?? ''); ?></h2></div>
         <div class="card-body">
             <label class="form-label" for="fld-snippet"><?php echo $webconfig !== null ? 'Vollständige web.config zum Kopieren, falls das Anlegen nicht möglich ist' : 'In die Server-Konfiguration übernehmen, danach die Live-Prüfung starten'; ?></label>
             <textarea class="form-control font-monospace" id="fld-snippet" rows="14" readonly spellcheck="false" wrap="off"><?php echo $e($snippet); ?></textarea>
@@ -152,7 +152,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
     <?php endif; ?>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">Ordner mit eigener .htaccess</h3></div>
+        <div class="card-header"><h2 class="card-title">Ordner mit eigener .htaccess</h2></div>
         <?php if (!$usesHtaccess): ?><div class="card-body pb-0"><div class="alert alert-info mb-0"><?php echo $e($server['label'] ?? ''); ?> wertet diese Dateien nicht aus. Die Liste zeigt nur, was vorhanden ist.</div></div><?php endif; ?>
         <div class="table-responsive"><table class="table table-vcenter card-table">
             <thead><tr><th>Ordner</th><th>Vorhanden</th><th>Zustand</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
@@ -161,7 +161,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
     </div>
 
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">Ordner, die der Hauptordner mitschützt</h3></div>
+        <div class="card-header"><h2 class="card-title">Ordner, die der Hauptordner mitschützt</h2></div>
         <div class="table-responsive"><table class="table table-vcenter card-table">
             <thead><tr><th>Ordner</th><th>Eigene .htaccess</th><th>Sperre im Hauptordner</th></tr></thead>
             <tbody><?php foreach ((array) ($overview['covered'] ?? []) as $folder): ?>
@@ -174,7 +174,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 
     <?php if (($overview['extra'] ?? []) !== [] || !empty($overview['truncated'])): ?>
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">Weitere gefundene .htaccess-Dateien</h3></div>
+        <div class="card-header"><h2 class="card-title">Weitere gefundene .htaccess-Dateien</h2></div>
         <?php if (!empty($overview['truncated'])): ?><div class="card-body pb-0"><div class="alert alert-warning mb-0">Die Website hat sehr viele Ordner. Die Suche wurde nach zwei Sekunden beendet, die Liste ist unvollständig.</div></div><?php endif; ?>
         <div class="table-responsive"><table class="table table-vcenter card-table">
             <thead><tr><th>Ordner</th><th>Vorhanden</th><th>Zustand</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
@@ -184,7 +184,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
     <?php endif; ?>
 
     <div class="card mb-4" id="hoster">
-        <div class="card-header"><h3 class="card-title">Tipps für den Hoster</h3></div>
+        <div class="card-header"><h2 class="card-title">Tipps für den Hoster</h2></div>
         <div class="card-body">
             <form method="post" class="mb-3"><?php echo $token; ?><input type="hidden" name="action" value="save_hoster">
                 <label class="form-label" for="fld-hoster">Hoster</label>
@@ -198,13 +198,13 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
                 <?php if (!empty($hoster['guessed'])): ?><div class="form-hint">Vorschlag anhand der Dateien im Webspace.</div><?php endif; ?>
             </form>
             <?php if ($currentHoster !== null): ?>
-                <h4><?php echo $e($currentHoster['name'] . ' · ' . $currentHoster['panel']); ?></h4>
+                <h3 class="h4"><?php echo $e($currentHoster['name'] . ' · ' . $currentHoster['panel']); ?></h3>
                 <?php if ($currentHoster['server'] !== ''): ?><p class="text-secondary">Webserver laut Anbieter: <?php echo $e($currentHoster['server']); ?></p><?php endif; ?>
                 <ul class="mb-3"><?php foreach ($currentHoster['tips'] as $tip): ?>
                     <li class="mb-2"><strong><?php echo $e($tip['title']); ?>:</strong> <?php echo $e($tip['text']); ?> <a href="<?php echo $e($tip['source']); ?>" target="_blank" rel="noopener noreferrer">Hilfeseite</a></li>
                 <?php endforeach; ?></ul>
             <?php endif; ?>
-            <h4>Für jeden Hoster</h4>
+            <h3 class="h4">Für jeden Hoster</h3>
             <ul class="mb-0"><?php foreach ((array) ($data['hoster_general'] ?? []) as $tip): ?><li class="mb-1"><strong><?php echo $e($tip['title']); ?>:</strong> <?php echo $e($tip['text']); ?></li><?php endforeach; ?></ul>
             <?php if ($currentHoster !== null): ?><div class="text-secondary small mt-3">Stand der Angaben: <?php echo $e($data['hoster_reviewed'] ?? ''); ?>. Menüs und Tarife können sich ändern, maßgeblich ist die verlinkte Hilfeseite.</div><?php endif; ?>
         </div>
@@ -212,7 +212,7 @@ $renderFile = static function (array $file) use ($e, $token, $states, $severitie
 
     <?php if ($backups !== []): ?>
     <div class="card mb-4">
-        <div class="card-header"><h3 class="card-title">Sicherungen</h3></div>
+        <div class="card-header"><h2 class="card-title">Sicherungen</h2></div>
         <div class="table-responsive"><table class="table table-vcenter card-table">
             <thead><tr><th>Zeitpunkt</th><th>Datei</th><th>Anlass</th><th><span class="visually-hidden">Aktionen</span></th></tr></thead>
             <tbody><?php foreach ($backups as $backup): ?>

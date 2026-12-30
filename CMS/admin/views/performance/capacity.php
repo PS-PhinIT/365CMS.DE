@@ -24,7 +24,7 @@ $capacityTiles = [
 ?>
 <div class="card mb-4">
     <div class="card-header d-flex justify-content-between align-items-center">
-        <h3 class="card-title mb-0"><?php echo htmlspecialchars((string) $capacityTitle); ?></h3>
+        <h2 class="card-title mb-0"><?php echo htmlspecialchars((string) $capacityTitle); ?></h2>
         <span class="badge bg-<?php echo $capacityBadge; ?>-lt"><?php echo htmlspecialchars((string) ($capacity['status_label'] ?? 'Bereit')); ?></span>
     </div>
     <div class="card-body">

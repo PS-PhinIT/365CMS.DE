@@ -71,7 +71,7 @@ if (!function_exists('cms_admin_media_render_featured_usage_list')) {
                     <a href="<?php echo htmlspecialchars($baseUrl . '?tab=categories', ENT_QUOTES); ?>" class="cms-media-tabs__tab">Kategorien</a>
                     <a href="<?php echo htmlspecialchars($baseUrl . '?tab=settings', ENT_QUOTES); ?>" class="cms-media-tabs__tab">Einstellungen</a>
                 </nav>
-                <h2 class="page-title mb-1">Beitrags- &amp; Site Medien</h2>
+                <h1 class="page-title mb-1">Beitrags- &amp; Site Medien</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($stats['image_count'] ?? 0); ?> Bildreferenzen</span>
                     <span><?php echo (int)($stats['reference_count'] ?? 0); ?> aktive Verknüpfungen</span>
@@ -95,7 +95,7 @@ if (!function_exists('cms_admin_media_render_featured_usage_list')) {
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Replace-Flow für Beitrags- und Seitenmedien</h3>
+                <h2 class="h3 cms-admin-info-box__title">Replace-Flow für Beitrags- und Seitenmedien</h2>
             </div>
             <p class="cms-admin-info-box__text">
                 Ersetzungen arbeiten referenzstabil auf denselben Medienpfad. Damit bleiben alle verknüpften Inhalte konsistent, auch bei Mehrfach-Ersetzung.

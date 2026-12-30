@@ -36,7 +36,7 @@
     margin-bottom: 1.5rem;
 }
 
-.ci-admin-shell .admin-page-header h2 {
+.ci-admin-shell .admin-page-header :is(h1, h2) {
     margin-bottom: .35rem;
 }
 

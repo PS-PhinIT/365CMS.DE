@@ -146,6 +146,11 @@ final class CookieConsentService
         ];
     }
 
+    private function managedInDatabase(): bool
+    {
+        return $this->db->tableExists($this->prefix . 'cookie_categories') && $this->db->tableExists($this->prefix . 'cookie_services');
+    }
+
     /**
      * @return array{categories: array<string, array<string, mixed>>, sections: array<int, array<string, string>>}
      */
@@ -160,19 +165,21 @@ final class CookieConsentService
         ];
 
         try {
-            $categoryRows = $this->db->get_results(
+            // Die Tabellen legt erst die Cookie-Verwaltung an; bis dahin gilt die Vorgabe, ohne Eintrag im Fehlerprotokoll (4.5.0).
+            $managed = $this->managedInDatabase();
+            $categoryRows = $managed ? $this->db->get_results(
                 "SELECT slug, name, description, is_required, is_active
                  FROM {$this->prefix}cookie_categories
                  WHERE is_active = 1 OR is_required = 1
                  ORDER BY sort_order ASC, name ASC"
-            ) ?: [];
+            ) : [];
 
-            $serviceRows = $this->db->get_results(
+            $serviceRows = $managed ? $this->db->get_results(
                 "SELECT slug, name, category_slug, is_essential, is_active
                  FROM {$this->prefix}cookie_services
                  WHERE is_active = 1 OR is_essential = 1
                  ORDER BY is_essential DESC, provider ASC, name ASC"
-            ) ?: [];
+            ) : [];
 
             foreach ($categoryRows as $row) {
                 $slug = (string)$row->slug;
@@ -252,19 +259,21 @@ final class CookieConsentService
         $servicesByCategory = [];
 
         try {
-            $categoryRows = $this->db->get_results(
+            // Die Tabellen legt erst die Cookie-Verwaltung an; bis dahin gilt die Vorgabe, ohne Eintrag im Fehlerprotokoll (4.5.0).
+            $managed = $this->managedInDatabase();
+            $categoryRows = $managed ? $this->db->get_results(
                 "SELECT slug, name, description, is_required, is_active
                  FROM {$this->prefix}cookie_categories
                  WHERE is_active = 1 OR is_required = 1
                  ORDER BY sort_order ASC, name ASC"
-            ) ?: [];
+            ) : [];
 
-            $serviceRows = $this->db->get_results(
+            $serviceRows = $managed ? $this->db->get_results(
                 "SELECT slug, name, provider, category_slug, description, cookie_names, is_essential, is_active
                  FROM {$this->prefix}cookie_services
                  WHERE is_active = 1 OR is_essential = 1
                  ORDER BY is_essential DESC, provider ASC, name ASC"
-            ) ?: [];
+            ) : [];
 
             foreach ($categoryRows as $row) {
                 $slug = (string)$row->slug;

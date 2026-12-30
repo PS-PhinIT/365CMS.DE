@@ -35,7 +35,7 @@ $consistencyHelpText = (string)($consistency['help_text'] ?? '');
                     <a href="<?php echo htmlspecialchars($baseUrl . '?tab=categories', ENT_QUOTES); ?>" class="cms-media-tabs__tab">Kategorien</a>
                     <a href="<?php echo htmlspecialchars($baseUrl . '?tab=settings', ENT_QUOTES); ?>" class="cms-media-tabs__tab">Einstellungen</a>
                 </nav>
-                <h2 class="page-title mb-1">Medien Check</h2>
+                <h1 class="page-title mb-1">Medien Check</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($stats['issue_count'] ?? $consistencyStats['issue_count'] ?? 0); ?> Auffälligkeiten</span>
                     <span><?php echo (int)($stats['missing_assignment_count'] ?? $consistencyStats['missing_assignment_count'] ?? 0); ?> ohne Bild</span>
@@ -57,7 +57,7 @@ $consistencyHelpText = (string)($consistency['help_text'] ?? '');
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Read-only Konsistenzprüfung</h3>
+                <h2 class="h3 cms-admin-info-box__title">Read-only Konsistenzprüfung</h2>
             </div>
             <p class="cms-admin-info-box__text">
                 Diese Ansicht markiert nur Auffälligkeiten. Korrekturen erfolgen bewusst über bestehende Editor- oder Replace-Pfade.
@@ -104,7 +104,7 @@ $consistencyHelpText = (string)($consistency['help_text'] ?? '');
         <div class="card">
             <div class="card-header">
                 <div>
-                    <h3 class="card-title mb-1">Konsistenz-Check für Featured Images</h3>
+                    <h2 class="card-title mb-1">Konsistenz-Check für Featured Images</h2>
                     <div class="media-check-results-hint">Korrekturen erfolgen idealerweise direkt im jeweiligen Inhaltseintrag, damit Referenz und Kontext konsistent bleiben.</div>
                     <?php if ($consistencyHelpText !== ''): ?>
                         <div class="text-secondary small"><?php echo htmlspecialchars($consistencyHelpText); ?></div>

@@ -21,7 +21,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Hub-Sites</h2>
+                <h1 class="page-title mb-1">Hub-Sites</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo $total; ?> Hub-Sites</span>
                     <span>Routing- und Sammelseiten mit zentralen Templates</span>

@@ -45,7 +45,7 @@ $dataRequestsConfig = [
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Recht</div>
-                <h2 class="page-title mb-1">Auskunft &amp; Löschen</h2>
+                <h1 class="page-title mb-1">Auskunft &amp; Löschen</h1>
                 <div class="content-listing-header__meta">
                     <span>Offen: <?php echo (int)(($privacyStats['pending'] ?? 0) + ($deletionStats['pending'] ?? 0)); ?></span>
                     <span>In Bearbeitung: <?php echo (int)(($privacyStats['processing'] ?? 0) + ($deletionStats['processing'] ?? 0)); ?></span>
@@ -91,7 +91,7 @@ $dataRequestsConfig = [
 
         <div class="cms-admin-info-box mb-4" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Fristen-Workflow</h3>
+                <h2 class="h3 cms-admin-info-box__title">Fristen-Workflow</h2>
             </div>
             <p class="cms-admin-info-box__text">
                 Eingegangen → In Bearbeitung → Erledigt oder abgelehnt. Nach Art. 12 DSGVO ist grundsätzlich ohne unangemessene Verzögerung und spätestens innerhalb eines Monats zu reagieren; 365CMS bewertet dies konservativ als <?php echo $deadlineDays; ?>-Tage-Frist und markiert offene Anfragen ab <?php echo $warningBeforeDays; ?> Tagen Restlaufzeit.
@@ -140,7 +140,7 @@ $dataRequestsConfig = [
             <div class="col-12 col-xl-6">
                 <div class="card admin-content-card">
                     <div class="card-header">
-                        <h3 class="card-title">Datenschutz-Auskunft</h3>
+                        <h2 class="card-title">Datenschutz-Auskunft</h2>
                     </div>
                     <div class="card-body border-bottom">
                         <div class="alert alert-info mb-0"><strong>DSGVO Art. 15:</strong> Betroffene Personen haben das Recht auf Auskunft über die verarbeiteten personenbezogenen Daten. Ziel: Bearbeitung innerhalb eines Monats.</div>
@@ -240,7 +240,7 @@ $dataRequestsConfig = [
                 <?php $accountExports = (array) ($privacyData['account_exports'] ?? []); ?>
                 <?php if ($accountExports !== []): ?>
                 <div class="card-body border-top">
-                    <h4 class="mb-2">Export-Dateien: Kontodaten</h4>
+                    <h3 class="h4 mb-2">Export-Dateien: Kontodaten</h3>
                     <p class="text-secondary small mb-2">Beim Abschließen einer Auskunft entsteht eine Datei mit Konto, Profilfeldern, Einstellungen, Kommentaren, Bestellungen, Abos, Sitzungen, KI-Nutzung und weiteren Kerndaten (ohne Konto: nur Daten zur Adresse). Community, Formulare, Newsletter und Rechnungen legen ihre Dateien in ihrem eigenen Bereich ab. Löschung nach 30 Tagen.</p>
                     <ul class="list-unstyled mb-0">
                         <?php foreach (array_slice($accountExports, 0, 20) as $accountExport): ?>
@@ -255,7 +255,7 @@ $dataRequestsConfig = [
             <div class="col-12 col-xl-6">
                 <div class="card admin-content-card">
                     <div class="card-header">
-                        <h3 class="card-title">Löschanträge</h3>
+                        <h2 class="card-title">Löschanträge</h2>
                     </div>
                     <div class="card-body border-bottom">
                         <div class="alert alert-warning mb-0"><strong>DSGVO Art. 17:</strong> Löschungen müssen geprüft, dokumentiert und – sofern zulässig – fristgerecht umgesetzt werden.</div>

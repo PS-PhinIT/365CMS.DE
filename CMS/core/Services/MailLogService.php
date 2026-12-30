@@ -109,7 +109,7 @@ class MailLogService
         );
 
         $stmt = $this->db->prepare(
-            "SELECT * FROM {$this->prefix}mail_log {$whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?"
+            "SELECT * FROM {$this->prefix}mail_log {$whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?"
         );
 
         $bindIndex = 1;

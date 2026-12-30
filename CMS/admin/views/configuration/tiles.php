@@ -54,11 +54,11 @@ $tileTotal = array_sum(array_map(static fn (array $category): int => count($cate
         <div class="row align-items-center">
             <div class="col">
                 <div class="page-pretitle">Übersicht · <?= $esc($tileTotal === 1 ? '1 Bereich' : $tileTotal . ' Bereiche') ?></div>
-                <h2 class="page-title">
+                <h1 class="page-title">
                     <span class="cms-configuration-page__icon me-2" aria-hidden="true"><?= $tileIcon($configurationPage['icon']) ?></span>
                     <?= $esc($configurationPage['label']) ?>
                     <?= $tileBadge($configurationPage['badge']) ?>
-                </h2>
+                </h1>
             </div>
         </div>
     </div>
@@ -75,7 +75,7 @@ $tileTotal = array_sum(array_map(static fn (array $category): int => count($cate
 
     <?php foreach ($tileCategories as $tileCategory): ?>
         <section class="cms-tiles <?= $esc($tileCategory['tone']) ?>" aria-labelledby="<?= $esc($tileCategory['dom_id']) ?>">
-            <h3 class="cms-tiles__heading" id="<?= $esc($tileCategory['dom_id']) ?>"><?= $esc($tileCategory['label']) ?></h3>
+            <h2 class="h3 cms-tiles__heading" id="<?= $esc($tileCategory['dom_id']) ?>"><?= $esc($tileCategory['label']) ?></h2>
             <ul class="cms-tiles__grid">
                 <?php foreach ($tileCategory['tiles'] as $tile): ?>
                     <li class="cms-tiles__cell">

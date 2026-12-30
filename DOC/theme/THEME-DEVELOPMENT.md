@@ -181,6 +181,12 @@ Die Community (`/forum`) rendert der Core über `PublicController::render()`: `T
 - **Pfade relativ zur Website.** Wer in Vorlagen den aufgerufenen Pfad mit festen Pfaden vergleicht (`/sitemap`, `/blog`), nimmt `meridian_site_relative_path()` statt `$_SERVER['REQUEST_URI']`: Bei einer Installation im Unterordner (`SITE_URL` `https://host/cms`) beginnt der Pfad mit `/cms`.
 - **`<time>` mit `datetime`.** Jedes `<time>` des Standard-Themes trägt das Datum im ISO-8601-Format (`meridian_time_datetime_attribute($rohdatum)`), auch bei relativen Angaben („vor 3 Tagen“). Eigene Vorlagen sollten das übernehmen.
 
+### 12. Änderungen für Themes in 4.5.0
+
+- **Englische Texte über den Kern.** `title_en`, `slug_en`, `content_en` und `excerpt_en` von Beiträgen, Seiten und Einträgen entfallen mit 5.0.0. Eigene Abfragen holen die Spalten mit `EnglishTextReader::columns('post', 'p', ['title', 'slug'])`, filtern mit `buildPostAvailabilitySql()` bzw. `buildPageAvailabilitySql()` und blenden die Texte mit `ContentLocalizationService::localizePost()` bzw. `localizePage()` ein. Beispiele: [../plugins/PLUGIN-DEVELOPMENT.md](../plugins/PLUGIN-DEVELOPMENT.md#englische-texte-seit-450).
+- **Meldung.** Nennt eine Abfrage des Themes die Spalten selbst, steht die Fundstelle unter `/admin/diagnose` und einmal am Tag im Protokollkanal `schema.deprecated`.
+- **`cms-default`:** `meridian_build_base_post_content_expression()`, `meridian_build_localized_post_content_expression()` und `meridian_build_legacy_english_only_post_expression()` sind entfallen; sie dienten nur Versionen vor 3.5.0. `meridian_post_locale_availability_expression()` bleibt.
+
 ### Verwandte Dokumente
 
 [README.md](README.md) · [DEVELOPMENT.md](DEVELOPMENT.md) · [COMPONENTS.md](COMPONENTS.md) · [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) · [JAVASCRIPT.md](JAVASCRIPT.md) · [../core/HOOKS-REFERENCE.md](../core/HOOKS-REFERENCE.md)

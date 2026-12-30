@@ -3,8 +3,8 @@
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
  * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
- * Sitzungen, Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und KI-Nutzung (Zähler je Zeitraum und Anbieter, keine
- * Eingaben).
+ * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
+ * KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
  * -Inhalt, Passkey-Schlüssel, Kennungen beim Zahlungsanbieter). Je Abschnitt höchstens MAX_ROWS Zeilen, neueste zuerst;
@@ -50,6 +50,9 @@ final class UserDataExporter
         'security_log' => ['security_log', ['action', 'request_uri', 'ip_address', 'user_agent', 'created_at'], 'user_id = ?', null, 'id'],
         // 4.4.0 (V44-04): Integrationen der API, die das Konto angelegt hat, ohne Geheimnis.
         'api_integrations' => ['api_clients', ['name', 'description', 'kind', 'status', 'created_at'], 'created_by = ?', null, 'id'],
+        // 4.5.0: Arbeitsfassungen, an denen das Konto beteiligt war, ohne Inhalt. Die Nummer steht auch in `editors_json` („[3,7]“).
+        'content_drafts' => ['content_drafts', ['entity_type', 'entity_id', 'locale', 'status', 'created_at', 'updated_at', 'submitted_at'],
+            "(created_by = ? OR updated_by = ? OR submitted_by = ? OR INSTR(REPLACE(REPLACE(REPLACE(REPLACE(editors_json, ' ', ''), '\"', ''), '[', ','), ']', ','), REPLACE(',#,', '#', ?)) > 0)", null, 'id'],
     ];
 
     /**

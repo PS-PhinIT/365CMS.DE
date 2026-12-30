@@ -254,108 +254,15 @@ function cms_admin_pages_normalize_bulk_ids(mixed $ids, mixed $csvIds = ''): arr
     return array_values($normalizedIds);
 }
 
+/** Editor-Daten aus den Eingaben, nach abgelehntem Speichern und beim Sprachwechsel. */
 function cms_admin_pages_build_inline_edit_data(PagesModule $module, array $post): array
 {
-    // Vorlagenfelder vor der Skalar-Bereinigung sichern: nach einem Validierungsfehler oder
-    // Sprachwechsel sollen Auswahl und eingegebene Rohwerte (auch fehlerhaftes JSON) erhalten bleiben.
-    $hasTemplateSelection = array_key_exists('page_template', $post);
-    $rawTemplateMeta = is_array($post['page_meta'] ?? null) ? $post['page_meta'] : [];
-    $post = cms_admin_pages_sanitize_inline_post($post);
-    $id = cms_admin_pages_normalize_positive_id($post['id'] ?? 0);
-    $editData = $module->getEditData($id > 0 ? $id : null);
-    $existingPage = is_object($editData['page'] ?? null) ? (array) $editData['page'] : [];
-    $editorLocale = cms_admin_pages_normalize_editor_locale($post['editor_locale'] ?? ($_GET['lang'] ?? 'de'));
+    // Zusatzfelder der Vorlage ohne die Umwandlung in Text übergeben: Auch fehlerhafte Eingaben bleiben erhalten.
+    $templateMeta = is_array($post['page_meta'] ?? null) ? ['page_meta' => $post['page_meta']] : [];
+    $post = $templateMeta + cms_admin_pages_sanitize_inline_post($post);
+    $post['id'] = cms_admin_pages_normalize_positive_id($post['id'] ?? 0);
 
-    $contentUpdatedAt = trim((string) ($existingPage['content_updated_at'] ?? ''));
-    $contentUpdatedDate = trim((string) ($post['content_updated_date'] ?? ''));
-    $contentUpdatedTime = trim((string) ($post['content_updated_time'] ?? ''));
-
-    if ($contentUpdatedDate !== '') {
-        $contentUpdatedAt = $contentUpdatedDate . ' ' . ($contentUpdatedTime !== '' ? $contentUpdatedTime : '00:00') . ':00';
-    }
-
-    $draftPage = array_merge($existingPage, [
-        'id' => $id > 0 ? $id : (int) ($existingPage['id'] ?? 0),
-        'title' => (string) ($post['title'] ?? ($existingPage['title'] ?? '')),
-        'title_en' => (string) ($post['title_en'] ?? ($existingPage['title_en'] ?? '')),
-        'slug' => (string) ($post['slug'] ?? ($existingPage['slug'] ?? '')),
-        'slug_en' => (string) ($post['slug_en'] ?? ($existingPage['slug_en'] ?? '')),
-        'status' => (string) ($post['status'] ?? ($existingPage['status'] ?? 'draft')),
-        'content' => $post['content'] ?? ($existingPage['content'] ?? ''),
-        'content_en' => $post['content_en'] ?? ($existingPage['content_en'] ?? ''),
-        'hide_title' => !empty($post['hide_title']) ? 1 : 0,
-        'show_title_toc' => !empty($post['show_title_toc']) ? 1 : 0,
-        'category_id' => cms_admin_pages_normalize_positive_id($post['category_id'] ?? ($existingPage['category_id'] ?? 0)),
-        'featured_image' => (string) ($post['featured_image'] ?? ($existingPage['featured_image'] ?? '')),
-        'meta_title' => (string) ($post['meta_title'] ?? ($existingPage['meta_title'] ?? '')),
-        'meta_description' => (string) ($post['meta_description'] ?? ($existingPage['meta_description'] ?? '')),
-        'content_updated_at' => $contentUpdatedAt,
-        'page_template' => (string) ($post['page_template'] ?? $existingPage['page_template'] ?? 'default'),
-        'page_meta_json' => is_array($post['page_meta'] ?? null)
-            ? json_encode($post['page_meta'], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-            : ($existingPage['page_meta_json'] ?? null),
-    ]);
-
-    if ($editorLocale === 'en') {
-        $draftPage['title'] = (string) ($existingPage['title'] ?? '');
-        $draftPage['slug'] = (string) ($existingPage['slug'] ?? '');
-        $draftPage['content'] = $existingPage['content'] ?? '';
-    } else {
-        $draftPage['title_en'] = (string) ($existingPage['title_en'] ?? $draftPage['title_en'] ?? '');
-        $draftPage['slug_en'] = (string) ($existingPage['slug_en'] ?? $draftPage['slug_en'] ?? '');
-        $draftPage['content_en'] = $existingPage['content_en'] ?? ($draftPage['content_en'] ?? '');
-    }
-
-    // Eigene Felder (V44-01): gültige Eingaben für Vorschau und Sprachwechsel, Rohwerte für das erneut gezeigte Formular.
-    $customFields = \CMS\Services\Content\CustomFields\CustomFieldService::class;
-    if (cms_admin_pages_scalar_string($post[$customFields::FIELD_PRESENT] ?? '') === '1') {
-        $draftPage[$customFields::COLUMN] = $customFields::getInstance()->applyInput('page', $post, isset($existingPage[$customFields::COLUMN]) ? (string) $existingPage[$customFields::COLUMN] : null, false, true)['json'];
-        $draftPage['custom_fields_form'] = is_array($post[$customFields::FIELD_VALUES] ?? null) ? $post[$customFields::FIELD_VALUES] : [];
-    }
-
-    // Redaktionskalender: eingegebenes „Geplantes Datum“ nach einem abgelehnten Speichervorgang erhalten.
-    if (array_key_exists('planned_date', $post)) {
-        $draftPage['planned_date'] = trim((string) $post['planned_date']);
-        $draftPage['planned_time'] = trim((string) ($post['planned_time'] ?? ''));
-    }
-
-    if ($hasTemplateSelection) {
-        $templateValue = preg_replace('/[^a-z0-9_-]/i', '', cms_admin_pages_scalar_string($post['page_template'] ?? '')) ?? '';
-        $templateMeta = [];
-        foreach ($rawTemplateMeta as $metaKey => $metaValue) {
-            $metaKey = preg_replace('/[^a-z0-9_-]/i', '', (string) $metaKey) ?? '';
-            if ($metaKey === '') {
-                continue;
-            }
-            $templateMeta[$metaKey] = is_scalar($metaValue) ? (string) $metaValue : (is_array($metaValue) ? $metaValue : '');
-        }
-        $draftPage['page_template'] = $templateValue !== '' ? $templateValue : 'default';
-        $draftPage['page_meta_json'] = $templateMeta !== []
-            ? (json_encode($templateMeta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) ?: null)
-            : null;
-    }
-
-    $editData['page'] = (object) $draftPage;
-    $editData['seoMeta'] = array_merge(is_array($editData['seoMeta'] ?? null) ? $editData['seoMeta'] : [], [
-        'focus_keyphrase' => (string) ($post['focus_keyphrase'] ?? ''),
-        'keywords' => (string) ($post['keywords'] ?? ''),
-        'canonical_url' => (string) ($post['canonical_url'] ?? ''),
-        'robots_index' => !empty($post['robots_index']),
-        'robots_follow' => !empty($post['robots_follow']),
-        'og_title' => (string) ($post['og_title'] ?? ''),
-        'og_description' => (string) ($post['og_description'] ?? ''),
-        'og_image' => (string) ($post['og_image'] ?? ''),
-        'twitter_title' => (string) ($post['twitter_title'] ?? ''),
-        'twitter_description' => (string) ($post['twitter_description'] ?? ''),
-        'twitter_image' => (string) ($post['twitter_image'] ?? ''),
-        'twitter_card' => (string) ($post['twitter_card'] ?? 'summary_large_image'),
-        'schema_type' => (string) ($post['schema_type'] ?? 'WebPage'),
-        'sitemap_priority' => (string) ($post['sitemap_priority'] ?? ''),
-        'sitemap_changefreq' => (string) ($post['sitemap_changefreq'] ?? 'weekly'),
-        'hreflang_group' => (string) ($post['hreflang_group'] ?? ''),
-    ]);
-
-    return $editData;
+    return $module->formEditData($post, cms_admin_pages_normalize_editor_locale($post['editor_locale'] ?? ($_GET['lang'] ?? 'de')));
 }
 
 function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null): array

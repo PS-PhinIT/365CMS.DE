@@ -82,7 +82,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
     <div class="row g-4">
         <div class="col-lg-6">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_linking') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_linking') ?></h2></div>
                 <div class="card-body">
                     <?= $kbSwitch('enable_autolink', 'knowledgebase.admin.set_autolink') ?>
                     <?= $kbSwitch('enable_output_buffer', 'knowledgebase.admin.set_output_buffer') ?>
@@ -96,7 +96,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
         </div>
         <div class="col-lg-6">
             <div class="card h-100">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_navigation') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_navigation') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-12"><?= $kbSwitch('show_nav_link', 'knowledgebase.admin.set_nav_link') ?></div>
                     <div class="col-sm-6"><?= $kbText('nav_label', 'knowledgebase.admin.set_nav_label', 40) ?></div>
@@ -106,7 +106,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
         </div>
         <div class="col-12">
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_archive') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_archive') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-6"><?= $kbText('archive_title', 'knowledgebase.admin.set_archive_title', 120) ?></div>
                     <div class="col-md-6"><?= $kbText('archive_title_en', 'knowledgebase.admin.set_archive_title_en', 120) ?></div>
@@ -125,7 +125,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
         </div>
         <div class="col-12">
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_glossary') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_glossary') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-6"><?= $kbText('glossary_title', 'knowledgebase.admin.set_glossary_title', 120) ?></div>
                     <div class="col-md-6"><?= $kbText('glossary_title_en', 'knowledgebase.admin.set_glossary_title_en', 120) ?></div>
@@ -146,7 +146,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
     <div class="row g-4">
         <div class="col-xl-8">
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_layout') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_layout') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-sm-4"><?= $kbNum('content_max_width', 'knowledgebase.admin.set_content_width', 720, 1600, 'px') ?></div>
                     <div class="col-sm-4"><?= $kbNum('sidebar_width', 'knowledgebase.admin.set_sidebar_width', 220, 420, 'px') ?></div>
@@ -154,7 +154,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
                 </div>
             </div>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_colors') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_colors') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-sm-6 col-lg-4"><?= $kbColor('design_accent_color', 'knowledgebase.admin.set_color_accent', '#0D9488') ?></div>
                     <div class="col-sm-6 col-lg-4"><?= $kbColor('design_accent_hover_color', 'knowledgebase.admin.set_color_accent_hover', '#0F766E') ?></div>
@@ -165,7 +165,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
                 </div>
             </div>
             <div class="card mb-4">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_overview') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_overview') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-sm-6 col-lg-4"><?= $kbSelect('archive_hero_style', 'knowledgebase.admin.set_hero_style') ?></div>
                     <div class="col-sm-6 col-lg-4"><?= $kbSelect('archive_columns', 'knowledgebase.admin.set_columns') ?></div>
@@ -176,7 +176,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
                 </div>
             </div>
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.set_group_single') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.set_group_single') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-sm-6 col-lg-4"><?= $kbSelect('single_hero_style', 'knowledgebase.admin.set_hero_style') ?></div>
                     <div class="col-sm-6 col-lg-4"><?= $kbSelect('single_section_style', 'knowledgebase.admin.set_section_style') ?></div>
@@ -194,12 +194,12 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
         </div>
         <div class="col-xl-4">
             <div class="card admin-knowledgebase-sticky">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.preview_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.preview_title') ?></h2></div>
                 <div class="card-body">
                     <div class="admin-kb-preview" data-kb-preview-box>
                         <div class="admin-kb-preview__card">
                             <p class="admin-kb-preview__eyebrow"><?= $kbT('knowledgebase.admin.page_title') ?></p>
-                            <h4><?= $kbT('knowledgebase.admin.preview_entry') ?></h4>
+                            <h3 class="h4"><?= $kbT('knowledgebase.admin.preview_entry') ?></h3>
                             <p><?= $kbT('knowledgebase.admin.preview_text') ?></p>
                             <span class="admin-kb-preview__link"><?= $kbT('knowledgebase.admin.preview_link') ?></span>
                         </div>
@@ -225,7 +225,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
     <div class="card mb-4">
         <div class="card-header">
             <div>
-                <h3 class="card-title"><?= $kbT('knowledgebase.admin.packages_title') ?></h3>
+                <h2 class="card-title"><?= $kbT('knowledgebase.admin.packages_title') ?></h2>
                 <p class="card-subtitle mb-0"><?= $kbT('knowledgebase.admin.packages_hint') ?></p>
             </div>
             <?php if ($kbPackages !== []): ?>
@@ -267,7 +267,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
     </div>
     <div class="card">
         <div class="card-header">
-            <h3 class="card-title"><?= $kbT('knowledgebase.admin.template_title') ?></h3>
+            <h2 class="card-title"><?= $kbT('knowledgebase.admin.template_title') ?></h2>
             <?php if (!empty($kbData['template_available'])): ?>
                 <div class="card-actions"><a class="btn" href="<?= $kbE(KnowledgebaseModule::url(['download' => 'csv-template'])) ?>"><i class="ti ti-download me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.template_download') ?></a></div>
             <?php endif; ?>
@@ -307,7 +307,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
     <div class="row g-4">
         <div class="col-lg-6">
             <div class="card">
-                <div class="card-header"><h3 class="card-title"><?= $kbT('knowledgebase.admin.info_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title"><?= $kbT('knowledgebase.admin.info_title') ?></h2></div>
                 <div class="card-body">
                     <dl class="row mb-0">
                         <?php foreach ($kbInfo as $kbLabel => $kbValue): ?>
@@ -321,7 +321,7 @@ $kbHidden = '<input type="hidden" name="csrf_token" value="' . $kbE($csrfToken) 
         </div>
         <div class="col-lg-6">
             <div class="card border-danger">
-                <div class="card-header"><h3 class="card-title text-danger"><?= $kbT('knowledgebase.admin.reset_title') ?></h3></div>
+                <div class="card-header"><h2 class="card-title text-danger"><?= $kbT('knowledgebase.admin.reset_title') ?></h2></div>
                 <div class="card-body">
                     <p><?= $kbT('knowledgebase.admin.reset_hint') ?></p>
                     <div class="d-flex flex-wrap gap-2">

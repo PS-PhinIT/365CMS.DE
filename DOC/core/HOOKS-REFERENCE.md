@@ -137,6 +137,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Hook | Typ | Argumente |
 |---|---|---|
 | `cms_admin_menu` | Action | keine (Menüs mit `add_menu_page()`/`add_submenu_page()` registrieren) |
+| `cms_admin_commands` (`AdminMenu\CommandCatalog::FILTER`) | Filter | `array $commands (leer), array $context` (`user_id`, `locale`); seit 4.5.0: weitere Einträge der Befehlspalette (Strg+K). Je Eintrag `id` (Kleinbuchstaben, Ziffern, `. _ : -`), `label`, `url` und optional `group` (`actions` oder `pages`), `hint`, `icon` (Tabler-Name), `keywords`. Nur Adressen der eigenen Website, die das Konto öffnen darf; der Rest entfällt ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#13-befehlspalette)) |
 | `cms_plugin_admin_page_fallback` (`AdminRouter::PLUGIN_ADMIN_FALLBACK_FILTER`) | Filter | `null, $plugin, $page`; Rückgabe `['title' => …, 'callback' => callable]` für eine Plugin-Adminseite ohne Menüeintrag (seit 4.3.6, ersetzt die festen Fallbacks der M365-Plugins) |
 | `cms_admin_menu_preferred_parents` | Filter | `$parents` (Menü-Slug ⇒ [Profil ⇒ Gruppen-ID]); **ohne Wirkung** seit „Aktive Plugins“ (nur Kompatibilität), ergänzt `cms_admin_menu_set_preferred_parent()` ([ADMIN-MENU.md](../admin/ADMIN-MENU.md#4-plugin-menüs-im-abschnitt-aktive-plugins)) |
 | `admin_head` / `admin_body_end` | Action | keine (Admin-Layout) |

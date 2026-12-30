@@ -90,7 +90,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Seiten &amp; Beiträge</div>
-                <h2 class="page-title mb-1">Beitrags-Kategorien</h2>
+                <h1 class="page-title mb-1">Beitrags-Kategorien</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int) ($counts['total'] ?? 0); ?> Kategorien</span>
                     <span><?php echo (int) ($counts['assigned_posts'] ?? 0); ?> Beitragszuweisungen</span>
@@ -151,7 +151,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
                           data-confirm-status-class="bg-danger"></form>
                     <div class="card-header">
                         <div>
-                            <h3 class="card-title content-entity-card-title">Vorhandene Kategorien</h3>
+                            <h2 class="card-title content-entity-card-title">Vorhandene Kategorien</h2>
                             <p class="content-entity-card-subtitle">Ausgewählte Kategorien können gesammelt gelöscht werden; bei Beitragsbezug ist eine Ersatzkategorie Pflicht.</p>
                         </div>
                     </div>
@@ -240,7 +240,7 @@ $panelStateJson = htmlspecialchars((string) json_encode($panelState, JSON_UNESCA
         <input type="hidden" name="cat_id" value="<?php echo $editCategoryId; ?>" data-taxonomy-field="cat_id">
         <input type="hidden" name="replacement_category_id" value="<?php echo $editCategoryReplacementId; ?>" data-taxonomy-field="replacement_category_id">
         <div class="taxonomy-slide-panel__header">
-            <h3 class="card-title mb-0" data-taxonomy-title><?php echo $isEditing ? 'Kategorie bearbeiten' : 'Neue Kategorie anlegen'; ?></h3>
+            <h2 class="card-title mb-0" data-taxonomy-title><?php echo $isEditing ? 'Kategorie bearbeiten' : 'Neue Kategorie anlegen'; ?></h2>
             <button type="button" class="btn btn-icon btn-ghost-secondary" data-taxonomy-close aria-label="Schließen">
                 <i class="ti ti-x" style="font-size:18px;" aria-hidden="true"></i>
             </button>

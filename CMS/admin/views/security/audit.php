@@ -21,7 +21,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Sicherheit</div>
-                <h2 class="page-title">Sicherheits-Audit</h2>
+                <h1 class="page-title">Sicherheits-Audit</h1>
             </div>
         </div>
     </div>
@@ -112,7 +112,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
     <div class="card-header">
         <div class="card-title-wrap">
             <p class="card-eyebrow">Datenschutz</p>
-            <h3 class="card-title">Aufbewahrung der Protokolle</h3>
+            <h2 class="card-title">Aufbewahrung der Protokolle</h2>
             <div class="card-title-meta">Aktivitäts- und Audit-Protokoll enthalten IP-Adressen und Nutzerbezug. Standard: keine automatische Löschung (Nachweispflicht). Die Frist gehört ins Verarbeitungsverzeichnis.</div>
         </div>
     </div>
@@ -141,7 +141,7 @@ $statusBadge = ['ok' => 'bg-success', 'warning' => 'bg-warning', 'critical' => '
     <div class="card-header">
         <div class="card-title-wrap">
             <p class="card-eyebrow">Checks</p>
-            <h3 class="card-title">Sicherheitsprüfungen</h3>
+            <h2 class="card-title">Sicherheitsprüfungen</h2>
             <div class="card-title-meta">Kritische, warnende und bestandene Prüfungen in einer kompakten Matrix.</div>
         </div>
     </div>
@@ -186,7 +186,7 @@ $fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'G
     <div class="card-header">
         <div class="card-title-wrap">
             <p class="card-eyebrow">Integrität</p>
-            <h3 class="card-title">Dateien gegen das Release prüfen</h3>
+            <h2 class="card-title">Dateien gegen das Release prüfen</h2>
             <div class="card-title-meta">Vergleicht alle Dateien des CMS mit den Prüfsummen des installierten Release und sucht fremde ausführbare Dateien. Läuft auch täglich über den Cron.</div>
         </div>
     </div>
@@ -254,7 +254,7 @@ $fileKinds = ['changed' => 'Geändert', 'missing' => 'Fehlt', 'unexpected' => 'G
     <div class="card-header">
         <div class="card-title-wrap">
             <p class="card-eyebrow">Historie</p>
-            <h3 class="card-title">Audit-Log (letzte 50 Einträge)</h3>
+            <h2 class="card-title">Audit-Log (letzte 50 Einträge)</h2>
             <div class="card-title-meta">Read-only Verlauf sicherheitsrelevanter Änderungen und Ereignisse.</div>
         </div>
     </div>

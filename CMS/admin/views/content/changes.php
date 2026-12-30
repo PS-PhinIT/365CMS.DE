@@ -36,7 +36,7 @@ $ccDate = static function (string $value): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle"><?php echo $ccT('content_changes.pretitle'); ?></div>
-                <h2 class="page-title mb-1"><?php echo $ccT('content_changes.title'); ?></h2>
+                <h1 class="page-title mb-1"><?php echo $ccT('content_changes.title'); ?></h1>
                 <div class="content-listing-header__meta"><span><?php echo $ccT('content_changes.total', (int) $ccResult['total']); ?></span></div>
             </div>
         </div>

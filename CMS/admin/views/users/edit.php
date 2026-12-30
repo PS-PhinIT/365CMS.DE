@@ -53,7 +53,7 @@ $roleColors = [
                 </a>
                 <div>
                     <div class="page-pretitle">Benutzer & Gruppen</div>
-                    <h2 class="page-title mb-1"><?php echo $isNew ? 'Neuer Benutzer' : 'Benutzer bearbeiten'; ?></h2>
+                    <h1 class="page-title mb-1"><?php echo $isNew ? 'Neuer Benutzer' : 'Benutzer bearbeiten'; ?></h1>
                     <?php if (!$isNew): ?>
                         <div class="content-listing-header__meta">
                             <span>ID <?php echo $userId; ?></span>
@@ -76,7 +76,7 @@ $roleColors = [
 
         <div class="cms-admin-info-box mb-3" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title"><?php echo $isNew ? 'Neues Benutzerkonto' : 'Benutzerprofil bearbeiten'; ?></h3>
+                <h2 class="h3 cms-admin-info-box__title"><?php echo $isNew ? 'Neues Benutzerkonto' : 'Benutzerprofil bearbeiten'; ?></h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/groups" class="btn btn-sm btn-outline-secondary">Gruppen</a>
                     <a href="/admin/roles" class="btn btn-sm btn-outline-secondary">Rollen</a>
@@ -97,7 +97,7 @@ $roleColors = [
                 <div class="col-lg-8">
                     <!-- Account-Daten -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Kontodaten</h3></div>
+                        <div class="card-header"><h2 class="card-title">Kontodaten</h2></div>
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-6">
@@ -136,7 +136,7 @@ $roleColors = [
 
                     <!-- Persönliche Daten -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Persönliche Daten</h3></div>
+                        <div class="card-header"><h2 class="card-title">Persönliche Daten</h2></div>
                         <div class="card-body">
                             <div class="row g-3">
                                 <div class="col-md-6">
@@ -155,7 +155,7 @@ $roleColors = [
                 <div class="col-lg-4">
                     <!-- Rolle & Status -->
                     <div class="card mb-3">
-                        <div class="card-header"><h3 class="card-title">Rolle & Status</h3></div>
+                        <div class="card-header"><h2 class="card-title">Rolle & Status</h2></div>
                         <div class="card-body">
                             <div class="mb-3">
                                 <label class="form-label" for="role">Rolle</label>
@@ -258,7 +258,7 @@ $roleColors = [
                     <?php if (!$isNew): ?>
                     <!-- Info -->
                     <div class="card">
-                        <div class="card-header"><h3 class="card-title">Info</h3></div>
+                        <div class="card-header"><h2 class="card-title">Info</h2></div>
                         <div class="card-body">
                             <dl class="row mb-0">
                                 <dt class="col-5">Registriert</dt>
@@ -271,7 +271,7 @@ $roleColors = [
 
                     <div class="card mt-3">
                         <div class="card-header">
-                            <h3 class="card-title">Sicherheitsereignisse</h3>
+                            <h2 class="card-title">Sicherheitsereignisse</h2>
                         </div>
                         <div class="card-body p-0">
                             <?php if ($securityEventsUnavailable): ?>
@@ -319,7 +319,7 @@ $roleColors = [
                     </div>
 
                     <div class="card mt-3">
-                        <div class="card-header"><h3 class="card-title mb-0">Sitzungen &amp; API-Tokens</h3></div>
+                        <div class="card-header"><h2 class="card-title mb-0">Sitzungen &amp; API-Tokens</h2></div>
                         <div class="card-body">
                             <p class="text-secondary mb-3">Meldet den Benutzer auf allen Geräten ab und macht ausgestellte API-Tokens ungültig, ohne das Passwort zu ändern – etwa bei Verdacht auf eine übernommene Sitzung.</p>
                             <button type="submit" form="revokeSessionsForm" class="btn btn-outline-warning w-100">Überall abmelden</button>
@@ -327,7 +327,7 @@ $roleColors = [
                     </div>
 
                     <div class="card border-danger-subtle mt-3">
-                        <div class="card-header"><h3 class="card-title text-danger mb-0">Benutzer dauerhaft löschen</h3></div>
+                        <div class="card-header"><h2 class="card-title text-danger mb-0">Benutzer dauerhaft löschen</h2></div>
                         <div class="card-body">
                             <p class="text-secondary mb-3">Der Benutzer wird <strong>vollständig entfernt</strong>. Diese Aktion ist dauerhaft und kann nicht rückgängig gemacht werden.</p>
                             <button

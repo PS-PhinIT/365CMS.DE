@@ -245,7 +245,9 @@ T::run('THEME-20/THEME-21/THEME-16/PERF-10/THEME-07/THEME-15: Vorlagen und Abfra
         T::check($code !== '' && !str_contains($code, 'getPageBySlug') && str_contains($code, 'meridian_published_page_available('), "$name(): leichte Existenzprüfung statt getPageBySlug()");
     }
     $slugs = preg_match('/^function meridian_published_page_slugs\(.*?^\}$/ms', $functions, $m) === 1 ? $m[0] : '';
-    T::check(str_contains($slugs, 'SELECT slug, slug_en FROM') && str_contains($slugs, 'siteContentVersion()'), 'eine Abfrage ohne Inhaltsspalten, gecacht mit siteContentVersion');
+    // 4.5.0: Die Abfrage selbst steht im Kern (Verhalten prüft die Suite locale-columns).
+    $reader = (string) file_get_contents(ABSPATH . 'core/Services/Content/Translation/EnglishTextReader.php');
+    T::check(str_contains($reader, 'SELECT slug, slug_en FROM') && str_contains($slugs, 'EnglishTextReader::publishedPageSlugs(') && !str_contains($slugs, 'SELECT ') && str_contains($slugs, 'siteContentVersion()'), 'eine Abfrage ohne Inhaltsspalten, gecacht mit siteContentVersion');
 
     foreach (['header.php', 'footer.php'] as $template) {
         T::check(str_contains(themeAp13Source($template), "trim((string) meridian_setting('header', 'logo_text', '')) ?: "), "$template: leerer Logo-Text fällt auf den Seitennamen zurück");

@@ -69,7 +69,7 @@ $failure = static function (mixed $result): ?string {
         <div class="row g-2 align-items-center">
             <div class="col">
                 <div class="page-pretitle">Community</div>
-                <h2 class="page-title"><?= $e(CommunityAdminModule::sectionTitle($cs)) ?></h2>
+                <h1 class="page-title"><?= $e(CommunityAdminModule::sectionTitle($cs)) ?></h1>
             </div>
             <div class="col-auto ms-auto">
                 <a class="btn" href="/<?= $e(Settings::getInstance()->string('base_path')) ?>" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $e(I18n::t('community.admin.common.open_forum')) ?></a>
@@ -113,7 +113,7 @@ $failure = static function (mixed $result): ?string {
         </div>
         <?php if (!empty($cd['recount_hint'])): ?>
             <div class="alert alert-warning">
-                <h4 class="alert-title"><?= $e(I18n::t('community.admin.overview.recount_title')) ?></h4>
+                <h2 class="h4 alert-title"><?= $e(I18n::t('community.admin.overview.recount_title')) ?></h2>
                 <p><?= str_replace('{command}', '<code>php cli.php community:recount</code>', $e(I18n::t('community.admin.overview.recount_text'))) ?></p>
                 <?php if ($can('community.manage')): ?>
                     <?= $formOpen('dismiss_recount_hint') ?><button type="submit" class="btn btn-sm"><?= $e(I18n::t('community.admin.overview.recount_dismiss')) ?></button></form>
@@ -124,7 +124,7 @@ $failure = static function (mixed $result): ?string {
             <div class="alert alert-info"><?= $e(I18n::t('community.admin.overview.oldest', ['date' => $date($cd['queue']['oldest_at'])])) ?></div>
         <?php endif; ?>
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.overview.setup')) ?></h3></div>
+            <div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.overview.setup')) ?></h2></div>
             <div class="list-group list-group-flush">
                 <?php foreach ((array) ($cd['checklist'] ?? []) as $item): ?>
                     <a class="list-group-item list-group-item-action d-flex align-items-center gap-2" href="<?= $e($item['link']) ?>">
@@ -179,7 +179,7 @@ $failure = static function (mixed $result): ?string {
         <?php endforeach; ?>
     </div>
     <?php if (is_array($detail)): ?>
-        <div class="card mb-4"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.reports.detail_heading', ['type' => $detail['target_type'], 'id' => (int) $detail['target_id']])) ?></h3></div>
+        <div class="card mb-4"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.reports.detail_heading', ['type' => $detail['target_type'], 'id' => (int) $detail['target_id']])) ?></h2></div>
         <div class="card-body">
             <?php if ($failure($detail) !== null): ?>
                 <div class="alert alert-warning mb-0"><?= $e($failure($detail)) ?></div>
@@ -294,7 +294,7 @@ $failure = static function (mixed $result): ?string {
 
 <?php elseif ($cs === 'sanctions'): ?>
     <?php $result = (array) ($cd['result'] ?? []); ?>
-    <div class="card mb-4"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.sanctions.heading')) ?></h3></div><div class="card-body">
+    <div class="card mb-4"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.sanctions.heading')) ?></h2></div><div class="card-body">
         <?= $formOpen('ban') ?>
             <div><label class="form-label" for="bn-user"><?= $e(I18n::t('community.admin.sanctions.user_id')) ?></label><input class="form-control" id="bn-user" type="number" min="1" name="user_id" required></div>
             <div><label class="form-label" for="bn-scope"><?= $e(I18n::t('community.admin.sanctions.scope')) ?></label>
@@ -421,7 +421,7 @@ $failure = static function (mixed $result): ?string {
     <p class="text-secondary"><?= $e(I18n::t('community.admin.structure.hint')) ?></p>
 
     <?= $reorderForm('category', 'all') ?>
-    <div class="card mb-4"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.structure.categories')) ?></h3></div><div class="list-group list-group-flush">
+    <div class="card mb-4"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.structure.categories')) ?></h2></div><div class="list-group list-group-flush">
         <?php foreach ($categories as $category): ?>
             <div class="list-group-item" data-cc-sort="category:all" data-id="<?= (int) $category['id'] ?>">
                 <div class="d-flex flex-wrap gap-2 align-items-end">
@@ -446,7 +446,7 @@ $failure = static function (mixed $result): ?string {
     </div></div>
 
     <?php foreach (array_unique(array_map($forumGroup, $forums)) as $group): ?><?= $reorderForm('forum', $group) ?><?php endforeach; ?>
-    <div class="card mb-4"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.common.forums')) ?></h3></div><div class="list-group list-group-flush">
+    <div class="card mb-4"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.common.forums')) ?></h2></div><div class="list-group list-group-flush">
         <?php foreach ($forums as $forum): ?>
             <div class="list-group-item" data-cc-sort="forum:<?= $e($forumGroup($forum)) ?>" data-id="<?= (int) $forum['id'] ?>">
                 <div class="d-flex flex-wrap gap-2 align-items-start">
@@ -547,7 +547,7 @@ $failure = static function (mixed $result): ?string {
                 $modChildren = $modChildren && !empty($moderator['include_children']);
             }
             ?>
-            <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.permissions.moderators')) ?></h3></div><div class="card-body">
+            <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.permissions.moderators')) ?></h2></div><div class="card-body">
                 <label class="form-label" for="pm-mods"><?= $e(I18n::t('community.admin.permissions.moderators_label')) ?></label>
                 <input class="form-control mb-2" id="pm-mods" name="moderators" value="<?= $e(implode(' ', $modTokens)) ?>" placeholder="u12 u40 g3">
                 <label class="form-check"><input class="form-check-input" type="checkbox" name="mod_children" value="1"<?= $modChildren ? ' checked' : '' ?>><span class="form-check-label"><?= $e(I18n::t('community.admin.permissions.children')) ?></span></label>
@@ -577,7 +577,7 @@ $failure = static function (mixed $result): ?string {
         <?php endforeach; ?>
         </tbody>
     </table></div></div>
-    <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.ranks.new')) ?></h3></div><div class="card-body">
+    <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.ranks.new')) ?></h2></div><div class="card-body">
         <?= $formOpen('save_rank') ?>
             <div><label class="form-label" for="rk-title"><?= $e(I18n::t('community.admin.common.title')) ?></label><input class="form-control" id="rk-title" name="title" required maxlength="60"></div>
             <div><label class="form-label" for="rk-en"><?= $e(I18n::t('community.admin.ranks.title_en')) ?></label><input class="form-control" id="rk-en" name="title_en" maxlength="60"></div>
@@ -646,7 +646,7 @@ $failure = static function (mixed $result): ?string {
         <input type="hidden" name="csrf_token" value="<?= $e($csrfToken) ?>">
         <input type="hidden" name="action" value="save_settings">
         <?php foreach ($groups as $title => $keys): ?>
-            <div class="card"><div class="card-header"><h3 class="card-title"><?= $e($title) ?></h3></div><div class="card-body"><div class="row g-3">
+            <div class="card"><div class="card-header"><h2 class="card-title"><?= $e($title) ?></h2></div><div class="card-body"><div class="row g-3">
                 <?php foreach ($keys as $key): $def = Settings::DEFINITIONS[$key]; ?>
                     <div class="col-md-6 col-xl-4">
                         <?php if ($def['type'] === 'bool'): ?>
@@ -667,7 +667,7 @@ $failure = static function (mixed $result): ?string {
             </div></div></div>
         <?php endforeach; ?>
 
-        <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.settings.limits')) ?></h3></div>
+        <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.settings.limits')) ?></h2></div>
             <div class="card-body"><p class="text-secondary"><?= $e(I18n::t('community.admin.settings.limits_hint')) ?></p></div>
             <div class="table-responsive"><table class="table table-vcenter card-table">
                 <thead><tr><th scope="col"><?= $e(I18n::t('community.admin.settings.level')) ?></th><?php foreach ($limitLabels as $label): ?><th scope="col"><?= $e($label) ?></th><?php endforeach; ?></tr></thead>
@@ -681,7 +681,7 @@ $failure = static function (mixed $result): ?string {
                 </tbody>
             </table></div></div>
 
-        <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.settings.default_perms')) ?></h3></div>
+        <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.settings.default_perms')) ?></h2></div>
             <div class="table-responsive"><table class="table table-vcenter card-table">
                 <thead><tr><th scope="col"><?= $e(I18n::t('community.admin.settings.permission')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.settings.guest')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.member')) ?></th></tr></thead>
                 <tbody>
@@ -694,7 +694,7 @@ $failure = static function (mixed $result): ?string {
                 </tbody>
             </table></div></div>
 
-        <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.settings.reactions_attachments')) ?></h3></div><div class="card-body">
+        <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.settings.reactions_attachments')) ?></h2></div><div class="card-body">
             <fieldset class="mb-3"><legend class="form-label"><?= $e(I18n::t('community.admin.settings.allowed_reactions')) ?></legend>
                 <?php foreach (Settings::REACTION_KEYS as $reaction): ?>
                     <label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="reaction_set[]" value="<?= $e($reaction) ?>"<?= in_array($reaction, (array) ($values['reaction_set'] ?? []), true) ? ' checked' : '' ?>><span class="form-check-label"><?= $e($reaction) ?></span></label>
@@ -707,7 +707,7 @@ $failure = static function (mixed $result): ?string {
             </fieldset>
         </div></div>
 
-        <div class="card"><div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.settings.word_filter')) ?></h3></div><div class="card-body"><div class="row g-3">
+        <div class="card"><div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.settings.word_filter')) ?></h2></div><div class="card-body"><div class="row g-3">
             <?php foreach (['block' => I18n::t('community.admin.settings.wf.block'), 'review' => I18n::t('community.admin.settings.wf.review'), 'replace' => I18n::t('community.admin.settings.wf.replace')] as $list => $label): ?>
                 <div class="col-md-4"><label class="form-label" for="wf_<?= $e($list) ?>"><?= $e(I18n::t('community.admin.settings.wf.label', ['label' => $label])) ?></label>
                     <textarea class="form-control" id="wf_<?= $e($list) ?>" name="wf_<?= $e($list) ?>" rows="6"><?= $e(implode("\n", (array) ($values['word_filter'][$list] ?? []))) ?></textarea></div>
@@ -723,7 +723,7 @@ $failure = static function (mixed $result): ?string {
     $keepDays = (int) ($cd['export_keep_days'] ?? 30);
     ?>
     <div class="card mt-4" id="community-exports">
-        <div class="card-header"><h3 class="card-title"><?= $e(I18n::t('community.admin.settings.exports_heading')) ?></h3></div>
+        <div class="card-header"><h2 class="card-title"><?= $e(I18n::t('community.admin.settings.exports_heading')) ?></h2></div>
         <div class="card-body">
             <p class="text-secondary mb-0"><?= $e(I18n::t('community.admin.settings.exports_hint', ['days' => $keepDays])) ?></p>
         </div>

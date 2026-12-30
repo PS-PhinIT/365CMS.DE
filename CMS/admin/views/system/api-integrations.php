@@ -109,7 +109,7 @@ $apiFields = static function (?ApiClient $client) use ($apiE, $apiTypes, $apiLoc
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
         <div class="page-pretitle">System</div>
-        <h2 class="page-title">API-Integrationen</h2>
+        <h1 class="page-title">API-Integrationen</h1>
     </div>
 </div>
 
@@ -140,7 +140,7 @@ $apiFields = static function (?ApiClient $client) use ($apiE, $apiTypes, $apiLoc
                     ?>
                     <div class="card mb-4">
                         <div class="card-header">
-                            <h3 class="card-title"><?= $apiE($apiClient->name) ?></h3>
+                            <h2 class="card-title"><?= $apiE($apiClient->name) ?></h2>
                             <div class="card-actions"><span class="badge <?= $apiBadge ?>"><?= $apiStatus ?></span></div>
                         </div>
                         <div class="card-body">
@@ -188,7 +188,7 @@ $apiFields = static function (?ApiClient $client) use ($apiE, $apiTypes, $apiLoc
             <div class="col-xl-5">
                 <form method="post" action="/admin/api-integrations" class="card mb-4">
                     <?= $apiHidden('settings') ?>
-                    <div class="card-header"><h3 class="card-title">Verwaltete API</h3></div>
+                    <div class="card-header"><h2 class="card-title">Verwaltete API</h2></div>
                     <div class="card-body">
                         <label class="form-check form-switch mb-2">
                             <input type="checkbox" class="form-check-input" name="enabled" value="1"<?= $apiEnabled ? ' checked' : '' ?>>
@@ -201,7 +201,7 @@ $apiFields = static function (?ApiClient $client) use ($apiE, $apiTypes, $apiLoc
 
                 <form method="post" action="/admin/api-integrations" class="card mb-4">
                     <?= $apiHidden('create') ?>
-                    <div class="card-header"><h3 class="card-title">Neue Integration</h3></div>
+                    <div class="card-header"><h2 class="card-title">Neue Integration</h2></div>
                     <div class="card-body">
                         <fieldset class="mb-3">
                             <legend class="form-label">Anmeldung</legend>
@@ -222,7 +222,7 @@ $apiFields = static function (?ApiClient $client) use ($apiE, $apiTypes, $apiLoc
                 </form>
 
                 <div class="card">
-                    <div class="card-header"><h3 class="card-title">Für Entwickler</h3></div>
+                    <div class="card-header"><h2 class="card-title">Für Entwickler</h2></div>
                     <div class="card-body small">
                         <p>Token holen: <code>POST <?= $apiE(ApiRegistry::TOKEN_PATH) ?></code> mit <code>grant_type=client_credentials</code>, <code>client_id</code> und <code>client_secret</code>. Danach bei jeder Anfrage <code>Authorization: Bearer …</code> senden.</p>
                         <p>Ein fester Schlüssel kommt ohne Umweg in dieselbe Kopfzeile. Zugangsdaten in der Adresse lehnt die API ab.</p>

@@ -49,7 +49,7 @@ class GroupsModule
                     ) AS member_count
              FROM {$this->prefix}user_groups g
              LEFT JOIN {$this->prefix}subscription_plans sp ON sp.id = g.plan_id
-             ORDER BY g.is_active DESC, g.name ASC"
+             ORDER BY g.is_active DESC, g.name ASC, g.id ASC"
         ) ?: [];
 
         $groupIds = array_values(array_filter(array_map(

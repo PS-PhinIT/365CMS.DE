@@ -58,18 +58,18 @@ $fdTextarea = static function (string $key) use ($fdSettings, $feedsT, $feedsEsc
                 <div class="col-md-4"><?= $fdInput('per_page', 'number', ['min' => 4, 'max' => 100]) ?></div>
                 <div class="col-md-4"><?= $fdInput('excerpt_length', 'number', ['min' => 50, 'max' => 500]) ?></div>
             </div>
-            <h3 class="mt-4"><?= $feedsT('settings.display') ?></h3>
+            <h2 class="h3 mt-4"><?= $feedsT('settings.display') ?></h2>
             <?php foreach (['show_source', 'show_date', 'show_image', 'show_excerpt', 'open_in_new_tab'] as $fdKey) : ?>
                 <?= $fdBool($fdKey) ?>
             <?php endforeach; ?>
-            <h3 class="mt-4"><?= $feedsT('settings.noise') ?></h3>
+            <h2 class="h3 mt-4"><?= $feedsT('settings.noise') ?></h2>
             <p class="text-secondary small"><?= $feedsT('settings.noise_hint') ?></p>
             <div class="row g-3">
                 <div class="col-md-4"><?= $fdTextarea('noise_exclude_keywords') ?></div>
                 <div class="col-md-4"><?= $fdTextarea('noise_exclude_authors') ?></div>
                 <div class="col-md-4"><?= $fdTextarea('noise_exclude_domains') ?></div>
             </div>
-            <h3 class="mt-4"><?= $feedsT('settings.system') ?></h3>
+            <h2 class="h3 mt-4"><?= $feedsT('settings.system') ?></h2>
             <div class="row g-3">
                 <div class="col-md-4"><?= $fdInput('item_retention_days', 'number', ['min' => 0, 'max' => 365]) ?></div>
                 <div class="col-md-4"><?= $fdInput('log_retention_days', 'number', ['min' => 1, 'max' => 365]) ?></div>

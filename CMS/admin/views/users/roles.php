@@ -93,7 +93,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Benutzer &amp; Gruppen</div>
-                <h2 class="page-title mb-1">Rollen &amp; Rechte</h2>
+                <h1 class="page-title mb-1">Rollen &amp; Rechte</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo count($roles); ?> Rollen</span>
                     <span><?php echo count($customRoles); ?> eigene Rollen</span>
@@ -122,7 +122,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
 
         <div class="cms-admin-info-box mb-4" role="note">
             <div class="cms-admin-info-box__head">
-                <h3 class="cms-admin-info-box__title">Rollenmatrix und Custom-Rechte</h3>
+                <h2 class="h3 cms-admin-info-box__title">Rollenmatrix und Custom-Rechte</h2>
                 <div class="cms-admin-info-box__actions">
                     <a href="/admin/users" class="btn btn-sm btn-outline-secondary">Benutzer</a>
                     <a href="/admin/groups" class="btn btn-sm btn-outline-secondary">Gruppen</a>
@@ -138,7 +138,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
             <div class="col-lg-6">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Eigene Rollen</h3>
+                        <h2 class="card-title">Eigene Rollen</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
@@ -183,7 +183,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
             <div class="col-lg-6">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h3 class="card-title">Eigene Rechte</h3>
+                        <h2 class="card-title">Eigene Rechte</h2>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
@@ -233,7 +233,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
             <div class="card mb-4">
                 <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <div>
-                        <h3 class="card-title mb-0">Rollenvergleich / Capability-Diff</h3>
+                        <h2 class="card-title mb-0">Rollenvergleich / Capability-Diff</h2>
                         <div class="text-secondary small">Read-only Vergleich der aktuell geladenen Rechte-Matrix – ohne Speichern oder Tokenwechsel.</div>
                     </div>
                     <form method="get" action="/admin/roles" class="d-flex flex-wrap align-items-end gap-2" aria-label="Rollenvergleich auswählen">
@@ -285,13 +285,13 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                     <div class="row g-3">
                         <div class="col-lg-6">
                             <div class="border rounded p-3 h-100">
-                                <h4 class="mb-2">Zusätzliche Rechte in <?php echo htmlspecialchars($comparisonFromLabel); ?></h4>
+                                <h3 class="h4 mb-2">Zusätzliche Rechte in <?php echo htmlspecialchars($comparisonFromLabel); ?></h3>
                                 <?php echo $renderCapabilityDiffList(is_array($roleComparison['from_only_by_group'] ?? null) ? $roleComparison['from_only_by_group'] : []); ?>
                             </div>
                         </div>
                         <div class="col-lg-6">
                             <div class="border rounded p-3 h-100">
-                                <h4 class="mb-2">Zusätzliche Rechte in <?php echo htmlspecialchars($comparisonToLabel); ?></h4>
+                                <h3 class="h4 mb-2">Zusätzliche Rechte in <?php echo htmlspecialchars($comparisonToLabel); ?></h3>
                                 <?php echo $renderCapabilityDiffList(is_array($roleComparison['to_only_by_group'] ?? null) ? $roleComparison['to_only_by_group'] : []); ?>
                             </div>
                         </div>
@@ -309,7 +309,7 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
             <div class="card">
                 <div class="card-header d-flex align-items-center justify-content-between">
                     <div>
-                        <h3 class="card-title mb-1">Berechtigungsmatrix</h3>
+                        <h2 class="card-title mb-1">Berechtigungsmatrix</h2>
                         <div class="text-secondary small">
                             Rechte der Rollen können per Klick ausgewählt werden. Administratoren besitzen immer alle Rechte.
                         </div>

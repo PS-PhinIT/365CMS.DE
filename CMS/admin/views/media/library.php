@@ -453,7 +453,7 @@ if ($modifiedFilter !== 'all') {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Medienverwaltung</div>
-                <h2 class="page-title mb-1">Medien</h2>
+                <h1 class="page-title mb-1">Medien</h1>
                 <div class="content-listing-header__meta">
                     <span><?php echo (int)($stats['file_count'] ?? ($diskUsage['count'] ?? 0)); ?> Dateien</span>
                     <span><?php echo (int)($stats['folder_count'] ?? count($folders)); ?> Ordner</span>
@@ -694,7 +694,7 @@ if ($modifiedFilter !== 'all') {
                     <?php if ($hasAdvancedMediaFilters): ?>
                         <div class="cms-admin-info-box mb-0 mt-3" role="status">
                             <div class="cms-admin-info-box__head">
-                                <h3 class="cms-admin-info-box__title">Erweiterte Filter aktiv</h3>
+                                <h2 class="h3 cms-admin-info-box__title">Erweiterte Filter aktiv</h2>
                             </div>
                             <p class="cms-admin-info-box__text">
                                 Dateityp, Endung, Größe und Änderungszeitraum werden serverseitig per Allowlist geprüft.
@@ -705,7 +705,7 @@ if ($modifiedFilter !== 'all') {
                     <?php if ((int)($stats['duplicate_file_count'] ?? 0) > 0): ?>
                         <div class="cms-admin-info-box cms-admin-info-box--warning mb-0 mt-3" role="status">
                             <div class="cms-admin-info-box__head">
-                                <h3 class="cms-admin-info-box__title">Duplikat-Erkennung</h3>
+                                <h2 class="h3 cms-admin-info-box__title">Duplikat-Erkennung</h2>
                             </div>
                             <p class="cms-admin-info-box__text">
                                 <?php echo (int)($stats['duplicate_file_count'] ?? 0); ?> sichtbare Datei(en)

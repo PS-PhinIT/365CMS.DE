@@ -71,7 +71,7 @@ $legalReviewDate = static function (string $value): string {
         <div class="content-listing-header">
             <div>
                 <div class="page-pretitle">Recht</div>
-                <h2 class="page-title mb-1">Legal Sites</h2>
+                <h1 class="page-title mb-1">Legal Sites</h1>
                 <div class="content-listing-header__meta">
                     <span>Bereiche: <?php echo (int) ($stats['areas'] ?? count($tabKeys)); ?></span>
                     <span>Zugewiesen: <?php echo (int) ($stats['assigned_pages'] ?? count(array_filter($assigned))); ?></span>
@@ -167,7 +167,7 @@ $legalReviewDate = static function (string $value): string {
         <div class="card mb-4 admin-content-card">
             <div class="card-header d-flex align-items-center justify-content-between gap-3 flex-wrap">
                 <div>
-                    <h3 class="card-title mb-1">Standardwerte & Generator</h3>
+                    <h2 class="card-title mb-1">Standardwerte & Generator</h2>
                     <div class="text-secondary small">Diese Angaben werden für Impressum, Datenschutz, AGB und Widerrufsbelehrung verwendet.</div>
                     <?php if (!empty($constraints['template_area_count']) || $allowedTemplateTypes !== []): ?>
                         <div class="text-muted small mt-1">
@@ -684,7 +684,7 @@ $legalReviewDate = static function (string $value): string {
                 <div class="card-header d-flex align-items-center justify-content-between">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <?php echo $tabIcons[$key] ?? ''; ?>
-                        <h3 class="card-title mb-0"><?php echo htmlspecialchars($p['label'] ?? ''); ?></h3>
+                        <h2 class="card-title mb-0" id="<?php echo htmlspecialchars($areaId . '-title', ENT_QUOTES); ?>"><?php echo htmlspecialchars($p['label'] ?? ''); ?></h2>
                     </div>
                     <div class="d-flex gap-2 flex-wrap">
                         <?php if ($isAccessibilityArea): ?>
@@ -754,7 +754,7 @@ $legalReviewDate = static function (string $value): string {
                                         id="<?php echo htmlspecialchars($areaId . '-editor', ENT_QUOTES); ?>"
                                         class="editorjs-holder legal-sites-editor__holder"
                                         role="region"
-                                        aria-labelledby="<?php echo htmlspecialchars($areaId . '-label', ENT_QUOTES); ?>"
+                                        aria-labelledby="<?php echo htmlspecialchars($areaId . '-title ' . $areaId . '-label', ENT_QUOTES); ?>"
                                         data-legal-editor
                                         data-legal-editor-input="<?php echo htmlspecialchars($areaId, ENT_QUOTES); ?>"
                                         data-legal-editor-readonly="<?php echo $isAccessibilityArea ? '1' : '0'; ?>"
