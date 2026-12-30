@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Verwaltung & Theme-Marktplatz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
 > **Routen:** `/admin/themes`, `/admin/theme-marketplace` | **Capability:** `manage_settings` | **CSRF-Aktionen:** `admin_themes`, `admin_theme_marketplace`
 
 ## English (summary)

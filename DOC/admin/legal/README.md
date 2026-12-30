@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Recht & Datenschutz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable
 
 ## English (summary)
 

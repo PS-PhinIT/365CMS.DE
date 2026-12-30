@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Status:** Stable | **Schema:** v30
+> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Status:** Stable | **Schema:** v30
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.4.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
+Product version in code: `4.4.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.4.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
+Produktversion im Code: `4.4.3` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v30`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -193,7 +193,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Content functions | `Forms/` (`FormService`, `FormSubmissionService`, `FormUploadService` …), `Downloads/`, `Knowledgebase/` (Repository, Linker, CSV-Pakete, Provider), `Newsletter/` (Repository, Mailer, Dispatcher, Frontend, DSGVO), `Trash/` + `TrashListActions`, `Exchange/` (`ContentExchangeService` + providers), `Search/` (`SearchIndexService`, `SearchTermStatsService`), `ContentChangesService`, `TranslationStatusService`, `Media/ThumbnailRegenerationService`, `Media/MediaLicenseService`, `Legal/AccessibilityStatementService` |
 | System | `AdminToolbarService` (cache, maintenance), `LoginThrottleSettings`, `EnvironmentInfoService`, `DataRetentionService` + `Retention/` |
 | Extension points | `FeatureHooks\Registry`, `BatchJobService`, `PrivateStorageService`, `IntegratedPluginService`, `PluginMigration\PluginMigrator`, `Retention\RetentionRule`, `EditorJs\EditorJsBlockRegistry`, `ContentTypes\ContentTypeRegistry` ([core/CONTENT-TYPE-PROVIDERS.md](core/CONTENT-TYPE-PROVIDERS.md)) |
-| Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Security/StoredSecretKeyReport` (key IDs of stored secrets for the security audit, 4.3.4), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
+| Identity & security | `Security/PasswordPolicyService`, `Security/MfaEnforcementService`, `Security/UpdateSignatureVerifier` + `Security/UpdateTrustAnchors` (signed core updates, 4.2.9), `Security/StoredSecretKeyReport` (key IDs of stored secrets for the security audit, 4.3.4), `PluginGuard`, `Security/{EmergencyAccessService,EmergencyAccessPage,FileIntegrityService,LeakedPasswordService,KnownDeviceService,SbomService}`, `AI/AiRoleAccess` (4.4.3), `Auth/SSO/` (Entra ID), `Routing/SsoRouter` |
 | Media | `Media/AvifDerivativeService`, `Media/AvifRegenerationService`, `Media/ImageOrientation`, `Media/ImagePixelLimit`, `Media/ImageMetadataStripper`, `Media/UploadPathRepairService` (4.3.6), `Media/MediaReferenceRepairService` (4.3.11), `Media/MediaPresentation`, `Media/ChunkedUploadService`, `Media/LocalUploadSource`, `Media/AltTextSuggestionService` (4.4.1), `Links/InternalLinkAdvisor`, `Links/LinkSuggestionMatcher`, `SEO/EntrySchema`, `Content/Translation/{ContentTexts,TranslationGlossary,XliffDocument,XliffExchangeService}` (4.4.2), `Media/WebpConversionService`, `Media/MediaReferenceRewriter` (4.3.7), `Media/MediaUsageIndex`, `Media/MediaReferenceExtractor`, `Media/Usage/` |
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` und `Content/Types/` (4.4.0), `Content/Translation/` (4.4.0), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), `Video/VideoBlock` (4.4.0), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |

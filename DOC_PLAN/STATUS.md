@@ -99,7 +99,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 
 - [x] **4.3.6 ausgeliefert** (28.12.2026, unsigniert): alle 179 Befunde aus dem Audit der Linie 4.3.x ([v4/4.3.6-README.md](v4/4.3.6-README.md)), Theme `cms-default` 1.2.0, Schema v29 (Tabellen `spam_blacklist` und `monitoring_trends`, Spalte `post_tag_rel.sort_at`, Indizes, einmalige Datenübernahmen).
 - [x] Advisory-Gegencheck gegen die GitHub-Advisory-Datenbank (F8-2): erledigt am 28.12.2026, kein gebündeltes Paket betroffen ([v4/4.3.6-ADVISORIES.md](v4/4.3.6-ADVISORIES.md)).
-- [ ] Offen über 4.3.6 hinaus: siehe [v4/4.3.6-README.md](v4/4.3.6-README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; mit 4.4.0 erledigt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4); für 4.4.3 vorgemerkt: KI-Funktionen für Redakteure (F8-8).
+- [ ] Offen über 4.3.6 hinaus: siehe [v4/4.3.6-README.md](v4/4.3.6-README.md#offene-probleme-aus-der-umsetzung) und Changelog 4.3.6, „Bekannte offene Punkte“; mit 4.4.0 erledigt: harte Sperre von `cron.php` als root (F8-5), globale Zeitzone (F8-4); mit 4.4.3 erledigt: KI-Funktionen für weitere Rollen (F8-8).
 
 ### Inhaltsplattform
 
@@ -129,7 +129,7 @@ Diese Punkte sind für 4.4 in [v4/4.4-README.md](v4/4.4-README.md) zusammengefü
 - [x] Vorgriffe auf 5.0 in 4.4.0: V50-64 erledigt; Widerrufs- und Kündigungsfunktion mit E3 erledigt; V50-41 erledigt; V50-07 erledigt (29.12.2026, Suite `edit-lock`) ([v4/4.4-ROADMAP.md](v4/4.4-ROADMAP.md#vorgriffe-auf-50)).
 - [x] 4.4.1 Medien: Fokuspunkt und Zuschnitt, Upload in Teilstücken, Datei ersetzen, Alternativtext-Vorschläge (V50-16 bis V50-19, 29.12.2026, Suite `media-editing`). Offen: Vorschläge mit einem echten KI-Anbieter prüfen.
 - [x] 4.4.2 SEO und Sprachen: Google Consent Mode v2, strukturierte Daten aus Feldern, interne Linkvorschläge, Fachglossar und XLIFF (V50-29, V50-39, V50-40, V50-44, 30.12.2026, Suiten `analytics-consent`, `entry-schema`, `internal-links`, `translation-exchange`). Offen: Test für Rich-Suchergebnisse an einer öffentlichen Seite, XLIFF-Rundlauf mit einem Übersetzungsprogramm.
-- [ ] 4.4.3 Sicherheit.
+- [x] 4.4.3 Sicherheit: Fehlerschutz mit abgesichertem Modus, Dateiprüfung, bekannte Geräte und geleakte Passwörter, Stückliste, KI-Hilfe für weitere Rollen, LDAP-Verzögerung (V50-54, V50-55, V50-56, V50-61, F8-8, 30.12.2026, Suiten `plugin-guard`, `file-integrity`, `known-devices`, `sbom`, `ai-role-access`). Offen: Einstufung nach dem Cyber Resilience Act (rechtlich), Abfrage bei Have I Been Pwned an einer echten Installation, LDAP-Anmeldung gegen ein echtes Verzeichnis.
 
 ### Releases 4.5 bis 5.0
 

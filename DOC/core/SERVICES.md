@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Service-Schicht
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.2 | **Schema:** v30 | **Status:** Stable
+> **Stand:** 2026-12-30 | **Version:** 4.4.3 | **Schema:** v30 | **Status:** Stable
 
 ## English (summary)
 

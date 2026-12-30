@@ -4,6 +4,30 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.4.3] - 2026-12-30
+
+### Hinzugefügt
+- Fehlerschutz für Plugins: Stürzt ein Plugin beim Laden ab, läuft die Seite ohne es weiter. Sperrt es Website oder Adminbereich, pausiert es sich selbst. Es behält seine Einstellungen; *Plugins → Fortsetzen* lädt es wieder. Alarm `plugin.paused`.
+- Abgesicherter Modus unter `/cms-emergency`: zwei Stunden ohne Plugins, nur für die eigene Sitzung. Sperrt ein Plugin die Anmeldung, kommt ein Einmal-Link per Mail. Auf der Konsole `plugin:list`, `plugin:pause`, `plugin:resume` und `plugin:emergency-link`, im Notfall `CMS_SAFE_MODE` in `config/app.php`.
+- *Sicherheits-Audit → Dateien gegen das Release prüfen*: vergleicht alle Dateien des CMS mit den Prüfsummen im Paket und meldet geänderte, fehlende und fremde ausführbare Dateien. Läuft täglich über den Cron, auf der Konsole mit `files:verify`.
+- *Diagnose → Assets*: Stückliste der mitgelieferten Bibliotheken (SBOM) als CycloneDX 1.6, auf der Konsole mit `sbom:export`.
+- Mail bei der Anmeldung von einem neuen Gerät, einstellbar für niemanden, alle Rollen außer *Mitglied* oder alle Konten. Der Mitgliederbereich zeigt die bekannten Geräte unter *Sicherheit*.
+- KI-Hilfe im Editor eigener Inhaltstypen: Kurztext vorschlagen, Kurztext überarbeiten, aus dem Deutschen ins Englische übersetzen, jeweils mit *Rückgängig*.
+- KI-Hilfe für weitere Rollen: Unter *KI-Einstellungen → KI für weitere Rollen* bekommt jede Rolle ein eigenes Tageskontingent. Ohne Kontingent bleibt die KI für sie zu.
+
+### Geändert
+- Neue Passwörter werden mit bekannten Datenlecks verglichen und dort gefundene abgelehnt. Das CMS sendet dafür fünf Zeichen eines Prüfwerts an `api.pwnedpasswords.com`, nie das Passwort. Antwortet der Dienst nicht, gilt das Passwort. Abschaltbar in der Passwort-Richtlinie.
+- KI-Übersetzung: Ist das Kontingent verbraucht, sagt die Meldung das.
+
+### Sicherheit
+- LDAP-Anmeldung: Fehlversuche mit einem Verzeichnisnamen verzögern nicht mehr die Anmeldung eines lokalen Kontos mit demselben Namen.
+
+**Upgrade-Hinweise**
+- Keine Schemaänderung (v30). Beim Update von 4.3.x gelten die Hinweise zu 4.4.0.
+- Neues Cookie `cms_known_device` nach der Anmeldung und neue Verbindung zu `api.pwnedpasswords.com`: beides in Datenschutz- und Cookie-Hinweise aufnehmen oder in den Sicherheitseinstellungen abschalten.
+- Eigene Änderungen an Dateien des CMS meldet die Dateiprüfung nach dem ersten Lauf. Gewollte Änderungen dort bestätigen.
+- Das Recht `use_ai_*` allein öffnet nach dem Update keine KI-Funktion, dafür braucht die Rolle ein Kontingent.
+
 ## [4.4.2] - 2026-12-30
 
 ### Hinzugefügt

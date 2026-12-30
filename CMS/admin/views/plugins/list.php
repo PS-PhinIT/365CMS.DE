@@ -211,7 +211,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                 </a>
                 <?php endif; ?>
                 <div class="text-secondary small">
-                    Ein Plugin, das beim Laden abstürzt oder dreimal in Folge jede Seite abbricht, pausiert sich selbst. Es bleibt eingeschaltet und behält seine Einstellungen.
+                    Stürzt ein Plugin beim Laden ab, läuft die Seite ohne es weiter. Sperrt es Website oder Adminbereich, pausiert es sich selbst. Es bleibt eingeschaltet und behält seine Einstellungen.
                 </div>
                 <a href="/cms-emergency" class="btn btn-outline-secondary btn-sm w-100">Abgesicherter Modus</a>
                 <div class="alert alert-info mb-0">
