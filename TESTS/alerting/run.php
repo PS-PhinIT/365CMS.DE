@@ -2636,13 +2636,15 @@ T::run('Plugin-Alarme: automatische Deaktivierung beim Laden entwarnt (Audit 4.3
     try {
         T::same($dir, PLUGIN_PATH, 'Pluginordner der Probe');
         CMS\PluginManager::instance()->loadPlugins();
-        T::same('[]', (string) $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'active_plugins'"), 'beide Plugins automatisch deaktiviert');
+        // Seit 4.4.3 (V50-56) pausiert ein Ladefehler das Plugin, statt es auszuschalten.
+        T::same('["broken"]', (string) $db->get_var("SELECT option_value FROM cms_settings WHERE option_name = 'active_plugins'"), 'Startdatei fehlt: deaktiviert; Ladefehler: bleibt eingeschaltet');
+        T::same(['broken'], array_keys(CMS\PluginGuard::paused()), 'Ladefehler: pausiert');
         T::check($f->row('plugin:shop:sync')->resolved_at !== null, 'Startdatei fehlt: Alarm entwarnt');
         T::check($f->row('plugin:broken:sync')->resolved_at !== null, 'Ladefehler: Alarm entwarnt');
         T::same(null, $f->row('cron.stale')->resolved_at, 'Core-Alarm bleibt offen');
         T::same(0, $f->service->resolveSource('plugin:shop'), 'nichts mehr offen');
         $last = $f->mail->deliveries[count($f->mail->deliveries) - 1];
-        T::same(['resolved:plugin:broken:sync', AlertHooks::PLUGIN_AUTO_DISABLED], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail für den kritischen Alarm mit Grund');
+        T::same(['resolved:plugin:broken:sync', AlertHooks::PLUGIN_PAUSED], [$last->kind . ':' . $last->alert->key, $last->resolvedMessage], 'Entwarnungsmail für den kritischen Alarm mit Grund');
     } finally {
         foreach ($previous as [$property, $value]) {
             $property->setValue(null, $value);

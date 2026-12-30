@@ -546,7 +546,7 @@ class Bootstrap
         if (in_array($this->mode, ['web', 'admin'], true)) {
             $this->themeManager = ThemeManager::instance();
             $this->container->bindInstance(ThemeManager::class, $this->themeManager);
-            if ($this->mode === 'web') {
+            if ($this->mode === 'web' && !Services\Security\EmergencyAccessService::themeSuspended()) {
                 $this->themeManager->loadTheme();
             }
         }
@@ -1052,6 +1052,9 @@ class Bootstrap
 
         Hooks::doAction('cms_init');
         Hooks::doAction('cms_init_' . $this->mode); // H-12: Modus-spezifischer Hook
+        if ($this->mode === 'cli' || defined('CMS_CRON_RUNNING')) {
+            PluginGuard::booted();
+        }
         Debug::checkpoint('bootstrap.hooks_initialized', ['mode' => $this->mode]);
     }
     
@@ -1091,12 +1094,21 @@ class Bootstrap
 
         Debug::checkpoint('bootstrap.run.start', ['mode' => $this->mode]);
 
+        // 4.4.3 (V50-56): Notzugang vor Routing, Weiterleitungen und Wartungsmodus.
+        if (Services\Security\EmergencyAccessService::isEmergencyRequest()) {
+            (new Services\Security\EmergencyAccessPage())->handle();
+
+            return;
+        }
+
         // Pre-routing hook
         Hooks::doAction('cms_before_route');
         
         // Allow plugins to register routes (MUST be before dispatch)
         Hooks::doAction('register_routes', $this->router);
         
+        PluginGuard::booted();
+
         // Style-Attribute vollständiger HTML-Antworten in nonce-geschützte Klassen überführen (CSP style-src-attr)
         if (in_array($this->mode, ['web', 'admin'], true) && class_exists(Http\InlineStyleRewriter::class)) {
             Http\InlineStyleRewriter::startBuffer(Security::instance()->getNonce());

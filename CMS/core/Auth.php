@@ -475,7 +475,7 @@ class Auth
                 return 'Ungültige Anmeldedaten.';
             }
 
-            $accountKey = $this->loginAccountKey($username);
+            $accountKey = $this->ldapLoginAccountKey($username);
             $accountDelayMessage = $this->delayRepeatedAccountFailures($accountKey, $username);
             if ($accountDelayMessage !== null) {
                 return $accountDelayMessage;
@@ -516,6 +516,29 @@ class Auth
             $id = $db->get_var(
                 "SELECT id FROM {$db->getPrefix()}users WHERE username = ? OR email = ? LIMIT 1",
                 [$loginIdentifier, $loginIdentifier]
+            );
+        } catch (\Throwable) {
+            $id = null;
+        }
+
+        return $id !== null && (int) $id > 0 ? 'uid:' . (int) $id : 'login:' . mb_strtolower($loginIdentifier, 'UTF-8');
+    }
+
+    /**
+     * Wie {@see loginAccountKey()}, aber für die Anmeldung mit Firmenkonto (4.4.3): Das lokale Konto zählt nur, wenn es mit dem
+     * Verzeichnis verknüpft ist. Fehlversuche mit einem Verzeichnisnamen, den lokal jemand anderes trägt, verzögern sonst
+     * dessen Anmeldung.
+     */
+    private function ldapLoginAccountKey(string $loginIdentifier): string
+    {
+        try {
+            $db = Database::instance();
+            $id = $db->get_var(
+                "SELECT u.id FROM {$db->getPrefix()}users u
+                 WHERE (u.username = ? OR u.email = ?)
+                   AND EXISTS (SELECT 1 FROM {$db->getPrefix()}user_meta m WHERE m.user_id = u.id AND m.meta_key IN ('ldap_dn', ?) AND m.meta_value <> '')
+                 LIMIT 1",
+                [$loginIdentifier, $loginIdentifier, Auth\LDAP\LdapAuthProvider::GUID_META_KEY]
             );
         } catch (\Throwable) {
             $id = null;

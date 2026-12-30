@@ -211,6 +211,15 @@ Ein Core-Update installiert die Konsole nicht ([D43-08](../../DOC_PLAN/v4/4.3-DE
 | `backup:offsite-retry` | S | – | ausstehende und fehlgeschlagene Offsite-Kopien nachholen wie der tägliche Cron (höchstens drei Versuche je Sicherung). Hält eine Sicherung oder Wiederherstellung die Sperre `backup`: Exit 75. Schlägt eine Kopie fehl: Exit 1 (`offsite_failed`). Ist Offsite aus, endet der Befehl ohne Wirkung mit Exit 0 |
 | `backup:run-due` | S | – | seit 4.4.0: fällige Sicherungen des [Zeitplans](../admin/system-settings/BACKUP.md#zeitplan) erstellen, prüfen und aufräumen wie der stündliche Cron, ohne dessen Zeitlimit. Nichts fällig oder kein Zeitplan: Exit 0. Läuft schon eine Sicherung: Exit 75. Scheitert eine: Exit 1; `data.results` nennt je Art Stand, Name und gelöschte Sicherungen |
 
+#### Plugins
+
+| Befehl | Art | Optionen | Wirkung |
+|---|---|---|---|
+| `plugin:list` | L | – | seit 4.4.3: eingeschaltete Plugins mit Pause (`paused`, `paused_since`, `reason`) und letztem Absturz (`last_crash`, `last_error`); Zeiten in UTC |
+| `plugin:pause` | S | `<plugin>` | seit 4.4.3: Plugin pausieren wie *Plugins → Pausieren* ([Fehlerschutz](../admin/plugins/PLUGINS.md#fehlerschutz-und-abgesicherter-modus-seit-443)). Mit `--no-plugins` auch, wenn ein Plugin die Konsole am Start hindert. Nicht eingeschaltet: Exit 1 |
+| `plugin:resume` | S | `<plugin>` | seit 4.4.3: Pause aufheben |
+| `plugin:emergency-link` | S | – | seit 4.4.3: Einmal-Link in den abgesicherten Modus ohne Plugins, zwei Stunden gültig. Der Link steht nur in der Ausgabe (mit `--json` auf STDERR), nicht im Audit-Log, und meldet niemanden an |
+
 | `backup:restore` | Z | `<name>`, `--yes`, `--keep-maintenance`, `--allow-newer` | Sicherung einspielen wie *System → Backups → Wiederherstellen*, als Notfallweg, wenn das Web nicht mehr läuft ([D43-08](../../DOC_PLAN/v4/4.3-DECISIONS.md#d43-08--update-und-wiederherstellung-über-die-konsole)). Ablauf und Ergebnisse siehe unten |
 
 **`backup:restore` im Einzelnen:**

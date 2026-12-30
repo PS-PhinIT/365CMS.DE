@@ -283,6 +283,22 @@ T::run('Audit 4.3 REST-05: Sperre je Verzeichniskonto in der Datenbank (Wächter
     $pdo->exec('DELETE FROM cms_login_attempts');
 });
 
+T::run('4.4.3: Kontoverzögerung trifft kein gleichnamiges lokales Konto', static function () use ($siteDir, $pdo): void {
+    $pdo->exec("INSERT INTO cms_users (username, email, display_name, password, role, status, created_at, updated_at) VALUES ('nora', 'nora@example.org', 'Nora lokal', 'x', 'member', 'active', NOW(), NOW()), ('omar', 'omar@example.org', 'Omar Verzeichnis', 'x', 'member', 'active', NOW(), NOW()), ('pia', 'pia@example.org', 'Pia Kennung', 'x', 'member', 'active', NOW(), NOW())");
+    $id = static fn (string $name): int => (int) $pdo->query("SELECT id FROM cms_users WHERE username = " . $pdo->quote($name))->fetchColumn();
+    $pdo->prepare("INSERT INTO cms_user_meta (user_id, meta_key, meta_value) VALUES (?, 'ldap_dn', ''), (?, 'ldap_dn', 'uid=omar,dc=x'), (?, 'ldap_guid', 'entryuuid:pia')")->execute([$id('nora'), $id('omar'), $id('pia')]);
+    $data = providerChild($siteDir, <<<'PHP'
+        $auth = CMS\Auth::instance();
+        $ldap = new ReflectionMethod($auth, 'ldapLoginAccountKey');
+        $local = new ReflectionMethod($auth, 'loginAccountKey');
+        echo json_encode(['ldap' => array_map(static fn (string $name): string => $ldap->invoke($auth, $name), ['nora', 'omar', 'omar@example.org', 'pia', 'Fremd']), 'local' => $local->invoke($auth, 'nora')]);
+PHP);
+    T::same(['login:nora', 'uid:' . $id('omar'), 'uid:' . $id('omar'), 'uid:' . $id('pia'), 'login:fremd'], $data['ldap'] ?? null, 'nur verknüpfte Konten zählen beim lokalen Konto');
+    T::same('uid:' . $id('nora'), $data['local'] ?? null, 'Passwort-Anmeldung unverändert');
+    $pdo->exec("DELETE FROM cms_user_meta WHERE user_id IN (" . implode(',', [$id('nora'), $id('omar'), $id('pia')]) . ')');
+    $pdo->exec("DELETE FROM cms_users WHERE username IN ('nora', 'omar', 'pia')");
+});
+
 T::run('Audit 4.3 REST-05: gesperrte Versuche zählen im IP-Limit „login“, nicht in der Kette je Verzeichniskonto (loginViaLdap)', static function () use ($siteDir, $pdo): void {
     $pdo->exec('DELETE FROM cms_login_attempts');
     $pdo->exec("DELETE FROM cms_audit_log WHERE action IN ('ldap_login_failed', 'login_blocked')");

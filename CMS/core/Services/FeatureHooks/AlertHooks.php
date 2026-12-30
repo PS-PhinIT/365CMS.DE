@@ -14,6 +14,7 @@ namespace CMS\Services\FeatureHooks;
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\PluginGuard;
 use CMS\Services\AdminNoticeService;
 use CMS\Services\Alerts\Channels\AdminNoticeChannel;
 use CMS\Services\Alerts\Channels\WebhookChannel;
@@ -30,10 +31,12 @@ final class AlertHooks
     /** Hinweis-Prüfung, die bei Admin-Aufrufen `cron.stale` prüft (W3.4); liefert selbst nie einen Hinweis. */
     public const CRON_STALE_CHECK_NAME = 'Alarme: Cron-Ausfall';
     /**
-     * Entwarnungstext, wenn `PluginManager::loadPlugins()` ein Plugin selbst deaktiviert (Startdatei fehlt, Ladefehler;
-     * Audit 4.3 ALERT-05).
+     * Entwarnungstext, wenn `PluginManager::loadPlugins()` ein Plugin selbst deaktiviert (Startdatei fehlt; Audit 4.3
+     * ALERT-05).
      */
     public const PLUGIN_AUTO_DISABLED = 'Plugin automatisch deaktiviert; offene Alarme des Plugins entwarnt.';
+    /** Entwarnungstext, wenn der Fehlerschutz ein Plugin nach einem Ladefehler pausiert (4.4.3, V50-56). */
+    public const PLUGIN_PAUSED = 'Plugin nach einem Ladefehler pausiert; offene Alarme des Plugins entwarnt.';
     /** Plugin-Ereignis → Entwarnungstext (W3.7). */
     public const PLUGIN_LIFECYCLE = [
         'plugin_deactivated' => 'Plugin deaktiviert; offene Alarme des Plugins entwarnt.',
@@ -79,6 +82,12 @@ final class AlertHooks
         );
         EventSources::register();
         // W3.7: Ein deaktiviertes oder gelöschtes Plugin meldet nichts mehr; seine offenen Alarme bleiben nicht stehen.
+        // 4.4.3: Eine neue Fassung bekommt eine neue Chance; stürzt sie ab, pausiert der Fehlerschutz wieder.
+        Hooks::addAction('cms_update_installed', static function (mixed $type = '', mixed $name = ''): void {
+            if ($type === 'plugin' && is_string($name) && isset(PluginGuard::paused()[strtolower($name)])) {
+                PluginGuard::resume(strtolower($name), 'updated');
+            }
+        });
         foreach (self::PLUGIN_LIFECYCLE as $action => $message) {
             Hooks::addAction($action, static function (mixed $slug) use ($message): void {
                 self::resolvePlugin($slug, $message);

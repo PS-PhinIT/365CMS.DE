@@ -111,3 +111,14 @@ if ($topbarSectionLabel !== '' && $topbarSectionLabel !== $topbarCurrentPageLabe
     <span><?= $topbarT('toolbar.maintenance.banner') ?></span>
     <a href="<?= htmlspecialchars($topbarBaseUrl . '/', ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener"><?= $topbarT('toolbar.maintenance.banner_link') ?></a>
 </div>
+<?php if (\CMS\Services\Security\EmergencyAccessService::pluginsSuspended()): ?>
+<div class="cms-maintenance-banner" role="status">
+    <i class="ti ti-alert-triangle" aria-hidden="true"></i>
+    <?php if (\CMS\Services\Security\EmergencyAccessService::forced()): ?>
+        <span><?= $topbarT('safe_mode.forced') ?></span>
+    <?php else: ?>
+        <span><?= $topbarT('safe_mode.active') ?></span>
+        <a href="<?= htmlspecialchars($topbarBaseUrl . \CMS\Services\Security\EmergencyAccessService::PATH, ENT_QUOTES, 'UTF-8') ?>"><?= $topbarT('safe_mode.manage') ?></a>
+    <?php endif; ?>
+</div>
+<?php endif; ?>

@@ -244,6 +244,7 @@ If you configure by hand, replace **every** placeholder.
 | `DEFAULT_THEME` | default `cms-default` |
 | `MAX_LOGIN_ATTEMPTS` | default `5` |
 | `LOGIN_TIMEOUT` | default `300` seconds |
+| `CMS_SAFE_MODE` | not set; `true` loads no plugins for the whole website (since 4.4.3, [emergency access](admin/plugins/PLUGINS.md#fehlerschutz-und-abgesicherter-modus-seit-443)) |
 | `CMS_HTTPS_REDIRECT_STRATEGY` | default `upstream` |
 | `CMS_HSTS_MODE` | default `https-only` |
 | `CMS_HSTS_MAX_AGE` | default `31536000` |
@@ -300,6 +301,7 @@ Bei manueller Einrichtung **alle** Platzhalter ersetzen.
 | `DEFAULT_THEME` | Standard `cms-default` |
 | `MAX_LOGIN_ATTEMPTS` | Standard `5` |
 | `LOGIN_TIMEOUT` | Standard `300` Sekunden |
+| `CMS_SAFE_MODE` | nicht gesetzt; `true` lädt auf der ganzen Website keine Plugins (seit 4.4.3, [Notzugang](admin/plugins/PLUGINS.md#fehlerschutz-und-abgesicherter-modus-seit-443)) |
 | `CMS_HTTPS_REDIRECT_STRATEGY` | Standard `upstream` |
 | `CMS_HSTS_MODE` | Standard `https-only` |
 | `CMS_HSTS_MAX_AGE` | Standard `31536000` |

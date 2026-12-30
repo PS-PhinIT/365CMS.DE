@@ -42,7 +42,7 @@ final class ContentTypeRepository
     private const RESERVED_PREFIXES = [
         'admin', 'api', 'member', 'login', 'logout', 'register', 'preview', 'search', 'suche', 'feed', 'sitemap', 'assets',
         'uploads', 'media', 'media-file', 'category', 'kategorie', 'tag', 'author', 'autor', 'install', 'update', 'cron',
-        'authors', 'autoren', 'blog', 'cms-confirm-email-change', 'cms-login', 'cms-password-forgot', 'cms-register', 'cms-verify-email',
+        'authors', 'autoren', 'blog', 'cms-confirm-email-change', 'cms-emergency', 'cms-login', 'cms-password-forgot', 'cms-register', 'cms-verify-email',
         'comments', 'contact', 'cookie-einstellungen', 'dashboard', 'forgot-password', 'health', 'kontakt',
         'mfa-challenge', 'mfa-disable', 'mfa-setup', 'newsletter', 'order', 'payments', 'site-table',
     ];

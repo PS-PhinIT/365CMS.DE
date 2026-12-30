@@ -15,6 +15,8 @@ if (!defined('ABSPATH')) {
  * @var list<string> $mfaPolicyEnforced
  * @var bool $mfaPolicyOwnFactor
  * @var string $mfaPolicyCsrfToken
+ * @var array{auto_pause:bool,emergency_mail:bool,recipient:string} $faultProtection
+ * @var string $faultProtectionCsrfToken
  */
 
 use CMS\Services\LoginThrottleSettings;
@@ -174,6 +176,32 @@ $secTimeout = $securityThresholds['timeout'];
                         <?php endforeach; ?>
                     </fieldset>
                     <p class="form-hint mt-3 mb-0"><?= $secT('mfa_policy.factors_hint') ?></p>
+                </div>
+                <div class="card-footer text-end">
+                    <button class="btn btn-primary" type="submit"><?= $secEsc((string) __('Save Changes')) ?></button>
+                </div>
+            </form>
+
+            <form method="post" action="/admin/settings?tab=security" class="card mt-3" id="fault-protection">
+                <input type="hidden" name="csrf_token" value="<?= $secEsc($faultProtectionCsrfToken) ?>">
+                <input type="hidden" name="form" value="fault_protection">
+                <div class="card-header">
+                    <h2 class="card-title"><?= $secT('fault_protection.heading') ?></h2>
+                </div>
+                <div class="card-body">
+                    <p class="text-secondary"><?= $secT('fault_protection.intro') ?></p>
+                    <?php foreach (['auto_pause', 'emergency_mail'] as $faultKey): ?>
+                        <label class="form-check">
+                            <input class="form-check-input" type="checkbox" name="<?= $faultKey ?>" value="1"<?= $faultProtection[$faultKey] ? ' checked' : '' ?>>
+                            <span class="form-check-label"><?= $secT('fault_protection.' . $faultKey) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                    <?php if ($faultProtection['recipient'] !== ''): ?>
+                        <p class="form-hint"><?= $secT('fault_protection.recipient', $faultProtection['recipient']) ?></p>
+                    <?php else: ?>
+                        <div class="alert alert-warning" role="status"><?= $secT('fault_protection.recipient_missing') ?></div>
+                    <?php endif; ?>
+                    <p class="form-hint mb-0"><?= $secT('fault_protection.path_hint') ?></p>
                 </div>
                 <div class="card-footer text-end">
                     <button class="btn btn-primary" type="submit"><?= $secEsc((string) __('Save Changes')) ?></button>
