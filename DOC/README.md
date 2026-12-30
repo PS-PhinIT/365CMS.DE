@@ -176,7 +176,7 @@ Most documents contain an English and a German part.
 ├── DOC/              documentation
 ├── DOC_PLAN/         plans, audits, roadmap
 ├── RELEASE/          release notes; PUBLIC/ holds packages and SHA-256 sums
-└── SCREENSHOTS/
+└── SCREENSHOTS/      images; more in weitere_Screenshots.md
 ```
 
 ## Themes and plugins
