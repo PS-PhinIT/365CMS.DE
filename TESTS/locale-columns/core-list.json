@@ -5,7 +5,7 @@
     "admin/modules/legal/LegalSitesModule.php": 7,
     "admin/modules/media/MediaModule.php": 1,
     "admin/modules/pages/PagesModule.php": 58,
-    "admin/modules/posts/PostsModule.php": 123,
+    "admin/modules/posts/PostsModule.php": 122,
     "admin/modules/reusable-blocks/ReusableBlocksModule.php": 5,
     "admin/modules/settings/SettingsModule.php": 5,
     "admin/modules/translations/TranslationsModule.php": 3,

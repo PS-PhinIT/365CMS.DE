@@ -47,8 +47,10 @@ interface DraftProvider
      * Lesbarer Wert einer Einheit für den Vergleich, reiner Text ohne HTML. Editor.js-Inhalte vergleicht `DraftEditor` blockweise.
      *
      * @param array<string, mixed> $values
+     * @param array<string, mixed>|null $before Werte vor der Änderung. Unterscheiden sich Felder, die das angemeldete Konto nicht sehen
+     *        darf, nennt der Text nur, dass es so ist
      */
-    public function describe(string $unit, array $values): string;
+    public function describe(string $unit, array $values, ?array $before = null): string;
 
     /**
      * Was beim Veröffentlichen anders ausfällt, als die Felder vermuten lassen: gelöschte Kategorien, neue Schlagwörter.
@@ -74,6 +76,17 @@ interface DraftProvider
      * @return array<string, mixed>
      */
     public function completeInput(array $input, array $current): array;
+
+    /**
+     * Vor dem Abgleich mit der veröffentlichten Fassung: Teile eines zusammengesetzten Felds, die nur dort geändert wurden, etwa ein
+     * einzelnes eigenes Feld, in Fassung und Ausgangsstand nachziehen. Übrig bleibt, was die Fassung selbst geändert hat.
+     *
+     * @param array<string, mixed> $draft
+     * @param array<string, mixed> $base
+     * @param array<string, mixed> $published
+     * @return array{array<string, mixed>, array<string, mixed>} Fassung und Ausgangsstand
+     */
+    public function carryOver(array $draft, array $base, array $published): array;
 
     /**
      * Status und Termine, wie das Formular sie zeigt. Sie stehen nicht in der Fassung.

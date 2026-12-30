@@ -10,6 +10,7 @@ namespace CMS\Services\Content;
 
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Translation\EditorJsTextMap;
 use CMS\Services\SEOService;
 
 if (!defined('ABSPATH')) {
@@ -52,6 +53,42 @@ final class ContentFormFields
         $time = trim((string) ($post[$prefix . '_time'] ?? ''));
 
         return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : trim((string) ($stored ?? ''));
+    }
+
+    /**
+     * Geladener Editor.js-Inhalt, wenn ihn laut Formular niemand bearbeitet hat: Der Editor schreibt älteren Text schon beim Öffnen um.
+     * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren.
+     *
+     * @param array<string, mixed> $post
+     * @return string|null null, wenn die Eingabe gilt
+     */
+    public static function untouchedContent(array $post, string $field): ?string
+    {
+        $original = $post[$field . '_original'] ?? null;
+
+        return ($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1' && is_string($original) && is_string($post[$field] ?? null) && self::plainText($post[$field]) === self::plainText($original)
+            ? $original
+            : null;
+    }
+
+    /** Reiner Text ohne Leerraum, aus HTML oder einem Editor.js-Dokument; Bildbeschreibungen zählen mit, der Editor macht daraus Bildunterschriften. */
+    private static function plainText(string $content): string
+    {
+        $document = json_decode($content, true);
+        if (is_array($document) && is_array($document['blocks'] ?? null)) {
+            $content = '';
+            foreach ($document['blocks'] as $block) {
+                $content .= is_scalar($block['data']['code'] ?? null) ? htmlspecialchars((string) $block['data']['code']) : '';
+                EditorJsTextMap::map(['blocks' => [$block]], static function (string $text, bool $isHtml) use (&$content): string {
+                    $content .= $isHtml ? $text : htmlspecialchars($text);
+
+                    return $text;
+                });
+            }
+        }
+        $content = (string) preg_replace('/<img\b[^>]*?\salt=(["\'])(.*?)\1[^>]*>/is', '$2', $content);
+
+        return (string) preg_replace('/[\s\x{00A0}\x{200B}\x{FEFF}]+/u', '', html_entity_decode(strip_tags($content), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**

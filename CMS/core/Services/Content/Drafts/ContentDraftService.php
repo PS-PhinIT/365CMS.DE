@@ -141,7 +141,7 @@ final class ContentDraftService
      * Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung, nach dem stillen Abgleich.
      *
      * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos; ohne Angabe die des angemeldeten
-     * @return array{success: true, draft: ContentDraft, fields: array<string, mixed>, version: string, units: array<string, array{group: string, label: string, conflict: bool, published: array<string, mixed>, draft: array<string, mixed>, base: array<string, mixed>}>, conflicts: list<string>}|array{success: false, code: string, error: string}
+     * @return array{success: true, draft: ContentDraft, fields: array<string, mixed>, version: string, units: array<string, array{group: string, label: string, conflict: bool, published: array<string, mixed>, draft: array<string, mixed>, base: array<string, mixed>, shown: string}>, conflicts: list<string>}|array{success: false, code: string, error: string}
      */
     public function compare(DraftKey $key, int $userId, ?\Closure $can = null): array
     {
@@ -165,6 +165,7 @@ final class ContentDraftService
                 'published' => DraftFields::pick($unit['fields'], $published, []),
                 'draft' => DraftFields::pick($unit['fields'], $merged['fields'], []),
                 'base' => DraftFields::pick($unit['fields'], $draft->base, []),
+                'shown' => DraftFields::shown($provider, $unit, $merged['fields'], $published),
             ];
         }
 
@@ -185,13 +186,15 @@ final class ContentDraftService
      * @param (\Closure(string): bool)|null $can
      * @param array<string, string>|null $read Prüfsummen der gelesenen Werte je Einheit (`DraftFields::checksums()`). Sie gelten statt
      *        `$knownVersion`: Nur was davon abweicht, zählt als eigene Änderung
+     * @param array<string, array{string, string}> $choices Einheit => `draft` (Wert der Arbeitsfassung behalten) oder `published`
+     *        (veröffentlichten übernehmen) und die Angabe `shown` aus `compare()`; gilt nur, wenn beide Werte noch dieselben sind
      * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
-     *         Fehler `draft_conflict` die Einheiten, die eine andere Person geändert hat, sonst offene Widersprüche zur veröffentlichten Fassung.
-     *         Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
+     *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
+     *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
      */
-    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null): array
+    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = []): array
     {
-        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read): array {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices): array {
             // Eine vorhandene Fassung lässt sich weiter bearbeiten, wenn der Inhalt inzwischen abgelaufen ist.
             if ($draft === null && !$provider->supports($key, $row)) {
                 return $this->failure(self::CODE_UNAVAILABLE, 'unsupported');
@@ -201,23 +204,34 @@ final class ContentDraftService
                 ? $this->rebase($provider, $draft, $published)
                 : ['fields' => $published, 'base' => $published, 'conflicts' => []];
 
-            $units = DraftFields::units($provider);
-            if ($key->locale === '' && $editedLocale !== '') {
-                $units = array_filter($units, static fn (array $unit): bool => in_array($unit['group'], [$editedLocale === 'en' ? 'en' : 'de', 'shared'], true));
+            foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
+                [$choice, $shown] = $choices[$name];
+                if (!in_array($choice, ['draft', 'published'], true) || $shown !== DraftFields::shown($provider, $unit, $current['fields'], $published)) {
+                    continue;
+                }
+                $value = DraftFields::pick($unit['fields'], $published, []);
+                $current['base'] = array_replace($current['base'], $value);
+                $current['conflicts'] = array_values(array_diff($current['conflicts'], [$name]));
+                if ($choice === 'published') {
+                    $current['fields'] = array_replace($current['fields'], $value);
+                    $fields = array_diff_key($fields, $value);
+                }
             }
+
+            $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
             $fields = $provider->completeInput($fields, $current['fields']);
             $input = $read !== null
-                ? DraftFields::mergeRead($provider, $units, $current['fields'], $fields, $read)
+                ? DraftFields::mergeRead($provider, $units, $current['fields'], $fields, $read, $published)
                 : $this->mergeInput($provider, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
             $version = DraftFields::version($provider, $current['fields']);
             if ($input['conflicts'] !== [] && ($confirmedVersion === '' || !in_array($confirmedVersion, [$version, $draft?->version], true))) {
-                return $this->failure(self::CODE_CONFLICT, 'conflict_input', self::unitLabels($input['conflicts'])) + ['conflicts' => $input['conflicts'], 'version' => $version, 'draft' => $draft];
+                return $this->inputConflict($input['conflicts'], $read ?? [], $version, $draft);
             }
             foreach ($input['conflicts'] as $name) {
                 $input['fields'] = array_replace($input['fields'], DraftFields::pick($units[$name]['fields'], $fields, $current['fields']));
             }
 
-            $change = $provider->clean($key, $input['fields'], $userId, $draft->fields ?? [], $autosave);
+            $change = $provider->clean($key, $input['fields'], $userId, $draft !== null ? $current['fields'] : [], $autosave);
             if (!$change instanceof DraftChange) {
                 return $change + ['code' => self::CODE_INVALID];
             }
@@ -227,46 +241,25 @@ final class ContentDraftService
             $result = $this->store($provider, $key, $draft, $stored, $current['base'], $current['conflicts'], $published, $userId, $autosave);
 
             return $read !== null && $result['success'] ? $result + [
-                'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $stored), array_flip($input['seen']))),
+                'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $stored, $published), array_flip($input['seen']))),
                 'unseen' => $result['draft'] !== null ? array_values(array_diff(array_keys($this->changedUnits($provider, $stored, $published)), $input['seen'])) : [],
             ] : $result;
         });
     }
 
     /**
-     * Widersprüche zur veröffentlichten Fassung auflösen und den Ausgangsstand erneuern.
+     * Rückfrage, weil Eingaben eines Fensters Werten widersprechen, die es nicht gelesen hat.
      *
-     * @param array<string, string> $choices Einheit => `draft` (Arbeitsfassung behalten) oder `published` (veröffentlichten Wert übernehmen);
-     *        auch für Einheiten ohne Widerspruch
-     * @param string $version Version der Arbeitsfassung, auf die sich die Auswahl bezieht
-     * @param (\Closure(string): bool)|null $can
-     * @return array<string, mixed> wie `save()`; `conflicts` nennt, was noch offen ist
+     * @param list<string> $conflicts
+     * @param array<string, string> $read
+     * @param ContentDraft|null $draft null: Verglichen wurde mit dem veröffentlichten Stand
+     * @return array{success: false, code: string, error: string, conflicts: list<string>, version: string, draft: ?ContentDraft}
      */
-    public function merge(DraftKey $key, int $userId, string $version, array $choices = [], ?\Closure $can = null): array
+    public function inputConflict(array $conflicts, array $read, string $version, ?ContentDraft $draft): array
     {
-        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version, $choices): array {
-            if ($draft === null) {
-                return $this->failure(self::CODE_MISSING, 'missing');
-            }
-            $published = $provider->currentFields($key) ?? [];
-            $current = $this->rebase($provider, $draft, $published);
-            if (!$this->isKnown($provider, $version, $draft, $current['fields'])) {
-                return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
-            }
-            foreach (array_intersect_key(DraftFields::units($provider), $choices) as $name => $unit) {
-                if (!in_array($choices[$name], ['draft', 'published'], true)) {
-                    continue;
-                }
-                $value = DraftFields::pick($unit['fields'], $published, []);
-                $current['base'] = array_replace($current['base'], $value);
-                $current['conflicts'] = array_values(array_diff($current['conflicts'], [$name]));
-                if ($choices[$name] === 'published') {
-                    $current['fields'] = array_replace($current['fields'], $value);
-                }
-            }
+        $gone = $draft === null && array_filter($read, static fn (string $value): bool => str_ends_with($value, DraftFields::MARK)) !== [];
 
-            return $this->store($provider, $key, $draft, $current['fields'], $current['base'], $current['conflicts'], $published, $userId, false);
-        });
+        return $this->failure($gone ? self::CODE_MISSING : self::CODE_CONFLICT, $gone ? 'missing_input' : 'conflict_input', self::unitLabels($conflicts)) + ['conflicts' => $conflicts, 'version' => $version, 'draft' => $draft];
     }
 
     /**
@@ -360,7 +353,7 @@ final class ContentDraftService
             return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged')];
         }
 
-        $change = $provider->clean($key, $merged['fields'], $userId, $draft->fields, false, $controls);
+        $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields'], false, $controls);
         if (!$change instanceof DraftChange) {
             return $change + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
         }
@@ -600,10 +593,11 @@ final class ContentDraftService
     private function rebase(DraftProvider $provider, ContentDraft $draft, array $published): array
     {
         $units = DraftFields::units($provider);
-        $merged = DraftFields::merge($provider, $units, $draft->base, $draft->fields, $published);
+        [$fields, $ancestor] = $provider->carryOver($draft->fields, $draft->base, $published);
+        $merged = DraftFields::merge($provider, $units, $ancestor, $fields, $published);
         $base = $published;
         foreach ($merged['conflicts'] as $name) {
-            $base = array_replace($base, DraftFields::pick($units[$name]['fields'], $draft->base, []));
+            $base = array_replace($base, DraftFields::pick($units[$name]['fields'], $ancestor, []));
         }
 
         return $merged + ['base' => $base];

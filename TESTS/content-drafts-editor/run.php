@@ -277,7 +277,9 @@ T::run('Verwerfen', static function () use ($neu, $anna, $fassung, $zeile): void
     $zweites->druecke('Änderungen veröffentlichen');
     T::check($titel === $zeile($id)['title'] && str_contains($zweites->html, 'inzwischen verworfen oder veröffentlicht') && $zweites->wert('title') === 'Zweiter Versuch', 'verworfene Fassung wird nicht aus Versehen veröffentlicht');
     $zweites->druecke('Aktualisieren');
-    T::same('Zweiter Versuch', $zeile($id)['title'], 'zweites Speichern übernimmt die Eingaben');
+    T::check($titel === $zeile($id)['title'] && str_contains($zweites->html, 'draft_input_choice[title]'), 'auch der zweite Klick übernimmt nichts ohne Auswahl');
+    $zweites->druecke('Aktualisieren', ['draft_input_choice[title]' => 'mine']);
+    T::same(['Zweiter Versuch', null], [$zeile($id)['title'], $fassung($id)], 'mit Auswahl gilt die Eingabe');
 });
 
 T::run('T450-14: zwei Personen, Deutsch und Englisch', static function () use ($neu, $anna, $bernd, $fassung, $json, $frei, $berndId, $adminId): void {
@@ -611,12 +613,12 @@ T::run('Frühere Version in die Arbeitsfassung laden', static function () use ($
     $f = (new Fenster($id, $anna))->druecke('Aktualisieren', ['title' => 'Zweiter Stand', 'content' => $json('Zweiter Text')]);
     $alt = $pdo->query("SELECT id, title FROM cms_post_revisions WHERE post_id = {$id} ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $f->druecke('Als Arbeitsfassung speichern', ['title' => 'Dritter Stand', 'keywords' => 'bleibt']);
-    $antwort = $f->api('restore', ['revision_id' => (string) $alt['id'], 'target' => 'draft']);
+    $antwort = $f->api('restore', ['revision_id' => (string) $alt['id'], 'target' => 'draft', 'draft_version' => $f->wert('draft_version'), 'draft_read' => $f->wert('draft_read')]);
     T::same([200, $alt['title'], 'Zweiter Stand', 'bleibt'], [$antwort['status'], $fassung($id)['felder']['title'] ?? '', $zeile($id)['title'], $fassung($id)['felder']['keywords'] ?? ''], 'Version ersetzt die Texte der Fassung, der Beitrag bleibt');
     $f = new Fenster($id, $anna);
     T::check(str_contains($f->html, 'in die Arbeitsfassung geladen. Die veröffentlichte Fassung bleibt unverändert.'), 'Meldung nach dem Neuladen');
     T::check(str_contains($f->html, 'id="postRevisionDraftButton"') && str_contains($f->html, 'id="postRevisionRestoreButton"'), 'beide Schaltflächen im Vergleich');
-    T::check(str_contains($f->html, '<noscript><button type="submit" class="btn btn-sm btn-outline-secondary" name="_action" value="draft_revision:' . $alt['id'] . '"'), 'ohne JavaScript in der Liste');
+    T::check(preg_match('/<noscript>(?:(?!<\/noscript>).)*name="_action" value="draft_revision:' . $alt['id'] . '"/s', $f->html) === 1, 'ohne JavaScript in der Liste');
     $vergleich = Fenster::$site->request('/admin/post-editor-api?action=draft_compare&post_id=' . $id, $anna);
     T::check($vergleich['status'] === 200 && str_contains($vergleich['body'], '"has_changes":true'), 'Vergleich für den Editor');
 });
@@ -691,6 +693,9 @@ T::run('T450-25: Skript in Titel und Block', static function () use ($neu, $anna
     $vorschau = Fenster::$site->request('/admin/post-editor-api?action=draft_compare&post_id=' . $id, $anna);
     T::check(str_starts_with($vorschau['headers']['content-type'][0] ?? '', 'application/json'), 'Vergleich ist JSON');
 });
+
+require __DIR__ . '/fremde-staende.php';
+require __DIR__ . '/mehrere-fenster.php';
 
 T::run('Rechte', static function () use ($neu, $anna, $site, $zeile, $fassung): void {
     $id = $neu();

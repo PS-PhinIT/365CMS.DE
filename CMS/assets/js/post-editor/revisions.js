@@ -425,7 +425,15 @@ export function initRevisions(form, { client, announce = null }) {
         }
         setStatus(intoDraft ? 'Version wird geladen …' : 'Version wird wiederhergestellt …');
 
-        const result = await client.post('restore', { post_id: postId, revision_id: currentRevisionId, target: intoDraft ? 'draft' : '' });
+        const values = { post_id: postId, revision_id: currentRevisionId, target: intoDraft ? 'draft' : '' };
+        if (intoDraft) {
+            // Der Server ersetzt nur Texte, die dieses Fenster gezeigt hat.
+            ['draft_version', 'draft_read', 'edit_session'].forEach((name) => {
+                const field = document.querySelector(`#postForm input[name="${name}"]`);
+                values[name] = field instanceof HTMLInputElement ? field.value : '';
+            });
+        }
+        const result = await client.post('restore', values);
         restoring = false;
 
         if (result.success && !result.unchanged) {

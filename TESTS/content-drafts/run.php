@@ -3,7 +3,8 @@
  * content-drafts: Arbeitsfassungen veröffentlichter Beiträge auf der Ebene der Dienste (4.5.0) in einer frischen Installation.
  *
  * `dienst.php` prüft Speichern, Abgleich, Veröffentlichen, Rechte, Größe, Zeitzone und Medien in einem Prozess; dazu kommen hier echte
- * Gleichzeitigkeit und Abbrüche mit eigenen Prozessen, die Ausgabe der Website und eine Datenbank ohne die Tabelle.
+ * Gleichzeitigkeit und Abbrüche mit eigenen Prozessen, die Ausgabe der Website und eine Datenbank ohne die Tabelle. `ablaeufe.php` spielt
+ * zufällige Abläufe mit mehreren Fenstern durch; CMS_TEST_SEED und CMS_TEST_RUNS wählen andere und mehr davon.
  */
 
 declare(strict_types=1);
@@ -58,6 +59,20 @@ foreach ($abschnitte as $abschnitt => $eintraege) {
     });
 }
 T::check(trim($teile[0]) === '', 'Keine PHP-Meldung', mb_substr($teile[0], 0, 2000));
+
+T::run('Zufällige Abläufe mit mehreren Fenstern', static function () use ($site): void {
+    $start = (int) (getenv('CMS_TEST_SEED') ?: 1);
+    $anzahl = (int) (getenv('CMS_TEST_RUNS') ?: 150);
+    $ausgabe = $site->runPhp("\$start = {$start}; \$anzahl = {$anzahl}; \$sekunden = " . max(30, $anzahl / 5) . '; require ' . var_export(__DIR__ . '/ablaeufe.php', true) . ';');
+    $teile = explode('@@', $ausgabe);
+    $ergebnis = json_decode($teile[1] ?? '', true);
+    if (!T::check(is_array($ergebnis) && trim($teile[0]) === '', 'Abläufe laufen durch, keine PHP-Meldung', mb_substr($ausgabe, 0, 3000))) {
+        return;
+    }
+    T::info($ergebnis['laeufe'] . ' Abläufe in ' . $ergebnis['sekunden'] . ' s: ' . json_encode($ergebnis['zaehler'], JSON_UNESCAPED_UNICODE));
+    T::same([], $ergebnis['funde'], 'nichts ungefragt ersetzt, verworfen oder veröffentlicht, keine Schleife');
+    T::check($ergebnis['funde'] !== [] || $ergebnis['laeufe'] >= min(30, $anzahl) && count($ergebnis['zaehler']) >= 10, 'genug Abläufe und Ausgänge', json_encode($ergebnis['zaehler']));
+});
 
 // ── Eigene Prozesse ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -162,16 +177,19 @@ T::run('T450-21 Abbruch zwischen Schreiben und Löschen', static function () use
         return;
     }
     foreach (['Laden' => '$dienst->find($key);', 'nächstes Speichern' => '$dienst->save($key, ["excerpt" => "Danach"], $nutzer);', 'täglicher Lauf' => '\CMS\Hooks::doAction("cms_cron_daily");'] as $weg => $code) {
-        $id = $neu(['slug' => 'abbruch-' . strlen($weg)]);
+        $id = $neu(['slug' => 'abbruch-' . strlen($weg), 'custom_fields_json' => '{"v":1,"fields":{"hinweis":"Text"}}']);
         $alt = (string) $wert('SELECT slug FROM cms_posts WHERE id = ?', [$id]);
         T::check(!str_contains($abbrechen($id), 'nicht abgebrochen'), $weg . ': Prozess bricht ab');
         T::same(['Abbruch neu', 'publishing', '2098-01-01 10:00:00'], [$wert('SELECT title FROM cms_posts WHERE id = ?', [$id]), $wert('SELECT status FROM cms_content_drafts WHERE entity_id = ?', [$id]), $wert('SELECT expires_at FROM cms_posts WHERE id = ?', [$id])], $weg . ': Zeile samt Ablauf geschrieben, Folgeaktionen fehlen');
-        $ausgabe = trim($site->runPhp($helfer . '$key = new \CMS\Services\Content\Drafts\DraftKey("post", ' . $id . ');' . $code . 'echo json_encode($dienst->states("post", [' . $id . ']));'));
+        // Das Feld verlangt inzwischen eine Zahl; der veröffentlichte Wert passt nicht mehr.
+        $pdo->exec("UPDATE cms_custom_fields SET type = 'number' WHERE field_key = 'hinweis'");
+        $ausgabe = trim($site->runPhp($helfer . '$key = new \CMS\Services\Content\Drafts\DraftKey("post", ' . $id . ');' . ($weg === 'nächstes Speichern' ? '\CMS\Database::instance()->execute("UPDATE cms_custom_fields SET type = \'text\' WHERE field_key = \'hinweis\'");' : '') . $code . 'echo json_encode($dienst->states("post", [' . $id . ']));'));
         T::same($weg === 'nächstes Speichern' ? 1 : 0, (int) $wert('SELECT COUNT(*) FROM cms_content_drafts WHERE entity_id = ?', [$id]), $weg . ': Rest aufgeräumt' . (str_starts_with($ausgabe, '[') || str_starts_with($ausgabe, '{') ? '' : ' (' . $ausgabe . ')'));
         T::same(['2098-01-01 10:00:00', '2097-01-01 00:00:00'], [$wert('SELECT expires_at FROM cms_posts WHERE id = ?', [$id]), $wert('SELECT review_due_at FROM cms_posts WHERE id = ?', [$id])], $weg . ': Ablauf und Prüftermin stehen');
         T::check((int) $wert('SELECT COUNT(*) FROM cms_redirect_rules WHERE source_path LIKE ?', ['%' . $alt]) > 0, $weg . ': Weiterleitung nachgeholt');
         T::same([1, 1, 1], [(int) $wert("SELECT COUNT(*) FROM cms_content_workflow_events WHERE content_id = ? AND action = 'draft_published'", [$id]), (int) $wert("SELECT COUNT(*) FROM cms_audit_log WHERE entity_id = ? AND action = 'content.draft_published'", [$id]), (int) $wert("SELECT COUNT(*) FROM cms_audit_log WHERE entity_id = ? AND action = 'post.sponsored_changed'", [$id])], $weg . ': Verlauf und Audit einmal');
         T::check((int) $wert('SELECT COUNT(*) FROM cms_post_revisions WHERE post_id = ? AND title = ?', [$id, 'Abbruch neu']) === 1, $weg . ': Version gespeichert');
+        $pdo->exec("UPDATE cms_custom_fields SET type = 'text' WHERE field_key = 'hinweis'");
     }
     // Der Beitrag wurde nach dem Abbruch direkt geändert: Die alten Termine dürfen nicht mehr greifen.
     $id = $neu(['slug' => 'abbruch-direkt']);

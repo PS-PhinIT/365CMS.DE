@@ -63,7 +63,7 @@ $draftBlocks = static function (array $content, string $added, string $removed) 
 /** Auswahl je Feld; $options: Wert => Beschriftung, der erste Wert steht für den eingefügten Text */
 $draftQuestion = static function (string $field, array $units, array $options) use ($draftEscape, $draftSegments, $draftBlocks): void {
     [$added, $removed] = array_values($options);
-    // Ohne Vorauswahl: Wer eine Rückfrage überliest, soll damit nichts überschreiben.
+    // Ohne Vorauswahl: Wer eine Rückfrage überliest, soll damit nichts überschreiben. Nur eine schon gegebene Antwort steht wieder da.
     foreach ($units as $name => $unit): ?>
         <fieldset class="cms-draft-choice">
             <legend class="cms-draft-choice__legend"><?php echo $draftEscape($unit['label']); ?></legend>
@@ -74,7 +74,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
             <?php endif; ?>
             <?php foreach ($options as $value => $label): ?>
                 <label class="form-check form-check-inline cms-draft-choice__option">
-                    <input type="radio" class="form-check-input" name="<?php echo $draftEscape($field . '[' . $name . ']'); ?>" value="<?php echo $draftEscape($value); ?>">
+                    <input type="radio" class="form-check-input" name="<?php echo $draftEscape($field . '[' . $name . ']'); ?>" value="<?php echo $draftEscape($value); ?>"<?php echo ($unit['choice'] ?? '') === $value ? ' checked' : ''; ?>>
                     <span class="form-check-label"><?php echo $draftEscape($label); ?></span>
                 </label>
             <?php endforeach; ?>
@@ -95,7 +95,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
         <input type="hidden" name="<?php echo DraftEditor::FIELD_CONFIRM; ?>" value="<?php echo $draftEscape($draftState['confirm']); ?>">
         <?php $draftQuestion(DraftEditor::FIELD_INPUT_CHOICE, $draftState['input_conflicts'], ['mine' => $draftText('question.mine'), 'theirs' => $draftText('question.theirs')]); ?>
         <div class="cms-edit-guard__actions">
-            <button type="submit" class="btn btn-primary" name="<?php echo DraftEditor::FIELD_TARGET; ?>" value="<?php echo DraftEditor::TARGET_DRAFT; ?>"><?php echo $draftEscape($draftText('question.apply')); ?></button>
+            <button type="submit" class="btn btn-primary" name="<?php echo DraftEditor::FIELD_TARGET; ?>" value="<?php echo $draftEscape($draftState['answer_target']); ?>"><?php echo $draftEscape($draftText('question.apply')); ?></button>
         </div>
     </section>
 <?php endif; ?>
@@ -115,12 +115,16 @@ $draftQuestion = static function (string $field, array $units, array $options) u
         <?php if ($draftState['conflicts'] !== []): ?>
             <div class="cms-draft-panel__question" role="group" aria-labelledby="draftConflictTitle" data-draft-question>
                 <h3 class="cms-draft-panel__heading" id="draftConflictTitle"><?php echo $draftEscape($draftText('question.published_title')); ?></h3>
+                <input type="hidden" name="<?php echo DraftEditor::FIELD_CHOICE_SHOWN; ?>" value="<?php echo $draftEscape($draftState['shown']); ?>">
                 <?php $draftQuestion(DraftEditor::FIELD_CHOICE, $draftState['conflicts'], ['draft' => $draftText('question.draft'), 'published' => $draftText('question.published')]); ?>
                 <button type="submit" class="btn btn-sm btn-outline-primary mb-3" name="<?php echo DraftEditor::FIELD_TARGET; ?>" value="<?php echo DraftEditor::TARGET_DRAFT; ?>"><?php echo $draftEscape($draftText('question.apply')); ?></button>
             </div>
         <?php endif; ?>
         <details class="cms-edit-guard__compare" data-draft-compare<?php echo $draftState['compare_open'] ? ' open' : ''; ?>>
             <summary><?php echo $draftEscape($draftText('compare')); ?></summary>
+            <?php if ($draftState['compared'] !== ''): ?>
+                <input type="hidden" name="<?php echo DraftEditor::FIELD_COMPARED; ?>" value="<?php echo $draftEscape($draftState['compared']); ?>">
+            <?php endif; ?>
             <div class="cms-draft-panel__compare" data-draft-compare-body tabindex="0" role="region" aria-label="<?php echo $draftEscape($draftText('compare_label')); ?>">
                 <?php if (!$draftState['comparison']['has_changes']): ?>
                     <p class="mb-0"><?php echo $draftEscape($draftText('unchanged')); ?></p>

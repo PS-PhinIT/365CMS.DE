@@ -72,7 +72,8 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
             <p class="cms-edit-guard__text">
                 Deine Eingaben stehen unverändert im Editor und sind noch nicht gespeichert.
                 <?php if (!empty($editGuardConflict['revision_stored'])): ?>Sie liegen zusätzlich als Revision „Konflikt, nicht übernommen“ bereit.<?php endif; ?>
-                <?php if ($editGuardConflict['reason'] === 'changed'): ?>Speicherst du deine Fassung, bleibt der andere Text als Revision erhalten.<?php endif; ?>
+                <?php if ($editGuardConflict['reason'] === 'changed' && $editGuardConflict['lock']['state'] === 'foreign'): ?><?php echo $editGuardEscape($editGuardConflict['lock']['name']); ?> bearbeitet <?php echo $editGuardThis; ?> gerade.<?php endif; ?>
+                <?php if (!empty($editGuardConflict['controls'])): ?>Speicherst du deine Fassung, gelten deine Angaben.<?php elseif ($editGuardConflict['reason'] === 'changed'): ?>Speicherst du deine Fassung, bleibt der andere Text als Revision erhalten.<?php endif; ?>
             </p>
             <?php if ($editGuardConflict['reason'] === 'changed'): ?>
                 <?php if ($editGuardComparison['fields'] === [] && $editGuardContent === null): ?>
@@ -108,7 +109,7 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
                 <?php endif; ?>
             <?php endif; ?>
             <div class="cms-edit-guard__actions">
-                <button type="submit" class="btn btn-primary" name="<?php echo $editGuardService::FIELD_CONFIRM; ?>" value="<?php echo $editGuardEscape($editGuardConflict['current_version']); ?>">
+                <button type="submit" class="btn btn-primary" name="<?php echo $editGuardService::FIELD_CONFIRM; ?>" value="<?php echo $editGuardEscape($editGuardConflict['confirm'] ?? $editGuardConflict['current_version']); ?>">
                     <?php echo $editGuardConflict['reason'] === 'locked' ? 'Übernehmen und meine Fassung speichern' : 'Meine Fassung speichern'; ?>
                 </button>
                 <a class="btn btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardReloadUrl); ?>" target="_blank" rel="noopener">Gespeicherten Stand in neuem Tab öffnen</a>

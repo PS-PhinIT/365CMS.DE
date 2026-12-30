@@ -5,6 +5,7 @@ namespace CMS\Services;
 
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\EditorJs\EditorJsUploadService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -268,33 +269,38 @@ final class ContentMediaPlacementService
     private function extractTemporaryRelativePaths(string $content, string $baseFolder): array
     {
         $seen = [];
-        $this->collectRelativeMediaPathsFromValue($content, $seen, $baseFolder . '/temp/');
+        $this->collectRelativeMediaPathsFromValue($content, $seen, [$baseFolder . '/temp/' => true]);
 
         return array_keys($seen);
     }
 
     /**
-     * Temporäre Dateien aller Bereiche, auf die ein Wert verweist (4.5.0), in derselben Lesart wie beim Verschieben.
+     * Temporäre Dateien aller Bereiche, auf die ein Wert verweist (4.5.0). Gemeint sind nur die Ablagen für Uploads, kein anderer Ordner
+     * namens „temp“. Ein Pfad ohne /uploads/ davor zählt nur dort, wo ihn das Speichern dieses Inhaltstyps verschieben würde.
      *
      * @return list<string> Pfade relativ zu uploads/
      */
-    public function temporaryFiles(mixed $value): array
+    public function temporaryFiles(mixed $value, string $contentType): array
     {
+        $folders = [];
+        foreach (EditorJsUploadService::BASE_FOLDERS as $baseFolder) {
+            $folders[$baseFolder . '/temp/'] = $baseFolder === $this->resolveBaseFolder($contentType);
+        }
         $seen = [];
-        $this->collectRelativeMediaPathsFromValue($value, $seen, '/temp/');
+        $this->collectRelativeMediaPathsFromValue($value, $seen, $folders);
 
         return array_map('strval', array_keys($seen));
     }
 
     /**
      * @param array<string,bool> $seen
-     * @param string $folder Anfang des Pfads, z. B. „articles/temp/“; mit „/“ vorn an beliebiger Stelle
+     * @param array<string,bool> $folders Anfang des Pfads, z. B. „articles/temp/“ => auch ohne /uploads/ davor
      */
-    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, string $folder): void
+    private function collectRelativeMediaPathsFromValue(mixed $value, array &$seen, array $folders): void
     {
         if (is_array($value)) {
             foreach ($value as $nestedValue) {
-                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $folder);
+                $this->collectRelativeMediaPathsFromValue($nestedValue, $seen, $folders);
             }
 
             return;
@@ -311,13 +317,15 @@ final class ContentMediaPlacementService
 
         $decoded = Json::decode($trimmedValue, true, null);
         if (is_array($decoded)) {
-            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $folder);
+            $this->collectRelativeMediaPathsFromValue($decoded, $seen, $folders);
         }
 
         foreach ($this->collectPotentialCandidatesFromString($trimmedValue) as $candidate) {
             $relativePath = $this->extractRelativeMediaPath($candidate);
-            if ($relativePath !== '' && (str_starts_with($folder, '/') ? str_contains('/' . $relativePath, $folder) : str_starts_with($relativePath, $folder))) {
-                $seen[$relativePath] = true;
+            foreach ($relativePath !== '' ? $folders : [] as $folder => $withoutUploads) {
+                if (str_starts_with((string) preg_replace('#(?<=/|^)(?:\./)+#', '', $relativePath), $folder) && ($withoutUploads || $relativePath !== $candidate)) {
+                    $seen[$relativePath] = true;
+                }
             }
         }
     }

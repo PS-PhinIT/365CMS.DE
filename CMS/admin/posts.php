@@ -14,6 +14,7 @@ use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\AI\AiSettingsService;
+use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
@@ -369,8 +370,9 @@ function cms_admin_posts_build_inline_edit_data(object $module, array $post, boo
     $post = cms_admin_posts_sanitize_inline_post($post);
     foreach (['content', DraftFields::english('content')] as $field) {
         // Vom Editor nur umgeschriebener Text gilt weiter als unbearbeitet.
-        if (($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1' && is_string($post[$field . '_original'] ?? null)) {
-            $post[$field] = $post[$field . '_original'];
+        $untouched = ContentFormFields::untouchedContent($post, $field);
+        if ($untouched !== null) {
+            $post[$field] = $untouched;
         }
     }
     $post['id'] = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
@@ -705,10 +707,11 @@ $sectionPageConfig = [
 
                 return [
                     'success' => false,
+                    'type' => (string) ($result['type'] ?? 'danger'),
                     'error' => (string) ($result['error'] ?? ''),
                     'render_inline' => true,
                     'editor_locale' => $editorLocale,
-                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale),
+                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale, null, !empty($result['draft_compare']) ? $result : null),
                 ];
 
             case 'copy_de_to_en':
@@ -718,7 +721,7 @@ $sectionPageConfig = [
                 }
 
                 $userId = Auth::instance()->getCurrentUser()->id ?? 0;
-                $result = $module->copyGermanToEnglish($id, (int) $userId);
+                $result = $module->copyGermanToEnglish($id, (int) $userId, $post);
                 if (!empty($result['success'])) {
                     $result['editor_locale'] = 'en';
                     $result['redirect_path'] = cms_admin_posts_target_url($id, 'en');

@@ -38,6 +38,8 @@ final class PostDraftProvider implements DraftProvider
 
     /** Ordner für noch nicht zugeordnete Beitragsbilder; hochladen darf dort nur die Verwaltung (EditorJsMediaPolicy). */
     private const TEMP_FOLDER = 'articles/temp/';
+    /** Felder, in denen eine Datei stehen kann; reiner Text wie der Titel nennt höchstens einen Pfad. */
+    private const MEDIA_FIELDS = ['content', 'featured_image', 'featured_image_temp_path', 'og_image', 'twitter_image', 'post_meta', CustomFieldService::FIELD_VALUES];
 
     private const CONTENT_UPDATED = ['content_updated_date', 'content_updated_time'];
     private const EXPIRES = ['expires_date', 'expires_time'];
@@ -116,7 +118,7 @@ final class PostDraftProvider implements DraftProvider
         };
     }
 
-    public function describe(string $unit, array $values): string
+    public function describe(string $unit, array $values, ?array $before = null): string
     {
         $text = static fn (string $field): string => is_scalar($values[$field] ?? null) ? trim((string) $values[$field]) : '';
         switch ($unit) {
@@ -138,9 +140,13 @@ final class PostDraftProvider implements DraftProvider
                     : '';
             case 'custom_fields':
                 $custom = CustomFieldService::getInstance();
-                $json = $custom->applyInput(self::TYPE, $values, null, false, true, CustomFieldService::ALL_ROLES)['json'];
+                $lines = array_map(static fn (array $field): string => $field['label'] . ': ' . $field['text'], $custom->describe($custom->applyInput(self::TYPE, $values, null, false, true)['json']));
+                $hidden = static fn (array $fields): array => $custom->comparable(self::TYPE, $custom->hiddenValues(self::TYPE, self::customFields($fields)));
+                if ($before !== null && DraftFields::comparable($hidden($values)) !== DraftFields::comparable($hidden($before))) {
+                    $lines[] = ContentDraftService::text('hidden_fields');
+                }
 
-                return implode("\n", array_map(static fn (array $field): string => $field['label'] . ': ' . $field['text'], $custom->describe($json)));
+                return implode("\n", $lines);
             case 'robots_index':
             case 'robots_follow':
                 return ContentDraftService::text($text($unit) === '1' ? 'yes' : 'no');
@@ -206,6 +212,23 @@ final class PostDraftProvider implements DraftProvider
         }
 
         return $input;
+    }
+
+    public function carryOver(array $draft, array $base, array $published): array
+    {
+        [$own, $before, $now] = array_map(self::customFields(...), [$draft, $base, $published]);
+        [$ownKey, $beforeKey, $nowKey] = array_map(fn (array $values): array => $this->comparable(CustomFieldService::FIELD_VALUES, $values), [$own, $before, $now]);
+        foreach (array_keys($before + $now + $own) as $key) {
+            if (($ownKey[$key] ?? null) !== ($beforeKey[$key] ?? null) || ($nowKey[$key] ?? null) === ($beforeKey[$key] ?? null)) {
+                continue;
+            }
+            unset($own[$key], $before[$key]);
+            if (array_key_exists($key, $now)) {
+                $own[$key] = $before[$key] = $now[$key];
+            }
+        }
+
+        return [[CustomFieldService::FIELD_VALUES => $own] + $draft, [CustomFieldService::FIELD_VALUES => $before] + $base];
     }
 
     public function controls(array $row): array
@@ -324,7 +347,8 @@ final class PostDraftProvider implements DraftProvider
 
     public function resume(DraftKey $key, array $fields, array $base, int $userId): ?DraftChange
     {
-        $result = $this->module()->checkFields($key->id, $fields, $userId, false, [], self::customFields($fields));
+        // Die eigenen Felder stehen schon geprüft in der Zeile. Passt ein Wert inzwischen nicht mehr zu seinem Feld, laufen die Folgeaktionen trotzdem.
+        $result = $this->module()->checkFields($key->id, [CustomFieldService::FIELD_PRESENT => ''] + $fields, $userId);
         $row = $this->row($key);
         if (!$result['success'] || $row === null) {
             return null;
@@ -356,7 +380,9 @@ final class PostDraftProvider implements DraftProvider
     private function temporaryFileError(array $fields, array $known): ?string
     {
         $files = ContentMediaPlacementService::getInstance();
-        foreach (array_diff($files->temporaryFiles($fields), $files->temporaryFiles($known)) as $path) {
+        $media = array_flip([...self::MEDIA_FIELDS, DraftFields::english('content')]);
+        $known = array_map(static fn (array $values): array => array_intersect_key($values, $media), $known);
+        foreach (array_diff($files->temporaryFiles(array_intersect_key($fields, $media), self::TYPE), $files->temporaryFiles($known, self::TYPE)) as $path) {
             if (!str_starts_with($path, self::TEMP_FOLDER) || !($this->mayUpload)()) {
                 return ContentDraftService::text('temp_forbidden');
             }

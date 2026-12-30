@@ -324,56 +324,61 @@ final class EditLockService
     }
 
     /**
-     * Prüft vor dem Schreiben einer Arbeitsfassung (4.5.0), ob ein anderes Konto den Inhalt gerade bearbeitet. Änderungen am gespeicherten
-     * Stand sind dabei kein Grund zur Rückfrage, die gleicht ContentDraftService ab.
+     * Rückfrage vor dem Schreiben einer Arbeitsfassung oder ihrem Veröffentlichen (4.5.0): Ein anderes Konto bearbeitet den Inhalt gerade,
+     * oder Status und Termine haben sich auf beiden Seiten geändert. Texte sind hier kein Grund, die gleicht ContentDraftService ab.
+     * Bestätigt ist nur, was die Rückfrage genannt hat.
      *
-     * @param array<string,mixed> $post nach „Trotzdem speichern“ mit FIELD_CONFIRM; dann geht die Bearbeitung auf dieses Konto über
+     * @param array<string,mixed> $post nach der Antwort mit FIELD_CONFIRM; dann geht die Bearbeitung auf dieses Konto über
+     * @param list<array{label:string,stored:string,mine:string}> $controls strittige Angaben zu Status und Terminen
      * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null
      */
-    public function lockConflict(string $type, int $id, array $post, int $userId): ?array
+    public function draftConflict(string $type, int $id, array $post, int $userId, array $controls = []): ?array
     {
         $lock = $this->acquire($type, $id, $userId);
-        if ($lock['state'] !== 'foreign') {
+        $foreign = $lock['state'] === 'foreign';
+        if (!$foreign && $controls === []) {
             return null;
         }
         $current = $this->version($type, $id);
-        if (self::text($post, self::FIELD_CONFIRM) === $current) {
-            $this->takeOver($type, $id, $userId);
+        $confirmed = explode('+', self::text($post, self::FIELD_CONFIRM));
+        // Welche Angaben strittig sind und wie sie gespeichert stehen; die eigene Eingabe darf sich noch ändern.
+        $shown = $controls === [] ? '' : substr(hash('sha256', serialize(array_map(static fn (array $control): array => [$control['label'], $control['stored']], $controls))), 0, 12);
+        $isCurrent = array_shift($confirmed) === $current;
+        if ($isCurrent && (!$foreign || $confirmed === [] || in_array('lock', $confirmed, true)) && ($controls === [] || in_array($shown, $confirmed, true))) {
+            if ($foreign) {
+                $this->takeOver($type, $id, $userId);
+            }
 
             return null;
         }
+        if ($controls === []) {
+            return $this->conflict($type, $id, $post, '', $current, false, $lock);
+        }
+        $diff = PostRevisionService::getInstance();
+        $fields = array_map(static fn (array $control): array => ['label' => $control['label'], 'segments' => $diff->diffText($control['stored'], $control['mine'])], $controls);
+        $result = $this->conflict($type, $id, $post, '', $current, true, $lock, ['fields' => $fields, 'content' => null]);
+        $result['edit_conflict'] = ['confirm' => $current . '+' . $shown . ($foreign ? '+lock' : ''), 'controls' => true] + $result['edit_conflict'];
 
-        return $this->conflict($type, $id, $post, self::text($post, 'editor_locale') === 'en' ? 'en' : 'de', $current, false, $lock);
-    }
-
-    /**
-     * Rückfrage, weil sich der gespeicherte Stand seit dem Öffnen des Formulars geändert hat (4.5.0). Ob das der Eingabe widerspricht,
-     * entscheidet der Aufrufer.
-     *
-     * @param array<string,mixed> $post nach „Meine Fassung speichern“ mit FIELD_CONFIRM
-     * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null, wenn er schon bestätigt ist
-     */
-    public function changeConflict(string $type, int $id, array $post, int $userId): ?array
-    {
-        $current = $this->version($type, $id);
-
-        return self::text($post, self::FIELD_CONFIRM) === $current
-            ? null
-            : $this->conflict($type, $id, $post, self::text($post, 'editor_locale') === 'en' ? 'en' : 'de', $current, true, $this->describe($this->safeRow($type, $id), $userId));
+        return $result;
     }
 
     /**
      * @param array<string,mixed> $post
      * @param array<string,mixed> $lock
+     * @param array<string,mixed>|null $comparison schon bekannte Unterschiede, sonst die zwischen Zeile und Eingabe
      * @return array<string,mixed>
      */
-    private function conflict(string $type, int $id, array $post, string $locale, string $current, bool $changed, array $lock): array
+    private function conflict(string $type, int $id, array $post, string $locale, string $current, bool $changed, array $lock, ?array $comparison = null): array
     {
         $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
         $noun = $type === self::TYPE_PAGE ? 'Seite' : 'Beitrag';
         $error = $changed
             ? sprintf('Nicht gespeichert: %s wurde inzwischen %s geändert. Deine Eingaben stehen unverändert im Editor.', $type === self::TYPE_PAGE ? 'Diese Seite' : 'Dieser Beitrag', $who['name'] !== '' ? 'von ' . $who['name'] : 'an anderer Stelle')
             : sprintf('Nicht gespeichert: %s bearbeitet %s gerade. Deine Eingaben stehen unverändert im Editor.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag');
+
+        if ($changed && $lock['state'] === 'foreign') {
+            $error .= sprintf(' %s bearbeitet %s gerade.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag');
+        }
 
         return [
             'success' => false,
@@ -386,7 +391,7 @@ final class EditLockService
                 'changed_at' => $who['at'],
                 'lock' => $lock,
                 'current_version' => $current,
-                'comparison' => $changed ? $this->compare($type, $id, $post, $locale) : ['fields' => [], 'content' => null],
+                'comparison' => $changed ? $comparison ?? $this->compare($type, $id, $post, $locale) : ['fields' => [], 'content' => null],
             ],
         ];
     }
@@ -431,14 +436,9 @@ final class EditLockService
         }
 
         $customFields = CustomFieldService::getInstance();
-        $storedFields = $customFields->describe((string) ($row['custom_fields_json'] ?? ''));
-        $myFields = $customFields->describe((string) $customFields->applyInput($type, $post, (string) ($row['custom_fields_json'] ?? ''), false, true)['json']);
-        foreach ($myFields + $storedFields as $key => $field) {
-            $stored = (string) ($storedFields[$key]['text'] ?? '');
-            $mine = (string) ($myFields[$key]['text'] ?? '');
-            if ($stored !== $mine) {
-                $fields[] = ['label' => 'Feld: ' . $field['label'], 'segments' => $diff->diffText($stored, $mine)];
-            }
+        $storedJson = (string) ($row['custom_fields_json'] ?? '');
+        foreach ($customFields->changes($type, $storedJson, (string) $customFields->applyInput($type, $post, $storedJson, false, true)['json']) as $change) {
+            $fields[] = ['label' => $change['label'], 'segments' => $diff->diffText($change['before'], $change['after'])];
         }
 
         $column = $locale === 'en' ? 'content_en' : 'content';

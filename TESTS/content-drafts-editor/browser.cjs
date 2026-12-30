@@ -212,9 +212,23 @@ const editorReady = (page) => page.locator('#editorjs_wrap .cms-editorjs-paragra
     // Frühere Version in die Arbeitsfassung laden.
     await page.goto(edit(first));
     await editorReady(page);
-    await page.evaluate(() => document.querySelectorAll('details').forEach((details) => { details.open = details.open || details.querySelector('[data-revision-compare]') !== null; }));
-    await page.locator('[data-revision-compare]').last().click();
-    await page.locator('#postRevisionDraftButton:not([disabled])').click();
+    const chooseRevision = async (which) => {
+        await page.evaluate(() => document.querySelectorAll('details').forEach((details) => { details.open = details.open || details.querySelector('[data-revision-compare]') !== null; }));
+        await page.locator('[data-revision-compare]')[which]().click();
+        await page.locator('#postRevisionDraftButton:not([disabled])').click();
+    };
+    // Die neueste Version ist der veröffentlichte Stand: Ohne Arbeitsfassung bleibt der Editor stehen und sichert weiter, mit einer lädt er neu.
+    await chooseRevision('first');
+    await page.click('#postRevisionRestoreConfirmButton');
+    await page.waitForFunction(() => document.getElementById('postRevisionDialog').innerText.includes('Keine Änderungen gegenüber'), null, { timeout: 20000 });
+    await page.keyboard.press('Escape');
+    await page.fill(TITLE, 'Weitergetippt');
+    check((await autosave()).success && await page.locator('#contentDraftPanel').isVisible(), 'nach dem Laden ohne Unterschied sichert der Editor weiter');
+    await chooseRevision('first');
+    await submit(page, () => page.click('#postRevisionRestoreConfirmButton'));
+    await editorReady(page);
+    check(await page.locator('#contentDraftPanel').isHidden() && await page.inputValue(TITLE) === 'Neuer Stand', 'entfällt die Arbeitsfassung, zeigt der Editor den Beitrag', await page.inputValue(TITLE));
+    await chooseRevision('last');
     check((await page.innerText('#postRevisionRestoreConfirmText')).includes('Arbeitsfassung'), 'Rückfrage beim Laden einer Version', await page.innerText('#postRevisionRestoreConfirmText'));
     await axe(page, 'Versionsvergleich');
     await submit(page, () => page.click('#postRevisionRestoreConfirmButton'));
@@ -257,6 +271,12 @@ const editorReady = (page) => page.locator('#editorjs_wrap .cms-editorjs-paragra
     check(await quiet.locator('[data-draft-compare-body] ins').first().isVisible(), 'ohne JavaScript: Unterschiede');
     await submit(quiet, () => quiet.click('#postSaveButton'));
     check(await quiet.locator('#contentDraftPanel').isHidden() && await quiet.inputValue(TITLE) === 'Ohne Skript', 'ohne JavaScript: veröffentlicht');
+    await quiet.click('#postRevisionPanel > summary');
+    const revision = quiet.locator('#postRevisionList .cms-draft-discard').last();
+    await revision.locator('summary').click();
+    check((await revision.innerText()).includes('Ungespeicherte Änderungen'), 'ohne JavaScript: Rückfrage vor dem Laden einer Version', await revision.innerText());
+    await submit(quiet, () => revision.locator('button').click());
+    check(await quiet.locator('#contentDraftPanel').isVisible() && await quiet.inputValue(TITLE) !== 'Ohne Skript', 'ohne JavaScript: Version geladen');
 
     if (!axeSource) {
         console.log(JSON.stringify({ info: 'axe übersprungen: CMS_TEST_AXE nicht gesetzt' }));

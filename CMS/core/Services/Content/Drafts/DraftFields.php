@@ -20,6 +20,9 @@ final class DraftFields
 
     private const ENGLISH = '_en';
 
+    /** Anhang an der Prüfsumme eines Werts, den es nur in der Arbeitsfassung gibt */
+    public const MARK = '+';
+
     private function __construct()
     {
     }
@@ -83,9 +86,10 @@ final class DraftFields
     /**
      * Alle Felder in Einheiten: die des Providers, dazu jedes übrige Feld für sich.
      *
+     * @param string $locale `de` oder `en`: nur Einheiten dieser Sprache und gemeinsame
      * @return array<string, array{group: string, fields: list<string>}>
      */
-    public static function units(DraftProvider $provider): array
+    public static function units(DraftProvider $provider, string $locale = ''): array
     {
         $groups = [];
         foreach ($provider->fields() as $group => $fields) {
@@ -100,7 +104,7 @@ final class DraftFields
             $units[$field] = ['group' => $group, 'fields' => [$field]];
         }
 
-        return $units;
+        return $locale === '' ? $units : array_filter($units, static fn (array $unit): bool => in_array($unit['group'], [$locale, 'shared'], true));
     }
 
     /**
@@ -146,36 +150,47 @@ final class DraftFields
     }
 
     /**
-     * Prüfsummen aller Einheiten.
+     * Prüfsummen aller Einheiten, wie das Fenster sie als gelesen meldet. Werte, die nur in der Arbeitsfassung stehen, tragen `MARK`.
      *
      * @param array<string, mixed> $fields
+     * @param array<string, mixed> $published
      * @return array<string, string>
      */
-    public static function checksums(DraftProvider $provider, array $fields): array
+    public static function checksums(DraftProvider $provider, array $fields, array $published): array
     {
-        return array_map(static fn (array $unit): string => self::checksum($provider, $unit, $fields), self::units($provider));
+        return array_map(static fn (array $unit): string => self::checksum($provider, $unit, $fields) . (self::same($provider, $unit['fields'], $fields, $published) ? '' : self::MARK), self::units($provider));
+    }
+
+    /** Prüfsumme beider Werte einer Frage „Arbeitsfassung oder veröffentlichte Fassung“; die Antwort gilt nur, solange sie noch stimmt. */
+    public static function shown(DraftProvider $provider, array $unit, array $draft, array $published): string
+    {
+        return substr(hash('sha256', self::checksum($provider, $unit, $draft) . self::checksum($provider, $unit, $published)), 0, 12);
     }
 
     /**
      * Eingaben eines Editorfensters übernehmen, das je Einheit den gelesenen Stand nennt. Eine Einheit gilt nur dann als eigene Änderung,
-     * wenn ihr Wert von dem abweicht, was das Fenster gelesen hat; sonst bleibt der gespeicherte.
+     * wenn ihr Wert von dem abweicht, was das Fenster gelesen hat; sonst bleibt der gespeicherte. Zeigt das Fenster einen Wert, den es nur
+     * in der Arbeitsfassung gab, und gilt dort inzwischen der veröffentlichte, stünde er danach nirgends mehr: Auch das ist ein Widerspruch.
      *
      * @param array<string, array{group: string, fields: list<string>}> $units Einheiten, zu denen die Eingaben zählen
      * @param array<string, mixed> $current gespeicherter Stand
      * @param array<string, mixed> $input
      * @param array<string, string> $read
+     * @param array<string, mixed> $published veröffentlichter Stand; ohne Arbeitsfassung derselbe wie `$current`
      * @return array{fields: array<string, mixed>, conflicts: list<string>, seen: list<string>} `seen`: Einheiten, deren neuer Wert dem Fenster bekannt ist
      */
-    public static function mergeRead(DraftProvider $provider, array $units, array $current, array $input, array $read): array
+    public static function mergeRead(DraftProvider $provider, array $units, array $current, array $input, array $read, array $published): array
     {
         $fields = $current;
         $conflicts = [];
         $seen = [];
         foreach (self::units($provider) as $name => $unit) {
-            $known = ($read[$name] ?? '') === self::checksum($provider, $unit, $current);
+            $value = rtrim($read[$name] ?? '', self::MARK);
+            $known = $value === self::checksum($provider, $unit, $current);
             $mine = isset($units[$name]) && array_intersect_key($input, array_flip($unit['fields'])) !== [] ? self::pick($unit['fields'], $input, $current) : null;
             $same = $mine !== null && self::same($provider, $unit['fields'], $mine, $current);
-            if ($mine !== null && !$same && ($read[$name] ?? '') !== self::checksum($provider, $unit, $mine)) {
+            $lost = $value !== ($read[$name] ?? '') && self::same($provider, $unit['fields'], $current, $published);
+            if ($mine !== null && !$same && ($lost || $value !== self::checksum($provider, $unit, $mine))) {
                 if (!$known) {
                     $conflicts[] = $name;
                     continue;

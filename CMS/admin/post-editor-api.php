@@ -51,6 +51,14 @@ $cmsPostEditorApiRespond = static function (int $status, array $payload): never 
     echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 };
+/** Antwort auf Autosave und Wiederherstellen: 409, wenn inzwischen jemand anders geändert hat. Die Arbeitsfassung selbst bleibt auf dem Server. */
+$cmsPostEditorApiRespondSaved = static function (array $result) use ($cmsPostEditorApiRespond): never {
+    if (!empty($result['success'])) {
+        $cmsPostEditorApiRespond(200, $result);
+    }
+    $isConflict = in_array($result['code'] ?? '', ['edit_conflict', 'draft_conflict', 'draft_changed', 'draft_missing'], true);
+    $cmsPostEditorApiRespond($isConflict ? 409 : 422, array_diff_key($result, ['draft' => true]));
+};
 
 $auth = Auth::instance();
 $security = Security::instance();
@@ -362,17 +370,17 @@ try {
             }
             // Der Vergleich gehört in den Konfliktdialog nach dem Speichern, nicht in jede Autosave-Antwort.
             unset($result['edit_conflict']['comparison']);
-            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : (in_array($result['code'] ?? '', ['edit_conflict', 'draft_conflict', 'draft_changed', 'draft_missing'], true) ? 409 : 422), array_diff_key($result, $result['success'] ?? false ? [] : ['draft' => true]));
+            $cmsPostEditorApiRespondSaved($result);
 
         case 'restore':
             $result = ($_POST['target'] ?? '') === 'draft'
-                ? $module->loadRevisionIntoDraft($postId, (int) ($_POST['revision_id'] ?? 0), $userId)
+                ? $module->loadRevisionIntoDraft($postId, (int) ($_POST['revision_id'] ?? 0), $userId, $_POST)
                 : $module->restorePostRevision($postId, (int) ($_POST['revision_id'] ?? 0), $userId);
             if (!empty($result['success']) && empty($result['unchanged'])) {
                 // Der Editor lädt nach der Wiederherstellung neu; die Meldung erscheint dann als Admin-Hinweis.
                 $_SESSION['admin_alert'] = ['type' => 'success', 'message' => (string) ($result['message'] ?? 'Version wiederhergestellt.'), 'details' => $result['details'] ?? []];
             }
-            $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : 422, $result);
+            $cmsPostEditorApiRespondSaved($result);
     }
 } catch (\Throwable $e) {
     Logger::instance()->withChannel('admin.posts')->error('Beitragseditor-API fehlgeschlagen.', [

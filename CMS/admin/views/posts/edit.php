@@ -1186,7 +1186,13 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                             </div>
                                             <button type="button" class="btn btn-sm btn-outline-secondary cms-revision-list__compare" data-revision-compare="<?php echo $revisionId; ?>" aria-label="Revision vom <?php echo htmlspecialchars($revisionDateLabel, ENT_QUOTES); ?> vergleichen">Vergleichen</button>
                                             <?php if ($draftState !== null && $draftState['readable']): ?>
-                                                <noscript><button type="submit" class="btn btn-sm btn-outline-secondary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>" formnovalidate><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button></noscript>
+                                                <noscript><details class="cms-draft-discard">
+                                                    <summary class="btn btn-sm btn-outline-secondary" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></summary>
+                                                    <div class="cms-draft-discard__confirm">
+                                                        <p class="mb-2"><?php echo htmlspecialchars($draftText('revision_confirm') . ' ' . $draftText('revision_unsaved')); ?></p>
+                                                        <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" formnovalidate><?php echo htmlspecialchars($draftText('revision_confirm_button')); ?></button>
+                                                    </div>
+                                                </details></noscript>
                                             <?php endif; ?>
                                         </li>
                                     <?php endforeach; ?>

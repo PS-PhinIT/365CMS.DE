@@ -255,10 +255,23 @@ Fassung::teil('T450-18 beide Seiten ändern dasselbe Feld', static function () u
     Fassung::pruefe($vergleich['units']['title']['conflict'] && !$vergleich['units']['excerpt']['conflict'] && $vergleich['units']['title']['published'] === ['title' => 'Direkt geändert'] && $vergleich['units']['title']['draft'] === ['title' => 'Aus der Fassung'] && $vergleich['units']['title']['label'] === 'Titel', 'Vergleich nennt beide Werte', $vergleich['units']);
     $gespeichert = $dienst->save($key, ['excerpt' => 'Weiter geschrieben'], $admin, 'de', $fassung['version']);
     Fassung::pruefe($gespeichert['success'] && $gespeichert['conflicts'] === ['title'], 'Speichern bleibt möglich und nennt den offenen Widerspruch', $gespeichert);
-    Fassung::gleich('draft_changed', $dienst->merge($key, $admin, 'x.y.z', ['title' => 'draft'])['code'], 'Auswahl für eine andere Version zählt nicht');
-    $offen = $dienst->merge($key, $admin, $gespeichert['version'], ['excerpt' => 'published', 'gibtesnicht' => 'draft', 'slug' => 'unfug']);
+    // Eine Auswahl nennt die beiden Werte, zwischen denen gewählt wurde.
+    $auswahl = static function (DraftKey $key, array $wahl) use ($dienst, $admin): array {
+        $gezeigt = $dienst->compare($key, $admin)['units'];
+
+        return array_combine(array_keys($wahl), array_map(static fn (string $feld, string $wert): array => [$wert, $gezeigt[$feld]['shown'] ?? ''], array_keys($wahl), $wahl));
+    };
+    $waehle = static fn (DraftKey $key, array $auswahl): array => $dienst->save($key, [], $admin, '', '', false, '', null, null, $auswahl);
+    $alt = $auswahl($key, ['title' => 'draft']);
+    $db->execute("UPDATE cms_posts SET title = 'Noch einmal direkt geändert' WHERE id = ?", [$key->id]);
+    Fassung::gleich(['title'], $waehle($key, $alt)['conflicts'], 'Auswahl für einen anderen veröffentlichten Wert zählt nicht');
+    $db->execute("UPDATE cms_posts SET title = 'Direkt geändert' WHERE id = ?", [$key->id]);
+    $dienst->save($key, ['title' => 'Andere Fassung'], $admin, 'de', $dienst->compare($key, $admin)['version']);
+    Fassung::pruefe($waehle($key, ['title' => ['published', $alt['title'][1]]])['conflicts'] === ['title'] && $dienst->find($key)->fields['title'] === 'Andere Fassung', 'Auswahl für einen anderen Wert der Fassung zählt nicht');
+    $dienst->save($key, ['title' => 'Aus der Fassung'], $admin, 'de', $dienst->compare($key, $admin)['version']);
+    $offen = $waehle($key, $auswahl($key, ['excerpt' => 'published', 'gibtesnicht' => 'draft', 'slug' => 'unfug']));
     Fassung::pruefe($offen['success'] && $offen['conflicts'] === ['title'] && $offen['draft']->fields['excerpt'] === 'Alter Auszug', 'Einzelnes Feld zurücknehmen, Widerspruch bleibt offen', $offen);
-    $meine = $dienst->merge($key, $admin, $offen['version'], ['title' => 'draft']);
+    $meine = $waehle($key, $auswahl($key, ['title' => 'draft']));
     Fassung::pruefe($meine['success'] && $meine['conflicts'] === [] && $meine['draft']->base['title'] === 'Direkt geändert', 'Eigener Wert gewählt', $meine);
     $antwort = $dienst->publish($key, $admin, $meine['version']);
     Fassung::pruefe($antwort['success'] && Fassung::zeile($key)['title'] === 'Aus der Fassung' && Fassung::zeile($key)['meta_title'] === 'Nur öffentlich', 'Danach veröffentlicht', $antwort);
@@ -266,7 +279,7 @@ Fassung::teil('T450-18 beide Seiten ändern dasselbe Feld', static function () u
     $key = Fassung::beitrag();
     $fassung = $dienst->save($key, ['title' => 'Aus der Fassung'], $admin, 'de', Fassung::version($key));
     $db->execute("UPDATE cms_posts SET title = 'Direkt geändert' WHERE id = ?", [$key->id]);
-    $fremde = $dienst->merge($key, $admin, $fassung['version'], ['title' => 'published']);
+    $fremde = $waehle($key, $auswahl($key, ['title' => 'published']));
     Fassung::pruefe(($fremde['code'] ?? '') === 'draft_unchanged' && Fassung::fassung($key) === null, 'Veröffentlichten Wert gewählt: nichts mehr offen', $fremde);
     $fassung = $dienst->save($key, ['title' => 'Gleich'], $admin, 'de', Fassung::version($key));
     $db->execute("UPDATE cms_posts SET title = 'Gleich' WHERE id = ?", [$key->id]);
@@ -334,7 +347,7 @@ Fassung::teil('T450-21 doppelt und abgebrochen', static function () use ($dienst
 });
 
 Fassung::teil('Gelesener Stand je Feld', static function () use ($dienst, $provider, $admin, $db): void {
-    $gelesen = static fn (DraftKey $key): array => DraftFields::checksums($provider, $dienst->find($key)?->fields ?? $provider->currentFields($key));
+    $gelesen = static fn (DraftKey $key): array => DraftFields::checksums($provider, $dienst->find($key)?->fields ?? $provider->currentFields($key), $provider->currentFields($key));
     $key = Fassung::beitrag();
     $felder = $provider->currentFields($key);
     $alt = $gelesen($key);
@@ -494,12 +507,23 @@ Fassung::teil('T450-24 temporäre Bilder', static function () use ($dienst, $adm
     $zeile = Fassung::zeile($key);
     Fassung::pruefe($antwort['success'] && !str_contains($zeile['featured_image'] . $zeile['content'], '/temp/') && !is_file(ABSPATH . 'uploads/' . $titel) && is_file(ABSPATH . ltrim((string) parse_url($zeile['featured_image'], PHP_URL_PATH), '/')), 'Nach dem Veröffentlichen am Ziel', [$antwort, $zeile['featured_image'], $zeile['content']]);
 
+    // Auch in Blöcken, die der Server nicht kennt
+    Fassung::als('admin');
+    $imBlock = Fassung::datei('articles/temp/fassung-block.png', 'e');
+    $key = Fassung::beitrag(['slug' => 'mit-block']);
+    $fassung = $dienst->save($key, ['content' => (string) json_encode(['blocks' => [['type' => 'pluginblock', 'data' => ['tief' => ['bild' => '/uploads/' . $imBlock]]]]])], $admin);
+    $antwort = $dienst->publish($key, $admin, $fassung['version']);
+    Fassung::pruefe($antwort['success'] && str_contains(Fassung::zeile($key)['content'], 'pluginblock') && !str_contains(Fassung::zeile($key)['content'], 'temp') && !is_file(ABSPATH . 'uploads/' . $imBlock), 'Unbekannter Block: Datei wird verschoben, der Block bleibt', [$antwort, Fassung::zeile($key)['content']]);
+    Fassung::als('redakteur');
+
     $fremd = Fassung::datei('articles/temp/fremd.png', 'c');
     $key = Fassung::beitrag();
     foreach (['featured_image_temp_path' => $fremd, 'featured_image' => '/uploads//articles/temp/fremd.png', 'content' => Fassung::bild(SITE_URL . '/uploads/articles/temp/fremd.png'), 'og_image' => '/media-file?path=articles%2Ftemp%2Ffremd.png'] as $feld => $wert) {
         $antwort = $dienst->save($key, [$feld => $wert], $redakteur);
         Fassung::pruefe(!$antwort['success'] && str_contains($antwort['error'], 'temporär'), 'Ohne Recht zum Hochladen abgelehnt: ' . $feld, $antwort);
     }
+    $antwort = $dienst->save($key, ['content' => (string) json_encode(['blocks' => [['type' => 'pluginblock', 'data' => ['tief' => ['bild' => '/uploads/articles/temp/fremd.png']]]]])], $redakteur);
+    Fassung::pruefe(!$antwort['success'] && str_contains($antwort['error'], 'temporär'), 'Ohne Recht zum Hochladen abgelehnt: in einem unbekannten Block', $antwort);
     Fassung::als('admin');
     $antwort = $dienst->save($key, ['featured_image' => '/uploads/pages/temp/seite.png'], $admin);
     Fassung::pruefe(!$antwort['success'] && Fassung::fassung($key) === null, 'Temporäre Datei eines anderen Bereichs abgelehnt', $antwort);
@@ -592,7 +616,11 @@ Fassung::teil('Blockvorlagen, Vorschau und Bereinigung', static function () use 
     $dienst->save($key, ['title_en' => 'Preview'], $admin, 'en', $fassung['version']);
     $zeile = $provider->previewRow($key, $dienst->find($key)->fields);
     Fassung::pruefe($zeile['title'] === 'Vorschau' && $zeile['title_en'] === 'Preview' && $zeile['status'] === 'published' && (int) $zeile['id'] === $key->id, 'Vorschauzeile zeigt beide Sprachen der Fassung', $zeile);
-    Fassung::pruefe(!str_contains(Fassung::fassung($key)['fields_json'], '<script') && !str_contains(Fassung::fassung($key)['fields_json'], 'onerror'), 'Skripte stehen nicht in der Fassung', Fassung::fassung($key)['fields_json']);
+    // Die Fassung enthält wie die Zeile den Text der Eingabe; bereinigt wird die Ausgabe.
+    $ausgabe = \CMS\Services\EditorJsRenderer::getInstance()->render($zeile['content']);
+    Fassung::pruefe(str_contains($ausgabe, 'Gut') && !str_contains($ausgabe, '<script') && !str_contains($ausgabe, 'onerror'), 'Skripte stehen nicht in der Ausgabe der Vorschau', $ausgabe);
+    $unterschiede = (string) json_encode((new \CMS\Services\Content\Drafts\DraftEditor())->compare($key, $admin), JSON_UNESCAPED_SLASHES);
+    Fassung::pruefe(str_contains($unterschiede, 'Gut') && !str_contains($unterschiede, '<script') && !str_contains($unterschiede, 'onerror'), 'und nicht im Vergleich', $unterschiede);
 });
 
 Fassung::teil('Beschädigt, neues Format, fremde Typen', static function () use ($dienst, $admin, $db): void {

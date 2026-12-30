@@ -20,6 +20,9 @@ if (!defined('ABSPATH')) {
 
 final class EditorJsUploadService
 {
+    /** Bereich => Ordner unter uploads/; ohne Slug liegen Bilder bis zum Speichern in dessen Unterordner „temp“ */
+    public const BASE_FOLDERS = ['post' => 'articles', 'page' => 'pages', 'hub' => 'hub-sites', 'events' => 'events'];
+
     private const FEATURED_IMAGE_FILENAME_PREFIX = 'ArtikelRahmen_';
 
     /**
@@ -52,7 +55,7 @@ final class EditorJsUploadService
             $defaultTargetPath = 'editorjs';
         }
 
-        $contentType = in_array((string) ($post['content_type'] ?? ''), ['post', 'page', 'hub', 'events'], true)
+        $contentType = isset(self::BASE_FOLDERS[(string) ($post['content_type'] ?? '')])
             ? (string) $post['content_type']
             : '';
 
@@ -71,12 +74,7 @@ final class EditorJsUploadService
             $folderSlug = $this->sanitizeFolderSegment((string) ($post['content_title_fallback'] ?? ''));
         }
 
-        $baseFolder = match ($contentType) {
-            'page' => 'pages',
-            'hub' => 'hub-sites',
-            'events' => 'events',
-            default => 'articles',
-        };
+        $baseFolder = self::BASE_FOLDERS[$contentType];
         if ($folderSlug !== '') {
             return $baseFolder . '/' . $folderSlug;
         }

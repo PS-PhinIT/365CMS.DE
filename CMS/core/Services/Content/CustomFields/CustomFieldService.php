@@ -187,6 +187,44 @@ final class CustomFieldService
     }
 
     /**
+     * Werte von Feldern, die das angemeldete Konto nicht bearbeiten und deshalb nicht sehen darf (4.5.0).
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function hiddenValues(string $contentType, array $values): array
+    {
+        return array_diff_key(array_intersect_key($values, array_column($this->valueFields($contentType), 'key', 'key')), $this->permittedInput($contentType, $values));
+    }
+
+    /**
+     * Unterschiede zweier Stände (4.5.0) für das angemeldete Konto. Von Feldern, die es nicht sehen darf, steht nur da, dass sie sich
+     * unterscheiden.
+     *
+     * @return list<array{key: string, label: string, before: string, after: string}>
+     */
+    public function changes(string $contentType, ?string $beforeJson, ?string $afterJson): array
+    {
+        [$before, $after] = [$this->describe($beforeJson), $this->describe($afterJson)];
+        $hidden = $this->hiddenValues($contentType, $this->formValues($beforeJson) + $this->formValues($afterJson));
+        $changes = [];
+        $hiddenChange = false;
+        foreach ($after + $before as $key => $field) {
+            $change = ['key' => (string) $key, 'label' => 'Feld: ' . $field['label'], 'before' => $before[$key]['text'] ?? '', 'after' => $after[$key]['text'] ?? ''];
+            if ($change['before'] === $change['after']) {
+                continue;
+            }
+            if (array_key_exists($key, $hidden)) {
+                $hiddenChange = true;
+            } else {
+                $changes[] = $change;
+            }
+        }
+
+        return $hiddenChange ? [...$changes, ['key' => '', 'label' => 'Eigene Felder', 'before' => '', 'after' => (string) __('content_drafts.hidden_fields')]] : $changes;
+    }
+
+    /**
      * Geprüfte Werte samt Leerungen (4.5.0): Ein geleertes Feld steht mit leerem Wert da, sonst gälte es als „nicht angefasst“.
      *
      * @param array<string, mixed> $touched Felder, die Eingabe oder früherer Stand nennen

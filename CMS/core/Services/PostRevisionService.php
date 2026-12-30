@@ -520,14 +520,11 @@ final class PostRevisionService
 
         // Revisionen vor 4.4.0 (NULL) haben die eigenen Felder nicht erfasst: kein Unterschied behaupten.
         if ($previous === null || (($previous['custom_fields_json'] ?? null) !== null && ($revision['custom_fields_json'] ?? null) !== null)) {
-            $customFields = CustomFieldService::getInstance();
-            $oldFields = $customFields->describe($before['custom_fields_json']);
-            $newFields = $customFields->describe($after['custom_fields_json']);
-            foreach ($newFields + $oldFields as $key => $field) {
-                $old = $this->normalizeInlineText($oldFields[$key]['text'] ?? '');
-                $new = $this->normalizeInlineText($newFields[$key]['text'] ?? '');
+            foreach (CustomFieldService::getInstance()->changes('post', $before['custom_fields_json'], $after['custom_fields_json']) as $change) {
+                $old = $this->normalizeInlineText($change['before']);
+                $new = $this->normalizeInlineText($change['after']);
                 if ($old !== $new) {
-                    $fields[] = ['field' => 'custom_field.' . $key, 'label' => 'Feld: ' . $field['label'], 'before' => $old, 'after' => $new, 'segments' => $this->diffText($old, $new)];
+                    $fields[] = ['field' => 'custom_field.' . $change['key'], 'label' => $change['label'], 'before' => $old, 'after' => $new, 'segments' => $this->diffText($old, $new)];
                 }
             }
         }

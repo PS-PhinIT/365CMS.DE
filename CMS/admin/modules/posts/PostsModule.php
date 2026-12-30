@@ -36,7 +36,6 @@ use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\PostTags;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
-use CMS\Services\EditorJsService;
 use CMS\Services\EditorialCalendarService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
@@ -1185,8 +1184,9 @@ class PostsModule
         }
         foreach (['content', 'content_en'] as $field) {
             // Der Editor schreibt älteren Text schon beim Öffnen um. Hat ihn niemand bearbeitet, gilt der geladene.
-            if (($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1' && is_string($post[$field . '_original'] ?? null)) {
-                $fields[$field] = $post[$field . '_original'];
+            $untouched = ContentFormFields::untouchedContent($post, $field);
+            if ($untouched !== null) {
+                $fields[$field] = $untouched;
             } elseif (is_string($post[$field] ?? null)) {
                 $fields[$field] = $this->preserveOriginalEditorContentIfUnchanged($post[$field], is_string($post[$field . '_original'] ?? null) ? $post[$field . '_original'] : '');
             }
@@ -1209,11 +1209,6 @@ class PostsModule
         [$publishDate, $publishTime] = ContentFormFields::splitDateTime($stored['published_at'] ?? null);
         $current = $this->currentFields($id) ?? [];
         $fields = array_replace($current, array_intersect_key($fields, $current));
-        foreach (['content', 'content_en'] as $field) {
-            if (is_string($fields[$field]) && trim($fields[$field]) !== '' && $fields[$field] !== $current[$field]) {
-                $fields[$field] = EditorJsService::getInstance()->sanitize($fields[$field]);
-            }
-        }
 
         return array_intersect_key($controls, array_flip(self::CONTROLS)) + ['id' => $id, 'editor_locale' => 'de', 'status' => (string) $stored['status'], 'publish_date' => $publishDate, 'publish_time' => $publishTime] + $fields;
     }
@@ -1741,10 +1736,11 @@ class PostsModule
             return $custom->applyInput('post', $save->post, $storedJson, $enforceRequired, $save->isAutosave());
         }
         // Was das Konto nicht bearbeiten darf, hat DraftEditor schon aus dem Formular entfernt. Hier stehen auch die Werte anderer Rollen
-        // aus der Arbeitsfassung, und die bleiben. Pflichtfelder gelten wie beim direkten Speichern nur für die eigene Rolle.
-        $result = $custom->applyInput('post', $save->post, $custom->withValues($storedJson, $save->draftCustomFields), false, $save->isAutosave(), CustomFieldService::ALL_ROLES);
+        // aus der Arbeitsfassung, und die bleiben, auch wenn sie nicht mehr zu ihrem Feld passen. Geprüft wird wie beim direkten
+        // Speichern nur, was die eigene Rolle bearbeitet.
+        $result = $custom->applyInput('post', $save->post, $custom->withValues($storedJson, $save->draftCustomFields), false, true, CustomFieldService::ALL_ROLES);
 
-        return $result['error'] === null && $enforceRequired ? $custom->applyInput('post', $save->post, $result['json'], true, $save->isAutosave()) : $result;
+        return $custom->applyInput('post', $save->post, $result['json'], $enforceRequired, $save->isAutosave());
     }
 
     private function targetPublishedAt(ContentSave $save): ?string
@@ -2017,10 +2013,12 @@ class PostsModule
      *
      * Layout- und Medienreferenzen bleiben erhalten; nur Editor.js-Block-IDs werden
      * entfernt, damit die kopierte EN-Fassung eigene Block-IDs erzeugen kann.
+     *
+     * @param array<string, mixed>|null $post Editorformular (4.5.0): In der Arbeitsfassung ersetzt die Kopie nur Texte, die es gezeigt hat
      */
-    public function copyGermanToEnglish(int $id, int $userId = 0): array
+    public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null): array
     {
-        return $this->copyGermanToEnglishDraft($id, $userId) ?? $this->writeEnglish($id, null, $userId);
+        return $this->copyGermanToEnglishDraft($id, $userId, $post) ?? $this->writeEnglish($id, null, $userId);
     }
 
     /**
@@ -2051,7 +2049,7 @@ class PostsModule
     }
 
     /** Gibt es eine Arbeitsfassung, wird darin kopiert; sonst verschwände das Ergebnis hinter ihr. null ohne Arbeitsfassung. */
-    private function copyGermanToEnglishDraft(int $id, int $userId): ?array
+    private function copyGermanToEnglishDraft(int $id, int $userId, ?array $post): ?array
     {
         $key = new DraftKey('post', $id);
         $draft = $id > 0 && $this->canAccessPost($id) ? ContentDraftService::getInstance()->find($key) : null;
@@ -2063,7 +2061,7 @@ class PostsModule
             return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
         }
 
-        return (new DraftEditor())->replace($key, [], $texts, $userId) + ['id' => $id];
+        return (new DraftEditor())->replace($key, $post, $texts, $userId) + ['id' => $id];
     }
 
     /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
@@ -3577,7 +3575,8 @@ class PostsModule
     /**
      * Inhalte einer Version in die Arbeitsfassung übernehmen (4.5.0); die veröffentlichte Fassung bleibt, wie sie ist.
      *
-     * @param array<string, mixed> $post Formular mit `edit_conflict_confirm` nach einer Rückfrage
+     * @param array<string, mixed> $post Formular oder `draft_version`, `draft_read` und `edit_session` daraus; ohne sie wird nichts ersetzt, was
+     *        sich vom Inhalt der Version unterscheidet
      * @return array<string, mixed>
      */
     public function loadRevisionIntoDraft(int $postId, int $revisionId, int $userId, array $post = []): array
@@ -3625,8 +3624,13 @@ class PostsModule
         return [
             'success' => true,
             'id' => $postId,
-            'unchanged' => $result['draft'] === null,
-            'message' => $result['draft'] !== null ? ContentDraftService::text('revision_loaded', $revisions->buildRevisionMeta($revision)['created_at_label']) : (string) $result['message'],
+            // Auch wenn die Arbeitsfassung dabei entfällt, zeigt der Editor noch ihren Text und muss neu laden.
+            'unchanged' => $result['draft'] === null && !$result['draft_removed'],
+            'message' => match (true) {
+                $result['draft'] !== null => ContentDraftService::text('revision_loaded', $revisions->buildRevisionMeta($revision)['created_at_label']),
+                $result['draft_removed'] => ContentDraftService::text('revision_removed'),
+                default => (string) $result['message'],
+            },
             'details' => $notes,
         ];
     }
