@@ -184,4 +184,73 @@ Fassung::teil('Vorlagen in freigegebenen Inhalten', static function () use ($abs
     $pflicht('0');
 });
 
+Fassung::teil('Vorlagen in alter Schreibweise', static function () use ($absatz, $html, $gezeigt): void {
+    $db = Database::instance();
+    $dienst = ReusableBlockService::getInstance();
+    $text = static fn (string $satz): string => (string) json_encode(['blocks' => [$absatz($satz)]]);
+    $schalter = static fn (string $name, string $wert): mixed => $db->execute('REPLACE INTO cms_settings (option_name, option_value, autoload) VALUES (?, ?, 1)', [$name, $wert]);
+    $akkordeon = static fn (array $daten): array => ['id' => 'akkordeon1', 'type' => 'accordion', 'data' => ['title' => 'Mehr', 'settings' => ['blockCount' => 1, 'defaultExpanded' => true]] + $daten];
+    $schreibweisen = [
+        'type' => static fn (int $id): array => ['type' => 'reusableBlock', 'data' => ['id' => $id]],
+        'name' => static fn (int $id): array => ['name' => 'reusableBlock', 'data' => ['id' => $id]],
+        'Leerzeichen' => static fn (int $id): array => ['type' => ' reusableBlock ', 'data' => ['id' => $id]],
+    ];
+    $stellen = [
+        'oberste Ebene' => static fn (array $block): array => $block,
+        'Akkordeon, blocks' => static fn (array $block): array => $akkordeon(['blocks' => [$block]]),
+        'Akkordeon, content als Liste' => static fn (array $block): array => $akkordeon(['content' => [$block]]),
+        'Akkordeon, content als Dokument' => static fn (array $block): array => $akkordeon(['content' => ['blocks' => [$block]]]),
+        'Spalte' => static fn (array $block): array => ['id' => 'spalten001', 'type' => 'columns', 'data' => ['cols' => [['blocks' => [$block]], ['blocks' => []]]]],
+    ];
+    $schalter('setting_content_draft_required', '1');
+    foreach ($schreibweisen as $schreibweise => $block) {
+        foreach ($stellen as $stelle => $huelle) {
+            Fassung::als('admin');
+            [$eins, $zwei] = array_map(static fn (string $name): int => (int) ($dienst->save(0, $name, $text("Aus {$name}"), null, 1)['id'] ?? 0), ['Erste', 'Zweite']);
+            $stand = static fn (int $id): string => (string) json_encode(['blocks' => [$huelle($block($id))]]);
+            $fall = "{$schreibweise}, {$stelle}";
+            Fassung::pruefe(str_contains($html($stand($eins)), 'Aus Erste'), "{$fall}: die Website zeigt die Vorlage", $html($stand($eins)));
+            $vergleich = $gezeigt($stand($eins), $stand($zwei));
+            Fassung::pruefe(str_contains($vergleich, "Nr. {$eins} „Erste“") && str_contains($vergleich, "Nr. {$zwei} „Zweite“"), "{$fall}: der Vergleich nennt beide Vorlagen", $vergleich);
+            Fassung::pruefe(str_contains($gezeigt($text('ohne'), $stand($eins)), "Nr. {$eins} „Erste“"), "{$fall}: der Vergleich nennt eine neue Vorlage");
+            $sauber = (new EditorJsSanitizer())->sanitize($stand($eins));
+            Fassung::pruefe(str_contains($sauber, '"type":"reusableBlock"') && !str_contains($sauber, '"name"') && str_contains($html($sauber), 'Aus Erste'), "{$fall}: gespeichert in heutiger Schreibweise", $sauber);
+            $profil = EditorJsSanitizer::withoutRegisteredBlocks($stand($eins));
+            Fassung::pruefe(!str_contains($html($profil), 'Aus Erste'), "{$fall}: im Mitgliederprofil entfernt", $profil);
+            $dienst->syncUsage('post', Fassung::inhalt('post', ['slug' => "schreibweise-{$eins}"])->id, [$stand($eins)]);
+            Fassung::pruefe(!$dienst->save($eins, 'Erste', $text('Untergeschoben'), null, Fassung::als('autor'))['success'], "{$fall}: ändern braucht Freigaberecht");
+        }
+    }
+    foreach (['cols' => 'Spalte', 'blocks' => 'Akkordeon, blocks', 'content' => 'Akkordeon, content als Liste'] as $feld => $stelle) {
+        $fremd = (string) json_encode(['blocks' => [$stellen[$stelle](['type' => 'pluginblock', 'data' => ['n' => 7]])]]);
+        Fassung::pruefe(str_contains((new EditorJsSanitizer())->sanitizeKeeping($fremd, [$fremd]), '"pluginblock"'), "{$feld}: ein vorhandener Block eines fehlenden Plugins bleibt auch innen");
+        Fassung::pruefe(!str_contains((new EditorJsSanitizer())->sanitizeKeeping($fremd, [$text('ohne')]), '"pluginblock"'), "{$feld}: ein neuer kommt nicht hinein");
+    }
+
+    // Vor dem Update gespeicherte Inhalte: Der Nutzungsindex kennt ihre Vorlagen noch nicht.
+    foreach (['post', 'page', 'content_entry', 'post/fr', 'Vorlage'] as $art) {
+        Fassung::als('admin');
+        $innen = (int) ($dienst->save(0, "Bestand {$art}", $text('Geprüft'), null, 1)['id'] ?? 0);
+        $dokument = (string) json_encode(['blocks' => [$akkordeon(['blocks' => [$schreibweisen['name']($innen)]])]]);
+        if ($art === 'Vorlage') {
+            $aussen = (int) ($dienst->save(0, 'Außen', $text('leer'), null, 1)['id'] ?? 0);
+            $db->execute('UPDATE cms_reusable_blocks SET content = ? WHERE id = ?', [$dokument, $aussen]);
+            $dokument = (string) json_encode(['blocks' => [$schreibweisen['type']($aussen)]]);
+        }
+        $key = Fassung::inhalt($art === 'Vorlage' ? 'post' : $art, ['slug' => "bestand-{$innen}"]);
+        $db->execute(match ($art) {
+            'post/fr' => "UPDATE cms_content_translations SET content_json = ? WHERE entity_type = 'post' AND entity_id = ?",
+            'page' => 'UPDATE cms_pages SET content = ? WHERE id = ?',
+            'content_entry' => 'UPDATE cms_content_entries SET content = ? WHERE id = ?',
+            default => 'UPDATE cms_posts SET content = ? WHERE id = ?',
+        }, [$dokument, $key->id]);
+        $db->execute('DELETE FROM cms_reusable_block_usage');
+        update_option('reusable_block_usage_rebuilt', '');
+        Fassung::pruefe(!$dienst->save($innen, "Bestand {$art}", $text('Untergeschoben'), null, Fassung::als('autor'))['success'], "{$art}: auch im Bestand braucht ändern Freigaberecht");
+        Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), "{$art}: der Index ist einmal neu aufgebaut");
+    }
+    Fassung::als('admin');
+    $schalter('setting_content_draft_required', '0');
+});
+
 echo '@@' . json_encode(Fassung::$pruefungen, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . '@@';

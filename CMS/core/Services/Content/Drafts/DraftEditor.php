@@ -322,14 +322,14 @@ final class DraftEditor
 
     /**
      * „Veröffentlichen“ in der Kopfleiste ist bei einem eingereichten Inhalt auch eine Freigabe: Wie dort zählt der Text der Vorlagen,
-     * den das Fenster gezeigt hat.
+     * den das Fenster gezeigt hat. Nennt das Formular keinen, gilt er als nicht gelesen. „Privat“ ist ebenfalls eine Freigabe.
      *
      * @param array<string, mixed> $post
      * @return array<string, mixed>|null
      */
     private function changedTemplates(DraftKey $key, array $post, int $userId): ?array
     {
-        $provider = isset($post[self::FIELD_TEMPLATES]) && EditLockService::targetStatus($post) === ContentStatus::PUBLISHED ? $this->provider($key) : null;
+        $provider = ContentStatus::isPublishing(EditLockService::targetStatus($post)) && PublishGate::instance()->isActive() ? $this->provider($key) : null;
         $row = $provider?->row($key) ?? [];
         // Ohne Freigaberecht bleibt der Inhalt eingereicht.
         if (($row['status'] ?? '') !== ContentStatus::PENDING || !ContentWorkflow::instance()->canReview($provider->workflowType($row), $key->id, $userId)) {

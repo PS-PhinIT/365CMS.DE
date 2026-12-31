@@ -83,9 +83,13 @@ T::run('Verlauf, Zwischenablage und schmale Bildschirme', static function () use
     }
     $adressen = ['post' => '/admin/posts?action=edit&id=%d', 'page' => '/admin/pages?action=edit&id=%d', 'content_entry' => '/admin/content-entries?type=notiz&action=edit&id=%d', 'post/fr' => '/admin/translations?action=edit&type=post&locale=fr&id=%d'];
     $inhalte = [];
-    foreach ([['post', 'loeschen'], ['post', 'ausschneiden'], ['content_entry', 'loeschen'], ['content_entry', 'ausschneiden'], ['page', 'loeschen'], ['post/fr', 'ausschneiden']] as [$art, $ablauf]) {
+    foreach ([['post', 'loeschen'], ['post', 'ausschneiden'], ['content_entry', 'loeschen'], ['content_entry', 'ausschneiden'], ['page', 'loeschen'], ['post/fr', 'ausschneiden'],
+        ['post', 'verschieben'], ['page', 'verschieben'], ['content_entry', 'verschieben'], ['post/fr', 'verschieben'],
+        ['post', 'ausgetauscht'], ['content_entry', 'ausgetauscht'], ['post/fr', 'ausgetauscht'], ['page', 'anderswo'], ['content_entry', 'anderswo'],
+        ['content_entry', 'zwischengespeichert'], ['post/fr', 'zwischengespeichert']] as [$art, $ablauf]) {
         $id = $neu($art, [str_contains($art, '/') ? 'content_json' : 'content' => $dreiGleiche('Davor')]);
-        $inhalte[] = [$art, $id, sprintf($adressen[$art], $id), $ablauf];
+        $ziel = $ablauf === 'anderswo' ? $neu($art) : $id;
+        $inhalte[] = [$art, $ziel, sprintf($adressen[$art], $id), $ablauf, sprintf($adressen[$art], $ziel)];
     }
     $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it", "es", "nl"]));');
     $schmal = array_map(static fn (string $art): array => [$art, sprintf($adressen[$art], $neu($art))], array_keys($adressen));
@@ -101,7 +105,9 @@ T::run('Verlauf, Zwischenablage und schmale Bildschirme', static function () use
     foreach ($inhalte as [$art, $id, , $ablauf]) {
         $text = $textVon($art, $fassung($art, $id) ?? []);
         T::check(str_contains($text, 'Davor x') && str_contains($text, '"header"'), "{$art}, {$ablauf}: gespeichert, die Überschrift bleibt eine", $text);
-        T::same(['rot', 'blau', ''], $farben($text), "{$art}, {$ablauf}: unbekannte Blöcke gespeichert");
+        // Einträge und Sprachfassungen nehmen keine neuen Blöcke eines fehlenden Plugins an; die Meldung beim Einfügen sagt es.
+        $neue = in_array($ablauf, ['ausgetauscht', 'anderswo'], true) && !in_array($art, ['post', 'page'], true);
+        T::same($neue ? [] : ['rot', 'blau', ''], $farben($text), "{$art}, {$ablauf}: unbekannte Blöcke " . ($neue ? 'fehlen, wie gemeldet' : 'gespeichert'));
     }
     $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it"]));');
 });

@@ -54,7 +54,7 @@ Im Block gibt es außerdem:
 
 ### Rechte
 
-Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage oder in einem Inhalt, der aus dem Papierkorb veröffentlicht zurückkäme (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus.
+Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage oder in einem Inhalt, der aus dem Papierkorb veröffentlicht zurückkäme (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus. Nach dem Update auf 4.5.0 baut das CMS den Nutzungsindex einmal neu auf, im täglichen Cron oder sobald die Freigabepflicht ihn braucht. Danach kennt er auch Vorlagen, die ältere Inhalte in Akkordeons oder in einer früheren Schreibweise des Blocks einbinden.
 
 | Aktion | Recht |
 |---|---|

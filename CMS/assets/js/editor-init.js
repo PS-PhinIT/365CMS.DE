@@ -362,33 +362,49 @@
         });
     }
 
-    function parseCmsBlockClipboardText(value) {
+    /**
+     * Blöcke aus der Zwischenablage. Einen Block, dessen Plugin fehlt, nimmt das Speichern nur an, wenn der Inhalt ihn kennt; `missing` zählt die
+     * übrigen (4.5.0). Von ihnen bleibt der Text als Absatz, und ohne Text bleibt nichts.
+     *
+     * @param {Object} editor Editor, in den eingefügt wird
+     */
+    function parseCmsBlockClipboardText(value, editor) {
         var text = String(value || '').trim();
+        var result = { blocks: [], missing: 0 };
         var payload;
-        var blocks;
 
         if (text.indexOf(CMS_BLOCK_CLIPBOARD_PREFIX) !== 0 || text.length > 2 * 1024 * 1024) {
-            return [];
+            return result;
         }
 
         try {
             payload = JSON.parse(text.slice(CMS_BLOCK_CLIPBOARD_PREFIX.length));
         } catch (_error) {
-            return [];
+            return result;
         }
 
         if (!payload || payload.format !== '365cms-editorjs-blocks' || payload.version !== 1 || !Array.isArray(payload.blocks)) {
-            return [];
+            return result;
         }
 
-        blocks = payload.blocks.slice(0, 100)
-            .map(normalizeCmsClipboardBlock)
-            .filter(Boolean)
-            .map(function (block) {
-                return isKeptBlock(block) ? block : normalizeBlock(block);
-            });
+        payload.blocks.slice(0, 100).map(normalizeCmsClipboardBlock).filter(Boolean).forEach(function (block) {
+            var normalized;
 
-        return blocks;
+            if (isKeptBlock(block) || (isUnknownBlock(block) && editor && editor.cmsAcceptsUnknownBlocks === true)) {
+                result.blocks.push(block);
+                return;
+            }
+            normalized = normalizeBlock(block);
+            if (isUnknownBlock(block)) {
+                result.missing += 1;
+                if (normalized.data.text === '') {
+                    return;
+                }
+            }
+            result.blocks.push(normalized);
+        });
+
+        return result;
     }
 
     function fallbackCopyText(text) {
@@ -1116,7 +1132,7 @@
         return kept;
     }
 
-    /** Hat diese Seite den unbekannten Block geladen? Nur dann nimmt ihn auch das Speichern an. */
+    /** Kennt die Seite den unbekannten Block aus dem gespeicherten Inhalt? */
     function isKeptBlock(block) {
         return isUnknownBlock(block) && Object.prototype.hasOwnProperty.call(keptBlockTunes.byData, unknownBlockKey(block));
     }
@@ -2660,13 +2676,6 @@
                 return;
             }
 
-            var clipboardBlocks = parseCmsBlockClipboardText(text);
-            if (clipboardBlocks.length > 0 && insertEditorBlocksFromPaste(api, editable, clipboardBlocks, false)) {
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-            }
-
             structuredBlocks = getStructuredPasteBlocks(html);
             if (structuredBlocks.length > 0 && insertEditorBlocksFromPaste(api, editable, structuredBlocks)) {
                 event.preventDefault();
@@ -2763,28 +2772,32 @@
             var text = clipboardData && typeof clipboardData.getData === 'function'
                 ? clipboardData.getData('text/plain')
                 : '';
-            var blocks = parseCmsBlockClipboardText(text);
+            var pasted = parseCmsBlockClipboardText(text, editor);
+            var blocks = pasted.blocks;
             var insertedCount;
+            var message;
 
-            if (blocks.length === 0) {
-                return;
-            }
-
-            insertedCount = insertEditorBlocksFromPaste(editor, event.target || holder, blocks, false);
-            if (insertedCount === 0) {
-                showCmsEditorNotice(editor, 'Die kopierten Blöcke konnten in diesem Editor nicht eingefügt werden.', 'error');
+            if (blocks.length === 0 && pasted.missing === 0) {
                 return;
             }
 
             event.preventDefault();
             event.stopImmediatePropagation();
-            showCmsEditorNotice(
-                editor,
-                insertedCount === blocks.length
-                    ? (insertedCount === 1 ? 'Block eingefügt.' : insertedCount + ' Blöcke eingefügt.')
-                    : insertedCount + ' von ' + blocks.length + ' Blöcken eingefügt.',
-                insertedCount === blocks.length ? 'success' : 'error'
-            );
+            insertedCount = insertEditorBlocksFromPaste(editor, event.target || holder, blocks, false);
+            if (blocks.length > 0 && insertedCount === 0) {
+                showCmsEditorNotice(editor, 'Die kopierten Blöcke konnten in diesem Editor nicht eingefügt werden.', 'error');
+                return;
+            }
+
+            message = insertedCount === blocks.length
+                ? (insertedCount === 1 ? 'Block eingefügt.' : insertedCount + ' Blöcke eingefügt.')
+                : insertedCount + ' von ' + blocks.length + ' Blöcken eingefügt.';
+            if (pasted.missing > 0) {
+                message = (blocks.length > 0 ? message + ' ' : '') + (pasted.missing === 1
+                    ? 'Ein Block fehlt oder steht nur als Text da, weil sein Plugin nicht aktiv ist.'
+                    : pasted.missing + ' Blöcke fehlen oder stehen nur als Text da, weil ihr Plugin nicht aktiv ist.');
+            }
+            showCmsEditorNotice(editor, message, insertedCount === blocks.length && pasted.missing === 0 ? 'success' : 'error');
         };
 
         // Kopieren und Ausschneiden gehen denselben Weg. Editor.js legte sonst den sichtbaren Text samt Menübeschriftungen ab (4.5.0).
@@ -6463,15 +6476,31 @@
         });
     }
 
-    function sameBlockOrder(state, other) {
-        return state.length === other.length && state.every(function (block, index) {
-            return block.id === other[index].id;
+    /**
+     * Blöcke, in denen sich zwei Stände unterscheiden, wenn sich jeder davon einzeln ersetzen lässt; sonst null. Platzhalter unbekannter
+     * Blöcke lassen sich das nicht: `update()` erwartet dort andere Daten, als der Stand enthält. Ihre Zusatzangaben merkt sich die Seite.
+     */
+    function replaceableBlocks(state, other) {
+        var plain = function (block) {
+            return JSON.stringify([block.type, block.data, isUnknownBlock(block) ? null : block.tunes || {}]);
+        };
+        var changed;
+
+        if (state.length !== other.length || state.some(function (block, index) {
+            return !block.id || block.id !== other[index].id || block.type !== other[index].type;
+        })) {
+            return null;
+        }
+        changed = state.filter(function (block, index) {
+            return plain(block) !== plain(other[index]);
         });
+
+        return changed.some(isUnknownBlock) ? null : changed;
     }
 
     /**
-     * Rückgängig und Wiederholen über gelöschte, eingefügte oder verschobene Blöcke hinweg: Das Plugin setzt sie einzeln wieder ein, ohne ihre
-     * Zusatzangaben, und scheitert an Blöcken, die kein Werkzeug kennt. Den ganzen Stand neu zu zeichnen, kann beides (4.5.0).
+     * Rückgängig und Wiederholen: Das Plugin setzt Blöcke einzeln wieder ein, ohne ihre Zusatzangaben, und leert dabei Blöcke, die kein
+     * Werkzeug kennt. Hier ersetzt der Schritt nur, was sich unterscheidet, oder zeichnet den ganzen Stand neu (4.5.0).
      */
     function redrawChangedBlocks(undo, holder) {
         var queue = Promise.resolve();
@@ -6480,22 +6509,21 @@
             var original = undo[step[0]];
             var run = function () {
                 var target = undo[step[1]]() ? undo.stack[undo.position + step[2]] : null;
+                var changed;
                 var index;
 
                 if (!target) {
                     return undefined;
                 }
-                if (sameBlockOrder(target.state, undo.stack[undo.position].state)) {
-                    return Promise.resolve(original.call(undo)).then(function () {
-                        notifyToolChanged(holder);
-                    });
-                }
+                changed = replaceableBlocks(target.state, undo.stack[undo.position].state);
                 undo.position += step[2];
                 undo.shouldSaveHistory = false;
                 undo.onUpdate();
                 index = Math.max(0, Math.min(target.index, target.state.length - 1));
 
-                return drawBlocks(undo.blocks, target.state).then(function () {
+                return (changed === null ? drawBlocks(undo.blocks, target.state) : Promise.all(changed.map(function (block) {
+                    return undo.blocks.update(block.id, block.data, block.tunes || {});
+                }))).then(function () {
                     notifyToolChanged(holder);
                     undo.setCaretIndex(index, target.caretIndex);
                 });
@@ -6661,6 +6689,9 @@
             throw new Error('EditorJS UMD core missing.');
         }
 
+        (Array.isArray(resolvedOptions.knownBlocks) ? resolvedOptions.knownBlocks : []).forEach(function (block) {
+            keepUnknownBlock(block, true);
+        });
         normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true, true);
         tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);
         holder.dataset.editorState = 'loading';
@@ -6787,6 +6818,7 @@
         }
         editor.cmsAvailableTools = Object.keys(tools);
         editor.cmsReadOnly = !!resolvedOptions.readOnly;
+        editor.cmsAcceptsUnknownBlocks = resolvedOptions.acceptUnknownBlocks === true;
 
         if (holder.cmsEmbedCaptionEnterHandler) {
             holder.removeEventListener('keydown', holder.cmsEmbedCaptionEnterHandler, true);

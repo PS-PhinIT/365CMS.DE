@@ -349,7 +349,7 @@ final class ContentDraftRepository
     {
         $texts = [];
         foreach ($this->fieldsOf($type, $id) as $fields) {
-            array_push($texts, ...array_values(array_filter($fields, static fn (mixed $value): bool => is_string($value) && str_starts_with($value, '{'))));
+            array_push($texts, ...array_values(array_filter($fields, static fn (mixed $value): bool => is_string($value) && preg_match('/^\s*[{\[]/', $value) === 1)));
         }
 
         return $texts;

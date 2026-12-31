@@ -228,7 +228,8 @@ $isEnglishEditorView = $editorLocale === 'en';
             // Vier-Augen-Prinzip (4.1.0, 3a): Darf dieses Konto die Seite selbst veröffentlichen?
             $pageWorkflowService = \CMS\Services\Content\ContentWorkflow::instance();
             $pageWorkflowUserId = \CMS\Services\ContentEditPermission::currentUserId();
-            $pageStoredStatus = $isNew ? '' : (string) ($page->status ?? '');
+            // Nach einem abgelehnten Speichern nennt $page den Status aus dem Formular.
+            $pageStoredStatus = $isNew ? '' : (string) ($editData['storedPublishState']['status'] ?? '');
             $pageWorkflowAuthorId = $isNew ? $pageWorkflowUserId : (int) ($page->author_id ?? 0);
             $pageWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($pageStoredStatus)
                 || $pageWorkflowService->canPublish(

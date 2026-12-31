@@ -328,7 +328,8 @@ $storedPublishedAtIso = $storedPublishedAtTimestamp !== false ? date('c', $store
 // Vier-Augen-Prinzip (4.1.0, 3a): Darf dieses Konto den Beitrag selbst veröffentlichen?
 $postWorkflowService = \CMS\Services\Content\ContentWorkflow::instance();
 $postWorkflowUserId = \CMS\Services\ContentEditPermission::currentUserId();
-$postStoredStatus = $isNew ? '' : (string) ($post['status'] ?? '');
+// Nach einem abgelehnten Speichern nennt $post den Status aus dem Formular.
+$postStoredStatus = $isNew ? '' : (string) ($storedPublishState['status'] ?? '');
 $postWorkflowAuthorId = $isNew ? $postWorkflowUserId : (int) ($post['author_id'] ?? 0);
 $postWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($postStoredStatus)
     || $postWorkflowService->canPublish(

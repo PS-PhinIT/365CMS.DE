@@ -130,6 +130,7 @@ final class TranslationsModule
                 'meta_fields' => FeatureTranslation::metaFields($type),
                 'entity' => $entity,
                 'exists' => $row !== null,
+                'stored_content' => (string) ($row['content_json'] ?? ''),
                 'edit_version' => $seoOnly ? $this->englishVersion($type, $id) : TranslationEditorService::version($type, $locale, $row),
                 'edit_form' => $posted,
                 'status_notice' => $row !== null && !$seoOnly ? EditVersionGuard::statusNotice(ContentStatus::label((string) $row['status']), ContentStatus::label((string) $values['status'])) : '',

@@ -160,7 +160,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                     <?php if (trim((string) ($trEntity['excerpt'] ?? '')) !== ''): ?><div class="form-hint" id="trExcerptSource">Deutsch: <?= $trE($trEntity['excerpt']) ?></div><?php endif; ?>
                                 </div>
                                 <?php
-                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE): string {
+                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE, $data): string {
                                     $content = trim($value);
                                     try {
                                         if ($content !== '') {
@@ -169,6 +169,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
 
                                         return EditorJsService::getInstance()->render($name, $content, [
                                             'keep_unknown_blocks' => true,
+                                            'known_texts' => [$data['stored_content']],
                                             'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
                                         ]);
                                     } catch (\Throwable) {

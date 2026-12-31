@@ -34,7 +34,7 @@ $cePublished = strtotime((string) ($ceEntry['published_at'] ?? ''));
 $cePublishedDate = isset($ceForm['published_date']) ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
 $cePublishedTime = isset($ceForm['published_time']) ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
 $ceImage = (string) ($ceEntry['featured_image'] ?? '');
-$ceEditor = static function (string $name, string $value, string $label) use ($ceE): string {
+$ceEditor = static function (string $name, string $value, string $label) use ($ceE, $ceData): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -43,6 +43,7 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
 
         return EditorJsService::getInstance()->render($name, $content, [
             'keep_unknown_blocks' => true,
+            'known_texts' => [$ceData['stored']['content'] ?? '', $ceData['stored']['content_en'] ?? ''],
             'height' => 360, 'context' => 'cms-content-entry', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
         ]);
     } catch (\Throwable) {

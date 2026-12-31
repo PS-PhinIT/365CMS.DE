@@ -27,6 +27,8 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\FeatureHooks\ReusableBlockHooks;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -120,14 +122,14 @@ final class ReusableBlockService
     }
 
     /**
-     * In jeder Tiefe, denn die Website zeigt eine Vorlage auch ganz innen. Begrenzt ist die Tiefe durch das Lesen des JSON.
+     * In jeder Tiefe und Schreibweise, denn die Website zeigt eine Vorlage auch ganz innen und in alter Schreibweise. Begrenzt ist die Tiefe durch das Lesen des JSON.
      *
      * @param array<mixed> $node
      * @param array<int, true> $ids
      */
     private static function collectIds(array $node, array &$ids): void
     {
-        if (($node['type'] ?? null) === self::BLOCK_TYPE && is_array($node['data'] ?? null)) {
+        if (EditorJsContentNormalizer::blockType($node) === self::BLOCK_TYPE && is_array($node['data'] ?? null)) {
             $id = self::normalizeId($node['data']['id'] ?? 0);
             if ($id > 0) {
                 $ids[$id] = true;
@@ -797,6 +799,7 @@ final class ReusableBlockService
      */
     private function includedBlocks(string $contentType, int $contentId): array
     {
+        ReusableBlockHooks::ensureIndexed();
         $usage = "SELECT DISTINCT block_id FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id";
         $level = array_map(intval(...), $this->db->get_col("{$usage} = ?", [$contentType, $contentId]) ?: []);
         $blocks = [];
@@ -819,8 +822,12 @@ final class ReusableBlockService
     private function heldContents(int $blockId): int
     {
         $gate = PublishGate::instance();
+        if (!$gate->isActive()) {
+            return 0;
+        }
+        ReusableBlockHooks::ensureIndexed();
         $ids = [];
-        foreach ($gate->isActive() ? $this->linkedContent($blockId) : [] as $linked) {
+        foreach ($this->linkedContent($blockId) as $linked) {
             $ids[$linked['type']][] = $linked['id'];
         }
 

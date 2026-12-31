@@ -94,6 +94,34 @@ T::run('Kopfleiste und Sammelaktion bei geänderter Vorlage', static function ()
         $oeffne($art, $id, $bernd)->eingabetaste($ziel);
         T::same('published', $offen($art, $id), "{$art}: ohne Änderung der Vorlage sofort");
         $frei();
+        // Ein Hinweis nach dem anderen: Auch nach einem abgelehnten Speichern steht der gezeigte Stand im Formular.
+        $ziel = ['status' => 'published'];
+        [$id, $vorlage] = $einreichen($art);
+        $b = $oeffne($art, $id, $bernd);
+        $aendern($vorlage, 'Erste Änderung');
+        $b->eingabetaste($ziel);
+        T::check(!$b->erledigt && $b->wert('reviewed_templates') !== '', "{$art}: nach dem Hinweis merkt sich das Formular den neuen Stand");
+        $aendern($vorlage, 'Zweite Änderung');
+        $b->eingabetaste($ziel);
+        T::check(!$b->erledigt && $offen($art, $id) === 'pending', "{$art}: die zweite Änderung braucht wieder einen Blick", $offen($art, $id));
+        $b->eingabetaste($ziel);
+        T::same('published', $offen($art, $id), "{$art}: danach geht es");
+        $frei();
+        [$id] = $einreichen($art);
+        $b = $oeffne($art, $id, $bernd);
+        $b->eingabetaste($ziel, ['reviewed_templates']);
+        T::check(!$b->erledigt && $offen($art, $id) === 'pending', "{$art}: ohne Angabe zum Stand gilt die Vorlage als nicht gelesen", $offen($art, $id));
+        $b->eingabetaste($ziel);
+        T::same('published', $offen($art, $id), "{$art}: der zweite Versuch geht");
+        $frei();
+        [$id, $vorlage] = $einreichen($art);
+        $b = $oeffne($art, $id, $bernd);
+        $aendern($vorlage, 'Untergeschoben');
+        $b->eingabetaste(['status' => 'private']);
+        T::check(!$b->erledigt && $offen($art, $id) === 'pending', "{$art}: „Privat“ wartet ebenso auf einen Blick", $offen($art, $id));
+        $b->eingabetaste(['status' => 'private']);
+        T::same('private', $offen($art, $id), "{$art}: „Privat“ geht beim zweiten Mal");
+        $frei();
     }
     foreach (['post', 'page'] as $art) {
         [$geaendert, $vorlage] = $einreichen($art);

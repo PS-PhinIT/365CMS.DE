@@ -25,6 +25,9 @@ final class EditorJsSanitizer
         'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details', 'button',
     ];
 
+    /** @var list<array<string, mixed>> Blöcke unbekannter Art, die `sanitizeKeeping()` stehen lässt */
+    private array $kept = [];
+
     public static function isAllowedType(string $type): bool
     {
         return $type !== '' && (in_array($type, self::ALLOWED_TYPES, true) || EditorJsBlockRegistry::has($type));
@@ -37,7 +40,7 @@ final class EditorJsSanitizer
     public static function withoutRegisteredBlocks(string $json): string
     {
         $data = json_decode($json, true);
-        if (!is_array($data) || !is_array($data['blocks'] ?? null)) {
+        if (!is_array($data)) {
             return $json;
         }
         $clean = static function (array $value) use (&$clean): array {
@@ -45,7 +48,8 @@ final class EditorJsSanitizer
             $result = [];
             foreach ($value as $key => $item) {
                 if (is_array($item)) {
-                    if (is_string($item['type'] ?? null) && EditorJsBlockRegistry::has($item['type'])) {
+                    // `name` haben auch Dateiangaben; ein Block ist es dann nur mit Daten.
+                    if ((isset($item['type']) || isset($item['data'])) && EditorJsBlockRegistry::has(EditorJsContentNormalizer::blockType($item))) {
                         continue;
                     }
                     $item = $clean($item);
@@ -78,38 +82,61 @@ final class EditorJsSanitizer
      */
     public function sanitizeKeeping(string $json, array $known): string
     {
-        $foreign = static fn (string $text): array => array_values(array_filter(
-            EditorJsContentNormalizer::normalize($text)['blocks'],
-            static fn (array $block): bool => !self::isAllowedType((string) ($block['type'] ?? ''))
-        ));
-        $kept = array_merge(...array_map($foreign, $known), ...[[]]);
-        if ($kept === []) {
+        $this->kept = self::foreignIn($known);
+        try {
             return $this->sanitize($json);
+        } finally {
+            $this->kept = [];
         }
-        $blocks = [];
-        foreach (EditorJsContentNormalizer::normalize($json)['blocks'] as $block) {
-            $same = array_filter($kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == $block['data']);
-            // Zwei Blöcke können dieselben Daten haben: Dann zählt der mit den eingereichten Zusatzangaben.
-            $clean = array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? []))
-                ?? ($same !== [] ? reset($same) : $this->sanitizeBlock($block));
-            if ($clean !== null) {
-                $blocks[] = $clean;
-            }
+    }
+
+    /**
+     * Blöcke unbekannter Art in den Texten eines Inhalts: Nur sie nimmt `sanitizeKeeping()` an, also lässt auch nur sie der Editor einfügen.
+     *
+     * @param list<string> $texts
+     * @return list<array<string, mixed>>
+     */
+    public static function foreignIn(array $texts): array
+    {
+        return array_merge(...array_map(static fn (string $text): array => self::foreignBlocks(EditorJsContentNormalizer::normalize($text)), $texts), ...[[]]);
+    }
+
+    /**
+     * Blöcke unbekannter Art, auch in Spalten und Akkordeons.
+     *
+     * @param array<array-key, mixed> $node
+     * @return list<array<string, mixed>>
+     */
+    private static function foreignBlocks(array $node): array
+    {
+        $found = [];
+        foreach (array_filter($node, is_array(...)) as $value) {
+            $type = is_array($value['data'] ?? null) ? EditorJsContentNormalizer::blockType($value) : '';
+            array_push($found, ...($type !== '' && !self::isAllowedType($type) ? [['type' => $type] + array_intersect_key($value, ['data' => 1, 'tunes' => 1])] : self::foreignBlocks($value)));
         }
 
-        return (string) json_encode(['blocks' => $blocks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $found;
+    }
+
+    /** @param array<string, mixed> $block */
+    private function keptBlock(array $block): ?array
+    {
+        $same = array_filter($this->kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == ($block['data'] ?? []));
+
+        // Zwei Blöcke können dieselben Daten haben: Dann zählt der mit den eingereichten Zusatzangaben.
+        return array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? [])) ?? ($same !== [] ? reset($same) : null);
     }
 
     private function sanitizePayload(array $payload): array
     {
         $blocks = [];
 
-        foreach (($payload['blocks'] ?? []) as $block) {
-            if (!is_array($block)) {
-                continue;
+        foreach (is_array($payload['blocks'] ?? null) ? $payload['blocks'] : [] as $block) {
+            // Verschachtelte Blöcke in alter Schreibweise zeigt die Website; gespeichert werden sie in der heutigen (4.5.0).
+            if (!is_array($block) || EditorJsContentNormalizer::blockType($block) !== ($block['type'] ?? null)) {
+                $block = EditorJsContentNormalizer::normalize([$block])['blocks'][0] ?? null;
             }
-
-            $cleanBlock = $this->sanitizeBlock($block);
+            $cleanBlock = $block !== null ? $this->keptBlock($block) ?? $this->sanitizeBlock($block) : null;
             if ($cleanBlock !== null) {
                 $blocks[] = $cleanBlock;
             }
@@ -543,6 +570,13 @@ final class EditorJsSanitizer
                     'defaultExpanded' => !empty($settings['defaultExpanded']),
                 ];
                 $data['title'] = $cleanInline($data['title'] ?? '');
+                // Eigene Inhalte des Akkordeons gibt die Website wie ein Dokument aus, also gelten hier dieselben Regeln (4.5.0).
+                foreach (['content', 'blocks'] as $key) {
+                    if (is_array($data[$key] ?? null)) {
+                        $nested = $this->sanitizePayload(EditorJsContentNormalizer::normalize($key === 'blocks' ? ['blocks' => $data[$key]] : $data[$key]));
+                        $data[$key] = $key === 'blocks' || array_is_list($data[$key]) ? $nested['blocks'] : $nested;
+                    }
+                }
                 break;
 
             case 'drawingTool':

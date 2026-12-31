@@ -60,8 +60,9 @@ final class EditorJsBlockFacts
         $data = EditorJsBlockIdentity::strip([$block])[0];
         $values = is_array($data['data'] ?? null) ? $data['data'] : [];
         // Der Text einer Tabelle sind ihre Zellen.
-        $shown = ($block['type'] ?? '') === 'table' ? array_intersect_key($values, ['content' => 1]) : $values;
-        $template = ($block['type'] ?? '') === ReusableBlockService::BLOCK_TYPE;
+        $type = EditorJsContentNormalizer::blockType($block);
+        $shown = $type === 'table' ? array_intersect_key($values, ['content' => 1]) : $values;
+        $template = $type === ReusableBlockService::BLOCK_TYPE;
         self::collect($shown, $facts, array_flip($hidden), $template, true);
         self::collect(['tunes' => $data['tunes'] ?? null] + array_diff_key($values, $shown), $facts, array_flip($hidden), $template, false);
 
@@ -233,7 +234,7 @@ final class EditorJsBlockFacts
         foreach ($node as $key => $value) {
             $here = $at . '/' . $key;
             if (is_array($value)) {
-                self::collect($value, $facts, $hidden, $template || ($key === 'data' && ($node['type'] ?? null) === ReusableBlockService::BLOCK_TYPE), $shown, $here, $near, $depth + 1);
+                self::collect($value, $facts, $hidden, $template || ($key === 'data' && EditorJsContentNormalizer::blockType($node) === ReusableBlockService::BLOCK_TYPE), $shown, $here, $near, $depth + 1);
                 continue;
             }
             // Leere Angaben ergänzt der Editor beim Speichern selbst.

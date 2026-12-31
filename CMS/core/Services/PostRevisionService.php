@@ -32,6 +32,7 @@ use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\EditorJs\EditorJsBlockFacts;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 
 final class PostRevisionService
 {
@@ -816,7 +817,7 @@ final class PostRevisionService
                 continue;
             }
 
-            $type = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($block['type'] ?? '')) ?? '';
+            $type = preg_replace('/[^A-Za-z0-9_-]/', '', EditorJsContentNormalizer::blockType($block)) ?? '';
             $type = $type !== '' ? $type : 'unbekannt';
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
             $text = $type === 'table' ? $this->extractTableText($data) : implode("\n", $this->collectStrings($data));

@@ -270,8 +270,10 @@ final class ContentEntryService
         // einschaltet, während das Formular offen ist: Nur gesendete Felder zählen.
         $sent = static fn (bool $enabled, string $field): bool => $enabled && is_string($post[$field] ?? null);
         $stored = static fn (string $field): mixed => $existing[$field] ?? null;
+        $texts = static fn (array $values): array => array_filter(array_intersect_key($values, array_flip(self::CONTENT_FIELDS)), is_string(...));
+        $known = [...array_values($texts((array) $existing)), ...array_values($texts($draft ?? []))];
         [$content, $contentEn] = array_map(fn (string $field): mixed => $sent($type->hasContent, $field)
-            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null)
+            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null, $known)
             : $stored($field), self::CONTENT_FIELDS);
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         $values = [
@@ -556,19 +558,21 @@ final class ContentEntryService
         }
     }
 
-    /** @param mixed $draft bisheriger Text der Arbeitsfassung, null beim direkten Speichern */
-    private function content(string $submitted, mixed $stored, mixed $draft = null): ?string
+    /**
+     * @param mixed $draft bisheriger Text der Arbeitsfassung, null beim direkten Speichern
+     * @param list<string> $known alle bisherigen Texte des Eintrags, auch die der anderen Sprache
+     */
+    private function content(string $submitted, mixed $stored, mixed $draft, array $known): ?string
     {
         $submitted = trim($submitted);
         if ($submitted === '') {
             return null;
         }
-        $stored = is_string($stored) ? $stored : '';
         if ($submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
         // Ein Block, dessen Plugin gerade fehlt, bleibt auch beim direkten Speichern.
-        $clean = (new EditorJsSanitizer())->sanitizeKeeping($submitted, is_string($draft) ? [$stored, $draft] : [$stored]);
+        $clean = (new EditorJsSanitizer())->sanitizeKeeping($submitted, $known);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : null;

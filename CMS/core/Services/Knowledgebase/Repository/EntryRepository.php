@@ -795,10 +795,12 @@ final class EntryRepository
         $excerpt = $this->sanitizeTextarea((string) ($input['excerpt'] ?? ''));
         $sectionContent = SectionContent::instance();
         $sections = [];
+        // Ein Block darf in einen anderen Bereich umziehen, auch wenn sein Plugin gerade fehlt.
+        $all = array_merge(...array_map(static fn (array $values): array => array_values(array_filter(array_intersect_key($values, array_flip(ContentSections::columns())), is_string(...))), array_values($known)), ...[[]]);
         foreach (ContentSections::columns() as $column) {
             $text = trim((string) ($input[$column] ?? ''));
             $texts = array_map(static fn (array $values): string => trim((string) ($values[$column] ?? '')), $known);
-            $sections[$column] = $draft && $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
+            $sections[$column] = $draft && $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $all);
         }
         $tooltipText = $this->sanitizeTextarea((string) ($input['tooltip_text'] ?? ''));
         $synonyms = $this->sanitizeSynonyms((string) ($input['synonyms'] ?? ''));
