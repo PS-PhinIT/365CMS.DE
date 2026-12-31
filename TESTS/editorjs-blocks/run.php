@@ -661,4 +661,19 @@ T::run('Ausgabe ist mit und ohne Block-Kennungen gleich (4.5.0)', static functio
     T::check(!str_contains($labelled, 'blk0000'), 'keine Kennung in der Ausgabe');
 });
 
+T::run('Aufbereitete Texte werden gemerkt (A45-0-Z5-02)', static function (): void {
+    $normalize = CMS\Services\EditorJs\EditorJsContentNormalizer::normalize(...);
+    $memo = new ReflectionProperty(CMS\Services\EditorJs\EditorJsContentNormalizer::class, 'memo');
+    $text = static fn (int $number): string => (string) json_encode(['blocks' => [['type' => 'paragraph', 'data' => ['text' => 'Text ' . $number]]]]);
+    $first = $normalize($text(1));
+    $changed = $normalize($text(1));
+    $changed['blocks'][0]['data']['text'] = 'verändert';
+    T::same($first, $normalize($text(1)), 'wer das Ergebnis ändert, ändert nicht das gemerkte');
+    for ($number = 0; $number < 40; $number++) {
+        T::same('Text ' . $number, $normalize($text($number))['blocks'][0]['data']['text'] ?? null, 'Text ' . $number . ' behält sein eigenes Ergebnis');
+    }
+    T::same(16, count($memo->getValue()), 'höchstens 16 Texte bleiben im Speicher');
+    T::same(['blocks' => []], $normalize(''), 'leerer Text');
+});
+
 T::finish();

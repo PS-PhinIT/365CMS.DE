@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Updates
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
+> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
 > **Route:** `/admin/updates` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_updates`
 
 ## English (summary)
@@ -17,7 +17,7 @@ Since 4.3.6 a core update only removes or replaces top-level entries that belong
 
 | Bereich | Inhalt |
 |---|---|
-| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.4.6`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
+| Core | installierte Version (`CMS\Version::CURRENT`, derzeit `4.5.0`), verfügbare Version laut Update-Quelle, Release-Notizen, kritisch ja/nein (bei `"critical": true` roter Hinweis „Kritisches Update verfügbar“) |
 | Datenbank | installierte und Ziel-Schema-Version (`SchemaManager::SCHEMA_VERSION`, seit 4.5.0 `v31`), Downgrade-Erkennung |
 | Plugins | installierte vs. verfügbare Versionen aus der Plugin-Registry |
 | Theme | aktives Theme vs. Marktplatz-Version |
@@ -48,11 +48,11 @@ Erlaubte Hosts: `365cms.de`, `www.365cms.de`, `365network.de`, `www.365network.d
 {
   "slug": "365cms-core",
   "type": "core",
-  "version": "4.4.6",
+  "version": "4.5.0",
   "min_php": "8.4.1",
-  "released": "2026-12-30",
-  "schema_version": "v30",
-  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.4.6-update.zip",
+  "released": "2026-12-31",
+  "schema_version": "v31",
+  "download_url": "https://365cms.de/marketplace/core/365cms/365CMS-4.5.0-update.zip",
   "changelog_url": "https://raw.githubusercontent.com/PS-PhinIT/365CMS.DE/main/Changelog.md",
   "checksum_sha256": "<64 Hex-Zeichen>",
   "notes": "…",

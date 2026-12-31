@@ -497,7 +497,7 @@ class PagesModule
     {
         $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
         if ($id <= 0) {
-            return $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
+            return DraftEditor::refuseNew('page', 'page', $post, $userId) ?? $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
         }
 
         return (new DraftEditor())->save(new DraftKey('page', $id), $post, $userId, fn (array $form): array => $this->save($form, $userId));
@@ -645,7 +645,7 @@ class PagesModule
     private function completeInput(array $stored, array $fields, array $controls = []): array
     {
         $id = (int) $stored['id'];
-        $current = $this->currentFields($id) ?? [];
+        $current = $this->currentFields($id, $stored) ?? [];
         $fields = array_replace($current, array_intersect_key($fields, $current));
         if ($fields['page_template'] === $current['page_template'] && $this->effectiveTemplate($current['page_template']) !== $current['page_template']) {
             // Eine Vorlage, die das aktive Theme nicht kennt, ist kein Grund, die übrigen Änderungen abzulehnen: Sie bleibt samt Zusatzfeldern gespeichert.
@@ -670,7 +670,7 @@ class PagesModule
     {
         $stored = $this->storedRow($id);
         $post = $stored !== [] ? $this->completeInput($stored, $fields, $controls) : ['id' => $id];
-        $save = $this->checkInput($post, $userId, true, $autosave ? ContentSave::AUTOSAVE : 'manual', $draftCustomFields);
+        $save = $this->checkInput($post, $userId, true, $autosave ? ContentSave::AUTOSAVE : 'manual', $draftCustomFields, $stored);
 
         return $save instanceof ContentSave ? ['success' => true, 'fields' => $this->cleanedFields($save), 'save' => $save] : $save;
     }
@@ -714,12 +714,13 @@ class PagesModule
      *
      * @param array<string, mixed> $post bis auf Vorlagen- und eigene Felder nur einfache Werte
      * @param bool $bothLocales Texte beider Sprachen aus `$post` statt nur die der geöffneten
+     * @param array<string, mixed>|null $editData aus `getEditData()`, wenn der Aufrufer es schon gelesen hat
      * @return array<string, mixed> wie `getEditData()`
      */
-    public function formEditData(array $post, string $editorLocale, bool $bothLocales = false): array
+    public function formEditData(array $post, string $editorLocale, bool $bothLocales = false, ?array $editData = null): array
     {
         $id = max(0, (int) ($post['id'] ?? 0));
-        $editData = $this->getEditData($id > 0 ? $id : null);
+        $editData ??= $this->getEditData($id > 0 ? $id : null);
         $stored = is_object($editData['page'] ?? null) ? (array) $editData['page'] : [];
         $draft = ['id' => $id > 0 ? $id : (int) ($stored['id'] ?? 0)];
         foreach (['de' => '', 'en' => '_en'] as $locale => $suffix) {
@@ -872,7 +873,7 @@ class PagesModule
      * @param array<string, mixed>|null $draftCustomFields bisherige eigene Felder der Arbeitsfassung
      * @return ContentSave|array{success: false, error: string}
      */
-    private function checkInput(array $post, int $userId, bool $draft = false, string $revisionType = 'manual', ?array $draftCustomFields = null): ContentSave|array
+    private function checkInput(array $post, int $userId, bool $draft = false, string $revisionType = 'manual', ?array $draftCustomFields = null, ?array $stored = null): ContentSave|array
     {
         $invalidInputField = $this->findUnexpectedInput($post);
         if ($invalidInputField !== '') {
@@ -885,7 +886,7 @@ class PagesModule
         }
 
         $id = (int) ($post['id'] ?? 0);
-        $stored = $this->storedRow($id);
+        $stored ??= $this->storedRow($id);
         if (($stored['status'] ?? '') === 'trash') {
             return $this->rejected(TrashSupport::t('trash.edit.blocked'));
         }

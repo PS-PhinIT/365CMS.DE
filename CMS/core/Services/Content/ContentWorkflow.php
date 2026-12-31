@@ -100,11 +100,15 @@ final class ContentWorkflow
      * @var array<string, array{rows: list<array<string, mixed>>, complete: bool, at: int}>
      */
     private array $pendingMemo = [];
-    /** @var array{items: list<array<string, mixed>>, at: int}|null wartende Arbeitsfassungen aller Typen */
+    /** @var array{items: list<array<string, mixed>>, complete: bool, at: int}|null wartende Arbeitsfassungen aller Typen */
     private ?array $pendingDrafts = null;
+    /** @var array<int, array{counts: array<string, int>, at: int}> prüfendes Konto => Anzahl je Typ */
+    private array $pendingDraftCounts = [];
     private const PENDING_MEMO_SECONDS = 10;
     /** Höchstzahl gelesener Zeilen je Typ für die Liste wartender Inhalte. */
     private const PENDING_ROW_LIMIT = 200;
+    /** Dasselbe für eingereichte Arbeitsfassungen, über alle Typen. */
+    private const PENDING_DRAFT_LIMIT = 1000;
 
     public function __construct(
         ?Database $db = null,
@@ -788,7 +792,7 @@ final class ContentWorkflow
             if ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can, false)) {
                 continue;
             }
-            $total += count($this->pendingDraftsOf($type, $reviewerId, $can));
+            $total += $this->pendingDraftCounts($reviewerId)[$type] ?? 0;
             $pending = $this->pendingRows($type);
             if ($pending['complete']) {
                 foreach ($pending['rows'] as $item) {
@@ -820,6 +824,42 @@ final class ContentWorkflow
         return array_map(static fn (array $item): array => array_diff_key($item, ['involved' => 1]), array_values($items));
     }
 
+    /** Typ einer Arbeitsfassung; eigene Inhaltstypen teilen sich eine Tabelle. */
+    private static function draftType(string $entityType, int $contentTypeId): string
+    {
+        return $entityType !== 'content_entry' ? $entityType
+            : (string) array_find_key(self::$registeredTypes, static fn (array $config): bool => $config['table'] === 'content_entries' && $config['scope'] === 'content_type_id = ' . $contentTypeId);
+    }
+
+    /**
+     * Anzahl eingereichter Arbeitsfassungen je Typ, an denen $reviewerId nicht beteiligt ist (0 = alle).
+     *
+     * @return array<string, int>
+     */
+    private function pendingDraftCounts(int $reviewerId): array
+    {
+        $now = time();
+        $memo = $this->pendingDraftCounts[$reviewerId] ?? null;
+        if ($memo !== null && $now - $memo['at'] <= self::PENDING_MEMO_SECONDS) {
+            return $memo['counts'];
+        }
+        if (($this->pendingDrafts['complete'] ?? false) && $now - $this->pendingDrafts['at'] <= self::PENDING_MEMO_SECONDS) {
+            // Das Widget im Dashboard hat schon alle gelesen.
+            return array_count_values(array_column(array_filter($this->pendingDrafts['items'], static fn (array $item): bool => !in_array($reviewerId, $item['involved'], true)), 'type'));
+        }
+        $counts = [];
+        try {
+            foreach (ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->pendingCounts($reviewerId) : [] as $row) {
+                $counts[self::draftType($row['entity_type'], $row['content_type_id'])] = $row['count'];
+            }
+        } catch (\Throwable $e) {
+            $this->logWarning('Eingereichte Arbeitsfassungen konnten nicht gezählt werden.', $e);
+        }
+        $this->pendingDraftCounts[$reviewerId] = ['counts' => $counts, 'at' => $now];
+
+        return $counts;
+    }
+
     /**
      * Eingereichte Arbeitsfassungen aller Typen in einer Abfrage; eigene Inhaltstypen teilen sich eine Tabelle.
      *
@@ -832,13 +872,12 @@ final class ContentWorkflow
             return $this->pendingDrafts['items'];
         }
         $items = [];
+        $complete = true;
         try {
-            $scopes = [];
-            foreach (self::$registeredTypes as $type => $config) {
-                $scopes[$config['table'] . ' ' . $config['scope']] = $type;
-            }
-            foreach (ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->pending() : [] as $row) {
-                $type = $row['entity_type'] === 'content_entry' ? ($scopes['content_entries content_type_id = ' . $row['content_type_id']] ?? '') : $row['entity_type'];
+            $rows = ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->pending(self::PENDING_DRAFT_LIMIT) : [];
+            $complete = count($rows) < self::PENDING_DRAFT_LIMIT;
+            foreach ($rows as $row) {
+                $type = self::draftType($row['entity_type'], $row['content_type_id']);
                 if (!isset(self::types()[$type])) {
                     continue;
                 }
@@ -860,7 +899,7 @@ final class ContentWorkflow
         } catch (\Throwable $e) {
             $this->logWarning('Eingereichte Arbeitsfassungen konnten nicht gelesen werden.', $e);
         }
-        $this->pendingDrafts = ['items' => $items, 'at' => $now];
+        $this->pendingDrafts = ['items' => $items, 'complete' => $complete, 'at' => $now];
 
         return $items;
     }
@@ -965,6 +1004,7 @@ final class ContentWorkflow
     {
         $this->pendingMemo = [];
         $this->pendingDrafts = null;
+        $this->pendingDraftCounts = [];
     }
 
     // ── Vorschau-Links ──────────────────────────────────────────────────────────────────────────────────────────

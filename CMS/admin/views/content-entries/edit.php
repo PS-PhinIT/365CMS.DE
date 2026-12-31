@@ -90,7 +90,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
     <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
-    <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('content_entry', $ceId, (string) ($ceData['stored']['status'] ?? ''), $_POST) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('content_entry', $ceId, $_POST) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>

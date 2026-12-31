@@ -420,7 +420,7 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         $editData = is_array($overrideEditData) ? $overrideEditData : $module->getEditData($id);
         // Editor mit Arbeitsfassung (4.5.0): ihre Felder statt der veröffentlichten, Status und Termine aus dem Beitrag.
         if (!is_array($overrideEditData) && !empty($draftState['fields']) && empty($editData['isNew'])) {
-            $editData = $module->formEditData(['id' => $id] + $draftState['fields'], $editorLocale, true);
+            $editData = $module->formEditData(['id' => $id] + $draftState['fields'], $editorLocale, true, $editData);
         }
 
         if ($id > 0 && !empty($editData['isNew'])) {

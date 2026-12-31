@@ -2,7 +2,7 @@
 
 Inhalt für `https://365cms.de/marketplace/`. Der Ordner wird 1:1 in das Marketplace-Verzeichnis der Website hochgeladen (`CMS/marketplace/` der Installation, die das Plugin cms-marketplace betreibt). Danach finden alle 365CMS-Installationen die neuen Versionen über ihre Standard-Endpunkte.
 
-Stand: 365CMS 4.4.6, 6 Plugins, 13 Themes, 30.12.2026. Plugins und Themes stammen aus den Repositories 365CMS.DE-PLUGINS und 365CMS.DE-THEME; Lizenztext und Lizenzkennung sind hier in den Paketen ergänzt.
+Stand: 365CMS 4.5.0, 6 Plugins, 13 Themes, 31.12.2026. Plugins und Themes stammen aus den Repositories 365CMS.DE-PLUGINS und 365CMS.DE-THEME; Lizenztext und Lizenzkennung sind hier in den Paketen ergänzt.
 
 ## Aufbau
 
@@ -41,10 +41,10 @@ Der Core folgt keinen Weiterleitungen und lädt nur über https von 365cms.de, w
 
 | Paket | Version | SHA-256 |
 |---|---|---|
-| 365CMS-4.4.6-update.zip | 4.4.6 | `fe8a21383b297e5a0ece3c282161a103d693459232e396d5a39c62e3ee82e212` |
-| 365CMS-4.4.6-full.zip | 4.4.6 | `dd5cd5de7a850c4fabf2a664fa24d3f26311cc5ca01b9633a828302137efcd9c` |
+| 365CMS-4.5.0-update.zip | 4.5.0 | `afff029244149cad1c84c044126d371390f1020c42524440f3a1c6cc1dc96cb1` |
+| 365CMS-4.5.0-full.zip | 4.5.0 | `17f3b0449ba4ba81956611f9ba9f6ecabd36d50f59101622b3bfcd7265773c14` |
 
-`update.json` trägt `critical: true` und `schema_version: v30` aus `CMS/update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
+`update.json` trägt `critical: true` und `schema_version: v31` aus `CMS/update.json`. Die Pakete sind nicht signiert, der Core prüft die SHA-256.
 
 ### Plugins
 

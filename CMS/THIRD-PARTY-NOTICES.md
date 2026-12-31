@@ -62,7 +62,7 @@ Pfade relativ zu `CMS/`. `assets/css/`, `assets/js/`, `assets/images/` und `asse
 | `symfony/mime` | `assets/mime/` | 8.2.2 | MIT | `assets/mime/LICENSE` | [github.com/symfony/mime](https://github.com/symfony/mime) |
 | `egulias/email-validator` | `assets/egulias-email-validator/` | 4.0.7 | MIT | `assets/egulias-email-validator/LICENSE` | [github.com/egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
 | `doctrine/lexer` | `assets/doctrine-lexer/` | 3.0.3 | MIT | `assets/doctrine-lexer/LICENSE` | [github.com/doctrine/lexer](https://github.com/doctrine/lexer) |
-| `teamtnt/tntsearch` | `assets/tntsearchsrc/`, `assets/tntsearchhelper/` | 5.4.0 | MIT | `licenses/tntsearch.txt` | [github.com/teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
+| `teamtnt/tntsearch` | `assets/tntsearchsrc/`, `assets/tntsearchhelper/` | 5.4.0 (lokal angepasst) | MIT | `licenses/tntsearch.txt` | [github.com/teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
 | `league/commonmark` | `assets/commonmark/commonmark.php` | 2.11.5 | BSD-3-Clause | `assets/commonmark/LICENSE` | [github.com/thephpleague/commonmark](https://github.com/thephpleague/commonmark) |
 | `league/config` | `assets/commonmark/commonmark.php` | 1.2.0 | BSD-3-Clause | `assets/commonmark/LICENSE` | [github.com/thephpleague/config](https://github.com/thephpleague/config) |
 | `dflydev/dot-access-data` | `assets/commonmark/commonmark.php` | 3.0.3 | MIT | `assets/commonmark/LICENSE` | [github.com/dflydev/dflydev-dot-access-data](https://github.com/dflydev/dflydev-dot-access-data) |

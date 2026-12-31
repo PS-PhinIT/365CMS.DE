@@ -205,7 +205,7 @@ final class ContentEntriesModule
         };
         $save = fn (array $form): array => ContentEntryService::getInstance()->save($this->type, $id, $form, $this->userId);
         $saved = $id <= 0
-            ? $save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
+            ? DraftEditor::refuseNew('content_entry', $this->type->key, $post, $this->userId) ?? $save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
             : (new DraftEditor())->save(new DraftKey('content_entry', $id), $post, $this->userId, static fn (array $form): array => EditVersionGuard::guardedSave('entry:' . $id, $form, $version, static fn (): array => $save($form), static fn (): string => $version(true)));
         if ($saved['success']) {
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];

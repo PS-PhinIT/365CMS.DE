@@ -173,7 +173,9 @@ class PageManager
             return false;
         }
         $userId = ContentEditPermission::currentUserId();
-        if (PublishGate::instance()->holdsBack('page', (string) ($currentPage['status'] ?? ''), $userId, (int) ($currentPage['author_id'] ?? 0))) {
+        // Aus dem Papierkorb käme die Seite mit ihrem früheren Status zurück.
+        $status = (string) (($currentPage['status'] ?? '') === 'trash' ? $currentPage['previous_status'] ?? '' : $currentPage['status'] ?? '');
+        if (PublishGate::instance()->holdsBack('page', $status, $userId, (int) ($currentPage['author_id'] ?? 0))) {
             Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Das Konto darf veröffentlichte Seiten nur über die Arbeitsfassung ändern.', ['page_id' => $id, 'user_id' => $userId]);
 
             return false;

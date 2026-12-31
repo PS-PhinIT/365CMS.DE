@@ -353,7 +353,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
             <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
-            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('page', $isNew ? 0 : (int) ($page->id ?? 0), $pageStoredStatus, $_POST) ?>
+            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('page', $isNew ? 0 : (int) ($page->id ?? 0), $_POST) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php $draftPreviewLocales = [$isEnglishEditorView ? 'en' : 'de' => '']; require __DIR__ . '/../partials/content-draft.php'; ?>
 

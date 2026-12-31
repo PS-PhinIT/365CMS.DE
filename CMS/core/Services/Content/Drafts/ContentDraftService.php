@@ -31,7 +31,9 @@ use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\ContentEditPermission;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -277,7 +279,7 @@ final class ContentDraftService
             if ($draft === null && !$provider->supports($key, $row)) {
                 return $this->failure(self::CODE_UNAVAILABLE, self::inTrash($row) ? 'in_trash' : 'unsupported');
             }
-            $published = $provider->currentFields($key) ?? [];
+            $published = ($provider instanceof AbstractDraftProvider ? $provider->rowFields($key, $row) : $provider->currentFields($key)) ?? [];
             $current = $draft !== null
                 ? $this->rebase($provider, $draft, $published)
                 : ['fields' => $published, 'base' => $published, 'conflicts' => []];
@@ -392,7 +394,8 @@ final class ContentDraftService
      */
     public function refusal(DraftKey $key, int $userId): ?array
     {
-        return $this->isHeld($key, $userId) ? ['held' => true] + $this->failure(self::CODE_FORBIDDEN, 'held_refused') : null;
+        // Aus dem Papierkorb käme der Inhalt mit seinem früheren Status zurück.
+        return $this->isHeld($key, $userId) || ($userId === ContentEditPermission::currentUserId() && PublishGate::instance()->heldIds($key->type, [$key->id], true) !== []) ? ['held' => true] + $this->failure(self::CODE_FORBIDDEN, 'held_refused') : null;
     }
 
     /** Satz für Sammelaktionen: So viele Inhalte blieben unverändert, weil ihre Änderung eine Freigabe braucht; leer bei 0. */
@@ -1022,7 +1025,14 @@ final class ContentDraftService
         }
         $row = $provider->row($key);
         if ($row === null) {
-            return $this->failure(self::CODE_UNAVAILABLE, $key->locale !== '' ? 'translation_missing' : 'content_missing');
+            $content = $key->locale !== '' ? new DraftKey($key->type, $key->id) : null;
+
+            return $this->failure(self::CODE_UNAVAILABLE, match (true) {
+                $content === null => 'content_missing',
+                TranslationEditorService::getInstance()->entity($key->type, $key->id) !== null => 'translation_missing',
+                $this->providerFor($content)?->row($content) !== null => 'in_trash',
+                default => 'content_missing',
+            });
         }
 
         return $provider->canEdit($row, $userId, $can) ? ['provider' => $provider, 'row' => $row] : $this->failure(self::CODE_FORBIDDEN, 'forbidden');

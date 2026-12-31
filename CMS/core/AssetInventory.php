@@ -100,6 +100,7 @@ final class AssetInventory
     private const CHANGES = [
         'lbuchs/webauthn' => 'WebAuthn.php: Origin nur exakte RP-ID oder Subdomain, ohne curl_close()',
         'melbahja/seo' => 'Fünf Dateien in src/ (u. a. HttpClient.php ohne curl_close())',
+        'teamtnt/tntsearch' => 'ItalianStemmer.php: returnRV() gibt leeren Text statt null zurück',
         'poliander/cron' => 'Nur die Herkunftsangabe im Dateikopf von CronExpression.php',
         'league/commonmark' => 'Mit den vier Abhängigkeiten zu einer Datei unter CMS\\Vendor\\ gebündelt',
         '@editorjs/list' => 'Lokal geänderter Upstream-Build',

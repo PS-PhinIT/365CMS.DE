@@ -111,6 +111,17 @@ Fassung::teil('Ausrichtung je Blockart', static function () use ($muster, $saeub
     }
 });
 
+Fassung::teil('Vorfallsanzeige', static function () use ($saeubern, $gezeigt): void {
+    $vorfall = static fn (array $anders = []): string => $saeubern(['type' => 'incidents', 'data' => ['heading' => 'Störungen', 'items' => [$anders + [
+        'title' => 'Mail', 'start' => '2026-12-01T08:00', 'end' => '', 'status' => 'identified', 'type' => 'outage', 'severity' => 'high', 'environment' => 'cloud', 'exploited' => false, 'impact' => 'Langsam',
+    ]]]]);
+    foreach (['Beginn' => [['start' => '2026-12-02T09:30'], '2026-12-02'], 'Art' => [['type' => 'dataBreach'], 'Datenschutzvorfall'], 'Ausnutzung' => [['exploited' => true], 'Aktiv ausgenutzt'],
+        'Status' => [['status' => 'resolved'], 'Behoben'], 'Schwere' => [['severity' => 'critical'], 'Kritisch'], 'Betrieb' => [['environment' => 'onprem'], 'On-Premises']] as $name => [$anders, $erwartet]) {
+        Fassung::pruefe(str_contains($gezeigt($vorfall(), $vorfall($anders)), $erwartet), "{$name} steht im Vergleich", $gezeigt($vorfall(), $vorfall($anders)));
+    }
+    Fassung::gleich('', $gezeigt($vorfall(), $vorfall()), 'ohne Änderung nichts');
+});
+
 Fassung::teil('Tief verschachtelt', static function () use ($absatz, $saeubern, $html, $gezeigt): void {
     foreach (['Spalten' => 'columns', 'Liste' => 'list'] as $name => $art) {
         foreach ([2, 4, 7] as $tiefe) {

@@ -116,6 +116,9 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
             <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState, $draftState['can_publish'] ?? true) ?>
+            <?php if (in_array($trType, ['post', 'page', 'content_entry'], true)): ?>
+                <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField($trType, $trId, $_POST) ?>
+            <?php endif; ?>
             <?php if ($data['edit_guard'] !== null): ?>
                 <?php $editGuard = $data['edit_guard']; $editGuardReloadUrl = $trUrl; $editGuardListUrl = $trRoute; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php else: ?>

@@ -187,6 +187,31 @@ final class ContentDraftRepository
     }
 
     /**
+     * Anzahl wartender Fassungen je Art, ohne Obergrenze und ohne Texte, für die Abzeichen im Menü.
+     *
+     * @param int $reviewerId ohne Fassungen, an denen dieses Konto beteiligt ist; 0: alle
+     * @return list<array{entity_type: string, content_type_id: int, count: int}>
+     */
+    public function pendingCounts(int $reviewerId = 0): array
+    {
+        $prefix = $this->db->getPrefix();
+        $rows = $this->db->get_results(
+            "SELECT d.entity_type, e.content_type_id, COUNT(*) AS amount
+             FROM {$this->table} d
+             LEFT JOIN {$prefix}posts p ON d.entity_type = 'post' AND p.id = d.entity_id
+             LEFT JOIN {$prefix}pages s ON d.entity_type = 'page' AND s.id = d.entity_id
+             LEFT JOIN {$prefix}content_entries e ON d.entity_type = 'content_entry' AND e.id = d.entity_id
+             WHERE d.site_id = 1 AND d.status = ? AND d.locale IN (" . self::activeLocales() . ") AND COALESCE(p.status, s.status, e.status, 'trash') <> 'trash'"
+            . ($reviewerId > 0 ? " AND COALESCE(p.author_id, s.author_id, e.author_id, 0) <> ? AND COALESCE(d.submitted_by, 0) <> ? AND COALESCE(d.created_by, 0) <> ?
+               AND COALESCE(CASE WHEN JSON_VALID(d.editors_json) THEN JSON_CONTAINS(d.editors_json, ?) END, 0) = 0" : '') . '
+             GROUP BY d.entity_type, e.content_type_id',
+            [ContentDraft::STATUS_PENDING, ...($reviewerId > 0 ? [$reviewerId, $reviewerId, $reviewerId, (string) $reviewerId] : [])]
+        );
+
+        return array_map(static fn (object $row): array => ['entity_type' => (string) $row->entity_type, 'content_type_id' => (int) $row->content_type_id, 'count' => (int) $row->amount], $rows ?: []);
+    }
+
+    /**
      * Inhalte, deren Arbeitsfassung auf eine Prüfung wartet.
      *
      * @param string|null $locale nur diese Fassung; null: alle Sprachen

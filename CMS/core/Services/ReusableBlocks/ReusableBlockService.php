@@ -862,13 +862,18 @@ final class ReusableBlockService
      *
      * @param string $shown Wert aus `shownState()`
      * @param list<string> $contents wie bei `shownState()`
+     * @param list<string>|null $published Texte eines öffentlichen Inhalts: Nur Vorlagen, die darin noch fehlen, zählen
      */
-    public function unseen(string $shown, string $contentType, int $contentId, array $contents, int $userId): bool
+    public function unseen(string $shown, string $contentType, int $contentId, array $contents, int $userId, ?array $published = null): bool
     {
         $state = json_decode($shown, true);
         $opened = is_string($state['at'] ?? null) ? $state['at'] : '';
         $known = is_array($state['blocks'] ?? null) ? $state['blocks'] : [];
-        foreach ($this->includedBlocks($contentType, $contentId, $contents) as $id => $row) {
+        $blocks = $this->includedBlocks($contentType, $published === null ? $contentId : 0, $contents);
+        if ($published !== null && $blocks !== []) {
+            $blocks = array_diff_key($blocks, $this->includedBlocks($contentType, 0, $published));
+        }
+        foreach ($blocks as $id => $row) {
             $own = $row !== null && (int) ($row->updated_by ?? 0) === $userId;
             $changed = isset($known[$id]) ? $known[$id] !== substr(self::fingerprint($row), 0, 12) : $opened === '' || ($row !== null && (string) $row->updated_at >= $opened);
             if ($changed && !$own) {

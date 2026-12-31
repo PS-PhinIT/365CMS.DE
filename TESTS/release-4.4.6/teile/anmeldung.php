@@ -410,7 +410,9 @@ foreach (" . var_export($constants, true) . ' as $ldapName => $ldapValue) { defi
     $jar = $site->newJar();
     $form = $site->request('/cms-password-forgot?step=reset&token=' . $token, $jar)['body'];
     $answer = $site->request('/cms-password-forgot', $jar, ['csrf_token' => LiveSite::csrfToken($form), 'forgot_password_action' => 'reset_password', 'reset_token' => $token, 'new_password' => 'Lokal-Passwort-2026!', 'new_password2' => 'Lokal-Passwort-2026!']);
-    T::check(str_contains($text($site->request($answer['location'], $jar)['body']), 'verwaltet dein Unternehmen'), 'älterer Link: abgewiesen mit Grund');
+    $page = $text($site->request($answer['location'], $jar)['body']);
+    // Die Seite steht im Bericht: Schlägt die Prüfung einmal fehl, soll die tatsächliche Meldung erkennbar sein.
+    T::check(str_contains($page, 'verwaltet dein Unternehmen'), 'älterer Link: abgewiesen mit Grund', $answer['status'] . ' ' . $answer['location'] . ': ' . mb_substr(trim((string) preg_replace('/\s+/', ' ', strip_tags($page))), 0, 1200));
     T::check(password_verify('Unbekannt-Zufall-2026!', (string) $pdo->query("SELECT password FROM cms_users WHERE username = 'firma'")->fetchColumn()), 'Passwort unverändert');
 
     $jar = (string) $signIn('firma', 'Unbekannt-Zufall-2026!');

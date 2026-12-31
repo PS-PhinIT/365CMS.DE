@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: API-Referenz
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable
+> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
 
 ## English (summary)
 
