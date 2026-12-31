@@ -488,6 +488,8 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
             </div>
         </div>
         <?php else: ?>
+        <?php // Eingabetaste in einem Feld speichert (der erste Absendeknopf gilt), statt eine Wartungsaktion auszulösen. ?>
+        <button type="submit" class="visually-hidden" name="action" value="save" tabindex="-1" aria-hidden="true">Einstellungen speichern</button>
         <div class="row">
             <div class="col-12 mb-4">
                 <div class="cms-admin-info-box mb-0" role="status">
@@ -524,6 +526,8 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                     </div>
                 </div>
             </div>
+
+            <?php require __DIR__ . '/partials-editor-defaults.php'; ?>
 
             <div class="col-12 mb-4">
                 <div class="card h-100">

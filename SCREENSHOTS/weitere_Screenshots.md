@@ -7,7 +7,7 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 ## 4.5.0 (in Vorbereitung)
 
-Beispieldaten. Neue Links sind im Block-Editor auf „Nicht folgen“ (`nofollow`) voreingestellt.
+Beispieldaten. Für den Block-Editor lassen sich Vorgaben für neue Links und Blöcke hinterlegen; neue Links stehen auf „Folgen“.
 Änderungen an veröffentlichten Beiträgen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.
 
 | Arbeitsfassung im Beitrag | Unterschiede ansehen | Rückfrage je Feld | Kennzeichen in der Liste |
@@ -16,11 +16,15 @@ Beispieldaten. Neue Links sind im Block-Editor auf „Nicht folgen“ (`nofollow
 
 | Begonnene Übersetzung in der Übersicht | Befehlspalette (Strg+K) | Suche in der Palette | Link-Eigenschaften |
 |:---:|:---:|:---:|:---:|
-| ![Übersetzungsübersicht mit dem Zusatz In Arbeitsfassung](365CMS-Arbeitsfassung_5.png) | ![Befehlspalette mit Aktionen und Seiten der Verwaltung](365CMS-Befehlspalette_1.png) | ![Befehlspalette mit Treffern zu einem Suchbegriff](365CMS-Befehlspalette_2.png) | ![Link-Eigenschaften mit vorausgewähltem nofollow](365CMS-Link-Eigenschaften_1.png) |
+| ![Übersetzungsübersicht mit dem Zusatz In Arbeitsfassung](365CMS-Arbeitsfassung_5.png) | ![Befehlspalette mit Aktionen und Seiten der Verwaltung](365CMS-Befehlspalette_1.png) | ![Befehlspalette mit Treffern zu einem Suchbegriff](365CMS-Befehlspalette_2.png) | ![Link-Eigenschaften mit vorausgewähltem Folgen](365CMS-Link-Eigenschaften_1.png) |
+
+| Vorgaben für Links | Welche Beziehung passt | Vorgaben für Blöcke |
+|:---:|:---:|:---:|
+| ![Voreinstellungen für Links mit zwei Domainlisten](365CMS-Editor-Vorgaben_1.png) | ![Hilfe mit Linkarten und Empfehlungen](365CMS-Editor-Vorgaben_2.png) | ![Voreinstellungen für Abstände, Texte, Bilder, Tabellen und Buttons](365CMS-Editor-Vorgaben_3.png) |
 
 | Button-Block | Quelle einer Version | Zugriff auf englische Texte |
 |:---:|:---:|:---:|
-| ![Einstellungen eines Button-Blocks mit vorausgewähltem nofollow](365CMS-Button-Block_1.png) | ![Revisionen eines Beitrags mit Angabe der Quelle](365CMS-Versionen_1.png) | ![Diagnose mit Fundstellen in Plugins und Themes](365CMS-Diagnose-Texte_1.png) |
+| ![Einstellungen eines Button-Blocks mit Linkbeziehung und Ziel](365CMS-Button-Block_1.png) | ![Revisionen eines Beitrags mit Angabe der Quelle](365CMS-Versionen_1.png) | ![Diagnose mit Fundstellen in Plugins und Themes](365CMS-Diagnose-Texte_1.png) |
 
 ## 4.4.6 (30.12.2026)
 

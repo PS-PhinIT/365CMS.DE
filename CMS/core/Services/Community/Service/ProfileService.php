@@ -24,6 +24,7 @@ use CMS\Logger;
 use CMS\Services\Community\Repository\MemberRepository;
 use CMS\Services\Community\Repository\TopicRepository;
 use CMS\Services\Community\Repository\UserStatsRepository;
+use CMS\Services\Content\UgcLinkPolicy;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -140,7 +141,7 @@ final class ProfileService
             return [];
         }
         try {
-            return $this->stats->signaturesMany($ids);
+            return array_map(UgcLinkPolicy::apply(...), $this->stats->signaturesMany($ids));
         } catch (\Throwable $e) {
             $this->warn('signature.many', $e);
 

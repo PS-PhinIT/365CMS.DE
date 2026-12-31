@@ -9,7 +9,7 @@ All SEO screens share one controller, `CMS/admin/seo-page.php`, which maps each 
 
 Since 3.5.6 everything search-engine related lives in **SEO → Suchmaschinen** (`/admin/seo-search-engines`): IndexNow key, key generator and key file, opt-in automatic IndexNow submission (queue, flush after the response, hourly cron incl. scheduled posts, 5-minute resubmit debounce), manual submissions, Google Search Console property, Google Indexing API token and webmaster verification meta tags for Google, Bing, Yandex, Seznam, Naver and Baidu.
 
-Since 4.3.5 posts can be marked as "Anzeige" (paid content, see [POSTS.md](../pages-posts/POSTS.md#kennzeichnung-anzeige)). SEO output for such posts: `rel="sponsored"` (+ `nofollow`, setting `seo_sponsored_add_nofollow`, default on) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, exclusion from `news.xml` (`seo_sitemap_news_exclude_sponsored`, default on). Optionally a visible "(Werbung)" marker after `rel="sponsored"` links in unmarked content (`seo_sponsored_link_marker`, default off).
+Since 4.3.5 posts can be marked as "Anzeige" (paid content, see [POSTS.md](../pages-posts/POSTS.md#kennzeichnung-anzeige)). SEO output for such posts: `rel="sponsored"` (+ `nofollow`, setting `seo_sponsored_add_nofollow`, off on new installations since 4.5.0, otherwise on) on external links, JSON-LD `sponsor`, RSS title prefix and `<category>`, exclusion from `news.xml` (`seo_sitemap_news_exclude_sponsored`, default on). Optionally a visible "(Werbung)" marker after `rel="sponsored"` links in unmarked content (`seo_sponsored_link_marker`, default off).
 
 Since 3.4.08 template variables in stored meta fields (`%title%`, `%%sitename%%`, …) are resolved by `SeoAnalysisService::resolveTemplateVariables()`.
 
@@ -128,7 +128,7 @@ Seit 3.5.6 sind alle suchmaschinenbezogenen Einstellungen hier gebündelt (vorhe
 - **Pagination-SEO** (`pagination_rel`, Standard an): Folgeseiten (`?page=2`, ältere Links `?p=2`) erhalten einen eigenen Canonical mit `?page=N`, dem Parameter der Seitenlinks; aus = Canonical der ersten Seite. Der Core gibt `rel="prev/next"` nicht aus (von Google nicht mehr ausgewertet); das Theme `cms-default` ergänzt es seit 4.3.6 auf paginierten Archiven, solange der Schalter an ist ([COMPONENTS.md](../../theme/COMPONENTS.md#englische-seiten-en)).
 - **Hreflang** (`hreflang_enabled`): DE/EN-Gruppen.
 - **Automatische Weiterleitung bei Slug-Änderung** (`auto_redirect_slug`, Standard an): 301-Regel vom alten auf den neuen Pfad, für Beiträge nur, wenn der Beitrag öffentlich war, und nie beim Autosave.
-- **`nofollow` für Werbelinks** (`sponsored_add_nofollow`, seit 4.3.5, Standard an) und **sichtbarer Hinweis „(Werbung)“** (`sponsored_link_marker`, seit 4.3.5, Standard aus), siehe [Kennzeichnung „Anzeige“ und Werbelinks](#kennzeichnung-anzeige-und-werbelinks).
+- **`nofollow` für Werbelinks** (`sponsored_add_nofollow`, seit 4.3.5; bei neuen Installationen seit 4.5.0 aus, bestehende Websites behalten an) und **sichtbarer Hinweis „(Werbung)“** (`sponsored_link_marker`, seit 4.3.5, Standard aus), siehe [Kennzeichnung „Anzeige“ und Werbelinks](#kennzeichnung-anzeige-und-werbelinks).
 
 Alle Schalter wirken seit 4.1.0; bis dahin wurden „Archive/Tags noindex“, „Pagination-SEO“ und „Weiterleitung bei Slug-Änderung“ gespeichert, aber nicht ausgewertet. Die Schalter „Breadcrumbs aktiv“ (doppelt zu *Strukturierte Daten → BreadcrumbList*) und „Bild-Alt-Texte verpflichtend“ (keine Prüfung vorhanden) sind entfernt. IndexNow und Webmaster-Verifizierung: siehe *Suchmaschinen*.
 
@@ -138,7 +138,7 @@ Seit 4.3.5. Beiträge lassen sich im Editor als Anzeige kennzeichnen ([POSTS.md]
 
 | Einstellung | Seite | Standard | Wirkung |
 |---|---|---|---|
-| `seo_sponsored_add_nofollow` | *Technisches SEO* | an | Externe Links gekennzeichneter Beiträge erhalten beim Ausgeben immer `sponsored`, mit dieser Einstellung zusätzlich `nofollow`. Interne Links, `mailto:`, `tel:` und Anker bleiben unverändert. |
+| `seo_sponsored_add_nofollow` | *Technisches SEO* | neue Installation: aus (4.5.0), ohne gespeicherten Wert: an | Externe Links gekennzeichneter Beiträge erhalten beim Ausgeben immer `sponsored`, mit dieser Einstellung zusätzlich `nofollow`. Interne Links, `mailto:`, `tel:` und Anker bleiben unverändert. |
 | `seo_sponsored_link_marker` | *Technisches SEO* | aus | Hinter Links mit `rel="sponsored"` in Inhalten, die **nicht** als Anzeige gekennzeichnet sind, erscheint der Text „(Werbung)“ bzw. „(Advertising)“ (`<span class="cms-ad-marker">`). Entsteht beim Ausgeben, das gespeicherte JSON bleibt unverändert; Abschalten wirkt sofort. Gekennzeichnete Beiträge tragen ihren Hinweis bereits am Inhaltsanfang. |
 | `seo_sitemap_news_exclude_sponsored` | *Sitemap* | an | Gekennzeichnete Beiträge erscheinen nicht in `news.xml`. Die Hauptsitemap enthält sie weiter. |
 

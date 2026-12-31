@@ -267,16 +267,21 @@ final class EditorJsSanitizer
                         $data['rel'] = $rel;
                     }
                 }
+                // Ziel (4.5.0): nur die Abweichung `_self`; ohne Angabe öffnet die Karte wie bisher in einem neuen Tab.
+                if (($data['target'] ?? '') !== '_self') {
+                    unset($data['target']);
+                }
                 break;
 
             case 'button':
-                $url = EditorJsHtmlSanitizer::sanitizeUrl((string) ($data['url'] ?? $data['link'] ?? ''), ['http', 'https', 'mailto', 'tel'], false);
+                $url = EditorJsHtmlSanitizer::sanitizeButtonUrl((string) ($data['url'] ?? $data['link'] ?? ''));
                 $text = $cleanInline($data['text'] ?? $data['label'] ?? '');
                 $align = (string) ($data['align'] ?? $data['alignment'] ?? 'left');
                 $color = (string) ($data['color'] ?? $data['variant'] ?? 'primary');
                 $size = (string) ($data['size'] ?? 'medium');
                 // Linkbeziehung (L-07): nur nofollow/sponsored/ugc; ohne Angabe bleibt der Block wie bisher.
                 $rel = LinkRelPolicy::blockRel($data['rel'] ?? '');
+                $sameTab = ($data['target'] ?? '') === '_self';
                 $data = [
                     'url' => $url,
                     'text' => $text,
@@ -286,6 +291,9 @@ final class EditorJsSanitizer
                 ];
                 if ($rel !== '') {
                     $data['rel'] = $rel;
+                }
+                if ($sameTab) {
+                    $data['target'] = '_self';
                 }
                 break;
 

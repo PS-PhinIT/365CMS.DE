@@ -33,7 +33,7 @@ Members read and write in the forum under `/forum` (English `/en/forum`), react,
 
 ### Profil
 
-Das öffentliche Profil `/forum/mitglieder/{id}` zeigt Anzeigename, Rang, Beiträge und die Signatur. Gelöschte Konten erscheinen als „Gelöschtes Mitglied“.
+Das öffentliche Profil `/forum/mitglieder/{id}` zeigt Anzeigename, Rang, Beiträge und die Signatur. Gelöschte Konten erscheinen als „Gelöschtes Mitglied“. Links in Beiträgen und Signaturen tragen immer `rel="ugc"`; ob `nofollow` dazukommt, bestimmt seit 4.5.0 der Schalter „Links in Forenbeiträgen zusätzlich nofollow“ ([SETTINGS.md](../admin/pages-posts/SETTINGS.md#voreinstellungen-für-den-block-editor-seit-450), Werkseinstellung an).
 
 ### Datenschutz
 

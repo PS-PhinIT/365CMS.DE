@@ -50,6 +50,8 @@
         sponsored: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 4v16M16 8.5c0-1.5-1.8-2.5-4-2.5s-4 1-4 2.75S9.8 11.5 12 12s4 1.25 4 3-1.8 3-4 3-4-1-4-2.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
         ugc: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="8" r="3.5" stroke="currentColor" stroke-width="2"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
     };
+    var BLOCK_NEW_TAB_LABEL = 'Externe Adresse in neuem Tab öffnen';
+    var BLOCK_NEW_TAB_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M13 5h6v6M19 5l-8 8M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     // Deutsche Oberfläche für Editor.js-Core, Plugins und Block-Tunes (i18n.messages).
     var EDITOR_I18N_DE = {
         ui: {
@@ -1164,6 +1166,11 @@
             return appendNormalizedTunes(block, normalizedBlock);
         }
 
+        if (type === 'table' && Object.keys(data).length === 0) {
+            // Leere gespeicherte Tabelle: Werkseinstellung statt der Vorgabe für neue Tabellen.
+            return appendNormalizedTunes(block, { type: type, data: { withHeadings: false } });
+        }
+
         var registryData = normalizeRegistryBlockData(type, data);
         if (registryData === null) {
             // normalize() des Blocks ist gescheitert: Inhalt als reinen Text in einem Absatz behalten, statt den Block
@@ -1369,6 +1376,9 @@
         if (rel !== '') {
             normalized.rel = rel;
         }
+        if (source.target === '_self') {
+            normalized.target = '_self';
+        }
 
         return normalized;
     }
@@ -1387,15 +1397,74 @@
     }
 
     /**
-     * Neue Blöcke (Daten noch ohne Adressfeld) beginnen mit `nofollow` (4.5.0); gespeicherte behalten ihren Wert, auch „ohne“.
+     * Voreinstellungen für den Block-Editor (4.5.0, EditorDefaults) über editor-link-properties.js; ohne das Modul die
+     * Werkseinstellung.
      */
-    function initialBlockRel(data, urlKey) {
-        return data && Object.prototype.hasOwnProperty.call(data, urlKey) ? normalizeBlockRel(data.rel) : 'nofollow';
+    function editorDefaults() {
+        var module = window.CmsEditorLinkProperties;
+
+        return module && typeof module.defaults === 'function' ? module.defaults() : { newTab: true, gap: '', blocks: {} };
+    }
+
+    /** Vorgewählte Linkbeziehung für die Adresse eines neuen Blocks (`button`, `linkTool`). */
+    function defaultBlockRel(url) {
+        var module = window.CmsEditorLinkProperties;
+        var cleanUrl = sanitizeEditableUrl(url || '');
+
+        return cleanUrl !== '' && module && typeof module.defaultRel === 'function' ? normalizeBlockRel(module.defaultRel(cleanUrl)) : '';
+    }
+
+    /** Startwerte eines neuen Blocks: Vorgaben der Einstellungen gehen den übergebenen Werten vor. */
+    function newBlockData(type, data) {
+        return Object.assign({}, data || {}, editorDefaults().blocks[type] || {});
+    }
+
+    /**
+     * Tool mit Startwerten für neue Blöcke (4.5.0). Editor.js legt sie mit leeren Daten an; geladene Blöcke tragen immer Werte
+     * (normalizeBlock) und bleiben unberührt. „Umwandeln in …“ erzeugt ebenfalls einen neuen Block.
+     */
+    function withNewBlockDefaults(ToolClass, type) {
+        var values = editorDefaults().blocks[type];
+
+        if (typeof ToolClass !== 'function' || !values || typeof values !== 'object' || Object.keys(values).length === 0) {
+            return ToolClass;
+        }
+
+        return class extends ToolClass {
+            constructor(options) {
+                var data = options && options.data && typeof options.data === 'object' ? options.data : {};
+
+                super(Object.keys(data).length === 0 ? Object.assign({}, options, { data: Object.assign({}, values) }) : options);
+            }
+
+            static get conversionConfig() {
+                var base = super.conversionConfig;
+                var importer = base ? base.import : null;
+
+                if (!importer) {
+                    return base;
+                }
+
+                return Object.assign({}, base, {
+                    import: function (text, config) {
+                        var data = {};
+
+                        if (typeof importer === 'function') {
+                            data = importer(text, config);
+                        } else {
+                            data[importer] = text;
+                        }
+
+                        return Object.assign({}, data, values);
+                    }
+                });
+            }
+        };
     }
 
     /**
      * Auswahl „Linkbeziehung“ (Kontrollkästchen nofollow, sponsored, ugc) für Blöcke mit eigener URL.
-     * Gibt { element, value() } zurück; onChange wird bei jeder Änderung aufgerufen.
+     * Gibt { element, value(), set(rel) } zurück; onChange wird bei jeder Änderung aufgerufen.
      */
     function createBlockRelControl(initial, readOnly, onChange) {
         var fieldset = createElement('fieldset', 'cms-editorjs-block-rel');
@@ -1428,13 +1497,18 @@
             element: fieldset,
             value: function () {
                 return BLOCK_REL_TOKENS.filter(function (token) { return inputs[token].checked; }).join(' ');
+            },
+            set: function (rel) {
+                var tokens = normalizeBlockRel(rel).split(' ');
+
+                BLOCK_REL_TOKENS.forEach(function (token) { inputs[token].checked = tokens.indexOf(token) !== -1; });
             }
         };
     }
 
     /**
-     * Link-Karte (@editorjs/link) mit Linkbeziehung `data.rel` (L-07): drei Schalter im Block-Menü, `rel` nur beim
-     * Speichern ergänzt. Ohne Auswahl speichert der Block wie bisher nur `link` und `meta`.
+     * Link-Karte (@editorjs/link) mit Linkbeziehung `data.rel` (L-07) und Ziel `data.target` (4.5.0): Schalter im Block-Menü,
+     * beides nur beim Speichern ergänzt. Ohne Auswahl speichert der Block wie bisher nur `link` und `meta`.
      */
     function withLinkToolRel(LinkToolClass) {
         if (typeof LinkToolClass !== 'function' || LinkToolClass.cmsLinkRel === true) {
@@ -1444,9 +1518,34 @@
         var CmsLinkTool = class extends LinkToolClass {
             constructor(options) {
                 super(options);
-                this.cmsRel = initialBlockRel(options ? options.data : null, 'link');
+                this.cmsRel = normalizeBlockRel(options && options.data ? options.data.rel : '');
+                // Ohne Adresse und ohne Beziehung ist die Karte neu: Die Vorgabe folgt der Adresse, bis jemand selbst wählt.
+                this.cmsRelAuto = this.cmsRel === '' && !(options && options.data && options.data.link);
+                // Ziel nur als Abweichung `_self` (4.5.0); ohne Angabe öffnet die Karte wie bisher in einem neuen Tab.
+                this.cmsSameTab = !!(options && options.data && options.data.target === '_self') || (this.cmsRelAuto && editorDefaults().newTab === false);
                 this.cmsBlock = options && options.block ? options.block : null;
                 this.cmsRelHost = null;
+            }
+
+            applyDefaultRel() {
+                if (this.cmsRelAuto) {
+                    this.cmsRel = defaultBlockRel(this.data && this.data.link);
+                    this.syncCmsRelAttribute();
+                }
+            }
+
+            fetchLinkData(url) {
+                var result = super.fetchLinkData(url);
+
+                this.applyDefaultRel();
+
+                return result;
+            }
+
+            // Der Server kann eine Weiterleitung auflösen; dann zählt die endgültige Adresse.
+            onFetch(response) {
+                super.onFetch(response);
+                this.applyDefaultRel();
             }
 
             // Linkbeziehung als Attribut am Block (`data-cms-block-rel`), damit die Redaktionshilfe „Anzeige“
@@ -1492,6 +1591,7 @@
                             } else {
                                 tokens.splice(index, 1);
                             }
+                            self.cmsRelAuto = false;
                             self.cmsRel = normalizeBlockRel(tokens);
                             self.syncCmsRelAttribute();
                             if (self.cmsBlock && typeof self.cmsBlock.dispatchChange === 'function') {
@@ -1499,6 +1599,22 @@
                             }
                         }
                     };
+                });
+
+                items.push({
+                    icon: BLOCK_NEW_TAB_ICON,
+                    label: BLOCK_NEW_TAB_LABEL,
+                    isActive: function () {
+                        return !self.cmsSameTab;
+                    },
+                    toggle: true,
+                    closeOnActivate: false,
+                    onActivate: function () {
+                        self.cmsSameTab = !self.cmsSameTab;
+                        if (self.cmsBlock && typeof self.cmsBlock.dispatchChange === 'function') {
+                            self.cmsBlock.dispatchChange();
+                        }
+                    }
                 });
 
                 return (Array.isArray(base) ? base : (base ? [base] : [])).concat(items);
@@ -1511,6 +1627,11 @@
                     data.rel = this.cmsRel;
                 } else {
                     delete data.rel;
+                }
+                if (this.cmsSameTab && data.link) {
+                    data.target = '_self';
+                } else {
+                    delete data.target;
                 }
 
                 return data;
@@ -1916,10 +2037,16 @@
             });
     }
 
-    function htmlToBlocks(value) {
+    /**
+     * @param {string} value
+     * @param {boolean} [asNew] Eingefügt statt geladen (4.5.0): Zitat, Trenner und Bild beginnen mit den Voreinstellungen. Ebene,
+     *   Listenart und Tabellen kommen aus der Quelle.
+     */
+    function htmlToBlocks(value, asNew) {
         var root = createInertContainer();
         var source;
         var blocks = [];
+        var startData = asNew === true ? newBlockData : function (_type, data) { return data; };
 
         root.innerHTML = String(value || '');
         source = root.querySelector('body') || root;
@@ -1967,12 +2094,12 @@
                 }
                 blocks.push({
                     type: 'quote',
-                    data: normalizeQuoteData({
+                    data: normalizeQuoteData(startData('quote', {
                         text: quoteClone.innerHTML || quoteClone.textContent || '',
                         caption: caption,
                         alignment: 'left',
                         design: 'bar'
-                    })
+                    }))
                 });
                 return;
             }
@@ -1983,7 +2110,7 @@
             }
 
             if (tag === 'hr') {
-                blocks.push({ type: 'delimiter', data: {} });
+                blocks.push({ type: 'delimiter', data: normalizeDelimiterData(startData('delimiter', {})) });
                 return;
             }
 
@@ -2004,7 +2131,7 @@
             }
 
             if (tag === 'img') {
-                blocks.push({ type: 'image', data: { file: { url: child.getAttribute('src') || '' }, caption: child.getAttribute('alt') || '' } });
+                blocks.push({ type: 'image', data: startData('image', { file: { url: child.getAttribute('src') || '' }, caption: child.getAttribute('alt') || '' }) });
                 return;
             }
 
@@ -2287,7 +2414,7 @@
             return [];
         }
 
-        blocks = htmlToBlocks(html).map(normalizeBlock).filter(function (block) {
+        blocks = htmlToBlocks(html, true).map(normalizeBlock).filter(function (block) {
             return block && typeof block.type === 'string';
         });
 
@@ -2460,7 +2587,7 @@
 
             if (html === '' && isImageUrlCandidate(text) && insertEditorBlocksFromPaste(api, editable, [{
                 type: 'image',
-                data: { file: { url: text.trim() }, caption: '' }
+                data: newBlockData('image', { file: { url: text.trim() }, caption: '' })
             }])) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -4675,7 +4802,9 @@
     class ButtonTool {
         constructor(options) {
             options = options || {};
-            this.data = normalizeButtonData(Object.assign({}, options.data, { rel: initialBlockRel(options.data, 'url') }));
+            this.data = normalizeButtonData(options.data || {});
+            // Ohne Adresse und ohne Beziehung ist der Button neu: Die Vorgabe folgt der Adresse, bis jemand selbst wählt (4.5.0).
+            this.relAuto = this.data.url === '' && !this.data.rel;
             this.api = options.api || null;
             this.readOnly = !!options.readOnly;
             this.nodes = {};
@@ -4684,7 +4813,7 @@
             return { title: 'Button', icon: '⬜' };
         }
         static get sanitize() {
-            return { url: true, text: true, align: true, color: true, size: true, rel: true };
+            return { url: true, text: true, align: true, color: true, size: true, rel: true, target: true };
         }
         static get isReadOnlySupported() {
             return true;
@@ -4696,7 +4825,7 @@
                     return normalized.text || '';
                 },
                 import: function (text) {
-                    return normalizeButtonData({ text: stripTags(text || ''), rel: 'nofollow' });
+                    return normalizeButtonData({ text: stripTags(text || '') });
                 }
             };
         }
@@ -4707,7 +4836,9 @@
             var controls = createElement('div', 'cms-editorjs-floating-options cms-editorjs-button-options');
             var label = createElement('span', 'cms-editorjs-floating-options__label', 'Button');
             var text = createInput('text', 'form-control form-control-sm', this.data.text || '', 'Button-Text');
-            var url = createInput('url', 'form-control form-control-sm', this.data.url || '', 'https://…');
+            // Kein type="url": Der Browser hielte `/kontakt` für ungültig und sperrte das Speichern des ganzen Formulars.
+            var url = createInput('text', 'form-control form-control-sm', this.data.url || '', 'https://… oder /kontakt');
+            url.inputMode = 'url';
             var align = this.createSelect([
                 ['left', 'Linksbündig'],
                 ['center', 'Mittig'],
@@ -4729,9 +4860,25 @@
                 ['large', 'Groß']
             ], this.data.size || 'medium');
             var updatePreview = this.updatePreview.bind(this, wrapper, preview, link, text, url, align, color, size);
+            var self = this;
             var relControl = createBlockRelControl(this.data.rel || '', this.readOnly, function () {
+                self.relAuto = false;
                 notifyToolChanged(wrapper);
             });
+
+            var newTab = document.createElement('input');
+            var newTabLabel = createElement('label', 'cms-editorjs-block-rel__option cms-editorjs-button-options__new-tab');
+
+            newTab.type = 'checkbox';
+            // Ein neuer Button folgt der Voreinstellung, ein gespeicherter seinem Ziel (4.5.0).
+            newTab.checked = this.data.target !== '_self' && !(this.relAuto && editorDefaults().newTab === false);
+            newTab.disabled = this.readOnly;
+            newTab.setAttribute('data-block-new-tab', '');
+            newTab.addEventListener('change', function () { notifyToolChanged(wrapper); });
+            newTabLabel.appendChild(newTab);
+            // Kurz, damit das Kästchen neben Farbe und Größe passt und das Feld den nächsten Block nicht verdeckt.
+            newTabLabel.title = BLOCK_NEW_TAB_LABEL;
+            newTabLabel.appendChild(document.createTextNode(' In neuem Tab öffnen'));
 
             controls.dataset.cmsEditorUi = 'true';
             controls.dataset.mutationFree = 'true';
@@ -4754,10 +4901,14 @@
             controls.appendChild(this.createSetting('Ausrichtung', align));
             controls.appendChild(this.createSetting('Farbe', color));
             controls.appendChild(this.createSetting('Größe', size));
+            controls.appendChild(newTabLabel);
             controls.appendChild(relControl.element);
 
             [text, url, align, color, size].forEach(function (element) {
                 var handleChange = function () {
+                    if (element === url && self.relAuto) {
+                        relControl.set(defaultBlockRel(url.value));
+                    }
                     updatePreview();
                     notifyToolChanged(wrapper);
                 };
@@ -4768,7 +4919,7 @@
 
             wrapper.appendChild(preview);
             wrapper.appendChild(controls);
-            this.nodes = { wrapper: wrapper, preview: preview, link: link, text: text, url: url, align: align, color: color, size: size, rel: relControl };
+            this.nodes = { wrapper: wrapper, preview: preview, link: link, text: text, url: url, align: align, color: color, size: size, rel: relControl, newTab: newTab };
             updatePreview();
 
             return wrapper;
@@ -4805,13 +4956,16 @@
             wrapper.classList.toggle('is-empty', text === '' || url === '');
         }
         save() {
+            var url = this.nodes.url ? this.nodes.url.value.trim() : '';
+
             return normalizeButtonData({
-                url: this.nodes.url ? this.nodes.url.value.trim() : '',
+                url: url,
                 text: this.nodes.text ? this.nodes.text.value.trim() : '',
                 align: this.nodes.align ? this.nodes.align.value : 'left',
                 color: this.nodes.color ? this.nodes.color.value : 'primary',
                 size: this.nodes.size ? this.nodes.size.value : 'medium',
-                rel: this.nodes.rel ? this.nodes.rel.value() : ''
+                rel: this.nodes.rel ? this.nodes.rel.value() : '',
+                target: url !== '' && this.nodes.newTab && !this.nodes.newTab.checked ? '_self' : ''
             });
         }
     }
@@ -5009,9 +5163,22 @@
     }
 
     window.CmsCodeTool = CodeTool;
+
+    /** Links eines HTML-Texts, etwa aus der Zwischenablage, in einem inerten Dokument gelesen (4.5.0). */
+    function linksIn(html) {
+        var root = createInertContainer();
+
+        root.innerHTML = String(html || '');
+
+        return Array.prototype.slice.call(root.querySelectorAll('a[href]')).map(function (link) {
+            return { href: link.getAttribute('href') || '', hasTarget: link.hasAttribute('target') };
+        });
+    }
+
     // Für das Link-Panel (editor-link-properties.js) und Plugins: dieselbe rel-Liste und URL-Prüfung wie der
     // Client-Sanitizer. Verbindlich bleibt der Server (LinkRelPolicy, EditorJsHtmlSanitizer).
     window.CmsEditorLinkRel = Object.freeze({
+        linksIn: linksIn,
         allowed: Object.freeze(CMS_ALLOWED_REL.slice()),
         seoTokens: Object.freeze(['nofollow', 'sponsored', 'ugc']),
         sanitizeUrl: sanitizeEditableUrl,
@@ -5976,7 +6143,7 @@
 
         addTool(tools, 'list', withBlockTunes({
             inlineToolbar: inlineToolbar,
-            config: { defaultStyle: 'unordered', maxLevel: 4 }
+            config: { defaultStyle: (editorDefaults().blocks.list || {}).style || 'unordered', maxLevel: 4 }
         }, availableBlockTunes), true);
 
         addTool(tools, 'image', withBlockTunes({
@@ -6087,6 +6254,13 @@
         }, availableBlockTunes), true);
 
         addTool(tools, 'button', withBlockTunes({}, availableBlockTunes), true);
+
+        // Startwerte neuer Blöcke aus den Voreinstellungen (4.5.0); Listen regelt `config.defaultStyle`.
+        Object.keys(editorDefaults().blocks).forEach(function (type) {
+            if (type !== 'list' && tools[type]) {
+                tools[type].class = withNewBlockDefaults(tools[type].class, type);
+            }
+        });
 
         EXTRA_BLOCKS.forEach(function (block) {
             var definition = block.definition && typeof block.definition === 'object' ? block.definition : {};
@@ -6304,6 +6478,9 @@
         if (!holder.hasAttribute('tabindex')) {
             holder.tabIndex = -1;
         }
+        ['tight', 'normal', 'wide'].forEach(function (gap) {
+            holder.classList.toggle('cms-editor-gap--' + gap, editorDefaults().gap === gap);
+        });
         applyEditorPreviewTypography(holder, resolvedOptions.themeTypography || resolvedOptions.typography || {});
 
         runEditorChangeSync = function () {
@@ -6491,6 +6668,7 @@
     }
 
     window.createCmsEditor = createCmsEditor;
+    window.cmsEditorNewBlockData = newBlockData;
     window.saveEditorToInput = saveEditorToInput;
     window.cmsNormalizeEditorJsData = normalizeInitialData;
     window.cmsEditorJsOrgAssetTools = TOOL_NAMES.slice();

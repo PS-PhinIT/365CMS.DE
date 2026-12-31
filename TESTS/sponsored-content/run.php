@@ -561,7 +561,7 @@ T::run('E2E S-02: Speichern über das Admin-Formular setzt _cms.sponsored', stat
 $pdo->prepare("INSERT INTO cms_posts (title, slug, content, excerpt, status, author_id, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'published', 1, NOW() - INTERVAL 1 HOUR, NOW(), NOW())")
     ->execute(['Neutraler Beitrag', 'neutraler-beitrag', $content($plainBody), 'Kurz']);
 
-T::run('E2E S-06/S-07/S-08: Einzelansicht mit Badge, Hinweis, rel und JSON-LD sponsor', static function () use ($base, &$state): void {
+T::run('E2E S-06/S-07/S-08: Einzelansicht mit Badge, Hinweis, rel und JSON-LD sponsor', static function () use ($base, $pdo, &$state): void {
     $blog = sponsoredRequest($base, '/blog', null);
     T::same(200, $blog['status'], 'Blogliste lädt');
     T::check(str_contains($blog['body'], 'meridian-sponsored-badge') && str_contains($blog['body'], 'meridian-sponsored-teaser'), 'Blogliste: Badge und abgesetzter Teaser');
@@ -575,7 +575,12 @@ T::run('E2E S-06/S-07/S-08: Einzelansicht mit Badge, Hinweis, rel und JSON-LD sp
     T::same(200, $page['status'], 'Einzelansicht lädt');
     T::check(preg_match('#<span class="meridian-sponsored-badge cms-sponsored-badge cms-sponsored-badge--single">Anzeige</span>#', $page['body']) === 1, 'Badge „Anzeige“ über dem Titel');
     T::check(str_contains($page['body'], 'meridian-sponsored-notice') && str_contains($page['body'], 'Beispiel GmbH'), 'Hinweiskasten mit Auftraggeber');
-    T::check(preg_match('#<a href="https://shop\.example/produkt"[^>]*rel="[^"]*\bsponsored\b[^"]*\bnofollow\b#', $page['body']) === 1 || preg_match('#<a href="https://shop\.example/produkt"[^>]*rel="[^"]*\bnofollow\b[^"]*\bsponsored\b#', $page['body']) === 1, 'externer Link mit sponsored nofollow');
+    $rel = static fn (string $html): array => preg_match('#<a href="https://shop\.example/produkt"[^>]*rel="([^"]*)"#', $html, $m) === 1 ? array_values(array_intersect(['sponsored', 'nofollow'], explode(' ', $m[1]))) : [];
+    T::same(['sponsored'], $rel($page['body']), 'Neuinstallation (4.5.0): externer Link nur mit sponsored');
+    // Bestehende Website, Schalter nie gespeichert: wie bisher zusätzlich nofollow.
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'seo_sponsored_add_nofollow'");
+    sponsoredClearCache();
+    T::same(['sponsored', 'nofollow'], $rel(sponsoredRequest($base, $path, null)['body']), 'ohne gespeicherten Schalter: sponsored und nofollow');
     T::check(preg_match('#<a href="/kontakt"(?![^>]*sponsored)[^>]*>#', $page['body']) === 1, 'interner Link unverändert');
     preg_match_all('#<script type="application/ld\+json"[^>]*>(.*?)</script>#s', $page['body'], $scripts);
     $sponsor = null;

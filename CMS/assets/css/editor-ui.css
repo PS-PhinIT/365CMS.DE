@@ -161,6 +161,10 @@
     transition: transform 0.14s ease, filter 0.14s ease;
 }
 
+/* Eingestellter Abstand zwischen Blöcken (4.5.0), im Editor angedeutet: „Eng“ entspricht der Grunddarstellung. */
+.cms-editor-gap--normal .ce-block:not(:last-child) { margin-block-end: .6rem; }
+.cms-editor-gap--wide .ce-block:not(:last-child) { margin-block-end: 1.7rem; }
+
 .editorjs-holder .ce-block:hover {
     filter: saturate(1.02);
     z-index: 20;
@@ -1043,7 +1047,15 @@
     align-items: center;
     gap: 0.3rem;
     margin: 0;
+    color: #334155;
+    font-size: 0.78rem;
     font-weight: 500;
+}
+
+/* Steht neben Farbe und Größe, nicht in eigener Zeile: Das offene Feld soll den nächsten Block nicht verdecken (4.5.0). */
+.editorjs-holder .cms-editorjs-button-options__new-tab {
+    align-self: flex-end;
+    min-height: 2rem;
 }
 
 .editorjs-holder .cms-editorjs-image-preview {
