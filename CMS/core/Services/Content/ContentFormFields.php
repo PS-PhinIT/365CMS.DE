@@ -46,13 +46,13 @@ final class ContentFormFields
         return $timestamp !== false ? [date('Y-m-d', $timestamp), date('H:i', $timestamp)] : ['', ''];
     }
 
-    /** Eingegebener Zeitpunkt für das erneut gezeigte Formular; ohne Tag gilt der gespeicherte. */
+    /** Eingegebener Zeitpunkt für das erneut gezeigte Formular, auch ein geleerter; der gespeicherte gilt nur, wenn das Feld fehlt. */
     public static function submittedDateTime(array $post, string $prefix, mixed $stored): string
     {
         $date = trim((string) ($post[$prefix . '_date'] ?? ''));
         $time = trim((string) ($post[$prefix . '_time'] ?? ''));
 
-        return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : trim((string) ($stored ?? ''));
+        return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : (array_key_exists($prefix . '_date', $post) ? '' : trim((string) ($stored ?? '')));
     }
 
     /**
@@ -71,6 +71,22 @@ final class ContentFormFields
         }
 
         return $draft === [] ? [] : $draft + ['review_done' => ($post['review_done'] ?? '') === '1'];
+    }
+
+    /**
+     * Gespeicherte Zeile mit den Werten einer Arbeitsfassung, wie der Editor sie zeigt (4.5.0).
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $fields Feldwerte der Fassung
+     * @return array<string, mixed>
+     */
+    public static function draftRow(array $row, array $fields): array
+    {
+        $custom = $fields[CustomFieldService::FIELD_VALUES] ?? null;
+
+        return array_replace($row, array_intersect_key($fields, $row), self::expiryDraft($fields), is_array($custom)
+            ? [CustomFieldService::COLUMN => CustomFieldService::getInstance()->withValues(isset($row[CustomFieldService::COLUMN]) ? (string) $row[CustomFieldService::COLUMN] : null, $custom)]
+            : []);
     }
 
     /**

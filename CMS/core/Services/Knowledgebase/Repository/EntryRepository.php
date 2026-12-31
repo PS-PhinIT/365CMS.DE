@@ -7,6 +7,7 @@ namespace CMS\Services\Knowledgebase\Repository;
 use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
@@ -778,9 +779,10 @@ final class EntryRepository
      *
      * @param array<string, mixed> $input
      * @param bool $allowMissingCategory false: Eine unbekannte Kategorie ist ein Fehler
+     * @param list<array<string, mixed>> $known bisherige Stände einer Arbeitsfassung (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
      * @return array{error: ?string, id?: int, values?: array<string, mixed>}
      */
-    public function cleanEntry(array $input, bool $allowMissingCategory = false): array
+    public function cleanEntry(array $input, bool $allowMissingCategory = false, array $known = []): array
     {
         $id = (int) ($input['entry_id'] ?? 0);
         $title = $this->sanitizeText((string) ($input['title'] ?? ''), 255);
@@ -792,7 +794,10 @@ final class EntryRepository
         $sectionContent = SectionContent::instance();
         $sections = [];
         foreach (ContentSections::columns() as $column) {
-            $sections[$column] = $sectionContent->sanitizeForStorage((string) ($input[$column] ?? ''));
+            $text = trim((string) ($input[$column] ?? ''));
+            $texts = array_map(static fn (array $values): string => trim((string) ($values[$column] ?? '')), $known);
+            // Ein schon geprüfter Text der Arbeitsfassung bleibt, wie er ist.
+            $sections[$column] = $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
         }
         $tooltipText = $this->sanitizeTextarea((string) ($input['tooltip_text'] ?? ''));
         $synonyms = $this->sanitizeSynonyms((string) ($input['synonyms'] ?? ''));
@@ -1005,6 +1010,9 @@ final class EntryRepository
         $db = Database::instance();
         $stmt = $db->prepare('DELETE FROM ' . $this->entriesTable() . ' WHERE id = ?');
         $stmt->execute([$id]);
+        if (ContentDraftRepository::available($db)) {
+            (new ContentDraftRepository($db))->deleteEntity('kb_entry', $id);
+        }
         $this->resetCaches();
 
         $this->logger->info('Knowledgebase-Eintrag gelöscht.', ['entry_id' => $id]);
@@ -1024,6 +1032,9 @@ final class EntryRepository
 
         // Ohne das bekämen neue Einträge mit derselben ID die Sprachfassungen der gelöschten.
         TranslationRepository::getInstance()->deleteType(FeatureTranslation::KB_ENTRY);
+        if (ContentDraftRepository::available($db)) {
+            (new ContentDraftRepository($db))->deleteType('kb_entry');
+        }
 
         try {
             $db->getPdo()->exec('ALTER TABLE ' . $table . ' AUTO_INCREMENT = 1');

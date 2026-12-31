@@ -70,6 +70,34 @@ final class EditorJsSanitizer
         return (string) json_encode($cleaned, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
+    /**
+     * Wie `sanitize()`, aber Blöcke unbekannter Art, etwa eines abgeschalteten Plugins, bleiben stehen, wenn sie genauso schon in einem der
+     * bisherigen Texte vorkommen (4.5.0). Neue solche Blöcke entfallen weiterhin.
+     *
+     * @param list<string> $known bisherige Texte
+     */
+    public function sanitizeKeeping(string $json, array $known): string
+    {
+        $foreign = static fn (string $text): array => array_values(array_filter(
+            EditorJsContentNormalizer::normalize($text)['blocks'],
+            static fn (array $block): bool => !self::isAllowedType((string) ($block['type'] ?? ''))
+        ));
+        $kept = array_merge(...array_map($foreign, $known), ...[[]]);
+        if ($kept === []) {
+            return $this->sanitize($json);
+        }
+        $blocks = [];
+        foreach (EditorJsContentNormalizer::normalize($json)['blocks'] as $block) {
+            $same = array_filter($kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == $block['data']);
+            $clean = $same !== [] ? reset($same) : $this->sanitizeBlock($block);
+            if ($clean !== null) {
+                $blocks[] = $clean;
+            }
+        }
+
+        return (string) json_encode(['blocks' => $blocks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
     private function sanitizePayload(array $payload): array
     {
         $blocks = [];
@@ -267,16 +295,21 @@ final class EditorJsSanitizer
                         $data['rel'] = $rel;
                     }
                 }
+                // Ziel (4.5.0): nur die Abweichung `_self`; ohne Angabe öffnet die Karte wie bisher in einem neuen Tab.
+                if (($data['target'] ?? '') !== '_self') {
+                    unset($data['target']);
+                }
                 break;
 
             case 'button':
-                $url = EditorJsHtmlSanitizer::sanitizeUrl((string) ($data['url'] ?? $data['link'] ?? ''), ['http', 'https', 'mailto', 'tel'], false);
+                $url = EditorJsHtmlSanitizer::sanitizeButtonUrl((string) ($data['url'] ?? $data['link'] ?? ''));
                 $text = $cleanInline($data['text'] ?? $data['label'] ?? '');
                 $align = (string) ($data['align'] ?? $data['alignment'] ?? 'left');
                 $color = (string) ($data['color'] ?? $data['variant'] ?? 'primary');
                 $size = (string) ($data['size'] ?? 'medium');
                 // Linkbeziehung (L-07): nur nofollow/sponsored/ugc; ohne Angabe bleibt der Block wie bisher.
                 $rel = LinkRelPolicy::blockRel($data['rel'] ?? '');
+                $sameTab = ($data['target'] ?? '') === '_self';
                 $data = [
                     'url' => $url,
                     'text' => $text,
@@ -286,6 +319,9 @@ final class EditorJsSanitizer
                 ];
                 if ($rel !== '') {
                     $data['rel'] = $rel;
+                }
+                if ($sameTab) {
+                    $data['target'] = '_self';
                 }
                 break;
 

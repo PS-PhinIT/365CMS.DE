@@ -151,10 +151,14 @@ final class FeatureTranslation
         return $columns;
     }
 
-    /** Dokument der Wissensdatenbank je Bereich bereinigen. */
-    public static function clean(string $content): string
+    /**
+     * Dokument der Wissensdatenbank je Bereich bereinigen.
+     *
+     * @param list<string> $known bisherige Texte einer Arbeitsfassung, siehe `SectionContent::sanitizeForStorage()` (4.5.0)
+     */
+    public static function clean(string $content, array $known = []): string
     {
-        return self::join(array_map(SectionContent::instance()->sanitizeForStorage(...), self::split($content)));
+        return self::join(array_map(static fn (string $text): string => SectionContent::instance()->sanitizeForStorage($text, $known), self::split($content)));
     }
 
     /** @param list<mixed> $blocks */

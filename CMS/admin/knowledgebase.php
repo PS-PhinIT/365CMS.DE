@@ -62,14 +62,7 @@ function cms_admin_knowledgebase_request_context(KnowledgebaseModule $module): a
             exit;
         }
 
-        return [
-            'section' => 'edit',
-            'page_title' => !empty($data['is_new'])
-                ? __('knowledgebase.admin.new_title')
-                : sprintf(__('knowledgebase.admin.edit_title'), (string) ($data['entry']['title'] ?? '')),
-            'page_assets' => $assets,
-            'data' => $data,
-        ];
+        return KnowledgebaseModule::editContext($data);
     }
 
     $tab = is_string($_GET['tab'] ?? null) && in_array($_GET['tab'], KnowledgebaseModule::SETTINGS_TABS, true) ? (string) $_GET['tab'] : 'general';

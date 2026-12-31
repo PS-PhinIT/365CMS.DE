@@ -49,8 +49,10 @@ final class SectionContent
 
     /**
      * Normalisiert/sanitiert einen Bereich für die Datenbank (EditorJS-JSON, Legacy-HTML als Fallback).
+     *
+     * @param list<string> $known bisherige Texte einer Arbeitsfassung (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
      */
-    public function sanitizeForStorage(string $value): string
+    public function sanitizeForStorage(string $value, array $known = []): string
     {
         $value = trim($value);
         if ($value === '') {
@@ -58,7 +60,8 @@ final class SectionContent
         }
 
         if (class_exists('CMS\\Services\\EditorJs\\EditorJsSanitizer')) {
-            $json = (new \CMS\Services\EditorJs\EditorJsSanitizer())->sanitize($value);
+            $sanitizer = new \CMS\Services\EditorJs\EditorJsSanitizer();
+            $json = $known !== [] ? $sanitizer->sanitizeKeeping($value, $known) : $sanitizer->sanitize($value);
             $decoded = json_decode($json, true);
 
             return is_array($decoded) && !empty($decoded['blocks']) ? $json : '';

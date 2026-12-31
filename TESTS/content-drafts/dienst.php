@@ -637,7 +637,7 @@ Fassung::teil('Beschädigt, neues Format, fremde Typen', static function () use 
     $db->execute("INSERT INTO cms_seo_meta (content_type, content_id, og_title) VALUES ('post', ?, 'Vorhanden')", [$key->id]);
     $antwort = $dienst->publish($key, $admin, (string) $dienst->find($key)?->version);
     Fassung::pruefe($antwort['success'] && (string) $db->get_var("SELECT og_title FROM cms_seo_meta WHERE content_type = 'post' AND content_id = ?", [$key->id]) === 'Vorhanden', 'Feld, das die Fassung noch nicht kennt, bleibt', $antwort);
-    Fassung::gleich('draft_unavailable', $dienst->save(new DraftKey('page', 1), ['title' => 'x'], $admin)['code'], 'Typ ohne Provider');
+    Fassung::gleich('draft_unavailable', $dienst->save(new DraftKey('page', 999999), ['title' => 'x'], $admin)['code'], 'Seite fehlt');
     foreach ([['unfug', 1, ''], ['post', 0, ''], ['post', 1, "x' OR 1"]] as [$typ, $id, $sprache]) {
         try {
             new DraftKey($typ, $id, $sprache);
@@ -648,5 +648,7 @@ Fassung::teil('Beschädigt, neues Format, fremde Typen', static function () use 
     }
     Fassung::gleich('draft_unavailable', $dienst->save(new DraftKey('post', 999999), ['title' => 'x'], $admin)['code'], 'Beitrag fehlt');
 });
+
+require __DIR__ . '/anbindung.php';
 
 echo '@@' . json_encode(Fassung::$pruefungen, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) . '@@';

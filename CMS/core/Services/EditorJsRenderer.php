@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services;
 
 use CMS\Services\Content\LinkRelPolicy;
+use CMS\Services\EditorJs\EditorDefaults;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJs\EditorJsHtmlSanitizer;
@@ -138,6 +139,9 @@ final class EditorJsRenderer
      */
     private function renderBlocks(array $blocks): string
     {
+        // Eingestellter Abstand (4.5.0) auf jeder Ebene, auch in Vorlagen, Spalten und Akkordeons; '' lässt die Ausgabe unverändert.
+        $gap = EditorDefaults::blockGap();
+        $gapClass = $gap === '' ? '' : 'cms-block-gap--' . $gap;
         $html = '';
         $count = count($blocks);
 
@@ -162,7 +166,7 @@ final class EditorJsRenderer
                     $nestedBlocks[] = $nextBlock;
                 }
                 try {
-                    $html .= $this->renderAccordion($data, $nestedBlocks);
+                    $html .= self::addRootClasses($this->renderAccordion($data, $nestedBlocks), $gapClass);
                 } catch (\Throwable) {
                     $html .= $this->renderUnknownBlockFallback($data);
                 }
@@ -171,7 +175,7 @@ final class EditorJsRenderer
             }
 
             try {
-                $html .= $this->renderBlock($block);
+                $html .= self::addRootClasses($this->renderBlock($block), $gapClass);
             } catch (\Throwable) {
                 $html .= $this->renderUnknownBlockFallback($data);
             }
@@ -294,16 +298,21 @@ final class EditorJsRenderer
             $html = (string) preg_replace('/^<([a-z][a-z0-9:-]*)(\s[^>]*)?>/i', '<$1$2 ' . implode(' ', $attributes) . '>', $html, 1);
         }
 
-        if ($classes !== []) {
-            $classValue = htmlspecialchars(implode(' ', $classes), ENT_QUOTES, 'UTF-8');
-            if (preg_match('/^<[^>]+\sclass="[^"]*"/i', $html) === 1) {
-                $html = (string) preg_replace('/^(<[^>]+\sclass=")([^"]*)(")/i', '$1$2 ' . $classValue . '$3', $html, 1);
-            } else {
-                $html = (string) preg_replace('/^<([a-z][a-z0-9:-]*)(\s[^>]*)?>/i', '<$1$2 class="' . $classValue . '">', $html, 1);
-            }
+        return self::addRootClasses($html, implode(' ', $classes));
+    }
+
+    /** Ergänzt Klassen am ersten Element eines Blocks; ohne Klassen oder ohne führendes Element unverändert. */
+    private static function addRootClasses(string $html, string $classes): string
+    {
+        if ($classes === '' || $html === '') {
+            return $html;
+        }
+        $classValue = htmlspecialchars($classes, ENT_QUOTES, 'UTF-8');
+        if (preg_match('/^<[^>]+\sclass="[^"]*"/i', $html) === 1) {
+            return (string) preg_replace('/^(<[^>]+\sclass=")([^"]*)(")/i', '$1$2 ' . $classValue . '$3', $html, 1);
         }
 
-        return $html;
+        return (string) preg_replace('/^<([a-z][a-z0-9:-]*)(\s[^>]*)?>/i', '<$1$2 class="' . $classValue . '">', $html, 1);
     }
 
     private function sanitizeAnchorTune(mixed $value): string
@@ -809,6 +818,19 @@ final class EditorJsRenderer
         return '<div class="editorjs-block editorjs-attaches"><a href="' . htmlspecialchars($url, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="noopener noreferrer">' . $name . $sizeLabel . '</a></div>';
     }
 
+    /**
+     * ` target="…" rel="…"` für Button und Link-Karte: neuer Tab, außer der Block nennt `_self` (4.5.0).
+     *
+     * @param array<string,mixed> $data
+     */
+    private static function blockLinkTarget(array $data): string
+    {
+        $sameTab = ($data['target'] ?? '') === '_self';
+        $rel = LinkRelPolicy::normalizeRel(LinkRelPolicy::blockRel($data['rel'] ?? ''), !$sameTab);
+
+        return ' target="' . ($sameTab ? '_self' : '_blank') . '"' . ($rel !== '' ? ' rel="' . htmlspecialchars($rel, ENT_QUOTES, 'UTF-8') . '"' : '');
+    }
+
     /** @param array<string,mixed> $data */
     private function renderLinkTool(array $data): string
     {
@@ -823,8 +845,7 @@ final class EditorJsRenderer
         $image = $this->normalizeRenderableAssetUrl((string)($meta['image']['url'] ?? ''), true);
 
         // Linkbeziehung des Blocks (data.rel, L-07) vor noopener noreferrer; ohne Angabe wie bisher.
-        $rel = LinkRelPolicy::normalizeRel(LinkRelPolicy::blockRel($data['rel'] ?? ''), true);
-        $html = '<div class="editorjs-block editorjs-link"><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="' . htmlspecialchars($rel, ENT_QUOTES, 'UTF-8') . '">';
+        $html = '<div class="editorjs-block editorjs-link"><a href="' . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . '"' . self::blockLinkTarget($data) . '>';
         if ($image !== '') {
             // Release-Prüfung 4.1.0 (PERF, cwv:6/cwv:7): Vorschaubild nie eager/fetchpriority=high (zählt nicht zum Eager-Budget), Maße für lokale Uploads.
             $html .= '<div class="editorjs-link__image"><img src="' . htmlspecialchars($image, ENT_QUOTES, 'UTF-8') . '" alt=""' . $this->getImageDimensionAttributes($image) . $this->getLazyLoadingAttribute(false) . '></div>';
@@ -1149,7 +1170,7 @@ final class EditorJsRenderer
     /** @param array<string,mixed> $data */
     private function renderButton(array $data): string
     {
-        $url = EditorJsHtmlSanitizer::sanitizeUrl((string)($data['url'] ?? $data['link'] ?? ''), ['http', 'https', 'mailto', 'tel'], false);
+        $url = EditorJsHtmlSanitizer::sanitizeButtonUrl((string)($data['url'] ?? $data['link'] ?? ''));
         $text = $this->sanitizeInline((string)($data['text'] ?? $data['label'] ?? ''));
         if ($url === '' || $text === '') {
             return '';
@@ -1172,10 +1193,10 @@ final class EditorJsRenderer
 
         $isExternal = (bool) preg_match('#^https?://#i', $url);
         // Linkbeziehung des Blocks (data.rel, L-07); ohne Angabe wie bisher.
-        $blockRel = LinkRelPolicy::blockRel($data['rel'] ?? '');
         if ($isExternal) {
-            $relAttr = ' target="_blank" rel="' . htmlspecialchars(LinkRelPolicy::normalizeRel($blockRel, true), ENT_QUOTES, 'UTF-8') . '"';
+            $relAttr = self::blockLinkTarget($data);
         } else {
+            $blockRel = LinkRelPolicy::blockRel($data['rel'] ?? '');
             $relAttr = $blockRel !== '' ? ' rel="' . htmlspecialchars($blockRel, ENT_QUOTES, 'UTF-8') . '"' : '';
         }
 

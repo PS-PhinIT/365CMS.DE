@@ -20,6 +20,12 @@ interface DraftProvider
     public function type(): string;
 
     /**
+     * Provider für genau diesen Inhalt. Meist derselbe; ein anderer, wenn Felder davon abhängen, etwa beim Eintrag eines Inhaltstyps oder
+     * bei einer Fassung aus `content_translations`. `ContentDraftService` und `DraftEditor` arbeiten nur mit dem Ergebnis.
+     */
+    public function forKey(DraftKey $key): self;
+
+    /**
      * Typ in ContentWorkflow; leer, wenn es für diesen Inhalt keine Freigabe gibt.
      *
      * @param array<string, mixed> $row
@@ -36,6 +42,9 @@ interface DraftProvider
      * @return array<string, list<string>> Name => Felder
      */
     public function units(): array;
+
+    /** @return list<string> Felder mit einem Editor.js-Dokument; die Oberfläche vergleicht sie blockweise */
+    public function documents(): array;
 
     /** @return array<string, ?string> Datumsfeld => Uhrzeitfeld (null: nur Tag); diese Werte speichert die Fassung mit Zonenabstand */
     public function dates(): array;
@@ -96,6 +105,24 @@ interface DraftProvider
      */
     public function controls(array $row): array;
 
+    /**
+     * Angaben aus `controls()`, die zusammengehören. Der Name ist zugleich die Bezeichnung `content_drafts.control.<Name>`; das erste Feld
+     * entscheidet, ob das Formular die Angabe enthält.
+     *
+     * @return array<string, array{fields: list<string>, clearable: bool}> `clearable`: leer heißt „keins“ statt „unverändert“
+     */
+    public function controlUnits(): array;
+
+    /** @return list<string> Angaben, die es nur im Formular gibt und die beim Veröffentlichen wirken, wenn etwas darin steht, z. B. `publish_intent` */
+    public function controlActions(): array;
+
+    /**
+     * Lesbarer Wert einer Angabe aus `controlUnits()` für die Rückfrage.
+     *
+     * @param array<string, string> $values
+     */
+    public function describeControl(string $unit, array $values): string;
+
     /** @return array<string, mixed>|null veröffentlichte Zeile */
     public function row(DraftKey $key): ?array;
 
@@ -112,7 +139,11 @@ interface DraftProvider
     /** Version dieses Stands je Gruppe; ohne Status und Termine. */
     public function currentVersion(DraftKey $key): string;
 
-    /** Version der Zeile samt Status und Terminen; ändert sie sich, darf ein vorbereiteter Stand nicht mehr geschrieben werden. */
+    /**
+     * Version der Zeile samt Status und Terminen; ändert sie sich, darf ein vorbereiteter Stand nicht mehr geschrieben werden. Ohne
+     * Bearbeitungssperre (`EditLockService::supports()`) muss es derselbe Fingerabdruck sein, den das Formular als `edit_base_version`
+     * trägt (`EditVersionGuard::fingerprint()`).
+     */
     public function rowVersion(DraftKey $key): string;
 
     /**

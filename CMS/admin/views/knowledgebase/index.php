@@ -53,8 +53,8 @@ $kbEntry = (array) ($kbData['entry'] ?? []);
             <div class="col-auto ms-auto d-flex flex-wrap gap-2">
                 <?php if ($kbView === 'edit'): ?>
                     <a class="btn" href="<?= $kbE(KnowledgebaseModule::url(['section' => 'entries'])) ?>"><i class="ti ti-arrow-left me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.back_to_list') ?></a>
-                    <?php if (empty($kbData['is_new']) && (string) ($kbEntry['slug'] ?? '') !== '' && empty($kbData['trashed'])): ?>
-                        <a class="btn" href="/kb/<?= $kbE(rawurlencode((string) $kbEntry['slug'])) ?>" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.view_public') ?></a>
+                    <?php if (empty($kbData['is_new']) && (string) ($kbData['stored']['slug'] ?? '') !== '' && empty($kbData['trashed'])): ?>
+                        <a class="btn" href="/kb/<?= $kbE(rawurlencode((string) $kbData['stored']['slug'])) ?>" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.view_public') ?></a>
                     <?php endif; ?>
                 <?php else: ?>
                     <a class="btn" href="/kb" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.open_kb') ?></a>

@@ -90,8 +90,8 @@ foreach ($inhalte as $art => $id) {
     $felder = $geprueft['fields'];
     $pruefe(array_diff(array_keys($felder), $felderliste) === [], "{$art}: Status, Autor, Termine und Unbekanntes gehören nicht zur Fassung", array_keys($felder));
     $pruefe($felder['title'] === 'Fassung DE' && $felder['slug_en'] === 'draft-' . $art, "{$art}: Feldwerte sind bereinigt", $felder);
-    // Beiträge behalten den Text der Eingabe wie beim direkten Speichern; bereinigt wird die Ausgabe.
-    $pruefe($art === 'post' ? $felder['content'] === $eingabe['content'] : !str_contains($felder['content'], '<script'), "{$art}: Inhalt", $felder['content']);
+    // Der Text der Eingabe bleibt wie beim direkten Speichern; bereinigt wird die Ausgabe.
+    $pruefe($felder['content'] === $eingabe['content'], "{$art}: Inhalt", $felder['content']);
     $pruefe(!str_contains(\CMS\Services\EditorJsRenderer::getInstance()->render($felder['content']), '<script'), "{$art}: Ausgabe des Inhalts ist bereinigt");
     $pruefe($felder['og_title'] === 'Fassung OG' && $felder['canonical_url'] === $aktuell[$art]['canonical_url'], "{$art}: fehlende Felder kommen aus der Zeile", $felder);
     $noch = $modul->checkFields($id, $felder, $nutzer);

@@ -110,6 +110,18 @@ final class ContentDraftRepository
         return $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND entity_id = ?", [$type, $id])->rowCount();
     }
 
+    /** Fassung einer Sprachfassung, die gelöscht wird; auf Inhalte in den eigenen Spalten wirkt das nicht. */
+    public function deleteLocale(string $type, int $id, string $locale): int
+    {
+        return $locale !== '' ? $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND entity_id = ? AND locale = ?", [$type, $id, $locale])->rowCount() : 0;
+    }
+
+    /** Alle Fassungen eines Bereichs, der vollständig zurückgesetzt wird; Anzahl. */
+    public function deleteType(string $type): int
+    {
+        return $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ?", [$type])->rowCount();
+    }
+
     /**
      * Fassungen für die Kennzeichnung in Listen, ohne Inhalte.
      *
@@ -185,6 +197,12 @@ final class ContentDraftRepository
             if ($this->db->tableExists($content)) {
                 $deleted += $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND NOT EXISTS (SELECT 1 FROM {$content} c WHERE c.id = entity_id)", [$type])->rowCount();
             }
+        }
+        $translations = $this->db->getPrefix() . TranslationRepository::TABLE;
+        if ($this->db->tableExists($translations)) {
+            $deleted += $this->db->execute(
+                "DELETE FROM {$this->table} WHERE locale <> '' AND NOT EXISTS (SELECT 1 FROM {$translations} t WHERE t.entity_type = {$this->table}.entity_type AND t.entity_id = {$this->table}.entity_id AND t.locale = {$this->table}.locale)"
+            )->rowCount();
         }
 
         return $deleted;

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content;
 
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -146,8 +147,9 @@ final class EditVersionGuard
      * @param string $version Fingerabdruck der gerade geladenen Daten; leer bei neuen Inhalten
      * @param array<string, mixed> $form abgelehnte Eingaben: Ihre Version gilt weiter, sonst wäre der Konflikt beim nächsten Absenden weg
      * @param string $url Adresse, unter der der gespeicherte Stand steht
+     * @param string $notice was „Trotzdem speichern“ außer den Texten noch ändert, siehe `statusNotice()`
      */
-    public static function fields(string $version, array $form = [], string $url = ''): string
+    public static function fields(string $version, array $form = [], string $url = '', string $notice = ''): string
     {
         $posted = self::text($form, self::FIELD_VERSION);
         $version = $version !== '' && $posted !== '' ? $posted : $version;
@@ -168,10 +170,23 @@ final class EditVersionGuard
         return $html . '<button type="submit" hidden tabindex="-1">Speichern</button>'
             . '<div class="alert alert-warning" role="group" aria-label="Fremde Änderung" data-edit-conflict><div>'
             . '<p class="mb-2">Speicherst du trotzdem, ersetzt dein Formular die fremde Änderung vollständig. Sieh dir vorher den gespeicherten Stand an und übernimm, was fehlt.</p>'
+            . ($notice !== '' ? '<p class="mb-2"><strong>' . $escape($notice) . '</strong></p>' : '')
             . '<div class="d-flex flex-wrap gap-2">'
             . '<button type="submit" class="btn btn-warning btn-sm" name="' . self::FIELD_CONFIRM . '" value="' . $escape($conflict) . '">Trotzdem speichern</button>'
             . ($url !== '' ? '<a class="btn btn-outline-secondary btn-sm" href="' . $escape($url) . '" target="_blank" rel="noopener">Gespeicherten Stand in neuem Tab öffnen</a>' : '')
             . '</div></div></div>';
+    }
+
+    /**
+     * Satz für die Rückfrage, wenn das Formular den Status ändert (4.5.0): Der Unterschied steht sonst nirgends, und wer eine alte Eingabe
+     * bestätigt, stellte etwas wieder online, das jemand eben offline genommen hat.
+     *
+     * @param string $stored Bezeichnung des gespeicherten Status
+     * @param string $mine Bezeichnung des Status im Formular
+     */
+    public static function statusNotice(string $stored, string $mine): string
+    {
+        return $stored === $mine || $mine === '' ? '' : ContentDraftService::text('status_notice', $stored, $mine);
     }
 
     /**

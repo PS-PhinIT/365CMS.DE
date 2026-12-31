@@ -123,7 +123,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
         foreach ($rows as $row) {
             $next = (int) $row['id'];
             $row['id'] = (int) $row['id'];
-            $translations = TranslationExchange::export($this->type, $row['id'], TranslationStatusService::sourceHash($row));
+            $translations = TranslationExchange::export($this->type, $row['id'], TranslationStatusService::sourceHash($row), $row);
             if ($translations !== []) {
                 $row['translations'] = $translations;
             }

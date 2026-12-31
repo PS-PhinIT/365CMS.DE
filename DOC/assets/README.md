@@ -180,6 +180,7 @@ Wichtig im aktuellen Stand:
 - `editorjs` benötigt für das produktive `delimiter.umd.js` bei neuen Plugin-Ständen einen gezielten Build-/Refresh-Pfad
 - `tabler`, `tabler-icons` und `PhotoSwipe` werden nur mit ihren tatsächlich geladenen Dateien übernommen (keine RTL-/Map-/SVG-Font-/Varianten-Dateien)
 - `tntsearch` liegt produktiv bewusst aufgeteilt in `tntsearchsrc/` und `tntsearchhelper/`
+- `tntsearchsrc/Stemmer/ItalianStemmer.php` weicht in einer Zeile ab: `returnRV()` gibt für Wörter wie „10“ einen leeren Text statt `null` zurück, sonst meldet PHP dafür „Deprecated“
 - `images/` enthält produktive Dashboard-, Logo- und Branding-Bestände
 - Bibliotheken werden ohne `Test*/`, `Command/`, `DataCollector/`, `DependencyInjection/`, Extractor- und Framework-Integrationsordner übernommen
 

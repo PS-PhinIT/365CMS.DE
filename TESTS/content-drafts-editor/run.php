@@ -18,146 +18,7 @@ if (!LiveSite::configured()) {
     T::finish();
 }
 
-/** Ein geöffnetes Editorfenster. */
-final class Fenster
-{
-    public static LiveSite $site;
-    public string $html = '';
-    public int $status = 0;
-    public string $ziel = '';
-    /** @var list<array{string, string}> Name und Wert in Dokumentreihenfolge */
-    private array $felder = [];
-    /** @var list<array{text: string, name: string, wert: string, stelle: int}> */
-    public array $knoepfe = [];
-    private string $api = '';
-
-    public function __construct(public readonly int $id, public readonly string $jar, string $sprache = 'de')
-    {
-        $this->lies(self::$site->request("/admin/posts?action=edit&id={$id}" . ($sprache === 'en' ? '&lang=en' : ''), $jar));
-    }
-
-    /** @param array{status: int, body: string, location: string} $antwort */
-    private function lies(array $antwort): void
-    {
-        [$this->status, $this->html, $this->ziel] = [$antwort['status'], $antwort['body'], $antwort['location']];
-        if ($this->status !== 200) {
-            return;
-        }
-        [$this->felder, $this->knoepfe] = [[], []];
-        preg_match('/data-api-token="([^"]+)"/', $this->html, $treffer);
-        $this->api = $treffer[1] ?? '';
-        $dokument = \Dom\HTMLDocument::createFromString($this->html, LIBXML_NOERROR);
-        $formular = $dokument->getElementById('postForm');
-        foreach ($formular === null ? [] : $dokument->querySelectorAll('input, select, textarea, button') as $feld) {
-            $gehoert = $feld->hasAttribute('form') ? $feld->getAttribute('form') === 'postForm' : $formular->contains($feld);
-            if (!$gehoert || $feld->hasAttribute('disabled')) {
-                continue;
-            }
-            $name = (string) $feld->getAttribute('name');
-            $art = strtolower((string) $feld->getAttribute('type'));
-            if ($feld->tagName === 'BUTTON') {
-                if ($art !== 'button' && !$feld->hasAttribute('hidden')) {
-                    $this->knoepfe[] = ['text' => trim((string) preg_replace('/\s+/', ' ', $feld->textContent)), 'name' => $name, 'wert' => (string) $feld->getAttribute('value'), 'stelle' => count($this->felder)];
-                }
-            } elseif ($name === '' || in_array($art, ['submit', 'file', 'button'], true) || (in_array($art, ['checkbox', 'radio'], true) && !$feld->hasAttribute('checked'))) {
-                continue;
-            } elseif ($feld->tagName === 'SELECT') {
-                $gewaehlt = iterator_to_array($feld->querySelectorAll('option[selected]'));
-                foreach ($gewaehlt !== [] || $feld->hasAttribute('multiple') ? $gewaehlt : [$feld->querySelector('option')] as $option) {
-                    $this->felder[] = [$name, (string) ($option?->hasAttribute('value') ? $option->getAttribute('value') : $option?->textContent)];
-                }
-            } else {
-                $this->felder[] = [$name, $feld->tagName === 'TEXTAREA' ? $feld->textContent : (string) ($feld->hasAttribute('value') ? $feld->getAttribute('value') : (in_array($art, ['checkbox', 'radio'], true) ? 'on' : ''))];
-            }
-        }
-    }
-
-    public function wert(string $name): string
-    {
-        foreach (array_reverse($this->felder) as [$feld, $wert]) {
-            if ($feld === $name) {
-                return $wert;
-            }
-        }
-
-        return '';
-    }
-
-    /** Sichtbare Schaltflächen der Kopfzeile. @return list<string> */
-    public function kopf(): array
-    {
-        return array_values(array_map(static fn (array $knopf): string => $knopf['text'], array_filter($this->knoepfe, static fn (array $knopf): bool => in_array($knopf['name'], ['', 'save_target', 'publish_intent'], true) && $knopf['stelle'] === 0)));
-    }
-
-    public function text(): string
-    {
-        $formular = explode('</form>', explode('id="postForm"', $this->html, 2)[1] ?? '', 2)[0];
-
-        return html_entity_decode((string) preg_replace('/\s+/', ' ', strip_tags(str_replace('<', ' <', $formular))), ENT_QUOTES);
-    }
-
-    /** @param array<string, string> $eingaben @param list<string> $ohne */
-    private function absenden(array $eingaben, ?array $knopf, array $ohne = []): string
-    {
-        $paare = $this->felder;
-        if ($knopf !== null && $knopf['name'] !== '') {
-            array_splice($paare, $knopf['stelle'], 0, [[$knopf['name'], $knopf['wert']]]);
-        }
-        $teile = [];
-        foreach ($paare as [$name, $wert]) {
-            if (!array_key_exists($name, $eingaben) && !in_array($name, $ohne, true)) {
-                $teile[] = rawurlencode($name) . '=' . rawurlencode($wert);
-            }
-        }
-        foreach ($eingaben as $name => $wert) {
-            $teile[] = rawurlencode($name) . '=' . rawurlencode($wert);
-        }
-
-        return implode('&', $teile);
-    }
-
-    /** @param array<string, string> $eingaben @param list<string> $ohne */
-    public function druecke(string $beschriftung, array $eingaben = [], array $ohne = []): self
-    {
-        $knopf = array_values(array_filter($this->knoepfe, static fn (array $knopf): bool => $knopf['text'] === $beschriftung))[0] ?? null;
-        T::check($knopf !== null, 'Schaltfläche „' . $beschriftung . '“ ist da', implode(' | ', array_column($this->knoepfe, 'text')));
-        parse_str($this->absenden($eingaben, $knopf, $ohne), $post);
-        $this->lies(self::$site->request('/admin/posts', $this->jar, $post));
-        if (in_array($this->status, [302, 303], true)) {
-            $this->lies(self::$site->request($this->ziel, $this->jar));
-        }
-
-        return $this;
-    }
-
-    /** @param array<string, string> $eingaben @param list<string> $ohne @return array{status: int, data: array<string, mixed>} */
-    public function autosave(array $eingaben = [], array $ohne = []): array
-    {
-        parse_str($this->absenden($eingaben, null, $ohne), $post);
-
-        return $this->api('autosave', $post);
-    }
-
-    /** Antwort des automatischen Speicherns, wie content-draft.js sie in das Formular schreibt. @param array<string, mixed> $daten */
-    public function uebernimm(array $daten): self
-    {
-        foreach ($this->felder as $nummer => [$name]) {
-            if (in_array($name, ['draft_version', 'draft_read'], true) && isset($daten[$name])) {
-                $this->felder[$nummer][1] = (string) $daten[$name];
-            }
-        }
-
-        return $this;
-    }
-
-    /** @param array<string, mixed> $post @return array{status: int, data: array<string, mixed>} */
-    public function api(string $aktion, array $post = []): array
-    {
-        $antwort = self::$site->request('/admin/post-editor-api', $this->jar, ['action' => $aktion, 'csrf_token' => $this->api] + $post + ['post_id' => (string) $this->id]);
-
-        return ['status' => $antwort['status'], 'data' => json_decode($antwort['body'], true) ?: []];
-    }
-}
+require __DIR__ . '/fenster.php';
 
 $site = Fenster::$site = LiveSite::start('fassungeditor');
 $pdo = $site->pdo();
@@ -216,7 +77,7 @@ T::run('Schaltflächen je Zustand', static function () use ($neu, $anna, $fassun
 
     $geplant->druecke('Als Arbeitsfassung speichern', ['title' => 'Später']);
     T::same(['Änderungen übernehmen', 'Arbeitsfassung speichern', 'Planen', 'Veröffentlichen'], $geplant->kopf(), 'geplant mit Fassung');
-    T::check(str_contains($geplant->text(), 'Der gespeicherte Beitrag bleibt unverändert, bis du die Änderungen übernimmst.') && !str_contains($geplant->text(), 'Besucher sehen'), 'geplant: kein Satz über Besucher');
+    T::check(str_contains($geplant->text(), 'Die gespeicherte Fassung bleibt unverändert, bis du die Änderungen übernimmst.') && !str_contains($geplant->text(), 'Besucher sehen'), 'geplant: kein Satz über Besucher');
     $privat->druecke('Als Arbeitsfassung speichern', ['title' => 'Intern']);
     T::same(['Änderungen übernehmen', 'Arbeitsfassung speichern', 'Planen', 'Veröffentlichen'], $privat->kopf(), 'privat mit Fassung');
     T::check(!str_contains($privat->text(), 'Besucher sehen'), 'privat: kein Satz über Besucher');
@@ -661,6 +522,8 @@ spl_autoload_register(static function (string $klasse): void {
     }
 }, true, true);
 PHP);
+    // OPcache prüft geänderte Dateien nur alle zwei Sekunden; vorher gälte noch die Grenze der Datenbank.
+    sleep(3);
     try {
         $id = $neu();
         $f = new Fenster($id, $anna);

@@ -394,11 +394,7 @@ foreach (['saving', 'saved', 'unchanged', 'conflict', 'loading', 'failed', 'miss
     $draftScriptTexts[$draftScriptText] = $draftText('js.' . $draftScriptText);
 }
 // Nur bei einem öffentlichen Beitrag „veröffentlicht“ der Klick etwas; geplante und private übernehmen die Änderungen bloß.
-$draftPublishLabel = $draftText('button.' . match (true) {
-    ($draftState['expired'] ?? false) => 'apply',
-    $draftState['live'] ?? true => 'publish',
-    default => 'apply',
-});
+$draftPublishLabel = \CMS\Services\Content\Drafts\DraftEditor::publishLabel($draftState ?? []);
 $draftRevisionQuestion = $draftState !== null ? \PostsModule::revisionQuestion($draftState['changes']) : '';
 $draftPublishedUrl = '';
 if ($draftState !== null && !$draftState['expired']) {
@@ -457,7 +453,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <?php endif; ?>
                 <?php if ($draftState !== null && $draftState['readable']): ?>
                     <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-                    <button type="<?php echo $hasDraft ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
+                    <button type="<?php echo $hasDraft || $draftState['pending'] === 'draft' ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default="optional"><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
                 <?php endif; ?>
                 <?php if ($hasDraft): ?>
                     <?php if ($draftState['can_publish']): ?>
@@ -1191,13 +1187,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                             </div>
                                             <button type="button" class="btn btn-sm btn-outline-secondary cms-revision-list__compare" data-revision-compare="<?php echo $revisionId; ?>" aria-label="Revision vom <?php echo htmlspecialchars($revisionDateLabel, ENT_QUOTES); ?> vergleichen">Vergleichen</button>
                                             <?php if ($draftState !== null && $draftState['readable']): ?>
-                                                <noscript><details class="cms-draft-discard">
-                                                    <summary class="btn btn-sm btn-outline-secondary" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></summary>
-                                                    <div class="cms-draft-discard__confirm">
-                                                        <p class="mb-2"><?php echo htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')); ?></p>
-                                                        <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" formnovalidate><?php echo htmlspecialchars($draftText('revision_confirm_button')); ?></button>
-                                                    </div>
-                                                </details></noscript>
+                                                <noscript><?php $draftRevision = ['id' => $revisionId, 'label' => $revisionDateLabel, 'question' => $draftRevisionQuestion]; require __DIR__ . '/../partials/content-draft-revision.php'; ?></noscript>
                                             <?php endif; ?>
                                         </li>
                                     <?php endforeach; ?>
@@ -1276,7 +1266,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             Diese Version wiederherstellen
                         </button>
                         <?php if ($draftState !== null && $draftState['readable']): ?>
-                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
+                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-draft-revision data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
                         <?php endif; ?>
                     </div>
                 </div>

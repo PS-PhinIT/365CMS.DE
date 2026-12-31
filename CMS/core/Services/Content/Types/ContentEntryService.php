@@ -20,9 +20,11 @@ use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
+use CMS\Services\EditorJs\EditorJsSanitizer;
 use CMS\Services\EditorJsService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
@@ -81,6 +83,21 @@ final class ContentEntryService
         return array_diff_key(self::FIELDS, array_flip($off));
     }
 
+    /**
+     * Fingerabdruck eines gespeicherten Eintrags samt Status und Termin, für Formular und Arbeitsfassung derselbe.
+     *
+     * @param array<string, mixed> $entry
+     * @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous()
+     */
+    public static function version(array $entry, bool $previous = false): string
+    {
+        // Alles, was eine Fassung aufhebt, dazu Status, Person und Termin. Die Reihenfolge gehört zum Fingerabdruck.
+        $texts = array_diff(ContentEntryRevisions::FIELDS, ['custom_fields_json']);
+        $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...array_values($texts), 'status', 'author_id', 'custom_fields_json', 'published_at']);
+
+        return $previous ? EditVersionGuard::previous($values, $entry['custom_fields_json'] ?? null) : EditVersionGuard::fingerprint($values, 'entry:' . (int) $entry['id']);
+    }
+
     // ── Rechte des angemeldeten Kontos ──────────────────────────────────────
 
     public static function canManage(ContentTypeDefinition $type): bool
@@ -136,7 +153,19 @@ final class ContentEntryService
         }
         $action = $this->announce($type, $change);
 
-        $message = $existing !== null ? 'Eintrag gespeichert.' : 'Eintrag angelegt.';
+        return self::answer($change, $action);
+    }
+
+    /**
+     * Antwort nach dem Speichern.
+     *
+     * @param array<string, mixed> $change aus `apply()`
+     * @param string|null $action aus `announce()`
+     * @return array{success: true, id: int, status: string, message: string}
+     */
+    public static function answer(array $change, ?string $action): array
+    {
+        $message = $change['existing'] !== null ? 'Eintrag gespeichert.' : 'Eintrag angelegt.';
         if ($change['downgraded']) {
             $message .= ' Er wartet jetzt auf die Freigabe.';
         } elseif ($action === ContentWorkflow::ACTION_SUBMITTED) {
@@ -154,10 +183,12 @@ final class ContentEntryService
      * @param array<string, mixed>|null $existing gespeicherte Zeile, null = neuer Eintrag
      * @param array<string, mixed> $post Formularwerte
      * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Status und Termin bleiben, Pflichtfelder prüft erst die Veröffentlichung
+     * @param array<string, mixed>|null $draft bisherige Werte der Arbeitsfassung, wenn die Eingaben zu einer gehören: Was darin schon
+     *        geprüft ist, bleibt, auch eigene Felder anderer Rollen und Blöcke, deren Plugin gerade fehlt
      * @return array{error:?string, id:int, existing:?array<string, mixed>, values:array<string, mixed>, slug:string, approved_status:string,
-     *     can_publish:bool, downgraded:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int}
+     *     can_publish:bool, downgraded:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int, relocate:bool}
      */
-    public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false): array
+    public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false, ?array $draft = null): array
     {
         $id = (int) ($existing['id'] ?? 0);
         $currentStatus = (string) ($existing['status'] ?? '');
@@ -220,7 +251,7 @@ final class ContentEntryService
         $customFields = CustomFieldService::getInstance()->applyInput(
             $type->key,
             $post,
-            is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null,
+            CustomFieldService::getInstance()->draftJson($type->key, $post, is_string($existing['custom_fields_json'] ?? null) ? $existing['custom_fields_json'] : null, $draft),
             !$fieldsOnly && $decision['status'] !== ContentStatus::DRAFT
         );
         if ($customFields['error'] !== null) {
@@ -231,8 +262,9 @@ final class ContentEntryService
         // einschaltet, während das Formular offen ist: Nur gesendete Felder zählen.
         $sent = static fn (bool $enabled, string $field): bool => $enabled && is_string($post[$field] ?? null);
         $stored = static fn (string $field): mixed => $existing[$field] ?? null;
-        $content = $sent($type->hasContent, 'content') ? $this->content($text('content'), $stored('content')) : $stored('content');
-        $contentEn = $sent($type->hasContent, 'content_en') ? $this->content($text('content_en'), $stored('content_en')) : $stored('content_en');
+        [$content, $contentEn] = array_map(fn (string $field): mixed => $sent($type->hasContent, $field)
+            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null)
+            : $stored($field), self::CONTENT_FIELDS);
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         $values = [
             'title' => $title,
@@ -252,7 +284,7 @@ final class ContentEntryService
         return [
             'error' => null, 'id' => $id, 'existing' => $existing, 'values' => $values, 'slug' => $slug, 'approved_status' => $approvedStatus,
             'can_publish' => $canPublish, 'downgraded' => $decision['downgraded'], 'fields_only' => $fieldsOnly,
-            'image_sent' => $sent($type->hasImage, 'featured_image'), 'post' => $post, 'user_id' => $userId,
+            'image_sent' => $sent($type->hasImage, 'featured_image'), 'post' => $post, 'user_id' => $userId, 'relocate' => false,
         ];
     }
 
@@ -261,9 +293,10 @@ final class ContentEntryService
      * verschieben und den Filter `cms_prepare_content_entry_save_payload` anwenden.
      *
      * @param array<string, mixed> $change aus `clean()`
+     * @param (\Closure(array<string, mixed>): void)|null $mediaMoved bekommt Inhalte und Bild, sobald Dateien verschoben sind
      * @return array<string, mixed>
      */
-    public function prepare(ContentTypeDefinition $type, array $change): array
+    public function prepare(ContentTypeDefinition $type, array $change, ?\Closure $mediaMoved = null): array
     {
         PostRevisionService::getInstance();
         RedirectService::getInstance();
@@ -272,8 +305,8 @@ final class ContentEntryService
         try {
             $placement = ContentMediaPlacementService::getInstance();
             // Nur Administratoren laden nach pages/temp/ hoch (EditorJsMediaPolicy). Für andere Konten stünde dort höchstens das Bild
-            // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6).
-            $mayRelocate = Auth::instance()->isAdmin();
+            // eines noch nicht gespeicherten Entwurfs einer anderen Person (4.4.6). `relocate` setzt die Arbeitsfassung, die das schon beim Eintragen prüft.
+            $mayRelocate = $change['relocate'] || Auth::instance()->isAdmin();
             if ($mayRelocate && $type->hasContent) {
                 [$values['content'], $values['content_en']] = array_map(
                     static fn (string $value): ?string => $value !== '' ? $value : null,
@@ -287,6 +320,11 @@ final class ContentEntryService
             }
         } catch (\Throwable $e) {
             $this->logWarning('Hochgeladene Medien konnten nicht in den Zielordner verschoben werden.', (int) $change['id'], $e);
+        }
+
+        $media = array_map(strval(...), array_intersect_key($values, array_flip([...self::CONTENT_FIELDS, 'featured_image'])));
+        if ($mediaMoved !== null && $media !== array_map(strval(...), array_intersect_key($change['values'], $media))) {
+            $mediaMoved($media);
         }
 
         $filtered = Hooks::applyFilters('cms_prepare_content_entry_save_payload', $values, $type->key, $post, $change['id'], $change['user_id']);
@@ -427,7 +465,7 @@ final class ContentEntryService
     // ── Intern ──────────────────────────────────────────────────────────────
 
     /** @param array<string, mixed> $entry */
-    private static function isScheduled(array $entry): bool
+    public static function isScheduled(array $entry): bool
     {
         $time = strtotime((string) ($entry['published_at'] ?? ''));
 
@@ -483,17 +521,20 @@ final class ContentEntryService
         }
     }
 
-    private function content(string $submitted, mixed $stored): ?string
+    /** @param mixed $draft bisheriger Text der Arbeitsfassung, null beim direkten Speichern */
+    private function content(string $submitted, mixed $stored, mixed $draft = null): ?string
     {
         $submitted = trim($submitted);
         if ($submitted === '') {
             return null;
         }
         $stored = is_string($stored) ? $stored : '';
-        if ($submitted === $stored) {
-            return $stored;
+        if ($submitted === $stored || $submitted === $draft) {
+            return $submitted;
         }
-        $clean = EditorJsService::getInstance()->sanitize($submitted);
+        $clean = is_string($draft)
+            ? (new EditorJsSanitizer())->sanitizeKeeping($submitted, [$stored, $draft])
+            : EditorJsService::getInstance()->sanitize($submitted);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : null;

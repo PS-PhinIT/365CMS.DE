@@ -16,6 +16,7 @@ use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\FeatureHooks\ContentExpiryHooks;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
@@ -57,6 +58,19 @@ final class EntryEditorService
     }
 
     /**
+     * Fingerabdruck eines gespeicherten Eintrags samt „Aktiv“ und Terminen, für Formular und Arbeitsfassung derselbe.
+     *
+     * @param array<string, mixed> $entry alle Spalten; ohne die, die sich ohne Bearbeitung ändern
+     * @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous()
+     */
+    public static function version(array $entry, bool $previous = false): string
+    {
+        $values = array_diff_key($entry, array_flip(['id', 'created_at', 'updated_at', 'expiry_notified_at', 'review_notified_at']));
+
+        return $previous ? EditVersionGuard::previous($values, $entry[CustomFieldService::COLUMN] ?? null) : EditVersionGuard::fingerprint($values, 'kb_entry:' . (int) $entry['id']);
+    }
+
+    /**
      * Formular speichern: `clean()`, `prepare()`, `apply()` und `announce()` nacheinander.
      *
      * @param array<string, mixed> $post
@@ -71,6 +85,17 @@ final class EntryEditorService
         $change = $this->apply($this->prepare($change));
         $this->announce($change);
 
+        return self::answer($change);
+    }
+
+    /**
+     * Antwort nach dem Speichern.
+     *
+     * @param array<string, mixed> $change aus `apply()`
+     * @return array{success: true, message: string, id: int}
+     */
+    public static function answer(array $change): array
+    {
         return [
             'success' => true,
             'message' => (string) __($change['created'] ? 'knowledgebase.admin.entry_created' : 'knowledgebase.admin.entry_updated'),
@@ -83,10 +108,12 @@ final class EntryEditorService
      *
      * @param array<string, mixed> $post Formularwerte
      * @param bool $fieldsOnly nur Felder der Arbeitsfassung: „Aktiv“ bleibt, Pflichtfelder und Ablauf prüft erst die Veröffentlichung
+     * @param array<string, mixed>|null $draft bisherige Werte der Arbeitsfassung, wenn die Eingaben zu einer gehören, siehe
+     *        `ContentEntryService::clean()`
      * @return array{error: ?string, id?: int, created?: bool, values?: array<string, mixed>, dates?: ?array{expires_at: ?string, review_due_at: ?string}, review_done?: bool}
      *     `dates` ist null, wenn das Formular keine Termine enthält
      */
-    public function clean(array $post, bool $fieldsOnly = false): array
+    public function clean(array $post, bool $fieldsOnly = false, ?array $draft = null): array
     {
         $id = (int) ($post['entry_id'] ?? 0);
         $stored = $id > 0 ? $this->repository->getEntry($id) : null;
@@ -100,7 +127,7 @@ final class EntryEditorService
         // Eigene Felder (4.4.0): Das JSON kommt nur aus der geprüften Eingabe, nie direkt aus der Anfrage.
         unset($post[CustomFieldService::COLUMN]);
         $storedFields = $stored[CustomFieldService::COLUMN] ?? null;
-        $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::KB_ENTRY, $post, is_string($storedFields) ? $storedFields : null, $active);
+        $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::KB_ENTRY, $post, CustomFieldService::getInstance()->draftJson(FeatureTranslation::KB_ENTRY, $post, is_string($storedFields) ? $storedFields : null, $draft), $active);
         $error ??= $custom['error'];
         $dates = array_key_exists('expires_date', $post) ? [
             'expires_at' => ContentExpiryService::normalizeInput($text('expires_date'), $text('expires_time'), 'Ablaufdatum')['value'],
@@ -116,7 +143,7 @@ final class EntryEditorService
         if ($custom['json'] !== $storedFields) {
             $post[CustomFieldService::COLUMN] = $custom['json'];
         }
-        $change = $this->repository->cleanEntry($post);
+        $change = $this->repository->cleanEntry($post, false, $draft !== null ? [$stored ?? [], $draft] : []);
 
         return $change['error'] !== null ? $change : $change + ['created' => $id <= 0, 'dates' => $dates, 'review_done' => $text('review_done') === '1'];
     }

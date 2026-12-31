@@ -91,6 +91,19 @@
     margin-block-end: 1.6rem !important;
 }
 
+/*
+ * Abstand zwischen Blöcken aus „Voreinstellungen für den Block-Editor“ (4.5.0). Ohne Einstellung fehlen die Klassen. Abstand-Block,
+ * „Bild + Text“ und Texte mit eigenem Abstand behalten ihren Wert; der letzte Block endet wie bisher ohne Abstand.
+ */
+.cms-block-gap--tight { --cms-block-gap: .5rem; }
+.cms-block-gap--normal { --cms-block-gap: 1.1rem; }
+.cms-block-gap--wide { --cms-block-gap: 2.2rem; }
+
+:is(.cms-block-gap--tight, .cms-block-gap--normal, .cms-block-gap--wide):not(:last-child, .editorjs-media-text, .editorjs-spacer, [class*="--spacing-compact"], [class*="--spacing-relaxed"], [class*="--spacing-loose"]) {
+    --cms-editorjs-space-after: var(--cms-block-gap);
+    margin-block-end: var(--cms-block-gap) !important;
+}
+
 .editorjs-list :is(ul, ol),
 .editorjs-checklist ul {
     margin: 0;

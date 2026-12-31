@@ -34,6 +34,7 @@ use CMS\Services\Community\Support\Events;
 use CMS\Services\Community\Support\I18n;
 use CMS\Services\Community\Support\Settings;
 use CMS\Services\Community\Support\Urls;
+use CMS\Services\Content\UgcLinkPolicy;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -615,7 +616,7 @@ final class RenderService
     }
 
     /**
-     * Ausgabe eines Eintrags: Zitat-Blöcke ersetzen (bzw. Ausweichpfad), dann der Filter.
+     * Ausgabe eines Eintrags: Zitat-Blöcke ersetzen (bzw. Ausweichpfad), Linkregel für Nutzerinhalte (4.5.0), dann der Filter.
      *
      * @param array{body: string, html: ?string} $entry
      * @param \Closure(int): (bool|string) $decide
@@ -624,7 +625,7 @@ final class RenderService
     {
         $html = $entry['html'] === null ? $this->fallback($entry['body'], $decide, $locale) : $this->resolveQuotes($entry['html'], $decide, $locale);
 
-        return $this->filtered($html, $postId);
+        return $this->filtered(UgcLinkPolicy::apply($html), $postId);
     }
 
     /**

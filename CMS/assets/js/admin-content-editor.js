@@ -1264,13 +1264,21 @@
             };
         }
 
+        // Startwerte neuer Blöcke aus „Voreinstellungen für den Block-Editor“ (4.5.0).
+        function newBlockData(type, data) {
+            return typeof window.cmsEditorNewBlockData === 'function' ? window.cmsEditorNewBlockData(type, data) : data;
+        }
+
         function getEditorBlockGroups() {
+            var heading = newBlockData('header', { level: 2 });
+            var headingLabel = 'H' + heading.level;
+
             return [
                 {
                     label: 'Text',
                     className: 'basis',
                     buttons: [
-                        { label: 'Überschrift', icon: 'H2', block: 'header', data: { level: 2 }, description: 'Abschnitt mit H2 starten' },
+                        { label: 'Überschrift', icon: headingLabel, block: 'header', data: heading, description: 'Abschnitt mit ' + headingLabel + ' starten' },
                         { label: 'Text', icon: '¶', block: 'paragraph', description: 'Normaler Absatz' },
                         { label: 'Liste', icon: '•', block: 'list', description: 'Aufzählung oder Nummerierung' },
                         { label: 'Checkliste', icon: '☑', block: 'list', data: { style: 'checklist', items: [{ content: '', meta: { checked: false }, items: [] }] }, description: 'Aufgabenliste' },
@@ -1298,14 +1306,14 @@
                     buttons: [
                         { label: 'Tabelle', icon: '▦', block: 'table', description: 'Strukturierte Daten' },
                         { label: 'Hinweis', icon: '!', block: 'warning', description: 'Info-/Warnbox' },
-                        { label: 'Alert', icon: '⚑', block: 'alert', data: { type: 'info', align: 'left' }, description: 'Klassische Alert-Box' },
+                        { label: 'Alert', icon: '⚑', block: 'alert', data: newBlockData('alert', { type: 'info', align: 'left' }), description: 'Klassische Alert-Box' },
                         { label: 'Akkordeon', icon: '⌄', block: 'accordion', description: 'Aufklappbarer Abschnitt' },
                         { label: 'Zeitleiste', icon: '⋯', block: 'timeline', description: 'Bis zu 25 Jahre/Monate mit Text und Medien' },
                         { label: 'Vorfallsanzeige', icon: '⚠', block: 'incidents', description: 'Zeitstrahl für Störungen, Ausfälle, Sicherheitslücken (CVE) und Wartungen' },
                         { label: 'Button', icon: '⬜', block: 'button', description: 'Call-to-Action-Schaltfläche' },
                         { label: 'Formular', icon: '☰', block: 'form', description: 'Formular aus der Formularverwaltung' },
                         { label: 'Vorlagen', icon: '⧉', block: 'reusableBlock', description: 'Zentrale Vorlage aus „EditorJS Block Vorlagen“ einbinden' },
-                        { label: 'Abstand', icon: '↕', block: 'spacer', data: { height: 40, preset: '40px' }, description: 'Vertikalen Weißraum einfügen' },
+                        { label: 'Abstand', icon: '↕', block: 'spacer', data: newBlockData('spacer', { height: 40, preset: '40px' }), description: 'Vertikalen Weißraum einfügen' },
                         { label: 'Code', icon: '</>', block: 'code', description: 'Code-Beispiel' },
                         { label: 'HTML', icon: '{}', block: 'raw', description: 'Sanitizter HTML-Block' },
                         { label: 'Trenner', icon: '—', block: 'delimiter', description: 'Visueller Abschnittstrenner' }
@@ -2573,13 +2581,13 @@
                 files.forEach(function (file, index) {
                     queue = queue.then(function () {
                         return uploadClipboardImage(file, index).then(function (filePayload) {
-                            if (!insertBlockAt(editorEntry.instance, insertIndex + index, 'image', {
+                            if (!insertBlockAt(editorEntry.instance, insertIndex + index, 'image', newBlockData('image', {
                                 file: filePayload,
                                 caption: '',
                                 withBorder: false,
                                 withBackground: false,
                                 stretched: false
-                            })) {
+                            }))) {
                                 throw new Error('Bild konnte nicht an der aktuellen Blockposition eingefügt werden.');
                             }
                         });

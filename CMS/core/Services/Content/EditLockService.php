@@ -35,6 +35,8 @@ final class EditLockService
 {
     public const TYPE_POST = 'post';
     public const TYPE_PAGE = 'page';
+    /** Fassung aus `content_translations` (4.5.0): ohne Bearbeitungssperre, der Name steht nur in Meldungen. */
+    public const TYPE_TRANSLATION = 'translation';
 
     public const FIELD_VERSION = 'edit_base_version';
     public const FIELD_SESSION = 'edit_session';
@@ -385,16 +387,22 @@ final class EditLockService
      * @param array<string,mixed> $post leer ohne Editorfenster; nach der Antwort mit FIELD_CONFIRM, dann geht die Bearbeitung auf dieses Konto über
      * @param list<array{label:string,stored:string,mine:string}> $controls strittige Angaben zu Status und Terminen
      * @param bool $saving false, wenn die abgelehnte Aktion die Eingaben gar nicht speichern sollte
+     * @param string|null $version Version eines Inhalts ohne Bearbeitungssperre, etwa eines Eintrags; null bei Beiträgen und Seiten
      * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null
      */
-    public function draftConflict(string $type, int $id, array $post, int $userId, array $controls = [], bool $saving = true): ?array
+    public function draftConflict(string $type, int $id, array $post, int $userId, array $controls = [], bool $saving = true, ?string $version = null): ?array
     {
-        $lock = $this->acquire($type, $id, $userId);
+        // Ohne Editorfenster nur nachsehen: Eine Sperre bliebe stehen, bis sie abläuft, obwohl niemand etwas bearbeitet.
+        $lock = match (true) {
+            $version !== null => $this->state('off'),
+            $post === [] => $this->describe($this->safeRow($type, $id), $userId),
+            default => $this->acquire($type, $id, $userId),
+        };
         $foreign = $lock['state'] === 'foreign';
         if (!$foreign && $controls === []) {
             return null;
         }
-        $current = $this->version($type, $id);
+        $current = $version ?? $this->version($type, $id);
         $confirmed = explode('+', self::text($post, self::FIELD_CONFIRM));
         // Welche Angaben strittig sind und wie sie gespeichert stehen; die eigene Eingabe darf sich noch ändern.
         $shown = $controls === [] ? '' : substr(hash('sha256', serialize(array_map(static fn (array $control): array => [$control['label'], $control['stored']], $controls))), 0, 12);
@@ -410,7 +418,7 @@ final class EditLockService
             $result = $this->conflict($type, $id, $post, '', $current, false, $lock);
             $result['edit_conflict']['confirm'] = $current . '+lock';
             if (!$saving) {
-                $result['error'] = sprintf('Nicht ausgeführt: %s bearbeitet %s gerade.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag') . ($post !== [] ? ' Deine Eingaben stehen unverändert im Editor.' : '');
+                $result['error'] = sprintf('Nicht ausgeführt: %s bearbeitet %s gerade.', $lock['name'], self::nouns($type)[2]) . ($post !== [] ? ' Deine Eingaben stehen unverändert im Editor.' : '');
             }
 
             return $result;
@@ -418,7 +426,8 @@ final class EditLockService
         $diff = PostRevisionService::getInstance();
         $fields = array_map(static fn (array $control): array => ['label' => $control['label'], 'segments' => $diff->diffText($control['stored'], $control['mine'])], $controls);
         $result = $this->conflict($type, $id, $post, '', $current, true, $lock, ['fields' => $fields, 'content' => null]);
-        $result['edit_conflict'] = ['confirm' => $current . '+' . $shown . ($foreign ? '+lock' : ''), 'controls' => true] + $result['edit_conflict'];
+        // Bei einer Sprachfassung ist nicht die Zeile gemeint, die `offlineNotice()` kennt.
+        $result['edit_conflict'] = ['confirm' => $current . '+' . $shown . ($foreign ? '+lock' : ''), 'controls' => true] + ($version !== null && self::supports($type) ? ['offline' => ''] : []) + $result['edit_conflict'];
 
         return $result;
     }
@@ -443,13 +452,13 @@ final class EditLockService
     private function conflict(string $type, int $id, array $post, string $locale, string $current, bool $changed, array $lock, ?array $comparison = null): array
     {
         $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
-        $noun = $type === self::TYPE_PAGE ? 'Seite' : 'Beitrag';
+        [$noun, $subject, $object] = self::nouns($type);
         $error = $changed
-            ? sprintf('Nicht gespeichert: %s wurde inzwischen %s geändert. Deine Eingaben stehen unverändert im Editor.', $type === self::TYPE_PAGE ? 'Diese Seite' : 'Dieser Beitrag', $who['name'] !== '' ? 'von ' . $who['name'] : 'an anderer Stelle')
-            : sprintf('Nicht gespeichert: %s bearbeitet %s gerade. Deine Eingaben stehen unverändert im Editor.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag');
+            ? sprintf('Nicht gespeichert: %s wurde inzwischen %s geändert. Deine Eingaben stehen unverändert im Editor.', $subject, $who['name'] !== '' ? 'von ' . $who['name'] : 'an anderer Stelle')
+            : sprintf('Nicht gespeichert: %s bearbeitet %s gerade. Deine Eingaben stehen unverändert im Editor.', $lock['name'], $object);
 
         if ($changed && $lock['state'] === 'foreign') {
-            $error .= sprintf(' %s bearbeitet %s gerade.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag');
+            $error .= sprintf(' %s bearbeitet %s gerade.', $lock['name'], $object);
         }
 
         return [
@@ -464,8 +473,49 @@ final class EditLockService
                 'lock' => $lock,
                 'current_version' => $current,
                 'comparison' => $changed ? ($comparison ?? $this->compare($type, $id, $post, $locale)) + ['complete' => true] : ['fields' => [], 'content' => null, 'complete' => true],
-            ],
+                // Beim Bestätigen gilt die Absicht weiter, und wer damit etwas offline nimmt, soll es vorher lesen (4.5.0).
+            ] + array_filter(['intent' => self::text($post, 'publish_intent'), 'offline' => $changed ? $this->offlineNotice($type, $id, $post) : ''], static fn (string $value): bool => $value !== ''),
         ];
+    }
+
+    /** @return array{string, string, string} Bezeichnung des Inhalts: „Seite“, „Diese Seite“, „diese Seite“ */
+    public static function nouns(string $type): array
+    {
+        return match ($type) {
+            self::TYPE_PAGE => ['Seite', 'Diese Seite', 'diese Seite'],
+            self::TYPE_POST => ['Beitrag', 'Dieser Beitrag', 'diesen Beitrag'],
+            'content_entry', 'kb_entry' => ['Eintrag', 'Dieser Eintrag', 'diesen Eintrag'],
+            self::TYPE_TRANSLATION => ['Sprachfassung', 'Diese Sprachfassung', 'diese Sprachfassung'],
+            default => ['Inhalt', 'Dieser Inhalt', 'diesen Inhalt'],
+        };
+    }
+
+    /**
+     * Status, den dieses Formular setzen würde: „Veröffentlichen“, „Planen“ und „Einreichen“ gehen der Auswahl vor.
+     *
+     * @param array<string,mixed> $post
+     */
+    public static function targetStatus(array $post): string
+    {
+        return match (self::text($post, 'publish_intent')) {
+            'publish', 'schedule' => ContentStatus::PUBLISHED,
+            'submit' => ContentStatus::PENDING,
+            default => self::text($post, 'status'),
+        };
+    }
+
+    /**
+     * Satz für die Rückfrage, wenn die eigene Fassung einen öffentlichen Inhalt offline nähme; sonst leer.
+     *
+     * @param array<string,mixed> $post
+     */
+    private function offlineNotice(string $type, int $id, array $post): string
+    {
+        $status = $type !== self::TYPE_TRANSLATION ? self::targetStatus($post) : '';
+        $row = $status === '' || $status === ContentStatus::PUBLISHED ? null : ContentDraftService::getInstance()->providerFor($key = new DraftKey($type, $id))?->row($key);
+        $publishedAt = strtotime((string) ($row['published_at'] ?? ''));
+
+        return ($row['status'] ?? '') !== ContentStatus::PUBLISHED || ($publishedAt !== false && $publishedAt > time()) ? '' : ContentDraftService::text('offline_notice', ContentStatus::label($status));
     }
 
     /**
@@ -503,7 +553,7 @@ final class EditLockService
             }
         }
 
-        $status = is_scalar($post['status'] ?? null) ? (string) $post['status'] : '';
+        $status = array_key_exists('status', $post) ? self::targetStatus($post) : '';
         if ($status !== '' && $status !== (string) ($row['status'] ?? '')) {
             $fields[] = ['label' => 'Status', 'segments' => $diff->diffText(ContentStatus::label((string) ($row['status'] ?? '')), ContentStatus::label($status))];
         }
@@ -561,8 +611,8 @@ final class EditLockService
      */
     private function compareSettings(string $type, int $id, array $post): ?array
     {
-        $provider = ContentDraftService::getInstance()->provider($type);
-        $stored = $provider?->currentFields(new DraftKey($type, $id));
+        $provider = ContentDraftService::getInstance()->providerFor($key = new DraftKey($type, $id));
+        $stored = $provider?->currentFields($key);
         if ($provider === null || $stored === null) {
             return null;
         }
@@ -571,12 +621,14 @@ final class EditLockService
         $fields = [];
         foreach (array_diff_key(DraftFields::units($provider), $listed) as $name => $unit) {
             $mine = DraftFields::pick($unit['fields'], $input, $stored);
-            if ($unit['group'] !== 'shared' || array_intersect_key($post, array_flip($unit['fields'])) === [] || DraftFields::same($provider, $unit['fields'], $mine, $stored)) {
+            // `formFields()` ergänzt abgewählte Kästchen, die das Formular nicht mitschickt.
+            // Ein Feld aus der Liste darf hier unter einem anderen Namen stehen, etwa das Bild einer Seite.
+            if ($unit['group'] !== 'shared' || isset($listed[$unit['fields'][0]]) || array_intersect_key($input, array_flip($unit['fields'])) === [] || DraftFields::same($provider, $unit['fields'], $mine, $stored)) {
                 continue;
             }
             $before = DraftFields::pick($unit['fields'], $stored, []);
             [$old, $new] = [$provider->describe($name, $before), $provider->describe($name, $mine, $before)];
-            $fields[] = ['label' => ContentDraftService::unitLabel($name), 'segments' => $old === $new ? [['op' => 'eq', 'text' => ContentDraftService::text('diff.formal')]] : PostRevisionService::getInstance()->diffText($old, $new)];
+            $fields[] = ['label' => ContentDraftService::unitLabel($name, $provider->type()), 'segments' => $old === $new ? [['op' => 'eq', 'text' => ContentDraftService::text('diff.formal')]] : PostRevisionService::getInstance()->diffText($old, $new)];
         }
 
         return $fields;

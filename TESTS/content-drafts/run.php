@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/LiveSite.php';
+require_once __DIR__ . '/teile.php';
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 
@@ -21,6 +22,7 @@ if (!LiveSite::configured()) {
 
 $site = LiveSite::start('arbeitsfassung');
 $pdo = $site->pdo();
+$pdo->prepare('REPLACE INTO cms_settings (option_name, option_value) VALUES (?, ?)')->execute(['content_additional_locales', '["fr"]']);
 $wert = static function (string $sql, array $werte = []) use ($pdo): mixed {
     $abfrage = $pdo->prepare($sql);
     $abfrage->execute($werte);
@@ -35,44 +37,17 @@ T::run('Einstellung der Freigabepflicht', static function () use ($wert): void {
 $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'setting_content_draft_required'");
 $site->createUser('redakteur', 'Redakteur-Live-2026!x', 'editor');
 $site->createUser('autor', 'Autor-Live-2026!x', 'author');
-foreach ([['editor', 'edit_all_posts', true], ['editor', 'posts.publish', true], ['author', 'edit_own_posts', true], ['author', 'edit_all_posts', false], ['author', 'posts.publish', false]] as [$rolle, $recht, $erteilt]) {
+foreach ([['editor', 'edit_all_posts', true], ['editor', 'posts.publish', true], ['editor', 'manage_pages', true], ['editor', 'manage_translations', true], ['author', 'edit_own_posts', true], ['author', 'edit_all_posts', false], ['author', 'posts.publish', false]] as [$rolle, $recht, $erteilt]) {
     $site->grant($rolle, $recht, $erteilt);
 }
-$pdo->exec("INSERT INTO cms_custom_field_groups (id, name, slug, target_types_json) VALUES (1000, 'Angaben', 'angaben', '[\"post\"]')");
+$pdo->exec("INSERT INTO cms_custom_field_groups (id, name, slug, target_types_json) VALUES (1000, 'Angaben', 'angaben', '[\"post\",\"page\"]')");
 $pdo->exec("INSERT INTO cms_custom_fields (group_id, name, field_key, type) VALUES (1000, 'Preis', 'preis', 'number'), (1000, 'Hinweis', 'hinweis', 'text')");
 
-$ausgabe = $site->runPhp('require ' . var_export(__DIR__ . '/dienst.php', true) . ';');
-$teile = explode('@@', $ausgabe);
-$pruefungen = json_decode($teile[1] ?? '', true);
-if (!T::check(is_array($pruefungen), 'Alle Teile laufen durch', mb_substr($ausgabe, 0, 3000))) {
+if (!Teile::dienst($site, __DIR__ . '/dienst.php')) {
     T::finish();
 }
-$abschnitte = [];
-foreach ($pruefungen as [$abschnitt, $ok, $text, $detail]) {
-    $abschnitte[$abschnitt][] = [$ok, $text, $detail];
-}
-foreach ($abschnitte as $abschnitt => $eintraege) {
-    T::run($abschnitt, static function () use ($eintraege): void {
-        foreach ($eintraege as [$ok, $text, $detail]) {
-            T::check($ok, $text, $detail);
-        }
-    });
-}
-T::check(trim($teile[0]) === '', 'Keine PHP-Meldung', mb_substr($teile[0], 0, 2000));
 
-T::run('Zufällige Abläufe mit mehreren Fenstern', static function () use ($site): void {
-    $start = (int) (getenv('CMS_TEST_SEED') ?: 1);
-    $anzahl = (int) (getenv('CMS_TEST_RUNS') ?: 150);
-    $ausgabe = $site->runPhp("\$start = {$start}; \$anzahl = {$anzahl}; \$sekunden = " . max(30, $anzahl / 5) . '; require ' . var_export(__DIR__ . '/ablaeufe.php', true) . ';');
-    $teile = explode('@@', $ausgabe);
-    $ergebnis = json_decode($teile[1] ?? '', true);
-    if (!T::check(is_array($ergebnis) && trim($teile[0]) === '', 'Abläufe laufen durch, keine PHP-Meldung', mb_substr($ausgabe, 0, 3000))) {
-        return;
-    }
-    T::info($ergebnis['laeufe'] . ' Abläufe in ' . $ergebnis['sekunden'] . ' s: ' . json_encode($ergebnis['zaehler'], JSON_UNESCAPED_UNICODE));
-    T::same([], $ergebnis['funde'], 'nichts ungefragt ersetzt, verworfen oder veröffentlicht, keine Schleife');
-    T::check($ergebnis['funde'] !== [] || $ergebnis['laeufe'] >= min(30, $anzahl) && count($ergebnis['zaehler']) >= 10, 'genug Abläufe und Ausgänge', json_encode($ergebnis['zaehler']));
-});
+Teile::zufall($site, ['post' => 'Beiträge', 'page' => 'Seiten', 'post/fr' => 'Sprachfassungen von Beiträgen'], 100);
 
 // ── Eigene Prozesse ─────────────────────────────────────────────────────────────────────────────────────────────
 

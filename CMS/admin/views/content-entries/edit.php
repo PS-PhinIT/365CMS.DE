@@ -19,6 +19,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
@@ -30,8 +31,8 @@ $ceStatus = (string) ($ceEntry['status'] ?? ContentStatus::DRAFT);
 $ceIsTrash = $ceStatus === ContentStatus::TRASH;
 $ceForm = is_array($ceData['form'] ?? null) ? $ceData['form'] : null;
 $cePublished = strtotime((string) ($ceEntry['published_at'] ?? ''));
-$cePublishedDate = $ceForm !== null ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
-$cePublishedTime = $ceForm !== null ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
+$cePublishedDate = isset($ceForm['published_date']) ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
+$cePublishedTime = isset($ceForm['published_time']) ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
 $ceImage = (string) ($ceEntry['featured_image'] ?? '');
 $ceEditor = static function (string $name, string $value, string $label) use ($ceE): string {
     $content = trim($value);
@@ -54,6 +55,12 @@ $workflowPanel = [
     'version' => (string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''),
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
+// Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
+$draftState = is_array($ceData['draft_state'] ?? null) ? $ceData['draft_state'] : null;
+$draftText = ContentDraftService::text(...);
+$hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+$draftPublishedUrl = $draftState !== null && !$draftState['expired'] && $ceType->active ? $ceType->entryPath((array) $ceData['stored'], 'de') : '';
+$editGuard = $ceData['edit_guard'] ?? null;
 // KI-Hilfe (4.4.3, F8-8): nur Aufgaben, die Rolle, Kontingent und Anbieter erlauben.
 $ceAiTasks = $ceIsTrash ? [] : (array) ($ceData['ai_tasks'] ?? []);
 $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks): void {
@@ -80,7 +87,16 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
-    <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId])) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+    <?php if ($editGuard !== null): ?>
+        <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
+    <?php else: ?>
+        <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]),
+            EditVersionGuard::statusNotice(ContentStatus::label((string) ($ceData['stored']['status'] ?? '')), ContentStatus::label(\CMS\Services\Content\EditLockService::targetStatus((array) ($ceData['edit_form'] ?? []))))) ?>
+    <?php endif; ?>
+    <?php if ($draftState !== null): ?>
+        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; require __DIR__ . '/../partials/content-draft.php'; ?>
+    <?php endif; ?>
     <?php if ($ceAiTasks !== []): ?>
         <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
     <?php endif; ?>
@@ -148,7 +164,11 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
                         <div class="col-5"><label class="form-label" for="entryTime">Uhrzeit</label><input type="time" class="form-control" id="entryTime" name="published_time" value="<?= $ceE($cePublishedTime) ?>"></div>
                         <div class="form-hint" id="entryDateHint">In der Zukunft: erscheint erst dann. Leer: Zeitpunkt der Veröffentlichung.</div>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100"<?= $ceIsTrash ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
+                    <?php if ($draftState !== null && $draftState['readable']): ?>
+                        <?php require __DIR__ . '/../partials/content-draft-save.php'; ?>
+                    <?php else: ?>
+                        <button type="submit" class="btn btn-primary w-100"<?= $ceIsTrash ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
+                    <?php endif; ?>
                     <?php require __DIR__ . '/../partials/content-workflow-panel.php'; ?>
                 </div>
             </div>
@@ -198,6 +218,9 @@ require __DIR__ . '/../partials/content-workflow-form.php';
         <div class="col-xl-8">
             <div class="card mb-4" id="entryRevisions">
                 <div class="card-header"><h2 class="card-title">Fassungen</h2></div>
+                <?php if ($draftState !== null && $draftState['readable'] && count($ceData['revisions'] ?? []) > 1): ?>
+                    <div class="card-body"><p class="text-secondary mb-0"><?= $ceE($draftText('revision_scope')) ?></p></div>
+                <?php endif; ?>
                 <?php if (($ceData['revisions'] ?? []) === []): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Noch keine gespeicherten Fassungen.</p></div>
                 <?php else: ?>
@@ -207,6 +230,10 @@ require __DIR__ . '/../partials/content-workflow-form.php';
                                 <span><?= $ceE($ceDate($ceRevision['created_at'])) ?> · <?= $ceE($ceRevision['label']) ?><span class="text-secondary small d-block"><?= $ceE(implode(' · ', array_filter([$ceRevision['user_name'], $ceRevision['source_label'], $ceRevision['title']]))) ?></span></span>
                                 <?php if ($ceIndex === 0): ?>
                                     <span class="text-secondary small">Aktuell</span>
+                                <?php elseif ($draftState !== null): ?>
+                                    <?php if ($draftState['readable']): ?>
+                                        <?php $draftRevision = ['id' => $ceRevision['id'], 'label' => $ceDate($ceRevision['created_at']), 'question' => $ceData['revision_question'], 'form' => 'entryForm']; require __DIR__ . '/../partials/content-draft-revision.php'; ?>
+                                    <?php endif; ?>
                                 <?php elseif (!$ceIsTrash): ?>
                                     <form method="post" action="<?= $ceE($ceRoute) ?>">
                                         <input type="hidden" name="csrf_token" value="<?= $ceE($csrfToken) ?>">

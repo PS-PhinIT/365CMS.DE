@@ -254,7 +254,7 @@ final class KnowledgebaseContentProvider implements TrashProvider, SearchDocumen
         foreach ($rows as &$row) {
             $next = (int) $row['id'];
             $row['id'] = (int) $row['id'];
-            $translations = TranslationExchange::export(self::TYPE, $next, TranslationStatusService::sourceHash(FeatureTranslation::source(self::TYPE, $row)));
+            $translations = TranslationExchange::export(self::TYPE, $next, TranslationStatusService::sourceHash($source = FeatureTranslation::source(self::TYPE, $row)), $source);
             if ($translations !== []) {
                 $row['translations'] = $translations;
             }

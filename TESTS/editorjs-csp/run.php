@@ -162,7 +162,7 @@ T::run('Fremd-HTML im Editor wird inert geparst (Audit 4.2 AP-15, CodeQL js/xss)
     $source = (string) file_get_contents($repository . '/CMS/assets/js/editor-init.js');
     T::check(str_contains($source, "inertHtmlDocument = document.implementation.createHTMLDocument('');"), 'eigenes HTML-Dokument ohne Browsing-Kontext');
     foreach (['stripTags' => 'element', 'htmlToBlocks' => 'root'] as $function => $variable) {
-        $start = strpos($source, 'function ' . $function . '(value) {');
+        $start = strpos($source, 'function ' . $function . '(value');
         $body = $start === false ? '' : substr($source, $start, 400);
         T::check($body !== '' && str_contains($body, 'var ' . $variable . ' = createInertContainer();') && !str_contains($body, "document.createElement('div')"), $function . '() parst nicht mehr in einem <div> der Seite');
     }

@@ -12,7 +12,9 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\CacheManager;
 use CMS\Database;
+use CMS\Services\EditorJs\EditorDefaults;
 use CMS\Services\MailService;
 use CMS\Services\MarketplaceEndpoints;
 
@@ -88,7 +90,7 @@ class SettingsModule
         'plugin_registry_url', 'theme_marketplace_url', 'core_update_url',
         'theme_registry_url', 'plugin_marketplace_base_url',
         'marketplace_public_url', 'marketplace_submit_url',
-        'setting_editor_type', 'setting_page_default_status',
+        'setting_editor_type', EditorDefaults::SETTING, 'setting_page_default_status',
         'setting_post_default_status', 'setting_page_editor_width',
         'setting_post_editor_width', 'setting_post_permalink_structure',
         'setting_post_permalink_custom', 'setting_content_review_second_person',
@@ -99,6 +101,7 @@ class SettingsModule
 
     private const CONTENT_SETTINGS_KEYS = [
         'setting_editor_type',
+        EditorDefaults::SETTING,
         'setting_page_default_status',
         'setting_post_default_status',
         'setting_page_editor_width',
@@ -328,6 +331,20 @@ class SettingsModule
                 $editorType = 'editorjs';
             }
 
+            // 4.5.0: Voreinstellungen für den Block-Editor, auch bei ausgeblendetem Bereich mitgesendet.
+            $editorDefaults = EditorDefaults::fromPost($isContentSettingsSave ? $post : []);
+            if ($editorDefaults['errors'] !== []) {
+                return $this->buildValidationFailure(
+                    __('admin.settings.editor_defaults.error'),
+                    array_keys($editorDefaults['errors']),
+                    array_map(
+                        static fn (string $field, string $error): string => __('admin.settings.editor_defaults.' . substr($field, 7)) . ': ' . $error,
+                        array_keys($editorDefaults['errors']),
+                        $editorDefaults['errors']
+                    )
+                );
+            }
+
             $pageDefaultStatus = (string)($post['page_default_status'] ?? 'draft');
             if (!in_array($pageDefaultStatus, ['draft', 'published', 'private'], true)) {
                 $pageDefaultStatus = 'draft';
@@ -410,6 +427,7 @@ class SettingsModule
                 'marketplace_submit_url' => $marketplaceEndpoints['marketplace_submit_url'],
                 'core_update_url'      => $marketplaceEndpoints['core_update_url'],
                 'setting_editor_type' => $editorType,
+                EditorDefaults::SETTING => EditorDefaults::encode($editorDefaults['values']),
                 'setting_page_default_status' => $pageDefaultStatus,
                 'setting_post_default_status' => $postDefaultStatus,
                 // Nur das Inhalts-Formular trägt den Schalter; andere Formulare behalten den gespeicherten Wert.
@@ -456,7 +474,8 @@ class SettingsModule
 
             $settingsToSave = $isContentSettingsSave
                 ? array_intersect_key($values, array_fill_keys(self::CONTENT_SETTINGS_KEYS, true))
-                : $values;
+                // Das Formular „Allgemein“ trägt die Inhalts-Felder nicht; ihre Werte bleiben (4.5.0, vorher Rückfall auf die Vorgaben).
+                : array_diff_key($values, array_fill_keys(self::CONTENT_SETTINGS_KEYS, true));
             $existingSettingNames = $this->loadExistingSettingNames(array_keys($settingsToSave));
             $robotsFileIsGenerated = !$isContentSettingsSave && \CMS\Services\SEO\AiCrawlerService::isGeneratedRobotsFile();
 
@@ -472,6 +491,11 @@ class SettingsModule
                         [$key, $value]
                     );
                 }
+            }
+
+            // Blockabstand und Forum-Links stehen in ausgelieferten Seiten.
+            if (isset($settingsToSave[EditorDefaults::SETTING]) && $settingsToSave[EditorDefaults::SETTING] !== (string) ($settings[EditorDefaults::SETTING] ?? '')) {
+                CacheManager::instance()->clear();
             }
 
             MarketplaceEndpoints::flush();
@@ -559,6 +583,16 @@ class SettingsModule
         $text = (string) preg_replace($multiline ? '/[^\P{C}\n]/u' : '/\p{C}/u', '', $text);
 
         return mb_substr(trim($text), 0, $max);
+    }
+
+    /** Voreinstellungen für den Block-Editor auf die Werkseinstellung; Inhalte und Editorwahl bleiben (4.5.0). */
+    public function resetEditorDefaults(): array
+    {
+        $this->db->execute("DELETE FROM {$this->prefix}settings WHERE option_name = ?", [EditorDefaults::SETTING]);
+        CacheManager::instance()->clear();
+        AuditLogger::instance()->log(AuditLogger::CAT_SETTING, 'settings.editor_defaults.reset', 'Voreinstellungen für den Block-Editor zurückgesetzt', 'setting');
+
+        return ['success' => true, 'message' => __('admin.settings.editor_defaults.reset_done')];
     }
 
     /**

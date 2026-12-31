@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-30 | **Letzter Stand auf `main`:** 4.4.6 | **Paket:** 4.4.6 (Schema v30) | **In Arbeit:** 4.5.0 (Schema v31)
+> **Stand:** 2026-12-31 | **Letzter Stand auf `main`:** 4.4.6 | **Paket:** 4.4.6 (Schema v30) | **In Arbeit:** 4.5.0 (Schema v31)
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -23,7 +23,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | ✅ in 4.4.0: eigene Felder (32 Typen) und eigene Inhaltstypen | Stufe 3 (Wiederholung, Gruppe) in einem eigenen Release |
 | Ergänzungen 4.4.0 vom 29.12.2026 | ✅ in 4.4.0: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | – |
-| Release 4.5.0 | 🟡 Welle 1 und 2 fertig: Vorarbeiten V1 bis V21, Schema v31, Befehlspalette, Warnung bei `*_en`, Arbeitsfassung für Beiträge ([v4/4.5-README.md](v4/4.5-README.md)) | Welle 3 Seiten, Einträge, Übersetzungen, Freigabe und Vorschau |
+| Release 4.5.0 | 🟡 Welle 1 und 2 fertig: Vorarbeiten V1 bis V21, Schema v31, Befehlspalette, Warnung bei `*_en`, Arbeitsfassung für Beiträge; Welle 3, Abschnitt 1: Arbeitsfassung für Seiten, eigene Einträge, Wissensdatenbank und Sprachfassungen; dazu Voreinstellungen für den Block-Editor ([v4/4.5-README.md](v4/4.5-README.md)) | Welle 3, Abschnitt 2: Freigabe, Vorschau, Umfeld und Freigabepflicht |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
@@ -141,8 +141,13 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 
 - [x] Spezifikation für 4.5.0 bis 4.5.2: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests ([v4/4.5-README.md](v4/4.5-README.md), 30.12.2026).
 - [x] Entscheidungen für 4.5.0: Freigabepflicht und Downloads (D45-51, D45-52, 30.12.2026).
-- [ ] Offene Fragen zu 4.5.1 und 4.5.2 beantworten ([v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md#offen-für-den-betreiber)); Empfehlungen stehen dabei.
-- [ ] 4.5: Redaktion und Zusammenarbeit.
+- [x] Voreinstellungen für den Block-Editor unter Einstellungen → Inhalte; neue Links stehen auf „Folgen“ (4.5.0, 31.12.2026).
+- [x] Offene Fragen zu 4.5.1 bis 4.5.3 beantwortet (D45-58 bis D45-65, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
+- [x] Offene Fragen zu 4.5.4 beantwortet (D45-82 bis D45-84, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
+- [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.3 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
+- [x] Bilder für Downloads und Abgleich mit öffentlichen Repositorys auf GitHub als 4.5.4 eingeplant (V45-BILD, V45-GH, D45-66 bis D45-81, 31.12.2026).
+- [ ] Vor dem Bau von 4.5.4 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
+- [ ] 4.5: Redaktion und Zusammenarbeit, danach öffentliche Upload-Seite, Bilder für Downloads und Abgleich mit GitHub.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.

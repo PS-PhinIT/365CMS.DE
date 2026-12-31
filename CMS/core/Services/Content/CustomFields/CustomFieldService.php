@@ -263,6 +263,23 @@ final class CustomFieldService
         return $bag->toJson();
     }
 
+    /**
+     * Gespeicherter Stand mit den Werten einer Arbeitsfassung und den Eingaben darüber, als Grundlage für `applyInput()` (4.5.0). Werte
+     * anderer Rollen kommen so aus der Fassung, und geprüft wird danach nur, was die eigene Rolle bearbeitet.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed>|null $draft Feldwerte der Fassung mit `custom_fields`; null: keine Fassung, der Stand bleibt
+     */
+    public function draftJson(string $contentType, array $post, ?string $storedJson, ?array $draft): ?string
+    {
+        if ($draft === null) {
+            return $storedJson;
+        }
+        $values = is_array($draft[self::FIELD_VALUES] ?? null) ? $draft[self::FIELD_VALUES] : [];
+
+        return $this->applyInput($contentType, $post, $this->withValues($storedJson, $values), false, true, self::ALL_ROLES)['json'];
+    }
+
     /** @return list<CustomFieldDefinition> aktive Felder mit Wert, mit `$role` nur die dieser Rolle */
     private function valueFields(string $contentType, ?string $role = null): array
     {

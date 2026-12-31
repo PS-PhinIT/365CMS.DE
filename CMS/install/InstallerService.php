@@ -1438,6 +1438,9 @@ PHP;
                 // 4.5.0: Freigabepflicht für Änderungen an veröffentlichten Inhalten. Nur Neuinstallationen; nach einem Update fehlt der
                 // Eintrag, und das heißt „aus“ (Approval\PublishGate).
                 ['setting_content_draft_required', '1'],
+                // 4.5.0: Externe Links gekennzeichneter Beiträge nur mit `sponsored`. Nur Neuinstallationen; fehlt der Eintrag, ergänzt
+                // SponsoredLinkPolicy weiter `nofollow`.
+                ['seo_sponsored_add_nofollow', '0'],
                 ['admin_menu_profile', $this->normalizeAdminMenuProfile($adminMenuProfile)],
             ];
 

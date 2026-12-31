@@ -101,7 +101,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
             $row['id'] = $cursor;
             $row = ['id' => $cursor, 'content_type' => ContentTypeRepository::getInstance()->find((int) $row['content_type_id'])?->key] + $row;
             unset($row['content_type_id']);
-            $translations = TranslationExchange::export(self::TYPE, $cursor, TranslationStatusService::sourceHash($row));
+            $translations = TranslationExchange::export(self::TYPE, $cursor, TranslationStatusService::sourceHash($row), $row);
             if ($translations !== []) {
                 $row['translations'] = $translations;
             }

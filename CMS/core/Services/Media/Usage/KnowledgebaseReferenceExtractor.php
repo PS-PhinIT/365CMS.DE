@@ -10,6 +10,7 @@ namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaReferenceExtractor;
 
@@ -63,6 +64,10 @@ final class KnowledgebaseReferenceExtractor implements MediaReferenceExtractor
         $values[] = ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())];
         foreach (TranslationRepository::getInstance()->texts('kb_entry', $id) as $text) {
             $values[] = ['context' => 'content', 'value' => $text];
+        }
+        // 4.5.0: Ein Bild, das bisher nur in der Arbeitsfassung steht, wird gebraucht.
+        if (ContentDraftRepository::available($db)) {
+            array_push($values, ...(new ContentDraftRepository($db))->mediaValues('kb_entry', $id));
         }
 
         return [

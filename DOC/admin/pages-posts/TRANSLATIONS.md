@@ -48,7 +48,7 @@ Inhaltstyp, eine Hub-Site oder ein Ordner liegt. Beim Abschalten bleiben die Üb
 |---|---|
 | Fehlt | Titel und Inhalt der Sprache sind leer |
 | Aktuell | Die deutsche Fassung ist seit dem letzten Abgleich unverändert |
-| Veraltet | Die deutsche Fassung (Titel, Inhalt oder Auszug) wurde nach dem letzten Abgleich geändert |
+| Veraltet | Die deutsche Fassung (Titel, Inhalt oder Auszug) wurde nach dem letzten Abgleich geändert. Block-Kennungen des Editors zählen nicht, auch nicht in Spalten |
 
 Verglichen wird ein Fingerabdruck aus Titel, Editor.js-Blöcken (ohne Zeitstempel und Versionsangabe) und Auszug. Für Englisch
 steht der Abgleich in `translation_sync`, für weitere Sprachen in `content_translations.source_version`. Als abgeglichen gilt
@@ -61,7 +61,7 @@ eine Fassung, wenn sie gespeichert, aus dem Deutschen angelegt oder als aktuell 
 |---|---|
 | Bearbeiten | Englisch: Editor des Inhalts in der EN-Ansicht; weitere Sprachen: Übersetzungseditor |
 | SEO | SEO-Angaben der englischen Fassung |
-| Übersetzung anlegen | Englisch: kopiert die deutsche Fassung nach EN, bei Beiträgen mit [Arbeitsfassung](POSTS.md#arbeitsfassung) in diese; sind Titel oder Text schon englisch vorhanden, ersetzt sie nichts. Steht er schon in der Arbeitsfassung, zeigt die Übersicht „In Arbeitsfassung“ und **Bearbeiten**. Weitere Sprachen: Entwurf mit dem deutschen Text |
+| Übersetzung anlegen | Englisch: kopiert die deutsche Fassung nach EN, bei Beiträgen und Seiten mit [Arbeitsfassung](POSTS.md#arbeitsfassung) in diese; sind Titel oder Text schon englisch vorhanden, ersetzt sie nichts, und ein vorhandener englischer Auszug bleibt. Steht er schon in der Arbeitsfassung, zeigt die Übersicht „In Arbeitsfassung“ und **Bearbeiten**. Weitere Sprachen: Entwurf mit dem deutschen Text |
 | Als aktuell markieren | übernimmt den aktuellen Stand der Quelle, ohne Text zu ändern |
 
 ### Übersetzungseditor
@@ -78,6 +78,26 @@ das Fachglossar.
 
 Die englischen SEO-Angaben bleiben erhalten, wenn Titel und Text der englischen Fassung geleert werden (seit 4.4.6): Sobald es
 wieder eine englische Fassung gibt, gelten sie wieder.
+
+### Arbeitsfassung je Sprachfassung
+
+Seit 4.5.0 kannst du Änderungen an veröffentlichten Sprachfassungen von Beiträgen, Seiten, eigenen Einträgen, Wissensdatenbank und
+Downloads mit **Als Arbeitsfassung speichern** ablegen. Besucher sehen bis **Änderungen veröffentlichen** die bisherige Fassung. Die Regeln
+sind dieselben wie bei [Beiträgen](POSTS.md#arbeitsfassung), mit diesen Unterschieden:
+
+- Jede Sprache hat ihre eigene Arbeitsfassung. Dazu gehören Titel, Slug, Kurztext, Text und SEO-Angaben, in der Wissensdatenbank jeder Bereich
+  einzeln. Der Status gehört nicht dazu.
+- Es gibt weder automatisches Speichern noch Bearbeitungssperre. Haben zwei Personen dieselbe Angabe geändert, fragt der Editor nach.
+- Ohne Freigaberecht lässt sich eine veröffentlichte Fassung nur als Arbeitsfassung ändern.
+- **In die Arbeitsfassung laden** ersetzt bei veröffentlichten Fassungen **Wiederherstellen**. Der Slug bleibt, ein Hinweis nennt den damaligen. Gehört die Version zu einem älteren deutschen Text, sagt das ein Hinweis; veröffentlicht steht die Übersetzung dann wie beim Wiederherstellen auf *Veraltet*.
+- Blöcke eines Plugins, das gerade fehlt, bleiben in der Arbeitsfassung und beim Veröffentlichen erhalten.
+- Mit der Sprachfassung oder dem Inhalt verschwindet auch die Arbeitsfassung. Hat dein Fenster sie nicht gezeigt, lehnt der Server das Löschen ab.
+- **Inzwischen gelöscht:** Löscht jemand die Sprachfassung, während du sie bearbeitest, bleiben deine Eingaben stehen und der Status springt auf *Entwurf*. Das nächste Speichern legt sie neu an.
+- **Veraltet** verschwindet erst mit dem Veröffentlichen. Die Übersicht zeigt „In Arbeitsfassung“.
+- **Englische SEO-Angaben** von Beiträgen, Seiten und eigenen Einträgen gehören zur Arbeitsfassung des Inhalts. Gibt es eine, landen sie dort und erscheinen, wenn
+  sie im Editor des Inhalts veröffentlicht wird.
+
+Aktionen: `_action=draft_discard` und `_action=draft_revision:<id>`; `delete` nimmt `draft_version` entgegen.
 
 ### Downloads und Wissensdatenbank
 

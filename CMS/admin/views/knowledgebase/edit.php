@@ -43,16 +43,34 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
             . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '</textarea>';
     }
 };
+// Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei inaktiven Einträgen und ohne die Tabelle.
+$draftState = is_array($kbData['draft_state'] ?? null) ? $kbData['draft_state'] : null;
+$draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
+$hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+$draftPublishedUrl = $draftState !== null && !$draftState['expired'] ? '/kb/' . rawurlencode((string) $kbData['stored']['slug']) : '';
+$editGuard = $kbData['edit_guard'] ?? null;
+$kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEntry['id'] ?? 0)]);
 ?>
 <?php if (!empty($kbData['trashed'])): ?>
     <div class="alert alert-warning" role="alert"><?= $kbT('knowledgebase.admin.edit_trashed') ?> <a href="/admin/trash?type=kb_entry"><?= $kbT('knowledgebase.admin.open_trash') ?></a></div>
 <?php endif; ?>
 
-<form method="post" action="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => $kbIsNew ? null : (int) ($kbEntry['id'] ?? 0)])) ?>" class="admin-knowledgebase-editor">
+<form method="post" action="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => $kbIsNew ? null : (int) ($kbEntry['id'] ?? 0)])) ?>" class="admin-knowledgebase-editor" id="kbEntryForm">
     <input type="hidden" name="csrf_token" value="<?= $kbE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_entry">
     <input type="hidden" name="entry_id" value="<?= $kbIsNew ? 0 : (int) ($kbEntry['id'] ?? 0) ?>">
-    <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEntry['id'] ?? 0)])) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+    <?php if ($editGuard !== null): ?>
+        <?php $editGuardReloadUrl = $kbEditUrl; $editGuardListUrl = KnowledgebaseModule::url(['section' => 'entries']); require __DIR__ . '/../partials/edit-guard.php'; ?>
+    <?php else: ?>
+        <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), $kbEditUrl, \CMS\Services\Content\EditVersionGuard::statusNotice(...array_map(
+            static fn (array $row): string => (string) __(empty($row['is_active']) ? 'knowledgebase.admin.status_inactive' : 'knowledgebase.admin.status_active'),
+            [(array) ($kbData['stored'] ?? []), (array) ($kbData['edit_form'] ?? [])]
+        ))) ?>
+    <?php endif; ?>
+    <?php if ($draftState !== null): ?>
+        <?php $kbColumns = array_column((array) $kbData['sections'], 'column'); $draftLoaded = array_combine($kbColumns, array_map($kbV, $kbColumns)); require __DIR__ . '/../partials/content-draft.php'; ?>
+    <?php endif; ?>
 
     <div class="row g-4">
         <div class="col-xl-8">
@@ -142,11 +160,11 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
                     <div class="row g-3 mt-1">
                         <div class="col-6">
                             <label class="form-label" for="kbPriority"><?= $kbT('knowledgebase.admin.col_priority') ?></label>
-                            <input type="number" class="form-control" id="kbPriority" name="priority" min="1" max="9999" step="1" value="<?= (int) $kbV('priority', '100') ?>">
+                            <input type="number" class="form-control" id="kbPriority" name="priority" min="1" max="9999" step="1" value="<?= $kbE($kbV('priority', '100')) ?>">
                         </div>
                         <div class="col-6">
                             <label class="form-label" for="kbMaxLinks"><?= $kbT('knowledgebase.admin.field_max_links') ?></label>
-                            <input type="number" class="form-control" id="kbMaxLinks" name="max_links_per_page" min="1" max="20" step="1" value="<?= (int) $kbV('max_links_per_page', '1') ?>">
+                            <input type="number" class="form-control" id="kbMaxLinks" name="max_links_per_page" min="1" max="20" step="1" value="<?= $kbE($kbV('max_links_per_page', '1')) ?>">
                         </div>
                     </div>
                     <div class="form-hint mt-2"><?= $kbT('knowledgebase.admin.field_priority_hint') ?></div>
@@ -156,7 +174,11 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
                 </div>
                 <div class="card-footer d-flex gap-2">
                     <a class="btn" href="<?= $kbE(KnowledgebaseModule::url(['section' => 'entries'])) ?>"><?= $kbT('knowledgebase.admin.cancel') ?></a>
-                    <button type="submit" class="btn btn-primary ms-auto"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.save') ?></button>
+                    <?php if ($draftState === null || !$draftState['readable']): ?>
+                        <button type="submit" class="btn btn-primary ms-auto"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.save') ?></button>
+                    <?php else: ?>
+                        <?php $draftSave = ['inline' => true]; require __DIR__ . '/../partials/content-draft-save.php'; ?>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php if (!$kbIsNew): ?>

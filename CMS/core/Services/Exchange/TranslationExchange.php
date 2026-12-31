@@ -28,8 +28,11 @@ if (!defined('ABSPATH')) {
 
 final class TranslationExchange
 {
-    /** @return list<array<string, mixed>> leer ohne weitere Sprachfassungen */
-    public static function export(string $type, int $id, string $sourceVersion): array
+    /**
+     * @param array<string, mixed>|null $source deutsche Fassung (4.5.0); damit gelten auch Fingerabdrücke aus früheren Versionen
+     * @return list<array<string, mixed>> leer ohne weitere Sprachfassungen
+     */
+    public static function export(string $type, int $id, string $sourceVersion, ?array $source = null): array
     {
         $db = Database::instance();
         try {
@@ -59,7 +62,7 @@ final class TranslationExchange
                 'excerpt' => (string) $row['excerpt'],
                 'status' => (string) $row['status'],
                 'meta' => $meta,
-                'outdated' => (string) $row['source_version'] !== $sourceVersion,
+                'outdated' => (string) $row['source_version'] !== $sourceVersion && ($source === null || !TranslationStatusService::matchesSource((string) $row['source_version'], $source)),
             ];
         }
 

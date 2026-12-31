@@ -118,6 +118,18 @@ Damit entsteht ein WordPress-ähnliches Blockgefühl, während Sanitizer, Render
 - Bestehende Inhalte mit Markup des alten Plugins (`<a href target rel>`) rendern und bearbeiten sich unverändert; eine Migration gibt es nicht.
 - Seit 4.3.6 (Audit 4.3.6, AJS-08/AJS-09): Das Panel ergänzt `host:port` (`example.com:8080/x`, `localhost:3000`) zu `https://…` und eine reine E-Mail-Adresse zu `mailto:…`. Es lehnt Adressen mit Leerraum und Wörter ohne Schema, Punkt oder führendes `/ ./ ../ # ?` ab (`aria-invalid`, „Übernehmen“ gesperrt). `sanitizeEditableUrl()` (`window.CmsEditorLinkRel.sanitizeUrl`) speichert `/\host` und `\\host` als `//host`. Die Anzeige „Interner/Externer Link“ entfernt wie der Browser Tabulator und Zeilenumbrüche und liest `\` als `/`, wie `LinkRelPolicy::isExternal()`.
 
+## Voreinstellungen (seit 4.5.0)
+
+Gespeichert in `setting_editor_defaults`, Bedienung in [SETTINGS.md](../../admin/pages-posts/SETTINGS.md#voreinstellungen-für-den-block-editor-seit-450).
+
+- `CMS\Services\EditorJs\EditorDefaults` kennt Felder, erlaubte Werte und Werkseinstellung. `clientAttribute()` liefert `data-cms-editor-defaults` mit JSON, bei Werkseinstellung nichts. Das Attribut steht im Adminbereich am `<body>`, bei `EditorJsAssetService::render()` am Umschlag des Editors. Kein Inline-Script, keine CSP-Ausnahme.
+- JSON: nur Abweichungen von der Werkseinstellung, `rel`, `newTab`, `sponsored`, `untrusted`, `gap` und `blocks` (Startwerte je Werkzeug).
+- `window.CmsEditorLinkProperties.defaultRel(href)` liefert die Beziehung für einen neuen Link (`''`, `nofollow`, `sponsored`, `ugc` oder eine Kombination), `defaults()` die gelesenen Vorgaben. Eigene Oberflächen, die Links setzen, nutzen `defaultRel()`.
+- `window.cmsEditorNewBlockData(type, data)` ergänzt Startwerte für einen neuen Block. Eine geänderte Vorgabe geht dem gleichnamigen Wert in `data` vor. Das Einfügen über Editor.js selbst (Menü, `/`, Umwandeln) nutzt die Vorgaben ohne weiteren Aufruf: Ein Block ohne Daten gilt als neu, geladene Blöcke tragen immer ihre Werte.
+- `button` und `linkTool` kennen das Feld `target`. Gespeichert wird nur `_self`; ohne das Feld öffnen http(s)-Adressen in einem neuen Tab.
+- `button` nimmt neben vollständigen Adressen Wege der eigenen Website an (`/kontakt`, `#anker`). `//host` und `/\host` bleiben gesperrt (`EditorJsHtmlSanitizer::sanitizeButtonUrl()`).
+- Der Abstand zwischen Blöcken erscheint im Editor über die Klasse `cms-editor-gap--*` am Holder. „Eng“ entspricht dort der Grunddarstellung.
+
 ## Oberfläche, Tastatur und Konsole (seit 4.3.6)
 
 - Stylesheet: Rahmen, Schnellleiste, Statuszeile, eigene Block-Tools, Mediathek-Auswahl, Einbettungen und Link-Panel stehen in `CMS/assets/css/editor-ui.css` (bis 4.3.5 in `admin.css`). `EditorJsAssetService` lädt die Datei mit jedem Editor: im Admin über `getPageAssets()`, sonst über `render()`. Damit ist auch der Biografie-Editor im Mitgliederbereich gestaltet, der `admin.css` nicht lädt. Die Zeilen der Linkbeziehung im Panel sind mindestens 24 px hoch (WCAG 2.2, 2.5.8).

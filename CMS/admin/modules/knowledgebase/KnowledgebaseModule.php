@@ -18,10 +18,15 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Logger;
 use CMS\Services\Knowledgebase\KnowledgebaseContentProvider;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
+use CMS\Services\Knowledgebase\Service\EntryEditorService;
 use CMS\Services\Knowledgebase\Service\StandardPackages;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\Knowledgebase\Support\Defaults;
@@ -95,6 +100,7 @@ final class KnowledgebaseModule
             'view' => 'entries',
             'filters' => $filters,
             'entries' => $entries,
+            'drafts' => ContentDraftService::getInstance()->states('kb_entry', array_map(static fn (array $row): int => (int) $row['id'], $entries)),
             'total' => $total,
             'page' => $page,
             'pages' => $pages,
@@ -103,9 +109,11 @@ final class KnowledgebaseModule
     }
 
     /**
+     * @param array<string, mixed>|null $post abgelehnte Eingaben eines Eintrags mit Arbeitsfassung (4.5.0)
+     * @param array<string, mixed>|null $result
      * @return array<string, mixed>|null null, wenn die ID nicht existiert
      */
-    public function getEditData(int $id): ?array
+    public function getEditData(int $id, ?array $post = null, ?array $result = null): ?array
     {
         $entry = null;
         if ($id > 0) {
@@ -117,8 +125,15 @@ final class KnowledgebaseModule
 
         $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
         unset($_SESSION[self::DRAFT_SESSION_KEY]);
-        $values = $entry ?? [];
+        $userId = \CMS\Services\ContentEditPermission::currentUserId();
+        $state = $entry !== null && empty($entry['trashed_at']) ? (new DraftEditor())->state(new DraftKey('kb_entry', $id), $userId, $post, $result) : null;
+        $values = ContentFormFields::draftRow($entry ?? [], $state['fields'] ?? []);
         $form = [];
+        if ($state !== null && $post !== null) {
+            $form = EditVersionGuard::rejectedForm($post, $result ?? []);
+            $post = (new DraftEditor())->formInput(new DraftKey('kb_entry', $id), $post, $userId, 'de', !empty($result['draft_stored']), $state)[0];
+            $values = array_replace($values, self::formValues($post), ContentFormFields::expiryDraft($post));
+        }
         if (is_array($draft) && (int) ($draft['id'] ?? -1) === $id) {
             unset($draft['id']);
             $form = $draft;
@@ -129,12 +144,49 @@ final class KnowledgebaseModule
             'view' => 'edit',
             'is_new' => $entry === null,
             'entry' => $values,
-            'edit_version' => $entry !== null ? self::version($entry) : '',
+            'stored' => $entry ?? [],
+            'draft_state' => $state,
+            'edit_guard' => $state !== null && is_array($result['edit_conflict'] ?? null)
+                ? EditLockService::getInstance()->editorState('kb_entry', $id, $userId, $form, $result['edit_conflict'], EntryEditorService::version($entry)) : null,
+            'edit_version' => $entry !== null ? EntryEditorService::version($entry) : '',
             'edit_form' => $form,
             'trashed' => $entry !== null && !empty($entry['trashed_at']),
             'categories' => $this->repository->getCategories(),
             'sections' => ContentSections::definitions(),
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $data aus `getEditData()`
+     * @return array<string, mixed>
+     */
+    public static function editContext(array $data): array
+    {
+        return [
+            'section' => 'edit',
+            'page_title' => !empty($data['is_new'])
+                ? __('knowledgebase.admin.new_title')
+                : sprintf(__('knowledgebase.admin.edit_title'), (string) ($data['entry']['title'] ?? '')),
+            'page_assets' => [
+                'css' => [cms_asset_url('css/admin-knowledgebase.css'), ...(($data['draft_state'] ?? null) !== null ? [cms_asset_url('css/admin-editor-tools.css')] : [])],
+                'js' => [cms_asset_url('js/admin-knowledgebase.js')],
+            ],
+            'data' => $data,
+        ];
+    }
+
+    /**
+     * Skalare Formularfelder und die Eingaben der eigenen Felder, für das erneut angezeigte Formular.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private static function formValues(array $post): array
+    {
+        return array_map(
+            'strval',
+            array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action', 'id', CustomFieldService::COLUMN], true), ARRAY_FILTER_USE_BOTH)
+        ) + (is_array($post[CustomFieldService::FIELD_VALUES] ?? null) ? ['custom_fields_form' => $post[CustomFieldService::FIELD_VALUES]] : []);
     }
 
     /**
@@ -178,11 +230,13 @@ final class KnowledgebaseModule
      */
     public function handlePost(array $post, int $userId): array
     {
-        $action = is_string($post['action'] ?? null) ? $post['action'] : '';
+        $action = $post['_action'] ?? $post['action'] ?? '';
+        $action = is_string($action) ? $action : '';
 
         try {
             $result = match ($action) {
-                'save_entry' => $this->saveEntry($post),
+                'save_entry' => $this->saveEntry($post, $userId),
+                'draft_discard' => $this->discardDraft($post, $userId),
                 'trash_entry' => $this->repository->trashEntry((int) ($post['entry_id'] ?? 0), $userId)
                     + ['__redirect' => self::url(['section' => 'entries'])],
                 'save_category' => $this->repository->saveCategory($post)
@@ -234,23 +288,24 @@ final class KnowledgebaseModule
      * @param array<string, mixed> $post
      * @return array<string, mixed>
      */
-    private function saveEntry(array $post): array
+    private function saveEntry(array $post, int $userId): array
     {
         $id = (int) ($post['entry_id'] ?? 0);
         $version = function (bool $previous = false) use ($id): string {
             $entry = $this->repository->getEntry($id);
 
-            return $entry !== null ? self::version($entry, $previous) : '';
+            return $entry !== null ? EntryEditorService::version($entry, $previous) : '';
         };
-        $result = $id <= 0 ? $this->persistEntry($post)
-            : EditVersionGuard::guardedSave('kb:' . $id, $post, $version, fn (): array => $this->persistEntry($post), static fn (): string => $version(true));
+        $result = $id <= 0
+            ? $this->persistEntry(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
+            : (new DraftEditor())->save(new DraftKey('kb_entry', $id), $post, $userId, fn (array $form): array => EditVersionGuard::guardedSave('kb:' . $id, $form, $version, fn (): array => $this->persistEntry($form), static fn (): string => $version(true)));
         if (empty($result['success'])) {
-            $post = EditVersionGuard::rejectedForm($post, $result);
-            // Eingaben für das erneut angezeigte Formular aufbewahren (nur skalare Formularfelder).
-            $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id] + array_map(
-                'strval',
-                array_filter($post, static fn (mixed $value, mixed $key): bool => is_string($key) && is_scalar($value) && !in_array($key, ['csrf_token', 'action', CustomFieldService::COLUMN], true), ARRAY_FILTER_USE_BOTH)
-            ) + (is_array($post[CustomFieldService::FIELD_VALUES] ?? null) ? ['custom_fields_form' => $post[CustomFieldService::FIELD_VALUES]] : []);
+            $data = $id > 0 ? $this->getEditData($id, $post, $result) : null;
+            if (($data['draft_state'] ?? null) !== null) {
+                return $result + ['render_inline' => true, 'runtime_context' => self::editContext($data)];
+            }
+            // Eingaben für das erneut angezeigte Formular aufbewahren.
+            $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id] + self::formValues(EditVersionGuard::rejectedForm($post, $result));
         }
         $result['__redirect'] = self::url(['section' => 'edit', 'id' => (int) ($result['id'] ?? $id)]);
 
@@ -258,14 +313,23 @@ final class KnowledgebaseModule
     }
 
     /**
-     * @param array<string, mixed> $entry alle Spalten außer denen, die sich ohne Bearbeitung ändern
-     * @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous()
+     * Arbeitsfassung verwerfen (4.5.0). Nach einer Ablehnung bleiben die Eingaben im Editor.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
      */
-    private static function version(array $entry, bool $previous = false): string
+    private function discardDraft(array $post, int $userId): array
     {
-        $values = array_diff_key($entry, array_flip(['id', 'created_at', 'updated_at', 'expiry_notified_at', 'review_notified_at']));
+        $id = is_scalar($post['entry_id'] ?? null) ? (int) $post['entry_id'] : 0;
+        if ($id <= 0) {
+            return ['success' => false, 'error' => (string) __('knowledgebase.admin.error_not_found')];
+        }
+        $result = (new DraftEditor())->discard(new DraftKey('kb_entry', $id), $post, $userId);
+        $data = $result['success'] ? null : $this->getEditData($id, $post, !empty($result['draft_compare']) ? $result : null);
 
-        return $previous ? EditVersionGuard::previous($values, $entry[CustomFieldService::COLUMN] ?? null) : EditVersionGuard::fingerprint($values, 'kb_entry:' . (int) $entry['id']);
+        return $result + (($data['draft_state'] ?? null) !== null
+            ? ['render_inline' => true, 'runtime_context' => self::editContext($data)]
+            : ['__redirect' => self::url(['section' => 'edit', 'id' => $id])]);
     }
 
     /**
@@ -274,7 +338,7 @@ final class KnowledgebaseModule
      */
     private function persistEntry(array $post): array
     {
-        return \CMS\Services\Knowledgebase\Service\EntryEditorService::getInstance()->save($post);
+        return EntryEditorService::getInstance()->save($post);
     }
 
     /**

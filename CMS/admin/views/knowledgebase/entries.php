@@ -83,6 +83,7 @@ $kbBase = ['section' => 'entries', 'q' => $kbFilters['search'] ?? '', 'category'
                     <tr>
                         <td>
                             <a href="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) $kbRow['id']])) ?>" class="fw-medium"><?= $kbE($kbRow['title'] ?? '') ?></a>
+                            <?php if (isset($kbData['drafts'][(int) $kbRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $kbT('content_drafts.badge') ?></span><?php endif; ?>
                             <div class="small text-secondary"><code><?= $kbE($kbRow['slug'] ?? '') ?></code></div>
                         </td>
                         <td><?= $kbE($kbRow['keyword'] ?? '') ?></td>

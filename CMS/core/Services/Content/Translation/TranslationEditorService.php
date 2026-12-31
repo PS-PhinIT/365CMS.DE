@@ -24,11 +24,12 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
-use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\EditorJs\EditorJsSanitizer;
 use CMS\Services\EditorJsService;
 use CMS\Services\PermalinkService;
 use CMS\Services\RedirectService;
@@ -52,6 +53,7 @@ final class TranslationEditorService
     ];
 
     private const SLUG_MAX = 190;
+    public const EMPTY_CONTENT = 'Zum Veröffentlichen fehlt der übersetzte Inhalt.';
     private const NO_ENGLISH = 'Es gibt noch keine englische Fassung.';
 
     private static ?self $instance = null;
@@ -72,40 +74,47 @@ final class TranslationEditorService
 
     // ── Rechte ──────────────────────────────────────────────────────────────
 
-    /** Darf das angemeldete Konto Übersetzungen dieses Inhalts bearbeiten? */
-    public static function canEdit(string $type, int $id = 0): bool
+    /**
+     * Darf das Konto Übersetzungen dieses Inhalts bearbeiten?
+     *
+     * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos (4.5.0); ohne Angabe die des angemeldeten
+     */
+    public static function canEdit(string $type, int $id = 0, ?\Closure $can = null): bool
     {
-        $auth = Auth::instance();
-        if (!$auth->hasCapability('manage_translations')) {
+        $can ??= static fn (string $right): bool => Auth::instance()->hasCapability($right);
+        if (!$can('manage_translations')) {
             return false;
         }
         if ($type === 'content_entry') {
             $entryType = $id > 0 ? ContentEntryRepository::getInstance()->typeOf($id) : null;
 
-            return $entryType !== null && ContentEntryService::canManage($entryType);
+            return $entryType !== null && $can($entryType->manageCapability());
         }
 
         return match ($type) {
-            'post' => $auth->hasCapability('edit_all_posts'),
-            'page' => $auth->hasCapability('manage_pages'),
-            FeatureTranslation::DOWNLOAD, FeatureTranslation::KB_ENTRY => $auth->hasCapability(FeatureTranslation::CAPABILITIES[$type]),
+            'post' => $can('edit_all_posts'),
+            'page' => $can('manage_pages'),
+            FeatureTranslation::DOWNLOAD, FeatureTranslation::KB_ENTRY => $can(FeatureTranslation::CAPABILITIES[$type]),
             default => false,
         };
     }
 
-    /** @param array<string, mixed> $entity */
-    public function canPublish(string $type, array $entity, int $userId): bool
+    /**
+     * @param array<string, mixed> $entity
+     * @param (\Closure(string): bool)|null $can wie bei `canEdit()`
+     */
+    public function canPublish(string $type, array $entity, int $userId, ?\Closure $can = null): bool
     {
         if (isset(FeatureTranslation::CAPABILITIES[$type])) {
             // Diese Bereiche kennen keinen Freigabeablauf: Wer sie verwaltet, veröffentlicht auch.
-            return $userId > 0 && Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]);
+            return $userId > 0 && ($can !== null ? $can(FeatureTranslation::CAPABILITIES[$type]) : Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]));
         }
         $workflowType = $type;
         if ($type === 'content_entry') {
             $workflowType = ContentEntryRepository::getInstance()->typeOf((int) $entity['id'])?->key ?? '';
         }
 
-        return ContentWorkflow::instance()->canPublish($workflowType, $userId, (int) ($entity['author_id'] ?? 0));
+        return ContentWorkflow::instance()->canPublish($workflowType, $userId, (int) ($entity['author_id'] ?? 0), $can);
     }
 
     // ── Lesen ───────────────────────────────────────────────────────────────
@@ -120,6 +129,20 @@ final class TranslationEditorService
         $row = $this->db->execute("SELECT * FROM {$this->db->getPrefix()}{$source['table']} WHERE id = ? AND trashed_at IS NULL", [$id])->fetch(\PDO::FETCH_ASSOC);
 
         return is_array($row) ? FeatureTranslation::source($type, $row) : null;
+    }
+
+    /**
+     * Fingerabdruck der gespeicherten Fassung für die Konfliktprüfung (4.4.6). Auch eine noch fehlende hat einen: Legen zwei Konten
+     * dieselbe Sprache an, ersetzt sonst das zweite die erste. Englisch zählt nur mit den SEO-Angaben, mehr hat das Formular nicht.
+     *
+     * @param array<string, mixed>|null $row
+     */
+    public static function version(string $type, string $locale, ?array $row): string
+    {
+        $values = $row === null ? [] : self::snapshot($row);
+        unset($values['source_version']);
+
+        return EditVersionGuard::fingerprint($locale === 'en' && !TranslationRepository::isTableOnly($type) ? ['meta' => $values['meta'] ?? []] : $values);
     }
 
     /** Öffentlicher Pfad des Inhalts in einer Sprache. `$slug` '' = wie im Deutschen. */
@@ -191,10 +214,11 @@ final class TranslationEditorService
      *
      * @param array<string, mixed> $input wie bei `save()`
      * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Der Status bleibt, Freigaberecht und fehlenden Inhalt prüft erst die Veröffentlichung
+     * @param string|null $draftContent bisheriger Text der Arbeitsfassung, wenn die Eingaben zu einer gehören: Blöcke, deren Plugin gerade fehlt, bleiben
      * @return array{error:?string, type:string, id:int, locale:string, entity:array<string, mixed>, existing:?array<string, mixed>,
      *     values:array<string, mixed>, meta_only:bool, notice:string, old_path:string, path:string, user_id:int}
      */
-    public function clean(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null, bool $fieldsOnly = false): array
+    public function clean(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null, bool $fieldsOnly = false, ?string $draftContent = null): array
     {
         $entity = $this->entity($type, $id);
         if ($entity === null) {
@@ -222,7 +246,7 @@ final class TranslationEditorService
         if ($title === '') {
             return self::rejected('Bitte einen Titel angeben.');
         }
-        $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''));
+        $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''), $draftContent);
         $status = ($fieldsOnly ? (string) ($existing['status'] ?? '') : $text('status')) === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
         $notice = '';
         if ($status === TranslationRepository::PUBLISHED && !$canPublish) {
@@ -230,7 +254,7 @@ final class TranslationEditorService
             $notice = ' Veröffentlichen braucht das Freigaberecht, die Fassung bleibt ein Entwurf.';
         }
         if (!$fieldsOnly && $status === TranslationRepository::PUBLISHED && $content === '' && TranslationStatusService::hasBody((string) ($entity['content'] ?? ''))) {
-            return self::rejected('Zum Veröffentlichen fehlt der übersetzte Inhalt.');
+            return self::rejected(self::EMPTY_CONTENT);
         }
 
         $scope = TranslationRepository::TYPES[$type]['scope'];
@@ -454,7 +478,7 @@ final class TranslationEditorService
      * @param array<mixed> $input
      * @return array{values: array<string, string>, error?: string}
      */
-    private function cleanMeta(string $type, array $input): array
+    public function cleanMeta(string $type, array $input): array
     {
         $values = [];
         foreach (FeatureTranslation::metaFields($type) as $field => $max) {
@@ -481,20 +505,21 @@ final class TranslationEditorService
         return preg_match('#^https?://#i', $value) === 1 && filter_var($value, FILTER_VALIDATE_URL) !== false ? $value : '';
     }
 
-    private function cleanContent(string $type, string $submitted, string $stored): string
+    private function cleanContent(string $type, string $submitted, string $stored, ?string $draft = null): string
     {
         $submitted = trim($submitted);
-        if ($submitted === '' || $submitted === $stored) {
+        if ($submitted === '' || $submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
+        $known = $draft !== null ? [$stored, $draft] : [];
         if ($type === FeatureTranslation::KB_ENTRY) {
-            return FeatureTranslation::clean($submitted);
+            return FeatureTranslation::clean($submitted, $known);
         }
         if (!is_array(json_decode($submitted, true, 64))) {
             // Inhalt aus dem Klassischen Editor: in Blöcke überführen.
             $submitted = (string) json_encode(EditorJsContentNormalizer::normalize($submitted), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
-        $clean = EditorJsService::getInstance()->sanitize($submitted);
+        $clean = $known !== [] ? (new EditorJsSanitizer())->sanitizeKeeping($submitted, $known) : EditorJsService::getInstance()->sanitize($submitted);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : '';

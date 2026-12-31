@@ -6,6 +6,7 @@ declare(strict_types=1);
  * JavaScript aus; assets/js/post-editor/content-draft.js hält den Hinweis nach dem automatischen Speichern aktuell.
  *
  * Erwartet: $draftState aus DraftEditor::state() oder null; $draftPublishedUrl zur veröffentlichten Fassung, leer ohne öffentliche Seite.
+ * Optional $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
  */
 
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -83,6 +84,11 @@ $draftQuestion = static function (string $field, array $units, array $options) u
     <?php endforeach;
 };
 ?>
+<?php foreach ($draftLoaded ?? [] as $draftField => $draftValue): ?>
+    <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat (EditorJsAssetService) ?>
+    <input type="hidden" name="<?php echo $draftEscape($draftField); ?>_original" value="<?php echo $draftEscape($draftValue); ?>">
+    <input type="hidden" name="<?php echo $draftEscape($draftField . DraftEditor::UNTOUCHED); ?>" value="">
+<?php endforeach; ?>
 <input type="hidden" name="<?php echo DraftEditor::FIELD_VERSION; ?>" value="<?php echo $draftEscape($draftState['version']); ?>">
 <input type="hidden" name="<?php echo DraftEditor::FIELD_READ; ?>" value="<?php echo $draftEscape($draftState['read']); ?>">
 <input type="hidden" name="<?php echo DraftEditor::FIELD_CONTROLS; ?>" value="<?php echo $draftEscape($draftState['controls']); ?>">
@@ -104,7 +110,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
         </div>
     </section>
 <?php endif; ?>
-<section class="cms-edit-guard__panel cms-draft-panel" id="contentDraftPanel" aria-labelledby="contentDraftTitle"<?php echo $draftState['exists'] ? '' : ' hidden'; ?>>
+<section class="cms-edit-guard__panel cms-draft-panel" id="contentDraftPanel" aria-labelledby="contentDraftTitle"<?php echo $draftState['exists'] ? '' : ' hidden'; ?> data-content-type="<?php echo $draftEscape($draftState['type']); ?>" data-content-id="<?php echo (int) $draftState['id']; ?>" data-content-locale="<?php echo $draftEscape($draftState['locale']); ?>">
     <h2 class="cms-edit-guard__title" id="contentDraftTitle"><i class="ti ti-file-description" aria-hidden="true"></i><?php echo $draftEscape($draftText('title')); ?></h2>
     <?php if (!$draftState['readable']): ?>
         <p class="cms-edit-guard__text"><?php echo $draftEscape($draftText('unreadable')); ?></p>
@@ -159,7 +165,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
             <summary class="btn btn-sm btn-outline-danger"><?php echo $draftEscape($draftText('discard')); ?></summary>
             <div class="cms-draft-discard__confirm">
                 <p class="mb-2"><?php echo $draftEscape($draftText('discard_question')); ?></p>
-                <button type="submit" class="btn btn-sm btn-danger" name="_action" value="draft_discard" formnovalidate><?php echo $draftEscape($draftText('discard_confirm')); ?></button>
+                <button type="submit" class="btn btn-sm btn-danger" name="_action" value="draft_discard" formnovalidate<?php echo $draftState['exists'] ? '' : ' disabled'; ?> data-draft-discard><?php echo $draftEscape($draftText('discard_confirm')); ?></button>
             </div>
         </details>
     </div>

@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Seiten – Entry Point
  *
  * Route: /admin/pages
- * Actions: list (default), edit, save, delete/trash, restore, delete_permanently, empty_trash, bulk
+ * Actions: list (default), edit, save, copy_de_to_en, draft_discard, draft_revision, edit_takeover, delete/trash, restore, delete_permanently, empty_trash, bulk
  *
  * @package CMSv2\Admin
  */
@@ -18,11 +18,13 @@ use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\AI\AiSettingsService;
+use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\CoreModuleService;
 use CMS\Services\EditorJsService;
 
-const CMS_ADMIN_PAGES_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'switch_locale', 'copy_de_to_en', 'workflow'];
+const CMS_ADMIN_PAGES_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'edit_takeover', 'workflow'];
 const CMS_ADMIN_PAGES_LIST_STATUSES = ['published', 'pending', 'draft', 'private', 'trash'];
 const CMS_ADMIN_PAGES_WORKFLOW_ACTIONS = ['approve', 'return', 'submit', 'comment', 'preview_link', 'preview_revoke'];
 const CMS_ADMIN_PAGES_ALLOWED_VIEWS = ['list', 'edit'];
@@ -186,6 +188,9 @@ function cms_admin_pages_normalize_action(mixed $action): string
     if (str_starts_with($normalizedAction, 'switch_locale:')) {
         $normalizedAction = 'switch_locale';
     }
+    if (DraftEditor::revisionId($normalizedAction) > 0) {
+        $normalizedAction = 'draft_revision';
+    }
 
     return in_array($normalizedAction, CMS_ADMIN_PAGES_ALLOWED_ACTIONS, true) ? $normalizedAction : '';
 }
@@ -254,18 +259,26 @@ function cms_admin_pages_normalize_bulk_ids(mixed $ids, mixed $csvIds = ''): arr
     return array_values($normalizedIds);
 }
 
-/** Editor-Daten aus den Eingaben, nach abgelehntem Speichern und beim Sprachwechsel. */
-function cms_admin_pages_build_inline_edit_data(PagesModule $module, array $post): array
+/**
+ * Editor-Daten aus den Eingaben, nach abgelehntem Speichern und beim Sprachwechsel.
+ *
+ * @param bool $draftStored Die Eingaben stehen schon in der Arbeitsfassung: Dann zeigt der Editor sie samt den Änderungen anderer.
+ */
+function cms_admin_pages_build_inline_edit_data(PagesModule $module, array $post, bool $draftStored = false): array
 {
     // Zusatzfelder der Vorlage ohne die Umwandlung in Text übergeben: Auch fehlerhafte Eingaben bleiben erhalten.
     $templateMeta = is_array($post['page_meta'] ?? null) ? ['page_meta' => $post['page_meta']] : [];
     $post = $templateMeta + cms_admin_pages_sanitize_inline_post($post);
     $post['id'] = cms_admin_pages_normalize_positive_id($post['id'] ?? 0);
+    $editorLocale = cms_admin_pages_normalize_editor_locale($post['editor_locale'] ?? ($_GET['lang'] ?? 'de'));
+    [$post, $bothLocales] = $post['id'] > 0
+        ? (new DraftEditor())->formInput(new DraftKey('page', $post['id']), $post, (int) (Auth::instance()->getCurrentUser()->id ?? 0), $editorLocale, $draftStored)
+        : [$post, false];
 
-    return $module->formEditData($post, cms_admin_pages_normalize_editor_locale($post['editor_locale'] ?? ($_GET['lang'] ?? 'de')));
+    return $module->formEditData($post, $editorLocale, $bothLocales);
 }
 
-function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null): array
+function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null, ?array $saveResult = null, bool $localeSwitch = false): array
 {
     $normalizedView = cms_admin_pages_normalize_view($view);
     $editorLocale = cms_admin_pages_normalize_editor_locale($editorLocale);
@@ -315,7 +328,19 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
         // Bearbeitungssperre (V50-07): die Version vor den Daten lesen, siehe EditLockService::editorState().
         $editGuardId = $id > 0 ? $id : (is_array($overrideEditData) ? cms_admin_pages_normalize_positive_id($_POST['id'] ?? 0) : 0);
         $editGuardVersion = $editGuardId > 0 && !is_array($overrideEditData) ? EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $editGuardId) : '';
+        $draftState = $editGuardId > 0 ? (new DraftEditor())->state(
+            new DraftKey('page', $editGuardId),
+            (int) (Auth::instance()->getCurrentUser()->id ?? 0),
+            is_array($overrideEditData) ? $_POST : null,
+            $saveResult,
+            $localeSwitch,
+            $editorLocale
+        ) : null;
         $editData = is_array($overrideEditData) ? $overrideEditData : $module->getEditData($id);
+        // Editor mit Arbeitsfassung (4.5.0): ihre Felder statt der veröffentlichten, Status und Termine aus der Seite.
+        if (!is_array($overrideEditData) && !empty($draftState['fields']) && empty($editData['isNew'])) {
+            $editData = $module->formEditData(['id' => $id] + $draftState['fields'], $editorLocale, true);
+        }
 
         if ($id > 0 && !empty($editData['isNew'])) {
             cms_admin_section_shell_flash('admin_alert', [
@@ -353,6 +378,7 @@ function cms_admin_pages_view_config(PagesModule $module, string $view, ?array $
                 'useEditorJs' => $useEditorJs,
                 'editData' => $editData,
                 'editGuard' => $editGuardState,
+                'draftState' => $draftState,
                 'postEditorApiUrl' => '/admin/post-editor-api',
                 'postEditorApiToken' => Security::instance()->generateToken('admin_post_editor'),
             ]),
@@ -465,14 +491,15 @@ $sectionPageConfig = [
                         $module,
                         'edit',
                         cms_admin_pages_build_inline_edit_data($module, $post),
-                        $targetLocale
+                        $targetLocale,
+                        localeSwitch: true
                     ),
                 ];
 
             case 'save':
                 $userId = Auth::instance()->getCurrentUser()->id ?? 0;
                 try {
-                    $result = $module->save($post, (int) $userId);
+                    $result = $module->saveFromEditor($post, (int) $userId);
                 } catch (\Throwable $e) {
                     // Unerwartete Fehler nicht als HTTP 500 enden lassen: Eingaben bleiben im Editor erhalten.
                     Logger::instance()->withChannel('admin.pages')->error('Seite konnte nicht gespeichert werden.', [
@@ -490,27 +517,58 @@ $sectionPageConfig = [
 
                 return [
                     'success' => false,
+                    'type' => (string) ($result['type'] ?? 'danger'),
                     'error' => (string) ($result['error'] ?? 'Seite konnte nicht gespeichert werden.'),
                     'details' => is_array($result['details'] ?? null) ? $result['details'] : [],
                     'render_inline' => true,
                     'editor_locale' => $editorLocale,
-                    'runtime_context' => cms_admin_pages_view_config($module, 'edit', cms_admin_pages_build_inline_edit_data($module, $post), $editorLocale, is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null),
+                    'runtime_context' => cms_admin_pages_view_config($module, 'edit', cms_admin_pages_build_inline_edit_data($module, $post, !empty($result['draft_stored'])), $editorLocale, is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null, $result),
+                ];
+
+            case 'edit_takeover':
+                // „Bearbeitung übernehmen“ ohne JavaScript; mit JavaScript macht das die Editor-API. Gespeichert wird dabei nichts.
+                $id = cms_admin_pages_normalize_positive_id($post['id'] ?? 0);
+                if ($id < 1 || !empty($module->getEditData($id)['isNew'])) {
+                    return ['success' => false, 'error' => 'Diese Seite ist nicht verfügbar.'];
+                }
+                EditLockService::getInstance()->takeOver(EditLockService::TYPE_PAGE, $id, (int) (Auth::instance()->getCurrentUser()->id ?? 0));
+
+                return [
+                    'success' => true,
+                    'message' => 'Du bearbeitest diese Seite jetzt. Deine Eingaben stehen unverändert im Editor und sind noch nicht gespeichert.',
+                    'render_inline' => true,
+                    'editor_locale' => $editorLocale,
+                    'runtime_context' => cms_admin_pages_view_config($module, 'edit', cms_admin_pages_build_inline_edit_data($module, $post), $editorLocale),
                 ];
 
             case 'copy_de_to_en':
+            case 'draft_discard':
+            case 'draft_revision':
+                // Nach einer Ablehnung bleiben die Eingaben im Editor stehen. Arbeitsfassung (4.5.0): verwerfen oder eine frühere Version hineinladen.
                 $id = cms_admin_pages_normalize_positive_id($post['id'] ?? ($_GET['id'] ?? 0));
                 if ($id < 1) {
-                    return ['success' => false, 'error' => 'Bitte die Seite zuerst speichern, bevor Inhalte nach EN kopiert werden.'];
+                    return ['success' => false, 'error' => $postAction === 'copy_de_to_en' ? 'Bitte die Seite zuerst speichern, bevor Inhalte nach EN kopiert werden.' : 'Ungültige Seiten-ID.'];
                 }
-
-                $userId = Auth::instance()->getCurrentUser()->id ?? 0;
-                $result = $module->copyGermanToEnglish($id, (int) $userId);
+                $userId = (int) (Auth::instance()->getCurrentUser()->id ?? 0);
+                $result = match ($postAction) {
+                    'copy_de_to_en' => $module->copyGermanToEnglish($id, $userId, $post),
+                    'draft_discard' => (new DraftEditor())->discard(new DraftKey('page', $id), $post, $userId),
+                    default => $module->loadRevisionIntoDraft($id, DraftEditor::revisionId($rawPostAction), $userId, $post),
+                };
                 if (!empty($result['success'])) {
-                    $result['editor_locale'] = 'en';
-                    $result['redirect_path'] = cms_admin_pages_target_url($id, 'en');
+                    $targetLocale = $postAction === 'copy_de_to_en' ? 'en' : $editorLocale;
+
+                    return ['editor_locale' => $targetLocale, 'redirect_path' => cms_admin_pages_target_url($id, $targetLocale)] + $result;
                 }
 
-                return $result;
+                return [
+                    'success' => false,
+                    'type' => (string) ($result['type'] ?? 'danger'),
+                    'error' => (string) ($result['error'] ?? ''),
+                    'render_inline' => true,
+                    'editor_locale' => $editorLocale,
+                    'runtime_context' => cms_admin_pages_view_config($module, 'edit', cms_admin_pages_build_inline_edit_data($module, $post), $editorLocale, null, !empty($result['draft_compare']) ? $result : null),
+                ];
 
             case 'delete':
             case 'trash':
