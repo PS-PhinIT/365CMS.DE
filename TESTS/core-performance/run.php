@@ -507,6 +507,82 @@ T::run('Folgeseiten einer Liste: nicht mehr Abfragen als die erste Seite', stati
 // blätterten nur im Browser darin; ?page wurde ignoriert, ältere Einträge waren unerreichbar. Die Kommentarliste war mit 200
 // Zeilen und je Aktion einem Inline-SVG 2,5 MB groß. Eine riesige Seitenzahl in der Benutzerliste (?page=1e20) ergab einen
 // Float-Offset (PHP 8.5: „not representable as an int“).
+/*
+ * Live-Audit 31.12.2026: Auf englischen Seiten suchte MenuLocalizer jeden Menülink ohne eigene Fassung einzeln als Hub-Site, je Menü erneut
+ * (26 zusätzliche Abfragen bei 17 Links). Die Zahl der Abfragen darf nicht von der Zahl der Links abhängen, die Ziele bleiben gleich.
+ */
+T::run('Menüs in weiteren Sprachen: Abfragen unabhängig von der Zahl der Links, Ziele richtig', static function () use ($base, $stats, $dbName, $siteDir): void {
+    $pdo = sitePdo($dbName);
+    $menus = $pdo->query("SELECT option_name, option_value FROM cms_settings WHERE option_name LIKE 'menu\\_%'")->fetchAll(\PDO::FETCH_KEY_PAIR);
+    $locales = $pdo->query("SELECT option_value FROM cms_settings WHERE option_name = 'content_additional_locales'")->fetchColumn();
+    $store = $pdo->prepare('UPDATE cms_settings SET option_value = ? WHERE option_name = ?');
+    $forget = static fn (): array => array_map('unlink', array_filter(glob($siteDir . '/cache/*') ?: [], 'is_file'));
+    $menu = static fn (array $paths): string => (string) json_encode(array_map(static fn (string $path): array => ['label' => 'Ziel ' . $path, 'url' => $path], $paths));
+
+    $insert = $pdo->prepare("INSERT INTO cms_site_tables (table_name, table_slug, description, columns_json, rows_json, settings_json, created_at, updated_at) VALUES (?, ?, '', '[]', '[]', ?, NOW(), NOW())");
+    $translate = $pdo->prepare("INSERT INTO cms_content_translations (site_id, entity_type, entity_id, locale, title, content_json, status, created_at, updated_at) VALUES (1, 'hub_site', ?, 'fr', '', ?, 'published', NOW(), NOW())");
+    $hubs = [];
+    for ($i = 1; $i <= 12; $i++) {
+        $insert->execute(['Menü-Hub ' . $i, 'menue-hub-' . $i, json_encode(['content_mode' => 'hub', 'hub_slug' => 'menue-hub-' . $i, 'hub_template' => 'general-it', 'hub_hero_title' => 'Hub ' . $i] + ($i % 2 === 1 ? ['hub_hero_title_en' => 'Hub no. ' . $i] : []))]);
+        $hubs[$i] = (int) $pdo->lastInsertId();
+        if ($i % 3 === 0) {
+            $translate->execute([$hubs[$i], json_encode([sha1('Hub ' . $i) => 'Hub numéro ' . $i])]);
+        }
+    }
+    // Englische Fassungen für ein Kategorie- und ein Schlagwortarchiv.
+    $english = $pdo->query("(SELECT id FROM cms_posts WHERE status = 'published' AND title_en IS NULL AND category_id = (SELECT id FROM cms_post_categories WHERE slug = 'kategorie-3') ORDER BY id LIMIT 20)
+        UNION (SELECT p.id FROM cms_posts p INNER JOIN cms_post_tag_rel r ON r.post_id = p.id INNER JOIN cms_post_tags t ON t.id = r.tag_id WHERE t.slug = 'schlagwort-5' AND p.status = 'published' AND p.title_en IS NULL ORDER BY p.id LIMIT 20)")->fetchAll(\PDO::FETCH_COLUMN);
+    T::check(count($english) >= 20, 'Beiträge für die englischen Archive vorhanden');
+    $pdo->exec('UPDATE cms_posts SET title_en = title, content_en = content WHERE id IN (' . implode(',', $english) . ')');
+    $pdo->prepare("INSERT INTO cms_settings (option_name, option_value, autoload) VALUES ('content_additional_locales', '[\"fr\"]', 1) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)")->execute();
+
+    try {
+        $small = ['/', '/blog', '/menue-hub-1', '/menue-hub-3', '/fehlt-1', '/fehlt-2'];
+        $large = array_merge($small, array_map(static fn (int $i): string => '/menue-hub-' . $i, range(2, 12)), array_map(static fn (int $i): string => '/fehlt-' . $i, range(3, 12)), ['/Menue-Hub-5']);
+        $counts = [];
+        foreach (['klein' => $small, 'groß' => $large] as $size => $paths) {
+            foreach (array_keys($menus) as $option) {
+                if ($option !== 'menu_custom_locations') {
+                    $store->execute([$menu($paths), $option]);
+                }
+            }
+            $forget();
+            foreach (['/blog', '/en', '/en/blog', '/en/category/kategorie-3', '/en/tag/schlagwort-5', '/en/authors', '/fr/blog'] as $path) {
+                request($base, $path, null, $stats, null);
+                $page = request($base, $path, null, $stats, 'm' . md5($size . $path));
+                T::same(200, $page['status'], $path . ' (' . $size . '): Status 200');
+                $counts[$path][$size] = budgetQuestions($page);
+                $repeats = array_filter(patterns($page['log']), static fn (int $count, string $pattern): bool => $count > 2 && preg_match('/site_tables|cms_pages|content_translations WHERE .*entity_id = /', $pattern) === 1, ARRAY_FILTER_USE_BOTH);
+                T::check($repeats === [], $path . ' (' . $size . '): keine Abfrage je Menülink', implode("\n", array_map(static fn (string $sql, int $n): string => $n . ' × ' . substr($sql, 0, 160), array_keys($repeats), $repeats)));
+                if ($size === 'klein' || !in_array($path, ['/en/blog', '/fr/blog'], true)) {
+                    continue;
+                }
+                $locale = substr($path, 1, 2);
+                for ($i = 1; $i <= 12; $i++) {
+                    $translated = $locale === 'en' ? $i % 2 === 1 : $i % 3 === 0;
+                    $found = preg_match_all('~href="(?:https?://[^/"]+)?(/(?:[a-z]{2}/)?menue-hub-' . $i . ')"~', $page['body'], $links);
+                    T::check($found > 0 && array_unique($links[1]) === [($translated ? '/' . $locale : '') . '/menue-hub-' . $i], $path . ': Hub-Site ' . $i . ($translated ? ' in der Sprache' : ' auf Deutsch') . ' verlinkt', implode(', ', array_unique($links[1])));
+                    T::check(!str_contains($page['body'], '/' . $locale . '/fehlt-' . $i . '"'), $path . ': unbekanntes Ziel ' . $i . ' bleibt unverändert');
+                }
+                T::check(str_contains($page['body'], ($locale === 'en' ? '/en' : '') . '/Menue-Hub-5"'), $path . ': andere Schreibweise des Slugs wie bisher aufgelöst');
+            }
+        }
+        foreach ($counts as $path => $count) {
+            T::same($count['klein'], $count['groß'], $path . ': gleich viele Abfragen mit 6 und 28 Links je Menü');
+        }
+        T::info('Abfragen mit großen Menüs: ' . implode(', ', array_map(static fn (string $path, array $count): string => $path . ' ' . $count['groß'], array_keys($counts), $counts)));
+    } finally {
+        foreach ($menus as $option => $value) {
+            $store->execute([$value, $option]);
+        }
+        $pdo->exec('UPDATE cms_posts SET title_en = NULL, content_en = NULL WHERE id IN (' . implode(',', $english) . ')');
+        $locales === false ? $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'content_additional_locales'") : $store->execute([$locales, 'content_additional_locales']);
+        $pdo->exec("DELETE FROM cms_content_translations WHERE entity_type = 'hub_site' AND entity_id IN (" . implode(',', $hubs) . ')');
+        $pdo->exec('DELETE FROM cms_site_tables WHERE id IN (' . implode(',', $hubs) . ')');
+        $forget();
+    }
+});
+
 T::run('Admin-Listen seitenweise auf dem Server: Seite 2, letzte Seite, Gesamtzahl, Seitengröße (Audit 4.3.6 PERF-03, PERF-13, CORE-13)', static function () use ($dbName, $base, $stats, $siteDir, &$jars): void {
     $pdo = sitePdo($dbName);
     $jar = $jars['admin'] ?? null;
