@@ -257,7 +257,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         if ($error !== null) {
             return ['success' => false, 'error' => $error];
         }
-        $change = $this->editor->clean($key->type, $key->id, $key->locale, self::toInput($key->type, $fields), $userId, fieldsOnly: true);
+        $change = $this->editor->clean($key->type, $key->id, $key->locale, self::toInput($key->type, $fields), $userId, fieldsOnly: true, draftContent: self::toInput($key->type, $accepted + $current)['content']);
         if ($change['error'] !== null) {
             return ['success' => false, 'error' => $change['error']];
         }
@@ -293,6 +293,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     public function apply(DraftChange $change): void
     {
         $key = $change->key;
+        // Nicht `whileUnchanged()`: Die Zeile hat statt einer Nummer Typ, Inhalt und Sprache.
         Transaction::run($this->db, function () use ($change, $key): void {
             // Zuerst sperren, dann lesen: So sieht der Vergleich, was ein anderer Prozess eben gespeichert hat.
             $this->db->get_var(

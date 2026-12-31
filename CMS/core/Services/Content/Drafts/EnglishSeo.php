@@ -38,6 +38,12 @@ final class EnglishSeo
         return self::encode(TranslationRepository::getInstance()->find($type, $id, 'en')['meta'] ?? []);
     }
 
+    /** Die Angaben stehen nicht in der Zeile des Inhalts; ihre Änderung soll das Veröffentlichen trotzdem bemerken. */
+    public static function withVersion(string $rowVersion, string $type, int $id): string
+    {
+        return $rowVersion !== '' ? $rowVersion . '.' . hash('crc32b', self::current($type, $id)) : '';
+    }
+
     /** @param array<string, mixed> $meta */
     public static function encode(array $meta): string
     {

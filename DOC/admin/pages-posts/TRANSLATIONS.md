@@ -90,9 +90,10 @@ sind dieselben wie bei [Beiträgen](POSTS.md#arbeitsfassung), mit diesen Untersc
 - Es gibt weder automatisches Speichern noch Bearbeitungssperre. Haben zwei Personen dieselbe Angabe geändert, fragt der Editor nach.
 - Ohne Freigaberecht lässt sich eine veröffentlichte Fassung nur als Arbeitsfassung ändern.
 - **In die Arbeitsfassung laden** ersetzt bei veröffentlichten Fassungen **Wiederherstellen**. Der Slug bleibt, ein Hinweis nennt den damaligen.
+- Blöcke eines Plugins, das gerade fehlt, bleiben in der Arbeitsfassung und beim Veröffentlichen erhalten.
 - Mit der Sprachfassung oder dem Inhalt verschwindet auch die Arbeitsfassung. Hat dein Fenster sie nicht gezeigt, lehnt der Server das Löschen ab.
 - **Veraltet** verschwindet erst mit dem Veröffentlichen. Die Übersicht zeigt „In Arbeitsfassung“.
-- **Englische SEO-Angaben** von Beiträgen und Seiten gehören zur Arbeitsfassung des Inhalts. Gibt es eine, landen sie dort und erscheinen, wenn
+- **Englische SEO-Angaben** von Beiträgen, Seiten und eigenen Einträgen gehören zur Arbeitsfassung des Inhalts. Gibt es eine, landen sie dort und erscheinen, wenn
   sie im Editor des Inhalts veröffentlicht wird.
 
 Aktionen: `_action=draft_discard` und `_action=draft_revision:<id>`; `delete` nimmt `draft_version` entgegen.

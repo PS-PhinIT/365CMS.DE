@@ -41,7 +41,7 @@
     "core/Services/Content/Types/ContentEntryController.php": 2,
     "core/Services/Content/Types/ContentEntryRepository.php": 9,
     "core/Services/Content/Types/ContentEntryRevisions.php": 4,
-    "core/Services/Content/Types/ContentEntryService.php": 26,
+    "core/Services/Content/Types/ContentEntryService.php": 22,
     "core/Services/Content/Types/ContentTypeRepository.php": 2,
     "core/Services/ContentLocalizationService.php": 3,
     "core/Services/Downloads/DownloadUsageService.php": 5,

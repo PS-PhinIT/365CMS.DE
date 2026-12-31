@@ -189,7 +189,7 @@ final class Ablauf
         $this->fenster[$i] = [
             'sprache' => $sprache, 'eigene' => [...($sprache === 'en' ? $this->englisch() : $this->art['texte']), ...$this->gemeinsam], 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
             'gesehen' => array_map(static fn (string $wert): array => [$wert => true], $zeigt),
-            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => $this->art['modul'] !== null ? EditLockService::getInstance()->version($this->key->type, $this->key->id) : ContentDraftService::getInstance()->providerFor($this->key)->rowVersion($this->key)]
+            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => ContentDraftService::getInstance()->providerFor($this->key)->formVersion($this->key)]
                 + ($this->key->locale !== '' ? ['type' => $this->key->type, 'locale' => $this->key->locale, 'status' => 'published'] : []),
         ];
         $this->uebernimm($i, $stand);

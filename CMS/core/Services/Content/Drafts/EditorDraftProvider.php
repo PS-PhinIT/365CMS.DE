@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
-use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
@@ -70,11 +69,6 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
         return $fields !== null ? $fields + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)] : null;
     }
 
-    public function describe(string $unit, array $values, ?array $before = null): string
-    {
-        return $unit === EnglishSeo::FIELD ? EnglishSeo::describe($values[$unit] ?? '') : parent::describe($unit, $values, $before);
-    }
-
     public function editorFields(DraftKey $key): ?array
     {
         return $this->module()->currentFields($key->id);
@@ -82,8 +76,12 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function rowVersion(DraftKey $key): string
     {
-        // Die englischen SEO-Angaben stehen nicht in der Zeile; ihre Änderung soll das Veröffentlichen trotzdem bemerken.
-        return EditLockService::getInstance()->version($this->type(), $key->id) . '.' . hash('crc32b', EnglishSeo::current($this->type(), $key->id));
+        return EnglishSeo::withVersion($this->formVersion($key), $this->type(), $key->id);
+    }
+
+    public function formVersion(DraftKey $key): string
+    {
+        return EditLockService::getInstance()->version($this->type(), $key->id);
     }
 
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
@@ -146,12 +144,7 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function apply(DraftChange $change): void
     {
-        Transaction::run($this->db, function () use ($change): void {
-            // Zuerst sperren, dann lesen: So sieht der Vergleich, was ein anderer Prozess eben gespeichert hat.
-            $this->db->get_var("SELECT id FROM {$this->db->getPrefix()}" . static::TABLE . ' WHERE id = ? FOR UPDATE', [$change->key->id]);
-            if ($change->rowVersion !== '' && $this->rowVersion($change->key) !== $change->rowVersion) {
-                throw new StaleContentException('Der Inhalt wurde inzwischen geändert.');
-            }
+        $this->whileUnchanged(static::TABLE, $change, function () use ($change): void {
             $save = self::save($change);
             $this->write($save);
             EnglishSeo::apply($this->type(), $change->key->id, $change->fields[EnglishSeo::FIELD] ?? null);

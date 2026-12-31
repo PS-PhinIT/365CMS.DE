@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
-use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
@@ -225,12 +224,7 @@ final class KbEntryDraftProvider extends AbstractDraftProvider
 
     public function apply(DraftChange $change): void
     {
-        Transaction::run($this->db, function () use ($change): void {
-            // Zuerst sperren, dann lesen: So sieht der Vergleich, was ein anderer Prozess eben gespeichert hat.
-            $this->db->get_var("SELECT id FROM {$this->db->getPrefix()}kb_entries WHERE id = ? FOR UPDATE", [$change->key->id]);
-            if ($change->rowVersion !== '' && $this->rowVersion($change->key) !== $change->rowVersion) {
-                throw new StaleContentException('Der Eintrag wurde inzwischen geändert.');
-            }
+        $this->whileUnchanged('kb_entries', $change, static function () use ($change): void {
             EntryEditorService::getInstance()->apply((array) $change->save);
         });
     }

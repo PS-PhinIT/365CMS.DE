@@ -271,7 +271,7 @@ final class ContentEntriesModule
     {
         $revision = (new ContentEntryRevisions())->find($key->id, $revisionId);
         if ($revision === null) {
-            return ['success' => false, 'error' => 'Diese Fassung gibt es nicht mehr.'];
+            return ['success' => false, 'error' => ContentDraftService::text('revision_missing')];
         }
         $custom = CustomFieldService::getInstance();
         $provider = ContentDraftService::getInstance()->providerFor($key);

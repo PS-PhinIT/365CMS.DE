@@ -69,12 +69,7 @@ $kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEn
         <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), $kbEditUrl) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
-        <?php foreach (array_column((array) $kbData['sections'], 'column') as $kbColumn): ?>
-            <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat ?>
-            <input type="hidden" name="<?= $kbE($kbColumn) ?>_original" value="<?= $kbE($kbV($kbColumn)) ?>">
-            <input type="hidden" name="<?= $kbE($kbColumn) ?>_untouched" value="">
-        <?php endforeach; ?>
-        <?php require __DIR__ . '/../partials/content-draft.php'; ?>
+        <?php $kbColumns = array_column((array) $kbData['sections'], 'column'); $draftLoaded = array_combine($kbColumns, array_map($kbV, $kbColumns)); require __DIR__ . '/../partials/content-draft.php'; ?>
     <?php endif; ?>
 
     <div class="row g-4">
@@ -182,12 +177,7 @@ $kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEn
                     <?php if ($draftState === null || !$draftState['readable']): ?>
                         <button type="submit" class="btn btn-primary ms-auto"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.save') ?></button>
                     <?php else: ?>
-                        <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
-                            <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary"><?= $kbE($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?></button>
-                            <?php if (!$hasDraft || $draftState['can_publish']): ?>
-                                <button type="submit" name="save_target" value="publish" class="btn btn-primary"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbE($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?></button>
-                            <?php endif; ?>
-                        </div>
+                        <?php $draftSave = ['inline' => true]; require __DIR__ . '/../partials/content-draft-save.php'; ?>
                     <?php endif; ?>
                 </div>
             </div>

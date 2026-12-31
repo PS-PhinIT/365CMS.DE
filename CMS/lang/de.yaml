@@ -2403,6 +2403,7 @@ default:
   "content_drafts.revision_loading": "Version wird geladen …"
   "content_drafts.revision_category": "Die damalige Kategorie gibt es nicht mehr. Die aktuelle bleibt."
   "content_drafts.revision_template": "Die damalige Seitenvorlage gibt es im aktiven Theme nicht. Die aktuelle bleibt."
+  "content_drafts.revision_missing": "Diese Version gibt es nicht mehr."
   "content_drafts.revision_scope": "Eine Version lädst du in die Arbeitsfassung, veröffentlicht ist sie damit noch nicht. Slug, Status und Termine bleiben, wie sie sind."
   "content_drafts.revision_slug": "Der damalige Slug „%s“ ist nicht übernommen. Der aktuelle bleibt."
   "content_drafts.translation_missing": "Diese Sprachfassung gibt es nicht mehr. Speichere deine Eingaben als neue Fassung."

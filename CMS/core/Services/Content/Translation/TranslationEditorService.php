@@ -29,6 +29,7 @@ use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\EditorJs\EditorJsSanitizer;
 use CMS\Services\EditorJsService;
 use CMS\Services\PermalinkService;
 use CMS\Services\RedirectService;
@@ -213,10 +214,11 @@ final class TranslationEditorService
      *
      * @param array<string, mixed> $input wie bei `save()`
      * @param bool $fieldsOnly nur Felder der Arbeitsfassung: Der Status bleibt, Freigaberecht und fehlenden Inhalt prüft erst die Veröffentlichung
+     * @param string|null $draftContent bisheriger Text der Arbeitsfassung, wenn die Eingaben zu einer gehören: Blöcke, deren Plugin gerade fehlt, bleiben
      * @return array{error:?string, type:string, id:int, locale:string, entity:array<string, mixed>, existing:?array<string, mixed>,
      *     values:array<string, mixed>, meta_only:bool, notice:string, old_path:string, path:string, user_id:int}
      */
-    public function clean(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null, bool $fieldsOnly = false): array
+    public function clean(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null, bool $fieldsOnly = false, ?string $draftContent = null): array
     {
         $entity = $this->entity($type, $id);
         if ($entity === null) {
@@ -244,7 +246,7 @@ final class TranslationEditorService
         if ($title === '') {
             return self::rejected('Bitte einen Titel angeben.');
         }
-        $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''));
+        $content = $this->cleanContent($type, $text('content'), (string) ($existing['content_json'] ?? ''), $draftContent);
         $status = ($fieldsOnly ? (string) ($existing['status'] ?? '') : $text('status')) === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
         $notice = '';
         if ($status === TranslationRepository::PUBLISHED && !$canPublish) {
@@ -503,20 +505,21 @@ final class TranslationEditorService
         return preg_match('#^https?://#i', $value) === 1 && filter_var($value, FILTER_VALIDATE_URL) !== false ? $value : '';
     }
 
-    private function cleanContent(string $type, string $submitted, string $stored): string
+    private function cleanContent(string $type, string $submitted, string $stored, ?string $draft = null): string
     {
         $submitted = trim($submitted);
-        if ($submitted === '' || $submitted === $stored) {
+        if ($submitted === '' || $submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
+        $known = $draft !== null ? [$stored, $draft] : [];
         if ($type === FeatureTranslation::KB_ENTRY) {
-            return FeatureTranslation::clean($submitted);
+            return FeatureTranslation::clean($submitted, $known);
         }
         if (!is_array(json_decode($submitted, true, 64))) {
             // Inhalt aus dem Klassischen Editor: in Blöcke überführen.
             $submitted = (string) json_encode(EditorJsContentNormalizer::normalize($submitted), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }
-        $clean = EditorJsService::getInstance()->sanitize($submitted);
+        $clean = $known !== [] ? (new EditorJsSanitizer())->sanitizeKeeping($submitted, $known) : EditorJsService::getInstance()->sanitize($submitted);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : '';

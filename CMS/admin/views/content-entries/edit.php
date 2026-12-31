@@ -97,12 +97,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
         <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId])) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
-        <?php foreach ($ceType->hasContent ? array_keys($ceLocales) : [] as $ceSuffix): ?>
-            <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat ?>
-            <input type="hidden" name="content<?= $ceSuffix ?>_original" value="<?= $ceE($ceEntry['content' . $ceSuffix] ?? '') ?>">
-            <input type="hidden" name="content<?= $ceSuffix ?>_untouched" value="">
-        <?php endforeach; ?>
-        <?php require __DIR__ . '/../partials/content-draft.php'; ?>
+        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; require __DIR__ . '/../partials/content-draft.php'; ?>
     <?php endif; ?>
     <?php if ($ceAiTasks !== []): ?>
         <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
@@ -172,10 +167,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
                         <div class="form-hint" id="entryDateHint">In der Zukunft: erscheint erst dann. Leer: Zeitpunkt der Veröffentlichung.</div>
                     </div>
                     <?php if ($draftState !== null && $draftState['readable']): ?>
-                        <?php if (!$hasDraft || $draftState['can_publish']): ?>
-                            <button type="submit" name="save_target" value="publish" class="btn btn-primary w-100"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $ceE($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?></button>
-                        <?php endif; ?>
-                        <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary w-100<?= !$hasDraft || $draftState['can_publish'] ? ' mt-2' : '' ?>"><?= $ceE($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?></button>
+                        <?php require __DIR__ . '/../partials/content-draft-save.php'; ?>
                     <?php else: ?>
                         <button type="submit" class="btn btn-primary w-100"<?= $ceIsTrash ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
                     <?php endif; ?>
@@ -242,13 +234,7 @@ require __DIR__ . '/../partials/content-workflow-form.php';
                                     <span class="text-secondary small">Aktuell</span>
                                 <?php elseif ($draftState !== null): ?>
                                     <?php if ($draftState['readable']): ?>
-                                        <details class="cms-draft-discard">
-                                            <summary class="btn btn-sm btn-outline-secondary" aria-label="<?= $ceE($draftText('button.load_revision') . ': ' . $ceDate($ceRevision['created_at'])) ?>"><?= $ceE($draftText('button.load_revision')) ?></summary>
-                                            <div class="cms-draft-discard__confirm">
-                                                <p class="mb-2"><?= $ceE($ceData['revision_question'] . ' ' . $draftText('revision_unsaved')) ?></p>
-                                                <button type="submit" class="btn btn-sm btn-primary" form="entryForm" name="_action" value="draft_revision:<?= (int) $ceRevision['id'] ?>" formnovalidate><?= $ceE($draftText('revision_confirm_button')) ?></button>
-                                            </div>
-                                        </details>
+                                        <?php $draftRevision = ['id' => $ceRevision['id'], 'label' => $ceDate($ceRevision['created_at']), 'question' => $ceData['revision_question'], 'form' => 'entryForm']; require __DIR__ . '/../partials/content-draft-revision.php'; ?>
                                     <?php endif; ?>
                                 <?php elseif (!$ceIsTrash): ?>
                                     <form method="post" action="<?= $ceE($ceRoute) ?>">

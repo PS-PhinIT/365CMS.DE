@@ -411,15 +411,8 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 </div>
                                 <div class="card-body d-flex flex-column gap-2">
                                     <?php if ($draftState !== null && $draftState['readable']): ?>
-                                        <?php if (!$hasDraft || $draftState['can_publish']): ?>
-                                            <?php // Nur bei einer öffentlichen Seite „veröffentlicht“ der Klick etwas; private übernehmen die Änderungen bloß. ?>
-                                            <button type="submit" name="save_target" value="publish" class="btn btn-primary w-100" id="pageSaveButton">
-                                                <?= htmlspecialchars($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?>
-                                            </button>
-                                        <?php endif; ?>
-                                        <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary w-100" id="pageDraftButton">
-                                            <?= htmlspecialchars($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?>
-                                        </button>
+                                        <?php // Nur bei einer öffentlichen Seite „veröffentlicht“ der Klick etwas; private übernehmen die Änderungen bloß. ?>
+                                        <?php $draftSave = ['id' => 'page']; require __DIR__ . '/../partials/content-draft-save.php'; ?>
                                     <?php else: ?>
                                         <button type="submit" name="_action" value="save" class="btn btn-primary w-100">
                                             <?= $isNew ? 'Seite erstellen' : 'Speichern' ?>
@@ -829,13 +822,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                         </div>
                                                     <?php endif; ?>
                                                     <?php if ($draftState !== null && $draftState['readable'] && (int) ($revision['id'] ?? 0) > 0): ?>
-                                                        <details class="cms-draft-discard mt-3">
-                                                            <summary class="btn btn-sm btn-outline-secondary" aria-label="<?= htmlspecialchars($draftText('button.load_revision') . ': ' . (string) ($revision['created_at_label'] ?? '')) ?>"><?= htmlspecialchars($draftText('button.load_revision')) ?></summary>
-                                                            <div class="cms-draft-discard__confirm">
-                                                                <p class="mb-2"><?= htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')) ?></p>
-                                                                <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?= (int) $revision['id'] ?>" formnovalidate><?= htmlspecialchars($draftText('revision_confirm_button')) ?></button>
-                                                            </div>
-                                                        </details>
+                                                        <div class="mt-3"><?php $draftRevision = ['id' => $revision['id'], 'label' => $revision['created_at_label'] ?? '', 'question' => $draftRevisionQuestion]; require __DIR__ . '/../partials/content-draft-revision.php'; ?></div>
                                                     <?php endif; ?>
                                                 </details>
                                             <?php endforeach; ?>

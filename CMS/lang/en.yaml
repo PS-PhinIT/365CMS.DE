@@ -2403,6 +2403,7 @@ default:
   "content_drafts.revision_loading": "Loading version …"
   "content_drafts.revision_category": "The category used back then no longer exists. The current one is kept."
   "content_drafts.revision_template": "The page template used back then does not exist in the active theme. The current one stays."
+  "content_drafts.revision_missing": "This version no longer exists."
   "content_drafts.revision_scope": "Loading a version puts it into the working copy; it is not published yet. Slug, status and dates stay as they are."
   "content_drafts.revision_slug": "The slug from back then, “%s”, was not restored. The current one stays."
   "content_drafts.translation_missing": "This translation no longer exists. Save your input as a new translation."

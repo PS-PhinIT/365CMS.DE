@@ -316,7 +316,7 @@ final class TranslationsModule
         if ($revisionId === 0) {
             $result = (new DraftEditor())->discard($key, $post, $this->userId);
         } elseif ($version === null) {
-            $result = ['success' => false, 'error' => 'Diese Version gibt es nicht mehr.'];
+            $result = ['success' => false, 'error' => ContentDraftService::text('revision_missing')];
         } else {
             $created = array_column($this->repository->revisions($type, $id, $locale), 'created_at', 'id')[$revisionId] ?? '';
             $slug = (string) ($version['slug'] ?? '');

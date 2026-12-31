@@ -394,11 +394,7 @@ foreach (['saving', 'saved', 'unchanged', 'conflict', 'loading', 'failed', 'miss
     $draftScriptTexts[$draftScriptText] = $draftText('js.' . $draftScriptText);
 }
 // Nur bei einem öffentlichen Beitrag „veröffentlicht“ der Klick etwas; geplante und private übernehmen die Änderungen bloß.
-$draftPublishLabel = $draftText('button.' . match (true) {
-    ($draftState['expired'] ?? false) => 'apply',
-    $draftState['live'] ?? true => 'publish',
-    default => 'apply',
-});
+$draftPublishLabel = \CMS\Services\Content\Drafts\DraftEditor::publishLabel($draftState ?? []);
 $draftRevisionQuestion = $draftState !== null ? \PostsModule::revisionQuestion($draftState['changes']) : '';
 $draftPublishedUrl = '';
 if ($draftState !== null && !$draftState['expired']) {
@@ -1191,13 +1187,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                             </div>
                                             <button type="button" class="btn btn-sm btn-outline-secondary cms-revision-list__compare" data-revision-compare="<?php echo $revisionId; ?>" aria-label="Revision vom <?php echo htmlspecialchars($revisionDateLabel, ENT_QUOTES); ?> vergleichen">Vergleichen</button>
                                             <?php if ($draftState !== null && $draftState['readable']): ?>
-                                                <noscript><details class="cms-draft-discard">
-                                                    <summary class="btn btn-sm btn-outline-secondary" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></summary>
-                                                    <div class="cms-draft-discard__confirm">
-                                                        <p class="mb-2"><?php echo htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')); ?></p>
-                                                        <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" formnovalidate><?php echo htmlspecialchars($draftText('revision_confirm_button')); ?></button>
-                                                    </div>
-                                                </details></noscript>
+                                                <noscript><?php $draftRevision = ['id' => $revisionId, 'label' => $revisionDateLabel, 'question' => $draftRevisionQuestion]; require __DIR__ . '/../partials/content-draft-revision.php'; ?></noscript>
                                             <?php endif; ?>
                                         </li>
                                     <?php endforeach; ?>

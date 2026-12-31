@@ -52,8 +52,6 @@ final class ContentEntryService
         'featured_image' => 'shared', 'custom_fields_json' => 'shared',
     ];
     private const CONTENT_FIELDS = ['content', 'content_en'];
-    /** Spalten, an denen das Formular erkennt, ob inzwischen jemand anderes gespeichert hat */
-    private const VERSION_COLUMNS = ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status', 'author_id', 'custom_fields_json', 'published_at'];
 
     private static ?self $instance = null;
 
@@ -93,7 +91,9 @@ final class ContentEntryService
      */
     public static function version(array $entry, bool $previous = false): string
     {
-        $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, self::VERSION_COLUMNS);
+        // Alles, was eine Fassung aufhebt, dazu Status, Person und Termin. Die Reihenfolge gehört zum Fingerabdruck.
+        $texts = array_diff(ContentEntryRevisions::FIELDS, ['custom_fields_json']);
+        $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...array_values($texts), 'status', 'author_id', 'custom_fields_json', 'published_at']);
 
         return $previous ? EditVersionGuard::previous($values, $entry['custom_fields_json'] ?? null) : EditVersionGuard::fingerprint($values, 'entry:' . (int) $entry['id']);
     }
@@ -262,8 +262,9 @@ final class ContentEntryService
         // einschaltet, während das Formular offen ist: Nur gesendete Felder zählen.
         $sent = static fn (bool $enabled, string $field): bool => $enabled && is_string($post[$field] ?? null);
         $stored = static fn (string $field): mixed => $existing[$field] ?? null;
-        $content = $sent($type->hasContent, 'content') ? $this->content($text('content'), $stored('content'), $draft !== null ? (string) ($draft['content'] ?? '') : null) : $stored('content');
-        $contentEn = $sent($type->hasContent, 'content_en') ? $this->content($text('content_en'), $stored('content_en'), $draft !== null ? (string) ($draft['content_en'] ?? '') : null) : $stored('content_en');
+        [$content, $contentEn] = array_map(fn (string $field): mixed => $sent($type->hasContent, $field)
+            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null)
+            : $stored($field), self::CONTENT_FIELDS);
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         $values = [
             'title' => $title,
@@ -321,7 +322,7 @@ final class ContentEntryService
             $this->logWarning('Hochgeladene Medien konnten nicht in den Zielordner verschoben werden.', (int) $change['id'], $e);
         }
 
-        $media = array_map(strval(...), array_intersect_key($values, ['content' => 1, 'content_en' => 1, 'featured_image' => 1]));
+        $media = array_map(strval(...), array_intersect_key($values, array_flip([...self::CONTENT_FIELDS, 'featured_image'])));
         if ($mediaMoved !== null && $media !== array_map(strval(...), array_intersect_key($change['values'], $media))) {
             $mediaMoved($media);
         }

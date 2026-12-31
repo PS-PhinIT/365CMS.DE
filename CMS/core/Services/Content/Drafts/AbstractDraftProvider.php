@@ -10,6 +10,7 @@ namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
 use CMS\Database;
+use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
@@ -126,6 +127,8 @@ abstract class AbstractDraftProvider implements DraftProvider
                 }
 
                 return implode("\n", $lines);
+            case EnglishSeo::FIELD:
+                return EnglishSeo::describe($values[$unit] ?? '');
             case 'robots_index':
             case 'robots_follow':
                 return ContentDraftService::text($text($unit) === '1' ? 'yes' : 'no');
@@ -191,6 +194,12 @@ abstract class AbstractDraftProvider implements DraftProvider
         return $this->currentFields($key);
     }
 
+    /** Stand der Zeile, den das Formular beim Speichern wieder nennt. Er weicht ab, wenn `rowVersion()` mehr umfasst, als das Formular zeigt. */
+    public function formVersion(DraftKey $key): string
+    {
+        return $this->rowVersion($key);
+    }
+
     public function currentVersion(DraftKey $key): string
     {
         $fields = $this->currentFields($key);
@@ -232,6 +241,25 @@ abstract class AbstractDraftProvider implements DraftProvider
         }
 
         return null;
+    }
+
+    /**
+     * Schreiben in einer Transaktion, sofern die Zeile noch dem geprüften Stand entspricht.
+     *
+     * @param string $table Tabelle ohne Präfix
+     * @param \Closure(): void $write
+     * @throws StaleContentException wenn sie inzwischen jemand geändert hat
+     */
+    protected function whileUnchanged(string $table, DraftChange $change, \Closure $write): void
+    {
+        Transaction::run($this->db, function () use ($table, $change, $write): void {
+            // Zuerst sperren, dann lesen: So sieht der Vergleich, was ein anderer Prozess eben gespeichert hat.
+            $this->db->get_var("SELECT id FROM {$this->db->getPrefix()}{$table} WHERE id = ? FOR UPDATE", [$change->key->id]);
+            if ($change->rowVersion !== '' && $this->rowVersion($change->key) !== $change->rowVersion) {
+                throw new StaleContentException('Der Inhalt wurde inzwischen geändert.');
+            }
+            $write();
+        });
     }
 
     /**

@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Auth;
-use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
@@ -67,8 +66,8 @@ final class EntryDraftProvider extends AbstractDraftProvider
         $names = array_keys($this->definition !== null ? ContentEntryService::fields($this->definition) : ContentEntryService::FIELDS);
         $image = in_array('featured_image', $names, true) ? ['featured_image_temp_path'] : [];
 
-        // Beide Sprachen stehen in einem Formular und werden zusammen gespeichert.
-        return ['de' => [], 'en' => [], 'shared' => [...array_values(array_diff($names, [CustomFieldService::COLUMN])), ...$image, ...ContentFormFields::CUSTOM]];
+        // Beide Sprachen stehen in einem Formular und werden zusammen gespeichert; nur die englischen SEO-Angaben fehlen darin.
+        return EnglishSeo::withField(['de' => [], 'en' => [], 'shared' => [...array_values(array_diff($names, [CustomFieldService::COLUMN])), ...$image, ...ContentFormFields::CUSTOM]]);
     }
 
     public function units(): array
@@ -125,6 +124,13 @@ final class EntryDraftProvider extends AbstractDraftProvider
 
     public function currentFields(DraftKey $key): ?array
     {
+        $fields = $this->editorFields($key);
+
+        return $fields !== null ? $fields + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)] : null;
+    }
+
+    public function editorFields(DraftKey $key): ?array
+    {
         $row = $this->row($key);
         if ($row === null) {
             return null;
@@ -141,6 +147,11 @@ final class EntryDraftProvider extends AbstractDraftProvider
     }
 
     public function rowVersion(DraftKey $key): string
+    {
+        return EnglishSeo::withVersion($this->formVersion($key), $this->type(), $key->id);
+    }
+
+    public function formVersion(DraftKey $key): string
     {
         $row = $this->row($key);
 
@@ -167,10 +178,14 @@ final class EntryDraftProvider extends AbstractDraftProvider
         if ($change['error'] !== null) {
             return ['success' => false, 'error' => $change['error']];
         }
+        $seo = EnglishSeo::clean($this->type(), $key->id, $post[EnglishSeo::FIELD]);
+        if (isset($seo['error'])) {
+            return ['success' => false, 'error' => $seo['error']];
+        }
         $files = ContentMediaPlacementService::getInstance();
         $change['relocate'] = array_intersect($files->temporaryFiles($post, $this->mediaType()), $files->temporaryFiles($current, $this->mediaType())) === [];
 
-        return new DraftChange($key, $this->cleaned($change, $accepted), (object) $change);
+        return new DraftChange($key, $this->cleaned($change, $accepted) + [EnglishSeo::FIELD => $seo['value']], (object) $change);
     }
 
     /**
@@ -247,13 +262,9 @@ final class EntryDraftProvider extends AbstractDraftProvider
 
     public function apply(DraftChange $change): void
     {
-        Transaction::run($this->db, function () use ($change): void {
-            // Zuerst sperren, dann lesen: So sieht der Vergleich, was ein anderer Prozess eben gespeichert hat.
-            $this->db->get_var("SELECT id FROM {$this->db->getPrefix()}content_entries WHERE id = ? FOR UPDATE", [$change->key->id]);
-            if ($change->rowVersion !== '' && $this->rowVersion($change->key) !== $change->rowVersion) {
-                throw new StaleContentException('Der Eintrag wurde inzwischen geändert.');
-            }
+        $this->whileUnchanged('content_entries', $change, function () use ($change): void {
             $this->proceed($change, ContentEntryService::getInstance()->apply($this->requireType(), (array) $change->save));
+            EnglishSeo::apply($this->type(), $change->key->id, $change->fields[EnglishSeo::FIELD] ?? null);
         });
     }
 

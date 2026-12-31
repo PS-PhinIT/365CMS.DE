@@ -377,7 +377,7 @@ final class DraftEditor
      */
     private function conflict(DraftKey $key, array $post, int $userId, array $controls = [], bool $saving = true): ?array
     {
-        $version = self::locks($key) ? null : (string) $this->drafts->providerFor($key)?->rowVersion($key);
+        $version = self::locks($key) ? null : self::formVersion($this->drafts->providerFor($key), $key);
 
         return EditLockService::getInstance()->draftConflict($key->locale === '' ? $key->type : EditLockService::TYPE_TRANSLATION, $key->id, $post, $userId, $controls, $saving, $version);
     }
@@ -386,6 +386,12 @@ final class DraftEditor
     private static function locks(DraftKey $key): bool
     {
         return $key->locale === '' && EditLockService::supports($key->type);
+    }
+
+    /** Stand des Inhalts, wie ihn ein eben geöffnetes Formular ohne Bearbeitungssperre nennt. */
+    private static function formVersion(?DraftProvider $provider, DraftKey $key): string
+    {
+        return (string) ($provider instanceof AbstractDraftProvider ? $provider->formVersion($key) : $provider?->rowVersion($key));
     }
 
     /** Sprache, zu der die Texte des Formulars zählen; leer, wenn die Fassung selbst nur eine hat. */
@@ -419,7 +425,7 @@ final class DraftEditor
         $base = self::text($post, EditLockService::FIELD_VERSION);
         $changed = static fn (): bool => self::locks($key)
             ? EditLockService::getInstance()->changedSince($key->type, $key->id, $base, $locale)
-            : $base !== '' && $base !== $provider->rowVersion($key);
+            : $base !== '' && $base !== self::formVersion($provider, $key);
         if (($merged['conflicts'] === [] && $others === []) || $changed()) {
             return $direct($form);
         }
@@ -776,7 +782,7 @@ final class DraftEditor
             $base = self::text($post, EditLockService::FIELD_VERSION);
             $provider = $this->drafts->providerFor($key);
 
-            return ContentLock::run($key->lockKey(), static fn (): array => $base === '' || $provider === null || $provider->rowVersion($key) === $base
+            return ContentLock::run($key->lockKey(), static fn (): array => $base === '' || $provider === null || self::formVersion($provider, $key) === $base
                 ? $direct()
                 : ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale_direct')]);
         }
@@ -890,6 +896,17 @@ final class DraftEditor
     }
 
     // ── Formular ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Beschriftung der Schaltfläche, die eine Arbeitsfassung veröffentlicht. Bei privaten, geplanten und abgelaufenen Inhalten wird damit
+     * nichts öffentlich.
+     *
+     * @param array<string, mixed> $state aus `state()`
+     */
+    public static function publishLabel(array $state): string
+    {
+        return ContentDraftService::text(($state['live'] ?? true) && empty($state['expired']) ? 'button.publish' : 'button.apply');
+    }
 
     /**
      * Eingaben für das erneute Anzeigen des Formulars. Vom Editor nur umgeschriebener Text gilt weiter als unbearbeitet, und mit

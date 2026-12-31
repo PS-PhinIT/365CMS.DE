@@ -6,6 +6,7 @@ declare(strict_types=1);
  * JavaScript aus; assets/js/post-editor/content-draft.js hält den Hinweis nach dem automatischen Speichern aktuell.
  *
  * Erwartet: $draftState aus DraftEditor::state() oder null; $draftPublishedUrl zur veröffentlichten Fassung, leer ohne öffentliche Seite.
+ * Optional $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
  */
 
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -83,6 +84,11 @@ $draftQuestion = static function (string $field, array $units, array $options) u
     <?php endforeach;
 };
 ?>
+<?php foreach ($draftLoaded ?? [] as $draftField => $draftValue): ?>
+    <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat (EditorJsAssetService) ?>
+    <input type="hidden" name="<?php echo $draftEscape($draftField); ?>_original" value="<?php echo $draftEscape($draftValue); ?>">
+    <input type="hidden" name="<?php echo $draftEscape($draftField . DraftEditor::UNTOUCHED); ?>" value="">
+<?php endforeach; ?>
 <input type="hidden" name="<?php echo DraftEditor::FIELD_VERSION; ?>" value="<?php echo $draftEscape($draftState['version']); ?>">
 <input type="hidden" name="<?php echo DraftEditor::FIELD_READ; ?>" value="<?php echo $draftEscape($draftState['read']); ?>">
 <input type="hidden" name="<?php echo DraftEditor::FIELD_CONTROLS; ?>" value="<?php echo $draftEscape($draftState['controls']); ?>">

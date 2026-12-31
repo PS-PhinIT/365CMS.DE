@@ -11,6 +11,7 @@ use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\Drafts\EnglishSeo;
 use CMS\Services\Content\Drafts\TranslationDraftProvider;
 use CMS\Services\Content\EditLockService;
+use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationMirror;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -32,7 +33,7 @@ $formular = static function (DraftKey $key, int $nutzer) use ($dienst): array {
     $stand = (new DraftEditor())->state($key, $nutzer) ?? throw new LogicException('Kein Editor');
 
     return ($stand['fields'] ?: $dienst->providerFor($key)->currentFields($key)) + ['type' => $key->type, 'id' => (string) $key->id, 'locale' => $key->locale, 'status' => 'published',
-        'draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'], 'edit_base_version' => $dienst->providerFor($key)->rowVersion($key), 'edit_session' => bin2hex(random_bytes(16))];
+        'draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'], 'edit_base_version' => $dienst->providerFor($key)->formVersion($key), 'edit_session' => bin2hex(random_bytes(16))];
 };
 $speichere = static fn (DraftKey $key, array $post): array => array_diff_key((new TranslationsModule())->save($key->type, $key->id, $key->locale, $post), ['runtime_context' => 1]);
 $arten = ['post/fr', 'page/fr', 'content_entry/fr', 'kb_entry/en', 'kb_entry/fr', 'download/en', 'download/fr'];
@@ -215,10 +216,32 @@ Fassung::teil('Abbruch nach dem Schreiben', static function () use ($dienst, $ad
     Fassung::pruefe($antwort['success'] && $gerufen === 1 && (int) $db->get_var("SELECT COUNT(*) FROM cms_redirect_rules WHERE source_path LIKE '%abbruch-alt%'") > 0, 'Bekanntgabe samt Weiterleitung nachgeholt', $antwort);
 });
 
+Fassung::teil('Unbekannte Blöcke', static function () use ($dienst, $admin, $arten, $speichere, $formular): void {
+    $fremd = ['id' => 'fremd00001', 'type' => 'pluginKarte', 'data' => ['ort' => 'Lyon', 'tief' => ['a' => [1, 2]]]];
+    $dokument = static fn (string $art, array ...$bloecke): string => str_starts_with($art, 'kb_entry')
+        ? FeatureTranslation::join(['content_notes' => (string) json_encode(['blocks' => $bloecke], JSON_UNESCAPED_SLASHES)])
+        : (string) json_encode(['time' => 1, 'blocks' => $bloecke, 'version' => '2.31.0'], JSON_UNESCAPED_SLASHES);
+    $absatz = static fn (string $text): array => ['id' => 'b000000001', 'type' => 'paragraph', 'data' => ['text' => $text]];
+    foreach ($arten as $art) {
+        $key = Fassung::inhalt($art, ['content' => $dokument($art, $fremd, $absatz('Alt'))]);
+        $feld = $key->type === 'kb_entry' ? 'section_content_notes' : 'content';
+        $einzeln = static fn (array ...$bloecke): string => (string) json_encode(['time' => 1, 'blocks' => $bloecke, 'version' => '2.31.0'], JSON_UNESCAPED_SLASHES);
+        $text = static fn (): string => (string) json_encode(Fassung::fassung($key), JSON_UNESCAPED_UNICODE);
+        $antwort = $speichere($key, ['save_target' => 'draft', $feld => $einzeln($fremd, $absatz('Neu <script>alert(1)</script>'))] + $formular($key, $admin));
+        $antwort = $speichere($key, ['save_target' => 'draft', $feld => $einzeln($fremd, $absatz('Neuer'), ['id' => 'neu0000001', 'type' => 'unterschieben', 'data' => ['x' => '1']])] + $formular($key, $admin));
+        Fassung::pruefe($antwort['success'] && !str_contains($text(), 'unterschieben'), "{$art}: ein neuer unbekannter Block wird nicht angenommen", $text());
+        $antwort = $speichere($key, ['save_target' => 'publish'] + $formular($key, $admin));
+        $inhalt = (string) Fassung::zeile($key)['content_json'];
+        $bloecke = json_decode($inhalt, true)['blocks'] ?? [];
+        Fassung::gleich([true, $fremd['type'], $fremd['data'], 'Neuer'], [$antwort['success'], $bloecke[0]['type'] ?? '', $bloecke[0]['data'] ?? null, $bloecke[1]['data']['text'] ?? ''], "{$art}: fremder Block bleibt bis zur Veröffentlichung");
+    }
+});
+
 Fassung::teil('Englische SEO-Angaben gehören zur Arbeitsfassung des Inhalts', static function () use ($dienst, $tabelle, $admin): void {
-    foreach (['post' => PostsModule::class, 'page' => PagesModule::class] as $typ => $modulklasse) {
+    foreach (['post', 'page', 'content_entry'] as $art) {
         $modul = new TranslationsModule();
-        $key = Fassung::inhalt($typ);
+        $key = Fassung::inhalt($art);
+        $typ = $key->type;
         TranslationMirror::getInstance()->sync($typ, $key->id);
         $seite = static fn (): array => $modul->editContext($typ, $key->id, 'en')['data'];
         $meta = static fn (): array => $tabelle->find($typ, $key->id, 'en')['meta'] ?? [];
@@ -237,8 +260,8 @@ Fassung::teil('Englische SEO-Angaben gehören zur Arbeitsfassung des Inhalts', s
         Fassung::pruefe(!$antwort['success'], "{$typ}: ungültige Adresse abgelehnt");
         $stand = (new DraftEditor())->state($key, $admin);
         Fassung::pruefe(str_contains((string) json_encode($stand['comparison'], JSON_UNESCAPED_UNICODE), 'SEO-Angaben (Englisch)'), "{$typ}: Editor zeigt den Unterschied");
-        $antwort = (new $modulklasse())->saveFromEditor(['id' => (string) $key->id, 'editor_locale' => 'de', 'save_target' => 'publish', 'draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'],
-            'edit_base_version' => EditLockService::getInstance()->version($typ, $key->id), 'edit_session' => bin2hex(random_bytes(8))] + (array) json_decode($stand['controls'], true) + $stand['fields'], $admin);
+        $antwort = Fassung::speichere($key, ['id' => (string) $key->id, 'editor_locale' => 'de', 'save_target' => 'publish', 'draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'],
+            'edit_base_version' => $dienst->providerFor($key)->formVersion($key), 'edit_session' => bin2hex(random_bytes(8))] + (array) json_decode($stand['controls'], true) + $stand['fields'], $admin);
         Fassung::gleich([true, 'Later', 'Nur Fassung', null], [$antwort['success'], $meta()['meta_title'] ?? null, Fassung::zeile($key)['title'], Fassung::fassung($key)], "{$typ}: mit dem Inhalt veröffentlicht");
     }
     // Englisch bisher nur in der Arbeitsfassung

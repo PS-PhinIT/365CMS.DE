@@ -23,7 +23,7 @@ $admin = Fassung::als('admin');
 $dienst = ContentDraftService::getInstance();
 $typ = Fassung::typ();
 \CMS\Services\RedirectService::getInstance();
-$tokens = static fn (DraftKey $key, int $nutzer): array => (static fn (array $stand): array => ['draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'], 'edit_base_version' => $dienst->providerFor($key)->rowVersion($key), 'edit_session' => bin2hex(random_bytes(16))])((new DraftEditor())->state($key, $nutzer));
+$tokens = static fn (DraftKey $key, int $nutzer): array => (static fn (array $stand): array => ['draft_version' => $stand['version'], 'draft_read' => $stand['read'], 'draft_controls' => $stand['controls'], 'edit_base_version' => $dienst->providerFor($key)->formVersion($key), 'edit_session' => bin2hex(random_bytes(16))])((new DraftEditor())->state($key, $nutzer));
 $tabelle = ['content_entry' => 'content_entries', 'kb_entry' => 'kb_entries'];
 $beide = static function (Closure $pruefung): void {
     foreach (['content_entry' => 'Eintrag', 'kb_entry' => 'Wissensdatenbank'] as $art => $name) {

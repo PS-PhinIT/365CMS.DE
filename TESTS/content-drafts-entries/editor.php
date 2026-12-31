@@ -40,7 +40,7 @@ $beide = static function (string $titel, Closure $pruefung): void {
 
 $beide('Schaltflächen je Zustand', static function (string $art) use ($neu, $anna, $oeffne, $site): void {
     $offen = $oeffne($art, $neu($art), $anna);
-    T::same(['Aktualisieren', 'Als Arbeitsfassung speichern'], $art === 'kb_entry' ? array_reverse($offen->kopf()) : $offen->kopf(), 'veröffentlicht ohne Fassung');
+    T::same(['Aktualisieren', 'Als Arbeitsfassung speichern'], $offen->kopf(), 'veröffentlicht ohne Fassung');
     T::check(str_contains($offen->html, 'id="contentDraftPanel" aria-labelledby="contentDraftTitle" hidden') && str_contains($offen->html, 'css/admin-editor-tools'), 'Hinweis verborgen, Stildatei geladen');
     $entwurf = $oeffne($art, $neu($art, $art === 'kb_entry' ? ['is_active' => 0] : ['status' => 'draft']), $anna);
     T::same(['Speichern'], $entwurf->kopf(), 'nicht öffentlich: wie bisher');
