@@ -141,7 +141,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 
 - [x] Spezifikation für 4.5.0 bis 4.5.2: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests ([v4/4.5-README.md](v4/4.5-README.md), 30.12.2026).
 - [x] Entscheidungen für 4.5.0: Freigabepflicht und Downloads (D45-51, D45-52, 30.12.2026).
-- [ ] Offene Fragen zu 4.5.1 bis 4.5.3 beantworten ([v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md#offen-für-den-betreiber)); Empfehlungen stehen dabei.
+- [x] Offene Fragen zu 4.5.1 bis 4.5.3 beantwortet (D45-58 bis D45-65, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
 - [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.3 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
 - [ ] 4.5: Redaktion und Zusammenarbeit, danach öffentliche Upload-Seite.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
