@@ -247,6 +247,16 @@ trait CMS_Importer_Service_Targets_Trait
             : [];
     }
 
+    /** Zum überschriebenen Inhalt wartet eine Arbeitsfassung (365CMS ab 4.5.0). @return list<string> */
+    private function draft_notices(string $type, int $id): array
+    {
+        $service = \CMS\Services\Content\Drafts\ContentDraftService::class;
+
+        return method_exists($service, 'countFor') && $service::getInstance()->countFor($type, [$id]) !== []
+            ? ['Zum überschriebenen Inhalt gibt es eine Arbeitsfassung; bitte dort prüfen, welcher englische Text gilt']
+            : [];
+    }
+
     /** @param list<string> $notices */
     private function add_notices(array $notices): void
     {

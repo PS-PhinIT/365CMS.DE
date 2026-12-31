@@ -20,7 +20,8 @@ appear in German. An internal menu link leads to the version in the visitor's la
 and stops at a monthly character limit. Results are drafts or unsaved suggestions; existing versions are never overwritten.
 
 The *glossary* fixes the translation of terms for the translation service and the AI translation. Texts can be exported as XLIFF 1.2
-for translation agencies and imported again; new versions become drafts, live texts are only replaced when explicitly chosen.
+for translation agencies and imported again; new versions become drafts. Translations of live texts go to the working copy (4.5.0); visitors see them only after publishing or when
+replacing live versions is explicitly chosen.
 
 ## Deutsch
 
@@ -179,8 +180,12 @@ gängigen Übersetzungsprogramme.
 - **Ausgeben:** je Inhaltsart und Sprache fehlende und veraltete oder alle Fassungen, höchstens 100 Inhalte je Datei. Im
   Übersetzungseditor gibt *Als XLIFF laden* einen einzelnen Inhalt aus. Enthalten sind Titel, Kurztext, Inhalt und SEO-Texte, ohne
   Programmcode, Adressen und Slugs.
-- **Einlesen:** Neue Fassungen werden Entwürfe. Öffentliche Fassungen und englische Texte veröffentlichter Inhalte ersetzt der Import
-  nur mit *Auch öffentliche Fassungen ersetzen* und dem Recht, den Inhalt zu veröffentlichen.
+- **Einlesen:** Neue Fassungen werden Entwürfe. Bei öffentlichen Fassungen und englischen Texten veröffentlichter Inhalte kommt die
+  Übersetzung in die [Arbeitsfassung](#arbeitsfassung-je-sprachfassung) (4.5.0), auch ohne Freigaberecht; Besucher sehen weiter den
+  bisherigen Text. Hat dort schon jemand dieselben Felder geändert, bleibt deren Text stehen und die Meldung nennt die Felder. Eine
+  erneut eingelesene Datei ersetzt den vorigen Import.
+- **Sofort öffentlich** wird ein Text nur mit *Auch öffentliche Fassungen ersetzen* und dem Recht, den Inhalt zu veröffentlichen. Eine
+  wartende Arbeitsfassung bleibt dabei erhalten.
 - Wurde der deutsche Text nach der Ausgabe geändert, werden diese Stellen gemeldet und die bisherige Übersetzung bleibt dort stehen.
   Die Fassung gilt dann weiter als veraltet. Blieben Texte dadurch deutsch, übernimmt der Import den Inhalt nur als neuen Entwurf,
   nie in eine vorhandene oder öffentliche Fassung.

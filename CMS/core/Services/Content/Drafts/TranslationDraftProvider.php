@@ -37,7 +37,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     /** Stand der deutschen Fassung, zu dem eine geladene ältere Version gehört; leer: Es gilt der heutige. Im Formular steht das Feld nicht. */
     public const SOURCE = 'source_state';
     /** Bis 4.4.5 nannten Versionen den Stand nicht. */
-    private const SOURCE_UNKNOWN = 'unknown';
+    public const SOURCE_UNKNOWN = 'unknown';
 
     private readonly TranslationEditorService $editor;
     private readonly TranslationRepository $repository;

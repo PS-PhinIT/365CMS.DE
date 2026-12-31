@@ -206,6 +206,42 @@ final class ContentDraftRepository
     }
 
     /**
+     * Anzahl der Fassungen je Inhalt, über alle Sprachen.
+     *
+     * @param list<int> $ids
+     * @return array<int, int> Nummer des Inhalts => Anzahl; Inhalte ohne Fassung fehlen
+     */
+    public function countFor(string $type, array $ids): array
+    {
+        $counts = [];
+        foreach (array_chunk(array_values(array_unique($ids)), 500) as $chunk) {
+            foreach ($this->db->get_results(
+                "SELECT entity_id, COUNT(*) AS n FROM {$this->table}
+                 WHERE site_id = 1 AND entity_type = ? AND status NOT IN (?, ?) AND entity_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ') GROUP BY entity_id',
+                [$type, ...ContentDraft::FINISHED, ...$chunk]
+            ) as $row) {
+                $counts[(int) $row->entity_id] = (int) $row->n;
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Fassungen der genannten Typen, für Vorgänge, die in jeder nach etwas suchen.
+     *
+     * @param list<string> $types
+     * @return list<array{id: int, type: string, entity_id: int, locale: string}>
+     */
+    public function listOf(array $types): array
+    {
+        return $types === [] ? [] : array_map(
+            static fn (object $row): array => ['id' => (int) $row->id, 'type' => (string) $row->entity_type, 'entity_id' => (int) $row->entity_id, 'locale' => (string) $row->locale],
+            $this->db->get_results("SELECT id, entity_type, entity_id, locale FROM {$this->table} WHERE site_id = 1 AND entity_type IN (" . implode(',', array_fill(0, count($types), '?')) . ') ORDER BY id', $types)
+        );
+    }
+
+    /**
      * Inhalte, deren Arbeitsfassung eigenen englischen Text enthält.
      *
      * @param list<int> $ids
@@ -268,7 +304,7 @@ final class ContentDraftRepository
         return $deleted;
     }
 
-    // ── Medien und Vorlagen ─────────────────────────────────────────────────────────────────────────────────────
+    // ── Medien, Vorlagen und Links ─────────────────────────────────────────────────────────────────────────────────────
 
     /**
      * Werte aller Fassungen eines Inhalts für den Verwendungsnachweis: Ein Bild, das nur in der Arbeitsfassung steht, wird gebraucht.
@@ -320,13 +356,14 @@ final class ContentDraftRepository
     }
 
     /**
-     * Medienadressen in Fassung und Ausgangsstand umstellen. Jeder Text wird einzeln ersetzt: Im JSON der Tabelle ist der Editor-Inhalt
+     * Adressen in Fassung und Ausgangsstand umstellen. Jeder Text wird einzeln ersetzt: Im JSON der Tabelle ist der Editor-Inhalt
      * doppelt maskiert. Die Marke ändert sich mit, damit ein gleichzeitiges Speichern den neuen Stand nicht mit dem alten überschreibt.
      *
      * @param \Closure(string): array{value: string, count: int, leftover: bool} $rewrite
-     * @return array{count: int, leftover: bool}
+     * @param list<string> $only nur diese Felder; leer: alle
+     * @return array{count: int, leftover: bool} `count` zählt beide Stände
      */
-    public function rewriteTexts(int $draftId, \Closure $rewrite): array
+    public function rewriteTexts(int $draftId, \Closure $rewrite, array $only = []): array
     {
         $row = $this->db->get_row("SELECT fields_json, base_json, version FROM {$this->table} WHERE id = ? LIMIT 1", [$draftId]);
         $count = 0;
@@ -337,7 +374,8 @@ final class ContentDraftRepository
             if (!is_array($values)) {
                 return ['count' => 0, 'leftover' => $row !== null];
             }
-            array_walk_recursive($values, static function (mixed &$value) use ($rewrite, &$count, &$leftover): void {
+            $chosen = $only === [] ? $values : array_intersect_key($values, array_flip($only));
+            array_walk_recursive($chosen, static function (mixed &$value) use ($rewrite, &$count, &$leftover): void {
                 if (is_string($value) && $value !== '') {
                     $result = $rewrite($value);
                     $value = $result['value'];
@@ -345,7 +383,7 @@ final class ContentDraftRepository
                     $leftover = $leftover || $result['leftover'];
                 }
             });
-            $columns[$column] = self::encode($values);
+            $columns[$column] = self::encode(array_replace($values, $chosen));
         }
         if ($count > 0 && $this->db->execute(
             "UPDATE {$this->table} SET fields_json = ?, base_json = ?, version = ? WHERE id = ? AND version = ?",

@@ -90,7 +90,7 @@ final class DownloadStatsService
                 'INSERT INTO ' . $repo->table('downloads_events') . ' (download_id, version_id, source_type, source_id, dedupe_hash, aggregated, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)',
                 [$downloadId, max(0, $versionId), (string) ($source['type'] ?? ''), (int) ($source['id'] ?? 0), $dedupeHash, date('Y-m-d H:i:s', $now)]
             );
-            $db->execute('UPDATE ' . $repo->table('downloads_items') . ' SET download_count = download_count + 1 WHERE id = ?', [$downloadId]);
+            $db->execute('UPDATE ' . $repo->table('downloads_items') . ' SET download_count = download_count + 1, updated_at = updated_at WHERE id = ?', [$downloadId]);
             if ($versionId > 0) {
                 $db->execute('UPDATE ' . $repo->table('downloads_versions') . ' SET download_count = download_count + 1 WHERE id = ?', [$versionId]);
             }

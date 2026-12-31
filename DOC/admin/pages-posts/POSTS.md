@@ -241,6 +241,8 @@ Seit 4.5.0 lassen sich Änderungen an veröffentlichten, geplanten und privaten 
 - „DE nach EN kopieren“ schreibt in die Arbeitsfassung, wenn es eine gibt, sonst in den Beitrag. Hat jemand die englischen Texte inzwischen geändert oder die Arbeitsfassung, die dein Editor zeigt, verworfen oder veröffentlicht, wird nicht kopiert; deine Eingaben bleiben im Editor. Das gilt auch für Entwürfe und solange eine andere Person den Beitrag bearbeitet. Der ersetzte englische Text eines Beitrags steht in den Versionen.
 - **Freigeben** im Bereich *Freigabe* gilt für die gespeicherte Fassung und geht erst, wenn du eine vorhandene Arbeitsfassung übernommen oder verworfen hast.
 - Neue Verweise auf Uploads, die noch keinem Inhalt zugeordnet sind (`articles/temp/`, `pages/temp/`, `hub-sites/temp/`, `events/temp/`), lehnt die Arbeitsfassung ab; erlaubt sind sie nur für die eigenen Beitragsbilder der Verwaltung in `articles/temp/`. Andere Ordner namens „temp“ sind nicht betroffen.
+- **Im Umfeld:** Bilder und Blockvorlagen, die nur in der Arbeitsfassung stehen, gelten als verwendet. Im Papierkorb bleibt sie erhalten, endgültiges Löschen entfernt sie. Exportpakete enthalten nur die gespeicherte Fassung, der Bericht nennt die Zahl der Arbeitsfassungen. Importe (Pakete, SEO-CSV, WordPress) schreiben in den Beitrag, lassen die Arbeitsfassung stehen und nennen sie im Bericht.
+- **Mitglieder:** Speichert ein Mitglied seinen Entwurf, kommen Angaben, die sein Formular nicht zeigt, aus der Arbeitsfassung der Redaktion, falls es eine gibt.
 
 Alles funktioniert ohne JavaScript. Die Eingabetaste in einem Textfeld speichert die Arbeitsfassung, sie veröffentlicht nicht.
 

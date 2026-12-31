@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Logger;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\ErrorReportService;
 use CMS\Services\Legal\AccessibilityStatementService;
 use CMS\Services\Legal\LegalTextContent;
@@ -586,7 +587,21 @@ class LegalSitesModule
             'warning'
         );
 
-        return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ aktualisiert';
+        return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ aktualisiert' . implode('', $this->draftDetails($pageId, '. '));
+    }
+
+    /** Hinweis, wenn zu einer eben überschriebenen Seite eine Arbeitsfassung wartet (4.5.0). @return list<string> */
+    private function draftDetails(int $pageId, string $label = ''): array
+    {
+        try {
+            $notice = $pageId > 0 ? ContentDraftService::getInstance()->waitingNotice('page', $pageId) : '';
+        } catch (\Throwable $e) {
+            // Die Seite ist schon gespeichert; ohne Hinweis ist sie es immer noch.
+            $this->logger->warning('Arbeitsfassung der Rechtstext-Seite ließ sich nicht prüfen.', ['page_id' => $pageId, 'exception' => $e->getMessage()]);
+            $notice = '';
+        }
+
+        return $notice !== '' ? [$label . $notice] : [];
     }
 
     private function publishArea(string $type, int $userId, bool $allowTemplateFallback): array
@@ -679,7 +694,7 @@ class LegalSitesModule
                         'warning'
                     );
 
-                    return ['success' => true, 'message' => $title . ' wurde aktualisiert.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->footerSyncDetails())];
+                    return ['success' => true, 'message' => $title . ' wurde aktualisiert.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->draftDetails($pageId), $this->footerSyncDetails())];
                 }
             }
 
@@ -716,7 +731,7 @@ class LegalSitesModule
                 'warning'
             );
 
-            return ['success' => true, 'message' => $title . ' wurde als Seite erstellt.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->footerSyncDetails())];
+            return ['success' => true, 'message' => $title . ' wurde als Seite erstellt.', 'page_id' => $pageId, 'details' => array_merge(['Seitentyp: ' . $type, 'Seiten-ID: ' . $pageId, $sourceDetail], $this->draftDetails($pageId), $this->footerSyncDetails())];
         } catch (\Throwable $e) {
 			return $this->failResult('legal.page.create_or_update_failed', 'Rechtstext-Seite konnte nicht erstellt oder aktualisiert werden.', $e);
         }
@@ -735,6 +750,7 @@ class LegalSitesModule
         $created = [];
         $publishedTypes = [];
         $skipped = [];
+        $waiting = [];
         foreach (array_keys(self::PAGE_CONFIG) as $type) {
             // Die Barrierefreiheitserklärung ist optional: nur aktualisieren, wenn sie schon als Seite existiert,
             // und unvollständige Angaben nicht zum Abbruch der übrigen Rechtstexte führen lassen.
@@ -747,6 +763,7 @@ class LegalSitesModule
                 if ($result['success']) {
                     $created[] = self::PAGE_CONFIG[$type]['title'];
                     $publishedTypes[] = $type;
+                    array_push($waiting, ...$this->draftDetails((int) ($result['page_id'] ?? 0), self::PAGE_CONFIG[$type]['title'] . ': '));
                 } else {
                     $skipped[] = self::PAGE_CONFIG[$type]['title'] . ': ' . (string) ($result['error'] ?? '');
                 }
@@ -766,6 +783,7 @@ class LegalSitesModule
 
             $created[] = self::PAGE_CONFIG[$type]['title'];
             $publishedTypes[] = $type;
+            array_push($waiting, ...$this->draftDetails((int) ($result['page_id'] ?? 0), self::PAGE_CONFIG[$type]['title'] . ': '));
         }
 
         $this->recordReview($publishedTypes, 'create_all_pages');
@@ -775,7 +793,8 @@ class LegalSitesModule
             'message' => 'Rechtstext-Seiten erstellt/aktualisiert: ' . implode(', ', $created) . '.',
             'details' => array_merge(
                 ['Bereiche: ' . count($created), 'Seiten: ' . implode(', ', $created)],
-                array_map(static fn (string $entry): string => 'Übersprungen – ' . $entry, $skipped)
+                array_map(static fn (string $entry): string => 'Übersprungen – ' . $entry, $skipped),
+                $waiting
             ),
         ];
     }

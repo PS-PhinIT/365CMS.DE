@@ -915,8 +915,10 @@ class PostsModule
             return $this->save($post, $userId);
         }
 
-        // Was das Mitgliederformular nicht zeigt, kommt aus der Zeile, in der Form, in der das Admin-Formular es schickt.
-        $stored = $this->rowFields((array) $existing);
+        // Was das Mitgliederformular nicht zeigt, kommt aus der Arbeitsfassung der Redaktion, wenn eine besteht (4.5.0), sonst aus der Zeile,
+        // in der Form, in der das Admin-Formular es schickt.
+        $draft = $this->memberDraftFields((array) $existing, $userId);
+        $stored = ($draft ?? []) + $this->rowFields((array) $existing);
         $keep = static function (string $key, mixed $value) use (&$post): void {
             if (!array_key_exists($key, $post)) {
                 $post[$key] = $value;
@@ -929,30 +931,31 @@ class PostsModule
         // Zusatzkategorien (Hauptkategorie kommt aus dem Formular).
         $primaryCategoryId = (int) ($post['category_id'] ?? 0);
         $keep('additional_category_ids', array_values(array_filter(
-            $this->getPostCategoryIds($id),
+            $draft !== null ? array_map(intval(...), (array) ($draft['additional_category_ids'] ?? [])) : $this->getPostCategoryIds($id),
             static fn(int $categoryId): bool => $categoryId !== $primaryCategoryId
         )));
 
         $dates = array_combine(['publish_date', 'publish_time'], ContentFormFields::splitDateTime($existing->published_at ?? null))
-            + array_combine(['content_updated_date', 'content_updated_time'], ContentFormFields::splitDateTime($existing->content_updated_at ?? null));
+            + array_combine(['content_updated_date', 'content_updated_time'], $draft !== null ? [(string) ($draft['content_updated_date'] ?? ''), (string) ($draft['content_updated_time'] ?? '')] : ContentFormFields::splitDateTime($existing->content_updated_at ?? null));
         foreach (array_filter($dates, static fn (string $value): bool => $value !== '') as $field => $value) {
             $keep($field, $value);
         }
 
         // Meta-Titel/-Beschreibung nur nachziehen, wenn sie bisher automatisch Titel/Auszug entsprachen.
-        $existingMetaTitle = trim((string) ($existing->meta_title ?? ''));
-        if ($existingMetaTitle !== '' && $existingMetaTitle !== trim((string) ($existing->title ?? ''))) {
+        $before = $draft ?? (array) $existing;
+        $existingMetaTitle = trim((string) ($before['meta_title'] ?? ''));
+        if ($existingMetaTitle !== '' && $existingMetaTitle !== trim((string) ($before['title'] ?? ''))) {
             $post['meta_title'] = $existingMetaTitle;
         }
-        $existingMetaDescription = trim((string) ($existing->meta_description ?? ''));
-        if ($existingMetaDescription !== '' && $existingMetaDescription !== trim((string) ($existing->excerpt ?? ''))) {
+        $existingMetaDescription = trim((string) ($before['meta_description'] ?? ''));
+        if ($existingMetaDescription !== '' && $existingMetaDescription !== trim((string) ($before['excerpt'] ?? ''))) {
             $post['meta_description'] = $existingMetaDescription;
         }
 
         // SEO-Metadaten (Canonical, Robots, Open Graph, Twitter, Schema, Sitemap) werden in save()
         // komplett aus $post neu geschrieben – Bestand übernehmen.
         try {
-            foreach (SEOService::getInstance()->getContentMeta('post', $id) as $key => $value) {
+            foreach (($draft !== null ? array_intersect_key($draft, array_flip(ContentFormFields::SEO)) : []) + SEOService::getInstance()->getContentMeta('post', $id) as $key => $value) {
                 $keep((string) $key, $value);
             }
             // Alle Angaben sind da: Meta-Titel und -Beschreibung dürfen Titel und Auszug folgen (4.4.6).
@@ -988,6 +991,25 @@ class PostsModule
         }
 
         return $result;
+    }
+
+    /**
+     * Felder der Arbeitsfassung zu einem Entwurf, abgeglichen mit der Zeile; null ohne Fassung. Solange der Beitrag öffentlich ist, bleibt sie
+     * außen vor: Das Mitglied veröffentlicht nichts, was die Redaktion noch zurückhält.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>|null
+     */
+    private function memberDraftFields(array $row, int $userId): ?array
+    {
+        if (!in_array((string) ($row['status'] ?? ''), [ContentStatus::DRAFT, ContentStatus::PENDING], true)) {
+            return null;
+        }
+        $drafts = ContentDraftService::getInstance();
+        $key = new DraftKey('post', (int) $row['id']);
+        $provider = $drafts->available() ? $drafts->providerFor($key) : null;
+
+        return $provider !== null ? $drafts->compare($key, $userId, null, $provider)['fields'] ?? null : null;
     }
 
     /**

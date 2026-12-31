@@ -60,6 +60,9 @@ final class UserDataEraser
         'feature_usage' => 'user_id',
         // 4.5.0: Arbeitsfassungen gehören zum Inhalt und bleiben; `editors_json` leert eraseDraftEditor().
         'content_drafts' => ['created_by', 'updated_by', 'submitted_by'],
+        // 4.5.0: Downloads und ihre Versionen bleiben, wer sie angelegt, geändert oder gelöscht hat, steht nicht mehr dabei.
+        'downloads_items' => ['created_by', 'updated_by', 'trashed_by'],
+        'downloads_versions' => 'created_by',
     ];
 
     /**
@@ -139,7 +142,9 @@ final class UserDataEraser
         foreach (self::NULLIFY as $table => $columns) {
             foreach ((array) $columns as $column) {
                 try {
-                    $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL WHERE ' . $column . ' = ?');
+                    // Der Download zeigt sein Änderungsdatum öffentlich; das Löschen eines Kontos ist keine Änderung.
+                    $keep = $table === 'downloads_items' ? ', updated_at = updated_at' : '';
+                    $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL' . $keep . ' WHERE ' . $column . ' = ?');
                     $statement->execute([$userId]);
                     $deleted[$table] = ($deleted[$table] ?? 0) + $statement->rowCount();
                 } catch (\PDOException) {

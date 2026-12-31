@@ -225,6 +225,11 @@ $insert = static function (string $table, array $values) use ($pdo): int {
 $row = static fn (string $type, int $id, string $locale): array => $pdo->query("SELECT * FROM cms_content_translations WHERE entity_type = '{$type}' AND entity_id = {$id} AND locale = '{$locale}'")->fetch(PDO::FETCH_ASSOC) ?: [];
 $export = static fn (array $query, ?string $jar = null): array => $site->request('/admin/translations?' . http_build_query(['action' => 'xliff'] + $query), $jar ?? $chef);
 $import = static fn (string $xml, array $post = [], ?string $jar = null): string => $action(['action' => 'import_xliff', 'xliff_file' => $upload($xml, 'rueck.xlf')] + $post, $jar);
+$draft = static function (string $type, int $id, string $locale) use ($pdo): ?array {
+    $row = $pdo->query("SELECT fields_json, source FROM cms_content_drafts WHERE entity_type = '{$type}' AND entity_id = {$id} AND locale = '{$locale}'")->fetch(PDO::FETCH_ASSOC);
+
+    return $row !== false ? json_decode($row['fields_json'], true) + ['quelle' => $row['source']] : null;
+};
 $texts = static fn (string $content): array => array_map(static fn (array $block): string => (string) ($block['data']['text'] ?? ''), json_decode($content, true)['blocks'] ?? []);
 $action(['action' => 'save_locales', 'locales' => ['fr', 'pt-br']]);
 
@@ -297,13 +302,15 @@ T::run('XLIFF: geänderte Quelle und kaputte Marken', static function () use ($p
     T::same($before, $row('post', $post, 'pt-br'), 'nichts geändert');
 });
 
-T::run('XLIFF: öffentliche Fassungen', static function () use ($pdo, $export, $import, $row, $post, $texts): void {
+T::run('XLIFF: öffentliche Fassungen', static function () use ($pdo, $export, $import, $row, $post, $draft): void {
     $pdo->exec("UPDATE cms_content_translations SET status = 'published', published_at = NOW() WHERE entity_type = 'post' AND entity_id = {$post} AND locale = 'pt-br'");
     $xml = txTranslate($export(['type' => 'post', 'id' => $post, 'locale' => 'pt-br'])['body'], static fn (string $text): string => 'P' . $text);
-    T::check(str_contains($import($xml), 'sofort öffentlich'), 'ohne Zustimmung nicht');
-    T::same('ZMandant einrichten', $row('post', $post, 'pt-br')['title'], 'unverändert');
-    $import($xml, ['live' => '1']);
-    T::same(['PMandant einrichten', 'published'], [$row('post', $post, 'pt-br')['title'], $row('post', $post, 'pt-br')['status']], 'mit Zustimmung ersetzt, bleibt veröffentlicht');
+    $before = $row('post', $post, 'pt-br');
+    T::check(str_contains($import($xml), 'Eine Übersetzung übernommen. Sie steht in der Arbeitsfassung. Besucher sehen weiter den bisherigen Text'), 'ohne Zustimmung in die Arbeitsfassung (4.5.0)');
+    T::same($before, $row('post', $post, 'pt-br'), 'öffentlich unverändert');
+    T::same(['PMandant einrichten', 'import', null], [$draft('post', $post, 'pt-br')['title'] ?? null, $draft('post', $post, 'pt-br')['quelle'] ?? null, $draft('post', $post, '')], 'eigene Fassung der Sprache, Quelle Import');
+    T::check(str_contains($import(str_replace('>PMandant', '>QMandant', $xml), ['live' => '1']), 'Dazu gibt es eine Arbeitsfassung.'), 'Hinweis auf die wartende Fassung');
+    T::same(['QMandant einrichten', 'published'], [$row('post', $post, 'pt-br')['title'], $row('post', $post, 'pt-br')['status']], 'mit Zustimmung ersetzt, bleibt veröffentlicht');
     T::check((int) $pdo->query("SELECT COUNT(*) FROM cms_content_translation_revisions WHERE entity_type = 'post' AND entity_id = {$post}")->fetchColumn() >= 2, 'Versionen gesichert');
 });
 
@@ -311,7 +318,7 @@ $page = $insert('pages', ['title' => 'Über uns', 'slug' => 'ueber-uns', 'excerp
 $type = $insert('content_types', ['slug' => 'referenzen', 'label' => 'Referenzen', 'settings_json' => '{}', 'route_prefix' => 'referenzen']);
 $entry = $insert('content_entries', ['content_type_id' => $type, 'title' => 'Referenz eins', 'slug' => 'eins', 'excerpt' => 'Kurz gesagt', 'content' => $json('Eintrag <b>eins</b>'), 'status' => 'published', 'author_id' => 1, 'published_at' => '2026-01-01 10:00:17']);
 
-T::run('XLIFF: Englisch in den Spalten', static function () use ($pdo, $export, $import, $row, $post, $page, $entry, $texts, $site): void {
+T::run('XLIFF: Englisch in den Spalten', static function () use ($pdo, $export, $import, $row, $post, $page, $entry, $texts, $site, $draft): void {
     $column = static fn (string $table, int $id): array => $pdo->query("SELECT * FROM cms_{$table} WHERE id = {$id}")->fetch(PDO::FETCH_ASSOC);
     $upper = static fn (string $xml): string => txTranslate($xml, static fn (string $text): string => 'E' . $text);
     $result = $import($upper($export(['type' => 'post', 'id' => $post, 'locale' => 'en'])['body']));
@@ -324,8 +331,9 @@ T::run('XLIFF: Englisch in den Spalten', static function () use ($pdo, $export, 
 
     foreach (['page' => ['pages', $page], 'content_entry' => ['content_entries', $entry]] as $type => [$table, $id]) {
         $xml = $upper($export(['type' => $type, 'id' => $id, 'locale' => 'en'])['body']);
-        T::check(str_contains($import($xml), 'sofort öffentlich') && (string) $column($table, $id)['title_en'] === '', $type . ': veröffentlicht, ohne Zustimmung nicht');
         $before = $column($table, $id);
+        T::check(str_contains($import($xml), 'Sie steht in der Arbeitsfassung.') && $column($table, $id) === $before, $type . ': veröffentlicht, ohne Zustimmung in die Arbeitsfassung (4.5.0)');
+        T::same(['E' . $before['title'], $before['title'], 'import'], [$draft($type, $id, '')['title_en'] ?? null, $draft($type, $id, '')['title'] ?? null, $draft($type, $id, '')['quelle'] ?? null], $type . ': englischer Text in der Fassung des Inhalts');
         T::check(str_contains($import($xml, ['live' => '1']), 'Eine Übersetzung übernommen.'), $type . ': übernommen');
         $after = $column($table, $id);
         T::same('E' . $before['title'], $after['title_en'], $type . ': Titel');

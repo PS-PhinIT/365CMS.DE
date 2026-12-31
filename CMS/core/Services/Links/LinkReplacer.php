@@ -2,6 +2,9 @@
 /**
  * Einen Link in allen Beiträgen, Seiten, Einträgen und Vorlagen ersetzen (4.4.0, V44-15), mit Vorschau und je Inhalt einer Revision.
  *
+ * Arbeitsfassungen (4.5.0) ziehen mit, auch in Inhalten, die den Link veröffentlicht nicht mehr haben: Sonst brächte ihn die nächste
+ * Veröffentlichung zurück. Ersetzt wird in der Fassung und in ihrem Ausgangsstand, damit der Abgleich darin keinen Widerspruch sieht.
+ *
  * Tabellen, Hub-Sites, Menüs und Glossar haben keine Revisionen; dort ändert man den Link im jeweiligen Editor.
  *
  * @package CMSv2\Core\Services\Links
@@ -16,6 +19,10 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Content\ContentLock;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentEntryRepository;
@@ -69,6 +76,20 @@ final class LinkReplacer
             }
         }
 
+        $hash = $this->hashOf($targetId);
+        foreach ($this->drafts() as $draft) {
+            $counts = [];
+            foreach ($this->draftTexts($draft) as $field => $value) {
+                $locale = $draft['locale'] !== '' ? $draft['locale'] : (DraftFields::isEnglish($field) ? 'en' : 'de');
+                $counts[$locale] = ($counts[$locale] ?? 0) + $this->replaceIn($value, $hash, $newUrl)[1];
+            }
+            foreach (array_filter($counts) as $locale => $count) {
+                $source = $this->sources->load($draft['type'], $draft['entity_id']);
+                $rows[] = ['label' => sprintf('%s (Arbeitsfassung)', LinkSources::label($draft['type'])), 'title' => (string) ($source['title'] ?? ''), 'locale' => (string) $locale, 'edit_url' => (string) ($source['edit_url'] ?? ''), 'count' => $count];
+                $total += $count;
+            }
+        }
+
         return ['total' => $total, 'rows' => $rows, 'manual' => $manual];
     }
 
@@ -94,13 +115,24 @@ final class LinkReplacer
             if (!isset(LinkSources::REPLACEABLE[$type])) {
                 continue;
             }
-            $changes = $this->changes($type, $id, $targetId, $newUrl);
-            if ($changes === []) {
-                continue;
-            }
+            // Dieselben Sperren wie Speichern und Veröffentlichen: Gelesen und geschrieben wird ohne fremde Änderung dazwischen.
+            $locks = $type === 'reusable_block' ? [] : array_map(
+                static fn (array $usage): string => (new DraftKey($type, $id, in_array($usage['locale'], ['', 'de', 'en'], true) ? '' : (string) $usage['locale']))->lockKey(),
+                $usages
+            );
             try {
-                $this->store($type, $id, $changes, $userId);
-                $replaced += array_sum(array_column($changes, 'count'));
+                $count = ContentLock::runMany($locks, function () use ($type, $id, $targetId, $newUrl, $userId): int {
+                    $changes = $this->changes($type, $id, $targetId, $newUrl);
+                    if ($changes !== []) {
+                        $this->store($type, $id, $changes, $userId);
+                    }
+
+                    return array_sum(array_column($changes, 'count'));
+                }, static fn (): never => throw new \RuntimeException('Der Inhalt wird gerade gespeichert.'));
+                if ($count === 0) {
+                    continue;
+                }
+                $replaced += $count;
                 $contents++;
             } catch (\Throwable $e) {
                 Logger::instance()->withChannel('seo')->error('Link konnte nicht ersetzt werden.', ['type' => $type, 'id' => $id, 'exception' => $e->getMessage()]);
@@ -108,16 +140,26 @@ final class LinkReplacer
             }
             $this->links->indexSource($type, $id, true);
         }
-        if ($contents > 0) {
-            AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'seo.links.replaced', 'Link in Inhalten ersetzt.', 'link', $targetId, ['from' => $target['url'], 'to' => $newUrl, 'contents' => $contents, 'links' => $replaced, 'user_id' => $userId]);
+        [$drafts, $failedDrafts] = $this->replaceInDrafts($this->hashOf($targetId), $newUrl);
+        array_push($failed, ...$failedDrafts);
+        if ($contents + $drafts > 0) {
+            AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'seo.links.replaced', 'Link in Inhalten ersetzt.', 'link', $targetId, ['from' => $target['url'], 'to' => $newUrl, 'contents' => $contents, 'links' => $replaced, 'drafts' => $drafts, 'user_id' => $userId]);
         }
         if ($failed !== []) {
             return ['success' => false, 'error' => sprintf('In %d Inhalten ersetzt. Nicht gespeichert: %s.', $contents, implode(', ', array_slice($failed, 0, 5)))];
         }
 
-        return $contents === 0
-            ? ['success' => false, 'error' => 'In Beiträgen, Seiten, Einträgen und Vorlagen kommt dieser Link nicht mehr vor.']
-            : ['success' => true, 'message' => sprintf('%s in %s ersetzt. Die vorherige Fassung steht in den Revisionen.', $replaced === 1 ? 'Ein Link' : $replaced . ' Links', $contents === 1 ? 'einem Inhalt' : $contents . ' Inhalten')];
+        $draftNote = match ($drafts) {
+            0 => '',
+            1 => 'Auch in einer Arbeitsfassung ersetzt.',
+            default => sprintf('Auch in %d Arbeitsfassungen ersetzt.', $drafts),
+        };
+
+        return match (true) {
+            $contents + $drafts === 0 => ['success' => false, 'error' => 'In Beiträgen, Seiten, Einträgen und Vorlagen kommt dieser Link nicht mehr vor.'],
+            $contents === 0 => ['success' => true, 'message' => $draftNote],
+            default => ['success' => true, 'message' => trim(sprintf('%s in %s ersetzt. Die vorherige Fassung steht in den Revisionen.', $replaced === 1 ? 'Ein Link' : $replaced . ' Links', $contents === 1 ? 'einem Inhalt' : $contents . ' Inhalten') . ' ' . $draftNote)],
+        };
     }
 
     /** @return list<array{0: string, 1: int, 2: list<array<string, mixed>>}> */
@@ -136,22 +178,13 @@ final class LinkReplacer
     /** @return array<string, array{count: int, fields: array<string, string>}> je Sprache die geänderten Felder */
     private function changes(string $type, int $id, int $targetId, string $newUrl): array
     {
-        $hash = (string) ($this->links->find($targetId)['url_hash'] ?? '');
+        $hash = $this->hashOf($targetId);
         $changes = [];
         foreach ($this->sources->load($type, $id)['parts'] ?? [] as $part) {
             if ($part['mode'] !== LinkWalker::CONTENT) {
                 continue;
             }
-            $count = 0;
-            $value = LinkSources::walk($part['value'], $part['mode'], static function (string $url) use ($hash, $newUrl, &$count): ?string {
-                if (LinkCheckService::target($url)?->hash() !== $hash) {
-                    return null;
-                }
-                $count++;
-                $anchor = (string) strstr($url, '#');
-
-                return str_contains($newUrl, '#') ? $newUrl : $newUrl . $anchor;
-            });
+            [$value, $count] = $this->replaceIn($part['value'], $hash, $newUrl);
             if ($count > 0) {
                 $changes[$part['locale']] ??= ['count' => 0, 'fields' => []];
                 $changes[$part['locale']]['count'] += $count;
@@ -160,6 +193,97 @@ final class LinkReplacer
         }
 
         return $changes;
+    }
+
+    private function hashOf(int $targetId): string
+    {
+        return (string) ($this->links->find($targetId)['url_hash'] ?? '');
+    }
+
+    /** @return array{0: string, 1: int} neuer Text und Zahl der ersetzten Links */
+    private function replaceIn(string $value, string $hash, string $newUrl): array
+    {
+        $count = 0;
+        $value = LinkSources::walk($value, LinkWalker::CONTENT, static function (string $url) use ($hash, $newUrl, &$count): ?string {
+            if ($hash === '' || LinkCheckService::target($url)?->hash() !== $hash) {
+                return null;
+            }
+            $count++;
+            $anchor = (string) strstr($url, '#');
+
+            return str_contains($newUrl, '#') ? $newUrl : $newUrl . $anchor;
+        });
+
+        return [$value, $count];
+    }
+
+    // ── Arbeitsfassungen (4.5.0) ────────────────────────────────────────────
+
+    /** @return list<array{id: int, type: string, entity_id: int, locale: string}> Fassungen von Inhalten außerhalb des Papierkorbs */
+    private function drafts(): array
+    {
+        if (!ContentDraftRepository::available($this->db)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            (new ContentDraftRepository($this->db))->listOf(array_values(array_diff(array_keys(LinkSources::REPLACEABLE), ['reusable_block']))),
+            fn (array $draft): bool => $this->sources->load($draft['type'], $draft['entity_id']) !== null
+        ));
+    }
+
+    /** @return list<string> Felder, in denen auch die veröffentlichte Fassung ersetzt wird */
+    private static function draftFields(string $type, string $locale): array
+    {
+        return $locale !== '' ? ['content', 'excerpt'] : array_merge(...array_values(LinkSources::REPLACEABLE[$type]));
+    }
+
+    /** @param array{id: int, type: string, entity_id: int, locale: string} $draft @return array<string, string> Feld => Text */
+    private function draftTexts(array $draft): array
+    {
+        $fields = json_decode((string) $this->db->get_var("SELECT fields_json FROM {$this->db->getPrefix()}" . ContentDraftRepository::TABLE . ' WHERE id = ?', [$draft['id']]), true);
+
+        return array_filter(array_intersect_key(is_array($fields) ? $fields : [], array_flip(self::draftFields($draft['type'], $draft['locale']))), is_string(...));
+    }
+
+    /** @return array{0: int, 1: list<string>} geänderte Fassungen und Titel der Inhalte, bei denen es nicht ging */
+    private function replaceInDrafts(string $hash, string $newUrl): array
+    {
+        $changed = 0;
+        $failed = [];
+        $rewrite = function (string $value) use ($hash, $newUrl): array {
+            [$new, $count] = $this->replaceIn($value, $hash, $newUrl);
+
+            return ['value' => $new, 'count' => $count, 'leftover' => false];
+        };
+        foreach ($this->drafts() as $draft) {
+            try {
+                $result = ContentLock::run(
+                    (new DraftKey($draft['type'], $draft['entity_id'], $draft['locale']))->lockKey(),
+                    function () use ($draft, $rewrite): array {
+                        // Die Medienumstellung schreibt ohne diese Sperre; kommt sie dazwischen, gilt der neue Stand.
+                        for ($try = 1; $try <= 3; $try++) {
+                            $result = (new ContentDraftRepository($this->db))->rewriteTexts($draft['id'], $rewrite, self::draftFields($draft['type'], $draft['locale']));
+                            if (!$result['leftover']) {
+                                break;
+                            }
+                        }
+
+                        return $result;
+                    },
+                    static fn (): array => ['count' => 0, 'leftover' => true]
+                );
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('seo')->error('Link konnte in einer Arbeitsfassung nicht ersetzt werden.', $draft + ['exception' => $e->getMessage()]);
+                $result = ['count' => 0, 'leftover' => true];
+            }
+            $changed += $result['count'] > 0 ? 1 : 0;
+            if ($result['leftover']) {
+                $failed[] = sprintf('%s (Arbeitsfassung)', (string) ($this->sources->load($draft['type'], $draft['entity_id'])['title'] ?? '#' . $draft['entity_id']));
+            }
+        }
+
+        return [$changed, $failed];
     }
 
     /** @param array<string, array{count: int, fields: array<string, string>}> $changes */

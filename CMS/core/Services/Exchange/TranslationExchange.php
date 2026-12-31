@@ -109,6 +109,11 @@ final class TranslationExchange
                 $slug = ExchangeSupport::slug(is_string($record['slug'] ?? null) ? $record['slug'] : '', '');
                 $content = is_string($record['content'] ?? null) && $record['content'] !== '' ? ExchangeSupport::rewriteMedia($record['content'], $context) : '';
                 $content = $type === FeatureTranslation::KB_ENTRY ? FeatureTranslation::clean($content) : ($content !== '' ? ExchangeSupport::editorJson($content) : '');
+                $existing = $repository->find($type, $id, $locale);
+                if ($existing !== null) {
+                    // Die ersetzte Fassung bleibt als Version, wie beim Speichern im Editor (4.5.0).
+                    $repository->addRevision($type, $id, $locale, TranslationEditorService::snapshot($existing), max(0, $context->userId));
+                }
                 $repository->save($type, $id, $locale, [
                     'scope_id' => $scopeId,
                     // Belegte Adresse: Die Fassung nutzt dann den deutschen Slug.

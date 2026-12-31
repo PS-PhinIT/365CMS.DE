@@ -87,6 +87,7 @@ Die Textfelder des Cookie-Managers (Bannertext, Matomo-Hinweis, Dienstbeschreibu
 
 ### Verwendung im System
 
+- Hat die Seite eine Arbeitsfassung, bleibt sie beim Erzeugen bestehen und die Meldung nennt sie. Wurde derselbe Inhalt dort geändert, fragt der Editor vor dem Veröffentlichen nach (4.5.0).
 - Die Seiten-IDs werden im Footer des Themes und auf den CMS-Login-Seiten verlinkt. Der Checkout verwendet eigene Einstellungen (`terms_page_id`, `cancellation_page_id` in den Paketeinstellungen, siehe [../subscription/PACKAGES.md](../subscription/PACKAGES.md)).
 - Nach Änderungen an eingesetzten Diensten (z. B. neues Tracking) Profil aktualisieren, Text im Editor neu erzeugen oder anpassen, prüfen, Haken setzen und die Seite aktualisieren.
 

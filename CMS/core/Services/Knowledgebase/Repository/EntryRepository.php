@@ -8,6 +8,7 @@ use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
@@ -1070,7 +1071,7 @@ final class EntryRepository
     public function importPresetEntries(array $entries, string $packageKey = ''): array
     {
         if ($entries === []) {
-            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0, 'duplicates' => 0];
+            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0, 'duplicates' => 0, 'drafts' => 0];
         }
 
         $normalizedEntries = [];
@@ -1104,6 +1105,7 @@ final class EntryRepository
         $existingEntries = $this->getExistingEntriesBySlug($slugs);
         $created = 0;
         $updated = 0;
+        $updatedIds = [];
         $skipped = 0;
         $errors = 0;
 
@@ -1121,6 +1123,7 @@ final class EntryRepository
 
                 if ((bool) ($result['success'] ?? false)) {
                     ++$updated;
+                    $updatedIds[] = (int) ($existingEntry['id'] ?? 0);
                     continue;
                 }
 
@@ -1152,6 +1155,8 @@ final class EntryRepository
             'skipped' => $skipped,
             'errors' => $errors,
             'duplicates' => $duplicates,
+            // Überschriebene Einträge, zu denen noch eine Arbeitsfassung wartet (4.5.0)
+            'drafts' => count(ContentDraftService::getInstance()->countFor('kb_entry', $updatedIds)),
         ];
     }
 

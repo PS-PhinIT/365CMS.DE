@@ -30,6 +30,7 @@ use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -168,6 +169,27 @@ final class ContentDraftService
     public function pendingCondition(string $type, string $column): string
     {
         return $this->available() ? $this->repository()->pendingCondition($type, $column) : '1 = 0';
+    }
+
+    /**
+     * Anzahl der Arbeitsfassungen je Inhalt, über alle Sprachen, für Berichte von Import und Export.
+     *
+     * @param list<int> $ids
+     * @return array<int, int> Nummer des Inhalts => Anzahl; Inhalte ohne Fassung fehlen
+     */
+    public function countFor(string $type, array $ids): array
+    {
+        return $ids !== [] && isset(TranslationRepository::TYPES[$type]) && $this->available() ? $this->repository()->countFor($type, $ids) : [];
+    }
+
+    /**
+     * Hinweis für Vorgänge, die am Editor vorbei in den Inhalt schreiben; leer ohne Arbeitsfassung.
+     *
+     * @internal Prüft keine Rechte.
+     */
+    public function waitingNotice(string $type, int $id): string
+    {
+        return $this->countFor($type, [$id]) !== [] ? self::text('waiting') : '';
     }
 
     /**

@@ -996,6 +996,12 @@ final class TranslationsModule
             1 => 'Eine Übersetzung übernommen.',
             default => $result['saved'] . ' Übersetzungen übernommen.',
         };
+        if ($result['drafts'] > 0) {
+            $message .= match (true) {
+                $result['drafts'] < $result['saved'] => $result['drafts'] === 1 ? ' Eine davon steht in der Arbeitsfassung.' : ' ' . $result['drafts'] . ' davon stehen in der Arbeitsfassung.',
+                default => $result['drafts'] === 1 ? ' Sie steht in der Arbeitsfassung.' : ' Sie stehen in den Arbeitsfassungen.',
+            } . ' Besucher sehen weiter den bisherigen Text, bis Du sie veröffentlichst.';
+        }
 
         return ['success' => $result['saved'] > 0, $result['saved'] > 0 ? 'message' : 'error' => $message, 'details' => $details]
             + ($result['saved'] > 0 && $messages !== [] ? ['type' => 'warning'] : []);

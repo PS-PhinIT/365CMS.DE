@@ -6,6 +6,11 @@ namespace CMS\Services\Content\Translation;
 use CMS\AuditLogger;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\EnglishSeo;
+use CMS\Services\Content\Drafts\TranslationDraftProvider;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\SEOService;
@@ -20,7 +25,7 @@ if (!defined('ABSPATH')) {
  * Inhalte als XLIFF an Übersetzungsbüros geben und die Übersetzungen wieder einlesen (4.4.2, V50-44).
  *
  * Eingelesen wird über dieselben Wege wie im Editor: mit Rechteprüfung, Bereinigung und Verlauf. Ohne ausdrückliche Wahl ändert ein
- * Import nichts, was Besucher schon sehen.
+ * Import nichts, was Besucher schon sehen: Der Text geht dann in die Arbeitsfassung (4.5.0).
  */
 final class XliffExchangeService
 {
@@ -114,7 +119,7 @@ final class XliffExchangeService
      * @param bool $live auch Fassungen übernehmen, die sofort öffentlich sind
      * @param array<string, callable(int, array{title: string, content: string, excerpt: string}, int): array<string, mixed>> $columnWriters
      *        Typ => speichert die englischen Texte in den Spalten (Beiträge und Seiten, siehe die Admin-Module)
-     * @return array{saved: int, messages: list<string>} übernommene Fassungen und Hinweise
+     * @return array{saved: int, drafts: int, messages: list<string>} übernommene Fassungen, davon als Arbeitsfassung, und Hinweise
      * @throws \InvalidArgumentException wenn die Datei nicht lesbar ist
      */
     public function import(string $xml, bool $live, array $columnWriters, int $userId): array
@@ -124,12 +129,13 @@ final class XliffExchangeService
 
     /**
      * @param array<string, callable(int, array{title: string, content: string, excerpt: string}, int): array<string, mixed>> $columnWriters
-     * @return array{saved: int, messages: list<string>}
+     * @return array{saved: int, drafts: int, messages: list<string>}
      */
     private function importFiles(string $xml, bool $live, array $columnWriters, int $userId): array
     {
         $started = microtime(true);
         $saved = 0;
+        $drafts = 0;
         $notice = '';
         // Gleiche Hinweise stehen einmal da: Meldung => Inhalte.
         $messages = [];
@@ -159,26 +165,27 @@ final class XliffExchangeService
             $label = sprintf('„%s“ (%s)', (string) $entity['title'] !== '' ? $entity['title'] : '#' . $id, LocaleRegistry::label($locale));
             if ($result['saved']) {
                 $saved++;
+                $drafts += empty($result['draft']) ? 0 : 1;
             }
             if ($result['message'] !== '') {
                 $messages[$result['message']][] = $label;
             }
         }
-        AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.xliff.import', 'XLIFF-Datei eingelesen.', 'content_translations', null, ['contents' => count($files), 'saved' => $saved, 'live' => $live, 'user_id' => $userId]);
+        AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.xliff.import', 'XLIFF-Datei eingelesen.', 'content_translations', null, ['contents' => count($files), 'saved' => $saved, 'drafts' => $drafts, 'live' => $live, 'user_id' => $userId]);
 
         $lines = $notice !== '' ? [$notice] : [];
         foreach ($messages as $message => $labels) {
             $lines[] = implode(', ', array_slice($labels, 0, 5)) . (count($labels) > 5 ? sprintf(' und %d weitere', count($labels) - 5) : '') . ': ' . $message;
         }
 
-        return ['saved' => $saved, 'messages' => $lines];
+        return ['saved' => $saved, 'drafts' => $drafts, 'messages' => $lines];
     }
 
     /**
      * @param array<string, mixed> $entity
      * @param array<string, \DOMElement> $targets
      * @param array<string, callable> $columnWriters
-     * @return array{saved: bool, message: string}
+     * @return array{saved: bool, message: string, draft?: bool}
      */
     private function importContent(string $type, int $id, array $entity, string $locale, array $targets, bool $live, array $columnWriters, int $userId): array
     {
@@ -186,18 +193,25 @@ final class XliffExchangeService
         $columns = self::usesColumns($type, $locale);
         $existing = $this->existing($type, $entity, $locale);
         $public = $columns ? !in_array((string) ($entity['status'] ?? ''), [ContentStatus::DRAFT, ContentStatus::PENDING], true) : ($existing['status'] ?? '') === TranslationRepository::PUBLISHED;
-        if ($public && !$live) {
-            return $failed('Nicht übernommen, weil der Text sofort öffentlich wäre. Zum Übernehmen die Option „Auch öffentliche Fassungen ersetzen“ wählen.');
+        $toDraft = $public && !$live;
+        $into = [];
+        if ($toDraft) {
+            $into = $this->draftTarget($type, $id, $locale, $userId);
+            if (isset($into['error'])) {
+                return $failed($into['error']);
+            }
+            // Was schon in der Arbeitsfassung steht, zählt als bisherige Übersetzung.
+            $existing = $into['existing'] ?? $existing;
         }
         // Auch ein eingereichter Text darf sich nicht unter der Prüfung ändern.
-        if (($public || ($columns && ($entity['status'] ?? '') !== ContentStatus::DRAFT)) && !$this->editor->canPublish($type, $entity, $userId)) {
+        if (!$toDraft && ($public || ($columns && ($entity['status'] ?? '') !== ContentStatus::DRAFT)) && !$this->editor->canPublish($type, $entity, $userId)) {
             return $failed('Nicht übernommen, dafür fehlt das Freigaberecht.');
         }
 
         $texts = $this->texts($type, $entity, $locale);
         $previous = $existing !== null ? ContentTexts::fromSource($existing) : null;
         $kept = $previous !== null ? $texts->pair($previous) : [];
-        $wasCurrent = $previous !== null && TranslationStatusService::getInstance()->statusOf($type, $id, $locale) === 'current';
+        $wasCurrent = $previous !== null && empty($into['outdated']) && TranslationStatusService::getInstance()->statusOf($type, $id, $locale) === 'current';
         $translated = [];
         $missing = 0;
         $unchecked = 0;
@@ -243,6 +257,15 @@ final class XliffExchangeService
         $meta = array_filter($values['meta'] ?? [], static fn (string $field): bool => isset($complete['meta.' . $field]), ARRAY_FILTER_USE_KEY)
             + (is_array($existing['source_meta'] ?? null) ? $existing['source_meta'] : []);
 
+        if ($toDraft) {
+            $source = !$wasCurrent && $missing + $broken + $unchecked > 0 ? $into['source'] : '';
+            $error = $this->saveDraft($into, $values, $meta, $source, $userId);
+
+            return $error !== '' ? $failed($error) : ['saved' => true, 'draft' => true, 'message' => implode(' ', array_filter([
+                self::gapNotice($missing, $broken, $unchecked),
+                $missing + $broken + $unchecked > 0 ? 'Bitte vor dem Veröffentlichen prüfen.' : '',
+            ]))];
+        }
         if ($columns) {
             $result = $type === 'content_entry' ? $this->saveEntry($id, $values, $userId)
                 : (isset($columnWriters[$type]) ? $columnWriters[$type]($id, array_diff_key($values, ['meta' => 1]), $userId) : ['success' => false, 'error' => 'Dieser Bereich lässt sich nicht einlesen.']);
@@ -264,12 +287,94 @@ final class XliffExchangeService
         }
 
         return ['saved' => true, 'message' => implode(' ', array_filter([
+            self::gapNotice($missing, $broken, $unchecked),
+            $outdated ? 'Die Fassung bleibt „Veraltet“.' : '',
+            $previous !== null && !$texts->sameStructure($previous) ? 'Die bisherige Fassung war anders aufgebaut und ist ersetzt.' : '',
+            $public ? ContentDraftService::getInstance()->waitingNotice($type, $id) : '',
+        ]))];
+    }
+
+    private static function gapNotice(int $missing, int $broken, int $unchecked): string
+    {
+        return implode(' ', array_filter([
             $missing > 0 ? sprintf($missing === 1 ? '%d Text ohne Übersetzung.' : '%d Texte ohne Übersetzung.', $missing) : '',
             $broken > 0 ? sprintf($broken === 1 ? '%d Text nicht übernommen, weil Formatmarken fehlen.' : '%d Texte nicht übernommen, weil Formatmarken fehlen.', $broken) : '',
             $unchecked > 0 ? sprintf($unchecked === 1 ? '%d Text noch als „zu prüfen“ gekennzeichnet.' : '%d Texte noch als „zu prüfen“ gekennzeichnet.', $unchecked) : '',
-            $outdated ? 'Die Fassung bleibt „Veraltet“.' : '',
-            $previous !== null && !$texts->sameStructure($previous) ? 'Die bisherige Fassung war anders aufgebaut und ist ersetzt.' : '',
-        ]))];
+        ]));
+    }
+
+    // ── Arbeitsfassung (4.5.0) ──────────────────────────────────────────────
+
+    /**
+     * Arbeitsfassung, in die eine öffentliche Sprachfassung eingelesen wird: Englisch in eigenen Spalten gehört zur Fassung des Inhalts,
+     * jede andere Sprache hat ihre eigene.
+     *
+     * @return array{key: DraftKey, known: string, existing: array<string, mixed>|null, outdated: bool, source: string}|array{error: string}
+     *         `existing`: Texte einer schon vorhandenen Fassung; `outdated`: Sie passt nicht zum deutschen Text; `source`: Stand, zu dem eine unvollständige Übersetzung gehört
+     */
+    private function draftTarget(string $type, int $id, string $locale, int $userId): array
+    {
+        $columns = self::usesColumns($type, $locale);
+        $key = new DraftKey($type, $id, $columns ? '' : $locale);
+        $drafts = ContentDraftService::getInstance();
+        $row = $drafts->available() ? $drafts->providerFor($key)?->row($key) : null;
+        $compared = $row !== null ? $drafts->compare($key, $userId) : ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE];
+        $draft = $compared['draft'] ?? null;
+        if ($draft === null && ($row === null || !$drafts->providerFor($key)?->supports($key, $row))) {
+            return ['error' => 'Nicht übernommen, weil der Text sofort öffentlich wäre und hier keine Arbeitsfassung möglich ist. Zum Übernehmen die Option „Auch öffentliche Fassungen ersetzen“ wählen.'];
+        }
+        if ($draft === null) {
+            return $compared['code'] === ContentDraftService::CODE_MISSING
+                ? ['key' => $key, 'known' => '', 'existing' => null, 'outdated' => false, 'source' => (string) ($row['source_version'] ?? '') ?: TranslationDraftProvider::SOURCE_UNKNOWN]
+                : ['error' => (string) $compared['error']];
+        }
+        $fields = $compared['fields'];
+        if ($columns) {
+            $text = static fn (string $field): string => (string) ($fields[DraftFields::english($field)] ?? '');
+            $existing = ['title' => $text('title'), 'excerpt' => $text('excerpt'), 'content' => $text('content')];
+            $existing = trim(implode('', $existing)) !== '' ? $existing + ['source_meta' => EnglishSeo::decode($fields[EnglishSeo::FIELD] ?? '')] : null;
+        } else {
+            $values = TranslationDraftProvider::toInput($type, $fields);
+            $existing = array_diff_key($values, ['meta' => 1]) + ['status' => TranslationRepository::PUBLISHED, 'source_meta' => array_filter($values['meta'], static fn (string $value): bool => $value !== '')];
+        }
+
+        return [
+            'key' => $key,
+            // Eine Korrekturdatei darf ersetzen, was zuletzt selbst eingelesen wurde. Was seitdem jemand geschrieben hat, bleibt.
+            'known' => $draft->source === ChangeSource::IMPORT ? $compared['version'] : '',
+            'existing' => $existing,
+            'outdated' => (string) ($fields[TranslationDraftProvider::SOURCE] ?? '') !== '',
+            'source' => (string) ($fields[TranslationDraftProvider::SOURCE] ?? '') ?: ((string) ($row['source_version'] ?? '') ?: TranslationDraftProvider::SOURCE_UNKNOWN),
+        ];
+    }
+
+    /**
+     * @param array{key: DraftKey, known: string} $target aus `draftTarget()`
+     * @param array{title: string, content: string, excerpt: string} $values
+     * @param array<string, string> $meta
+     * @return string Fehlermeldung, leer nach dem Speichern
+     */
+    private function saveDraft(array $target, array $values, array $meta, string $source, int $userId): string
+    {
+        $key = $target['key'];
+        $drafts = ContentDraftService::getInstance();
+        if ($key->locale === '') {
+            $fields = [];
+            foreach (['title', 'content', 'excerpt'] as $field) {
+                $fields[DraftFields::english($field)] = (string) $values[$field];
+            }
+            $fields += $meta !== [] ? [EnglishSeo::FIELD => EnglishSeo::encode($meta)] : [];
+        } else {
+            $fields = array_diff_key(TranslationDraftProvider::fromSnapshot($key->type, ['meta' => $meta] + $values), ['slug' => 1]) + [TranslationDraftProvider::SOURCE => $source];
+        }
+        $result = $drafts->save($key, $fields, $userId, $key->locale === '' ? 'en' : '', $target['known']);
+
+        return match (true) {
+            ($result['code'] ?? '') === ContentDraftService::CODE_CONFLICT => ContentDraftService::text('replace_filled', ContentDraftService::unitLabels($result['conflicts'], $key->type)),
+            empty($result['success']) => 'Nicht übernommen. ' . ($result['error'] ?? 'Speichern fehlgeschlagen.'),
+            $result['draft'] === null => 'Nicht übernommen, die veröffentlichte Fassung enthält schon genau diesen Text.',
+            default => '',
+        };
     }
 
     /** @param array{title: string, content: string, excerpt: string} $values @return array<string, mixed> */
