@@ -46,7 +46,7 @@ const expectBlocks = async (page, expected, label) => {
         await paragraph.click();
         await page.keyboard.press('End');
         await page.keyboard.type(' x');
-        const rest = 'header:Eins: pluginblock:7:rot pluginblock:7:blau pluginblock:7: paragraph:Danach:';
+        const rest = way === 'spalten' ? 'columns:: terminal:: paragraph:Danach:' : 'header:Eins: pluginblock:7:rot pluginblock:7:blau pluginblock:7: paragraph:Danach:';
         await expectBlocks(page, `paragraph:Davor x: ${rest}`, `${kind}: gleiche Blöcke behalten jeder seine Zusatzangaben`);
         // Der Verlauf des Editors nimmt Änderungen verzögert auf.
         await page.waitForTimeout(500);
@@ -89,7 +89,7 @@ const expectBlocks = async (page, expected, label) => {
             await paragraph.click();
             await page.keyboard.press('Control+Shift+z');
             await expectBlocks(page, `paragraph:Davor x y: ${moved}`, `${kind}: Wiederholen nach dem Verschieben`);
-        } else if (['ausgetauscht', 'anderswo', 'zwischengespeichert'].includes(way)) {
+        } else if (['ausgetauscht', 'anderswo', 'zwischengespeichert', 'spalten'].includes(way)) {
             // Zwischen Ausschneiden und Einfügen liegt ein Speichern oder ein anderer Inhalt: Die Seite hat die Blöcke nicht mehr geladen.
             await page.keyboard.press('Control+a');
             await page.keyboard.press('Control+a');
@@ -111,11 +111,11 @@ const expectBlocks = async (page, expected, label) => {
                 await page.waitForTimeout(100);
             }
             // Was noch veröffentlicht ist, nimmt jeder Editor wieder an.
-            const all = way === 'zwischengespeichert' || ['post', 'page'].includes(kind);
+            const all = ['zwischengespeichert', 'spalten'].includes(way) || ['post', 'page'].includes(kind);
             const now = await blocks(page);
             const notice = await page.locator('.cdx-notify').last().innerText().catch(() => '');
             check(now.endsWith(`paragraph:Davor x: ${all ? rest : 'header:Eins: paragraph:Danach:'}`) && !now.includes('paragraph:: '), `${kind}, ${way}: eingefügt, was das Speichern annimmt, ohne leere Absätze`, now);
-            check(all ? notice.includes('6 Blöcke eingefügt.') : notice.includes('3 Blöcke fehlen oder stehen nur als Text da'), `${kind}, ${way}: die Meldung nennt fehlende Blöcke`, notice);
+            check(all ? notice.includes(`${way === 'spalten' ? 4 : 6} Blöcke eingefügt.`) && !notice.includes('Plugin') : notice.includes('3 Blöcke fehlen oder stehen nur als Text da'), `${kind}, ${way}: die Meldung nennt fehlende Blöcke`, notice);
         } else {
             await page.keyboard.press('Control+a');
             await page.keyboard.press('Control+a');

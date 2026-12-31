@@ -1,8 +1,9 @@
 <?php
 /**
- * Was der Textvergleich eines Editor.js-Blocks zeigt (4.5.0) und was ihm entgeht: Linkziele, Adressen von Einbettungen und Medien, die
- * Nummer einer Vorlage und ob sich Formatierung oder Einstellungen unterscheiden. Wer eine Änderung freigibt, soll alles sehen, was sie
- * veröffentlicht. Deshalb legt eine Stelle fest, was ein Tag ist: Tags gehen in diese Angaben ein, alles andere steht im Text.
+ * Was der Textvergleich eines Editor.js-Blocks zeigt (4.5.0) und was ihm entgeht: Linkziele, Adressen von Einbettungen und Medien, der
+ * Zuschnitt, den die Website statt des Bildes zeigt, Hinweis- und Alternativtexte, Sprungmarken, die Nummer einer Vorlage und ob sich
+ * Formatierung oder Einstellungen unterscheiden. Wer eine Änderung freigibt, soll alles sehen, was sie veröffentlicht. Deshalb liest
+ * derselbe Parser wie bei der Ausgabe, was ein Tag ist: Tags gehen in diese Angaben ein, alles andere steht im Text.
  *
  * @package CMSv2\Core\Services\EditorJs
  */
@@ -12,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services\EditorJs;
 
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\EditorJsRenderer;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 if (!defined('ABSPATH')) {
@@ -27,9 +29,13 @@ final class EditorJsBlockFacts
         'code' => 1, 'command' => 1, 'output' => 1, 'requestExample' => 1, 'responseExample' => 1, 'path' => 1, 'url' => 1, 'link' => 1,
         'sourceUrl' => 1, 'src' => 1, 'poster' => 1, 'file' => 1, 'version' => 1, 'date' => 1, 'label' => 1,
     ];
-    /** Endet am nächsten „<“, damit auch absichtlich kaputtes HTML nur einmal gelesen wird; was nicht passt, bleibt sichtbarer Text. */
-    private const TAG = '/<!--(?:[^-<]|-(?!->))*+-->|<\/?[a-z](?:"[^"<]*"|\'[^\'<]*\'|[^"\'<>])*+>/i';
-    private const URL_ATTRIBUTES = '/\s(href|src|srcset|poster|action|formaction|data)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i';
+    /** Angaben mit eigener Zeile im Vergleich, in dieser Reihenfolge */
+    public const KINDS = ['image', 'link', 'address', 'hint', 'anchor', 'template'];
+    private const NO_FACTS = ['image' => [], 'link' => [], 'address' => [], 'hint' => [], 'anchor' => [], 'template' => [], 'formal' => []];
+    private const ATTRIBUTES = [
+        'href' => 'link', 'src' => 'address', 'srcset' => 'address', 'poster' => 'address', 'action' => 'address', 'formaction' => 'address', 'data' => 'address',
+        'title' => 'hint', 'alt' => 'hint', 'aria-label' => 'hint', 'placeholder' => 'hint',
+    ];
     /** Tiefer kann ein gespeichertes Dokument samt eingebettetem JSON nicht verschachtelt sein. */
     private const MAX_DEPTH = 1024;
 
@@ -43,7 +49,13 @@ final class EditorJsBlockFacts
         if (isset(self::LITERAL_KEYS[$key])) {
             return trim(str_replace(["\r\n", "\r"], "\n", $value), "\n");
         }
-        $text = html_entity_decode((string) preg_replace(['/<br\b[^<>]*>/i', self::TAG], [' ', ''], $value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return self::lines(implode('', array_map(static fn (array $token): string => $token['text'] ?? ($token['tag'] === 'br' ? ' ' : ''), EditorJsHtmlSanitizer::tokens($value))));
+    }
+
+    /** Text ohne mehrfache Leerzeichen und leere Zeilen */
+    private static function lines(string $text): string
+    {
         $lines = array_map(static fn (string $line): string => trim(preg_replace('/[ \t\x{00A0}]+/u', ' ', $line) ?? $line), preg_split('/\R/u', $text) ?: [$text]);
 
         return implode("\n", array_filter($lines, static fn (string $line): bool => $line !== ''));
@@ -52,11 +64,11 @@ final class EditorJsBlockFacts
     /**
      * @param array<array-key, mixed> $block Block mit `type`, `data` und `tunes`
      * @param list<string> $hidden Schlüssel, die der Textvergleich überspringt
-     * @return array{link: list<string>, address: list<string>, template: list<string>, formal: list<array{what: list<string>, at: string, near: string}>, hidden: list<string>, block: array<array-key, mixed>}
+     * @return array<string, mixed> je Art aus `KINDS` eine Liste, dazu `formal`, `hidden` und `block`
      */
     public static function of(array $block, array $hidden): array
     {
-        $facts = ['link' => [], 'address' => [], 'template' => [], 'formal' => []];
+        $facts = self::NO_FACTS;
         $data = EditorJsBlockIdentity::strip([$block])[0];
         $values = is_array($data['data'] ?? null) ? $data['data'] : [];
         // Der Text einer Tabelle sind ihre Zellen.
@@ -69,7 +81,7 @@ final class EditorJsBlockFacts
         return $facts + ['hidden' => $hidden, 'block' => $block];
     }
 
-    /** Dasselbe für Text, der kein Editor.js-Dokument ist. @return array{link: list<string>, address: list<string>, template: list<string>, formal: list<array{what: list<string>, at: string, near: string}>, hidden: list<string>, block: array<array-key, mixed>} */
+    /** Dasselbe für Text, der kein Editor.js-Dokument ist. @return array<string, mixed> */
     public static function ofHtml(string $html): array
     {
         return self::of(['data' => ['html' => $html]], []);
@@ -80,7 +92,7 @@ final class EditorJsBlockFacts
     {
         $facts = self::ofHtml($html);
         $lines = [self::visible('', $html)];
-        foreach (['link', 'address'] as $kind) {
+        foreach (array_diff(self::KINDS, ['template']) as $kind) {
             foreach ($facts[$kind] as $address) {
                 $lines[] = ContentDraftService::text('diff.' . $kind) . ' ' . $address;
             }
@@ -101,7 +113,7 @@ final class EditorJsBlockFacts
     public static function diff(?array $before, ?array $after, bool $sameText = false): array
     {
         $segments = [];
-        foreach (['link', 'address', 'template'] as $kind) {
+        foreach (self::KINDS as $kind) {
             foreach (self::pairs($before[$kind] ?? [], $after[$kind] ?? []) as [$old, $new]) {
                 [$old, $new] = array_map(static fn (?string $value): ?string => $value !== null && $kind === 'template' ? self::templateLabel((int) $value) : $value, [$old, $new]);
                 array_push(
@@ -233,6 +245,9 @@ final class EditorJsBlockFacts
         $near = $texts !== [] ? implode("\n", $texts) : $near;
         foreach ($node as $key => $value) {
             $here = $at . '/' . $key;
+            if ($key === 'tunes' && is_array($value)) {
+                $value = self::tunes($value, $facts);
+            }
             if (is_array($value)) {
                 self::collect($value, $facts, $hidden, $template || ($key === 'data' && EditorJsContentNormalizer::blockType($node) === ReusableBlockService::BLOCK_TYPE), $shown, $here, $near, $depth + 1);
                 continue;
@@ -254,27 +269,54 @@ final class EditorJsBlockFacts
         }
     }
 
+    /**
+     * Zusatzangaben, die eine eigene Zeile bekommen: der Zuschnitt, den die Website statt der Bilddatei zeigt, und die Sprungmarke.
+     *
+     * @param array<array-key, mixed> $tunes
+     * @param array<string, mixed> $facts
+     * @return array<array-key, mixed> die übrigen
+     */
+    private static function tunes(array $tunes, array &$facts): array
+    {
+        foreach (EditorJsRenderer::CROP_TUNES as $name) {
+            $image = is_array($tunes[$name] ?? null) ? $tunes[$name]['croppedImage'] ?? '' : '';
+            if (is_string($image) && trim($image) !== '') {
+                $facts['image'][] = trim($image);
+                unset($tunes[$name]['croppedImage']);
+            }
+        }
+        if (is_scalar($tunes['anchor'] ?? null) && trim((string) $tunes['anchor']) !== '') {
+            $facts['anchor'][] = trim((string) $tunes['anchor']);
+            unset($tunes['anchor']);
+        }
+
+        return $tunes;
+    }
+
     /** @param array<string, mixed> $facts */
     private static function markup(string $html, array &$facts, string $at): void
     {
-        preg_match_all(self::TAG, $html, $tags, PREG_OFFSET_CAPTURE);
-        $end = 0;
         $length = 0;
-        foreach ($tags[0] as $index => [$tag, $offset]) {
-            $length += strlen(self::visible('', substr($html, $end, $offset - $end)));
-            $end = $offset + strlen($tag);
-            if (preg_match('/^<br\b/i', $tag) === 1) {
+        $tokens = str_contains($html, '<') ? EditorJsHtmlSanitizer::tokens($html) : [];
+        foreach ($tokens as $index => $token) {
+            if (isset($token['text'])) {
+                $length += strlen(self::lines($token['text']));
                 continue;
             }
-            $what = (string) preg_replace_callback(self::URL_ATTRIBUTES, static function (array $match) use (&$facts): string {
-                $facts[strtolower($match[1]) === 'href' ? 'link' : 'address'][] = html_entity_decode(implode('', array_slice($match, 2)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-
-                return ' ' . $match[1];
-            }, $tag);
+            if ($token['tag'] === 'br') {
+                continue;
+            }
+            $what = $token['tag'];
+            foreach ($token['attributes'] as $name => $value) {
+                $kind = $value !== '' ? self::ATTRIBUTES[$name] ?? null : null;
+                if ($kind !== null) {
+                    $facts[$kind][] = $value;
+                }
+                $what .= ' ' . $name . ($kind === null ? '=' . $value : '');
+            }
             // Ein schließendes Tag steht, wo der formatierte Text endet; darüber sagt das öffnende schon genug.
-            $opens = $tag[1] !== '/';
-            $next = $tags[0][$index + 1][1] ?? strlen($html);
-            $facts['formal'][] = ['what' => [$what], 'at' => $opens ? $at . ':' . $length : '', 'near' => $opens ? self::visible('', substr($html, $end, $next - $end)) : ''];
+            $opens = $token['tag'][0] !== '/';
+            $facts['formal'][] = ['what' => [$what], 'at' => $opens ? $at . ':' . $length : '', 'near' => $opens ? self::lines($tokens[$index + 1]['text'] ?? '') : ''];
         }
     }
 }

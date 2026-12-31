@@ -6,6 +6,7 @@ declare(strict_types=1);
 use CMS\Database;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 use CMS\Services\EditorJsRenderer;
+use CMS\Services\FeatureHooks\ReusableBlockHooks;
 use CMS\Services\PostRevisionService;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 
@@ -221,6 +222,14 @@ Fassung::teil('Vorlagen in alter Schreibweise', static function () use ($absatz,
             Fassung::pruefe(!$dienst->save($eins, 'Erste', $text('Untergeschoben'), null, Fassung::als('autor'))['success'], "{$fall}: ändern braucht Freigaberecht");
         }
     }
+    // Ein unbekannter Block zählt nur, wo die Website Blöcke liest, nicht in irgendeinem Datenfeld.
+    foreach ([['type' => 'code', 'data' => ['code' => 'x', 'zusatz' => ['type' => 'pluginblock', 'data' => ['n' => 7]]]], ['type' => 'columns', 'data' => ['cols' => [], 'zusatz' => [['blocks' => [['type' => 'pluginblock', 'data' => ['n' => 7]]]]]]],
+        ['type' => 'paragraph', 'data' => ['text' => 'x'], 'tunes' => ['t' => ['type' => 'pluginblock', 'data' => ['n' => 7]]]]] as $versteck) {
+        $vorhanden = (string) json_encode(['blocks' => [$versteck]]);
+        $neuer = (string) json_encode(['blocks' => [['type' => 'pluginblock', 'data' => ['n' => 7]]]]);
+        Fassung::gleich([], EditorJsSanitizer::foreignIn([$vorhanden]), "{$versteck['type']}: ein Block in einem fremden Feld ist nicht bekannt");
+        Fassung::pruefe(!str_contains((new EditorJsSanitizer())->sanitizeKeeping($neuer, [$vorhanden]), '"pluginblock"'), "{$versteck['type']}: und lässt sich nicht hereinholen");
+    }
     foreach (['cols' => 'Spalte', 'blocks' => 'Akkordeon, blocks', 'content' => 'Akkordeon, content als Liste'] as $feld => $stelle) {
         $fremd = (string) json_encode(['blocks' => [$stellen[$stelle](['type' => 'pluginblock', 'data' => ['n' => 7]])]]);
         Fassung::pruefe(str_contains((new EditorJsSanitizer())->sanitizeKeeping($fremd, [$fremd]), '"pluginblock"'), "{$feld}: ein vorhandener Block eines fehlenden Plugins bleibt auch innen");
@@ -251,6 +260,111 @@ Fassung::teil('Vorlagen in alter Schreibweise', static function () use ($absatz,
     }
     Fassung::als('admin');
     $schalter('setting_content_draft_required', '0');
+});
+
+Fassung::teil('Der Vergleich nennt, was die Website zeigt', static function () use ($saeubern, $html, $gezeigt, $absatz, $datei): void {
+    $huellen = [
+        'oben' => static fn (array $block): array => $block,
+        'Spalte' => static fn (array $block): array => ['type' => 'columns', 'data' => ['cols' => [['blocks' => [$block]], ['blocks' => []]]]],
+        'Akkordeon' => static fn (array $block): array => ['type' => 'accordion', 'data' => ['title' => 'T', 'settings' => ['blockCount' => 1], 'blocks' => [$block]]],
+    ];
+    $bild = static fn (array $tunes): array => ['type' => 'image', 'data' => ['file' => $datei, 'caption' => 'C', 'alt' => 'Alt'], 'tunes' => $tunes];
+    $ohne = $saeubern($absatz('Davor'));
+    foreach ($huellen as $stelle => $huelle) {
+        foreach (EditorJsRenderer::CROP_TUNES as $name) {
+            $vorher = $saeubern($absatz('Davor'), $huelle($bild([])));
+            $nachher = $saeubern($absatz('Davor'), $huelle($bild([$name => ['croppedImage' => '/uploads/geheim.jpg']])));
+            Fassung::pruefe(str_contains($html($nachher), '/uploads/geheim.jpg'), "{$name}, {$stelle}: die Website zeigt den Zuschnitt");
+            Fassung::pruefe(str_contains($gezeigt($vorher, $nachher), '/uploads/geheim.jpg'), "{$name}, {$stelle}: der Vergleich auch", $gezeigt($vorher, $nachher));
+            Fassung::pruefe(str_contains($gezeigt($ohne, $nachher), '/uploads/geheim.jpg'), "{$name}, {$stelle}: auch beim neuen Block", $gezeigt($ohne, $nachher));
+        }
+        foreach (['Hinweistext eines Links' => ['type' => 'paragraph', 'data' => ['text' => 'Ein <a href="https://a.example/" title="geheimwort">Link</a>']],
+            'Sprungmarke' => ['type' => 'header', 'data' => ['text' => 'Kopf', 'level' => 2], 'tunes' => ['anchor' => 'geheimwort']]] as $was => $block) {
+            $nachher = $saeubern($absatz('Davor'), $huelle($block));
+            Fassung::pruefe(str_contains($html($nachher), 'geheimwort'), "{$was}, {$stelle}: auf der Website");
+            Fassung::pruefe(str_contains($gezeigt($ohne, $nachher), 'geheimwort'), "{$was}, {$stelle}: im Vergleich", $gezeigt($ohne, $nachher));
+            $vorher = str_replace('geheimwort', 'anders', $nachher);
+            Fassung::pruefe(str_contains($gezeigt($vorher, $nachher), 'geheimwort'), "{$was}, {$stelle}: auch wenn sich nur das ändert", $gezeigt($vorher, $nachher));
+        }
+        // Text eines Akkordeons, wie ihn der Editor nicht schreibt: gespeichert wird, was erscheint, und Bestand liest der Vergleich wie die Website.
+        foreach (['content', 'text', 'description'] as $feld) {
+            foreach (['GEHEIMTEXT' => 'Harmlos<!--> GEHEIMTEXT -->', 'https://boese.example/' => 'Harmlos <a/href="https://boese.example/">hier</a>'] as $gesucht => $wert) {
+                $roh = $huelle(['type' => 'accordion', 'data' => ['title' => 'T', 'settings' => ['blockCount' => 1], $feld => $wert]]);
+                $sauber = $saeubern($absatz('Davor'), $roh);
+                Fassung::pruefe(!str_contains($sauber, '<!--') && !str_contains($sauber, '<a\/href') && !str_contains($sauber, '<a/href'), "{$feld}, {$stelle}: bereinigt gespeichert", $sauber);
+                foreach (['gespeichert' => $sauber, 'im Bestand' => (string) json_encode(['blocks' => [$absatz('Davor'), $roh]])] as $wie => $stand) {
+                    Fassung::pruefe(!str_contains($html($stand), $gesucht) || str_contains($gezeigt($ohne, $stand), $gesucht), "{$feld}, {$stelle}, {$wie}: {$gesucht} steht im Vergleich", $gezeigt($ohne, $stand));
+                }
+            }
+        }
+    }
+});
+
+Fassung::teil('Nutzungsindex nach dem Update in Portionen', static function () use ($absatz): void {
+    [$db, $dienst] = [Database::instance(), ReusableBlockService::getInstance()];
+    Fassung::als('admin');
+    $vorlage = (int) ($dienst->save(0, 'Portionen', (string) json_encode(['blocks' => [$absatz('Text')]]), null, 1)['id'] ?? 0);
+    $dokument = (string) json_encode(['blocks' => [['type' => 'reusableBlock', 'data' => ['id' => $vorlage]]]]);
+    $anzahl = 230;
+    $ids = [];
+    for ($i = 0; $i < $anzahl; $i++) {
+        $db->execute("INSERT INTO cms_posts (title, slug, content, status, author_id, created_at, updated_at) VALUES ('P', ?, ?, 'draft', 1, NOW(), NOW())", ["portion-{$i}", $dokument]);
+        $ids[] = (int) $db->lastInsertId();
+    }
+    $indiziert = static fn (): array => array_map(intval(...), $db->get_col("SELECT content_id FROM cms_reusable_block_usage WHERE content_type = 'post' AND block_id = ? ORDER BY content_id", [$vorlage]));
+    $fragen = static fn (): int => (int) $db->get_row("SHOW SESSION STATUS LIKE 'Questions'")->Value;
+    $db->execute('DELETE FROM cms_reusable_block_usage');
+    update_option('reusable_block_usage_rebuilt', '');
+    $vorher = $fragen();
+    ReusableBlockHooks::ensureIndexed();
+    $gebraucht = $fragen() - $vorher;
+    Fassung::gleich($ids, $indiziert(), 'alle Inhalte stehen im Index');
+    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'und der Aufbau gilt als fertig');
+    Fassung::pruefe($gebraucht < $anzahl / 2, 'mit weit weniger Abfragen als Inhalten', (string) $gebraucht);
+
+    // Ein abgebrochener Lauf: Was davor liegt, ist schon erledigt.
+    $db->execute('DELETE FROM cms_reusable_block_usage');
+    update_option('reusable_block_usage_rebuilt', 'post:' . $ids[149]);
+    ReusableBlockHooks::ensureIndexed();
+    Fassung::gleich(array_slice($ids, 150), $indiziert(), 'der nächste Lauf macht dort weiter');
+    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'und wird fertig');
+    // Der Stand wird während des Laufs gemerkt, nicht erst am Ende.
+    $db->execute('DELETE FROM cms_reusable_block_usage');
+    update_option('reusable_block_usage_rebuilt', '');
+    $db->execute('ALTER TABLE cms_pages RENAME COLUMN content_en TO content_en_weg');
+    try {
+        ReusableBlockHooks::ensureIndexed();
+    } catch (\Throwable) {
+    }
+    $db->execute('ALTER TABLE cms_pages RENAME COLUMN content_en_weg TO content_en');
+    Fassung::pruefe(str_starts_with((string) get_option('reusable_block_usage_rebuilt', ''), 'post:'), 'nach einem Abbruch ist der Stand gemerkt', (string) get_option('reusable_block_usage_rebuilt', ''));
+    ReusableBlockHooks::ensureIndexed();
+    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'danach geht es weiter bis zum Ende');
+    $db->execute("DELETE FROM cms_posts WHERE slug LIKE 'portion-%'");
+});
+
+Fassung::teil('Vorlagen eines Texts werden gemeinsam geladen', static function () use ($absatz): void {
+    [$db, $dienst] = [Database::instance(), ReusableBlockService::getInstance()];
+    Fassung::als('admin');
+    $text = static fn (string $wort): string => (string) json_encode(['blocks' => [$absatz($wort)]]);
+    $einbinden = static fn (array $nummern): string => (string) json_encode(['blocks' => array_map(static fn (int $id): array => ['type' => 'reusableBlock', 'data' => ['id' => $id]], $nummern)]);
+    $innen = $aussen = [];
+    for ($i = 0; $i < 12; $i++) {
+        $innen[] = (int) ($dienst->save(0, "Innen {$i}", $text("Innentext-{$i}-"), null, 1)['id'] ?? 0);
+        $aussen[] = (int) ($dienst->save(0, "Außen {$i}", $einbinden([end($innen)]), null, 1)['id'] ?? 0);
+    }
+    $fragen = static fn (): int => (int) $db->get_row("SHOW SESSION STATUS LIKE 'Questions'")->Value;
+    EditorJsRenderer::getInstance()->render($einbinden([$aussen[0]]));
+    $kosten = [];
+    foreach ([1, 12] as $menge) {
+        $vorher = $fragen();
+        $ausgabe = (string) EditorJsRenderer::getInstance()->render($einbinden(array_slice($aussen, 0, $menge)));
+        $kosten[$menge] = $fragen() - $vorher;
+        Fassung::pruefe(str_contains($ausgabe, 'Innentext-' . ($menge - 1) . '-'), "{$menge} Vorlagen: auch die eingebundenen erscheinen");
+    }
+    Fassung::gleich($kosten[1], $kosten[12], 'gleich viele Abfragen für eine und zwölf Vorlagen');
+    $dienst->save($innen[0], 'Innen 0', $text('Geändert'), null, 1);
+    Fassung::pruefe(str_contains((string) EditorJsRenderer::getInstance()->render($einbinden([$aussen[0]])), 'Geändert'), 'die nächste Ausgabe zeigt den gespeicherten Stand');
 });
 
 echo '@@' . json_encode(Fassung::$pruefungen, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . '@@';

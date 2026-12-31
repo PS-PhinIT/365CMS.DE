@@ -93,6 +93,8 @@ final class EditorJsAssetService
 
         // Blöcke fehlender Plugins aus der veröffentlichten Fassung (4.5.0): Auch nach dem Ausschneiden nimmt das Speichern sie wieder an.
         $knownBlocksJs = json_encode(EditorJsSanitizer::foreignIn(array_values(array_filter((array) ($settings['known_texts'] ?? []), is_string(...)))), $jsonFlags) ?: '[]';
+        // Arten, die das Speichern auch ohne Werkzeug im Editor annimmt, etwa Spalten. Wo das Formular unbekannte Blöcke nicht behält, gilt das nicht.
+        $acceptedTypesJs = json_encode(empty($settings['keep_unknown_blocks']) ? [] : EditorJsSanitizer::allowedTypes(), $jsonFlags) ?: '[]';
 
         // Core-Blöcke der EditorJsBlockRegistry (Download, Formular) in der Schnellleiste – nur mit geladenem
         // Tool-Skript und nur für Admins, weil die Tools /admin/post-editor-api nutzen (nicht im Mitgliederprofil).
@@ -314,6 +316,7 @@ final class EditorJsAssetService
                             readOnly: <?php echo $readOnly ? 'true' : 'false'; ?>,
                             keepUnknownBlocks: keepUnknown,
                             knownBlocks: <?php echo $knownBlocksJs; ?>,
+                            acceptedTypes: <?php echo $acceptedTypesJs; ?>,
                             onReady: function() {
                                 holderEl.setAttribute('aria-busy', 'false');
                                 updateBlockCount();

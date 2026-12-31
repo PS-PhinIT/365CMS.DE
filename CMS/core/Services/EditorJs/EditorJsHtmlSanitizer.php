@@ -221,6 +221,54 @@ final class EditorJsHtmlSanitizer
         return HtmlNestingGuard::exceeds($output) ? self::flatText($output) : $output;
     }
 
+    /**
+     * HTML in Text und Tags zerlegt, gelesen mit demselben Parser wie die Ausgabe, aber ohne etwas auszusortieren (4.5.0). Wer zeigen will,
+     * was auf der Website stehen wird, darf Tags nicht mit eigenen Mustern suchen: „<!-->“ und „<a/href=…>“ liest der Parser anders.
+     *
+     * @return list<array{text: string}|array{tag: string, attributes: array<string, string>}> schließende Tags als „/a“
+     */
+    public static function tokens(string $html): array
+    {
+        if (!str_contains($html, '<')) {
+            return $html !== '' ? [['text' => html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8')]] : [];
+        }
+        $tokens = [];
+        $collect = static function (\Dom\Node $node) use (&$collect, &$tokens): void {
+            foreach ($node->childNodes as $child) {
+                if ($child instanceof \Dom\Text) {
+                    $last = array_key_last($tokens);
+                    if ($last !== null && isset($tokens[$last]['text'])) {
+                        $tokens[$last]['text'] .= $child->data;
+                    } else {
+                        $tokens[] = ['text' => $child->data];
+                    }
+                } elseif ($child instanceof \Dom\Element) {
+                    $attributes = [];
+                    foreach ($child->attributes as $attribute) {
+                        $attributes[strtolower($attribute->name)] = $attribute->value;
+                    }
+                    $tag = strtolower($child->localName);
+                    // Der Inhalt von `template` hängt nicht im Baum.
+                    $tokens[] = ['tag' => $tag, 'attributes' => $attributes + ($tag === 'template' ? ['content' => $child->innerHTML] : [])];
+                    if ($child->hasChildNodes()) {
+                        $collect($child);
+                        $tokens[] = ['tag' => '/' . $tag, 'attributes' => []];
+                    }
+                }
+            }
+        };
+        try {
+            $body = \Dom\HTMLDocument::createFromString('<!DOCTYPE html><html><head></head><body></body></html>', LIBXML_NOERROR)->body;
+            $body->innerHTML = HtmlNestingGuard::exceeds($html) ? HtmlNestingGuard::rebuild($html, intdiv(HtmlNestingGuard::MAX_DEPTH, 2)) : $html;
+            $collect($body);
+        } catch (\Throwable) {
+            // Lieber alles wörtlich zeigen als etwas verschweigen.
+            return [['text' => $html]];
+        }
+
+        return $tokens;
+    }
+
     /** Text ohne Parser (für zu tief verschachtelte Fragmente), escaped wie vom HTML5-Serializer. */
     private static function flatText(string $html): string
     {

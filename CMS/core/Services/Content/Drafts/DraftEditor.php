@@ -59,7 +59,7 @@ final class DraftEditor
     public const FIELD_WORKFLOW = 'draft_workflow';
     /** Kommentar für Einreichen, Freigeben und Zurückgeben */
     public const FIELD_COMMENT = 'draft_comment';
-    /** Eingereichter, noch nie veröffentlichter Inhalt: Stand seiner Vorlagen beim Öffnen */
+    /** Inhalt, der noch nicht öffentlich ist: Stand seiner Vorlagen beim Öffnen */
     public const FIELD_TEMPLATES = 'reviewed_templates';
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
@@ -321,8 +321,8 @@ final class DraftEditor
     }
 
     /**
-     * „Veröffentlichen“ in der Kopfleiste ist bei einem eingereichten Inhalt auch eine Freigabe: Wie dort zählt der Text der Vorlagen,
-     * den das Fenster gezeigt hat. Nennt das Formular keinen, gilt er als nicht gelesen. „Privat“ ist ebenfalls eine Freigabe.
+     * Jeder Wechsel zu „Veröffentlicht“ oder „Privat“ ist auch eine Freigabe, gleich ob der Inhalt eingereicht ist, zurückgezogen wurde oder
+     * nie eingereicht war: Es zählt der Text der Vorlagen, den das Fenster gezeigt hat. Nennt das Formular keinen, gilt er als nicht gelesen.
      *
      * @param array<string, mixed> $post
      * @return array<string, mixed>|null
@@ -331,32 +331,40 @@ final class DraftEditor
     {
         $provider = ContentStatus::isPublishing(EditLockService::targetStatus($post)) && PublishGate::instance()->isActive() ? $this->provider($key) : null;
         $row = $provider?->row($key) ?? [];
-        // Ohne Freigaberecht bleibt der Inhalt eingereicht.
-        if (($row['status'] ?? '') !== ContentStatus::PENDING || !ContentWorkflow::instance()->canReview($provider->workflowType($row), $key->id, $userId)) {
+        $status = (string) ($row['status'] ?? '');
+        // Sprachfassungen erscheinen erst mit dem Inhalt. Ist er öffentlich, lassen sich seine Vorlagen ohne Freigaberecht nicht ändern.
+        if ($provider === null || $row === [] || $key->locale !== '' || ContentStatus::isPublishing($status)) {
             return null;
         }
-        $state = ReusableBlockService::getInstance()->reviewState($key->type, $key->id);
-        if ($state === self::text($post, self::FIELD_TEMPLATES)) {
+        // Ohne Freigaberecht wird der Inhalt nur eingereicht.
+        $workflow = ContentWorkflow::instance();
+        $type = $provider->workflowType($row);
+        if (!($status === ContentStatus::PENDING ? $workflow->canReview($type, $key->id, $userId) : $workflow->canPublish($type, $userId, (int) ($row['author_id'] ?? 0)))) {
             return null;
         }
-        self::$shownTemplates = $state;
+        $contents = array_values(array_filter(array_intersect_key($post, array_flip($provider->documents())), is_string(...)));
+        $templates = ReusableBlockService::getInstance();
+        if (!$templates->unseen(self::text($post, self::FIELD_TEMPLATES), $key->type, $key->id, $contents, $userId)) {
+            return null;
+        }
+        self::$shownTemplates = $templates->shownState($key->type, $key->id, $contents);
 
         return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('publish_template')];
     }
 
     /**
-     * Verstecktes Feld dazu für das Editorformular; leer, wenn der Inhalt nicht zur Prüfung eingereicht ist. Nach einer anderen Ablehnung
+     * Verstecktes Feld dazu für das Editorformular; leer, wenn der Inhalt schon öffentlich ist. Nach einer anderen Ablehnung
      * gilt weiter der Stand, den das Fenster beim Öffnen gezeigt hat.
      *
      * @param array<array-key, mixed>|null $post abgelehntes Formular
      */
     public static function templatesField(string $type, int $id, string $status, ?array $post = null): string
     {
-        if ($id <= 0 || $status !== ContentStatus::PENDING || !PublishGate::instance()->isActive()) {
+        if ($id <= 0 || $status === '' || ContentStatus::isPublishing($status) || !PublishGate::instance()->isActive()) {
             return '';
         }
         $read = is_string($post[self::FIELD_TEMPLATES] ?? null) ? $post[self::FIELD_TEMPLATES] : null;
-        $state = self::$shownTemplates ?? $read ?? ReusableBlockService::getInstance()->reviewState($type, $id, false);
+        $state = self::$shownTemplates ?? $read ?? ReusableBlockService::getInstance()->shownState($type, $id, [], false);
 
         return '<input type="hidden" name="' . self::FIELD_TEMPLATES . '" value="' . htmlspecialchars($state, ENT_QUOTES, 'UTF-8') . '">';
     }

@@ -330,8 +330,8 @@
     }
 
     function normalizeCmsClipboardBlock(block) {
-        var source = block && typeof block === 'object' ? block : {};
-        var type = String(source.type || source.tool || '');
+        var source = readBlock(block && typeof block === 'object' ? (block.type || !block.tool ? block : Object.assign({}, block, { type: block.tool })) : {});
+        var type = String(source.type || '');
 
         type = TOOL_ALIASES[type] || type;
         // Unbekannte Blöcke bleiben dabei (4.5.0); sonst fehlten sie nach dem Einfügen ohne Hinweis.
@@ -364,13 +364,15 @@
 
     /**
      * Blöcke aus der Zwischenablage. Einen Block, dessen Plugin fehlt, nimmt das Speichern nur an, wenn der Inhalt ihn kennt; `missing` zählt die
-     * übrigen (4.5.0). Von ihnen bleibt der Text als Absatz, und ohne Text bleibt nichts.
+     * übrigen (4.5.0). Von ihnen bleibt der Text als Absatz, und ohne Text bleibt nichts. Arten, die der Editor nur nicht bearbeiten kann, etwa
+     * Spalten, nimmt das Speichern an; sie nennt `editor.cmsAcceptedTypes`.
      *
      * @param {Object} editor Editor, in den eingefügt wird
      */
     function parseCmsBlockClipboardText(value, editor) {
         var text = String(value || '').trim();
         var result = { blocks: [], missing: 0 };
+        var acceptedTypes;
         var payload;
 
         if (text.indexOf(CMS_BLOCK_CLIPBOARD_PREFIX) !== 0 || text.length > 2 * 1024 * 1024) {
@@ -387,10 +389,11 @@
             return result;
         }
 
+        acceptedTypes = editor && Array.isArray(editor.cmsAcceptedTypes) ? editor.cmsAcceptedTypes : [];
         payload.blocks.slice(0, 100).map(normalizeCmsClipboardBlock).filter(Boolean).forEach(function (block) {
             var normalized;
 
-            if (isKeptBlock(block) || (isUnknownBlock(block) && editor && editor.cmsAcceptsUnknownBlocks === true)) {
+            if (isKeptBlock(block) || (isUnknownBlock(block) && editor && (editor.cmsAcceptsUnknownBlocks === true || acceptedTypes.indexOf(block.type) !== -1))) {
                 result.blocks.push(block);
                 return;
             }
@@ -1158,6 +1161,35 @@
         kept = keepUnknownBlock({ id: newBlockId(), type: block.type, data: block.data, tunes: block.tunes || {} });
 
         return { type: 'stub', data: { title: kept.type, savedData: { id: kept.id, type: kept.type, data: kept.data } } };
+    }
+
+    /**
+     * Gespeicherter Block in der Schreibweise des Editors (4.5.0), nach denselben Regeln wie die Ausgabe der Website: Die Art darf in `name`
+     * stehen, und fehlt sie, folgt sie aus den Daten. Sonst verlöre das Bearbeiten Blöcke, die die Website zeigt.
+     */
+    function readBlock(block) {
+        var type;
+        var data;
+        var read;
+
+        if (typeof block === 'string') {
+            return { type: 'paragraph', data: { text: block } };
+        }
+        if (!block || typeof block !== 'object') {
+            return block;
+        }
+        type = block.type === undefined || block.type === null ? block.name : block.type;
+        type = typeof type === 'string' || typeof type === 'number' ? String(type).trim() : '';
+        data = typeof block.data === 'string' ? { text: block.data } : (block.data && typeof block.data === 'object' ? block.data : {});
+        if (type === '') {
+            type = [['file', 'image'], ['url', 'image'], ['html', 'raw'], ['items', 'list'], ['text', 'paragraph'], ['content', 'paragraph']].reduce(function (found, rule) {
+                return found || (data[rule[0]] !== undefined && data[rule[0]] !== null ? rule[1] : '');
+            }, '');
+        }
+        read = Object.assign({}, block, { type: type, data: data });
+        delete read.name;
+
+        return read;
     }
 
     function isUnknownBlock(block) {
@@ -2335,11 +2367,15 @@
             }
         }
 
+        if (Array.isArray(decoded) && decoded.some(function (block) { return !!block && typeof block === 'object'; })) {
+            // Ohne Hülle gespeicherte Blockliste, wie die Ausgabe sie auch liest.
+            decoded = { blocks: decoded };
+        }
         if (decoded && Array.isArray(decoded.blocks)) {
             return {
                 time: decoded.time || Date.now(),
                 version: decoded.version || VERSION,
-                blocks: decoded.blocks.map(function (block) {
+                blocks: decoded.blocks.map(readBlock).map(function (block) {
                     return keepUnknown === true && isUnknownBlock(block) ? keepUnknownBlock(block, loading === true) : normalizeBlock(block);
                 })
             };
@@ -6819,6 +6855,7 @@
         editor.cmsAvailableTools = Object.keys(tools);
         editor.cmsReadOnly = !!resolvedOptions.readOnly;
         editor.cmsAcceptsUnknownBlocks = resolvedOptions.acceptUnknownBlocks === true;
+        editor.cmsAcceptedTypes = Array.isArray(resolvedOptions.acceptedTypes) ? resolvedOptions.acceptedTypes : [];
 
         if (holder.cmsEmbedCaptionEnterHandler) {
             holder.removeEventListener('keydown', holder.cmsEmbedCaptionEnterHandler, true);

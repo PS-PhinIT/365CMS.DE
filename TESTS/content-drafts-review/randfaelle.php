@@ -123,6 +123,44 @@ T::run('Kopfleiste und Sammelaktion bei geänderter Vorlage', static function ()
         T::same('private', $offen($art, $id), "{$art}: „Privat“ geht beim zweiten Mal");
         $frei();
     }
+    // Auch wer einen Entwurf selbst veröffentlicht, gibt den Text der Vorlagen frei; ebenso, wenn der Inhalt inzwischen zurückgezogen wurde.
+    foreach (['post' => 'cms_posts', 'page' => 'cms_pages', 'content_entry' => 'cms_content_entries'] as $art => $tabelleArt) {
+        foreach (['Entwurf' => ['draft', 'draft'], 'inzwischen zurückgezogen' => ['pending', 'draft'], 'inzwischen eingereicht' => ['draft', 'pending']] as $fall => [$beimOeffnen, $danach]) {
+            foreach (['published', 'private'] as $status) {
+                [$id, $vorlage] = $einreichen($art);
+                $pdo->exec("UPDATE {$tabelleArt} SET status = '{$beimOeffnen}' WHERE id = {$id}");
+                $b = $oeffne($art, $id, $bernd);
+                $pdo->exec("UPDATE {$tabelleArt} SET status = '{$danach}' WHERE id = {$id}");
+                $aendern($vorlage, 'Untergeschoben');
+                $b->eingabetaste(['status' => $status]);
+                T::check(!$b->erledigt && $offen($art, $id) === $danach, "{$art}, {$fall}, {$status}: wartet auf einen Blick", $offen($art, $id) . ' ' . mb_substr($b->text(), 0, 300));
+                $b->eingabetaste(['status' => $status]);
+                if ($beimOeffnen !== $danach) {
+                    // Der andere Status ist eine eigene Frage; auch ihre Antwort veröffentlicht keine ungelesene Vorlage.
+                    $aendern($vorlage, 'Noch einmal');
+                    $antwort = $art === 'content_entry' ? 'Trotzdem speichern' : 'Meine Fassung speichern';
+                    $b->druecke($antwort, ['status' => $status]);
+                    T::check(!$b->erledigt && $offen($art, $id) === $danach, "{$art}, {$fall}, {$status}: die Antwort auf die andere Frage genügt nicht", $offen($art, $id));
+                    $b->eingabetaste(['status' => $status])->druecke($antwort, ['status' => $status]);
+                }
+                T::same($status, $offen($art, $id), "{$art}, {$fall}, {$status}: danach geht es", mb_substr($b->text(), 0, 1500));
+                $frei();
+            }
+        }
+        // Eine Vorlage, die erst im Fenster dazukam, und eine eigene Änderung führen zu keiner Frage; eine fremde danach schon.
+        $einfuegen = static fn (int $nummer): array => ['status' => 'published', 'content' => $dokument(['reusableBlock', ['id' => $nummer]])];
+        foreach (['unverändert' => null, 'selbst geändert' => 'bernd', 'von anderen geändert' => 'clara'] as $fall => $konto) {
+            [, $vorlage] = $einreichen($art);
+            $id = $neu($art, ['status' => 'draft', 'author_id' => $nutzer('clara'), 'content' => $dokument(['paragraph', ['text' => 'Ohne Vorlage']])] + ($grund[$art] ?? []));
+            $b = $oeffne($art, $id, $bernd);
+            if ($konto !== null) {
+                $pdo->exec("UPDATE cms_reusable_blocks SET content = REPLACE(content, 'Harmlos', 'Neu'), updated_by = {$nutzer($konto)}, updated_at = '2036-01-01 00:00:00' WHERE id = {$vorlage}");
+            }
+            $b->eingabetaste($einfuegen($vorlage));
+            T::same($konto === 'clara' ? 'draft' : 'published', $offen($art, $id), "{$art}: eingefügte Vorlage, {$fall}", mb_substr($b->text(), 0, 300));
+            $frei();
+        }
+    }
     foreach (['post', 'page'] as $art) {
         [$geaendert, $vorlage] = $einreichen($art);
         [$geloescht, $weg] = $einreichen($art);

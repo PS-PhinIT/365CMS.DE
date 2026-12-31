@@ -330,7 +330,7 @@ final class ContentDraftRepository
     public function mediaValues(string $type, int $id): array
     {
         $values = [];
-        foreach ($this->fieldsOf($type, $id) as $fields) {
+        foreach ($this->fieldsOf($type, [$id])[$id] ?? [] as $fields) {
             foreach ($fields as $field => $value) {
                 $values[] = ['context' => match (true) {
                     str_starts_with($field, 'featured_image') => 'featured',
@@ -347,12 +347,18 @@ final class ContentDraftRepository
     /** @return list<string> Texte mit Editor.js-Blöcken, für den Nutzungsnachweis der Blockvorlagen */
     public function texts(string $type, int $id): array
     {
-        $texts = [];
-        foreach ($this->fieldsOf($type, $id) as $fields) {
-            array_push($texts, ...array_values(array_filter($fields, static fn (mixed $value): bool => is_string($value) && preg_match('/^\s*[{\[]/', $value) === 1)));
-        }
+        return $this->textsOf($type, [$id])[$id] ?? [];
+    }
 
-        return $texts;
+    /**
+     * Wie `texts()` für mehrere Inhalte.
+     *
+     * @param list<int> $ids
+     * @return array<int, list<string>>
+     */
+    public function textsOf(string $type, array $ids): array
+    {
+        return array_map(static fn (array $drafts): array => array_values(array_filter(array_merge(...array_map(array_values(...), $drafts)), static fn (mixed $value): bool => is_string($value) && preg_match('/^\s*[{\[]/', $value) === 1)), $this->fieldsOf($type, $ids));
     }
 
     /**
@@ -425,14 +431,17 @@ final class ContentDraftRepository
         return json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 
-    /** @return list<array<string, mixed>> Felder je Sprache */
-    private function fieldsOf(string $type, int $id): array
+    /**
+     * @param list<int> $ids
+     * @return array<int, list<array<string, mixed>>> Nummer => Felder je Sprache
+     */
+    private function fieldsOf(string $type, array $ids): array
     {
         $all = [];
-        foreach ($this->db->get_col("SELECT fields_json FROM {$this->table} WHERE entity_type = ? AND entity_id = ?", [$type, $id]) as $json) {
-            $fields = json_decode((string) $json, true);
+        foreach ($ids === [] ? [] : $this->db->get_results("SELECT entity_id, fields_json FROM {$this->table} WHERE entity_type = ? AND entity_id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ')', [$type, ...$ids]) as $row) {
+            $fields = json_decode((string) $row->fields_json, true);
             if (is_array($fields)) {
-                $all[] = $fields;
+                $all[(int) $row->entity_id][] = $fields;
             }
         }
 

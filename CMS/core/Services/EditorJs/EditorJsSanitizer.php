@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace CMS\Services\EditorJs;
 
 use CMS\Services\Content\LinkRelPolicy;
+use CMS\Services\EditorJsRenderer;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -30,7 +31,13 @@ final class EditorJsSanitizer
 
     public static function isAllowedType(string $type): bool
     {
-        return $type !== '' && (in_array($type, self::ALLOWED_TYPES, true) || EditorJsBlockRegistry::has($type));
+        return $type !== '' && in_array($type, self::allowedTypes(), true);
+    }
+
+    /** @return list<string> alle Arten, die das Speichern annimmt, samt angemeldeter (4.5.0) */
+    public static function allowedTypes(): array
+    {
+        return [...self::ALLOWED_TYPES, ...EditorJsBlockRegistry::types()];
     }
 
     /**
@@ -102,17 +109,29 @@ final class EditorJsSanitizer
     }
 
     /**
-     * Blöcke unbekannter Art, auch in Spalten und Akkordeons.
+     * Blöcke unbekannter Art, auch in Spalten und Akkordeons. Nur dort, wo die Website wirklich Blöcke liest: Ein beliebiges Datenfeld ließe
+     * sich sonst nutzen, um einen erfundenen Block als vorhanden auszugeben.
      *
-     * @param array<array-key, mixed> $node
+     * @param array{blocks: array<int, array<string, mixed>>} $document aus `EditorJsContentNormalizer::normalize()`
      * @return list<array<string, mixed>>
      */
-    private static function foreignBlocks(array $node): array
+    private static function foreignBlocks(array $document): array
     {
         $found = [];
-        foreach (array_filter($node, is_array(...)) as $value) {
-            $type = is_array($value['data'] ?? null) ? EditorJsContentNormalizer::blockType($value) : '';
-            array_push($found, ...($type !== '' && !self::isAllowedType($type) ? [['type' => $type] + array_intersect_key($value, ['data' => 1, 'tunes' => 1])] : self::foreignBlocks($value)));
+        foreach ($document['blocks'] as $block) {
+            if (!self::isAllowedType($block['type'])) {
+                $found[] = $block;
+                continue;
+            }
+            $data = $block['data'];
+            $inside = match ($block['type']) {
+                'columns' => is_array($data['cols'] ?? null) ? $data['cols'] : [],
+                'accordion' => [$data['content'] ?? null, ['blocks' => $data['blocks'] ?? null]],
+                default => [],
+            };
+            foreach (array_filter($inside, is_array(...)) as $nested) {
+                array_push($found, ...self::foreignBlocks(EditorJsContentNormalizer::normalize($nested)));
+            }
         }
 
         return $found;
@@ -577,6 +596,12 @@ final class EditorJsSanitizer
                         $data[$key] = $key === 'blocks' || array_is_list($data[$key]) ? $nested['blocks'] : $nested;
                     }
                 }
+                // Als Text gibt sie die Website bereinigt aus; gespeichert wird, was erscheint.
+                foreach (['content', 'text', 'description'] as $key) {
+                    if (isset($data[$key]) && !is_array($data[$key])) {
+                        $data[$key] = $cleanInline($data[$key]);
+                    }
+                }
                 break;
 
             case 'drawingTool':
@@ -671,7 +696,7 @@ final class EditorJsSanitizer
             return $cleanTunes;
         }
 
-        foreach (['Cropper', 'CropperTune'] as $key) {
+        foreach (EditorJsRenderer::CROP_TUNES as $key) {
             if (!isset($tunes[$key]) || !is_array($tunes[$key])) {
                 continue;
             }

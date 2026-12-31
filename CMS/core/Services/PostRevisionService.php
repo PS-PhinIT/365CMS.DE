@@ -829,7 +829,7 @@ final class PostRevisionService
             $id = is_scalar($block['id'] ?? null) ? trim((string) $block['id']) : '';
             $blocks[] = [
                 // Ohne Text unterscheiden sich Blöcke nur darin, worauf sie verweisen.
-                'key' => 'tx:' . sha1($type . "\0" . ($text !== '' ? $text : (string) json_encode(array_intersect_key($facts, ['link' => 1, 'address' => 1, 'template' => 1])))),
+                'key' => 'tx:' . sha1($type . "\0" . ($text !== '' ? $text : (string) json_encode(array_intersect_key($facts, array_flip(EditorJsBlockFacts::KINDS))))),
                 'id' => $id,
                 'type' => $type,
                 'text' => $text,

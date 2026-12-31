@@ -174,15 +174,30 @@ final class TranslationRepository
     public function texts(string $type, int $id): array
     {
         try {
-            $rows = $this->db->execute(
-                "SELECT content_json, excerpt, meta_json FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale NOT IN " . self::mirroredSql($type),
-                [self::SITE_ID, $type, $id]
-            )->fetchAll(\PDO::FETCH_NUM) ?: [];
+            return $this->textsOf($type, [$id])[$id] ?? [];
         } catch (\Throwable) {
             return [];
         }
+    }
 
-        return array_values(array_filter(array_map('strval', array_merge(...array_values($rows ?: [[]]))), static fn (string $text): bool => $text !== ''));
+    /**
+     * Wie `texts()` für mehrere Inhalte (4.5.0). Fehler kommen beim Aufrufer an.
+     *
+     * @param list<int> $ids
+     * @return array<int, list<string>> nur Inhalte mit weiteren Sprachen
+     */
+    public function textsOf(string $type, array $ids): array
+    {
+        $texts = [];
+        $rows = $ids === [] ? [] : ($this->db->execute(
+            "SELECT entity_id, content_json, excerpt, meta_json FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ') AND locale NOT IN ' . self::mirroredSql($type),
+            [self::SITE_ID, $type, ...$ids]
+        )->fetchAll(\PDO::FETCH_NUM) ?: []);
+        foreach ($rows as [$id, $content, $excerpt, $meta]) {
+            $texts[(int) $id] = array_merge($texts[(int) $id] ?? [], array_values(array_filter([(string) $content, (string) $excerpt, (string) $meta], static fn (string $text): bool => $text !== '')));
+        }
+
+        return $texts;
     }
 
     /** @return array<string, mixed>|null */
