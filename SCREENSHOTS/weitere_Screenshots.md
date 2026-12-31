@@ -43,13 +43,17 @@ Mit der Freigabe prüft eine zweite Person die Änderung, bevor sie online geht.
 |:---:|:---:|:---:|
 | ![Einstellungen eines Button-Blocks mit Linkbeziehung und Ziel](365CMS-Button-Block_1.png) | ![Revisionen eines Beitrags mit Angabe der Quelle](365CMS-Versionen_1.png) | ![Diagnose mit Fundstellen in Plugins und Themes](365CMS-Diagnose-Texte_1.png) |
 
+| Dashboard mit Suche in der Kopfzeile | Beiträge | Block-Editor mit Arbeitsfassung |
+|:---:|:---:|:---:|
+| ![Dashboard in 4.5.0](365CMS-Dashboard_1.png) | ![Beiträge in 4.5.0](365CMS-PostList_1.png) | ![Block-Editor in 4.5.0](365CMS-NewPost_1.png) |
+
 ## 4.4.6 (30.12.2026)
 
 Beispieldaten. Farbige Symbole und Akzente in der Verwaltung.
 
 | Dashboard | Beiträge | Block-Editor | Mediathek |
 |:---:|:---:|:---:|:---:|
-| ![Dashboard in 4.4.6](365CMS-Dashboard_1.png) | ![Beiträge in 4.4.6](365CMS-PostList_1.png) | ![Block-Editor in 4.4.6](365CMS-NewPost_1.png) | ![Mediathek in 4.4.6](365CMS-Medien_1.png) |
+| ![Dashboard in 4.4.6](archiv/4.4.6/Dashboard.png) | ![Beiträge in 4.4.6](archiv/4.4.6/PostList.png) | ![Block-Editor in 4.4.6](archiv/4.4.6/NewPost.png) | ![Mediathek in 4.4.6](365CMS-Medien_1.png) |
 
 | Redaktionskalender | Blog | Community |
 |:---:|:---:|:---:|
