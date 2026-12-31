@@ -146,7 +146,8 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] Offene Fragen zu 4.5.4 beantwortet (D45-82 bis D45-84, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
 - [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.3 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
 - [x] Bilder für Downloads und Abgleich mit öffentlichen Repositorys auf GitHub als 4.5.4 eingeplant (V45-BILD, V45-GH, D45-66 bis D45-81, 31.12.2026).
-- [ ] 4.5.1: Broken Link Checker instand setzen, Archivseiten aufnehmen, interne Links auf fehlerhafte Slugs prüfen (V45-LINK, 31.12.2026).
+- [ ] 4.5.1: Broken Link Checker instand setzen, Archivseiten aufnehmen, interne Links auf fehlerhafte Slugs prüfen (V45-LINK, 31.12.2026). Fehlersuche erst nach dem Release von 4.5.0.
+- [ ] Nach dem Release von 4.5.0: Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Menülink auf englischen Übersichtsseiten einer Website mit eigenem Theme. Der Kern und das Standard-Theme sind korrigiert; mit dem eigenen Theme ließ es sich in einer Testinstallation bisher nicht nachstellen.
 - [ ] Vor dem Bau von 4.5.4 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
 - [ ] 4.5: Redaktion und Zusammenarbeit, danach öffentliche Upload-Seite, Bilder für Downloads und Abgleich mit GitHub.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
