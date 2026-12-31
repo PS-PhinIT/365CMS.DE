@@ -20,6 +20,7 @@ use CMS\PageManager;
 use CMS\Slug;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -34,6 +35,7 @@ use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorialCalendarService;
@@ -316,6 +318,9 @@ class PagesModule
      */
     public function getListData(): array
     {
+        // „Zur Prüfung“ zählt auch veröffentlichte Seiten, deren Änderung auf eine Freigabe wartet (4.5.0).
+        $inReview = ContentDraftService::getInstance()->pendingCondition('page', 'p.id');
+        $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
         // KPI-Counts. Audit 4.3.6 (PERF-03): in einer Abfrage statt je Status ein COUNT.
         $countRow = $this->db->get_row(
             "SELECT
@@ -323,9 +328,9 @@ class PagesModule
                 COALESCE(SUM(CASE WHEN status = 'trash' THEN 1 ELSE 0 END), 0) AS trash,
                 COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
                 COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
-                COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN {$isPending} THEN 1 ELSE 0 END), 0) AS pending,
                 COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
-             FROM {$this->prefix}pages"
+             FROM {$this->prefix}pages p"
         );
         $counts = [];
         foreach (['total', 'published', 'pending', 'drafts', 'private', 'trash'] as $countKey) {
@@ -343,7 +348,9 @@ class PagesModule
         $where  = [$isTrashView ? "p.status = 'trash'" : "p.status <> 'trash'"];
         $params = [];
 
-        if ($statusFilter !== '' && !$isTrashView) {
+        if ($statusFilter === 'pending') {
+            $where[] = '(' . $isPending . ')';
+        } elseif ($statusFilter !== '' && !$isTrashView) {
             $where[]  = 'p.status = ?';
             $params[] = $statusFilter;
         }
@@ -384,7 +391,7 @@ class PagesModule
         $pages = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, (CASE WHEN TRIM(COALESCE(p.content_en, '')) <> '' THEN 1 ELSE 0 END) AS has_content_en,
                     p.status, p.category_id, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
@@ -764,8 +771,33 @@ class PagesModule
 
     // ── Speichern in Phasen (4.5.0): prüfen, vorbereiten, schreiben, bekanntgeben ────────────────────────────────
 
+    /**
+     * Freigabepflicht (4.5.0): Darf das Konto die veröffentlichte Fassung nicht selbst ändern, kommt die Eingabe in die Arbeitsfassung.
+     * Gilt auch für Aufrufer außerhalb des Editors, etwa Plugins.
+     *
+     * @param array<string, mixed> $post Formularwerte
+     * @return array<string, mixed>|null null: Es darf direkt gespeichert werden
+     */
+    private function holdForApproval(array $post, int $userId): ?array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $key = $id > 0 ? new DraftKey('page', $id) : null;
+        if ($key === null || !ContentDraftService::getInstance()->isHeld($key, $userId)) {
+            return null;
+        }
+        $invalid = $this->findUnexpectedInput($post);
+
+        return $invalid !== ''
+            ? $this->rejected('Ungültige Eingabe für das Feld „' . $invalid . '“. Bitte die Seite neu laden und erneut speichern.')
+            : ContentDraftService::getInstance()->hold($key, $this->formFields($post), $userId, $this->editedSuffix($post) === '_en' ? 'en' : 'de', $post);
+    }
+
     private function persist(array $post, int $userId): array
     {
+        $held = $this->holdForApproval($post, $userId);
+        if ($held !== null) {
+            return $held;
+        }
         $save = $this->checkInput($post, $userId);
         if (!$save instanceof ContentSave) {
             return $save;
@@ -1188,7 +1220,7 @@ class PagesModule
         $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
         $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_PAGE, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
         $this->clearContentCacheIfEnabled($save->isNew() ? 'page_create' : 'page_update', $id);
-        $message = $this->appendWorkflowNotice($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.', $save->submittedForReview, $workflowAction);
+        $message = $this->appendWorkflowNotice($save->savedMessage ?: ($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.'), $save->submittedForReview, $workflowAction);
 
         return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message . $hookNotice . ($save->keepSeo ? SEOService::KEPT_NOTICE : '')];
     }
@@ -1306,6 +1338,9 @@ class PagesModule
             $payload = $this->englishTexts($texts ?? $page);
             if ($payload === null) {
                 return ['success' => false, 'error' => 'Die deutsche Seite enthält keinen kopierbaren Inhalt.'];
+            }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('page', $id), $userId)) {
+                return ContentDraftService::getInstance()->hold(new DraftKey('page', $id), $payload, $userId, 'en');
             }
 
             if (!$this->pageManager->updatePage($id, $payload)) {
@@ -1525,7 +1560,7 @@ class PagesModule
             $baseVersion,
             // Wartet die Seite nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_PAGE, [$id])[$id] ?? '') === ContentStatus::PENDING
-                ? EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id) : '',
+                ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id), 'page', $id) : '',
             fn (): array => $this->runWorkflowAction($action, $id, $comment)
         );
     }
@@ -1609,6 +1644,16 @@ class PagesModule
         $ids = $this->withoutTrashedPages($ids);
         if ($ids === []) {
             return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
+        }
+
+        // Freigabepflicht (4.5.0): Diese Aktionen kennen keine Arbeitsfassung. Veröffentlichtes, das dieses Konto nicht freigeben darf, bleibt.
+        $held = $action !== 'publish' ? PublishGate::instance()->heldIds(ContentWorkflow::TYPE_PAGE, $ids) : [];
+        if ($held !== []) {
+            $rest = array_values(array_diff($ids, $held));
+            $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
+            $text = $result['success'] ? 'message' : 'error';
+
+            return ['type' => 'warning', $text => trim($result[$text] . ' ' . ContentDraftService::heldNote(count($held)))] + $result;
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));

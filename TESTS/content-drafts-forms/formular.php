@@ -206,6 +206,48 @@ $je('Frühere Version über die Arbeitsfassung', ['post/fr', 'download/fr', 'kb_
     T::check($zeile($art, $id)['title'] === 'Erste' && !$veraltet($f), 'und danach aktuell');
 });
 
+$je('Alte Version geladen und Text wieder wie veröffentlicht', ['post/fr', 'page/fr', 'content_entry/fr', 'download/fr', 'kb_entry/en'], static function (string $art) use ($neu, $anna, $oeffne, $zeile, $fassung, $pdo, $tabellen): void {
+    [$typ] = explode('/', $art);
+    $veraltet = static fn (Fenster $f): bool => str_contains($f->html, 'Der deutsche Text wurde nach dieser Übersetzung geändert');
+    $laden = static fn (Fenster $f): Fenster => $f->druecke(array_values(array_filter($f->knoepfe, static fn (array $knopf): bool => str_starts_with($knopf['wert'], 'draft_revision:')))[0]['text'] ?? '-');
+    foreach (['Arbeitsfassung speichern', 'Änderungen veröffentlichen'] as $knopf) {
+        $id = $neu($art);
+        $oeffne($art, $id, $anna)->druecke('Aktualisieren', ['title' => 'Erste']);
+        $pdo->exec("UPDATE cms_{$tabellen[$typ]} SET title = 'Neuer deutscher Titel' WHERE id = {$id}");
+        $f = $oeffne($art, $id, $anna)->druecke('Aktualisieren', ['title' => 'Zweite']);
+        $davor = $zeile($art, $id);
+        $laden($f)->druecke($knopf, ['title' => 'Zweite']);
+        T::same([$davor, null, false], [$zeile($art, $id), $fassung($art, $id), $veraltet($f)], "{$knopf}: keine Arbeitsfassung übrig, die Übersetzung bleibt aktuell");
+        $laden($f)->druecke('Arbeitsfassung speichern', ['title' => 'Dritte']);
+        T::check(str_contains($f->text(), 'älteren deutschen Text'), 'mit anderem Text bleibt der Hinweis');
+        $f->druecke('Änderungen veröffentlichen', ['title' => 'Zweite', 'status' => 'draft']);
+        T::same(['draft', 'Zweite', null, false], [$zeile($art, $id)['status'], $zeile($art, $id)['title'], $fassung($art, $id), $veraltet($f)], 'nur der Status geändert: weiter aktuell');
+    }
+});
+
+$je('Englische Fassung geleert, während ihr SEO-Fenster offen ist', ['post', 'page', 'content_entry'], static function (string $art) use ($neu, $anna, $oeffne, $zeile, $tabellen, $pdo): void {
+    foreach ([false, true] as $mitFassung) {
+        $id = $neu($art);
+        if ($mitFassung) {
+            $oeffne($art, $id, $anna)->druecke('Als Arbeitsfassung speichern', ['title' => 'Fassung']);
+        }
+        $f = $oeffne("{$art}/en", $id, $anna);
+        $pdo->exec("UPDATE cms_{$tabellen[$art]} SET title_en = '', slug_en = '', content_en = '' WHERE id = {$id}");
+        $pdo->exec("DELETE FROM cms_content_translations WHERE entity_type = '{$art}' AND locale = 'en' AND entity_id = {$id}");
+        for ($versuch = 1; $versuch <= 2; $versuch++) {
+            $f->druecke(str_contains($f->html, 'Trotzdem speichern') ? 'Trotzdem speichern' : 'Speichern', $versuch === 1 ? ['meta[meta_title]' => 'Getippter Titel', 'meta[og_title]' => 'Getippt für soziale Netzwerke'] : []);
+            T::same([200, false, 'Getippter Titel', 'Getippt für soziale Netzwerke'], [$f->status, $f->erledigt, $f->wert('meta[meta_title]'), $f->wert('meta[og_title]')], "Versuch {$versuch}: Eingaben stehen noch");
+        }
+        T::check(str_contains(strip_tags($f->html), 'Es gibt noch keine englische Fassung.'), 'die Meldung nennt den Grund', mb_substr($f->text(), 0, 300));
+        $pdo->exec("UPDATE cms_{$tabellen[$art]} SET title_en = 'Back again', slug_en = 'back-{$id}' WHERE id = {$id}");
+        for ($schritt = 1; $schritt <= 3 && !$f->erledigt; $schritt++) {
+            $f->druecke(str_contains($f->html, 'Trotzdem speichern') ? 'Trotzdem speichern' : 'Speichern');
+        }
+        T::check($f->erledigt && $f->wert('meta[meta_title]') === 'Getippter Titel', 'mit wieder vorhandener Fassung lässt es sich speichern', mb_substr($f->text(), 0, 300));
+    }
+    T::same(303, Fenster::$site->request('/admin/translations?action=edit&type=' . $art . '&locale=en&id=' . $neu($art, ['title_en' => '', 'slug_en' => '', 'content_en' => '']), $anna)['status'], 'ohne Eingaben führt der Link weiter zur Übersicht');
+});
+
 T::run('SEO-Angaben einer Sprachfassung auf der Website: Einträge', static function () use ($neu, $site, $zeile, $oeffne, $anna): void {
     $id = $neu('content_entry/fr', ['meta_json' => json_encode(['meta_title' => 'Titre SEO', 'meta_description' => 'Description SEO', 'og_title' => 'Titre OG', 'og_description' => 'Description OG', 'og_image' => '/uploads/og.png', 'twitter_title' => 'Titre X', 'twitter_description' => 'Description X', 'canonical_url' => 'https://example.test/seo'])]);
     preg_match('/href="([^"]+)"[^>]*>Ansehen</', $oeffne('content_entry/fr', $id, $anna)->html, $treffer);

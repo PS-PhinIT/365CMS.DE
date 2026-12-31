@@ -129,7 +129,7 @@ $trsCsrf = '<input type="hidden" name="csrf_token" value="' . $trsEsc($csrfToken
                                         <td>
                                             <span class="badge <?php echo $trsBadge[$trsStatus] ?? 'bg-secondary-lt'; ?>"><?php echo $trsT('translations_status.status.' . $trsStatus); ?></span>
                                             <?php if (($trsCell['publication'] ?? '') === 'draft'): ?><span class="badge bg-secondary-lt"><?php echo $trsT('translations_status.draft'); ?></span><?php endif; ?>
-                                            <?php if (!empty($trsCell['in_draft'])): ?><span class="badge bg-purple-lt text-purple"><?php echo $trsT('translations_status.in_draft'); ?></span><?php endif; ?>
+                                            <?php if (!empty($trsCell['in_draft'])): ?><span class="badge bg-purple-lt text-purple"><?php echo $trsT(!empty($trsCell['in_review']) ? 'content_drafts.badge_review' : 'translations_status.in_draft'); ?></span><?php endif; ?>
                                             <div class="d-flex flex-wrap gap-1 mt-1">
                                                 <?php if ($trsStatus === 'missing' && $trsLocale === 'en' && ($trsItem['type'] === 'content_entry' || !empty($trsCell['in_draft']))): ?>
                                                     <a class="btn btn-sm btn-outline-secondary" href="<?php echo $trsEsc($trsEditBase . (int) $trsItem['id'] . '&lang=en'); ?>"><?php echo $trsT('translations_status.action.edit'); ?></a>

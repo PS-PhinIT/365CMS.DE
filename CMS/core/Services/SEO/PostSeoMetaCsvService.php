@@ -17,7 +17,9 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\CsvExchange;
 use CMS\Services\PermalinkService;
 use CMS\Services\SEOService;
@@ -261,6 +263,11 @@ final class PostSeoMetaCsvService
                     $summary['unchanged']++;
                     continue;
                 }
+                if (PublishGate::instance()->heldIds('post', [$postId]) !== []) {
+                    $summary['failed']++;
+                    $errors[] = sprintf('Zeile %d (%s): %s', $line, $label, ContentDraftService::text('held_refused'));
+                    continue;
+                }
 
                 try {
                     // Je Zeile alles oder nichts: Eine als fehlerhaft gemeldete Zeile hat nichts geändert (4.4.6).
@@ -327,6 +334,10 @@ final class PostSeoMetaCsvService
         );
 
         $details = array_slice($errors, 0, self::MAX_ERROR_DETAILS);
+        $drafts = count(ContentDraftService::getInstance()->countFor('post', $changedPostIds));
+        if ($drafts > 0) {
+            array_unshift($details, $drafts === 1 ? (string) __('content_drafts.waiting_one') : ContentDraftService::text('waiting_many', $drafts));
+        }
         if (count($errors) > self::MAX_ERROR_DETAILS) {
             $details[] = sprintf('… und %d weitere fehlerhafte Zeile(n).', count($errors) - self::MAX_ERROR_DETAILS);
         }
@@ -344,7 +355,7 @@ final class PostSeoMetaCsvService
         return [
             'success' => true,
             'message' => 'SEO-Import abgeschlossen: ' . $summaryText,
-            'details' => [],
+            'details' => $details,
             'summary' => $summary,
         ];
     }

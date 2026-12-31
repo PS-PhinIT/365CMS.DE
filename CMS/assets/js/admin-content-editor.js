@@ -2260,7 +2260,7 @@
         function normalizeEditorData(data) {
             if (typeof window.cmsNormalizeEditorJsData === 'function') {
                 try {
-                    return window.cmsNormalizeEditorJsData(data);
+                    return window.cmsNormalizeEditorJsData(data, true);
                 } catch (_error) {
                     return data || { blocks: [] };
                 }
@@ -3886,6 +3886,7 @@
                     getUploadContext: buildUploadContext,
                     readOnly: !!(definition.readOnly || config.readOnly),
                     themeTypography: config.themeTypography || {},
+                    keepUnknownBlocks: true,
                     onReady: function () {
                         logEditor('info', '[EJS-CHAIN-BIND-READY-CALLBACK] EditorJS ready callback for "' + definition.holderId + '".');
                     },

@@ -185,6 +185,9 @@ final class ContentEntryRepository
         $status = (string) ($filter['status'] ?? '');
         if ($status === '') {
             $where[] = "e.status <> 'trash'";
+        } elseif ($status === 'pending' && ($filter['in_review'] ?? []) !== []) {
+            // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet (4.5.0)
+            $where[] = "(e.status = 'pending' OR (e.status <> 'trash' AND e.id IN (" . implode(',', array_map(intval(...), $filter['in_review'])) . ')))';
         } elseif ($status !== 'any') {
             $where[] = 'e.status = ?';
             $params[] = $status;

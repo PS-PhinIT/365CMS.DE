@@ -50,7 +50,7 @@ final class SectionContent
     /**
      * Normalisiert/sanitiert einen Bereich für die Datenbank (EditorJS-JSON, Legacy-HTML als Fallback).
      *
-     * @param list<string> $known bisherige Texte einer Arbeitsfassung (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
+     * @param list<string> $known bisherige Texte (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
      */
     public function sanitizeForStorage(string $value, array $known = []): string
     {

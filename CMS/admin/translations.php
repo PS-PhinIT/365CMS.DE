@@ -164,6 +164,9 @@ $sectionPageConfig = [
         $module = new TranslationsModule();
         // Schaltflächen der Arbeitsfassung (4.5.0) stehen im Formular, dessen `action` sonst „save“ heißt.
         $draftAction = is_scalar($post['_action'] ?? null) ? (string) $post['_action'] : '';
+        if (\CMS\Services\Content\Drafts\DraftEditor::workflowStep($post) !== '') {
+            return $module->draftWorkflow($type, $id, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
         if ($draftAction === 'draft_discard' || \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction) > 0) {
             return $module->changeDraft($type, $id, $locale, \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction), $post) + ['__redirect' => TranslationsModule::ROUTE];
         }

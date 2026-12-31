@@ -49,9 +49,9 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 469 |
+| `CMS/admin/` | 471 |
 | `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 627 |
+| `CMS/core/` | 769 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 15 |
@@ -212,7 +212,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
 - `Services/AdminMenu/`, admin sidebar with profiles / Admin-Sidebar mit Profilen: `AdminMenuItem`, `AdminMenuService`, `BadgeProvider`, `CoreCatalog`, `LayoutRepository`, `LayoutValidator`, `MenuBuilder`, `MenuRegistry`, `ProfileLayouts` (see / siehe [admin/ADMIN-MENU.md](admin/ADMIN-MENU.md))
-- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
+- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/EditorJs/EditorJsBlockFacts.php` (4.5.0: link targets, addresses and templates in version comparisons / Linkziele, Adressen und Vorlagen im Versionsvergleich), `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
 
 ---
 
@@ -491,7 +491,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 469 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 471 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -499,7 +499,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 469 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 471 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

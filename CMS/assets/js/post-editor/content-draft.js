@@ -27,6 +27,7 @@ export function initContentDraft(form, { client }) {
     const read = form.querySelector('input[name="draft_read"]');
     const defaultButton = document.querySelector('[data-draft-default]');
     const preview = document.querySelector('[data-draft-hide]');
+    const draftPreview = document.querySelectorAll('[data-draft-show]');
     const panel = document.getElementById('contentDraftPanel');
     const info = panel?.querySelector('[data-draft-info]');
     const revisionButton = document.querySelector('[data-draft-revision]');
@@ -84,6 +85,9 @@ export function initContentDraft(form, { client }) {
             }
             panel?.querySelector('[data-draft-discard]')?.toggleAttribute('disabled', !exists);
             preview?.toggleAttribute('hidden', exists);
+            draftPreview.forEach((element) => {
+                element.toggleAttribute('hidden', !exists);
+            });
             if (panel) {
                 panel.hidden = !exists;
             }

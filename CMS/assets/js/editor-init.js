@@ -110,7 +110,7 @@
         },
         tools: {
             stub: {
-                'The block can not be displayed correctly.': 'Der Block kann nicht korrekt angezeigt werden.'
+                'The block can not be displayed correctly.': 'Dieser Block lässt sich hier nicht anzeigen. Er bleibt unverändert erhalten.'
             },
             link: {
                 'Add a link': 'Link einfügen'
@@ -1064,6 +1064,28 @@
 
         textarea.addEventListener('input', resize);
         window.setTimeout(resize, 0);
+    }
+
+    // Zusatzangaben unbekannter Blöcke: Editor.js gibt im Platzhalter nur Kennung, Art und Daten zurück.
+    var keptBlockTunes = {};
+
+    /** Block, den kein Werkzeug kennt, etwa der eines abgeschalteten Plugins: Editor.js zeigt einen Platzhalter und gibt ihn unverändert zurück (4.5.0). */
+    function keepUnknownBlock(block) {
+        var kept = Object.assign({}, block);
+        var key = JSON.stringify([block.type, block.data]);
+
+        if (block.tunes && typeof block.tunes === 'object') {
+            keptBlockTunes[key] = block.tunes;
+        } else if (keptBlockTunes[key]) {
+            kept.tunes = keptBlockTunes[key];
+        }
+
+        return kept;
+    }
+
+    function isUnknownBlock(block) {
+        return !!block && typeof block.type === 'string' && block.type.trim() !== '' && !!block.data && typeof block.data === 'object'
+            && BLOCK_TOOL_NAMES.indexOf(TOOL_ALIASES[block.type] || block.type) === -1;
     }
 
     function normalizeBlock(block) {
@@ -2214,7 +2236,8 @@
         };
     }
 
-    function normalizeInitialData(raw) {
+    /** @param {boolean} [keepUnknown] unbekannte Blöcke behalten; nur für Editoren, deren Speichern sie auch annimmt. Sonst bleibt von ihnen der Text. */
+    function normalizeInitialData(raw, keepUnknown) {
         var decoded;
         var value = typeof raw === 'string' ? raw.trim() : raw;
 
@@ -2236,7 +2259,9 @@
             return {
                 time: decoded.time || Date.now(),
                 version: decoded.version || VERSION,
-                blocks: decoded.blocks.map(normalizeBlock)
+                blocks: decoded.blocks.map(function (block) {
+                    return keepUnknown === true && isUnknownBlock(block) ? keepUnknownBlock(block) : normalizeBlock(block);
+                })
             };
         }
 
@@ -6469,7 +6494,7 @@
             throw new Error('EditorJS UMD core missing.');
         }
 
-        normalizedData = normalizeInitialData(initialData);
+        normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true);
         tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);
         holder.dataset.editorState = 'loading';
         holder.setAttribute('role', holder.getAttribute('role') || 'region');
@@ -6504,7 +6529,7 @@
             editor.save().then(function (output) {
                 if (!changeSyncDestroyed) {
                     try {
-                        resolvedOptions.onChange(normalizeInitialData(output));
+                        resolvedOptions.onChange(normalizeInitialData(output, resolvedOptions.keepUnknownBlocks === true));
                     } catch (callbackError) {
                         logWarn('Editor onChange callback failed.', callbackError);
                         reportEditorError('change-callback', callbackError);

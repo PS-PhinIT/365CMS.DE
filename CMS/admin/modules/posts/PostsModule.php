@@ -23,6 +23,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -43,6 +44,7 @@ use CMS\Services\PermalinkService;
 use CMS\Services\PostPublishChecklistService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\SEO\SeoMetaRepository;
 use CMS\Services\SEOService;
 use CMS\Services\Trash\PostTrashProvider;
@@ -591,6 +593,9 @@ class PostsModule
         $visibilityWhere = [];
         $visibilityParams = [];
         $this->addOwnershipFilter($visibilityWhere, $visibilityParams);
+        // „Zur Prüfung“ zählt auch veröffentlichte Beiträge, deren Änderung auf eine Freigabe wartet (4.5.0).
+        $inReview = ContentDraftService::getInstance()->pendingCondition('post', 'p.id');
+        $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
         // Audit 4.3.6 (PERF-03): die sieben Zähler der Kopfzeile in einer Abfrage (vorher je Status ein COUNT).
         $countRow = $this->db->get_row(
             "SELECT
@@ -599,7 +604,7 @@ class PostsModule
                 COALESCE(SUM(CASE WHEN " . cms_post_publication_where('p') . " THEN 1 ELSE 0 END), 0) AS published,
                 COALESCE(SUM(CASE WHEN p.status = 'published' AND p.published_at IS NOT NULL AND p.published_at > ? THEN 1 ELSE 0 END), 0) AS scheduled,
                 COALESCE(SUM(CASE WHEN p.status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
-                COALESCE(SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN {$isPending} THEN 1 ELSE 0 END), 0) AS pending,
                 COALESCE(SUM(CASE WHEN p.status = 'private' THEN 1 ELSE 0 END), 0) AS private
              FROM {$this->prefix}posts p" . ($visibilityWhere !== [] ? ' WHERE ' . implode(' AND ', $visibilityWhere) : ''),
             array_merge([$currentDateTime], $visibilityParams)
@@ -629,7 +634,9 @@ class PostsModule
             } elseif ($statusFilter === 'scheduled') {
                 $where[] = "p.status = 'published' AND p.published_at IS NOT NULL AND p.published_at > ?";
                 $params[] = $currentDateTime;
-            } elseif ($statusFilter === 'draft' || $statusFilter === 'pending') {
+            } elseif ($statusFilter === 'pending') {
+                $where[] = '(' . $isPending . ')';
+            } elseif ($statusFilter === 'draft') {
                 $where[]  = 'p.status = ?';
                 $params[] = $statusFilter;
             } elseif ($statusFilter === 'private') {
@@ -684,7 +691,7 @@ class PostsModule
 
         $posts = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.category_id, p.published_at, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at, p.post_meta_json,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review, p.post_meta_json,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name
@@ -910,8 +917,10 @@ class PostsModule
             return $this->save($post, $userId);
         }
 
-        // Was das Mitgliederformular nicht zeigt, kommt aus der Zeile, in der Form, in der das Admin-Formular es schickt.
-        $stored = $this->rowFields((array) $existing);
+        // Was das Mitgliederformular nicht zeigt, kommt aus der Arbeitsfassung der Redaktion, wenn eine besteht (4.5.0), sonst aus der Zeile,
+        // in der Form, in der das Admin-Formular es schickt.
+        $draft = $this->memberDraftFields((array) $existing, $userId);
+        $stored = ($draft ?? []) + $this->rowFields((array) $existing);
         $keep = static function (string $key, mixed $value) use (&$post): void {
             if (!array_key_exists($key, $post)) {
                 $post[$key] = $value;
@@ -924,30 +933,31 @@ class PostsModule
         // Zusatzkategorien (Hauptkategorie kommt aus dem Formular).
         $primaryCategoryId = (int) ($post['category_id'] ?? 0);
         $keep('additional_category_ids', array_values(array_filter(
-            $this->getPostCategoryIds($id),
+            $draft !== null ? array_map(intval(...), (array) ($draft['additional_category_ids'] ?? [])) : $this->getPostCategoryIds($id),
             static fn(int $categoryId): bool => $categoryId !== $primaryCategoryId
         )));
 
         $dates = array_combine(['publish_date', 'publish_time'], ContentFormFields::splitDateTime($existing->published_at ?? null))
-            + array_combine(['content_updated_date', 'content_updated_time'], ContentFormFields::splitDateTime($existing->content_updated_at ?? null));
+            + array_combine(['content_updated_date', 'content_updated_time'], $draft !== null ? [(string) ($draft['content_updated_date'] ?? ''), (string) ($draft['content_updated_time'] ?? '')] : ContentFormFields::splitDateTime($existing->content_updated_at ?? null));
         foreach (array_filter($dates, static fn (string $value): bool => $value !== '') as $field => $value) {
             $keep($field, $value);
         }
 
         // Meta-Titel/-Beschreibung nur nachziehen, wenn sie bisher automatisch Titel/Auszug entsprachen.
-        $existingMetaTitle = trim((string) ($existing->meta_title ?? ''));
-        if ($existingMetaTitle !== '' && $existingMetaTitle !== trim((string) ($existing->title ?? ''))) {
+        $before = $draft ?? (array) $existing;
+        $existingMetaTitle = trim((string) ($before['meta_title'] ?? ''));
+        if ($existingMetaTitle !== '' && $existingMetaTitle !== trim((string) ($before['title'] ?? ''))) {
             $post['meta_title'] = $existingMetaTitle;
         }
-        $existingMetaDescription = trim((string) ($existing->meta_description ?? ''));
-        if ($existingMetaDescription !== '' && $existingMetaDescription !== trim((string) ($existing->excerpt ?? ''))) {
+        $existingMetaDescription = trim((string) ($before['meta_description'] ?? ''));
+        if ($existingMetaDescription !== '' && $existingMetaDescription !== trim((string) ($before['excerpt'] ?? ''))) {
             $post['meta_description'] = $existingMetaDescription;
         }
 
         // SEO-Metadaten (Canonical, Robots, Open Graph, Twitter, Schema, Sitemap) werden in save()
         // komplett aus $post neu geschrieben – Bestand übernehmen.
         try {
-            foreach (SEOService::getInstance()->getContentMeta('post', $id) as $key => $value) {
+            foreach (($draft !== null ? array_intersect_key($draft, array_flip(ContentFormFields::SEO)) : []) + SEOService::getInstance()->getContentMeta('post', $id) as $key => $value) {
                 $keep((string) $key, $value);
             }
             // Alle Angaben sind da: Meta-Titel und -Beschreibung dürfen Titel und Auszug folgen (4.4.6).
@@ -983,6 +993,25 @@ class PostsModule
         }
 
         return $result;
+    }
+
+    /**
+     * Felder der Arbeitsfassung zu einem Entwurf, abgeglichen mit der Zeile; null ohne Fassung. Solange der Beitrag öffentlich ist, bleibt sie
+     * außen vor: Das Mitglied veröffentlicht nichts, was die Redaktion noch zurückhält.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>|null
+     */
+    private function memberDraftFields(array $row, int $userId): ?array
+    {
+        if (!in_array((string) ($row['status'] ?? ''), [ContentStatus::DRAFT, ContentStatus::PENDING], true)) {
+            return null;
+        }
+        $drafts = ContentDraftService::getInstance();
+        $key = new DraftKey('post', (int) $row['id']);
+        $provider = $drafts->available() ? $drafts->providerFor($key) : null;
+
+        return $provider !== null ? $drafts->compare($key, $userId, null, $provider)['fields'] ?? null : null;
     }
 
     /**
@@ -1365,8 +1394,33 @@ class PostsModule
 
     // ── Speichern in Phasen (4.5.0): prüfen, vorbereiten, schreiben, bekanntgeben ────────────────────────────────
 
+    /**
+     * Freigabepflicht (4.5.0): Darf das Konto die veröffentlichte Fassung nicht selbst ändern, kommt die Eingabe in die Arbeitsfassung.
+     * Gilt auch für Aufrufer außerhalb des Editors, etwa Plugins.
+     *
+     * @param array<string, mixed> $post Formularwerte
+     * @return array<string, mixed>|null null: Es darf direkt gespeichert werden
+     */
+    private function holdForApproval(array $post, int $userId): ?array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $key = $id > 0 ? new DraftKey('post', $id) : null;
+        if ($key === null || !ContentDraftService::getInstance()->isHeld($key, $userId)) {
+            return null;
+        }
+        $invalid = $this->findUnexpectedInput($post);
+
+        return $invalid !== ''
+            ? $this->rejected('Ungültige Eingabe für das Feld „' . $invalid . '“. Bitte die Seite neu laden und erneut speichern.')
+            : ContentDraftService::getInstance()->hold($key, $this->formFields($post), $userId, $this->editedSuffix($post) === '_en' ? 'en' : 'de', $post);
+    }
+
     private function persist(array $post, int $userId, string $revisionType): array
     {
+        $held = $this->holdForApproval($post, $userId);
+        if ($held !== null) {
+            return $held;
+        }
         $save = $this->checkInput($post, $userId, $revisionType);
         if (!$save instanceof ContentSave) {
             return $save;
@@ -1941,7 +1995,7 @@ class PostsModule
         if (!$isAutosave) {
             $this->clearContentCacheIfEnabled($save->isNew() ? 'post_create' : 'post_update', $id);
         }
-        $message = $this->buildSaveMessage($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.', $save->publishIntent, $save->publishedAt);
+        $message = $this->buildSaveMessage($save->savedMessage ?: ($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.'), $save->publishIntent, $save->publishedAt);
         $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction), $revision);
         $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : '');
 
@@ -2079,6 +2133,9 @@ class PostsModule
             $newData = $this->englishTexts($texts ?? $currentPost, $keepExcerpt);
             if ($newData === null) {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
+            }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('post', $id), $userId)) {
+                return ContentDraftService::getInstance()->hold(new DraftKey('post', $id), $newData, $userId, 'en');
             }
 
             $comparisonPayload = array_merge($currentPost, $newData);
@@ -2304,7 +2361,7 @@ class PostsModule
             $baseVersion,
             // Wartet der Beitrag nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_POST, [$id])[$id] ?? '') === ContentStatus::PENDING
-                ? EditLockService::getInstance()->version(EditLockService::TYPE_POST, $id) : '',
+                ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_POST, $id), 'post', $id) : '',
             fn (): array => $this->runWorkflowAction($action, $id, $comment)
         );
     }
@@ -2406,6 +2463,16 @@ class PostsModule
         $ids = $this->withoutTrashedPosts($ids);
         if ($ids === []) {
             return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
+        }
+
+        // Freigabepflicht (4.5.0): Diese Aktionen kennen keine Arbeitsfassung. Veröffentlichtes, das dieses Konto nicht freigeben darf, bleibt.
+        $held = $action !== 'publish' ? PublishGate::instance()->heldIds(ContentWorkflow::TYPE_POST, $ids) : [];
+        if ($held !== []) {
+            $rest = array_values(array_diff($ids, $held));
+            $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
+            $text = $result['success'] ? 'message' : 'error';
+
+            return ['type' => 'warning', $text => trim($result[$text] . ' ' . ContentDraftService::heldNote(count($held)))] + $result;
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -3424,6 +3491,14 @@ class PostsModule
         if ($current === null) {
             return ['success' => false, 'error' => 'Der Beitrag existiert nicht mehr. Bitte Liste neu laden.'];
         }
+        $drafts = ContentDraftService::getInstance();
+        if ($drafts->isHeld(new DraftKey('post', $postId), $userId)) {
+            // Freigabepflicht (4.5.0): Die Version kommt in die Arbeitsfassung.
+            [$fields, $notes] = $this->revisionFields($revision, $this->currentFields($postId) ?? []);
+            $held = $drafts->hold(new DraftKey('post', $postId), $fields, $userId);
+
+            return ['details' => $held['success'] ? $notes : []] + $held;
+        }
 
         $restored = $current;
         foreach (['title', 'title_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags', 'custom_fields_json'] as $field) {
@@ -3589,7 +3664,20 @@ class PostsModule
         }
 
         $key = new DraftKey('post', $postId);
-        $current = (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? [];
+        [$fields, $notes] = $this->revisionFields($revision, (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? []);
+
+        return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
+    }
+
+    /**
+     * Felder einer Version für die Arbeitsfassung.
+     *
+     * @param array<string, mixed> $revision
+     * @param array<string, mixed> $current Felder, die gerade gelten
+     * @return array{array<string, mixed>, list<string>} Felder und Hinweise, was die Version nicht mitbringen konnte
+     */
+    private function revisionFields(array $revision, array $current): array
+    {
         $fields = [];
         $texts = ['title', 'content', 'excerpt'];
         foreach ([...$texts, ...array_map(DraftFields::english(...), $texts), 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags'] as $field) {
@@ -3614,7 +3702,7 @@ class PostsModule
             $notes[] = ContentDraftService::text('revision_category');
         }
 
-        return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
+        return [$fields, $notes];
     }
 
     /**

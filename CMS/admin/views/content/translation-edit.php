@@ -168,6 +168,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                         }
 
                                         return EditorJsService::getInstance()->render($name, $content, [
+                                            'keep_unknown_blocks' => true,
                                             'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
                                         ]);
                                     } catch (\Throwable) {
@@ -260,6 +261,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                 </div>
             </div>
         </form>
+        <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
 
         <?php if (!$trSeoOnly && $data['exists']): ?>
             <div class="row g-4">

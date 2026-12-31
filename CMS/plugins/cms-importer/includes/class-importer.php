@@ -303,6 +303,7 @@ class CMS_Importer_Service
     public const SEO_BACKUP_OPTION = 'cms_importer_seo_backup';
 
     private const REASON_OTHER_SOURCE = 'Slug bereits durch eine andere WordPress-Website belegt';
+    private const REASON_APPROVAL = 'Veröffentlicht, Änderungen brauchen eine Freigabe: bitte die englische Fassung im Editor als Arbeitsfassung eintragen';
 
     /** Status-Mapping WP → CMS */
     private const STATUS_MAP = [
@@ -3169,7 +3170,7 @@ class CMS_Importer_Service
                 return $targetId;
             });
             $this->imported++;
-            $this->add_notices($this->item_notices($item, $isCustomType));
+            $this->add_notices([...$this->item_notices($item, $isCustomType), ...$this->draft_notices('post', $targetId)]);
             $this->import_breakdown[$isCustomType ? 'others' : 'posts']++;
             $this->collect_taxonomy_fallback_meta($item, 'post');
             $this->collect_unknown_meta($item);
@@ -3226,7 +3227,7 @@ class CMS_Importer_Service
                 return $targetId;
             });
             $this->imported++;
-            $this->add_notices($this->item_notices($item, false));
+            $this->add_notices([...$this->item_notices($item, false), ...$this->draft_notices('page', $targetId)]);
             $this->import_breakdown['pages']++;
             $this->collect_taxonomy_fallback_meta($item, 'page');
             $this->collect_unknown_meta($item);

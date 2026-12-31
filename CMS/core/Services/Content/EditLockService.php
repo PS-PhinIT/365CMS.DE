@@ -418,7 +418,7 @@ final class EditLockService
             $result = $this->conflict($type, $id, $post, '', $current, false, $lock);
             $result['edit_conflict']['confirm'] = $current . '+lock';
             if (!$saving) {
-                $result['error'] = sprintf('Nicht ausgeführt: %s bearbeitet %s gerade.', $lock['name'], self::nouns($type)[2]) . ($post !== [] ? ' Deine Eingaben stehen unverändert im Editor.' : '');
+                $result['error'] = self::label('error.not_done', $lock['name'], self::nouns($type)[2]) . ($post !== [] ? ' ' . self::label('error.kept') : '');
             }
 
             return $result;
@@ -453,12 +453,14 @@ final class EditLockService
     {
         $who = $changed ? $this->lastSave($type, $id, $current) : ['name' => '', 'at' => ''];
         [$noun, $subject, $object] = self::nouns($type);
-        $error = $changed
-            ? sprintf('Nicht gespeichert: %s wurde inzwischen %s geändert. Deine Eingaben stehen unverändert im Editor.', $subject, $who['name'] !== '' ? 'von ' . $who['name'] : 'an anderer Stelle')
-            : sprintf('Nicht gespeichert: %s bearbeitet %s gerade. Deine Eingaben stehen unverändert im Editor.', $lock['name'], $object);
+        $error = match (true) {
+            !$changed => self::label('error.locked', $lock['name'], $object),
+            $who['name'] !== '' => self::label('error.changed_by', $subject, $who['name']),
+            default => self::label('error.changed', $subject),
+        } . ' ' . self::label('error.kept');
 
         if ($changed && $lock['state'] === 'foreign') {
-            $error .= sprintf(' %s bearbeitet %s gerade.', $lock['name'], $object);
+            $error .= ' ' . self::label('editing_now', $lock['name'], $object) . '.';
         }
 
         return [
@@ -481,13 +483,21 @@ final class EditLockService
     /** @return array{string, string, string} Bezeichnung des Inhalts: „Seite“, „Diese Seite“, „diese Seite“ */
     public static function nouns(string $type): array
     {
-        return match ($type) {
-            self::TYPE_PAGE => ['Seite', 'Diese Seite', 'diese Seite'],
-            self::TYPE_POST => ['Beitrag', 'Dieser Beitrag', 'diesen Beitrag'],
-            'content_entry', 'kb_entry' => ['Eintrag', 'Dieser Eintrag', 'diesen Eintrag'],
-            self::TYPE_TRANSLATION => ['Sprachfassung', 'Diese Sprachfassung', 'diese Sprachfassung'],
-            default => ['Inhalt', 'Dieser Inhalt', 'diesen Inhalt'],
+        $noun = match ($type) {
+            self::TYPE_PAGE, self::TYPE_POST, self::TYPE_TRANSLATION => $type,
+            'content_entry', 'kb_entry' => 'entry',
+            default => 'content',
         };
+
+        return [self::label('noun.' . $noun), self::label('noun.' . $noun . '_subject'), self::label('noun.' . $noun . '_object')];
+    }
+
+    /** Text der Sperre und der Rückfrage aus den Sprachdateien (`edit_guard.*`, 4.5.0). */
+    public static function label(string $name, string ...$values): string
+    {
+        $text = (string) __('edit_guard.' . $name);
+
+        return $values === [] ? $text : vsprintf($text, $values);
     }
 
     /**

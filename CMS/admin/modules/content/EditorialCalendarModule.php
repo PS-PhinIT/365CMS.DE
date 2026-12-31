@@ -86,6 +86,7 @@ class EditorialCalendarModule
                 'kindReview' => __('calendar.kind.review'),
                 'kindPlanned' => __('calendar.kind.planned'),
                 'kindPublished' => __('calendar.kind.published'),
+                'inReview' => __('content_drafts.badge_review'),
                 'author' => __('calendar.event.author'),
                 'category' => __('calendar.event.category'),
                 'moveButton' => __('calendar.move.button'),

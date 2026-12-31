@@ -2,10 +2,10 @@
 /**
  * Eine Stelle für die Frage, ob ein Konto die öffentliche Fassung ändern darf (4.5.0): Freigaberecht, Freigabepflicht und Quelle.
  *
- * Die Freigabepflicht (`setting_content_draft_required`) gilt für einen Inhaltstyp erst, wenn jeder Weg, der seine öffentliche Fassung
- * ändert, hier fragt und die Oberfläche einen Ausweg bietet. Bis dahin fehlt der Typ in ENFORCED_TYPES, und Speichern wirkt wie in 4.4:
- * Eine Pflicht, die nur an einer Stelle greift, ließe sich über die anderen umgehen oder sperrte Konten ohne Freigaberecht aus.
- * Neuinstallationen speichern den Wert schon jetzt (an); fehlt er wie nach jedem Update, ist die Pflicht aus.
+ * Die Freigabepflicht (`setting_content_draft_required`) gilt für Beiträge, Seiten und eigene Einträge samt Sprachfassungen. Jeder Weg,
+ * der deren öffentliche Fassung ändert, fragt `holdsBack()`, meist über ContentDraftService::isHeld(). Neuinstallationen schalten sie
+ * ein; fehlt der Wert wie nach jedem Update, ist sie aus. Wissensdatenbank und Downloads kennen keine Freigabe: Wer sie verwaltet,
+ * veröffentlicht auch.
  *
  * @package CMSv2\Core\Services\Content\Approval
  */
@@ -16,7 +16,10 @@ namespace CMS\Services\Content\Approval;
 
 use CMS\Auth;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\ContentEditPermission;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -26,8 +29,8 @@ final class PublishGate
 {
     public const SETTING_DRAFT_REQUIRED = 'setting_content_draft_required';
 
-    /** @var list<string> Typen aus ContentWorkflow, deren Schreibwege alle über diese Prüfung laufen */
-    public const ENFORCED_TYPES = [];
+    /** @var list<string> Arten aus ContentWorkflow::draftEntity(), deren Schreibwege alle über diese Prüfung laufen */
+    public const ENFORCED_TYPES = ['post', 'page', 'content_entry'];
 
     /** Quellen, die eine Arbeitsfassung anlegen, aber nie veröffentlichen. */
     private const DRAFT_ONLY_SOURCES = [ChangeSource::AI, ChangeSource::API, ChangeSource::IMPORT];
@@ -40,8 +43,8 @@ final class PublishGate
     /** @param (\Closure(string): bool)|null $required Freigabepflicht je Workflow-Typ, für Tests austauschbar */
     public function __construct(?\Closure $required = null)
     {
-        $this->required = $required ?? static fn (string $workflowType): bool => in_array($workflowType, self::ENFORCED_TYPES, true)
-            && function_exists('get_option') && (string) get_option(self::SETTING_DRAFT_REQUIRED, '0') === '1';
+        $this->required = $required ?? static fn (string $workflowType): bool => function_exists('get_option') && (string) get_option(self::SETTING_DRAFT_REQUIRED, '0') === '1'
+            && $workflowType !== '' && in_array(ContentWorkflow::draftEntity($workflowType), self::ENFORCED_TYPES, true);
     }
 
     public static function instance(): self
@@ -78,6 +81,55 @@ final class PublishGate
     public function mayChangePublished(string $workflowType, int $userId, int $authorId, ?\Closure $can = null, string $capability = ''): bool
     {
         return $userId > 0 && (!$this->isApprovalRequired($workflowType) || $this->hasRight($workflowType, $userId, $authorId, $can, $capability));
+    }
+
+    /**
+     * Muss eine Änderung an der öffentlichen Fassung erst freigegeben werden? Ohne Konto handelt das CMS selbst, etwa beim Ablauf im Cron.
+     *
+     * @param string $status Status des Inhalts; Entwürfe und Eingereichtes sind nicht öffentlich
+     * @param (\Closure(string): bool)|null $can
+     */
+    public function holdsBack(string $workflowType, string $status, int $userId, int $authorId = 0, ?\Closure $can = null): bool
+    {
+        return ContentStatus::isPublishing($status) && $this->isApprovalRequired($workflowType)
+            && ($userId > 0 || Auth::isLoggedIn()) && !$this->hasRight($workflowType, $userId, $authorId, $can);
+    }
+
+    /** Gilt die Freigabepflicht überhaupt? */
+    public function isActive(): bool
+    {
+        return array_any(self::ENFORCED_TYPES, $this->isApprovalRequired(...));
+    }
+
+    /**
+     * Wie `holdsBack()` für mehrere Inhalte und das angemeldete Konto, für Wege ohne Arbeitsfassung wie Sammelaktionen.
+     *
+     * @param string $workflowType Typ aus ContentWorkflow oder `content_entry` für Einträge gemischter Inhaltstypen
+     * @param list<int> $ids
+     * @return list<int> Inhalte, die das Konto nicht ändern darf
+     */
+    public function heldIds(string $workflowType, array $ids): array
+    {
+        if ($workflowType === 'content_entry') {
+            $types = [];
+            foreach ($this->isActive() ? $ids : [] as $id) {
+                $types[ContentEntryRepository::getInstance()->typeOf($id)->key ?? ''][] = $id;
+            }
+
+            return array_merge([], ...array_map($this->heldIds(...), array_map(strval(...), array_keys($types)), array_values($types)));
+        }
+        if ($ids === [] || !$this->isApprovalRequired($workflowType) || !ContentWorkflow::isSupportedType($workflowType)) {
+            return [];
+        }
+
+        // Mit Freigaberecht keine Abfrage; es hängt nicht vom Inhalt ab.
+        return $this->holdsNew($workflowType) ? array_keys(array_filter(ContentWorkflow::instance()->statusMap($workflowType, $ids), ContentStatus::isPublishing(...))) : [];
+    }
+
+    /** Darf das angemeldete Konto neue Inhalte dieses Typs nur als Entwurf anlegen, etwa über einen Import? */
+    public function holdsNew(string $workflowType): bool
+    {
+        return $this->holdsBack($workflowType, ContentStatus::PUBLISHED, ContentEditPermission::currentUserId());
     }
 
     /** Darf aus diesem Ablauf eine Arbeitsfassung veröffentlicht werden? KI, API und Import nie, auch nicht mit Rechten eines Admins. */

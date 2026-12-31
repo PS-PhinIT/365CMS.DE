@@ -20,7 +20,7 @@ use CMS\Services\Content\EditLockService;
 use CMS\Services\CoreModuleService;
 use CMS\Services\EditorJsService;
 
-const CMS_ADMIN_POSTS_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'save_category', 'delete_category', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'edit_takeover', 'workflow'];
+const CMS_ADMIN_POSTS_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'save_category', 'delete_category', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'draft_workflow', 'edit_takeover', 'workflow'];
 const CMS_ADMIN_POSTS_LIST_STATUSES = ['published', 'scheduled', 'pending', 'draft', 'private', 'trash'];
 const CMS_ADMIN_POSTS_WORKFLOW_ACTIONS = ['approve', 'return', 'submit', 'comment', 'preview_link', 'preview_revoke'];
 const CMS_ADMIN_POSTS_ALLOWED_VIEWS = ['list', 'edit'];
@@ -228,7 +228,8 @@ function cms_admin_posts_normalize_action(mixed $action): string
 
 function cms_admin_posts_extract_action_value(array $post): string
 {
-    return trim(cms_admin_posts_scalar_string($post['_action'] ?? $post['action'] ?? ''));
+    // Die Schaltflächen der Freigabe nennen ein eigenes Feld: Vor dem Formular ginge ihnen sonst dessen verstecktes `_action` vor.
+    return DraftEditor::workflowStep($post) !== '' ? 'draft_workflow' : trim(cms_admin_posts_scalar_string($post['_action'] ?? $post['action'] ?? ''));
 }
 
 function cms_admin_posts_resolve_switch_target_locale(mixed $actionValue, mixed $fallbackLocale = 'de'): string
@@ -292,7 +293,7 @@ function cms_admin_posts_can_run_action(string $action): bool
         return Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('manage_settings');
     }
     // SEC-410-27: Schreibaktionen nicht mit reinem Leserecht (posts.view).
-    if (in_array($action, ['copy_de_to_en', 'draft_discard', 'draft_revision', 'edit_takeover'], true)) {
+    if (in_array($action, ['copy_de_to_en', 'draft_discard', 'draft_revision', 'draft_workflow', 'edit_takeover'], true)) {
         return Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('edit_own_posts');
     }
 
@@ -687,6 +688,27 @@ $sectionPageConfig = [
                     'render_inline' => true,
                     'editor_locale' => $editorLocale,
                     'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale),
+                ];
+
+            case 'draft_workflow':
+                // Freigabe und Vorschau-Links der Arbeitsfassung (4.5.0)
+                $id = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
+                if ($id < 1) {
+                    return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
+                }
+                $result = array_diff_key((new DraftEditor())->workflow(new DraftKey('post', $id), $post, (int) (Auth::instance()->getCurrentUser()->id ?? 0)), ['draft' => 1]);
+                if (!empty($result['success'])) {
+                    return $result + ['redirect_path' => cms_admin_posts_target_url($id, $editorLocale)];
+                }
+
+                return [
+                    'success' => false,
+                    'type' => (string) ($result['type'] ?? 'danger'),
+                    'error' => (string) ($result['error'] ?? ''),
+                    'details' => is_array($result['details'] ?? null) ? $result['details'] : [],
+                    'render_inline' => true,
+                    'editor_locale' => $editorLocale,
+                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post, !empty($result['draft_stored'])), $editorLocale, is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null, $result),
                 ];
 
             case 'copy_de_to_en':

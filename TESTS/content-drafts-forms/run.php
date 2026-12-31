@@ -4,7 +4,8 @@
  *
  * `formular.php` bedient Beiträge, Seiten, Einträge, Wissensdatenbank und Sprachfassungen über echte Anfragen mit zwei Konten und ohne
  * JavaScript: Eingabetaste, aufeinanderfolgende Rückfragen, geleerte Felder, gelöschte und wiederhergestellte Sprachfassungen, englische
- * SEO-Angaben. `abfragen.php` zählt die Datenbankabfragen beim Öffnen und Speichern.
+ * SEO-Angaben. `abfragen.php` zählt die Datenbankabfragen beim Öffnen und Speichern. `bloecke.php` bearbeitet mit
+ * `browser.cjs` Texte, die einen Block eines fehlenden Plugins enthalten.
  */
 
 declare(strict_types=1);
@@ -84,5 +85,6 @@ $knopfOhne = static fn (Fenster $f): string => array_values(array_filter($f->kop
 
 require __DIR__ . '/formular.php';
 require __DIR__ . '/abfragen.php';
+require __DIR__ . '/bloecke.php';
 
 T::finish();

@@ -245,7 +245,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'author_id' => $pageWorkflowAuthorId,
                 'is_public' => $pageStoredStatus === 'published',
                 'form_id' => 'pageWorkflowForm',
-                'version' => (string) ($editGuard['version'] ?? ''),
+                'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'page', (int) ($page->id ?? 0)),
                 'editor_form_id' => 'pageForm',
                 'editor_locale' => $editorLocale,
                 'variant' => 'section',
@@ -353,7 +353,7 @@ $isEnglishEditorView = $editorLocale === 'en';
             <?php endif; ?>
             <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
-            <?php require __DIR__ . '/../partials/content-draft.php'; ?>
+            <?php $draftPreviewLocales = [$isEnglishEditorView ? 'en' : 'de' => '']; require __DIR__ . '/../partials/content-draft.php'; ?>
 
             <div class="row g-3 cms-content-editor-layout cms-content-editor-layout--page <?php echo $isNew ? 'cms-content-editor-layout--page-new' : 'cms-content-editor-layout--page-existing'; ?>">
                 <div class="col-lg-4 d-flex cms-editor-sidebar-slot">
@@ -416,8 +416,10 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         </button>
                                     <?php endif; ?>
                                     <?php if (!$isNew): ?>
-                                        <?php // Mit Arbeitsfassung zeigte die Vorschau etwas anderes als der Editor; die veröffentlichte Fassung verlinkt der Hinweis darüber. ?>
-                                        <?php if (!$hasDraft): ?>
+                                        <?php // Mit Arbeitsfassung zeigt die Vorschau sie und nicht die veröffentlichte Fassung; die verlinkt der Hinweis darüber. ?>
+                                        <?php if ($hasDraft && $draftState['review'] !== null): ?>
+                                        <button type="submit" form="draftPreviewForm" name="locale" value="<?= $isEnglishEditorView ? 'en' : 'de' ?>" class="btn btn-outline-secondary w-100"><?= htmlspecialchars($draftText('preview.open')) ?><span class="visually-hidden"> <?= htmlspecialchars($draftText('new_tab')) ?></span></button>
+                                        <?php elseif (!$hasDraft): ?>
                                         <div class="d-flex gap-2">
                                             <a href="<?= htmlspecialchars($pagePreviewUrl) ?>"
                                                class="btn btn-outline-secondary w-100" target="_blank" rel="noopener noreferrer" title="Vorschau Deutsch">
@@ -554,7 +556,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                 id="copyPageDeToEnButton"
                                                 form="pageForm"
                                                 formnovalidate
-                                                data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Inhalten überschrieben. Ungespeicherte Änderungen im Editor gehen dabei verloren, auch eigene Felder. Fortfahren?"
+                                                data-confirm="<?php echo htmlspecialchars(\CMS\Services\Content\EditLockService::label('copy_page'), ENT_QUOTES, 'UTF-8'); ?>"
                                             >DE nach EN kopieren</button>
                                         <?php endif; ?>
                                         <?php if ($aiTranslationEnabled): ?>
@@ -883,6 +885,7 @@ $isEnglishEditorView = $editorLocale === 'en';
         </form>
         </div>
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
+        <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
 
         <?php
         $pickerModalId = 'pageFeaturedImageModal';

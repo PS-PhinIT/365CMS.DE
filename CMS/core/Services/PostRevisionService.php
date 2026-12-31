@@ -30,6 +30,7 @@ use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\EditorJs\EditorJsBlockFacts;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 
 final class PostRevisionService
@@ -559,7 +560,8 @@ final class PostRevisionService
     }
 
     /**
-     * Block-für-Block-Vergleich zweier Editor.js-Inhalte.
+     * Block-für-Block-Vergleich zweier Editor.js-Inhalte. Was im Text eines Blocks nicht steht (Linkziele, Adressen, Vorlagen,
+     * Einstellungen), folgt ihm seit 4.5.0 in eigenen Zeilen.
      *
      * @return array{blocks:list<array<string,mixed>>,stats:array{added:int,removed:int,changed:int,unchanged:int}}
      */
@@ -598,7 +600,7 @@ final class PostRevisionService
                 }
             }
             foreach ($removedQueue as $block) {
-                $result[] = $this->buildBlockEntry('removed', $block['type'], [['op' => 'del', 'text' => $block['text']]]);
+                $result[] = $this->buildBlockEntry('removed', $block['type'], [['op' => 'del', 'text' => $block['text']], ...EditorJsBlockFacts::diff($block['facts'], null)]);
                 $stats['removed']++;
             }
 
@@ -606,12 +608,12 @@ final class PostRevisionService
                 $new = $after[$index];
                 if (!empty($usedAdded[$k])) {
                     $old = $before[$pendingRemoved[$k]];
-                    $result[] = $this->buildBlockEntry('changed', $new['type'], $this->diffText($old['text'], $new['text']));
+                    $result[] = $this->buildBlockEntry('changed', $new['type'], [...$this->diffText($old['text'], $new['text']), ...EditorJsBlockFacts::diff($old['facts'], $new['facts'], $old['text'] === $new['text'])]);
                     $stats['changed']++;
                     continue;
                 }
 
-                $result[] = $this->buildBlockEntry('added', $new['type'], [['op' => 'ins', 'text' => $new['text']]]);
+                $result[] = $this->buildBlockEntry('added', $new['type'], [['op' => 'ins', 'text' => $new['text']], ...EditorJsBlockFacts::diff(null, $new['facts'])]);
                 $stats['added']++;
             }
 
@@ -632,13 +634,14 @@ final class PostRevisionService
             $flush();
             $old = $before[$i];
             $new = $after[$j];
-            if ($old['text'] === $new['text'] && $old['type'] === $new['type']) {
+            $facts = EditorJsBlockFacts::diff($old['facts'], $new['facts'], $old['text'] === $new['text']);
+            if ($old['text'] === $new['text'] && $old['type'] === $new['type'] && $facts === []) {
                 $result[] = $this->buildBlockEntry('unchanged', $new['type'], [['op' => 'eq', 'text' => $new['text']]]);
                 $stats['unchanged']++;
                 continue;
             }
 
-            $result[] = $this->buildBlockEntry('changed', $new['type'], $this->diffText($old['text'], $new['text']));
+            $result[] = $this->buildBlockEntry('changed', $new['type'], [...$this->diffText($old['text'], $new['text']), ...$facts]);
             $stats['changed']++;
         }
         $flush();
@@ -775,8 +778,8 @@ final class PostRevisionService
      * Vergleichsschlüssel je Block. Eine Kennung hilft beim Zuordnen, wenn beide Fassungen sie genau einmal enthalten; sonst zählen
      * Art und Text. Neue Kennungen allein ergeben so keinen Unterschied (4.5.0).
      *
-     * @param list<array{key:string,id:string,type:string,text:string}> $before
-     * @param list<array{key:string,id:string,type:string,text:string}> $after
+     * @param list<array<string,mixed>> $before
+     * @param list<array<string,mixed>> $after
      * @return array{0:list<string>,1:list<string>}
      */
     private static function blockKeys(array $before, array $after): array
@@ -789,7 +792,7 @@ final class PostRevisionService
     }
 
     /**
-     * @return list<array{key:string,id:string,type:string,text:string}>
+     * @return list<array{key:string,id:string,type:string,text:string,facts:array<string,mixed>}>
      */
     private function extractBlocks(string $raw): array
     {
@@ -802,7 +805,7 @@ final class PostRevisionService
         if (!isset($decoded['blocks']) || !is_array($decoded['blocks'])) {
             $text = $this->normalizeBlockText(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>'], "\n", $raw)));
 
-            return $text === '' ? [] : [['key' => 'tx:' . sha1('html' . "\0" . $text), 'id' => '', 'type' => 'html', 'text' => $text]];
+            return $text === '' ? [] : [['key' => 'tx:' . sha1('html' . "\0" . $text), 'id' => '', 'type' => 'html', 'text' => $text, 'facts' => EditorJsBlockFacts::ofHtml($raw)]];
         }
 
         $blocks = [];
@@ -819,12 +822,15 @@ final class PostRevisionService
                 $text = $type === 'delimiter' ? '* * *' : '—';
             }
 
+            $facts = EditorJsBlockFacts::of($block, self::BLOCK_SKIP_KEYS);
             $id = is_scalar($block['id'] ?? null) ? trim((string) $block['id']) : '';
             $blocks[] = [
-                'key' => 'tx:' . sha1($type . "\0" . $text),
+                // Ohne Text unterscheiden sich Blöcke nur darin, worauf sie verweisen.
+                'key' => 'tx:' . sha1($type . "\0" . ($text !== '' ? $text : (string) json_encode(array_intersect_key($facts, ['link' => 1, 'address' => 1, 'template' => 1])))),
                 'id' => $id,
                 'type' => $type,
                 'text' => $text,
+                'facts' => $facts,
             ];
         }
 

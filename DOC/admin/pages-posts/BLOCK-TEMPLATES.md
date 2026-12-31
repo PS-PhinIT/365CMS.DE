@@ -54,6 +54,8 @@ Im Block gibt es außerdem:
 
 ### Rechte
 
+Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus.
+
 | Aktion | Recht |
 |---|---|
 | Vorlagen verwalten | `blocks.reusable` (Admin; Redakteur in den Standardrollen) |

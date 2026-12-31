@@ -13,6 +13,20 @@ function field(form, name) {
     return element instanceof HTMLInputElement ? element : null;
 }
 
+/** Texte aus der Sprachdatei des Servers; ohne sie bleibt der Hinweis leer. */
+function readTexts(root) {
+    try {
+        return JSON.parse(root.dataset.texts || '{}') || {};
+    } catch {
+        return {};
+    }
+}
+
+/** Setzt die Werte der Reihe nach für `%s` ein. */
+function format(text, ...values) {
+    return String(text || '').replace(/%s/g, () => String(values.shift() ?? ''));
+}
+
 /**
  * @param {HTMLFormElement} form
  * @param {{client: {post: Function, token: string}, endpoint: string, announce?: (message: string) => void}} options
@@ -24,7 +38,8 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     }
 
     const type = String(root.dataset.contentType || '');
-    const noun = String(root.dataset.contentNoun || 'diesen Inhalt');
+    const noun = String(root.dataset.contentNoun || '');
+    const texts = readTexts(root);
     const locks = root.dataset.pingSeconds !== '0';
     const notice = root.querySelector('[data-edit-guard-notice]');
     const text = root.querySelector('[data-edit-guard-text]');
@@ -77,18 +92,16 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
             const who = String(result.changed_by || '');
             const when = String(result.changed_at || '');
             show(
-                (who !== '' ? who + ' hat ' + noun + (when !== '' ? ' um ' + when + ' Uhr' : '') + ' gespeichert.' : 'Der gespeicherte Stand hat sich geändert.')
-                + ' Dein Text bleibt im Editor; beim Speichern siehst du die Unterschiede und entscheidest. Automatisches Speichern ist pausiert.',
+                (who === '' ? texts.storedChanged + '.' : (when !== '' ? format(texts.savedAt, who, noun, when) : format(texts.saved, who, noun))) + ' ' + texts.changed,
                 { canTakeOver: foreign, canReload: true }
             );
             return;
         }
         if (foreign) {
             show(
-                String(lock.name || 'Ein anderes Konto') + (wasForeign
-                    ? ' bearbeitet ' + noun + ' seit ' + String(lock.since || '') + ' Uhr.'
-                    : ' hat die Bearbeitung um ' + String(lock.since || '') + ' Uhr übernommen. Dein Text bleibt im Editor.')
-                + ' Automatisches Speichern ist bei dir pausiert.',
+                (wasForeign
+                    ? format(texts.editingSince, lock.name || texts.someone, noun, lock.since || '')
+                    : format(texts.takenOver, lock.name || texts.someone, lock.since || '')) + ' ' + texts.paused,
                 { canTakeOver: true }
             );
             return;
@@ -116,7 +129,7 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
         await ping('lock_takeover');
         takeover.removeAttribute('aria-busy');
         if (!foreign && !changed) {
-            announce?.('Du bearbeitest ' + noun + ' jetzt.');
+            announce?.(format(texts.yours, noun));
             const title = form.querySelector('.cms-editor-title-input, input[name="title"]:not([type="hidden"]), input[name="title_en"]:not([type="hidden"])');
             title?.focus();
         }

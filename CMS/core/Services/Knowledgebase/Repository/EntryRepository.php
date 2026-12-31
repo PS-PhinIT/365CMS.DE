@@ -8,6 +8,7 @@ use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\PermalinkService;
@@ -779,10 +780,11 @@ final class EntryRepository
      *
      * @param array<string, mixed> $input
      * @param bool $allowMissingCategory false: Eine unbekannte Kategorie ist ein Fehler
-     * @param list<array<string, mixed>> $known bisherige Stände einer Arbeitsfassung (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
+     * @param list<array<string, mixed>> $known bisherige Stände (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
+     * @param bool $draft Arbeitsfassung: Ein schon geprüfter Text bleibt, wie er ist
      * @return array{error: ?string, id?: int, values?: array<string, mixed>}
      */
-    public function cleanEntry(array $input, bool $allowMissingCategory = false, array $known = []): array
+    public function cleanEntry(array $input, bool $allowMissingCategory = false, array $known = [], bool $draft = false): array
     {
         $id = (int) ($input['entry_id'] ?? 0);
         $title = $this->sanitizeText((string) ($input['title'] ?? ''), 255);
@@ -796,8 +798,7 @@ final class EntryRepository
         foreach (ContentSections::columns() as $column) {
             $text = trim((string) ($input[$column] ?? ''));
             $texts = array_map(static fn (array $values): string => trim((string) ($values[$column] ?? '')), $known);
-            // Ein schon geprüfter Text der Arbeitsfassung bleibt, wie er ist.
-            $sections[$column] = $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
+            $sections[$column] = $draft && $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
         }
         $tooltipText = $this->sanitizeTextarea((string) ($input['tooltip_text'] ?? ''));
         $synonyms = $this->sanitizeSynonyms((string) ($input['synonyms'] ?? ''));
@@ -1070,7 +1071,7 @@ final class EntryRepository
     public function importPresetEntries(array $entries, string $packageKey = ''): array
     {
         if ($entries === []) {
-            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0, 'duplicates' => 0];
+            return ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => 0, 'duplicates' => 0, 'drafts' => 0];
         }
 
         $normalizedEntries = [];
@@ -1104,6 +1105,7 @@ final class EntryRepository
         $existingEntries = $this->getExistingEntriesBySlug($slugs);
         $created = 0;
         $updated = 0;
+        $updatedIds = [];
         $skipped = 0;
         $errors = 0;
 
@@ -1121,6 +1123,7 @@ final class EntryRepository
 
                 if ((bool) ($result['success'] ?? false)) {
                     ++$updated;
+                    $updatedIds[] = (int) ($existingEntry['id'] ?? 0);
                     continue;
                 }
 
@@ -1152,6 +1155,8 @@ final class EntryRepository
             'skipped' => $skipped,
             'errors' => $errors,
             'duplicates' => $duplicates,
+            // Überschriebene Einträge, zu denen noch eine Arbeitsfassung wartet (4.5.0)
+            'drafts' => count(ContentDraftService::getInstance()->countFor('kb_entry', $updatedIds)),
         ];
     }
 

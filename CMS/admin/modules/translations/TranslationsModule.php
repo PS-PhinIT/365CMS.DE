@@ -94,7 +94,8 @@ final class TranslationsModule
         }
         $row = $this->repository->find($type, $id, $locale);
         $englishDraft = $seoOnly ? $this->englishDraft($type, $id) : null;
-        if ($seoOnly && $row === null && ($englishDraft === null || !self::hasEnglish($englishDraft['fields']))) {
+        // Ist die englische Fassung während der Bearbeitung verschwunden, bleiben die abgelehnten Eingaben stehen.
+        if ($seoOnly && $form === null && $row === null && ($englishDraft === null || !self::hasEnglish($englishDraft['fields']))) {
             return null;
         }
         $draftState = $seoOnly || $row === null ? null : (new DraftEditor())->state(new DraftKey($type, $id, $locale), $this->userId, $posted !== [] ? $posted : null, $result);
@@ -262,13 +263,17 @@ final class TranslationsModule
             if ($draft === null) {
                 return $this->editor->save($type, $id, 'en', $input, $this->userId);
             }
+            TranslationMirror::getInstance()->sync($type, $id);
+            if (!self::hasEnglish($draft['fields']) && $this->repository->find($type, $id, 'en') === null) {
+                return ['success' => false, 'error' => TranslationEditorService::NO_ENGLISH];
+            }
             $meta = $this->editor->cleanMeta($type, $input['meta']);
             if (isset($meta['error'])) {
                 return ['success' => false, 'error' => $meta['error']];
             }
             $saved = ContentDraftService::getInstance()->save(new DraftKey($type, $id), [EnglishSeo::FIELD => EnglishSeo::encode($meta['values'])], $this->userId, 'en', $draft['version']);
 
-            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') : (string) $saved['message']] : [
+            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') . (!empty($saved['withdrawn']) ? ' ' . ContentDraftService::text('saved_withdrawn') : '') : (string) $saved['message']] : [
                 'success' => false,
                 // Geprüft ist die ganze Fassung. Ein Fehler darin steht in keinem Feld dieser Seite.
                 'error' => ($saved['code'] ?? '') === ContentDraftService::CODE_INVALID ? ContentDraftService::text('seo_draft_invalid', (string) $saved['error']) : (string) $saved['error'],
@@ -362,6 +367,22 @@ final class TranslationsModule
         }
 
         return $result['success'] ? array_diff_key($result, ['draft' => 1]) + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result, false);
+    }
+
+    /**
+     * Freigabe und Vorschau-Links der Arbeitsfassung (4.5.0).
+     *
+     * @param array<string, mixed> $post Formular des Editors
+     * @return array<string, mixed>
+     */
+    public function draftWorkflow(string $type, int $id, string $locale, array $post): array
+    {
+        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $result = (new DraftEditor())->workflow(new DraftKey($type, $id, $locale), $post, $this->userId);
+
+        return $result['success'] ? array_diff_key($result, ['draft' => 1]) + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result);
     }
 
     /**
@@ -980,6 +1001,12 @@ final class TranslationsModule
             1 => 'Eine Übersetzung übernommen.',
             default => $result['saved'] . ' Übersetzungen übernommen.',
         };
+        if ($result['drafts'] > 0) {
+            $message .= match (true) {
+                $result['drafts'] < $result['saved'] => $result['drafts'] === 1 ? ' Eine davon steht in der Arbeitsfassung.' : ' ' . $result['drafts'] . ' davon stehen in der Arbeitsfassung.',
+                default => $result['drafts'] === 1 ? ' Sie steht in der Arbeitsfassung.' : ' Sie stehen in den Arbeitsfassungen.',
+            } . ' Besucher sehen weiter den bisherigen Text, bis Du sie veröffentlichst.';
+        }
 
         return ['success' => $result['saved'] > 0, $result['saved'] > 0 ? 'message' : 'error' => $message, 'details' => $details]
             + ($result['saved'] > 0 && $messages !== [] ? ['type' => 'warning'] : []);
@@ -1045,7 +1072,9 @@ final class TranslationsModule
         }
         AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.locales', 'Inhaltssprachen geändert: ' . implode(', ', ['de', 'en', ...$locales]) . '.', 'settings', null, ['before' => $before, 'after' => $locales]);
 
-        return ['success' => true, 'message' => 'Sprachen gespeichert.'];
+        $waiting = ContentDraftService::getInstance()->pendingInLocales(array_values(array_diff($before, $locales)));
+
+        return ['success' => true, 'message' => 'Sprachen gespeichert.'] + ($waiting > 0 ? ['type' => 'warning', 'details' => [ContentDraftService::text($waiting === 1 ? 'locale_off_one' : 'locale_off_many', $waiting)]] : []);
     }
 
     /** Unter `/<kürzel>` darf nichts anderes liegen. */

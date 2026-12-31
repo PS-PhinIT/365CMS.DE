@@ -166,7 +166,10 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function announce(DraftChange $change): array
     {
-        return $this->module()->announceSave(self::save($change));
+        $save = self::save($change);
+        $save->savedMessage = $change->savedMessage;
+
+        return $this->module()->announceSave($save);
     }
 
     public function resume(DraftKey $key, array $fields, array $base, int $userId): ?DraftChange

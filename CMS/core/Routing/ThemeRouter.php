@@ -1859,6 +1859,10 @@ final class ThemeRouter
             header('Referrer-Policy: no-referrer', true);
         }
         $locale = $this->router->getRequestLocale();
+        if (!empty($link['draft'])) {
+            $this->renderDraftPreview($link, $token, $locale);
+            return;
+        }
 
         if ($link['type'] === Services\Content\ContentWorkflow::TYPE_POST) {
             $db = Database::instance();
@@ -1894,6 +1898,32 @@ final class ThemeRouter
             return;
         }
         $this->renderPagePreview($page, $locale);
+    }
+
+    /**
+     * Arbeitsfassung zu einem Vorschau-Link (4.5.0). Gibt es sie nicht mehr, gilt auch der Link nicht mehr.
+     *
+     * @param array{type: string, id: int, locale: string} $link
+     */
+    private function renderDraftPreview(array $link, string $token, string $locale): void
+    {
+        $row = Services\Content\Drafts\ContentDraftService::getInstance()->previewRow($link['type'], $link['id'], $link['locale']);
+        if ($row === null) {
+            $this->router->render404();
+            return;
+        }
+        // Kopf, Menü und Fuß richten sich nach der Sprache der Adresse.
+        if ($locale !== $link['locale']) {
+            header('Location: ' . Services\Content\ContentWorkflow::previewPath(rawurldecode($token), $link['locale']), true, 302);
+            return;
+        }
+        if ($link['type'] === Services\Content\ContentWorkflow::TYPE_POST) {
+            $this->renderPostPreview($this->withPreviewRelations($row, $locale), $locale, is_array($row['tag_items'] ?? null) ? $row['tag_items'] : null);
+        } elseif ($link['type'] === Services\Content\ContentWorkflow::TYPE_PAGE) {
+            $this->renderPagePreview($row, $locale);
+        } elseif (!Services\Content\Types\ContentEntryController::instance()->renderPreview($this->router, $link['type'], $link['id'], $row)) {
+            $this->router->render404();
+        }
     }
 
     /**

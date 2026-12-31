@@ -19,7 +19,6 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
-use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
@@ -29,6 +28,7 @@ use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\SEO\EntrySchema;
 use CMS\Services\TranslationStatusService;
 use CMS\Services\Trash\TrashConfirmationStore;
@@ -85,7 +85,13 @@ final class ContentEntriesModule
         $status = is_string($_GET['status'] ?? null) && in_array($_GET['status'], [...ContentStatus::EDITABLE, ContentStatus::TRASH], true) ? $_GET['status'] : '';
         $search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 100) : '';
         $author = $this->canManage ? 0 : $this->userId;
-        $list = $this->entries->adminList($this->type, ['status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, self::PER_PAGE);
+        $inReview = ContentDraftService::getInstance()->pendingIds('content_entry');
+        $counts = $this->entries->statusCounts($this->type, $author);
+        if ($inReview !== []) {
+            // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet, zählen unter „Zur Prüfung“ mit.
+            $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview], 1, 1)['total'];
+        }
+        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, self::PER_PAGE);
 
         return [
             'view' => 'list',
@@ -93,7 +99,8 @@ final class ContentEntriesModule
             'items' => $list['items'],
             'pagination' => ['page' => $list['page'], 'pages' => $list['pages'], 'per_page' => self::PER_PAGE, 'total' => $list['total']],
             'drafts' => $status === ContentStatus::TRASH ? [] : ContentDraftService::getInstance()->states('content_entry', array_map(static fn (array $row): int => (int) $row['id'], $list['items'])),
-            'counts' => $this->entries->statusCounts($this->type, $author),
+            'in_review' => array_fill_keys($inReview, true),
+            'counts' => $counts,
             'status' => $status,
             'search' => $search,
             'can_manage' => $this->canManage,
@@ -135,7 +142,8 @@ final class ContentEntriesModule
     private function withDraft(array $data, ?array $post, ?array $result): array
     {
         $id = (int) $data['entry']['id'];
-        $state = $id > 0 && $data['entry']['status'] !== ContentStatus::TRASH ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
+        // Im Papierkorb nur nach einer Ablehnung: Das Fenster soll nach dem Wiederherstellen weiter in die Arbeitsfassung speichern.
+        $state = $id > 0 && ($data['entry']['status'] !== ContentStatus::TRASH || $result !== null) ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
         $data['draft_state'] = $state;
         if ($state !== null) {
             $data['entry'] = ContentFormFields::draftRow($data['entry'], $state['fields']);
@@ -172,7 +180,8 @@ final class ContentEntriesModule
         $action = $post['_action'] ?? $post['action'] ?? '';
         $action = is_string($action) ? $action : '';
 
-        return match (DraftEditor::revisionId($action) > 0 ? 'draft_revision' : $action) {
+        return match (DraftEditor::workflowStep($post) !== '' ? 'draft_workflow' : (DraftEditor::revisionId($action) > 0 ? 'draft_revision' : $action)) {
+            'draft_workflow' => $this->draftAction($id, $post, fn (DraftKey $key): array => (new DraftEditor())->workflow($key, $post, $this->userId)),
             'draft_discard' => $this->draftAction($id, $post, fn (DraftKey $key): array => (new DraftEditor())->discard($key, $post, $this->userId)),
             'draft_revision' => $this->draftAction($id, $post, fn (DraftKey $key): array => $this->loadRevision($key, DraftEditor::revisionId($action), $post)),
             'save' => $this->save($id, $post),
@@ -255,10 +264,10 @@ final class ContentEntriesModule
         }
         $result = $action(new DraftKey('content_entry', $id));
         if ($result['success']) {
-            return $result + ['__redirect' => $this->editUrl($id)];
+            return array_diff_key($result, ['draft' => 1]) + ['__redirect' => $this->editUrl($id)];
         }
 
-        return $this->rejected($id, $post, $result, false);
+        return $this->rejected($id, $post, $result, isset($result['draft_step']));
     }
 
     /**
@@ -273,18 +282,9 @@ final class ContentEntriesModule
         if ($revision === null) {
             return ['success' => false, 'error' => ContentDraftService::text('revision_missing')];
         }
-        $custom = CustomFieldService::getInstance();
-        $provider = ContentDraftService::getInstance()->providerFor($key);
-        $current = (new DraftEditor())->fields($key, $this->userId) ?? $provider?->currentFields($key) ?? [];
-        $fields = ['featured_image' => (string) $revision['featured_image'], 'featured_image_temp_path' => ''];
-        foreach (['title', 'content', 'excerpt'] as $field) {
-            $fields[$field] = (string) $revision[$field];
-            $fields[DraftFields::english($field)] = (string) $revision[DraftFields::english($field)];
-        }
-        // Felder, die es damals nicht gab, werden leer, wie beim Wiederherstellen.
-        $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => $custom->formValues($revision[CustomFieldService::COLUMN]) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+        $current = (new DraftEditor())->fields($key, $this->userId) ?? ContentDraftService::getInstance()->providerFor($key)?->currentFields($key) ?? [];
 
-        return (new DraftEditor())->loadRevision($key, $post, array_intersect_key($fields, $current), $this->userId, (string) $revision['created_at']);
+        return (new DraftEditor())->loadRevision($key, $post, ContentEntryService::revisionFields($revision, $current), $this->userId, (string) $revision['created_at']);
     }
 
     /** @param array<string, mixed> $post @return array<string, mixed> */
@@ -309,7 +309,7 @@ final class ContentEntriesModule
                     $stored = $this->entries->find($this->type, $id);
 
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
-                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? ContentEntryService::version($stored) : '';
+                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? ReusableBlockService::getInstance()->reviewVersion(ContentEntryService::version($stored), 'content_entry', $id) : '';
                 },
                 fn (): array => $workflow->approve($key, $id, $this->userId, $comment)
             ),

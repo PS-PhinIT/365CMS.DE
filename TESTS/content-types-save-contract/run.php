@@ -27,6 +27,8 @@ if (!LiveSite::configured()) {
 }
 $site = LiveSite::start('typensave');
 $pdo = $site->pdo();
+// Verglichen wird mit 4.4.6, also der Stand nach einem Update: ohne die Freigabepflicht der Neuinstallationen (4.5.0).
+$pdo->exec("DELETE FROM cms_settings WHERE option_name = 'setting_content_draft_required'");
 $site->createUser('autorin', 'Autorin-Passwort-123!', 'author');
 $site->grant('author', 'manage_translations');
 $site->grant('author', 'posts.publish', false);
@@ -117,7 +119,7 @@ T::run('Feldlisten der Arbeitsfassung gegen die Formulare', static function () u
         'fr' => CMS\\Services\\Content\\Translation\\TranslationEditorService::fields('post', 'fr'), 'en' => CMS\\Services\\Content\\Translation\\TranslationEditorService::fields('post', 'en')]);"), true);
 
     // Arbeitsfassung (4.5.0): gelesener Stand, Ziel und je Editor-Text, ob ihn jemand bearbeitet hat
-    $draftMeta = static fn (array $texts): array => ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', ...array_merge(...array_map(static fn (string $text): array => [$text . '_original', $text . '_untouched'], $texts))];
+    $draftMeta = static fn (array $texts): array => ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', 'draft_workflow', 'draft_comment', ...array_merge(...array_map(static fn (string $text): array => [$text . '_original', $text . '_untouched'], $texts))];
     $custom = ['custom_fields_json' => ['custom_fields', 'custom_fields_present']];
     $entryMeta = [...$meta, 'type', 'id', 'status', 'published_date', 'published_time', 'featured_image_temp_path', 'workflow_comment', 'workflow_action', 'publish_intent'];
     $covers('Eintrag', $names('/admin/content-entries?type=phase&action=edit&id=' . $value("SELECT MAX(e.id) FROM cms_content_entries e JOIN cms_content_types t ON t.id = e.content_type_id WHERE t.slug = 'phase'"), 'title'), $lists['phase'], $custom, [...$entryMeta, ...$draftMeta(['content', 'content_en'])]);
@@ -133,7 +135,7 @@ T::run('Feldlisten der Arbeitsfassung gegen die Formulare', static function () u
     $post = $value("SELECT id FROM cms_posts WHERE slug = 'kraeuter'");
     $languageMeta = [...$meta, 'type', 'id', 'locale', 'status'];
     // Mit Arbeitsfassung (4.5.0): Stand, Einstellungen und Ziel; kein Feld der Fassung selbst
-    $draftMeta = ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', 'content_original', 'content_untouched'];
+    $draftMeta = ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', 'draft_workflow', 'draft_comment', 'content_original', 'content_untouched'];
     $covers('Sprachfassung', $names("/admin/translations?action=edit&type=post&id={$post}&locale=fr", 'title'), $lists['fr'], [], [...$languageMeta, ...$draftMeta]);
     $covers('Englische SEO-Angaben', $names("/admin/translations?action=edit&type=post&id={$post}&locale=en", 'meta'), $lists['en'], [], $languageMeta);
 });

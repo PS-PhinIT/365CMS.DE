@@ -99,7 +99,7 @@ T::run('PERF db:3: Wartende Inhalte ohne Abfrage je Inhalt', static function ():
             foreach (['posts', 'pages'] as $table) {
                 $this->sqlite->exec("CREATE TABLE cms_{$table} (id INTEGER PRIMARY KEY, title TEXT, status TEXT, author_id INTEGER, updated_at TEXT)");
             }
-            $this->sqlite->exec('CREATE TABLE cms_content_workflow_events (id INTEGER PRIMARY KEY AUTOINCREMENT, content_type TEXT, content_id INTEGER,
+            $this->sqlite->exec('CREATE TABLE cms_content_workflow_events (id INTEGER PRIMARY KEY AUTOINCREMENT, content_type TEXT, content_id INTEGER, locale TEXT DEFAULT "",
                 action TEXT, user_id INTEGER, created_at TEXT)');
         }
 

@@ -16,10 +16,12 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ImportContext;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\TranslationStatusService;
 
 if (!defined('ABSPATH')) {
@@ -84,6 +86,9 @@ final class TranslationExchange
         $entity = FeatureTranslation::source($type, $entity);
         $repository = TranslationRepository::getInstance();
         $scopeId = $source['scope'] !== '' ? (int) $entity[$source['scope']] : 0;
+        // Freigabepflicht (4.5.0): Ohne Freigaberecht bleiben auch die Sprachfassungen Entwürfe.
+        $workflowType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf($id)->key ?? '' : $type;
+        $draftsOnly = $context->importAsDraft || PublishGate::instance()->holdsNew($workflowType);
         foreach (array_slice($records, 0, count(LocaleRegistry::KNOWN)) as $record) {
             $locale = is_array($record) && is_string($record['locale'] ?? null) ? $record['locale'] : '';
             if (!isset(LocaleRegistry::KNOWN[$locale]) || $locale === LocaleRegistry::SOURCE) {
@@ -109,6 +114,11 @@ final class TranslationExchange
                 $slug = ExchangeSupport::slug(is_string($record['slug'] ?? null) ? $record['slug'] : '', '');
                 $content = is_string($record['content'] ?? null) && $record['content'] !== '' ? ExchangeSupport::rewriteMedia($record['content'], $context) : '';
                 $content = $type === FeatureTranslation::KB_ENTRY ? FeatureTranslation::clean($content) : ($content !== '' ? ExchangeSupport::editorJson($content) : '');
+                $existing = $repository->find($type, $id, $locale);
+                if ($existing !== null) {
+                    // Die ersetzte Fassung bleibt als Version, wie beim Speichern im Editor (4.5.0).
+                    $repository->addRevision($type, $id, $locale, TranslationEditorService::snapshot($existing), max(0, $context->userId));
+                }
                 $repository->save($type, $id, $locale, [
                     'scope_id' => $scopeId,
                     // Belegte Adresse: Die Fassung nutzt dann den deutschen Slug.
@@ -117,7 +127,7 @@ final class TranslationExchange
                     'title' => $title,
                     'content' => (string) $content,
                     'excerpt' => ExchangeSupport::text($record['excerpt'] ?? '', 5000, true),
-                    'status' => !$context->importAsDraft && ($record['status'] ?? '') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT,
+                    'status' => !$draftsOnly && ($record['status'] ?? '') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT,
                     'meta' => $meta,
                     'source_locale' => LocaleRegistry::SOURCE,
                     'source_version' => empty($record['outdated']) ? TranslationStatusService::sourceHash($entity) : null,

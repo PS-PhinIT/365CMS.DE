@@ -16,6 +16,8 @@ use CMS\Hooks;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
 use CMS\VendorRegistry;
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\SEO\SearchEngineVerification;
 use CMS\Services\SEO\SeoAuditService;
 use CMS\Services\SEO\SeoMetaService;
@@ -82,8 +84,15 @@ class SEOService
         return $this->metaService->getContentMeta($contentType, $contentId);
     }
 
+    /**
+     * @param array<string, mixed> $data
+     * @throws \RuntimeException auch wenn der Inhalt veröffentlicht ist und das angemeldete Konto Änderungen freigeben lassen muss (4.5.0)
+     */
     public function saveContentMeta(string $contentType, int $contentId, array $data): void
     {
+        if (PublishGate::instance()->heldIds($contentType, [$contentId]) !== []) {
+            throw new \RuntimeException(ContentDraftService::text('held_refused'));
+        }
         $this->metaService->saveContentMeta($contentType, $contentId, $data);
     }
 
