@@ -220,7 +220,7 @@ final class ContentEntriesModule
             return $saved + ['__redirect' => $this->type->adminUrl()];
         }
         if ($data['draft_state'] !== null) {
-            $post = (new DraftEditor())->formInput(new DraftKey('content_entry', $id), $post, $this->userId, 'de', !empty($saved['draft_stored']))[0];
+            $post = (new DraftEditor())->formInput(new DraftKey('content_entry', $id), $post, $this->userId, 'de', !empty($saved['draft_stored']), $data['draft_state'])[0];
         }
         // Eingaben nach einem abgelehnten Speichern behalten.
         foreach (self::FORM_FIELDS as $field) {

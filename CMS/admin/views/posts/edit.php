@@ -453,7 +453,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <?php endif; ?>
                 <?php if ($draftState !== null && $draftState['readable']): ?>
                     <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-                    <button type="<?php echo $hasDraft ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
+                    <button type="<?php echo $hasDraft || $draftState['pending'] === 'draft' ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default="optional"><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
                 <?php endif; ?>
                 <?php if ($hasDraft): ?>
                     <?php if ($draftState['can_publish']): ?>

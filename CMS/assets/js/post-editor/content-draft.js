@@ -77,7 +77,12 @@ export function initContentDraft(form, { client }) {
             }
             const exists = Boolean(result.draft);
             // Mit Arbeitsfassung speichert die Eingabetaste in sie, statt zu veröffentlichen.
-            defaultButton?.setAttribute('type', exists ? 'submit' : 'button');
+            if (defaultButton?.dataset.draftDefault === 'optional') {
+                defaultButton.setAttribute('type', exists ? 'submit' : 'button');
+            } else if (defaultButton) {
+                defaultButton.name = exists ? 'save_target' : '';
+            }
+            panel?.querySelector('[data-draft-discard]')?.toggleAttribute('disabled', !exists);
             preview?.toggleAttribute('hidden', exists);
             if (panel) {
                 panel.hidden = !exists;

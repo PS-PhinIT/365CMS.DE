@@ -131,7 +131,7 @@ final class KnowledgebaseModule
         $form = [];
         if ($state !== null && $post !== null) {
             $form = EditVersionGuard::rejectedForm($post, $result ?? []);
-            $post = (new DraftEditor())->formInput(new DraftKey('kb_entry', $id), $post, $userId, 'de', !empty($result['draft_stored']))[0];
+            $post = (new DraftEditor())->formInput(new DraftKey('kb_entry', $id), $post, $userId, 'de', !empty($result['draft_stored']), $state)[0];
             $values = array_replace($values, self::formValues($post), ContentFormFields::expiryDraft($post));
         }
         if (is_array($draft) && (int) ($draft['id'] ?? -1) === $id) {

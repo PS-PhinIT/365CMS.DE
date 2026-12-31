@@ -15,10 +15,14 @@ final class Fenster
     public string $html = '';
     public int $status = 0;
     public string $ziel = '';
+    /** Führte die letzte Schaltfläche auf eine neue Seite, statt das Formular mit einer Meldung noch einmal zu zeigen? */
+    public bool $erledigt = false;
     /** @var list<array{string, string}> Name und Wert in Dokumentreihenfolge */
     private array $felder = [];
     /** @var list<array{text: string, name: string, wert: string, stelle: int}> */
     public array $knoepfe = [];
+    /** @var array{text: string, name: string, wert: string, stelle: int, gesperrt: bool}|null Erste Schaltfläche des Formulars, auch eine unsichtbare */
+    public ?array $standard = null;
     private string $api = '';
     private string $seite;
     private string $formular;
@@ -37,18 +41,21 @@ final class Fenster
         if ($this->status !== 200) {
             return;
         }
-        [$this->felder, $this->knoepfe] = [[], []];
+        [$this->felder, $this->knoepfe, $this->standard] = [[], [], null];
         preg_match('/data-api-token="([^"]+)"/', $this->html, $treffer);
         $this->api = $treffer[1] ?? '';
         $dokument = \Dom\HTMLDocument::createFromString($this->html, LIBXML_NOERROR);
         $formular = $dokument->getElementById($this->formular);
         foreach ($formular === null ? [] : $dokument->querySelectorAll('input, select, textarea, button') as $feld) {
             $gehoert = $feld->hasAttribute('form') ? $feld->getAttribute('form') === $this->formular : $formular->contains($feld);
+            $name = (string) $feld->getAttribute('name');
+            $art = strtolower((string) $feld->getAttribute('type'));
+            if ($gehoert && $feld->tagName === 'BUTTON' && !in_array($art, ['button', 'reset'], true)) {
+                $this->standard ??= ['text' => trim($feld->textContent), 'name' => $name, 'wert' => (string) $feld->getAttribute('value'), 'stelle' => count($this->felder), 'gesperrt' => $feld->hasAttribute('disabled')];
+            }
             if (!$gehoert || $feld->hasAttribute('disabled')) {
                 continue;
             }
-            $name = (string) $feld->getAttribute('name');
-            $art = strtolower((string) $feld->getAttribute('type'));
             if ($feld->tagName === 'BUTTON') {
                 if ($art !== 'button' && !$feld->hasAttribute('hidden') && $feld->getAttribute('aria-hidden') !== 'true') {
                     $this->knoepfe[] = ['text' => trim((string) preg_replace('/\s+/', ' ', $feld->textContent)), 'name' => $name, 'wert' => (string) $feld->getAttribute('value'), 'stelle' => count($this->felder)];
@@ -117,9 +124,23 @@ final class Fenster
     {
         $knopf = array_values(array_filter($this->knoepfe, static fn (array $knopf): bool => $knopf['text'] === $beschriftung))[0] ?? null;
         T::check($knopf !== null, 'Schaltfläche „' . $beschriftung . '“ ist da', implode(' | ', array_column($this->knoepfe, 'text')));
+
+        return $this->sende($eingaben, $knopf, $ohne);
+    }
+
+    /** Eingabetaste in einem Textfeld: Der Browser nimmt die erste Schaltfläche des Formulars; ist sie gesperrt, passiert nichts. @param array<string, string> $eingaben */
+    public function eingabetaste(array $eingaben = []): self
+    {
+        return ($this->standard['gesperrt'] ?? false) ? $this : $this->sende($eingaben, $this->standard, []);
+    }
+
+    /** @param array<string, string> $eingaben @param list<string> $ohne */
+    private function sende(array $eingaben, ?array $knopf, array $ohne): self
+    {
         parse_str($this->absenden($eingaben, $knopf, $ohne), $post);
         $this->lies(self::$site->request($this->seite, $this->jar, $post));
-        if (in_array($this->status, [302, 303], true)) {
+        $this->erledigt = in_array($this->status, [302, 303], true);
+        if ($this->erledigt) {
             $this->lies(self::$site->request($this->ziel, $this->jar));
         }
 

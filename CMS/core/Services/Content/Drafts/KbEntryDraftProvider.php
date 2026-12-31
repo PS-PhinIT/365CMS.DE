@@ -133,9 +133,12 @@ final class KbEntryDraftProvider extends AbstractDraftProvider
     public function currentFields(DraftKey $key): ?array
     {
         $row = $this->row($key);
-        if ($row === null) {
-            return null;
-        }
+
+        return $row !== null ? $this->rowFields($key, $row) : null;
+    }
+
+    public function rowFields(DraftKey $key, array $row): ?array
+    {
         $fields = [];
         foreach (array_merge(...array_values($this->fields())) as $field) {
             $fields[$field] = (string) ($row[$field] ?? '');

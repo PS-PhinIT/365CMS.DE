@@ -583,11 +583,12 @@ class PagesModule
      * Werte, die das Formular für die gespeicherte Seite zeigt, zu allen Feldern aus `FIELDS`. null, wenn es sie nicht gibt.
      *
      * @internal Prüft keine Rechte.
+     * @param array<string, mixed>|null $row Zeile der Tabelle, wenn sie schon gelesen ist
      * @return array<string, mixed>|null
      */
-    public function currentFields(int $id): ?array
+    public function currentFields(int $id, ?array $row = null): ?array
     {
-        $row = $this->storedRow($id);
+        $row ??= $this->storedRow($id);
         if ($row === []) {
             return null;
         }

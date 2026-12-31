@@ -46,13 +46,13 @@ final class ContentFormFields
         return $timestamp !== false ? [date('Y-m-d', $timestamp), date('H:i', $timestamp)] : ['', ''];
     }
 
-    /** Eingegebener Zeitpunkt für das erneut gezeigte Formular; ohne Tag gilt der gespeicherte. */
+    /** Eingegebener Zeitpunkt für das erneut gezeigte Formular, auch ein geleerter; der gespeicherte gilt nur, wenn das Feld fehlt. */
     public static function submittedDateTime(array $post, string $prefix, mixed $stored): string
     {
         $date = trim((string) ($post[$prefix . '_date'] ?? ''));
         $time = trim((string) ($post[$prefix . '_time'] ?? ''));
 
-        return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : trim((string) ($stored ?? ''));
+        return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : (array_key_exists($prefix . '_date', $post) ? '' : trim((string) ($stored ?? '')));
     }
 
     /**

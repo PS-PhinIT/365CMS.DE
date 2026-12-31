@@ -115,17 +115,11 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
 
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
-            <?php if ($draftState !== null): ?>
-                <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll eine Arbeitsfassung nicht veröffentlichen. ?>
-                <button type="submit" name="save_target" value="<?= $hasDraft || !$draftState['can_publish'] ? 'draft' : 'publish' ?>" hidden tabindex="-1">Speichern</button>
-            <?php else: ?>
-                <?php // Die Eingabetaste löst die erste Schaltfläche aus; sie muss speichern und darf nichts an den Übersetzungsdienst senden. ?>
-                <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
-            <?php endif; ?>
+            <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState, $draftState['can_publish'] ?? true) ?>
             <?php if ($data['edit_guard'] !== null): ?>
                 <?php $editGuard = $data['edit_guard']; $editGuardReloadUrl = $trUrl; $editGuardListUrl = $trRoute; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php else: ?>
-                <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], $trUrl) ?>
+                <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], $trUrl, $data['status_notice']) ?>
             <?php endif; ?>
             <?php
             $trSections = $trType === FeatureTranslation::KB_ENTRY ? FeatureTranslation::split((string) $trValues['content']) : [];

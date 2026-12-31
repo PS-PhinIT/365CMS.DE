@@ -351,10 +351,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <input type="hidden" name="content_untouched" value="">
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
-            <?php if ($hasDraft): ?>
-                <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-                <button type="submit" name="save_target" value="draft" hidden tabindex="-1"><?= htmlspecialchars($draftText('button.save_draft')) ?></button>
-            <?php endif; ?>
+            <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 

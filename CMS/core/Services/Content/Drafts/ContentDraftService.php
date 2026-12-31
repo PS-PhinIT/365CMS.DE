@@ -125,15 +125,17 @@ final class ContentDraftService
      * sich vom veröffentlichten Stand nicht mehr unterscheidet.
      *
      * @internal Prüft keine Rechte; wer Inhalte ausgibt, muss das vorher tun.
+     * @param DraftProvider|null $provider der dieses Inhalts, wenn der Aufrufer ihn schon hat
+     * @param array<string, mixed>|null $published veröffentlichter Stand, den der Aufrufer eben gelesen hat
      */
-    public function find(DraftKey $key): ?ContentDraft
+    public function find(DraftKey $key, ?DraftProvider $provider = null, ?array $published = null): ?ContentDraft
     {
-        $provider = $this->available() ? $this->providerFor($key) : null;
+        $provider ??= $this->available() ? $this->providerFor($key) : null;
         $draft = $provider !== null && !isset($this->finishing[(string) $key]) ? $this->load($provider, $key) : null;
         if ($draft === null || !$draft->readable) {
             return $draft;
         }
-        $published = $draft->isFinished() ? null : $provider->currentFields($key);
+        $published = $draft->isFinished() ? null : ($published ?? $provider->currentFields($key));
         if ($published === null || $this->changedUnits($provider, $draft->fields, $published) === []) {
             // Ist die Sperre belegt, räumt der andere Vorgang selbst auf.
             return ContentLock::run($key->lockKey(), fn (): ?ContentDraft => $this->tidy($provider, $key), static fn (): ?ContentDraft => $draft->isFinished() ? null : $draft, 0);
@@ -168,20 +170,22 @@ final class ContentDraftService
      * Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung, nach dem stillen Abgleich.
      *
      * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos; ohne Angabe die des angemeldeten
+     * @param DraftProvider|null $provider der dieses Inhalts, wenn der Aufrufer das Recht zum Bearbeiten schon geprüft hat
+     * @param array<string, mixed>|null $published dazu der veröffentlichte Stand, den er eben gelesen hat
      * @return array{success: true, draft: ContentDraft, fields: array<string, mixed>, version: string, units: array<string, array{group: string, label: string, conflict: bool, published: array<string, mixed>, draft: array<string, mixed>, base: array<string, mixed>, shown: string}>, conflicts: list<string>}|array{success: false, code: string, error: string}
      */
-    public function compare(DraftKey $key, int $userId, ?\Closure $can = null): array
+    public function compare(DraftKey $key, int $userId, ?\Closure $can = null, ?DraftProvider $provider = null, ?array $published = null): array
     {
-        $context = $this->context($key, $userId, $can);
+        $context = $provider === null ? $this->context($key, $userId, $can) : ['provider' => $provider];
         if (isset($context['error'])) {
             return $context;
         }
         ['provider' => $provider] = $context;
-        $draft = $this->find($key);
+        $draft = $this->find($key, $provider, $published);
         if ($draft === null || !$draft->readable) {
             return $draft === null ? $this->failure(self::CODE_MISSING, 'missing') : $this->failure(self::CODE_INVALID, 'unreadable');
         }
-        $published = (array) $provider->currentFields($key);
+        $published ??= (array) $provider->currentFields($key);
         $merged = $this->rebase($provider, $draft, $published);
         $units = [];
         foreach ($this->changedUnits($provider, $merged['fields'], $published) as $name => $unit) {
@@ -568,7 +572,7 @@ final class ContentDraftService
         }
         $row = $provider->row($key);
         if ($row === null) {
-            return $this->failure(self::CODE_UNAVAILABLE, 'content_missing');
+            return $this->failure(self::CODE_UNAVAILABLE, $key->locale !== '' ? 'translation_missing' : 'content_missing');
         }
 
         return $provider->canEdit($row, $userId, $can) ? ['provider' => $provider, 'row' => $row] : $this->failure(self::CODE_FORBIDDEN, 'forbidden');

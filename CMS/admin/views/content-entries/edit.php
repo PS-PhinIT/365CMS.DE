@@ -87,14 +87,12 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="type" value="<?= $ceE($ceType->key) ?>">
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
-    <?php if ($hasDraft): ?>
-        <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-        <button type="submit" name="save_target" value="draft" hidden tabindex="-1"><?= $ceE($draftText('button.save_draft')) ?></button>
-    <?php endif; ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>
-        <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId])) ?>
+        <?= EditVersionGuard::fields((string) ($ceData['edit_version'] ?? ''), (array) ($ceData['edit_form'] ?? []), $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]),
+            EditVersionGuard::statusNotice(ContentStatus::label((string) ($ceData['stored']['status'] ?? '')), ContentStatus::label(\CMS\Services\Content\EditLockService::targetStatus((array) ($ceData['edit_form'] ?? []))))) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
         <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; require __DIR__ . '/../partials/content-draft.php'; ?>

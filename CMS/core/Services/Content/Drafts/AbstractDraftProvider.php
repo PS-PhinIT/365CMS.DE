@@ -187,9 +187,21 @@ abstract class AbstractDraftProvider implements DraftProvider
     /**
      * Veröffentlichte Werte für das direkte Speichern ohne Arbeitsfassung. Was der Editor nicht zeigt, darf fehlen und spart so Abfragen.
      *
+     * @param array<string, mixed>|null $row aus `row()`, wenn sie schon gelesen ist
      * @return array<string, mixed>|null
      */
-    public function editorFields(DraftKey $key): ?array
+    public function editorFields(DraftKey $key, ?array $row = null): ?array
+    {
+        return $row !== null ? $this->rowFields($key, $row) : $this->currentFields($key);
+    }
+
+    /**
+     * Wie `currentFields()`, aber aus einer eben mit `row()` gelesenen Zeile, wo sie dafür reicht.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>|null
+     */
+    public function rowFields(DraftKey $key, array $row): ?array
     {
         return $this->currentFields($key);
     }

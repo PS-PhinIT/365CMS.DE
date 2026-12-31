@@ -18,6 +18,7 @@ use CMS\Router;
 use CMS\Routing\ContentVisibility;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\SEO\EntrySchema;
+use CMS\Services\SeoAnalysisService;
 use CMS\Services\SEOService;
 use CMS\Services\SiteTableService;
 use CMS\Services\TrackingService;
@@ -168,6 +169,8 @@ final class ContentEntryController
         }
         // Ohne eigene Fassung steht unter /en oder /fr der deutsche Text: Maßgeblich ist dann die deutsche Adresse.
         $canonical = self::absolute($type->entryPath($row, isset($alternates[$locale]) ? $locale : 'de'));
+        // Eigene SEO-Angaben haben nur die Sprachfassungen; ohne eigenen Text zeigt die Adresse den deutschen Eintrag samt dessen Angaben.
+        $own = $locale !== 'de' && isset($alternates[$locale]) ? TranslationRepository::getInstance()->meta('content_entry', (int) $row['id'], $locale) : [];
         $alternates = count($alternates) > 1 ? $alternates : [];
         $entry = ContentLocalizationService::getInstance()->localizeEntry($row, $locale);
         $image = $type->hasImage ? trim((string) ($entry['featured_image'] ?? '')) : '';
@@ -178,7 +181,7 @@ final class ContentEntryController
             ? $router->prepareRenderableContent((string) $entry['content'], $type->key, (int) $entry['id'])
             : '';
 
-        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview, $preview ? null : $this->schema($type, $entry, $canonical, $locale));
+        $this->meta((string) $entry['title'], $excerpt, $canonical, $image !== '' ? self::absolute($image) : '', 'article', $alternates, $preview, $preview ? null : $this->schema($type, $entry, $canonical, $locale), $this->ownMeta($own, $entry));
         $this->render('single', $type, [
             'entry' => $entry,
             'archiveUrl' => $type->hasArchive ? self::absolute($type->archivePath($locale)) : '',
@@ -231,22 +234,45 @@ final class ContentEntryController
     }
 
     /**
+     * SEO-Angaben einer Sprachfassung ohne Leeres, mit aufgelösten Platzhaltern und vollständigen Adressen.
+     *
+     * @param array<string, string> $own
+     * @param array<string, mixed> $entry
+     * @return array<string, string>
+     */
+    private function ownMeta(array $own, array $entry): array
+    {
+        $values = [];
+        foreach (array_filter(array_map(trim(...), $own), static fn (string $value): bool => $value !== '') as $field => $value) {
+            $values[$field] = in_array($field, ['canonical_url', 'og_image', 'twitter_image'], true) ? self::absolute($value) : SeoAnalysisService::getInstance()->resolveTemplateVariables($value, $entry);
+        }
+
+        return $values;
+    }
+
+    /**
      * @param array<string, string> $alternates
      * @param array<string, mixed>|null $schema
+     * @param array<string, string> $own Angaben der Sprachfassung aus `ownMeta()`; sie gehen den übrigen vor
      */
-    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false, ?array $schema = null): void
+    private function meta(string $title, string $description, string $canonical, string $image, string $ogType, array $alternates, bool $noindex = false, ?array $schema = null, array $own = []): void
     {
         try {
             $seo = SEOService::getInstance();
+            $title = $own['meta_title'] ?? $title;
+            $description = $own['meta_description'] ?? $description;
             $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '';
             $separator = trim($seo->getTitleSeparator()) ?: '|';
             $seo->setRequestMeta(array_filter([
-                'title' => $title . ($siteTitle !== '' ? ' ' . $separator . ' ' . $siteTitle : ''),
-                'og_title' => $title,
-                'twitter_title' => $title,
+                'title' => $title . ($siteTitle !== '' && !str_contains($own['meta_title'] ?? '', $siteTitle) ? ' ' . $separator . ' ' . $siteTitle : ''),
+                'og_title' => $own['og_title'] ?? $title,
+                'twitter_title' => $own['twitter_title'] ?? $title,
+                'og_description' => $own['og_description'] ?? '',
+                'twitter_description' => $own['twitter_description'] ?? '',
                 'description' => trim((string) preg_replace('/\s+/u', ' ', $description)),
-                'canonical_url' => $canonical,
-                'og_image' => $image,
+                'canonical_url' => $own['canonical_url'] ?? $canonical,
+                'og_image' => $own['og_image'] ?? $image,
+                'twitter_image' => $own['twitter_image'] ?? '',
                 'og_type' => $ogType,
                 'alternates' => $alternates,
                 'schema_entity' => $schema ?? [],

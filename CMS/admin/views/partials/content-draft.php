@@ -165,7 +165,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
             <summary class="btn btn-sm btn-outline-danger"><?php echo $draftEscape($draftText('discard')); ?></summary>
             <div class="cms-draft-discard__confirm">
                 <p class="mb-2"><?php echo $draftEscape($draftText('discard_question')); ?></p>
-                <button type="submit" class="btn btn-sm btn-danger" name="_action" value="draft_discard" formnovalidate><?php echo $draftEscape($draftText('discard_confirm')); ?></button>
+                <button type="submit" class="btn btn-sm btn-danger" name="_action" value="draft_discard" formnovalidate<?php echo $draftState['exists'] ? '' : ' disabled'; ?> data-draft-discard><?php echo $draftEscape($draftText('discard_confirm')); ?></button>
             </div>
         </details>
     </div>

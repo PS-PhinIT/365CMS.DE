@@ -124,17 +124,29 @@ final class EntryDraftProvider extends AbstractDraftProvider
 
     public function currentFields(DraftKey $key): ?array
     {
-        $fields = $this->editorFields($key);
+        $row = $this->row($key);
 
-        return $fields !== null ? $fields + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)] : null;
+        return $row !== null ? $this->rowFields($key, $row) : null;
     }
 
-    public function editorFields(DraftKey $key): ?array
+    public function rowFields(DraftKey $key, array $row): ?array
     {
-        $row = $this->row($key);
-        if ($row === null) {
-            return null;
-        }
+        return $this->columnFields($row) + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)];
+    }
+
+    public function editorFields(DraftKey $key, ?array $row = null): ?array
+    {
+        $row ??= $this->row($key);
+
+        return $row !== null ? $this->columnFields($row) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function columnFields(array $row): array
+    {
         $fields = [];
         foreach ($this->fields()['shared'] as $field) {
             $fields[$field] = (string) ($row[$field] ?? '');

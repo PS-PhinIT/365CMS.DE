@@ -62,16 +62,21 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function currentFields(DraftKey $key): ?array
     {
-        SEOService::getInstance()->forgetContentMeta($this->type(), $key->id);
+        $row = $this->row($key);
 
-        $fields = $this->editorFields($key);
-
-        return $fields !== null ? $fields + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)] : null;
+        return $row !== null ? $this->rowFields($key, $row) : null;
     }
 
-    public function editorFields(DraftKey $key): ?array
+    public function rowFields(DraftKey $key, array $row): ?array
     {
-        return $this->module()->currentFields($key->id);
+        SEOService::getInstance()->forgetContentMeta($this->type(), $key->id);
+
+        return (array) $this->editorFields($key, $row) + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)];
+    }
+
+    public function editorFields(DraftKey $key, ?array $row = null): ?array
+    {
+        return $this->module()->currentFields($key->id, $row);
     }
 
     public function rowVersion(DraftKey $key): string

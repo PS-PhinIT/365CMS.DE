@@ -59,14 +59,14 @@ $kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEn
     <input type="hidden" name="csrf_token" value="<?= $kbE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_entry">
     <input type="hidden" name="entry_id" value="<?= $kbIsNew ? 0 : (int) ($kbEntry['id'] ?? 0) ?>">
-    <?php if ($hasDraft): ?>
-        <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-        <button type="submit" name="save_target" value="draft" hidden tabindex="-1"><?= $kbE($draftText('button.save_draft')) ?></button>
-    <?php endif; ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $kbEditUrl; $editGuardListUrl = KnowledgebaseModule::url(['section' => 'entries']); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>
-        <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), $kbEditUrl) ?>
+        <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), $kbEditUrl, \CMS\Services\Content\EditVersionGuard::statusNotice(...array_map(
+            static fn (array $row): string => (string) __(empty($row['is_active']) ? 'knowledgebase.admin.status_inactive' : 'knowledgebase.admin.status_active'),
+            [(array) ($kbData['stored'] ?? []), (array) ($kbData['edit_form'] ?? [])]
+        ))) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
         <?php $kbColumns = array_column((array) $kbData['sections'], 'column'); $draftLoaded = array_combine($kbColumns, array_map($kbV, $kbColumns)); require __DIR__ . '/../partials/content-draft.php'; ?>
@@ -160,11 +160,11 @@ $kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEn
                     <div class="row g-3 mt-1">
                         <div class="col-6">
                             <label class="form-label" for="kbPriority"><?= $kbT('knowledgebase.admin.col_priority') ?></label>
-                            <input type="number" class="form-control" id="kbPriority" name="priority" min="1" max="9999" step="1" value="<?= (int) $kbV('priority', '100') ?>">
+                            <input type="number" class="form-control" id="kbPriority" name="priority" min="1" max="9999" step="1" value="<?= $kbE($kbV('priority', '100')) ?>">
                         </div>
                         <div class="col-6">
                             <label class="form-label" for="kbMaxLinks"><?= $kbT('knowledgebase.admin.field_max_links') ?></label>
-                            <input type="number" class="form-control" id="kbMaxLinks" name="max_links_per_page" min="1" max="20" step="1" value="<?= (int) $kbV('max_links_per_page', '1') ?>">
+                            <input type="number" class="form-control" id="kbMaxLinks" name="max_links_per_page" min="1" max="20" step="1" value="<?= $kbE($kbV('max_links_per_page', '1')) ?>">
                         </div>
                     </div>
                     <div class="form-hint mt-2"><?= $kbT('knowledgebase.admin.field_priority_hint') ?></div>

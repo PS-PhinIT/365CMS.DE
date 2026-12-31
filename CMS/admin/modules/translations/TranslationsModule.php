@@ -12,6 +12,7 @@ use CMS\Logger;
 use CMS\Security;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
@@ -46,6 +47,8 @@ final class TranslationsModule
 {
     public const ROUTE = '/admin/translations';
     public const LOCALE_CAPABILITY = 'manage_settings';
+    /** Anfang des Stands englischer SEO-Angaben, die aus einer Arbeitsfassung kommen */
+    private const FROM_DRAFT = 'draft-';
 
     private readonly TranslationEditorService $editor;
     private readonly TranslationRepository $repository;
@@ -128,6 +131,7 @@ final class TranslationsModule
                 'exists' => $row !== null,
                 'edit_version' => $seoOnly ? $this->englishVersion($type, $id) : TranslationEditorService::version($type, $locale, $row),
                 'edit_form' => $posted,
+                'status_notice' => $row !== null && !$seoOnly ? EditVersionGuard::statusNotice(ContentStatus::label((string) $row['status']), ContentStatus::label((string) $values['status'])) : '',
                 'values' => $values,
                 'outdated' => $row !== null && !$seoOnly && !TranslationStatusService::matchesSource((string) ($row['source_version'] ?? ''), $entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
@@ -165,12 +169,19 @@ final class TranslationsModule
         return trim((string) ($fields[DraftFields::english('title')] ?? '')) !== '' || TranslationStatusService::hasBody((string) ($fields[DraftFields::english('content')] ?? ''));
     }
 
-    /** Stand der englischen SEO-Angaben, den das Formular zeigt: aus der Arbeitsfassung des Inhalts, sonst der veröffentlichte. */
-    private function englishVersion(string $type, int $id): string
+    /**
+     * Stand der englischen SEO-Angaben, den das Formular zeigt: aus der Arbeitsfassung des Inhalts, sonst der veröffentlichte. Er nennt auch,
+     * woher sie kamen: Gibt es die Fassung nicht mehr, gingen die Eingaben sofort online statt mit ihr.
+     *
+     * @param bool $plain nur die Angaben
+     */
+    private function englishVersion(string $type, int $id, bool $plain = false): string
     {
         $draft = $this->englishDraft($type, $id);
 
-        return EditVersionGuard::fingerprint(['meta' => $draft !== null ? self::draftMeta($draft) : ($this->repository->find($type, $id, 'en')['meta'] ?? [])]);
+        $meta = $draft !== null ? self::draftMeta($draft) : ($this->repository->find($type, $id, 'en')['meta'] ?? []);
+
+        return ($draft !== null && !$plain ? self::FROM_DRAFT : '') . EditVersionGuard::fingerprint(['meta' => $meta]);
     }
 
     /**
@@ -200,6 +211,19 @@ final class TranslationsModule
     }
 
     /**
+     * Zeigt das Fenster eine Sprachfassung, die inzwischen jemand gelöscht hat? Vom Inhalt selbst gibt es sie dann noch.
+     *
+     * @param array<string, mixed> $post
+     */
+    private function deleted(string $type, int $id, string $locale, array $post): bool
+    {
+        $base = $post[EditVersionGuard::FIELD_VERSION] ?? '';
+
+        return is_string($base) && $base !== '' && $base !== TranslationEditorService::version($type, $locale, null)
+            && $this->repository->find($type, $id, $locale) === null && $this->editor->entity($type, $id) !== null;
+    }
+
+    /**
      * Eingaben nach einem abgelehnten Vorgang behalten.
      *
      * @param array<string, mixed> $post
@@ -209,6 +233,11 @@ final class TranslationsModule
      */
     private function rejected(string $type, int $id, string $locale, array $post, array $result, bool $saving = true): array
     {
+        if ($this->deleted($type, $id, $locale, $post)) {
+            // Ab hier ist es eine neue Fassung. Wer nur eine Arbeitsfassung sichern wollte, soll damit nichts veröffentlichen.
+            $result = ['success' => false, 'error' => ContentDraftService::text('translation_deleted')];
+            $post = ['status' => TranslationRepository::DRAFT] + array_diff_key($post, array_flip([EditVersionGuard::FIELD_VERSION, EditVersionGuard::FIELD_CONFIRM, ...DraftEditor::FORM_FIELDS]));
+        }
         [$shown] = (new DraftEditor())->formInput(new DraftKey($type, $id, $locale), $post, $this->userId, 'de', !empty($result['draft_stored']));
         // Eine schon gegebene Antwort zum Status gilt weiter, solange andere Fragen offen sind.
         $confirmed = array_intersect_key($post, [EditVersionGuard::FIELD_CONFIRM => 1]);
@@ -227,6 +256,7 @@ final class TranslationsModule
     {
         $post = array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS));
         $input = ['meta' => is_array($post['meta'] ?? null) ? $post['meta'] : []];
+        $fromDraft = str_starts_with(is_string($post[EditVersionGuard::FIELD_VERSION] ?? null) ? $post[EditVersionGuard::FIELD_VERSION] : '', self::FROM_DRAFT);
         $result = EditVersionGuard::guardedSave('translation:' . $type . ':' . $id . ':en', $post, fn (): string => $this->englishVersion($type, $id), function () use ($type, $id, $input): array {
             $draft = $this->englishDraft($type, $id);
             if ($draft === null) {
@@ -238,8 +268,15 @@ final class TranslationsModule
             }
             $saved = ContentDraftService::getInstance()->save(new DraftKey($type, $id), [EnglishSeo::FIELD => EnglishSeo::encode($meta['values'])], $this->userId, 'en', $draft['version']);
 
-            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') : (string) $saved['message']] : ['success' => false, 'error' => (string) $saved['error']];
-        });
+            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') : (string) $saved['message']] : [
+                'success' => false,
+                // Geprüft ist die ganze Fassung. Ein Fehler darin steht in keinem Feld dieser Seite.
+                'error' => ($saved['code'] ?? '') === ContentDraftService::CODE_INVALID ? ContentDraftService::text('seo_draft_invalid', (string) $saved['error']) : (string) $saved['error'],
+            ];
+        }, fn (): string => $this->englishVersion($type, $id, true)); // Eine neue Fassung mit denselben Angaben ist keine Frage wert.
+        if ($fromDraft && isset($result[EditVersionGuard::CONFLICT]) && !str_starts_with($result[EditVersionGuard::CONFLICT], self::FROM_DRAFT)) {
+            $result['error'] = ContentDraftService::text('seo_draft_gone');
+        }
         if ($result['success']) {
             return $result + ['__redirect' => self::editUrl($type, $id, 'en')];
         }
@@ -282,21 +319,21 @@ final class TranslationsModule
         }
         $version = $this->repository->revision($revisionId, $type, $id, $locale);
         $direct = fn (): array => $this->editor->restoreRevision($type, $id, $locale, $revisionId, $this->userId);
-        $result = $version !== null ? (new DraftEditor())->replace(new DraftKey($type, $id, $locale), $post, self::revisionFields($type, $version), $this->userId, $direct) : $direct();
+        $result = $version !== null ? (new DraftEditor())->replace(new DraftKey($type, $id, $locale), $post, $this->revisionFields($type, $id, $locale, $version), $this->userId, $direct) : $direct();
 
         return array_diff_key($result, ['draft' => 1]) + ['__redirect' => self::editUrl($type, $id, $locale)];
     }
 
     /** @param array<string, mixed> $version @return array<string, string> Texte und SEO-Angaben; die Adresse bleibt wie beim Laden in Beiträgen und Seiten */
-    private static function revisionFields(string $type, array $version): array
+    private function revisionFields(string $type, int $id, string $locale, array $version): array
     {
-        return array_diff_key(TranslationDraftProvider::fromSnapshot($type, $version), ['slug' => 1]);
+        return TranslationDraftProvider::fromRevision($type, $version, $this->repository->find($type, $id, $locale), $this->editor->entity($type, $id));
     }
 
     /** Rückfrage vor dem Laden einer Version in die Arbeitsfassung (4.5.0). @param array<string, string> $changes aus `DraftEditor::state()` */
     public static function revisionQuestion(string $type, array $changes): string
     {
-        return DraftEditor::revisionQuestion($changes, array_keys(self::revisionFields($type, [])));
+        return DraftEditor::revisionQuestion($changes, array_keys(array_diff_key(TranslationDraftProvider::fromRevision($type, []), [TranslationDraftProvider::SOURCE => 1])));
     }
 
     /**
@@ -321,7 +358,7 @@ final class TranslationsModule
             $created = array_column($this->repository->revisions($type, $id, $locale), 'created_at', 'id')[$revisionId] ?? '';
             $slug = (string) ($version['slug'] ?? '');
             $notes = $slug !== '' && $slug !== (string) ($this->repository->find($type, $id, $locale)['slug'] ?? '') ? [ContentDraftService::text('revision_slug', $slug)] : [];
-            $result = (new DraftEditor())->loadRevision($key, $post, self::revisionFields($type, $version), $this->userId, (string) $created, $notes);
+            $result = (new DraftEditor())->loadRevision($key, $post, $this->revisionFields($type, $id, $locale, $version), $this->userId, (string) $created, $notes);
         }
 
         return $result['success'] ? array_diff_key($result, ['draft' => 1]) + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result, false);

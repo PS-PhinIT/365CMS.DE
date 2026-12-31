@@ -33,6 +33,10 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     private const TEXTS = ['title', 'slug', 'excerpt'];
     /** Die Wissensdatenbank hat statt eines Inhalts mehrere Bereiche mit je einem Editor. */
     public const SECTION = 'section_';
+    /** Stand der deutschen Fassung, zu dem eine geladene ältere Version gehört; leer: Es gilt der heutige. Im Formular steht das Feld nicht. */
+    public const SOURCE = 'source_state';
+    /** Bis 4.4.5 nannten Versionen den Stand nicht. */
+    private const SOURCE_UNKNOWN = 'unknown';
 
     private readonly TranslationEditorService $editor;
     private readonly TranslationRepository $repository;
@@ -67,13 +71,31 @@ final class TranslationDraftProvider extends AbstractDraftProvider
 
     public function fields(): array
     {
-        return ['de' => [], 'en' => [], 'shared' => self::names($this->key->type)];
+        return ['de' => [], 'en' => [], 'shared' => [...self::names($this->key->type), self::SOURCE]];
     }
 
     /** @return list<string> */
     private static function names(string $type): array
     {
         return [...self::TEXTS, ...self::documentFields($type), ...array_keys(FeatureTranslation::metaFields($type))];
+    }
+
+    /**
+     * Feldwerte einer früheren Version für die Arbeitsfassung, ohne Adresse. Passt sie zu einem älteren deutschen Text, merkt sich die
+     * Fassung dessen Stand; ihre Veröffentlichung gilt dann wie beim Wiederherstellen als veraltet.
+     *
+     * @param array<string, mixed> $version aus `TranslationRepository::revision()`
+     * @param array<string, mixed>|null $row gespeicherte Sprachfassung
+     * @param array<string, mixed>|null $entity deutscher Inhalt
+     * @return array<string, string>
+     */
+    public static function fromRevision(string $type, array $version, ?array $row = null, ?array $entity = null): array
+    {
+        $fields = array_diff_key(self::fromSnapshot($type, $version), ['slug' => 1]);
+        $source = (string) ($version['source_version'] ?? '');
+        $isStored = $row !== null && array_intersect_key(self::fromSnapshot($type, TranslationEditorService::snapshot($row)), $fields) === $fields;
+
+        return $fields + [self::SOURCE => $entity === null || $isStored || TranslationStatusService::matchesSource($source, $entity) ? '' : ($source ?: self::SOURCE_UNKNOWN)];
     }
 
     /** @return list<string> */
@@ -85,6 +107,16 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     public function units(): array
     {
         return [];
+    }
+
+    public function describe(string $unit, array $values, ?array $before = null): string
+    {
+        return $unit === self::SOURCE ? ContentDraftService::text(($values[$unit] ?? '') === '' ? 'source_current' : 'source_older') : parent::describe($unit, $values, $before);
+    }
+
+    public function notes(array $fields): array
+    {
+        return ($fields[self::SOURCE] ?? '') === '' ? [] : [ContentDraftService::text('note_source')];
     }
 
     public function dates(): array
@@ -220,7 +252,12 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     {
         $row = $this->repository->find($key->type, $key->id, $key->locale);
 
-        return $row !== null ? self::fromSnapshot($key->type, TranslationEditorService::snapshot($row)) : null;
+        return $row !== null ? $this->rowFields($key, $row) : null;
+    }
+
+    public function rowFields(DraftKey $key, array $row): ?array
+    {
+        return self::fromSnapshot($key->type, TranslationEditorService::snapshot($row)) + [self::SOURCE => ''];
     }
 
     public function rowVersion(DraftKey $key): string
@@ -257,7 +294,12 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         if ($error !== null) {
             return ['success' => false, 'error' => $error];
         }
-        $change = $this->editor->clean($key->type, $key->id, $key->locale, self::toInput($key->type, $fields), $userId, fieldsOnly: true, draftContent: self::toInput($key->type, $accepted + $current)['content']);
+        $source = is_string($fields[self::SOURCE] ?? null) ? $fields[self::SOURCE] : '';
+        $change = $this->editor->clean($key->type, $key->id, $key->locale, self::toInput($key->type, $fields), $userId, sourceVersion: match ($source) {
+            '' => null,
+            self::SOURCE_UNKNOWN => '',
+            default => $source,
+        }, fieldsOnly: true, draftContent: self::toInput($key->type, $accepted + $current)['content']);
         if ($change['error'] !== null) {
             return ['success' => false, 'error' => $change['error']];
         }
@@ -265,7 +307,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
             $change['values']['status'] = $controls['status'] === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT;
         }
 
-        return new DraftChange($key, self::fromSnapshot($key->type, $change['values']), new \ArrayObject($change));
+        return new DraftChange($key, self::fromSnapshot($key->type, $change['values']) + [self::SOURCE => $source], new \ArrayObject($change));
     }
 
     public function check(DraftChange $change): ?array
