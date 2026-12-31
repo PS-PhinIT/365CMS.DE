@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\SEO;
 
-use CMS\Services\SEOService;
+use CMS\Services\OptionStore;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -90,6 +90,30 @@ final class RobotsTxt
     }
 
     /**
+     * Inhalt der `robots.txt`: eigene Regeln aus den Einstellungen, sonst die Standardregeln, dazu KI-Sperren und Sitemap. Ohne
+     * `SEOService`, weil dessen Aufbau Tabellen anlegt und das Datenbank-Update diesen Text auch braucht.
+     */
+    public static function generate(?string $siteUrl = null): string
+    {
+        $sitemapLine = 'Sitemap: ' . rtrim($siteUrl ?? SITE_URL, '/') . '/sitemap.xml';
+        $options = OptionStore::getInstance();
+        // `robots_txt` ist das Feld unter Einstellungen → Allgemein.
+        $custom = trim((string) $options->get('seo_robots_txt_content', '')) ?: trim((string) $options->get('robots_txt', ''));
+        if ($custom !== '') {
+            $custom = trim(AiCrawlerService::appendRules($custom));
+            // Eigene Regeln ohne Sitemap-Zeile machen das Sitemap-Bundle für Crawler unauffindbar.
+            if (preg_match('/^\s*sitemap\s*:/im', $custom) !== 1) {
+                $custom .= "\n\n" . $sitemapLine;
+            }
+
+            return $custom . "\n";
+        }
+        $text = '# robots.txt for ' . SITE_NAME . "\n# Generated: " . date('Y-m-d H:i:s') . "\n\n";
+
+        return AiCrawlerService::appendRules($text . self::defaultRules()) . "\n" . $sitemapLine . "\n";
+    }
+
+    /**
      * Eine Datei mit den unveränderten Standardregeln neu schreiben, wenn sie das Design sperrt oder die Sitemap einer anderen Website
      * nennt. Von Hand geänderte Dateien bleiben.
      */
@@ -97,7 +121,8 @@ final class RobotsTxt
     {
         $text = self::file();
 
-        return $text !== null && self::isDefault($text) && (self::blocksDesign($text) || self::hasForeignSitemap($text)) && SEOService::getInstance()->saveRobotsTxt();
+        return $text !== null && self::isDefault($text) && (self::blocksDesign($text) || self::hasForeignSitemap($text)) 
+            && @file_put_contents(ABSPATH . 'robots.txt', self::generate(), LOCK_EX) !== false;
     }
 
     /** @return list<array{agents: list<string>, rules: list<string>}> Regeln als `Allow: …` und `Disallow: …` */

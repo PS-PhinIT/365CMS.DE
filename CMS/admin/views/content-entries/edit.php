@@ -43,7 +43,7 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
 
         return EditorJsService::getInstance()->render($name, $content, [
             'keep_unknown_blocks' => true,
-            'known_texts' => [$ceData['stored']['content'] ?? '', $ceData['stored']['content_en'] ?? ''],
+            'known_texts' => array_map(static fn (string $suffix): string => (string) ($ceData['stored']['content' . $suffix] ?? ''), ['', '_en']),
             'height' => 360, 'context' => 'cms-content-entry', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
         ]);
     } catch (\Throwable) {

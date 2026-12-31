@@ -68,7 +68,7 @@
     "core/Services/PublicApi/ApiContentReader.php": 14,
     "core/Services/RedirectService.php": 2,
     "core/Services/ReusableBlocks/ReusableBlockMediaExtractor.php": 2,
-    "core/Services/ReusableBlocks/ReusableBlockService.php": 22,
+    "core/Services/ReusableBlocks/ReusableBlockService.php": 19,
     "core/Services/SEO/SeoHeadRenderer.php": 1,
     "core/Services/SEO/SeoSitemapService.php": 8,
     "core/Services/Search/AbstractTableSearchProvider.php": 2,

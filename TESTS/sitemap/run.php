@@ -651,10 +651,8 @@ function startRestrictedServer(string $siteDir, string $readOnly, array $extraEn
  */
 function startServer(string $siteDir, array $extraEnv = [], array $phpArgs = [], array $prefix = []): array
 {
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $name = (string) stream_socket_get_name($probe, false);
-    $port = (int) substr($name, strrpos($name, ':') + 1);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $port = \TestPort::take();
     $env = array_merge(getenv(), ['CMS_PERF_SITE' => $siteDir, 'CMS_PERF_STATS' => $siteDir . '/perf-stats'], $extraEnv);
     unset($env['PHP_CLI_SERVER_WORKERS']);
     $command = array_merge($prefix, [PHP_BINARY], $phpArgs, ['-S', '127.0.0.1:' . $port, '-t', $siteDir, dirname(__DIR__) . '/core-performance/router.php']);

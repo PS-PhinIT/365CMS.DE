@@ -32,11 +32,9 @@ if (!MariaDbTestDatabase::configured() || $docker !== 'ok') {
 /** Freier Port auf 127.0.0.1. */
 function httpPort(): int
 {
-    $s = stream_socket_server('tcp://127.0.0.1:0');
-    $port = (int) substr((string) stream_socket_get_name($s, false), strrpos((string) stream_socket_get_name($s, false), ':') + 1);
-    fclose($s);
+    require_once __DIR__ . '/../lib/TestPort.php';
 
-    return $port;
+    return \TestPort::take();
 }
 
 function httpWait(int $port): void

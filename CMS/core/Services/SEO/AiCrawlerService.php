@@ -9,7 +9,6 @@ use CMS\Json;
 use CMS\PlainText;
 use CMS\Services\OptionStore;
 use CMS\Services\PermalinkService;
-use CMS\Services\SEOService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -110,7 +109,7 @@ final class AiCrawlerService
         $options = OptionStore::getInstance();
         $custom = trim((string) $options->get('seo_robots_txt_content', '')) ?: (string) $options->get('robots_txt', '');
 
-        $generated = SEOService::getInstance()->generateRobotsTxt();
+        $generated = RobotsTxt::generate();
         $robots = RobotsTxt::file() ?? $generated;
 
         return [
@@ -161,7 +160,7 @@ final class AiCrawlerService
             return true;
         }
         try {
-            $expected = SEOService::getInstance()->generateRobotsTxt();
+            $expected = RobotsTxt::generate();
         } catch (\Throwable) {
             return false;
         }

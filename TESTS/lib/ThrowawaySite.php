@@ -212,10 +212,8 @@ final class ThrowawaySite
 
     private function start(): void
     {
-        $probe = stream_socket_server('tcp://127.0.0.1:0');
-        $name = (string) stream_socket_get_name($probe, false);
-        $port = (int) substr($name, strrpos($name, ':') + 1);
-        fclose($probe);
+        require_once __DIR__ . '/TestPort.php';
+        $port = \TestPort::take();
         $env = array_merge(getenv(), ['CMS_PERF_SITE' => $this->dir, 'CMS_PERF_STATS' => $this->dir . '/perf-stats', 'PHP_CLI_SERVER_WORKERS' => '4']);
         $command = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $this->dir, dirname(__DIR__) . '/core-performance/router.php'];
         $this->server = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $this->dir . '/logs/server.log', 'a'], 2 => ['file', $this->dir . '/logs/server.log', 'a']], $pipes, $this->dir, $env);

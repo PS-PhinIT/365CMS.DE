@@ -2737,9 +2737,8 @@ file_put_contents((string) getenv('WH_LOG'), json_encode(['id' => $_SERVER['HTTP
 usleep(100000);
 http_response_code(204);
 PHP);
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $address = (string) stream_socket_get_name($probe, false);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $address = '127.0.0.1:' . \TestPort::take();
     $server = proc_open([PHP_BINARY, '-S', $address, $root . 'receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $serverPipes, $root,
         array_merge(getenv(), ['WH_LOG' => $root . 'received.log', 'PHP_CLI_SERVER_WORKERS' => '4']));
     for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', (int) substr($address, strrpos($address, ':') + 1)) === false; $i++) {

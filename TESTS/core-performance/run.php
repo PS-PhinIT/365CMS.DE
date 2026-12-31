@@ -1791,9 +1791,8 @@ function loadRun(string $base, string $path, ?string $jar, int $count, int $conc
 /** @return array{0: resource, 1: string} Prozess und Basis-URL */
 function startServer(string $siteDir, int $workers = 1, bool $opcache = false): array
 {
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $port = (int) substr((string) stream_socket_get_name($probe, false), strrpos((string) stream_socket_get_name($probe, false), ':') + 1);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $port = \TestPort::take();
     $env = array_merge(getenv(), ['CMS_PERF_SITE' => $siteDir, 'CMS_PERF_STATS' => $siteDir . '/perf-stats']);
     // Ein Prozess für das Zählen (Questions je Verbindung); der Browser-Teil braucht mehrere, sonst hält eine leere
     // Vorab-Verbindung von Chrome den einzigen Prozess fest und die Seite stockt.

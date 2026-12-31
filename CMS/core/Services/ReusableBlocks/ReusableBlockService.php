@@ -250,7 +250,7 @@ final class ReusableBlockService
             return $preview ? self::notice(sprintf('Vorlage #%d existiert nicht mehr. Im Frontend erscheint an dieser Stelle nichts.', $id)) : '';
         }
 
-        $content = $locale === 'en' && self::hasBlocks($block['content_en']) ? (string) $block['content_en'] : $block['content'];
+        $content = self::contentFor($block, $locale);
         self::$renderStack[] = $id;
         try {
             $html = ($this->renderer)($content);
@@ -283,13 +283,19 @@ final class ReusableBlockService
         if ($block === null) {
             return '';
         }
-        $content = $locale === 'en' && self::hasBlocks($block['content_en']) ? (string) $block['content_en'] : $block['content'];
+        $content = self::contentFor($block, $locale);
         self::$renderStack[] = $id;
         try {
             return \CMS\Services\SiteSearchService::plainText($content, $locale);
         } finally {
             array_pop(self::$renderStack);
         }
+    }
+
+    /** @param array{content: string, content_en: ?string} $block Inhalt in der Sprache, ohne englische Fassung der deutsche */
+    private static function contentFor(array $block, string $locale): string
+    {
+        return $locale === 'en' && self::hasBlocks($block['content_en']) ? (string) $block['content_en'] : $block['content'];
     }
 
     private static function notice(string $text): string
@@ -488,7 +494,7 @@ final class ReusableBlockService
         if ($block === null) {
             return [];
         }
-        $json = $locale === 'en' && self::hasBlocks($block['content_en']) ? (string) $block['content_en'] : $block['content'];
+        $json = self::contentFor($block, $locale);
         $decoded = json_decode($json, true);
         $blocks = is_array($decoded) && is_array($decoded['blocks'] ?? null) ? $decoded['blocks'] : [];
         $result = [];

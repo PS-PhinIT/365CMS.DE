@@ -154,7 +154,7 @@ final class ReusableBlockHooks
         $service = ReusableBlockService::getInstance();
         $texts = [];
         foreach ($db->get_results('SELECT id, content, content_en FROM ' . $db->getPrefix() . self::TABLES[$type] . ' WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')', $ids) ?: [] as $row) {
-            $texts[(int) $row->id] = [(string) ($row->content ?? ''), (string) ($row->content_en ?? '')];
+            $texts[(int) $row->id] = array_map(strval(...), array_slice(array_values((array) $row), 1));
         }
         foreach (array_diff($ids, array_keys($texts)) as $gone) {
             $service->removeUsage($type, $gone);

@@ -144,10 +144,8 @@ final class ServerProcess
 
     private static function freePort(): int
     {
-        $probe = stream_socket_server('tcp://127.0.0.1:0');
-        $name = (string) stream_socket_get_name($probe, false);
-        fclose($probe);
+        require_once __DIR__ . '/../lib/TestPort.php';
 
-        return (int) substr($name, strrpos($name, ':') + 1);
+        return \TestPort::take();
     }
 }
