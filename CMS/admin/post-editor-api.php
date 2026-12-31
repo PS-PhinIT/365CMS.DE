@@ -17,6 +17,8 @@ if (!defined('ABSPATH')) {
  * GET  ?action=draft_compare&content_type=…&content_id=…[&content_locale=…]
  *                                                  Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0), für jeden angemeldeten Typ;
  *                                                  Recht am Inhalt nötig. `post_id` allein meint einen Beitrag
+ * POST action=draft_preview, content_type, content_id[, content_locale, locale]
+ *                                                  leitet auf eine kurzlebige Vorschau der Arbeitsfassung um (4.5.0); Recht am Inhalt nötig
  * POST action=block_preview, type, data, tunes      Server-Vorschau eines registrierten Core-Blocks
  *                                                  (EditorJsBlockRegistry, Kontext „preview“); data/tunes als JSON
  * POST action=lock_ping|lock_takeover|lock_release, content_type, content_id, edit_base_version, edit_session, editor_locale
@@ -80,7 +82,7 @@ $canRead = $canWrite || $auth->hasCapability('posts.view');
 $canEditPages = $auth->hasCapability('manage_pages');
 
 $readActions = ['revisions', 'compare', 'draft_compare', 'token', 'form_choices', 'download_search', 'reusable_block_choices', 'reusable_block_content'];
-$writeActions = ['autosave', 'restore', 'block_preview', 'download_upload', 'lock_ping', 'lock_takeover', 'lock_release'];
+$writeActions = ['autosave', 'restore', 'draft_preview', 'block_preview', 'download_upload', 'lock_ping', 'lock_takeover', 'lock_release'];
 $pageEditorActions = ['token', 'lock_ping', 'lock_takeover', 'lock_release', 'block_preview', 'form_choices', 'download_search', 'download_upload', 'reusable_block_choices', 'reusable_block_content'];
 // Download-Block: Auswählen und Hochladen erfordern zusätzlich upload_downloads (oder manage_downloads).
 $canUseDownloads = $auth->hasCapability('upload_downloads') || $auth->hasCapability('manage_downloads');
@@ -100,7 +102,7 @@ if (in_array($action, $readActions, true)) {
     if ($method !== 'POST') {
         $cmsPostEditorApiRespond(405, ['success' => false, 'error' => 'Diese Aktion erlaubt nur POST.']);
     }
-    if (!$canWrite && !($canEditPages && in_array($action, $pageEditorActions, true))) {
+    if (!$canWrite && $action !== 'draft_preview' && !($canEditPages && in_array($action, $pageEditorActions, true))) {
         $cmsPostEditorApiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung zum Bearbeiten von Beiträgen.']);
     }
     if (!$security->verifyPersistentToken((string) ($_POST['csrf_token'] ?? ''), $csrfAction)) {
@@ -338,12 +340,24 @@ if ($action === 'block_preview') {
     $cmsPostEditorApiRespond(200, ['success' => true, 'html' => $html]);
 }
 
-if ($action === 'draft_compare') {
-    $draftText = static fn (string $key, string $default = ''): string => is_scalar($_GET[$key] ?? null) ? trim((string) $_GET[$key]) : $default;
+if ($action === 'draft_compare' || $action === 'draft_preview') {
+    $draftInput = $method === 'POST' ? $_POST : $_GET;
+    $draftText = static fn (string $key, string $default = ''): string => is_scalar($draftInput[$key] ?? null) ? trim((string) $draftInput[$key]) : $default;
     try {
         $draftKey = new \CMS\Services\Content\Drafts\DraftKey($draftText('content_type', 'post'), (int) $draftText('content_id', $draftText('post_id')), $draftText('content_locale'));
     } catch (\InvalidArgumentException) {
         $cmsPostEditorApiRespond(400, ['success' => false, 'error' => 'Dieser Inhalt ist nicht verfügbar.']);
+    }
+    if ($action === 'draft_preview') {
+        $result = (new \CMS\Services\Content\Drafts\DraftEditor())->preview($draftKey, $draftText('locale', 'de'), (int) ($auth->getCurrentUser()->id ?? 0));
+        if (!$result['success']) {
+            // Die Antwort steht in einem eigenen Fenster.
+            http_response_code(404);
+            header('Content-Type: text/plain; charset=UTF-8');
+            exit((string) $result['error']);
+        }
+        header('Location: ' . $result['url'], true, 303);
+        exit;
     }
     $result = (new \CMS\Services\Content\Drafts\DraftEditor())->compare($draftKey, (int) ($auth->getCurrentUser()->id ?? 0));
     $cmsPostEditorApiRespond($result['success'] ? 200 : 404, $result);

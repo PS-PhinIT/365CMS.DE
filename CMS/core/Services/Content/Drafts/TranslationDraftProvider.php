@@ -19,6 +19,7 @@ use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\TranslationStatusService;
 
@@ -62,7 +63,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     {
         return match ($this->key->type) {
             'post', 'page' => $this->key->type,
-            'content_entry' => ContentEntryRepository::getInstance()->typeOf($this->key->id)?->key ?? '',
+            'content_entry' => (isset($row['entity']['content_type_id']) ? ContentTypeRepository::getInstance()->find((int) $row['entity']['content_type_id']) : ContentEntryRepository::getInstance()->typeOf($this->key->id))?->key ?? '',
             default => '',
         };
     }
@@ -267,7 +268,19 @@ final class TranslationDraftProvider extends AbstractDraftProvider
 
     public function previewRow(DraftKey $key, array $fields, string $locale = 'de'): ?array
     {
-        return null;
+        $entity = $this->row($key)['entity'] ?? null;
+        // Wissensdatenbank und Downloads haben keine Vorschau.
+        if ($entity === null || !in_array($key->type, ['post', 'page', 'content_entry'], true)) {
+            return null;
+        }
+        $input = self::toInput($key->type, $fields);
+        // Wie `TranslationRepository::hydrate()`, das eine so vorbelegte Zeile nicht mehr anfasst.
+        foreach (self::TEXTS as $field) {
+            $entity[$field . '_' . $key->locale] = $input[$field];
+        }
+        $entity['content_' . $key->locale] = $input['content'];
+
+        return ['_translation_' . $key->locale => 1, '_translation_meta' => $input['meta']] + array_replace($entity, array_intersect_key(['excerpt' => '', 'meta_title' => '', 'meta_description' => ''], $entity));
     }
 
     public function canEdit(array $row, int $userId, ?\Closure $can = null): bool

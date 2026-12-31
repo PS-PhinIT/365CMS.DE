@@ -16,6 +16,7 @@ use CMS\Database;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\PostRevisionService;
@@ -52,16 +53,24 @@ final class DraftEditor
     public const FIELD_CONTROLS = 'draft_controls';
     /** Absicht hinter dem abgelehnten Speichern (`publish_intent`); sie gilt weiter, wenn die Antwort auf die Rückfrage selbst keine nennt */
     public const FIELD_INTENT = 'publish_intent_pending';
+    /** Schaltfläche der Freigabe: `submit`, `approve`, `return`, `withdraw`, `preview_link` oder `preview_revoke`, bei Links mit Sprache (`preview_link:en`) */
+    public const FIELD_WORKFLOW = 'draft_workflow';
+    /** Kommentar für Einreichen, Freigeben und Zurückgeben */
+    public const FIELD_COMMENT = 'draft_comment';
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
 
-    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_INPUT_SHOWN, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS, self::FIELD_INTENT];
+    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_INPUT_SHOWN, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS, self::FIELD_INTENT, self::FIELD_WORKFLOW, self::FIELD_COMMENT];
 
     public const TARGET_DRAFT = 'draft';
     public const TARGET_PUBLISH = 'publish';
 
     /** Im Fenster stehen nicht alle Änderungen, die beim Veröffentlichen erscheinen würden */
     public const CODE_UNSEEN = 'draft_unseen';
+
+    private const WORKFLOW_STEPS = ['submit', 'approve', 'return', 'withdraw', 'preview_link', 'preview_revoke'];
+    /** So lange gilt der Link hinter „Vorschau“ im Editor; er ist nur für das neue Fenster gedacht */
+    private const OWN_PREVIEW_SECONDS = 900;
 
     private const SESSION_KEY = 'content_draft_saves';
     /** Fenster, die mit einer Schaltfläche gespeichert oder verworfen haben => Antwort auf einen Autosave, der erst danach ankommt */
@@ -103,7 +112,7 @@ final class DraftEditor
      * @param array<string, mixed>|null $result abgelehntes Ergebnis von `save()`; mit `draft_stored` zeigt der Editor die Fassung statt der Eingaben
      * @param bool $localeSwitch Das Formular zeigt jetzt die andere Sprache, frisch aus dem gespeicherten Stand
      * @param string $locale Sprache, die der Editor zeigt; der Hinweis nennt die Änderungen an der anderen
-     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string}|null
+     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string, review: array<string, mixed>|null, preview: bool, comment: string}|null
      */
     public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false, string $locale = 'de'): ?array
     {
@@ -159,7 +168,11 @@ final class DraftEditor
             // Fragt die Ansicht selbst nach, zählt die Antwort ihrer Schaltfläche: Ein gleichnamiges Feld dahinter ersetzte sie.
             'settings_confirm' => $post !== null && empty($result['edit_conflict']) && !isset($result[EditVersionGuard::CONFLICT]) ? EditLockService::confirmedControls($post) : '',
             'answer_target' => $supported ? self::TARGET_DRAFT : self::TARGET_PUBLISH,
-            'pending' => $result !== null && $post !== null && empty($result['draft_compare']) ? self::target($post) : '',
+            // Nach einem abgelehnten Schritt der Freigabe meint „Auswahl speichern“ die Arbeitsfassung, nie die Veröffentlichung.
+            'pending' => $result !== null && $post !== null && empty($result['draft_compare']) ? (isset($result['draft_step']) ? self::TARGET_DRAFT : self::target($post)) : '',
+            'review' => $unreadable ? null : $this->drafts->review($provider, $row, $draft, $key, $userId),
+            'preview' => $draft !== null && $provider->workflowType($row) !== '',
+            'comment' => $post !== null ? self::text($post, self::FIELD_COMMENT) : '',
         ];
     }
 
@@ -297,6 +310,10 @@ final class DraftEditor
     /** @return array<string, mixed> */
     private function saveForm(DraftKey $key, array $post, int $userId, \Closure $direct): array
     {
+        // Schritte der Freigabe führt `workflow()` aus; wer sie nicht dorthin gibt, hat keine.
+        if (self::text($post, self::FIELD_WORKFLOW) !== '') {
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text('review_unavailable')];
+        }
         $form = array_diff_key($post, array_flip(self::FORM_FIELDS));
         $known = self::text($post, self::FIELD_VERSION);
         $toDraft = self::target($post) === self::TARGET_DRAFT;
@@ -313,6 +330,10 @@ final class DraftEditor
             $draft = $this->drafts->find($key, $provider);
             if ($draft !== null && !$draft->readable) {
                 return $direct($form);
+            }
+            // Vor dem Speichern: Sonst zöge die Ablehnung eine Einreichung zurück oder machte die prüfende Person zur Mitbearbeiterin.
+            if ($draft?->status === ContentDraft::STATUS_PENDING) {
+                return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('publish_pending')];
             }
             if ($draft === null) {
                 return $this->saveDirect($key, $post, $form, $userId, $direct, $row);
@@ -535,7 +556,7 @@ final class DraftEditor
      * @param array<string, mixed> $post
      * @return array<string, mixed> wie `ContentDraftService::save()`; bei einer Rückfrage dazu `draft_conflicts`, `draft_confirm` und `draft_input_shown`
      */
-    private function store(DraftKey $key, array $post, int $userId, bool $autosave): array
+    private function store(DraftKey $key, array $post, int $userId, bool $autosave, bool $keepSubmission = false): array
     {
         $provider = $this->provider($key);
         if ($provider === null) {
@@ -553,7 +574,7 @@ final class DraftEditor
             }
         }
         $locale = self::editedLocale($key, $post);
-        $result = $this->drafts->save($key, $fields, $userId, $locale, $known, $autosave, '', null, $read, $choices, $this->own($key, $userId));
+        $result = $this->drafts->save($key, $fields, $userId, $locale, $known, $autosave, '', null, $read, $choices, $this->own($key, $userId), $keepSubmission);
         if (!$result['success']) {
             return $this->withQuestions($provider, $key, $result, $post, $input, ...$this->currentFields($provider, $key, $userId));
         }
@@ -787,6 +808,208 @@ final class DraftEditor
 
         return $result;
     }
+
+    // ── Freigabe und Vorschau ───────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Schritt der Freigabe aus dem Formular; leer, wenn eine andere Schaltfläche gedrückt wurde.
+     *
+     * @param array<string, mixed> $post
+     */
+    public static function workflowStep(array $post): string
+    {
+        return explode(':', self::text($post, self::FIELD_WORKFLOW))[0];
+    }
+
+    /**
+     * Einreichen, freigeben, zurückgeben, zurückziehen und Vorschau-Links aus dem Editor. Abgelehnt bleiben alle Eingaben stehen.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed> mit `draft_step`; bei `draft_stored` zeigt der Editor die Fassung statt der Eingaben
+     */
+    public function workflow(DraftKey $key, array $post, int $userId): array
+    {
+        [$step, $locale] = explode(':', self::text($post, self::FIELD_WORKFLOW)) + [1 => ''];
+        $provider = $this->drafts->available() ? $this->provider($key) : null;
+        $row = $provider?->row($key);
+        $refused = match (true) {
+            $provider === null || $row === null || $provider->workflowType($row) === '' => 'review_unavailable',
+            !in_array($step, self::WORKFLOW_STEPS, true) => 'failed',
+            self::text($post, self::FIELD_VERSION) === '' => 'missing_reload',
+            default => '',
+        };
+        $result = $refused !== '' ? ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text($refused)] : $this->forbidden($key, $userId, $row) ?? match ($step) {
+            'submit' => $this->submit($provider, $key, $row, $post, $userId),
+            'approve' => $this->approve($provider, $key, $row, $post, $userId),
+            'return' => $this->typed($provider, $key, $row, $post, $userId)
+                ? ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('review_typed')]
+                : $this->drafts->returnToAuthor($key, $userId, self::text($post, self::FIELD_COMMENT)),
+            'withdraw' => $this->withdraw($provider, $key, $row, $post, $userId),
+            default => $this->previewLinks($provider, $key, $row, $post, $userId, $step, $locale),
+        };
+        // Beim Widerrufen und nach unveränderten Fenstern lädt der Editor neu wie nach jedem Speichern.
+        if ($result['success']) {
+            $this->close($post, $step === 'approve' ? ContentDraftService::CODE_MISSING : ContentDraftService::CODE_CHANGED);
+        }
+
+        return ['draft_step' => $step] + $result;
+    }
+
+    /**
+     * Hat diese Person seit dem Laden selbst etwas eingegeben? Was andere geändert haben, zählt nicht.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $post
+     */
+    private function typed(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): bool
+    {
+        [$current] = $this->currentFields($provider, $key, $userId);
+        $input = $provider->completeInput($provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current);
+        $read = $this->lastRead($key, $post)[1];
+        foreach (DraftFields::units($provider, self::editedLocale($key, $post)) as $name => $unit) {
+            if (array_intersect_key($input, array_flip($unit['fields'])) === []) {
+                continue;
+            }
+            $mine = DraftFields::pick($unit['fields'], $input, $current);
+            if (rtrim($read[$name] ?? '', DraftFields::MARK) !== DraftFields::checksum($provider, $key, $unit, $mine) && !DraftFields::same($provider, $unit['fields'], $mine, $current)) {
+                return true;
+            }
+        }
+
+        return $this->changedControls($key, $post, $row)['changed'] !== [];
+    }
+
+    /**
+     * Eingaben zuerst sichern, dann einreichen. Wie beim Veröffentlichen gehört dazu nur, was das Fenster gezeigt hat.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function submit(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
+    {
+        $controls = $this->changedControls($key, $post, $row);
+        $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
+        if (!$stored['success']) {
+            return $stored;
+        }
+        $draft = $stored['draft'];
+        if ($draft === null) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_stored' => true, 'error' => ContentDraftService::text('submit_unchanged')];
+        }
+        $kept = static fn (array $error): array => ['details' => [...(array) ($error['details'] ?? []), ContentDraftService::text('kept')], 'draft_stored' => true] + $error;
+        if ($stored['unseen'] !== []) {
+            return $kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
+        }
+        $result = $this->drafts->submit($key, $userId, $draft->version, self::text($post, self::FIELD_COMMENT));
+
+        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : $kept($result);
+    }
+
+    /**
+     * Freigeben, was das Fenster zeigt, und nur das. Eigene Eingaben würden sonst ungeprüft mit veröffentlicht oder gingen verloren.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function approve(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
+    {
+        $compared = $this->drafts->compare($key, $userId);
+        if (!$compared['success']) {
+            return $compared;
+        }
+        $typed = $this->typed($provider, $key, $row, $post, $userId);
+        $read = $this->lastRead($key, $post)[1];
+        // Alle Einheiten, nicht nur die geänderten: Auch eine zurückgenommene Änderung ist ein anderer Stand als der geprüfte.
+        $now = DraftFields::checksums($provider, $key, $compared['fields'], $provider->currentFields($key) ?? []);
+        if (array_filter($now, static fn (string $checksum, string $name): bool => !DraftFields::knows($read[$name] ?? '', $checksum), ARRAY_FILTER_USE_BOTH) !== []) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('approve_changed'), 'draft_compare' => true, 'draft_stored' => !$typed];
+        }
+        $choices = self::choices($post, self::FIELD_CHOICE, ['draft', 'published']);
+        if ($typed || in_array('published', $choices, true)) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text($typed ? 'review_typed' : 'review_choice')];
+        }
+        $refused = $choices === [] ? null : $this->store($key, $post, $userId, false, true);
+        $result = $refused !== null && !$refused['success'] ? $refused : $this->drafts->approve($key, $userId, $compared['version'], self::text($post, self::FIELD_COMMENT));
+
+        return $result['success'] ? $result : $result + ['draft_stored' => true];
+    }
+
+    /**
+     * Zurückziehen; Eingaben im Formular kommen vorher in die Fassung.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function withdraw(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
+    {
+        if ($this->typed($provider, $key, $row, $post, $userId)) {
+            $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
+            if (!$stored['success']) {
+                return $stored;
+            }
+            if ($stored['draft'] === null) {
+                return ['success' => true, 'message' => (string) $stored['message']];
+            }
+        }
+
+        return $this->drafts->withdraw($key, $userId);
+    }
+
+    /**
+     * Vorschau-Link der Arbeitsfassung erstellen oder alle widerrufen. Eingaben kommen vorher in die Fassung, sonst fehlten sie in der
+     * Vorschau und nach dem Neuladen im Editor.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function previewLinks(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId, string $step, string $locale): array
+    {
+        if ($this->typed($provider, $key, $row, $post, $userId)) {
+            $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
+            if (!$stored['success']) {
+                return $stored;
+            }
+        }
+        if ($step === 'preview_revoke') {
+            $count = ContentWorkflow::instance()->revokePreviewLinks($provider->workflowType($row), $key->id, $userId, $key->locale);
+
+            return ['success' => true, 'message' => ContentDraftService::text('preview_revoked', $count)];
+        }
+        $link = $this->previewLink($key, $locale, $userId, ContentWorkflow::PREVIEW_TTL_SECONDS);
+
+        return $link['success'] ? ['success' => true, 'message' => ContentDraftService::text('preview_created', date('d.m.Y H:i', (int) strtotime((string) $link['expires_at'])), (string) $link['url'])] : $link;
+    }
+
+    /**
+     * Kurzlebige Vorschau der gespeicherten Arbeitsfassung für die Person im Editor.
+     *
+     * @param string $locale `de` oder `en`; bei einer Sprachfassung gilt ihre Sprache
+     * @return array<string, mixed> `url` oder `error`
+     */
+    public function preview(DraftKey $key, string $locale, int $userId): array
+    {
+        return $this->forbidden($key, $userId) ?? $this->previewLink($key, $locale, $userId, self::OWN_PREVIEW_SECONDS);
+    }
+
+    /** @return array<string, mixed> */
+    private function previewLink(DraftKey $key, string $locale, int $userId, int $ttl): array
+    {
+        $provider = $this->drafts->available() ? $this->provider($key) : null;
+        $row = $provider?->row($key);
+        $type = $row !== null ? $provider->workflowType($row) : '';
+        $locale = $key->locale !== '' ? $key->locale : ($locale === 'en' ? 'en' : 'de');
+        if ($type === '' || $this->drafts->previewRow($type, $key->id, $locale) === null) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_MISSING, 'error' => ContentDraftService::text($type === '' ? 'preview_unavailable' : 'preview_missing')];
+        }
+
+        return ContentWorkflow::instance()->createPreviewLink($type, $key->id, $userId, true, $locale, $ttl);
+    }
+
+    // ── Ersetzen ────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
      * Einzelne Felder ersetzen, etwa aus einer früheren Version oder beim Übertragen in die andere Sprache. Alles andere bleibt. Ersetzt

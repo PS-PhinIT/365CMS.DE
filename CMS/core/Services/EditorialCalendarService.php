@@ -397,6 +397,7 @@ final class EditorialCalendarService
         $now = $this->nowServer();
         $events = [];
         $truncated = false;
+        $drafts = Content\Drafts\ContentDraftService::getInstance();
 
         try {
             foreach (self::TYPES as $type) {
@@ -404,6 +405,8 @@ final class EditorialCalendarService
                     continue;
                 }
 
+                // Änderungen, die auf eine Freigabe warten (4.5.0)
+                $inReview = array_fill_keys($drafts->pendingIds($type), true);
                 $kinds = $type === 'post' ? [self::KIND_SCHEDULED, self::KIND_PLANNED, self::KIND_REVIEW] : [self::KIND_PLANNED, self::KIND_REVIEW];
                 if ($filters['published']) {
                     $kinds[] = self::KIND_PUBLISHED;
@@ -417,7 +420,7 @@ final class EditorialCalendarService
                     foreach ($rows as $row) {
                         $event = $this->buildEvent($type, $kind, $row, $site, $server);
                         if ($event !== null) {
-                            $events[] = $event;
+                            $events[] = $event + ['in_review' => isset($inReview[$event['id']])];
                         }
                     }
                 }

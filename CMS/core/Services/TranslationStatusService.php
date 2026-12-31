@@ -23,6 +23,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Drafts\ContentDraft;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -186,8 +187,9 @@ final class TranslationStatusService
         }
         foreach ($stored as $locale => $types) {
             foreach ($types as $type => $indexes) {
-                foreach (array_keys($drafts->states($type, array_keys($indexes), (string) $locale)) as $id) {
+                foreach ($drafts->states($type, array_keys($indexes), (string) $locale) as $id => $state) {
                     $items[$indexes[$id]]['cells'][$locale]['in_draft'] = true;
+                    $items[$indexes[$id]]['cells'][$locale]['in_review'] = $state['status'] === ContentDraft::STATUS_PENDING;
                 }
             }
         }

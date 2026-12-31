@@ -591,6 +591,9 @@ class PostsModule
         $visibilityWhere = [];
         $visibilityParams = [];
         $this->addOwnershipFilter($visibilityWhere, $visibilityParams);
+        // „Zur Prüfung“ zählt auch veröffentlichte Beiträge, deren Änderung auf eine Freigabe wartet (4.5.0).
+        $inReview = ContentDraftService::getInstance()->pendingCondition('post', 'p.id');
+        $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
         // Audit 4.3.6 (PERF-03): die sieben Zähler der Kopfzeile in einer Abfrage (vorher je Status ein COUNT).
         $countRow = $this->db->get_row(
             "SELECT
@@ -599,7 +602,7 @@ class PostsModule
                 COALESCE(SUM(CASE WHEN " . cms_post_publication_where('p') . " THEN 1 ELSE 0 END), 0) AS published,
                 COALESCE(SUM(CASE WHEN p.status = 'published' AND p.published_at IS NOT NULL AND p.published_at > ? THEN 1 ELSE 0 END), 0) AS scheduled,
                 COALESCE(SUM(CASE WHEN p.status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
-                COALESCE(SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN {$isPending} THEN 1 ELSE 0 END), 0) AS pending,
                 COALESCE(SUM(CASE WHEN p.status = 'private' THEN 1 ELSE 0 END), 0) AS private
              FROM {$this->prefix}posts p" . ($visibilityWhere !== [] ? ' WHERE ' . implode(' AND ', $visibilityWhere) : ''),
             array_merge([$currentDateTime], $visibilityParams)
@@ -629,7 +632,9 @@ class PostsModule
             } elseif ($statusFilter === 'scheduled') {
                 $where[] = "p.status = 'published' AND p.published_at IS NOT NULL AND p.published_at > ?";
                 $params[] = $currentDateTime;
-            } elseif ($statusFilter === 'draft' || $statusFilter === 'pending') {
+            } elseif ($statusFilter === 'pending') {
+                $where[] = '(' . $isPending . ')';
+            } elseif ($statusFilter === 'draft') {
                 $where[]  = 'p.status = ?';
                 $params[] = $statusFilter;
             } elseif ($statusFilter === 'private') {
@@ -684,7 +689,7 @@ class PostsModule
 
         $posts = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, p.status, p.category_id, p.published_at, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at, p.post_meta_json,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review, p.post_meta_json,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name

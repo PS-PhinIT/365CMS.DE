@@ -316,6 +316,9 @@ class PagesModule
      */
     public function getListData(): array
     {
+        // „Zur Prüfung“ zählt auch veröffentlichte Seiten, deren Änderung auf eine Freigabe wartet (4.5.0).
+        $inReview = ContentDraftService::getInstance()->pendingCondition('page', 'p.id');
+        $isPending = "p.status = 'pending' OR (p.status <> 'trash' AND {$inReview})";
         // KPI-Counts. Audit 4.3.6 (PERF-03): in einer Abfrage statt je Status ein COUNT.
         $countRow = $this->db->get_row(
             "SELECT
@@ -323,9 +326,9 @@ class PagesModule
                 COALESCE(SUM(CASE WHEN status = 'trash' THEN 1 ELSE 0 END), 0) AS trash,
                 COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) AS published,
                 COALESCE(SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END), 0) AS drafts,
-                COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN {$isPending} THEN 1 ELSE 0 END), 0) AS pending,
                 COALESCE(SUM(CASE WHEN status = 'private' THEN 1 ELSE 0 END), 0) AS private
-             FROM {$this->prefix}pages"
+             FROM {$this->prefix}pages p"
         );
         $counts = [];
         foreach (['total', 'published', 'pending', 'drafts', 'private', 'trash'] as $countKey) {
@@ -343,7 +346,9 @@ class PagesModule
         $where  = [$isTrashView ? "p.status = 'trash'" : "p.status <> 'trash'"];
         $params = [];
 
-        if ($statusFilter !== '' && !$isTrashView) {
+        if ($statusFilter === 'pending') {
+            $where[] = '(' . $isPending . ')';
+        } elseif ($statusFilter !== '' && !$isTrashView) {
             $where[]  = 'p.status = ?';
             $params[] = $statusFilter;
         }
@@ -384,7 +389,7 @@ class PagesModule
         $pages = $this->db->get_results(
                 "SELECT p.id, p.title, p.title_en, {$slugSelect}, (CASE WHEN TRIM(COALESCE(p.content_en, '')) <> '' THEN 1 ELSE 0 END) AS has_content_en,
                     p.status, p.category_id, p.created_at, p.updated_at,
-                    p.previous_status, p.trashed_at,
+                    p.previous_status, p.trashed_at, ({$inReview}) AS in_review,
                     u.display_name AS author,
                     c.name AS category_name,
                     tu.display_name AS trashed_by_name

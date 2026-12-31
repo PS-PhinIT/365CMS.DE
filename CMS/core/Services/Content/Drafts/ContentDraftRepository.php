@@ -73,7 +73,7 @@ final class ContentDraftRepository
     /**
      * Nennt nur geänderte Spalten: `base_json` geht nur beim Abgleich über die Leitung.
      *
-     * @param array{title?: string, fields_json?: string, base_json?: string, base_version?: string, version?: string, status?: string, source?: string, editors?: list<int>, updated_by?: int, touch?: bool} $changes
+     * @param array{title?: string, fields_json?: string, base_json?: string, base_version?: string, version?: string, status?: string, source?: string, editors?: list<int>, updated_by?: int, submitted_by?: int, submitted_at?: string|null, touch?: bool} $changes
      *        `touch`: Änderungsdatum setzen
      * @return bool false, wenn die Fassung inzwischen anders ist oder fehlt
      */
@@ -82,8 +82,10 @@ final class ContentDraftRepository
         if (isset($changes['editors'])) {
             $changes['editors_json'] = self::editorsJson($changes['editors']);
         }
-        if (isset($changes['updated_by'])) {
-            $changes['updated_by'] = $changes['updated_by'] ?: null;
+        foreach (['updated_by', 'submitted_by'] as $account) {
+            if (isset($changes[$account])) {
+                $changes[$account] = $changes[$account] ?: null;
+            }
         }
         if (!empty($changes['touch'])) {
             $changes['updated_at'] = date('Y-m-d H:i:s');
@@ -143,6 +145,64 @@ final class ContentDraftRepository
         }
 
         return $states;
+    }
+
+    /**
+     * Fassungen, die auf eine Prüfung warten, älteste Einreichung zuerst, mit Titel und Autor des Inhalts.
+     *
+     * @return list<array{entity_type: string, entity_id: int, locale: string, content_type_id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, created_by: int, editors: list<int>}>
+     */
+    public function pending(int $limit = 1000): array
+    {
+        $prefix = $this->db->getPrefix();
+        $rows = $this->db->get_results(
+            "SELECT d.entity_type, d.entity_id, d.locale, d.submitted_at, d.submitted_by, d.created_by, d.editors_json, e.content_type_id,
+                    COALESCE(p.title, s.title, e.title, '') AS title, COALESCE(p.author_id, s.author_id, e.author_id) AS author_id,
+                    COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
+             FROM {$this->table} d
+             LEFT JOIN {$prefix}posts p ON d.entity_type = 'post' AND p.id = d.entity_id
+             LEFT JOIN {$prefix}pages s ON d.entity_type = 'page' AND s.id = d.entity_id
+             LEFT JOIN {$prefix}content_entries e ON d.entity_type = 'content_entry' AND e.id = d.entity_id
+             LEFT JOIN {$prefix}users u ON u.id = COALESCE(p.author_id, s.author_id, e.author_id)
+             WHERE d.site_id = 1 AND d.status = ? AND COALESCE(p.status, s.status, e.status, 'trash') <> 'trash'
+             ORDER BY d.submitted_at, d.id
+             LIMIT " . max(1, $limit),
+            [ContentDraft::STATUS_PENDING]
+        );
+
+        return array_map(static fn (object $row): array => [
+            'entity_type' => (string) $row->entity_type,
+            'entity_id' => (int) $row->entity_id,
+            'locale' => (string) $row->locale,
+            'content_type_id' => (int) $row->content_type_id,
+            'title' => (string) $row->title,
+            'author_id' => (int) $row->author_id,
+            'author_name' => (string) $row->author_name,
+            'submitted_at' => (string) $row->submitted_at,
+            'submitted_by' => (int) $row->submitted_by,
+            'created_by' => (int) $row->created_by,
+            'editors' => array_map(intval(...), (array) (json_decode((string) $row->editors_json, true) ?: [])),
+        ], $rows);
+    }
+
+    /**
+     * Inhalte, deren Arbeitsfassung auf eine Prüfung wartet.
+     *
+     * @param string|null $locale nur diese Fassung; null: alle Sprachen
+     * @return list<int>
+     */
+    public function pendingIds(string $type, ?string $locale = null, int $limit = 1000): array
+    {
+        return array_map(intval(...), $this->db->get_col(
+            "SELECT DISTINCT entity_id FROM {$this->table} WHERE status = ? AND site_id = 1 AND entity_type = ?" . ($locale !== null ? ' AND locale = ?' : '') . ' LIMIT ' . max(1, $limit),
+            [ContentDraft::STATUS_PENDING, $type, ...($locale !== null ? [$locale] : [])]
+        ));
+    }
+
+    /** SQL-Bedingung für Inhalte mit einer Änderung in Prüfung, damit Listen dafür keine eigene Abfrage brauchen. */
+    public function pendingCondition(string $type, string $column): string
+    {
+        return $column . " IN (SELECT entity_id FROM {$this->table} WHERE status = '" . ContentDraft::STATUS_PENDING . "' AND site_id = 1 AND entity_type = '" . preg_replace('/[^a-z_]/', '', $type) . "')";
     }
 
     /**

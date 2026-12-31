@@ -312,8 +312,8 @@ $pagesHasMultipleAuthors = count($pagesAuthorKeys) > 1;
                                     <?php elseif ($pageHasEnglishVariant): ?>
                                         <span class="badge bg-secondary-lt ms-2">EN</span>
                                     <?php endif; ?>
-                                    <?php if (isset($data['drafts'][$pageId])): ?>
-                                        <span class="badge bg-purple-lt text-purple ms-2"><?= htmlspecialchars(__('content_drafts.badge'), ENT_QUOTES, 'UTF-8') ?></span>
+                                    <?php if (isset($data['drafts'][$pageId]) || !empty($page->in_review)): ?>
+                                        <span class="badge bg-purple-lt text-purple ms-2"><?= htmlspecialchars(__(!empty($page->in_review) ? 'content_drafts.badge_review' : 'content_drafts.badge'), ENT_QUOTES, 'UTF-8') ?></span>
                                     <?php endif; ?>
                                     <?php if (isset($data['editors'][$pageId])): ?>
                                         <span class="badge bg-yellow-lt ms-2"><?= htmlspecialchars((string) $data['editors'][$pageId]) ?> bearbeitet gerade</span>

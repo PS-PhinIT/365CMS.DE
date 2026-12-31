@@ -95,7 +95,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
             EditVersionGuard::statusNotice(ContentStatus::label((string) ($ceData['stored']['status'] ?? '')), ContentStatus::label(\CMS\Services\Content\EditLockService::targetStatus((array) ($ceData['edit_form'] ?? []))))) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
-        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; require __DIR__ . '/../partials/content-draft.php'; ?>
+        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; $draftPreviewLocales = count($ceLocales) > 1 ? ['de' => $ceLocales[''], 'en' => $ceLocales['_en']] : ['de' => '']; require __DIR__ . '/../partials/content-draft.php'; ?>
     <?php endif; ?>
     <?php if ($ceAiTasks !== []): ?>
         <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
@@ -211,6 +211,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 $workflowFormAction = $ceType->adminUrl();
 $workflowFormCsrfToken = $csrfToken;
 require __DIR__ . '/../partials/content-workflow-form.php';
+require __DIR__ . '/../partials/content-draft-preview-form.php';
 ?>
 
 <?php if ($ceId > 0): ?>

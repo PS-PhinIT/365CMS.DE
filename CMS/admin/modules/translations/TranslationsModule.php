@@ -365,6 +365,22 @@ final class TranslationsModule
     }
 
     /**
+     * Freigabe und Vorschau-Links der Arbeitsfassung (4.5.0).
+     *
+     * @param array<string, mixed> $post Formular des Editors
+     * @return array<string, mixed>
+     */
+    public function draftWorkflow(string $type, int $id, string $locale, array $post): array
+    {
+        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $result = (new DraftEditor())->workflow(new DraftKey($type, $id, $locale), $post, $this->userId);
+
+        return $result['success'] ? array_diff_key($result, ['draft' => 1]) + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result);
+    }
+
+    /**
      * @param array<string, mixed> $post nennt mit `draft_version` die Arbeitsfassung, die das Fenster gezeigt hat (4.5.0)
      * @return array<string, mixed>
      */

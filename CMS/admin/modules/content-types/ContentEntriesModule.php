@@ -85,7 +85,13 @@ final class ContentEntriesModule
         $status = is_string($_GET['status'] ?? null) && in_array($_GET['status'], [...ContentStatus::EDITABLE, ContentStatus::TRASH], true) ? $_GET['status'] : '';
         $search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 100) : '';
         $author = $this->canManage ? 0 : $this->userId;
-        $list = $this->entries->adminList($this->type, ['status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, self::PER_PAGE);
+        $inReview = ContentDraftService::getInstance()->pendingIds('content_entry');
+        $counts = $this->entries->statusCounts($this->type, $author);
+        if ($inReview !== []) {
+            // Veröffentlichte Einträge, deren Änderung auf eine Freigabe wartet, zählen unter „Zur Prüfung“ mit.
+            $counts[ContentStatus::PENDING] = $this->entries->adminList($this->type, ['status' => ContentStatus::PENDING, 'author' => $author, 'in_review' => $inReview], 1, 1)['total'];
+        }
+        $list = $this->entries->adminList($this->type, ['in_review' => $inReview, 'status' => $status, 'search' => $search, 'author' => $author], is_scalar($_GET['page'] ?? null) ? (int) $_GET['page'] : 1, self::PER_PAGE);
 
         return [
             'view' => 'list',
@@ -93,7 +99,8 @@ final class ContentEntriesModule
             'items' => $list['items'],
             'pagination' => ['page' => $list['page'], 'pages' => $list['pages'], 'per_page' => self::PER_PAGE, 'total' => $list['total']],
             'drafts' => $status === ContentStatus::TRASH ? [] : ContentDraftService::getInstance()->states('content_entry', array_map(static fn (array $row): int => (int) $row['id'], $list['items'])),
-            'counts' => $this->entries->statusCounts($this->type, $author),
+            'in_review' => array_fill_keys($inReview, true),
+            'counts' => $counts,
             'status' => $status,
             'search' => $search,
             'can_manage' => $this->canManage,
@@ -172,7 +179,8 @@ final class ContentEntriesModule
         $action = $post['_action'] ?? $post['action'] ?? '';
         $action = is_string($action) ? $action : '';
 
-        return match (DraftEditor::revisionId($action) > 0 ? 'draft_revision' : $action) {
+        return match (DraftEditor::workflowStep($post) !== '' ? 'draft_workflow' : (DraftEditor::revisionId($action) > 0 ? 'draft_revision' : $action)) {
+            'draft_workflow' => $this->draftAction($id, $post, fn (DraftKey $key): array => (new DraftEditor())->workflow($key, $post, $this->userId)),
             'draft_discard' => $this->draftAction($id, $post, fn (DraftKey $key): array => (new DraftEditor())->discard($key, $post, $this->userId)),
             'draft_revision' => $this->draftAction($id, $post, fn (DraftKey $key): array => $this->loadRevision($key, DraftEditor::revisionId($action), $post)),
             'save' => $this->save($id, $post),
@@ -255,10 +263,10 @@ final class ContentEntriesModule
         }
         $result = $action(new DraftKey('content_entry', $id));
         if ($result['success']) {
-            return $result + ['__redirect' => $this->editUrl($id)];
+            return array_diff_key($result, ['draft' => 1]) + ['__redirect' => $this->editUrl($id)];
         }
 
-        return $this->rejected($id, $post, $result, false);
+        return $this->rejected($id, $post, $result, isset($result['draft_step']));
     }
 
     /**

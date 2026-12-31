@@ -93,7 +93,8 @@ sind dieselben wie bei [Beiträgen](POSTS.md#arbeitsfassung), mit diesen Untersc
 - Blöcke eines Plugins, das gerade fehlt, bleiben in der Arbeitsfassung und beim Veröffentlichen erhalten.
 - Mit der Sprachfassung oder dem Inhalt verschwindet auch die Arbeitsfassung. Hat dein Fenster sie nicht gezeigt, lehnt der Server das Löschen ab.
 - **Inzwischen gelöscht:** Löscht jemand die Sprachfassung, während du sie bearbeitest, bleiben deine Eingaben stehen und der Status springt auf *Entwurf*. Das nächste Speichern legt sie neu an.
-- **Veraltet** verschwindet erst mit dem Veröffentlichen. Die Übersicht zeigt „In Arbeitsfassung“.
+- **Veraltet** verschwindet erst mit dem Veröffentlichen. Die Übersicht zeigt „In Arbeitsfassung“, nach dem Einreichen „Änderung in Prüfung“.
+- Vorschau und Freigabe gibt es je Sprachfassung von Beiträgen, Seiten und eigenen Einträgen, siehe [REVIEW.md](REVIEW.md#änderungen-prüfen-lassen); Wissensdatenbank und Downloads haben beides nicht.
 - **Englische SEO-Angaben** von Beiträgen, Seiten und eigenen Einträgen gehören zur Arbeitsfassung des Inhalts. Gibt es eine, landen sie dort und erscheinen, wenn
   sie im Editor des Inhalts veröffentlicht wird.
 

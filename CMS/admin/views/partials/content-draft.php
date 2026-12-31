@@ -6,7 +6,7 @@ declare(strict_types=1);
  * JavaScript aus; assets/js/post-editor/content-draft.js hält den Hinweis nach dem automatischen Speichern aktuell.
  *
  * Erwartet: $draftState aus DraftEditor::state() oder null; $draftPublishedUrl zur veröffentlichten Fassung, leer ohne öffentliche Seite.
- * Optional $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
+ * Optional $draftPreviewLocales, siehe content-draft-review.php, und $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
  */
 
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -156,6 +156,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
                 <?php endforeach; ?>
             </div>
         </details>
+        <?php require __DIR__ . '/content-draft-review.php'; ?>
     <?php endif; ?>
     <div class="cms-edit-guard__actions cms-draft-panel__actions">
         <?php if ($draftPublishedUrl !== ''): ?>

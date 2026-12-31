@@ -10,8 +10,8 @@
  * - Veröffentlichen schreibt die Zeile und setzt die Fassung in derselben Transaktion auf „publishing“; gelöscht wird sie nach den
  *   Folgeaktionen. Bricht der Vorgang dazwischen ab, holen `find()`, das nächste Schreiben oder der tägliche Lauf sie nach.
  *
- * Einreichen, Zurückgeben und Zurückziehen (`submit`, `returnToAuthor`, `withdraw`) kommen mit dem Freigabeablauf dazu; Status `pending` und
- * die Spalten dafür gibt es schon.
+ * - Eingereicht (`submit`) bleibt die Fassung bearbeitbar. Freigeben (`approve`) gilt nur der genannten Version und ist allen verwehrt, die an
+ *   ihr beteiligt waren; veröffentlicht wird über denselben Weg wie ohne Freigabe.
  *
  * @package CMSv2\Core\Services\Content\Drafts
  */
@@ -29,6 +29,7 @@ use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Translation\LocaleRegistry;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -49,6 +50,8 @@ final class ContentDraftService
     public const CODE_CHANGED = 'draft_changed';
     /** Beide Seiten haben dasselbe Feld verschieden geändert; `conflicts` nennt sie */
     public const CODE_CONFLICT = 'draft_conflict';
+    /** Die Fassung wartet auf eine Prüfung, oder sie tut es nicht (mehr) */
+    public const CODE_REVIEW = 'draft_review';
     public const CODE_TOO_LARGE = 'draft_too_large';
     public const CODE_FAILED = 'draft_failed';
 
@@ -155,6 +158,18 @@ final class ContentDraftService
         return $this->available() ? $this->repository()->states($type, $ids, $locale) : [];
     }
 
+    /** Inhalte mit einer Änderung in Prüfung, auch in einer weiteren Sprachfassung. @return list<int> */
+    public function pendingIds(string $type, ?string $locale = null): array
+    {
+        return $this->available() ? $this->repository()->pendingIds($type, $locale) : [];
+    }
+
+    /** Dasselbe als SQL-Bedingung für eine Liste. @param string $column Spalte mit der Nummer des Inhalts, fest im Code */
+    public function pendingCondition(string $type, string $column): string
+    {
+        return $this->available() ? $this->repository()->pendingCondition($type, $column) : '1 = 0';
+    }
+
     /**
      * Inhalte, deren Arbeitsfassung eigenen englischen Text enthält, für die Übersetzungsübersicht.
      *
@@ -220,13 +235,14 @@ final class ContentDraftService
      * @param array<string, array{string, string}> $choices Einheit => `draft` (Wert der Arbeitsfassung behalten) oder `published`
      *        (veröffentlichten übernehmen) und die Angabe `shown` aus `compare()`; gilt nur, wenn beide Werte noch dieselben sind
      * @param array<string, string> $own Prüfsummen der Werte, die diese Person zuletzt selbst gesichert hat
+     * @param bool $keepSubmission Eine Einreichung bleibt bestehen; sonst zieht das Speichern ohne Freigaberecht sie zurück. Automatisches Speichern lässt sie immer
      * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
      *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
      *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
      */
-    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = []): array
+    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = [], bool $keepSubmission = false): array
     {
-        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices, $own): array {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices, $own, $keepSubmission, $can): array {
             // Eine vorhandene Fassung lässt sich weiter bearbeiten, wenn der Inhalt inzwischen abgelaufen ist.
             if ($draft === null && !$provider->supports($key, $row)) {
                 return $this->failure(self::CODE_UNAVAILABLE, 'unsupported');
@@ -279,6 +295,11 @@ final class ContentDraftService
             // Eine Auswahl, die nicht mehr gilt und keine neue Frage ergibt: Vor dem Veröffentlichen zeigt der Editor erst, was jetzt dasteht.
             $seen = array_diff($input['seen'] ?? [], array_diff($dropped, $open));
             $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave);
+            $saved = $result['draft'] ?? null;
+            if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $userId, $can) && $this->closeSubmission($saved)) {
+                $this->recordStep($provider, $row, $saved, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
+                $result = ['draft' => $this->load($provider, $key), 'message' => $result['message'] . ' ' . self::text('saved_withdrawn')] + $result;
+            }
 
             return $read !== null && $result['success'] ? $result + [
                 'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $key, $stored, $published), array_flip($seen))),
@@ -319,7 +340,7 @@ final class ContentDraftService
             if ($version !== '' && $draft->readable && !$this->isKnown($provider, $version, $draft, $this->rebase($provider, $draft, $provider->currentFields($key) ?? [])['fields'])) {
                 return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
             }
-            if (!$this->repository()->delete($draft)) {
+            if (!$this->deleteDraft($provider, $row, $draft)) {
                 return $this->failure(self::CODE_CHANGED, 'changed');
             }
             $this->workflow($provider->workflowType($row), $key, ContentWorkflow::ACTION_DRAFT_DISCARDED, $userId);
@@ -354,29 +375,44 @@ final class ContentDraftService
             if (!$provider->canPublish($row, $userId, $can)) {
                 return $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden');
             }
-            for ($attempt = 1; $attempt <= self::PUBLISH_ATTEMPTS; $attempt++) {
-                try {
-                    return $this->publishOnce($provider, $key, $draft, $userId, $attempt === 1 ? $version : null, $controls);
-                } catch (StaleContentException) {
-                    // Jemand hat die Zeile an der Speichersperre vorbei geändert, etwa eine Sammelaktion: neu lesen und abgleichen.
-                    $draft = $this->load($provider, $key);
-                    if ($draft === null || !$draft->readable) {
-                        return $this->failure(self::CODE_CHANGED, 'changed');
-                    }
-                }
+            // Sonst ließe sich die Prüfung über „Änderungen veröffentlichen“ umgehen.
+            if ($draft->status === ContentDraft::STATUS_PENDING) {
+                return $this->failure(self::CODE_REVIEW, 'publish_pending') + ['version' => $draft->version, 'draft' => $draft];
             }
 
-            return $this->failure(self::CODE_CHANGED, 'busy') + ['version' => $draft->version, 'draft' => $draft];
+            return $this->publishAttempts($provider, $key, $draft, $userId, $version, $controls);
         });
+    }
+
+    /**
+     * @param array<string, string> $controls
+     * @return array<string, mixed>
+     */
+    private function publishAttempts(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, string $version, array $controls = [], string $comment = ''): array
+    {
+        for ($attempt = 1; $attempt <= self::PUBLISH_ATTEMPTS; $attempt++) {
+            try {
+                return $this->publishOnce($provider, $key, $draft, $userId, $attempt === 1 ? $version : null, $controls, $comment);
+            } catch (StaleContentException) {
+                // Jemand hat die Zeile an der Speichersperre vorbei geändert, etwa eine Sammelaktion: neu lesen und abgleichen.
+                $draft = $this->load($provider, $key);
+                if ($draft === null || !$draft->readable) {
+                    return $this->failure(self::CODE_CHANGED, 'changed');
+                }
+            }
+        }
+
+        return $this->failure(self::CODE_CHANGED, 'busy') + ['version' => $draft->version, 'draft' => $draft];
     }
 
     /**
      * @param string|null $version null beim erneuten Versuch: Die Fassung hat dann der eigene Lauf geändert
      * @param array<string, string> $controls
+     * @param string $comment zur Freigabe
      * @return array<string, mixed>
      * @throws StaleContentException
      */
-    private function publishOnce(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, ?string $version, array $controls): array
+    private function publishOnce(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, ?string $version, array $controls, string $comment = ''): array
     {
         // Vor den Feldern lesen: Eine Änderung dazwischen fällt dann beim Schreiben auf.
         $rowVersion = $provider->rowVersion($key);
@@ -389,7 +425,7 @@ final class ContentDraftService
             return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'], $key->type)) + ['conflicts' => $merged['conflicts'], 'version' => $draft->version, 'draft' => $draft];
         }
         if ($controls === [] && $this->changedUnits($provider, $merged['fields'], $published) === []) {
-            $this->removeUnchanged($key, $draft, $userId);
+            $this->removeUnchanged($provider, $draft, $userId);
 
             return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged')];
         }
@@ -421,7 +457,7 @@ final class ContentDraftService
             return $this->writeFailure($e, $key) + ['version' => $draft->version, 'draft' => $draft];
         }
 
-        return $this->finish($provider, $key, $change, $draft, $userId);
+        return $this->finish($provider, $key, $change, $draft, $userId, $comment);
     }
 
     /** Verschobene Dateien sofort in der Fassung nachziehen: Scheitert das Veröffentlichen danach, zeigt sie sonst ins Leere. */
@@ -464,7 +500,7 @@ final class ContentDraftService
      *
      * @return array<string, mixed> Antwort des Speicherns
      */
-    private function finish(DraftProvider $provider, DraftKey $key, DraftChange $change, ContentDraft $draft, int $userId): array
+    private function finish(DraftProvider $provider, DraftKey $key, DraftChange $change, ContentDraft $draft, int $userId, string $comment = ''): array
     {
         $this->finishing[(string) $key] = true;
         try {
@@ -476,18 +512,296 @@ final class ContentDraftService
         } finally {
             unset($this->finishing[(string) $key]);
         }
-        $this->closePublished($provider, $key, $draft, $userId);
+        $this->closePublished($provider, $key, $draft, $userId, $comment);
 
         return $result;
     }
 
     /** Veröffentlichte Fassung löschen und den Vorgang in Verlauf und Protokoll festhalten. */
-    private function closePublished(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId): void
+    private function closePublished(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, string $comment = ''): void
     {
-        $this->repository()->delete($draft);
-        $this->workflow($provider->workflowType($provider->row($key) ?? []), $key, ContentWorkflow::ACTION_DRAFT_PUBLISHED, $userId);
+        $row = $provider->row($key) ?? [];
+        $this->deleteDraft($provider, $row, $draft);
+        // Zurückgezogenes und Zurückgegebenes hat keine Einreichung mehr: Steht noch eine da, war das eine Freigabe.
+        if ($draft->submittedAt !== '') {
+            $this->recordStep($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_APPROVED, 'approved', $userId, $comment);
+        }
+        $this->workflow($provider->workflowType($row), $key, ContentWorkflow::ACTION_DRAFT_PUBLISHED, $userId);
         $this->audit('content.draft_published', 'Arbeitsfassung veröffentlicht', $key, $userId);
         $this->emit('cms_content_draft_published', $key, ['user_id' => $userId, 'version' => $draft->version]);
+    }
+
+    // ── Freigabe ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Zur Prüfung einreichen; die veröffentlichte Fassung bleibt, wie sie ist. Dieselbe Anfrage ein zweites Mal ändert nichts, nach
+     * weiteren Änderungen beginnt die Prüfung neu.
+     *
+     * @param string $version Version, die geprüft werden soll
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function submit(DraftKey $key, int $userId, string $version, string $comment = '', ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version, $comment): array {
+            if ($provider->workflowType($row) === '') {
+                return $this->failure(self::CODE_UNAVAILABLE, 'review_unavailable');
+            }
+            if ($draft === null) {
+                return $this->failure(self::CODE_MISSING, 'missing');
+            }
+            if (!$provider->supports($key, $row)) {
+                return $this->failure(self::CODE_REVIEW, 'review_expired');
+            }
+            $merged = $this->rebase($provider, $draft, $provider->currentFields($key) ?? []);
+            if (!$this->isKnown($provider, $version, $draft, $merged['fields'])) {
+                return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
+            }
+            if ($draft->status === ContentDraft::STATUS_PENDING && $draft->updatedAt <= $draft->submittedAt) {
+                return ['success' => true, 'message' => self::text('submitted')];
+            }
+            // Wer einreicht, weiß eher als die prüfende Person, welcher Text gilt.
+            if ($merged['conflicts'] !== []) {
+                return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'], $key->type)) + ['conflicts' => $merged['conflicts']];
+            }
+            $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields']);
+            $error = $change instanceof DraftChange ? $provider->check($change) : $change;
+            if ($error !== null) {
+                return $error + ['code' => self::CODE_INVALID];
+            }
+            if (!$this->repository()->update($draft, ['status' => ContentDraft::STATUS_PENDING, 'submitted_by' => $userId, 'submitted_at' => date('Y-m-d H:i:s')])) {
+                return $this->failure(self::CODE_CHANGED, 'changed');
+            }
+            $this->recordStep($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_SUBMITTED, 'submitted', $userId, $comment);
+
+            return ['success' => true, 'message' => self::text('submitted')];
+        });
+    }
+
+    /**
+     * Freigeben und veröffentlichen, in einem Schritt und unter derselben Sperre.
+     *
+     * @param string $version Version, die geprüft wurde
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed> wie `publish()`
+     */
+    public function approve(DraftKey $key, int $userId, string $version, string $comment = '', ?\Closure $can = null): array
+    {
+        if (!$this->gate->sourceMayPublish()) {
+            return $this->failure(self::CODE_FORBIDDEN, 'source_forbidden');
+        }
+
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version, $comment, $can): array {
+            $refused = $this->reviewRefusal($provider, $row, $draft, $userId, $can);
+            if ($refused !== null || $draft === null) {
+                return $refused ?? $this->failure(self::CODE_MISSING, 'missing');
+            }
+            if (!$provider->canPublish($row, $userId, $can)) {
+                return $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden');
+            }
+            if (!$provider->supports($key, $row)) {
+                return $this->failure(self::CODE_REVIEW, 'review_expired');
+            }
+
+            return $this->publishAttempts($provider, $key, $draft, $userId, $version, [], $comment);
+        });
+    }
+
+    /**
+     * Zurückgeben: Die Arbeitsfassung bleibt, wartet aber nicht mehr auf eine Prüfung.
+     *
+     * @param string $comment Begründung, Pflicht
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function returnToAuthor(DraftKey $key, int $userId, string $comment, ?\Closure $can = null): array
+    {
+        $comment = ContentWorkflow::cleanComment($comment);
+
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($userId, $comment, $can): array {
+            $refused = $this->reviewRefusal($provider, $row, $draft, $userId, $can);
+            if ($refused !== null || $draft === null) {
+                return $refused ?? $this->failure(self::CODE_MISSING, 'missing');
+            }
+            if ($comment === '') {
+                return $this->failure(self::CODE_INVALID, 'return_comment');
+            }
+
+            return $this->endSubmission($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_RETURNED, 'returned', $userId, $comment);
+        });
+    }
+
+    /**
+     * Einreichung zurückziehen; das kann jede beteiligte Person. Alle anderen geben zurück und begründen es.
+     *
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function withdraw(DraftKey $key, int $userId, ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($userId, $can): array {
+            if ($draft === null || $draft->status !== ContentDraft::STATUS_PENDING) {
+                return $draft === null ? $this->failure(self::CODE_MISSING, 'missing') : $this->failure(self::CODE_REVIEW, 'not_pending');
+            }
+            if (!$this->mayWithdraw($provider, $row, $draft, $userId, $can)) {
+                return $this->failure(self::CODE_FORBIDDEN, 'withdraw_forbidden');
+            }
+
+            return $this->endSubmission($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
+        });
+    }
+
+    /**
+     * Was das Konto mit der Arbeitsfassung im Freigabeablauf tun kann, für die Ansicht. null ohne Freigabe für diesen Inhalt.
+     *
+     * @param array<string, mixed> $row
+     * @param (\Closure(string): bool)|null $can
+     * @return array{type: string, pending: bool, can_review: bool, can_withdraw: bool, can_submit: bool, involved: bool, right: bool}|null
+     */
+    public function review(DraftProvider $provider, array $row, ?ContentDraft $draft, DraftKey $key, int $userId, ?\Closure $can = null): ?array
+    {
+        $type = $provider->workflowType($row);
+        if ($type === '') {
+            return null;
+        }
+        $pending = $draft?->status === ContentDraft::STATUS_PENDING;
+        $supported = $provider->supports($key, $row);
+
+        return [
+            'type' => $type,
+            'pending' => $pending,
+            'can_review' => $pending && $supported && $this->reviewRefusal($provider, $row, $draft, $userId, $can) === null,
+            'can_withdraw' => $pending && $this->mayWithdraw($provider, $row, $draft, $userId, $can),
+            'can_submit' => $supported && (!$pending || $draft->updatedAt > $draft->submittedAt),
+            'involved' => $draft !== null && in_array($userId, self::involved($row, $draft), true),
+            'right' => $this->hasReviewRight($provider, $row, $userId, $can),
+        ];
+    }
+
+    /**
+     * Zeile der Arbeitsfassung für einen Vorschau-Link; null ohne Fassung oder ohne Vorschau für diesen Typ.
+     *
+     * @internal Prüft keine Rechte; das Token des Links hat der Aufrufer geprüft.
+     * @return array<string, mixed>|null
+     */
+    public function previewRow(string $workflowType, int $id, string $locale): ?array
+    {
+        $key = self::previewKey($workflowType, $id, $locale);
+        $provider = $this->available() ? $this->providerFor($key) : null;
+        $row = $provider?->row($key);
+        $draft = $row !== null && $provider->workflowType($row) === $workflowType ? $this->find($key, $provider) : null;
+
+        return $draft !== null && $draft->readable && !$draft->isFinished()
+            ? $provider->previewRow($key, $this->rebase($provider, $draft, $provider->currentFields($key) ?? [])['fields'], $locale)
+            : null;
+    }
+
+    /** Fassung, die ein Vorschau-Link in dieser Sprache zeigt: Deutsch und Englisch stehen zusammen in einer. */
+    public static function previewKey(string $workflowType, int $id, string $locale): DraftKey
+    {
+        return new DraftKey(ContentWorkflow::draftEntity($workflowType), $id, LocaleRegistry::isTableLocale($locale) ? $locale : '');
+    }
+
+    /**
+     * Alle, die an der Fassung beteiligt waren. Keiner von ihnen gibt sie frei.
+     *
+     * @param array<string, mixed> $row
+     * @return list<int>
+     */
+    private static function involved(array $row, ContentDraft $draft): array
+    {
+        return array_values(array_unique(array_filter([self::authorId($row), $draft->submittedBy, $draft->createdBy, ...$draft->editors])));
+    }
+
+    /** @param array<string, mixed> $row bei einer Sprachfassung steht der Autor am Inhalt selbst */
+    private static function authorId(array $row): int
+    {
+        return (int) ($row['author_id'] ?? $row['entity']['author_id'] ?? 0);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function hasReviewRight(DraftProvider $provider, array $row, int $userId, ?\Closure $can): bool
+    {
+        $type = $provider->workflowType($row);
+
+        return $type !== '' && $this->gate->hasRight($type, $userId, self::authorId($row), $can);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function mayWithdraw(DraftProvider $provider, array $row, ContentDraft $draft, int $userId, ?\Closure $can): bool
+    {
+        return in_array($userId, self::involved($row, $draft), true) || !$this->hasReviewRight($provider, $row, $userId, $can);
+    }
+
+    /**
+     * Grund, aus dem das Konto die Fassung weder freigeben noch zurückgeben kann.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>|null
+     */
+    private function reviewRefusal(DraftProvider $provider, array $row, ?ContentDraft $draft, int $userId, ?\Closure $can): ?array
+    {
+        return match (true) {
+            $provider->workflowType($row) === '' => $this->failure(self::CODE_UNAVAILABLE, 'review_unavailable'),
+            $draft === null => $this->failure(self::CODE_MISSING, 'missing'),
+            $draft->status !== ContentDraft::STATUS_PENDING => $this->failure(self::CODE_REVIEW, 'not_pending'),
+            !$this->hasReviewRight($provider, $row, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'review_forbidden'),
+            in_array($userId, self::involved($row, $draft), true) => $this->failure(self::CODE_FORBIDDEN, 'review_involved'),
+            default => null,
+        };
+    }
+
+    private function closeSubmission(ContentDraft $draft): bool
+    {
+        return $this->repository()->update($draft, ['status' => ContentDraft::STATUS_DRAFT, 'submitted_by' => 0, 'submitted_at' => null]);
+    }
+
+    /** @param array<string, mixed> $row @return array<string, mixed> */
+    private function endSubmission(DraftProvider $provider, array $row, ContentDraft $draft, string $action, string $step, int $userId, string $comment = ''): array
+    {
+        if (!$this->closeSubmission($draft)) {
+            return $this->failure(self::CODE_CHANGED, 'changed');
+        }
+        $this->recordStep($provider, $row, $draft, $action, $step, $userId, $comment);
+
+        return ['success' => true, 'message' => self::text($step)];
+    }
+
+    /**
+     * Schritt in Verlauf und Protokoll, Mitteilung an die Beteiligten und Hook.
+     *
+     * @param array<string, mixed> $row
+     * @param ContentDraft $draft Stand vor dem Schritt
+     * @param string $step `submitted`, `approved`, `returned` oder `withdrawn`
+     */
+    private function recordStep(DraftProvider $provider, array $row, ContentDraft $draft, string $action, string $step, int $userId, string $comment = ''): void
+    {
+        $key = $draft->key;
+        $type = $provider->workflowType($row);
+        if ($type !== '') {
+            ContentWorkflow::instance()->recordDraftEvent($type, $key->id, $action, $userId, $comment, $key->locale, [
+                'title' => (string) ($row['entity']['title'] ?? $row['title'] ?? ''),
+                'edit_url' => $provider->editUrl($key),
+                'submitter_id' => $step === 'submitted' ? $userId : $draft->submittedBy,
+                'editors' => $draft->editors,
+            ]);
+        }
+        $this->audit('content.draft_' . $step, ContentWorkflow::actionLabel($action), $key, $userId);
+        $this->emit('cms_content_draft_' . $step, $key, ['user_id' => $userId, 'version' => $draft->version, 'submitted_by' => $step === 'submitted' ? $userId : $draft->submittedBy]);
+    }
+
+    /** Fassung löschen. Ihre Vorschau-Links enden mit ihr. @param array<string, mixed> $row */
+    private function deleteDraft(DraftProvider $provider, array $row, ContentDraft $draft): bool
+    {
+        if (!$this->repository()->delete($draft)) {
+            return false;
+        }
+        $type = $provider->workflowType($row);
+        if ($type !== '') {
+            ContentWorkflow::instance()->deleteDraftLinks($type, $draft->key->id, $draft->key->locale);
+        }
+
+        return true;
     }
 
     // ── Aufräumen ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -514,7 +828,7 @@ final class ContentDraftService
         $draft = $this->loadActive($provider, $key);
         $published = $draft !== null && $draft->readable ? $provider->currentFields($key) : null;
         if ($published !== null && $this->changedUnits($provider, $draft->fields, $published) === []) {
-            $this->removeUnchanged($key, $draft, 0);
+            $this->removeUnchanged($provider, $draft, 0);
 
             return null;
         }
@@ -550,10 +864,14 @@ final class ContentDraftService
         return null;
     }
 
-    private function removeUnchanged(DraftKey $key, ContentDraft $draft, int $userId): void
+    private function removeUnchanged(DraftProvider $provider, ContentDraft $draft, int $userId): void
     {
-        if ($this->repository()->delete($draft)) {
-            $this->emit('cms_content_draft_deleted', $key, ['reason' => 'unchanged', 'user_id' => $userId, 'version' => $draft->version]);
+        $row = $provider->row($draft->key) ?? [];
+        if ($this->deleteDraft($provider, $row, $draft)) {
+            if ($draft->status === ContentDraft::STATUS_PENDING) {
+                $this->recordStep($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
+            }
+            $this->emit('cms_content_draft_deleted', $draft->key, ['reason' => 'unchanged', 'user_id' => $userId, 'version' => $draft->version]);
         }
     }
 
@@ -737,7 +1055,7 @@ final class ContentDraftService
         $version = DraftFields::version($provider, $key, $fields);
         if ($this->changedUnits($provider, $fields, $published) === []) {
             if ($draft !== null) {
-                $this->removeUnchanged($key, $draft, $userId);
+                $this->removeUnchanged($provider, $draft, $userId);
             }
 
             return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged'), 'draft' => null, 'version' => $version, 'created' => false, 'conflicts' => []];

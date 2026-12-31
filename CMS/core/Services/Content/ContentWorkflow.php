@@ -12,6 +12,9 @@
  * - Freigeben setzt `published` (ein Datum in der Zukunft bleibt erhalten → geplant), Zurückgeben setzt `draft` und
  *   verlangt eine Begründung. Jeder Schritt landet in `content_workflow_events` und benachrichtigt die Beteiligten.
  *
+ * Änderungen an veröffentlichten Inhalten (4.5.0) warten als Arbeitsfassung; ihre Schritte führt ContentDraftService aus. Verlauf, Zähler,
+ * Mitteilungen und Vorschau-Links stehen auch dafür hier, je Sprachfassung getrennt.
+ *
  * Vorschau-Links: `/preview/<token>`; gespeichert wird nur der SHA-256-Hash des Tokens, Ablauf 7 Tage, widerrufbar.
  *
  * Die Regeln selbst sind reine statische Funktionen (ohne Datenbank testbar); Datenbank, Einstellung, Rechte der
@@ -30,6 +33,10 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\ContentLocalizationService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -50,6 +57,10 @@ final class ContentWorkflow
     public const ACTION_PREVIEW_CREATED = 'preview_created';
     public const ACTION_PREVIEW_REVOKED = 'preview_revoked';
     // 4.5.0: Arbeitsfassung veröffentlichter Inhalte
+    public const ACTION_DRAFT_SUBMITTED = 'draft_submitted';
+    public const ACTION_DRAFT_APPROVED = 'draft_approved';
+    public const ACTION_DRAFT_RETURNED = 'draft_returned';
+    public const ACTION_DRAFT_WITHDRAWN = 'draft_withdrawn';
     public const ACTION_DRAFT_PUBLISHED = 'draft_published';
     public const ACTION_DRAFT_DISCARDED = 'draft_discarded';
 
@@ -87,6 +98,8 @@ final class ContentWorkflow
      * @var array<string, array{rows: list<array<string, mixed>>, complete: bool, at: int}>
      */
     private array $pendingMemo = [];
+    /** @var array{items: list<array<string, mixed>>, at: int}|null wartende Arbeitsfassungen aller Typen */
+    private ?array $pendingDrafts = null;
     private const PENDING_MEMO_SECONDS = 10;
     /** Höchstzahl gelesener Zeilen je Typ für die Liste wartender Inhalte. */
     private const PENDING_ROW_LIMIT = 200;
@@ -153,6 +166,12 @@ final class ContentWorkflow
     public static function typeLabel(string $type): string
     {
         return self::types()[$type]['label'] ?? $type;
+    }
+
+    /** Art des Inhalts in `content_drafts` und `content_translations`: Eigene Inhaltstypen heißen dort alle `content_entry`. */
+    public static function draftEntity(string $type): string
+    {
+        return isset(self::CORE_TYPES[$type]) ? $type : 'content_entry';
     }
 
     private static function scope(string $type): string
@@ -446,7 +465,7 @@ final class ContentWorkflow
      * Nach einem Speichern mit Statuswechsel: Verlauf schreiben, Hook feuern, Beteiligte benachrichtigen.
      * Gibt die erkannte Aktion zurück (oder null, wenn der Wechsel kein Schritt des Ablaufs ist).
      */
-    public function recordTransition(string $type, int $id, string $from, string $to, int $userId, string $comment = ''): ?string
+    public function recordTransition(string $type, int $id, string $from, string $to, int $userId, string $comment = '', string $locale = ''): ?string
     {
         if (!self::isSupportedType($type) || $id <= 0) {
             return null;
@@ -464,8 +483,8 @@ final class ContentWorkflow
         if ($action === null) {
             return null;
         }
-        $submitterId = $action === self::ACTION_SUBMITTED ? $userId : $this->lastSubmitterId($type, $id);
-        $this->addEvent($type, $id, $action, $from, $to, $userId, $comment);
+        $submitterId = $action === self::ACTION_SUBMITTED ? $userId : $this->lastSubmission($type, $id, $locale)['user_id'];
+        $this->addEvent($type, $id, $action, $from, $to, $userId, $comment, $locale);
 
         $hook = match ($action) {
             self::ACTION_SUBMITTED => 'cms_content_submitted',
@@ -621,15 +640,21 @@ final class ContentWorkflow
     }
 
     /**
-     * Schritt einer Arbeitsfassung (4.5.0) im Verlauf festhalten; der Status des Inhalts bleibt gleich, deshalb ohne Hook und Benachrichtigung.
+     * Schritt einer Arbeitsfassung (4.5.0) im Verlauf festhalten; der Status des Inhalts bleibt gleich, deshalb ohne die Hooks oben.
      *
      * @param string $locale Sprachfassung; leer für Deutsch, Englisch und gemeinsame Angaben
+     * @param array{title: string, edit_url: string, submitter_id: int, editors: list<int>}|null $notice Angaben für die Mitteilung an die Beteiligten; null: keine
      */
-    public function recordDraftEvent(string $type, int $id, string $action, int $userId, string $comment = '', string $locale = ''): void
+    public function recordDraftEvent(string $type, int $id, string $action, int $userId, string $comment = '', string $locale = '', ?array $notice = null): void
     {
-        if (self::isSupportedType($type) && $id > 0) {
-            $status = (string) ($this->loadContent($type, $id)->status ?? '');
-            $this->addEvent($type, $id, $action, $status, $status, $userId, $comment, $locale);
+        if (!self::isSupportedType($type) || $id <= 0) {
+            return;
+        }
+        $row = $this->loadContent($type, $id);
+        $status = (string) ($row->status ?? '');
+        $this->addEvent($type, $id, $action, $status, $status, $userId, $comment, $locale);
+        if ($notice !== null) {
+            $this->notify($action, $type, $id, $notice['title'], $userId, (int) ($row->author_id ?? 0), $notice['submitter_id'], $comment, ['locale' => $locale] + $notice);
         }
     }
 
@@ -638,9 +663,10 @@ final class ContentWorkflow
     /**
      * Verlauf eines Inhalts, neueste zuerst.
      *
+     * @param string $locale Sprachfassung; leer für Deutsch, Englisch und gemeinsame Angaben
      * @return list<array{action: string, from_status: string, to_status: string, user_id: int, user_name: string, comment: string, created_at: string}>
      */
-    public function history(string $type, int $id, int $limit = 50): array
+    public function history(string $type, int $id, int $limit = 50, string $locale = ''): array
     {
         if (!self::isSupportedType($type) || $id <= 0) {
             return [];
@@ -651,10 +677,10 @@ final class ContentWorkflow
                         COALESCE(NULLIF(u.display_name, ''), u.username, '') AS user_name
                  FROM {$this->prefix}content_workflow_events e
                  LEFT JOIN {$this->prefix}users u ON u.id = e.user_id
-                 WHERE e.content_type = ? AND e.content_id = ?
+                 WHERE e.content_type = ? AND e.content_id = ? AND e.locale = ?
                  ORDER BY e.created_at DESC, e.id DESC
                  LIMIT " . max(1, min(200, $limit)),
-                [$type, $id]
+                [$type, $id, $locale]
             ) ?: [];
         } catch (\Throwable $e) {
             $this->logWarning('Freigabe-Verlauf konnte nicht gelesen werden.', $e);
@@ -683,6 +709,7 @@ final class ContentWorkflow
             self::ACTION_COMMENT => 'Kommentar',
             self::ACTION_PREVIEW_CREATED => 'Vorschau-Link erstellt',
             self::ACTION_PREVIEW_REVOKED => 'Vorschau-Links widerrufen',
+            self::ACTION_DRAFT_SUBMITTED, self::ACTION_DRAFT_APPROVED, self::ACTION_DRAFT_RETURNED, self::ACTION_DRAFT_WITHDRAWN => ContentDraftService::text('action.' . substr($action, 6)),
             self::ACTION_DRAFT_PUBLISHED => 'Arbeitsfassung veröffentlicht',
             self::ACTION_DRAFT_DISCARDED => 'Arbeitsfassung verworfen',
             default => $action,
@@ -691,10 +718,11 @@ final class ContentWorkflow
 
     /**
      * Wartende Inhalte aller Typen, älteste Einreichung zuerst. Mit $reviewerId nur solche, die dieses Konto
-     * freigeben dürfte (Einstellung „zweite Person“: keine eigenen und keine selbst eingereichten).
+     * freigeben dürfte (Einstellung „zweite Person“: keine eigenen und keine selbst eingereichten). Seit 4.5.0 stehen auch eingereichte
+     * Arbeitsfassungen veröffentlichter Inhalte darin, erkennbar an `draft` und `locale`; sie gibt nie frei, wer daran beteiligt war.
      *
      * @param callable(string): bool|null $can
-     * @return list<array{type: string, id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string}>
+     * @return list<array{type: string, id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string, draft: bool, locale: string}>
      */
     public function pendingItems(int $limit = 10, int $reviewerId = 0, ?callable $can = null, string $onlyType = ''): array
     {
@@ -707,8 +735,9 @@ final class ContentWorkflow
                 if ($reviewerId > 0 && !$this->canPublish($type, $reviewerId, $item['author_id'], $can, $item['submitted_by'])) {
                     continue;
                 }
-                $items[] = $item;
+                $items[] = $item + ['draft' => false, 'locale' => ''];
             }
+            array_push($items, ...$this->pendingDraftsOf($type, $reviewerId, $can));
         }
         usort($items, static fn (array $a, array $b): int => strcmp($a['submitted_at'], $b['submitted_at']));
 
@@ -737,6 +766,7 @@ final class ContentWorkflow
             if ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can, false)) {
                 continue;
             }
+            $total += count($this->pendingDraftsOf($type, $reviewerId, $can));
             $pending = $this->pendingRows($type);
             if ($pending['complete']) {
                 foreach ($pending['rows'] as $item) {
@@ -753,6 +783,67 @@ final class ContentWorkflow
     }
 
     /**
+     * Eingereichte Arbeitsfassungen eines Typs, die $reviewerId freigeben dürfte (0 = alle).
+     *
+     * @param callable(string): bool|null $can
+     * @return list<array<string, mixed>>
+     */
+    private function pendingDraftsOf(string $type, int $reviewerId, ?callable $can): array
+    {
+        $items = array_filter($this->pendingDrafts(), static fn (array $item): bool => $item['type'] === $type && !in_array($reviewerId, $item['involved'], true));
+        if ($items === [] || ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can ?? static fn (string $capability): bool => Auth::instance()->hasCapability($capability), false))) {
+            return [];
+        }
+
+        return array_map(static fn (array $item): array => array_diff_key($item, ['involved' => 1]), array_values($items));
+    }
+
+    /**
+     * Eingereichte Arbeitsfassungen aller Typen in einer Abfrage; eigene Inhaltstypen teilen sich eine Tabelle.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function pendingDrafts(): array
+    {
+        $now = time();
+        if ($this->pendingDrafts !== null && $now - $this->pendingDrafts['at'] <= self::PENDING_MEMO_SECONDS) {
+            return $this->pendingDrafts['items'];
+        }
+        $items = [];
+        try {
+            $scopes = [];
+            foreach (self::$registeredTypes as $type => $config) {
+                $scopes[$config['table'] . ' ' . $config['scope']] = $type;
+            }
+            foreach (ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->pending() : [] as $row) {
+                $type = $row['entity_type'] === 'content_entry' ? ($scopes['content_entries content_type_id = ' . $row['content_type_id']] ?? '') : $row['entity_type'];
+                if (!isset(self::types()[$type])) {
+                    continue;
+                }
+                $items[] = [
+                    'type' => $type,
+                    'id' => $row['entity_id'],
+                    'title' => $row['title'],
+                    'author_id' => $row['author_id'],
+                    'author_name' => $row['author_name'],
+                    'submitted_at' => $row['submitted_at'],
+                    'submitted_by' => $row['submitted_by'],
+                    'edit_url' => $row['locale'] === '' ? self::editUrl($type, $row['entity_id'])
+                        : '/admin/translations?' . http_build_query(['action' => 'edit', 'type' => $row['entity_type'], 'id' => $row['entity_id'], 'locale' => $row['locale']]),
+                    'draft' => true,
+                    'locale' => $row['locale'],
+                    'involved' => array_values(array_filter([$row['author_id'], $row['submitted_by'], $row['created_by'], ...$row['editors']])),
+                ];
+            }
+        } catch (\Throwable $e) {
+            $this->logWarning('Eingereichte Arbeitsfassungen konnten nicht gelesen werden.', $e);
+        }
+        $this->pendingDrafts = ['items' => $items, 'at' => $now];
+
+        return $items;
+    }
+
+    /**
      * Wartende Zeilen eines Typs, älteste Änderung zuerst (höchstens PENDING_ROW_LIMIT), mit letzter Einreichung.
      *
      * @return array{rows: list<array{type: string, id: int, title: string, author_id: int, author_name: string, submitted_at: string, submitted_by: int, edit_url: string}>, complete: bool, at: int}
@@ -764,23 +855,35 @@ final class ContentWorkflow
         if ($memo !== null && $now - $memo['at'] <= self::PENDING_MEMO_SECONDS) {
             return $memo;
         }
-        $table = self::types()[$type]['table'];
+        // Beiträge und Seiten zählt das Menü auf jeder Seite der Verwaltung, deshalb beide in einer Abfrage (4.5.0).
+        $types = isset(self::CORE_TYPES[$type]) ? array_keys(self::CORE_TYPES) : [$type];
         try {
-            $rows = $this->db->get_results(
-                "SELECT c.id, c.title, c.author_id, c.updated_at,
+            $found = $this->db->get_results(implode(' UNION ALL ', array_map(fn (string $name): string => "SELECT * FROM (
+                 SELECT '{$name}' AS content_type, c.id, c.title, c.author_id, c.updated_at,
                         COALESCE(NULLIF(u.display_name, ''), u.username, '') AS author_name
-                 FROM {$this->prefix}{$table} c
+                 FROM {$this->prefix}" . self::types()[$name]['table'] . " c
                  LEFT JOIN {$this->prefix}users u ON u.id = c.author_id
-                 WHERE c.status = ?" . self::scope($type) . "
+                 WHERE c.status = ?" . self::scope($name) . "
                  ORDER BY c.updated_at ASC
-                 LIMIT " . self::PENDING_ROW_LIMIT,
-                [ContentStatus::PENDING]
-            ) ?: [];
+                 LIMIT " . self::PENDING_ROW_LIMIT . ") pending", $types)), array_fill(0, count($types), ContentStatus::PENDING)) ?: [];
         } catch (\Throwable $e) {
             $this->logWarning('Wartende Inhalte konnten nicht gelesen werden.', $e);
 
             return ['rows' => [], 'complete' => true, 'at' => $now];
         }
+        foreach ($types as $name) {
+            $this->pendingMemo[$name] = $this->pendingMemoOf($name, array_values(array_filter($found, static fn (object $row): bool => $row->content_type === $name)), $now);
+        }
+
+        return $this->pendingMemo[$type];
+    }
+
+    /**
+     * @param list<object> $rows
+     * @return array{rows: list<array<string, mixed>>, complete: bool, at: int}
+     */
+    private function pendingMemoOf(string $type, array $rows, int $now): array
+    {
         // Release-Prüfung 4.1.0 (PERF, db:3): letzte Einreichungen aller wartenden Inhalte in einer Abfrage
         // statt einer Abfrage je Inhalt (Admin-Badges laufen bei jedem Admin-Aufruf).
         $submissions = $this->lastSubmissions($type, array_map(static fn (object $row): int => (int) ($row->id ?? 0), $rows));
@@ -800,7 +903,7 @@ final class ContentWorkflow
             ];
         }
 
-        return $this->pendingMemo[$type] = ['rows' => $items, 'complete' => count($rows) < self::PENDING_ROW_LIMIT, 'at' => $now];
+        return ['rows' => $items, 'complete' => count($rows) < self::PENDING_ROW_LIMIT, 'at' => $now];
     }
 
     /**
@@ -824,7 +927,7 @@ final class ContentWorkflow
                 "SELECT COUNT(*) FROM {$this->prefix}{$table} c
                  WHERE c.status = ? AND COALESCE(c.author_id, 0) <> {$reviewer}
                    AND COALESCE((SELECT e.user_id FROM {$this->prefix}content_workflow_events e
-                                 WHERE e.content_type = ? AND e.action = ? AND e.content_id = c.id
+                                 WHERE e.content_type = ? AND e.action = ? AND e.content_id = c.id AND e.locale = ''
                                  ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 0) <> {$reviewer}" . self::scope($type),
                 [ContentStatus::PENDING, $type, self::ACTION_SUBMITTED]
             ) ?? 0);
@@ -839,14 +942,18 @@ final class ContentWorkflow
     public function forgetPending(): void
     {
         $this->pendingMemo = [];
+        $this->pendingDrafts = null;
     }
 
     // ── Vorschau-Links ──────────────────────────────────────────────────────────────────────────────────────────
 
     /**
+     * @param bool $draft Der Link zeigt die Arbeitsfassung (4.5.0) und endet mit ihr; sonst immer den gespeicherten Inhalt
+     * @param string $locale Sprache der Arbeitsfassung
+     * @param int $ttl Gültigkeit in Sekunden, höchstens die übliche
      * @return array{success: bool, error?: string, token?: string, url?: string, expires_at?: string}
      */
-    public function createPreviewLink(string $type, int $id, int $userId): array
+    public function createPreviewLink(string $type, int $id, int $userId, bool $draft = false, string $locale = '', int $ttl = self::PREVIEW_TTL_SECONDS): array
     {
         $row = $this->loadContent($type, $id);
         if ($row === null || (string) ($row->status ?? '') === ContentStatus::TRASH) {
@@ -855,33 +962,47 @@ final class ContentWorkflow
         $now = ($this->clock)();
         // FUN-410-12: Bereits öffentliche Inhalte brauchen keinen Vorschau-Link (REVIEW.md); geplante schon.
         $publishedAt = (string) ($row->published_at ?? '');
-        if ((string) ($row->status ?? '') === ContentStatus::PUBLISHED && ($publishedAt === '' || strtotime($publishedAt) <= $now)) {
+        if (!$draft && (string) ($row->status ?? '') === ContentStatus::PUBLISHED && ($publishedAt === '' || strtotime($publishedAt) <= $now)) {
             return ['success' => false, 'error' => 'Der Inhalt ist bereits öffentlich – ein Vorschau-Link ist nicht nötig.'];
         }
         $token = bin2hex(random_bytes(32));
-        $expiresAt = date('Y-m-d H:i:s', $now + self::PREVIEW_TTL_SECONDS);
-        $this->db->execute(
-            "INSERT INTO {$this->prefix}content_preview_links (content_type, content_id, token_hash, expires_at, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
-            [$type, $id, self::hashPreviewToken($token), $expiresAt, $userId > 0 ? $userId : null, date('Y-m-d H:i:s', $now)]
-        );
-        $status = (string) ($row->status ?? '');
-        $this->addEvent($type, $id, self::ACTION_PREVIEW_CREATED, $status, $status, $userId, 'gültig bis ' . $expiresAt);
+        $expiresAt = date('Y-m-d H:i:s', $now + max(1, min(self::PREVIEW_TTL_SECONDS, $ttl)));
+        try {
+            // Die beiden Spalten gibt es erst mit dem Datenbank-Update; ein gewöhnlicher Link braucht sie nicht.
+            $this->db->execute(
+                "INSERT INTO {$this->prefix}content_preview_links (content_type, content_id, token_hash, expires_at, created_by, created_at" . ($draft ? ', draft, locale' : '') . ')
+                 VALUES (?, ?, ?, ?, ?, ?' . ($draft ? ', 1, ?' : '') . ')',
+                [$type, $id, self::hashPreviewToken($token), $expiresAt, $userId > 0 ? $userId : null, date('Y-m-d H:i:s', $now), ...($draft ? [$locale] : [])]
+            );
+        } catch (\Throwable $e) {
+            if (!$draft) {
+                throw $e;
+            }
+            $this->logWarning('Vorschau-Link der Arbeitsfassung konnte nicht erstellt werden.', $e);
 
-        return ['success' => true, 'token' => $token, 'url' => self::previewPath($token), 'expires_at' => $expiresAt];
+            return ['success' => false, 'error' => ContentDraftService::text('preview_failed')];
+        }
+        // Die eigene Vorschau aus dem Editor gibt niemand weiter; im Verlauf stünde sie nur im Weg.
+        if ($ttl === self::PREVIEW_TTL_SECONDS) {
+            $status = (string) ($row->status ?? '');
+            $this->addEvent($type, $id, self::ACTION_PREVIEW_CREATED, $status, $status, $userId, 'gültig bis ' . $expiresAt, $draft && LocaleRegistry::isTableLocale($locale) ? $locale : '');
+        }
+
+        return ['success' => true, 'token' => $token, 'url' => self::previewPath($token, $draft ? $locale : ''), 'expires_at' => $expiresAt];
     }
 
-    public static function previewPath(string $token): string
+    public static function previewPath(string $token, string $locale = ''): string
     {
         $base = defined('SITE_URL') ? rtrim((string) SITE_URL, '/') : '';
+        $path = '/preview/' . $token;
 
-        return $base . '/preview/' . $token;
+        return $base . ($locale !== '' ? ContentLocalizationService::getInstance()->buildLocalizedPath($path, $locale) : $path);
     }
 
     /**
      * Gültiger Token → Inhalt; abgelaufen, widerrufen, unbekannt oder Inhalt im Papierkorb → null.
      *
-     * @return array{type: string, id: int}|null
+     * @return array{type: string, id: int, draft?: true, locale?: string}|null `draft` und `locale` nur bei einem Link auf die Arbeitsfassung
      */
     public function resolvePreviewToken(string $token): ?array
     {
@@ -890,7 +1011,7 @@ final class ContentWorkflow
         }
         try {
             $link = $this->db->get_row(
-                "SELECT content_type, content_id FROM {$this->prefix}content_preview_links WHERE token_hash = ? AND expires_at > ? LIMIT 1",
+                "SELECT * FROM {$this->prefix}content_preview_links WHERE token_hash = ? AND expires_at > ? LIMIT 1",
                 [self::hashPreviewToken($token), $this->now()]
             );
         } catch (\Throwable $e) {
@@ -908,15 +1029,33 @@ final class ContentWorkflow
             return null;
         }
 
-        return ['type' => $type, 'id' => $id];
+        return ['type' => $type, 'id' => $id] + ((int) ($link->draft ?? 0) === 1 ? ['draft' => true, 'locale' => (string) ($link->locale ?? '')] : []);
+    }
+
+    /** Bedingung für die Links der Arbeitsfassung einer Sprache; Deutsch und Englisch stehen zusammen in einer. */
+    private static function draftLinks(string $locale): string
+    {
+        return ' AND draft = 1 AND locale ' . (LocaleRegistry::isTableLocale($locale) ? '= ?' : "IN ('', 'de', 'en', ?)");
+    }
+
+    /** Links der Arbeitsfassung entfernen: Sie ist veröffentlicht oder verworfen. */
+    public function deleteDraftLinks(string $type, int $id, string $locale = ''): int
+    {
+        try {
+            return $this->db->execute("DELETE FROM {$this->prefix}content_preview_links WHERE content_type = ? AND content_id = ?" . self::draftLinks($locale), [$type, $id, $locale])->rowCount();
+        } catch (\Throwable) {
+            // Ohne die Spalten gibt es keine solchen Links.
+            return 0;
+        }
     }
 
     /**
      * Aktive Vorschau-Links eines Inhalts (ohne Token – der ist nur beim Erstellen bekannt).
      *
+     * @param string|null $draftLocale nur die Links der Arbeitsfassung in dieser Sprache
      * @return list<array{id: int, expires_at: string, created_at: string, created_by_name: string}>
      */
-    public function activePreviewLinks(string $type, int $id): array
+    public function activePreviewLinks(string $type, int $id, ?string $draftLocale = null): array
     {
         if (!self::isSupportedType($type) || $id <= 0) {
             return [];
@@ -926,15 +1065,17 @@ final class ContentWorkflow
                 "SELECT l.id, l.expires_at, l.created_at, COALESCE(NULLIF(u.display_name, ''), u.username, '') AS created_by_name
                  FROM {$this->prefix}content_preview_links l
                  LEFT JOIN {$this->prefix}users u ON u.id = l.created_by
-                 WHERE l.content_type = ? AND l.content_id = ? AND l.expires_at > ?
-                 ORDER BY l.created_at DESC",
-                [$type, $id, $this->now()]
+                 WHERE l.content_type = ? AND l.content_id = ? AND l.expires_at > ?" . ($draftLocale !== null ? self::draftLinks($draftLocale) : '') . '
+                 ORDER BY l.created_at DESC',
+                [$type, $id, $this->now(), ...($draftLocale !== null ? [$draftLocale] : [])]
             ) ?: [];
         } catch (\Throwable $e) {
             $this->logWarning('Vorschau-Links konnten nicht gelesen werden.', $e);
 
             return [];
         }
+        // Die Vorschau aus dem Editor gilt nur Minuten und gehört nicht in die Liste weitergegebener Links.
+        $rows = array_values(array_filter($rows, static fn (object $row): bool => strtotime((string) $row->expires_at) - strtotime((string) $row->created_at) > 86400));
 
         return array_map(static fn (object $row): array => [
             'id' => (int) ($row->id ?? 0),
@@ -946,20 +1087,22 @@ final class ContentWorkflow
 
     /**
      * Widerruft alle Vorschau-Links eines Inhalts; gibt die Zahl der widerrufenen Links zurück.
+     *
+     * @param string|null $draftLocale nur die Links der Arbeitsfassung in dieser Sprache
      */
-    public function revokePreviewLinks(string $type, int $id, int $userId): int
+    public function revokePreviewLinks(string $type, int $id, int $userId, ?string $draftLocale = null): int
     {
         if (!self::isSupportedType($type) || $id <= 0) {
             return 0;
         }
-        $count = $this->db->execute(
+        $count = $draftLocale !== null ? $this->deleteDraftLinks($type, $id, $draftLocale) : $this->db->execute(
             "DELETE FROM {$this->prefix}content_preview_links WHERE content_type = ? AND content_id = ?",
             [$type, $id]
         )->rowCount();
         if ($count > 0) {
             $row = $this->loadContent($type, $id);
             $status = (string) ($row->status ?? '');
-            $this->addEvent($type, $id, self::ACTION_PREVIEW_REVOKED, $status, $status, $userId, (string) $count);
+            $this->addEvent($type, $id, self::ACTION_PREVIEW_REVOKED, $status, $status, $userId, (string) $count, $draftLocale !== null && LocaleRegistry::isTableLocale($draftLocale) ? $draftLocale : '');
         }
 
         return $count;
@@ -1046,14 +1189,14 @@ final class ContentWorkflow
     /**
      * @return array{user_id: int, created_at: string}
      */
-    private function lastSubmission(string $type, int $id): array
+    private function lastSubmission(string $type, int $id, string $locale = ''): array
     {
         try {
             $row = $this->db->get_row(
                 "SELECT user_id, created_at FROM {$this->prefix}content_workflow_events
-                 WHERE content_type = ? AND content_id = ? AND action = ?
+                 WHERE content_type = ? AND content_id = ? AND action = ? AND locale = ?
                  ORDER BY created_at DESC, id DESC LIMIT 1",
-                [$type, $id, self::ACTION_SUBMITTED]
+                [$type, $id, self::ACTION_SUBMITTED, $locale]
             );
         } catch (\Throwable) {
             $row = null;
@@ -1070,7 +1213,7 @@ final class ContentWorkflow
      * @param list<int> $ids
      * @return array<int, array{user_id: int, created_at: string}>
      */
-    private function lastSubmissions(string $type, array $ids): array
+    private function lastSubmissions(string $type, array $ids, string $locale = ''): array
     {
         $ids = array_values(array_unique(array_filter($ids, static fn (int $id): bool => $id > 0)));
         if ($ids === []) {
@@ -1080,9 +1223,9 @@ final class ContentWorkflow
         try {
             $rows = $this->db->get_results(
                 "SELECT content_id, user_id, created_at FROM {$this->prefix}content_workflow_events
-                 WHERE content_type = ? AND action = ? AND content_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
+                 WHERE content_type = ? AND action = ? AND locale = ? AND content_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")
                  ORDER BY created_at DESC, id DESC",
-                array_merge([$type, self::ACTION_SUBMITTED], $ids)
+                array_merge([$type, self::ACTION_SUBMITTED, $locale], $ids)
             ) ?: [];
         } catch (\Throwable) {
             return [];
@@ -1107,7 +1250,7 @@ final class ContentWorkflow
 
     private function addEvent(string $type, int $id, string $action, string $from, string $to, int $userId, string $comment, string $locale = ''): void
     {
-        $this->pendingMemo = [];
+        $this->forgetPending();
         try {
             $this->db->execute(
                 "INSERT INTO {$this->prefix}content_workflow_events
@@ -1120,8 +1263,10 @@ final class ContentWorkflow
         }
     }
 
-    private function notify(string $action, string $type, int $id, string $title, int $actorId, int $authorId, int $submitterId, string $comment): void
+    /** @param array{locale: string, edit_url: string, editors: list<int>}|null $draft Angaben zur Arbeitsfassung, wenn der Schritt ihr gilt */
+    private function notify(string $action, string $type, int $id, string $title, int $actorId, int $authorId, int $submitterId, string $comment, ?array $draft = null): void
     {
+        $action = $draft !== null ? substr($action, 6) : $action;
         if (!in_array($action, [self::ACTION_SUBMITTED, self::ACTION_APPROVED, self::ACTION_RETURNED, self::ACTION_WITHDRAWN], true)) {
             return;
         }
@@ -1130,6 +1275,8 @@ final class ContentWorkflow
                 "SELECT id, role, email, display_name, username FROM {$this->prefix}users WHERE status = 'active'"
             ) ?: [];
             $ids = self::recipientIds($action, $type, $users, $this->roleCan, $actorId, $authorId, $submitterId);
+            // Mitbearbeiter dürfen die Fassung nicht freigeben; eine Bitte um Prüfung ginge ins Leere.
+            $ids = $draft !== null && in_array($action, [self::ACTION_SUBMITTED, self::ACTION_WITHDRAWN], true) ? array_values(array_diff($ids, $draft['editors'])) : $ids;
             if ($ids === []) {
                 return;
             }
@@ -1148,11 +1295,16 @@ final class ContentWorkflow
                 self::ACTION_WITHDRAWN => sprintf('%s „%s“ wurde zurückgezogen und wartet nicht mehr auf eine Prüfung.', $label, $title),
                 default => sprintf('%s „%s“ wurde zur Überarbeitung zurückgegeben.', $label, $title),
             };
+            if ($draft !== null) {
+                $label .= $draft['locale'] !== '' ? ' (' . LocaleRegistry::label($draft['locale']) . ')' : '';
+                $subject = ContentDraftService::text('notify.' . $action . '_subject', $label, $title);
+                $message = ContentDraftService::text('notify.' . $action, $label, $title);
+            }
             $comment = self::cleanComment($comment);
             if ($comment !== '') {
                 $message .= "\n\nKommentar: " . $comment;
             }
-            ($this->notifier)($recipients, $subject, $message, self::editUrl($type, $id));
+            ($this->notifier)($recipients, $subject, $message, $draft['edit_url'] ?? self::editUrl($type, $id));
         } catch (\Throwable $e) {
             $this->logWarning('Benachrichtigung zum Freigabe-Ablauf fehlgeschlagen.', $e);
         }

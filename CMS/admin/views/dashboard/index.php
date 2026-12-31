@@ -472,7 +472,8 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                                 <span class="flex-fill text-truncate">
                                     <span class="d-block text-truncate fw-medium"><?= $editorialEsc($review['title'] ?? '') ?></span>
                                     <span class="d-block text-secondary small text-truncate">
-                                        <?= $editorialEsc($reviewTypeLabel) ?>
+                                        <?= $editorialEsc($reviewTypeLabel . (($review['locale'] ?? '') !== '' ? ' (' . \CMS\Services\Content\Translation\LocaleRegistry::label($review['locale']) . ')' : '')) ?>
+                                        <?php if (!empty($review['draft'])): ?> · <?= $editorialEsc(__('content_drafts.badge_review')) ?><?php endif; ?>
                                         <?php if (($review['author_name'] ?? '') !== ''): ?> · <?= $editorialEsc($review['author_name']) ?><?php endif; ?>
                                         <?php if ($reviewSubmittedAt !== false): ?> · eingereicht am <?= $editorialEsc(date('d.m.Y H:i', $reviewSubmittedAt)) ?><?php endif; ?>
                                     </span>

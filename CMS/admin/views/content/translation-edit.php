@@ -260,6 +260,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                 </div>
             </div>
         </form>
+        <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
 
         <?php if (!$trSeoOnly && $data['exists']): ?>
             <div class="row g-4">

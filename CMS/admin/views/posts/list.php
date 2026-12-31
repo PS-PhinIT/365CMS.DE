@@ -351,8 +351,8 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                                 </td>
                                 <td>
                                     <span class="badge <?php echo htmlspecialchars($postStatusClass, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($postStatusLabel, ENT_QUOTES, 'UTF-8'); ?></span>
-                                    <?php if (isset($data['drafts'][$postId])): ?>
-                                        <span class="badge bg-purple-lt text-purple"><?php echo htmlspecialchars(__('content_drafts.badge'), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if (isset($data['drafts'][$postId]) || !empty($post['in_review'])): ?>
+                                        <span class="badge bg-purple-lt text-purple"><?php echo htmlspecialchars(__(!empty($post['in_review']) ? 'content_drafts.badge_review' : 'content_drafts.badge'), ENT_QUOTES, 'UTF-8'); ?></span>
                                     <?php endif; ?>
                                     <?php if ($isTrashView && isset($statusLabels[$postPreviousStatus])): ?>
                                         <div class="small text-secondary mt-1"><?php echo $tt('trash.list.previous_status', $statusLabels[$postPreviousStatus][0]); ?></div>
