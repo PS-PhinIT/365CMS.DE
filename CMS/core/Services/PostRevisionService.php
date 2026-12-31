@@ -33,6 +33,7 @@ use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\EditorJs\EditorJsBlockFacts;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\Incident\IncidentBlock;
 
 final class PostRevisionService
 {
@@ -820,12 +821,13 @@ final class PostRevisionService
             $type = preg_replace('/[^A-Za-z0-9_-]/', '', EditorJsContentNormalizer::blockType($block)) ?? '';
             $type = $type !== '' ? $type : 'unbekannt';
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
-            $text = $type === 'table' ? $this->extractTableText($data) : implode("\n", $this->collectStrings($data));
+            $incidents = $type === IncidentBlock::TYPE;
+            $text = $type === 'table' ? $this->extractTableText($data) : implode("\n", $this->collectStrings($incidents ? IncidentBlock::readable($data) : $data));
             if ($text === '' && in_array($type, ['delimiter', 'spacer'], true)) {
                 $text = $type === 'delimiter' ? '* * *' : '—';
             }
 
-            $facts = EditorJsBlockFacts::of($block, self::BLOCK_SKIP_KEYS);
+            $facts = EditorJsBlockFacts::of($block, $incidents ? array_values(array_diff(self::BLOCK_SKIP_KEYS, ['start', 'type'])) : self::BLOCK_SKIP_KEYS);
             $id = is_scalar($block['id'] ?? null) ? trim((string) $block['id']) : '';
             $blocks[] = [
                 // Ohne Text unterscheiden sich Blöcke nur darin, worauf sie verweisen.

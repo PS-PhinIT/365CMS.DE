@@ -588,7 +588,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
 
-            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('post', $isNew ? 0 : (int) ($post['id'] ?? 0), $postStoredStatus, $_POST) ?>
+            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('post', $isNew ? 0 : (int) ($post['id'] ?? 0), $_POST) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 

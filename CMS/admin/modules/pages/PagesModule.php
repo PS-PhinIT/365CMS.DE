@@ -497,7 +497,7 @@ class PagesModule
     {
         $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
         if ($id <= 0) {
-            return $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
+            return DraftEditor::refuseNew('page', 'page', $post, $userId) ?? $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
         }
 
         return (new DraftEditor())->save(new DraftKey('page', $id), $post, $userId, fn (array $form): array => $this->save($form, $userId));

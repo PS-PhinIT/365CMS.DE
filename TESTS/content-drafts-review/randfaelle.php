@@ -223,3 +223,64 @@ T::run('Abgeschaltete Sprache und englische Verwaltung', static function () use 
 T::run('Keine PHP-Meldungen bis zum Schluss', static function () use ($site): void {
     T::same([], array_slice(array_values(preg_grep('/PHP (Warning|Notice|Deprecated|Fatal|Parse)/', explode("\n", $site->logs())) ?: []), 0, 5), 'Protokoll sauber');
 });
+
+T::run('Frisch eingefügte Vorlage: neuer Inhalt, öffentlicher Inhalt, Sprachfassung', static function () use ($grund, $neu, $oeffne, $vorlagen, $dokument, $nutzer, $pdo, $tabelle, $pflicht, $clara, $bernd, $frei): void {
+    $pflicht(true);
+    $vorlage = static function () use ($vorlagen, $pdo): int {
+        $id = (int) ($vorlagen('$s->save(0, "Frisch", $text("Harmlos"), null, 1)')['id'] ?? 0);
+        $pdo->exec("UPDATE cms_reusable_blocks SET updated_at = '2024-01-02 03:04:05' WHERE id = {$id}");
+
+        return $id;
+    };
+    $aendern = static fn (int $id, string $wort) => $pdo->exec("UPDATE cms_reusable_blocks SET content = REPLACE(content, 'Harmlos', '{$wort}'), updated_by = {$nutzer('clara')}, updated_at = '2036-01-01 00:00:00' WHERE id = {$id}");
+    $text = static fn (int $id): string => $dokument(['paragraph', ['text' => 'Eigener Satz']], ['reusableBlock', ['id' => $id]]);
+    $hinweis = 'Eine Vorlage in diesem Inhalt wurde inzwischen geändert.';
+    foreach (['post', 'page', 'content_entry'] as $art) {
+        foreach (['unverändert' => false, 'von anderen geändert' => true] as $fall => $geaendert) {
+            $nummer = $vorlage();
+            $titel = "Ganz neu {$art} {$nummer}";
+            $anzahl = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_{$tabelle($art)} WHERE title = '{$titel}' AND status = 'published'")->fetchColumn();
+            $b = $oeffne($art, 0, $bernd);
+            if ($geaendert) {
+                $aendern($nummer, 'Untergeschoben');
+            }
+            $eingaben = ['title' => $titel, 'slug' => "ganz-neu-{$nummer}", 'status' => 'published', 'content' => $text($nummer)] + array_map(strval(...), array_diff_key($grund[$art] ?? [], ['status' => 1]));
+            $b->eingabetaste($eingaben);
+            T::same($geaendert ? 0 : 1, $anzahl(), "{$art}, neu, Vorlage {$fall}", mb_substr($b->text(), 0, 400));
+            if ($geaendert) {
+                T::check(str_contains($b->html, $hinweis), "{$art}, neu: mit Begründung", mb_substr($b->text(), 0, 400));
+                $b->eingabetaste();
+                T::same(1, $anzahl(), "{$art}, neu: nach dem Hinweis erscheint er", mb_substr($b->text(), 0, 400));
+            }
+            $frei();
+        }
+    }
+    foreach (['post', 'page', 'content_entry', 'post/fr'] as $art) {
+        [$typ, $sprache] = explode('/', $art . '/');
+        $oeffentlich = static fn (int $id): string => (string) $pdo->query($sprache !== '' ? "SELECT content_json FROM cms_content_translations WHERE entity_type = '{$typ}' AND entity_id = {$id} AND locale = '{$sprache}'" : "SELECT content FROM cms_{$tabelle($art)} WHERE id = {$id}")->fetchColumn();
+        foreach (['unverändert' => false, 'von anderen geändert' => true] as $fall => $geaendert) {
+            $nummer = $vorlage();
+            $id = $neu($art, $grund[$art] ?? []);
+            $b = $oeffne($art, $id, $bernd);
+            if ($geaendert) {
+                $aendern($nummer, 'Untergeschoben');
+            }
+            $b->druecke('Aktualisieren', ['content' => $text($nummer)]);
+            T::same(!$geaendert, str_contains($oeffentlich($id), 'Eigener Satz'), "{$art}, öffentlich, Vorlage {$fall}", mb_substr($b->text(), 0, 400));
+            if ($geaendert) {
+                T::check(str_contains($b->html, $hinweis), "{$art}, öffentlich: mit Begründung");
+                $b->druecke('Aktualisieren');
+                T::check(str_contains($oeffentlich($id), 'Eigener Satz'), "{$art}, öffentlich: nach dem Hinweis erscheint sie", mb_substr($b->text(), 0, 400));
+            } else {
+                // Schon veröffentlichte Vorlagen ändert nur, wer freigeben darf; danach fragt niemand noch einmal.
+                $b = $oeffne($art, $id, $bernd);
+                $aendern($nummer, 'Freigegeben');
+                $b->druecke('Aktualisieren', ['title' => 'Nur der Titel']);
+                T::check($b->erledigt, "{$art}, öffentlich: bekannte Vorlage führt zu keiner Frage", mb_substr($b->text(), 0, 400));
+            }
+            $frei();
+        }
+    }
+    $pflicht(false);
+    T::check(!str_contains($oeffne('post', 0, $bernd)->html, 'reviewed_templates'), 'ohne Freigabepflicht fehlt das Feld');
+});

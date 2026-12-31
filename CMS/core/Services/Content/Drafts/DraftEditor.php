@@ -59,7 +59,7 @@ final class DraftEditor
     public const FIELD_WORKFLOW = 'draft_workflow';
     /** Kommentar für Einreichen, Freigeben und Zurückgeben */
     public const FIELD_COMMENT = 'draft_comment';
-    /** Inhalt, der noch nicht öffentlich ist: Stand seiner Vorlagen beim Öffnen */
+    /** Freigabepflicht: Stand der Vorlagen des Inhalts beim Öffnen */
     public const FIELD_TEMPLATES = 'reviewed_templates';
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
@@ -323,44 +323,88 @@ final class DraftEditor
     /**
      * Jeder Wechsel zu „Veröffentlicht“ oder „Privat“ ist auch eine Freigabe, gleich ob der Inhalt eingereicht ist, zurückgezogen wurde oder
      * nie eingereicht war: Es zählt der Text der Vorlagen, den das Fenster gezeigt hat. Nennt das Formular keinen, gilt er als nicht gelesen.
+     * Bei öffentlichen Inhalten zählen nur Vorlagen, die mit diesem Speichern dazukommen; die übrigen ändert niemand ohne Freigaberecht.
      *
      * @param array<string, mixed> $post
      * @return array<string, mixed>|null
      */
     private function changedTemplates(DraftKey $key, array $post, int $userId): ?array
     {
-        $provider = ContentStatus::isPublishing(EditLockService::targetStatus($post)) && PublishGate::instance()->isActive() ? $this->provider($key) : null;
+        $provider = PublishGate::instance()->isActive() && self::target($post) !== self::TARGET_DRAFT ? $this->provider($key) : null;
         $row = $provider?->row($key) ?? [];
-        $status = (string) ($row['status'] ?? '');
-        // Sprachfassungen erscheinen erst mit dem Inhalt. Ist er öffentlich, lassen sich seine Vorlagen ohne Freigaberecht nicht ändern.
-        if ($provider === null || $row === [] || $key->locale !== '' || ContentStatus::isPublishing($status)) {
+        if ($provider === null || $row === []) {
+            return null;
+        }
+        $entity = $key->locale !== '' ? (array) ($row['entity'] ?? []) : $row;
+        $status = (string) ($entity['status'] ?? '');
+        $public = ContentStatus::isPublishing($status);
+        $target = array_key_exists('status', $post) || !$public ? EditLockService::targetStatus($post) : (string) ($row['status'] ?? '');
+        // Sprachfassungen erscheinen erst mit dem Inhalt.
+        if (!ContentStatus::isPublishing($target) || ($key->locale !== '' && !$public)) {
             return null;
         }
         // Ohne Freigaberecht wird der Inhalt nur eingereicht.
         $workflow = ContentWorkflow::instance();
         $type = $provider->workflowType($row);
-        if (!($status === ContentStatus::PENDING ? $workflow->canReview($type, $key->id, $userId) : $workflow->canPublish($type, $userId, (int) ($row['author_id'] ?? 0)))) {
+        if ($type === '' || !($status === ContentStatus::PENDING ? $workflow->canReview($type, $key->id, $userId) : $workflow->canPublish($type, $userId, (int) ($entity['author_id'] ?? 0)))) {
             return null;
         }
-        $contents = array_values(array_filter(array_intersect_key($post, array_flip($provider->documents())), is_string(...)));
+        $published = $public ? self::documents(self::published($provider, $key, $row), $provider->documents()) : null;
+
+        return self::refuseUnseen($key->type, $key->id, self::documents($post, $provider->documents()), $post, $userId, $published);
+    }
+
+    /**
+     * Dasselbe für einen neuen Inhalt, der sofort erscheinen soll.
+     *
+     * @param string $type Art des Inhalts wie in `DraftKey`
+     * @param string $workflowType Art wie in `ContentWorkflow`; bei eigenen Einträgen der Inhaltstyp
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null Ablehnung
+     */
+    public static function refuseNew(string $type, string $workflowType, array $post, int $userId): ?array
+    {
+        return PublishGate::instance()->isActive() && ContentStatus::isPublishing(EditLockService::targetStatus($post)) && ContentWorkflow::instance()->canPublish($workflowType, $userId, $userId)
+            ? self::refuseUnseen($type, 0, self::documents($post, ['content', 'content_en']), $post, $userId, null)
+            : null;
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     * @param list<string> $names
+     * @return list<string>
+     */
+    private static function documents(array $values, array $names): array
+    {
+        return array_values(array_filter(array_intersect_key($values, array_flip($names)), is_string(...)));
+    }
+
+    /**
+     * @param list<string> $contents Texte aus dem Formular
+     * @param array<string, mixed> $post
+     * @param list<string>|null $published Texte, die schon öffentlich sind
+     * @return array<string, mixed>|null
+     */
+    private static function refuseUnseen(string $type, int $id, array $contents, array $post, int $userId, ?array $published): ?array
+    {
         $templates = ReusableBlockService::getInstance();
-        if (!$templates->unseen(self::text($post, self::FIELD_TEMPLATES), $key->type, $key->id, $contents, $userId)) {
+        if (!$templates->unseen(self::text($post, self::FIELD_TEMPLATES), $type, $id, $contents, $userId, $published)) {
             return null;
         }
-        self::$shownTemplates = $templates->shownState($key->type, $key->id, $contents);
+        self::$shownTemplates = $templates->shownState($type, $id, $contents);
 
         return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('publish_template')];
     }
 
     /**
-     * Verstecktes Feld dazu für das Editorformular; leer, wenn der Inhalt schon öffentlich ist. Nach einer anderen Ablehnung
-     * gilt weiter der Stand, den das Fenster beim Öffnen gezeigt hat.
+     * Verstecktes Feld dazu für das Editorformular, auch für neue Inhalte (Nummer 0). Nach einer anderen Ablehnung gilt weiter der Stand,
+     * den das Fenster beim Öffnen gezeigt hat.
      *
      * @param array<array-key, mixed>|null $post abgelehntes Formular
      */
-    public static function templatesField(string $type, int $id, string $status, ?array $post = null): string
+    public static function templatesField(string $type, int $id, ?array $post = null): string
     {
-        if ($id <= 0 || $status === '' || ContentStatus::isPublishing($status) || !PublishGate::instance()->isActive()) {
+        if (!PublishGate::instance()->isActive()) {
             return '';
         }
         $read = is_string($post[self::FIELD_TEMPLATES] ?? null) ? $post[self::FIELD_TEMPLATES] : null;

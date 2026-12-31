@@ -1028,7 +1028,7 @@ class PostsModule
             return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
         }
         if ($id <= 0) {
-            return $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
+            return DraftEditor::refuseNew('post', 'post', $post, $userId) ?? $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
         }
 
         return (new DraftEditor())->save(

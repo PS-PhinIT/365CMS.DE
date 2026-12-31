@@ -198,6 +198,32 @@ final class IncidentBlock
     }
 
     /**
+     * Angaben für den Vergleich zweier Fassungen (4.5.0): Auswahlwerte so, wie sie auf der Website stehen, Beginn und „Aktiv ausgenutzt“ als Text.
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    public static function readable(array $data): array
+    {
+        $text = self::STRINGS['de'];
+        $data['items'] = array_map(static function (mixed $item) use ($text): mixed {
+            if (!is_array($item)) {
+                return $item;
+            }
+            foreach (['type' => 'type', 'status' => 'status', 'severity' => 'severity', 'environment' => 'env'] as $field => $labels) {
+                $value = $item[$field] ?? '';
+                $item[$field] = is_string($value) ? $text[$labels][$value] ?? $value : '';
+            }
+            // „start“ und „type“ gelten in anderen Blöcken als Einstellung.
+            $shown = ['kind' => $item['type'], 'begin' => $item['start'] ?? '', 'exploited' => self::flag($item['exploited'] ?? false) ? $text['exploited'] : ''];
+
+            return $shown + array_diff_key($item, ['type' => 1, 'start' => 1]);
+        }, is_array($data['items'] ?? null) ? $data['items'] : []);
+
+        return $data;
+    }
+
+    /**
      * @param array<string, mixed> $data
      * @param array<string, mixed> $tunes
      * @param array{mode?: string} $context
