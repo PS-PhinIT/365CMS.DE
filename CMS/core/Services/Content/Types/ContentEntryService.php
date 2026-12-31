@@ -25,7 +25,6 @@ use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
-use CMS\Services\EditorJsService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
 use CMS\Slug;
@@ -532,9 +531,8 @@ final class ContentEntryService
         if ($submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
-        $clean = is_string($draft)
-            ? (new EditorJsSanitizer())->sanitizeKeeping($submitted, [$stored, $draft])
-            : EditorJsService::getInstance()->sanitize($submitted);
+        // Ein Block, dessen Plugin gerade fehlt, bleibt auch beim direkten Speichern.
+        $clean = (new EditorJsSanitizer())->sanitizeKeeping($submitted, is_string($draft) ? [$stored, $draft] : [$stored]);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : null;

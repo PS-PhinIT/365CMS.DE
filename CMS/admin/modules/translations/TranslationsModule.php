@@ -94,7 +94,8 @@ final class TranslationsModule
         }
         $row = $this->repository->find($type, $id, $locale);
         $englishDraft = $seoOnly ? $this->englishDraft($type, $id) : null;
-        if ($seoOnly && $row === null && ($englishDraft === null || !self::hasEnglish($englishDraft['fields']))) {
+        // Ist die englische Fassung während der Bearbeitung verschwunden, bleiben die abgelehnten Eingaben stehen.
+        if ($seoOnly && $form === null && $row === null && ($englishDraft === null || !self::hasEnglish($englishDraft['fields']))) {
             return null;
         }
         $draftState = $seoOnly || $row === null ? null : (new DraftEditor())->state(new DraftKey($type, $id, $locale), $this->userId, $posted !== [] ? $posted : null, $result);
@@ -262,13 +263,17 @@ final class TranslationsModule
             if ($draft === null) {
                 return $this->editor->save($type, $id, 'en', $input, $this->userId);
             }
+            TranslationMirror::getInstance()->sync($type, $id);
+            if (!self::hasEnglish($draft['fields']) && $this->repository->find($type, $id, 'en') === null) {
+                return ['success' => false, 'error' => TranslationEditorService::NO_ENGLISH];
+            }
             $meta = $this->editor->cleanMeta($type, $input['meta']);
             if (isset($meta['error'])) {
                 return ['success' => false, 'error' => $meta['error']];
             }
             $saved = ContentDraftService::getInstance()->save(new DraftKey($type, $id), [EnglishSeo::FIELD => EnglishSeo::encode($meta['values'])], $this->userId, 'en', $draft['version']);
 
-            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') : (string) $saved['message']] : [
+            return $saved['success'] ? ['success' => true, 'message' => $saved['draft'] !== null ? ContentDraftService::text('seo_saved') . (!empty($saved['withdrawn']) ? ' ' . ContentDraftService::text('saved_withdrawn') : '') : (string) $saved['message']] : [
                 'success' => false,
                 // Geprüft ist die ganze Fassung. Ein Fehler darin steht in keinem Feld dieser Seite.
                 'error' => ($saved['code'] ?? '') === ContentDraftService::CODE_INVALID ? ContentDraftService::text('seo_draft_invalid', (string) $saved['error']) : (string) $saved['error'],

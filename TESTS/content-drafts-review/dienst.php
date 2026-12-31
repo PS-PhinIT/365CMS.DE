@@ -142,6 +142,22 @@ Fassung::teil('Zähler und Verlauf je Typ und Sprache', static function () use (
     Fassung::gleich(['pending', null, 2], [$dienst->find($deutsch)?->status, $dienst->find($franz), $ablauf->pendingCount($bernd, null, 'notiz')], 'freigegeben ist nur die französische');
 });
 
+// Die Übersicht der Übersetzungen öffnet nur die Administration; hier zählt das Recht je Schritt.
+Fassung::teil('Ohne Freigaberecht einreichen', static function () use ($arten, $als, $dienst): void {
+    $darf = static fn (string $recht): bool => !str_ends_with($recht, '.publish');
+    foreach (array_keys($arten) as $art) {
+        $key = Fassung::inhalt($art);
+        $vorher = Fassung::zeile($key);
+        $autor = Fassung::als('autor');
+        $version = (string) $dienst->save($key, ['title' => 'Text ohne Freigaberecht'], $autor, 'de', Fassung::version($key), can: $darf)['version'];
+        $antwort = $dienst->submit($key, $autor, $version, '', $darf);
+        Fassung::pruefe($antwort['success'] && $dienst->find($key)?->status === 'pending', "{$art}: eingereicht", $antwort);
+        Fassung::pruefe(!$dienst->approve($key, $autor, $version, '', $darf)['success'] && Fassung::zeile($key) === $vorher, "{$art}: aber nicht selbst freigegeben");
+        $antwort = $als('bernd', static fn (int $nutzer): array => $dienst->approve($key, $nutzer, $version));
+        Fassung::gleich([true, 'Text ohne Freigaberecht'], [$antwort['success'], Fassung::zeile($key)['title']], "{$art}: eine andere Person gibt frei");
+    }
+});
+
 Fassung::teil('Wissensdatenbank und Downloads ohne Freigabe', static function () use ($db, $aendere, $als, $dienst): void {
     foreach (['kb_entry', 'kb_entry/fr', 'download/fr'] as $art) {
         $key = Fassung::inhalt($art);

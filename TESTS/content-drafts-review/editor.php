@@ -172,6 +172,24 @@ T::run('Speichern während der Prüfung', static function () use ($neu, $oeffne,
     T::check(!$f->erledigt && str_contains($f->html, 'Nicht eingereicht.') && $fassung('content_entry', $leer) === null, 'ohne Änderung nichts einzureichen', $f->text());
 });
 
+T::run('Zurückziehen, nachdem schon entschieden ist', static function () use ($neu, $oeffne, $clara, $bernd, $fassung, $titel, $frei): void {
+    foreach (['post', 'page', 'content_entry', 'post/fr'] as $art) {
+        $id = $neu($art);
+        $a = $oeffne($art, $id, $clara)->druecke('Zur Prüfung einreichen', ['title' => 'Vorschlag']);
+        $frei();
+        $r = $oeffne($art, $id, $bernd)->druecke('Zurückgeben', ['draft_comment' => 'Bitte kürzen']);
+        T::check($r->erledigt, "{$art}: zurückgegeben", $r->text());
+        $frei();
+        $davor = $fassung($art, $id);
+        $a->druecke('Einreichung zurückziehen', ['title' => 'Noch getippt']);
+        T::check(!$a->erledigt && str_contains($a->html, 'nicht zur Prüfung eingereicht'), "{$art}: abgelehnt mit Grund", $a->text());
+        T::same('Noch getippt', $a->wert('title'), "{$art}: Eingabe steht noch im Editor");
+        T::same([$davor, false], [$fassung($art, $id), $titel($art, $id) === 'Noch getippt'], "{$art}: die Ablehnung ändert nichts");
+        $a->druecke('Arbeitsfassung speichern');
+        T::same('Noch getippt', $fassung($art, $id)['felder']['title'] ?? null, "{$art}: danach lässt sie sich speichern");
+    }
+});
+
 T::run('Vorschau-Links', static function () use ($neu, $oeffne, $clara, $bernd, $fassung, $titel, $link, $site, $pdo, $frei, $json, $knoepfe): void {
     $aufrufe = static fn (int $id): int => (int) $pdo->query("SELECT views FROM cms_posts WHERE id = {$id}")->fetchColumn();
     foreach (['post' => ['Vorschau-Link anlegen'], 'page' => ['Vorschau-Link anlegen'], 'content_entry' => ['Vorschau-Link anlegen (Deutsch)', 'Vorschau-Link anlegen (English)'], 'post/fr' => ['Vorschau-Link anlegen'], 'page/fr' => ['Vorschau-Link anlegen'], 'content_entry/fr' => ['Vorschau-Link anlegen']] as $art => $texte) {

@@ -54,7 +54,7 @@ final class TranslationEditorService
 
     private const SLUG_MAX = 190;
     public const EMPTY_CONTENT = 'Zum Veröffentlichen fehlt der übersetzte Inhalt.';
-    private const NO_ENGLISH = 'Es gibt noch keine englische Fassung.';
+    public const NO_ENGLISH = 'Es gibt noch keine englische Fassung.';
 
     private static ?self $instance = null;
 
@@ -511,7 +511,8 @@ final class TranslationEditorService
         if ($submitted === '' || $submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
-        $known = $draft !== null ? [$stored, $draft] : [];
+        // Ein Block, dessen Plugin gerade fehlt, bleibt auch beim direkten Speichern.
+        $known = array_values(array_filter([$stored, $draft], static fn (?string $text): bool => (string) $text !== ''));
         if ($type === FeatureTranslation::KB_ENTRY) {
             return FeatureTranslation::clean($submitted, $known);
         }

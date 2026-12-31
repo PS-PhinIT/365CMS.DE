@@ -260,7 +260,8 @@ final class ContentDraftService
      * @param bool $keepSubmission Eine Einreichung bleibt bestehen; sonst zieht das Speichern ohne Freigaberecht sie zurück. Automatisches Speichern lässt sie immer
      * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
      *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
-     *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
+     *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat).
+     *         `withdrawn`: Damit ist die Einreichung zurückgezogen. `message` sagt es schon, eine eigene Meldung muss es selbst sagen
      */
     public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = [], bool $keepSubmission = false): array
     {
@@ -320,7 +321,7 @@ final class ContentDraftService
             $saved = $result['draft'] ?? null;
             if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $userId, $can) && $this->closeSubmission($saved)) {
                 $this->recordStep($provider, $row, $saved, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
-                $result = ['draft' => $this->load($provider, $key), 'message' => $result['message'] . ' ' . self::text('saved_withdrawn')] + $result;
+                $result = ['draft' => $this->load($provider, $key), 'message' => $result['message'] . ' ' . self::text('saved_withdrawn'), 'withdrawn' => true] + $result;
             }
 
             return $read !== null && $result['success'] ? $result + [
@@ -446,10 +447,13 @@ final class ContentDraftService
         if ($merged['conflicts'] !== []) {
             return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'], $key->type)) + ['conflicts' => $merged['conflicts'], 'version' => $draft->version, 'draft' => $draft];
         }
-        if ($controls === [] && $this->changedUnits($provider, $merged['fields'], $published) === []) {
-            $this->removeUnchanged($provider, $draft, $userId);
+        if ($this->changedUnits($provider, $merged['fields'], $published) === []) {
+            if ($controls === []) {
+                $this->removeUnchanged($provider, $draft, $userId);
 
-            return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged')];
+                return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged')];
+            }
+            $merged['fields'] = $published;
         }
 
         $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields'], false, $controls);
@@ -1050,7 +1054,9 @@ final class ContentDraftService
      */
     private function changedUnits(DraftProvider $provider, array $fields, array $published): array
     {
-        return array_filter(DraftFields::units($provider), static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $fields, $published));
+        $changed = array_filter(DraftFields::units($provider), static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $fields, $published));
+
+        return array_diff_key($changed, array_flip($provider->accompanying())) !== [] ? $changed : [];
     }
 
     /**

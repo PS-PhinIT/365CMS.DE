@@ -110,6 +110,12 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         return [];
     }
 
+    public function accompanying(): array
+    {
+        // Steht wieder der veröffentlichte Text da, gilt auch wieder, wozu er gehört.
+        return [self::SOURCE];
+    }
+
     public function describe(string $unit, array $values, ?array $before = null): string
     {
         return $unit === self::SOURCE ? ContentDraftService::text(($values[$unit] ?? '') === '' ? 'source_current' : 'source_older') : parent::describe($unit, $values, $before);
@@ -329,7 +335,8 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         if ($values['values']['status'] !== TranslationRepository::PUBLISHED) {
             return null;
         }
-        if (!$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'])) {
+        // Bei einer veröffentlichten Fassung hat `canPublish()` das Recht schon geprüft; einreichen darf sie auch, wer es nicht hat.
+        if (($values['existing']['status'] ?? '') !== TranslationRepository::PUBLISHED && !$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'])) {
             return ['success' => false, 'error' => ContentDraftService::text('publish_forbidden')];
         }
 

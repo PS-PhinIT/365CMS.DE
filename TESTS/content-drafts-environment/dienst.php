@@ -279,6 +279,12 @@ Fassung::teil('T450-64 XLIFF ohne Freigaberecht', static function () use ($diens
         $feld = $sprache === 'en' ? 'title_en' : 'title';
         Fassung::pruefe($antwort['saved'] === 1 && $antwort['drafts'] === 1 && Fassung::zeile($key) === $vorher, $art . ': ohne die Wahl in die Arbeitsfassung, öffentlich unverändert', $antwort);
         Fassung::pruefe(str_starts_with((string) ($dienst->find($key)->fields[$feld] ?? ''), 'Neu ') && $dienst->find($key)->source === 'import' && $dienst->find($key)->updatedBy === $autor, $art . ': Text, Quelle und Konto der Fassung');
+        // Eine Korrekturdatei zu einer eingereichten Fassung: Ohne Freigaberecht ist die Einreichung damit zurückgezogen, und der Bericht sagt es.
+        $eingereicht = $dienst->submit($key, $autor, $dienst->find($key)->version);
+        Fassung::pruefe($eingereicht['success'], $art . ': eingereicht', $eingereicht);
+        $antwort = $dienstXliff->import(str_replace('Neu ', 'Korrigiert ', $xml), false, $schreiber, $autor);
+        $review = static fn (): string => $dienst->find($key)->status;
+        Fassung::pruefe($antwort['saved'] === 1 && $review() === 'draft' && str_contains(implode(' ', $antwort['messages']), 'Einreichung ist damit zurückgezogen'), $art . ': Bericht nennt die zurückgezogene Einreichung', $antwort);
         if ($sprache !== 'en') {
             $antwort = $dienst->publish($key, $autor, $dienst->find($key)->version);
             Fassung::pruefe(empty($antwort['success']) && Fassung::zeile($key) === $vorher, $art . ': die Sprachfassung veröffentlicht das Konto nicht', $antwort);

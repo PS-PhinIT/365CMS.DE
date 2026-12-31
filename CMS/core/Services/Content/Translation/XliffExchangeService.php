@@ -259,11 +259,12 @@ final class XliffExchangeService
 
         if ($toDraft) {
             $source = !$wasCurrent && $missing + $broken + $unchecked > 0 ? $into['source'] : '';
-            $error = $this->saveDraft($into, $values, $meta, $source, $userId);
+            ['error' => $error, 'withdrawn' => $withdrawn] = $this->saveDraft($into, $values, $meta, $source, $userId);
 
             return $error !== '' ? $failed($error) : ['saved' => true, 'draft' => true, 'message' => implode(' ', array_filter([
                 self::gapNotice($missing, $broken, $unchecked),
                 $missing + $broken + $unchecked > 0 ? 'Bitte vor dem Veröffentlichen prüfen.' : '',
+                $withdrawn ? ContentDraftService::text('saved_withdrawn') : '',
             ]))];
         }
         if ($columns) {
@@ -352,9 +353,9 @@ final class XliffExchangeService
      * @param array{key: DraftKey, known: string} $target aus `draftTarget()`
      * @param array{title: string, content: string, excerpt: string} $values
      * @param array<string, string> $meta
-     * @return string Fehlermeldung, leer nach dem Speichern
+     * @return array{error: string, withdrawn: bool} Fehlermeldung, leer nach dem Speichern; `withdrawn`, wenn damit eine Einreichung zurückgezogen ist
      */
-    private function saveDraft(array $target, array $values, array $meta, string $source, int $userId): string
+    private function saveDraft(array $target, array $values, array $meta, string $source, int $userId): array
     {
         $key = $target['key'];
         $drafts = ContentDraftService::getInstance();
@@ -369,12 +370,12 @@ final class XliffExchangeService
         }
         $result = $drafts->save($key, $fields, $userId, $key->locale === '' ? 'en' : '', $target['known']);
 
-        return match (true) {
+        return ['withdrawn' => !empty($result['withdrawn']), 'error' => match (true) {
             ($result['code'] ?? '') === ContentDraftService::CODE_CONFLICT => ContentDraftService::text('replace_filled', ContentDraftService::unitLabels($result['conflicts'], $key->type)),
             empty($result['success']) => 'Nicht übernommen. ' . ($result['error'] ?? 'Speichern fehlgeschlagen.'),
             $result['draft'] === null => 'Nicht übernommen, die veröffentlichte Fassung enthält schon genau diesen Text.',
             default => '',
-        };
+        }];
     }
 
     /** @param array{title: string, content: string, excerpt: string} $values @return array<string, mixed> */

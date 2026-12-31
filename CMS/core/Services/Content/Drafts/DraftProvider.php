@@ -43,6 +43,9 @@ interface DraftProvider
      */
     public function units(): array;
 
+    /** @return list<string> Einheiten, die nur neben anderen zählen: Weicht sonst nichts ab, ist die Fassung unverändert */
+    public function accompanying(): array;
+
     /** @return list<string> Felder mit einem Editor.js-Dokument; die Oberfläche vergleicht sie blockweise */
     public function documents(): array;
 

@@ -168,6 +168,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                         }
 
                                         return EditorJsService::getInstance()->render($name, $content, [
+                                            'keep_unknown_blocks' => true,
                                             'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
                                         ]);
                                     } catch (\Throwable) {

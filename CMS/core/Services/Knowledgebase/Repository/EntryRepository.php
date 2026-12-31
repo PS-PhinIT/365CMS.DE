@@ -780,10 +780,11 @@ final class EntryRepository
      *
      * @param array<string, mixed> $input
      * @param bool $allowMissingCategory false: Eine unbekannte Kategorie ist ein Fehler
-     * @param list<array<string, mixed>> $known bisherige Stände einer Arbeitsfassung (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
+     * @param list<array<string, mixed>> $known bisherige Stände (4.5.0): Blöcke daraus bleiben, auch wenn ihr Plugin gerade fehlt
+     * @param bool $draft Arbeitsfassung: Ein schon geprüfter Text bleibt, wie er ist
      * @return array{error: ?string, id?: int, values?: array<string, mixed>}
      */
-    public function cleanEntry(array $input, bool $allowMissingCategory = false, array $known = []): array
+    public function cleanEntry(array $input, bool $allowMissingCategory = false, array $known = [], bool $draft = false): array
     {
         $id = (int) ($input['entry_id'] ?? 0);
         $title = $this->sanitizeText((string) ($input['title'] ?? ''), 255);
@@ -797,8 +798,7 @@ final class EntryRepository
         foreach (ContentSections::columns() as $column) {
             $text = trim((string) ($input[$column] ?? ''));
             $texts = array_map(static fn (array $values): string => trim((string) ($values[$column] ?? '')), $known);
-            // Ein schon geprüfter Text der Arbeitsfassung bleibt, wie er ist.
-            $sections[$column] = $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
+            $sections[$column] = $draft && $text !== '' && in_array($text, $texts, true) ? $text : $sectionContent->sanitizeForStorage($text, $texts);
         }
         $tooltipText = $this->sanitizeTextarea((string) ($input['tooltip_text'] ?? ''));
         $synonyms = $this->sanitizeSynonyms((string) ($input['synonyms'] ?? ''));

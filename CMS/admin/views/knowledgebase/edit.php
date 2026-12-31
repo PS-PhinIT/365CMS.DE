@@ -32,6 +32,7 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
         }
 
         return EditorJsService::getInstance()->render($name, $content, [
+            'keep_unknown_blocks' => true,
             'height' => $height,
             'context' => 'cms-knowledgebase',
             'aria_label' => $label,

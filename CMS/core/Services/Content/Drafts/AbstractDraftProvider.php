@@ -71,6 +71,11 @@ abstract class AbstractDraftProvider implements DraftProvider
         return ['content_updated' => self::CONTENT_UPDATED, 'expires' => self::EXPIRES, 'custom_fields' => ContentFormFields::CUSTOM];
     }
 
+    public function accompanying(): array
+    {
+        return [];
+    }
+
     public function dates(): array
     {
         return ['content_updated_date' => 'content_updated_time', 'expires_date' => 'expires_time', 'review_due_date' => null];

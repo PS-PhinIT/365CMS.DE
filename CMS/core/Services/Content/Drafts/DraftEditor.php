@@ -731,13 +731,12 @@ final class DraftEditor
             return ($controls === [] || $provider === null ? $stored : $direct(array_replace(array_diff_key($form, $without), $provider->controls($provider->row($key) ?? []), $controls, (array) $provider->currentFields($key)))) + ['id' => $key->id];
         }
         // Die Eingaben sind schon in der Fassung; abgelehnt ist nur das Veröffentlichen.
-        $kept = static fn (array $error): array => ['details' => [...(array) ($error['details'] ?? []), ContentDraftService::text('kept')], 'draft_stored' => true] + $error;
         if ($stored['unseen'] !== []) {
-            return $kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
+            return self::kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
         }
         $result = $this->drafts->publish($key, $userId, $draft->version, null, $controls);
 
-        return ($result['success'] ? $result : $kept($result)) + ['id' => $key->id];
+        return ($result['success'] ? $result : self::kept($result)) + ['id' => $key->id];
     }
 
     /** @return array<string, mixed> */
@@ -897,13 +896,12 @@ final class DraftEditor
         if ($draft === null) {
             return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_stored' => true, 'error' => ContentDraftService::text('submit_unchanged')];
         }
-        $kept = static fn (array $error): array => ['details' => [...(array) ($error['details'] ?? []), ContentDraftService::text('kept')], 'draft_stored' => true] + $error;
         if ($stored['unseen'] !== []) {
-            return $kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
+            return self::kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
         }
         $result = $this->drafts->submit($key, $userId, $draft->version, self::text($post, self::FIELD_COMMENT));
 
-        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : $kept($result);
+        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : self::kept($result);
     }
 
     /**
@@ -945,7 +943,12 @@ final class DraftEditor
      */
     private function withdraw(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
     {
-        if ($this->typed($provider, $key, $row, $post, $userId)) {
+        // Hat inzwischen jemand entschieden, bleibt alles, wie es ist, und die Eingaben stehen weiter im Editor.
+        if ($this->drafts->find($key, $provider)?->status !== ContentDraft::STATUS_PENDING) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('not_pending')];
+        }
+        $typed = $this->typed($provider, $key, $row, $post, $userId);
+        if ($typed) {
             $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
             if (!$stored['success']) {
                 return $stored;
@@ -955,7 +958,20 @@ final class DraftEditor
             }
         }
 
-        return $this->drafts->withdraw($key, $userId);
+        $result = $this->drafts->withdraw($key, $userId);
+
+        return $result['success'] || !$typed ? $result : self::kept($result);
+    }
+
+    /**
+     * Abgelehnt, nachdem die Eingaben schon in der Arbeitsfassung stehen: Die Antwort sagt das, und der Editor zeigt die Fassung.
+     *
+     * @param array<string, mixed> $error
+     * @return array<string, mixed>
+     */
+    private static function kept(array $error): array
+    {
+        return ['details' => [...(array) ($error['details'] ?? []), ContentDraftService::text('kept')], 'draft_stored' => true] + $error;
     }
 
     /**
@@ -968,6 +984,7 @@ final class DraftEditor
      */
     private function previewLinks(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId, string $step, string $locale): array
     {
+        $stored = null;
         if ($this->typed($provider, $key, $row, $post, $userId)) {
             $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
             if (!$stored['success']) {
@@ -981,7 +998,7 @@ final class DraftEditor
         }
         $link = $this->previewLink($key, $locale, $userId, ContentWorkflow::PREVIEW_TTL_SECONDS);
 
-        return $link['success'] ? ['success' => true, 'message' => ContentDraftService::text('preview_created', date('d.m.Y H:i', (int) strtotime((string) $link['expires_at'])), (string) $link['url'])] : $link;
+        return $link['success'] ? ['success' => true, 'message' => ContentDraftService::text('preview_created', date('d.m.Y H:i', (int) strtotime((string) $link['expires_at'])), (string) $link['url'])] : (isset($stored['draft']) ? self::kept($link) : $link);
     }
 
     /**
@@ -1154,7 +1171,7 @@ final class DraftEditor
                 $result['draft_removed'] => ContentDraftService::text('revision_removed'),
                 default => (string) $result['message'],
             },
-            'details' => $notes,
+            'details' => [...$notes, ...(!empty($result['withdrawn']) ? [ContentDraftService::text('saved_withdrawn')] : [])],
         ];
     }
 
