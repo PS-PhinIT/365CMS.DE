@@ -110,7 +110,7 @@ T::run('Version laden ersetzt gesicherten Text einer anderen Person', static fun
         $frei();
         $b = new Fenster($id, $bernd);
         $warnung = 'können diese Änderungen der Arbeitsfassung verloren gehen: Inhalt (Englisch).';
-        T::check(preg_match('/id="postRevisionDraftButton" data-confirm-text="[^"]*' . preg_quote($warnung, '/') . '"/', $b->html) === 1, 'Rückfrage nennt das Feld');
+        T::check(preg_match('/id="postRevisionDraftButton" data-draft-revision data-confirm-text="[^"]*' . preg_quote($warnung, '/') . '"/', $b->html) === 1, 'Rückfrage nennt das Feld');
         T::check(str_contains($b->html, $warnung . ' Ungespeicherte'), 'auch ohne JavaScript');
         $antwort = $b->api('restore', ['revision_id' => $version, 'target' => 'draft', 'draft_version' => $b->wert('draft_version'), 'draft_read' => $b->wert('draft_read')]);
         T::same(200, $antwort['status'], 'Bernd lädt die Version');

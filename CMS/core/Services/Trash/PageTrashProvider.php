@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Trash;
 
+use CMS\Services\Content\Drafts\ContentDraftRepository;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -125,6 +127,8 @@ final class PageTrashProvider extends AbstractContentTrashProvider
             // FUN-410-31: Freigabeverlauf und Vorschau-Links (4.1.0) gehören zum Inhalt.
             'content_workflow_events' => $this->deleteFrom('content_workflow_events', 'content_type = ? AND content_id = ?', ['page', $id]),
             'content_preview_links' => $this->deleteFrom('content_preview_links', 'content_type = ? AND content_id = ?', ['page', $id]),
+            // 4.5.0: Arbeitsfassungen aller Sprachen
+            'content_drafts' => ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->deleteEntity('page', $id) : 0,
             'page_views' => $this->deleteFrom('page_views', 'page_id = ?', [$id]),
             'page_assignments' => $this->clearPageAssignments($id),
         ];

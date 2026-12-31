@@ -6,7 +6,8 @@ declare(strict_types=1);
  * Formular ohne JavaScript absendet. Verhalten: assets/js/post-editor/edit-guard.js.
  *
  * Erwartet: $editGuard aus EditLockService::editorState() oder null (neuer Inhalt); $editGuardReloadUrl; $editGuardListUrl;
- * optional $editGuardTakeoverAction: Formularaktion, mit der die Übernahme auch ohne JavaScript geht.
+ * optional $editGuardTakeoverAction: Formularaktion, mit der die Übernahme auch ohne JavaScript geht. Inhalte ohne Bearbeitungssperre
+ * (4.5.0) bekommen nur Version und Rückfrage.
  */
 
 if (!defined('ABSPATH')) {
@@ -19,8 +20,7 @@ if (!is_array($editGuard ?? null)) {
 
 $editGuardService = \CMS\Services\Content\EditLockService::class;
 $editGuardEscape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
-$editGuardIsPage = $editGuard['type'] === $editGuardService::TYPE_PAGE;
-$editGuardThis = $editGuardIsPage ? 'diese Seite' : 'diesen Beitrag';
+$editGuardThis = $editGuardService::nouns((string) $editGuard['type'])[2];
 $editGuardLock = $editGuard['lock'];
 $editGuardConflict = is_array($editGuard['conflict'] ?? null) ? $editGuard['conflict'] : null;
 $editGuardForeign = $editGuardConflict === null && $editGuardLock['state'] === 'foreign';
@@ -49,7 +49,8 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
     data-content-type="<?php echo $editGuardEscape($editGuard['type']); ?>"
     data-content-id="<?php echo (int) $editGuard['id']; ?>"
     data-lock-state="<?php echo $editGuardEscape($editGuardLock['state']); ?>"
-    data-ping-seconds="<?php echo $editGuardService::PING_SECONDS; ?>"
+    data-content-noun="<?php echo $editGuardEscape($editGuardThis); ?>"
+    data-ping-seconds="<?php echo $editGuardService::supports((string) $editGuard['type']) ? $editGuardService::PING_SECONDS : 0; ?>"
     data-reload-url="<?php echo $editGuardEscape($editGuardReloadUrl); ?>"
 >
     <?php if ($editGuardConflict !== null): ?>
@@ -76,6 +77,9 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
                 <?php if ($editGuardConflict['reason'] === 'changed' && $editGuardConflict['lock']['state'] === 'foreign'): ?><?php echo $editGuardEscape($editGuardConflict['lock']['name']); ?> bearbeitet <?php echo $editGuardThis; ?> gerade.<?php endif; ?>
                 <?php if (!empty($editGuardConflict['controls'])): ?>Speicherst du deine Fassung, gelten deine Angaben.<?php elseif ($editGuardConflict['reason'] === 'changed'): ?>Speicherst du deine Fassung, bleibt der andere Text als Revision erhalten.<?php endif; ?>
             </p>
+            <?php if (($editGuardConflict['offline'] ?? '') !== ''): ?>
+                <p class="cms-edit-guard__text"><strong><?php echo $editGuardEscape($editGuardConflict['offline']); ?></strong></p>
+            <?php endif; ?>
             <?php if ($editGuardConflict['reason'] === 'changed'): ?>
                 <?php if ($editGuardComparison['fields'] === [] && $editGuardContent === null): ?>
                     <p class="cms-edit-guard__text">Titel, Text und Beschreibungen stimmen überein. Unterschiede gibt es nur in anderen Einstellungen, zum Beispiel Kategorie, Datum oder SEO. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
@@ -111,6 +115,9 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
                         <p class="cms-edit-guard__text">Andere Einstellungen, zum Beispiel Kategorie oder SEO, können ebenfalls abweichen. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
                     <?php endif; ?>
                 <?php endif; ?>
+            <?php endif; ?>
+            <?php if (($editGuardConflict['intent'] ?? '') !== ''): ?>
+                <input type="hidden" name="<?php echo \CMS\Services\Content\Drafts\DraftEditor::FIELD_INTENT; ?>" value="<?php echo $editGuardEscape($editGuardConflict['intent']); ?>">
             <?php endif; ?>
             <div class="cms-edit-guard__actions">
                 <button type="submit" class="btn btn-primary" name="<?php echo $editGuardService::FIELD_CONFIRM; ?>" value="<?php echo $editGuardEscape($editGuardConflict['confirm'] ?? $editGuardConflict['current_version']); ?>">

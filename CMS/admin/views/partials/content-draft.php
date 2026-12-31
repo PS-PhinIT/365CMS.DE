@@ -104,7 +104,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
         </div>
     </section>
 <?php endif; ?>
-<section class="cms-edit-guard__panel cms-draft-panel" id="contentDraftPanel" aria-labelledby="contentDraftTitle"<?php echo $draftState['exists'] ? '' : ' hidden'; ?>>
+<section class="cms-edit-guard__panel cms-draft-panel" id="contentDraftPanel" aria-labelledby="contentDraftTitle"<?php echo $draftState['exists'] ? '' : ' hidden'; ?> data-content-type="<?php echo $draftEscape($draftState['type']); ?>" data-content-id="<?php echo (int) $draftState['id']; ?>" data-content-locale="<?php echo $draftEscape($draftState['locale']); ?>">
     <h2 class="cms-edit-guard__title" id="contentDraftTitle"><i class="ti ti-file-description" aria-hidden="true"></i><?php echo $draftEscape($draftText('title')); ?></h2>
     <?php if (!$draftState['readable']): ?>
         <p class="cms-edit-guard__text"><?php echo $draftEscape($draftText('unreadable')); ?></p>

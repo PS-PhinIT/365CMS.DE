@@ -56,7 +56,7 @@ Diese Endpunkte senden `Cache-Control: private`, `X-Robots-Tag: noindex` und ver
 | `POST /admin/admin-ui` `action=switch_site` | `read` + `admin_ui` | Site-Kontext wechseln (`site` = Schlüssel aus `AdminSiteContextService`) |
 | `GET /admin/post-editor-api?action=revisions` | `posts.view` oder Bearbeiten-Capability | Revisionsliste eines Beitrags (`post_id`) |
 | `GET /admin/post-editor-api?action=compare` | wie oben | Revision (`revision_id`) gegen ihre Vorgängerversion |
-| `GET /admin/post-editor-api?action=draft_compare` | wie oben | Arbeitsfassung (`post_id`) gegen die veröffentlichte Fassung (4.5.0) |
+| `GET /admin/post-editor-api?action=draft_compare` | wie oben | Arbeitsfassung (`post_id` für Beiträge, sonst `content_type`, `content_id` und bei Sprachfassungen `content_locale`) gegen die veröffentlichte Fassung (4.5.0) |
 | `GET /admin/post-editor-api?action=token` | wie oben oder `manage_pages`, nur gleiche Herkunft | frisches Token für `admin_post_editor` |
 | `POST /admin/post-editor-api` `action=autosave` | `edit_all_posts`, `edit_own_posts` oder `posts.edit` + `admin_post_editor` | Autosave ([POSTS.md](pages-posts/POSTS.md#revisionen-und-autosave)) |
 | `POST /admin/post-editor-api` `action=restore` | wie oben | Revision wiederherstellen (legt eine neue Revision an); mit `target=draft` in die Arbeitsfassung laden (4.5.0), dazu `draft_version`, `draft_read` und `edit_session` aus dem Formular |

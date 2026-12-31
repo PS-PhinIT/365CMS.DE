@@ -14,7 +14,9 @@ if (!defined('ABSPATH')) {
  * POST action=autosave (Formulardaten des Editors) Autosave
  * POST action=restore, post_id, revision_id[, target=draft]
  *                                                  Version wiederherstellen; mit target=draft in die Arbeitsfassung laden (4.5.0)
- * GET  ?action=draft_compare&post_id=…             Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0)
+ * GET  ?action=draft_compare&content_type=…&content_id=…[&content_locale=…]
+ *                                                  Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0), für jeden angemeldeten Typ;
+ *                                                  Recht am Inhalt nötig. `post_id` allein meint einen Beitrag
  * POST action=block_preview, type, data, tunes      Server-Vorschau eines registrierten Core-Blocks
  *                                                  (EditorJsBlockRegistry, Kontext „preview“); data/tunes als JSON
  * POST action=lock_ping|lock_takeover|lock_release, content_type, content_id, edit_base_version, edit_session, editor_locale
@@ -90,7 +92,8 @@ if (in_array($action, $readActions, true)) {
     if ($method !== 'GET') {
         $cmsPostEditorApiRespond(405, ['success' => false, 'error' => 'Diese Aktion erlaubt nur GET.']);
     }
-    if (!$canRead && !($canEditPages && in_array($action, $pageEditorActions, true))) {
+    // Das Recht am Inhalt prüft bei der Arbeitsfassung ihr Provider.
+    if (!$canRead && $action !== 'draft_compare' && !($canEditPages && in_array($action, $pageEditorActions, true))) {
         $cmsPostEditorApiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung für Beitragsrevisionen.']);
     }
 } elseif (in_array($action, $writeActions, true)) {
@@ -335,6 +338,17 @@ if ($action === 'block_preview') {
     $cmsPostEditorApiRespond(200, ['success' => true, 'html' => $html]);
 }
 
+if ($action === 'draft_compare') {
+    $draftText = static fn (string $key, string $default = ''): string => is_scalar($_GET[$key] ?? null) ? trim((string) $_GET[$key]) : $default;
+    try {
+        $draftKey = new \CMS\Services\Content\Drafts\DraftKey($draftText('content_type', 'post'), (int) $draftText('content_id', $draftText('post_id')), $draftText('content_locale'));
+    } catch (\InvalidArgumentException) {
+        $cmsPostEditorApiRespond(400, ['success' => false, 'error' => 'Dieser Inhalt ist nicht verfügbar.']);
+    }
+    $result = (new \CMS\Services\Content\Drafts\DraftEditor())->compare($draftKey, (int) ($auth->getCurrentUser()->id ?? 0));
+    $cmsPostEditorApiRespond($result['success'] ? 200 : 404, $result);
+}
+
 $postId = (int) ($method === 'POST' ? ($_POST['post_id'] ?? ($_POST['id'] ?? 0)) : ($_GET['post_id'] ?? 0));
 if ($postId <= 0) {
     $cmsPostEditorApiRespond(400, ['success' => false, 'error' => 'Bitte den Beitrag zuerst speichern.']);
@@ -353,10 +367,6 @@ try {
         case 'compare':
             $result = $module->comparePostRevision($postId, (int) ($_GET['revision_id'] ?? 0));
             $cmsPostEditorApiRespond(!empty($result['success']) ? 200 : 404, $result);
-
-        case 'draft_compare':
-            $result = (new \CMS\Services\Content\Drafts\DraftEditor())->compare(new \CMS\Services\Content\Drafts\DraftKey('post', $postId), $userId);
-            $cmsPostEditorApiRespond($result['success'] ? 200 : 404, $result);
 
         case 'autosave':
             $post = $_POST;

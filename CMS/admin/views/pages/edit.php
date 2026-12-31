@@ -319,6 +319,18 @@ $isEnglishEditorView = $editorLocale === 'en';
             $pageEditorDraftKey = $isNew
                 ? substr(hash('sha256', 'page:' . ($pageTitleValue !== '' ? $pageTitleValue : microtime((bool) true)) . ':' . session_id()), 0, 12)
                 : '';
+            // Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
+            $draftState = is_array($draftState ?? null) ? $draftState : null;
+            $draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
+            $hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+            $draftRevisionQuestion = $draftState !== null ? \PagesModule::revisionQuestion($draftState['changes']) : '';
+            $draftPublishedUrl = '';
+            if ($draftState !== null && !$draftState['expired']) {
+                // Der Slug der Arbeitsfassung ist noch nicht öffentlich.
+                $publishedSlugs = $editData['storedPublishState']['slugs'] ?? ['de' => '', 'en' => ''];
+                $publishedSlug = $isEnglishEditorView && $publishedSlugs['en'] !== '' ? $publishedSlugs['en'] : $publishedSlugs['de'];
+                $draftPublishedUrl = str_replace('{slug}', ltrim($publishedSlug, '/'), $activePagePreviewUrlTemplate);
+            }
             ?>
 
             <?php if ($isEnglishEditorView): ?>
@@ -334,7 +346,17 @@ $isEnglishEditorView = $editorLocale === 'en';
             <?php endif; ?>
             <input type="hidden" name="content_original" value="<?= htmlspecialchars($pageContentValue) ?>">
             <input type="hidden" name="content_en_original" value="<?= htmlspecialchars($pageContentEnValue) ?>">
-            <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php if ($draftState !== null): ?>
+                <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat (assets/js/admin-content-editor.js) ?>
+                <input type="hidden" name="content_untouched" value="">
+                <input type="hidden" name="content_en_untouched" value="">
+            <?php endif; ?>
+            <?php if ($hasDraft): ?>
+                <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
+                <button type="submit" name="save_target" value="draft" hidden tabindex="-1"><?= htmlspecialchars($draftText('button.save_draft')) ?></button>
+            <?php endif; ?>
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 
             <div class="row g-3 cms-content-editor-layout cms-content-editor-layout--page <?php echo $isNew ? 'cms-content-editor-layout--page-new' : 'cms-content-editor-layout--page-existing'; ?>">
                 <div class="col-lg-4 d-flex cms-editor-sidebar-slot">
@@ -388,10 +410,24 @@ $isEnglishEditorView = $editorLocale === 'en';
                                     <h2 class="card-title">Aktionen</h2>
                                 </div>
                                 <div class="card-body d-flex flex-column gap-2">
-                                    <button type="submit" name="_action" value="save" class="btn btn-primary w-100">
-                                        <?= $isNew ? 'Seite erstellen' : 'Speichern' ?>
-                                    </button>
+                                    <?php if ($draftState !== null && $draftState['readable']): ?>
+                                        <?php if (!$hasDraft || $draftState['can_publish']): ?>
+                                            <?php // Nur bei einer öffentlichen Seite „veröffentlicht“ der Klick etwas; private übernehmen die Änderungen bloß. ?>
+                                            <button type="submit" name="save_target" value="publish" class="btn btn-primary w-100" id="pageSaveButton">
+                                                <?= htmlspecialchars($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?>
+                                            </button>
+                                        <?php endif; ?>
+                                        <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary w-100" id="pageDraftButton">
+                                            <?= htmlspecialchars($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?>
+                                        </button>
+                                    <?php else: ?>
+                                        <button type="submit" name="_action" value="save" class="btn btn-primary w-100">
+                                            <?= $isNew ? 'Seite erstellen' : 'Speichern' ?>
+                                        </button>
+                                    <?php endif; ?>
                                     <?php if (!$isNew): ?>
+                                        <?php // Mit Arbeitsfassung zeigte die Vorschau etwas anderes als der Editor; die veröffentlichte Fassung verlinkt der Hinweis darüber. ?>
+                                        <?php if (!$hasDraft): ?>
                                         <div class="d-flex gap-2">
                                             <a href="<?= htmlspecialchars($pagePreviewUrl) ?>"
                                                class="btn btn-outline-secondary w-100" target="_blank" rel="noopener noreferrer" title="Vorschau Deutsch">
@@ -402,6 +438,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                 Vorschau EN
                                             </a>
                                         </div>
+                                        <?php endif; ?>
                                         <div class="border-top pt-2 mt-1">
                                             <button
                                                 type="submit"
@@ -527,7 +564,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                 id="copyPageDeToEnButton"
                                                 form="pageForm"
                                                 formnovalidate
-                                                data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Inhalten überschrieben. Fortfahren?"
+                                                data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Inhalten überschrieben. Ungespeicherte Änderungen im Editor gehen dabei verloren, auch eigene Felder. Fortfahren?"
                                             >DE nach EN kopieren</button>
                                         <?php endif; ?>
                                         <?php if ($aiTranslationEnabled): ?>
@@ -727,7 +764,11 @@ $isEnglishEditorView = $editorLocale === 'en';
                                         <div class="text-secondary">Noch keine gespeicherten Revisionen vorhanden. Beim nächsten inhaltlichen Speichern wird automatisch ein Snapshot angelegt.</div>
                                     <?php else: ?>
                                         <div class="alert alert-info" role="status">
+                                            <?php if ($draftState !== null && $draftState['readable']): ?>
+                                                <?= htmlspecialchars($draftText('revision_scope')) ?>
+                                            <?php else: ?>
                                             Die Ansicht bleibt bewusst read-only: Sie dient dem sicheren Vergleich, ohne versehentlich alte Inhalte direkt zurückzuschreiben. Kleine Zeitmaschine, große Vorsicht. 🕰️
+                                            <?php endif; ?>
                                         </div>
                                         <div class="d-flex flex-column gap-3">
                                             <?php foreach ($pageRevisionItems as $revision): ?>
@@ -786,6 +827,15 @@ $isEnglishEditorView = $editorLocale === 'en';
                                                                 </div>
                                                             <?php endforeach; ?>
                                                         </div>
+                                                    <?php endif; ?>
+                                                    <?php if ($draftState !== null && $draftState['readable'] && (int) ($revision['id'] ?? 0) > 0): ?>
+                                                        <details class="cms-draft-discard mt-3">
+                                                            <summary class="btn btn-sm btn-outline-secondary" aria-label="<?= htmlspecialchars($draftText('button.load_revision') . ': ' . (string) ($revision['created_at_label'] ?? '')) ?>"><?= htmlspecialchars($draftText('button.load_revision')) ?></summary>
+                                                            <div class="cms-draft-discard__confirm">
+                                                                <p class="mb-2"><?= htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')) ?></p>
+                                                                <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?= (int) $revision['id'] ?>" formnovalidate><?= htmlspecialchars($draftText('revision_confirm_button')) ?></button>
+                                                            </div>
+                                                        </details>
                                                     <?php endif; ?>
                                                 </details>
                                             <?php endforeach; ?>

@@ -29,7 +29,7 @@ export function initContentDraft(form, { client }) {
     const preview = document.querySelector('[data-draft-hide]');
     const panel = document.getElementById('contentDraftPanel');
     const info = panel?.querySelector('[data-draft-info]');
-    const revisionButton = document.getElementById('postRevisionDraftButton');
+    const revisionButton = document.querySelector('[data-draft-revision]');
     const compare = panel?.querySelector('[data-draft-compare]');
     const compareBody = panel?.querySelector('[data-draft-compare-body]');
     const labels = Array.from(document.querySelectorAll('[data-draft-label]'));
@@ -46,7 +46,11 @@ export function initContentDraft(form, { client }) {
         compareBody.setAttribute('aria-busy', 'true');
         clearChildren(compareBody);
         compareBody.appendChild(createElement('p', 'mb-0', texts.loading));
-        const result = await client.get('draft_compare', { post_id: form.dataset.postId || '0' });
+        const result = await client.get('draft_compare', {
+            content_type: panel.dataset.contentType || '',
+            content_id: panel.dataset.contentId || '0',
+            content_locale: panel.dataset.contentLocale || '',
+        });
         clearChildren(compareBody);
         compareBody.setAttribute('aria-busy', 'false');
         if (!result.success) {

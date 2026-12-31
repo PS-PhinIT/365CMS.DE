@@ -1276,7 +1276,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             Diese Version wiederherstellen
                         </button>
                         <?php if ($draftState !== null && $draftState['readable']): ?>
-                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
+                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-draft-revision data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
                         <?php endif; ?>
                     </div>
                 </div>

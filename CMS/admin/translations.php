@@ -225,7 +225,7 @@ $sectionPageConfig = [
             }
             if ($type === 'post') {
                 require_once __DIR__ . '/modules/posts/PostsModule.php';
-                $result = (new PostsModule())->copyGermanToEnglish($id, $userId);
+                $result = (new PostsModule())->copyGermanToEnglish($id, $userId, null, true);
             } else {
                 require_once __DIR__ . '/modules/pages/PagesModule.php';
                 $result = (new PagesModule())->copyGermanToEnglish($id, $userId);

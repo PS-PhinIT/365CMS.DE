@@ -72,6 +72,7 @@ final class ContentDraftService
         $this->db = $db ?? Database::instance();
         $this->gate = $gate ?? PublishGate::instance();
         $this->registerProvider(new PostDraftProvider($this->db, $this->gate));
+        $this->registerProvider(new PageDraftProvider($this->db, $this->gate));
     }
 
     public static function getInstance(): self
@@ -102,6 +103,12 @@ final class ContentDraftService
         return $this->providers[$type] ?? null;
     }
 
+    /** Provider für einen Inhalt; dessen Felder können von Inhaltstyp und Sprache abhängen. */
+    public function providerFor(DraftKey $key): ?DraftProvider
+    {
+        return $this->provider($key->type)?->forKey($key);
+    }
+
     // ── Lesen ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -112,7 +119,7 @@ final class ContentDraftService
      */
     public function find(DraftKey $key): ?ContentDraft
     {
-        $provider = $this->available() ? $this->provider($key->type) : null;
+        $provider = $this->available() ? $this->providerFor($key) : null;
         $draft = $provider !== null && !isset($this->finishing[(string) $key]) ? $this->load($provider, $key) : null;
         if ($draft === null || !$draft->readable) {
             return $draft;
@@ -545,7 +552,7 @@ final class ContentDraftService
      */
     private function context(DraftKey $key, int $userId, ?\Closure $can): array
     {
-        $provider = $this->available() ? $this->provider($key->type) : null;
+        $provider = $this->available() ? $this->providerFor($key) : null;
         if ($provider === null) {
             return $this->failure(self::CODE_UNAVAILABLE, 'unavailable');
         }
@@ -795,7 +802,7 @@ final class ContentDraftService
     }
 
     /** @param list<string> $units */
-    private static function unitLabels(array $units): string
+    public static function unitLabels(array $units): string
     {
         return implode(', ', array_map(self::unitLabel(...), $units));
     }

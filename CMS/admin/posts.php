@@ -14,9 +14,7 @@ use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\AI\AiSettingsService;
-use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\Drafts\DraftEditor;
-use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\CoreModuleService;
@@ -221,7 +219,7 @@ function cms_admin_posts_normalize_action(mixed $action): string
     if (str_starts_with($normalizedAction, 'switch_locale:')) {
         $normalizedAction = 'switch_locale';
     }
-    if (preg_match('/^draft_revision:\d+$/', $normalizedAction) === 1) {
+    if (DraftEditor::revisionId($normalizedAction) > 0) {
         $normalizedAction = 'draft_revision';
     }
 
@@ -368,31 +366,13 @@ function cms_admin_posts_reflection_matches_contract(\ReflectionClass $reflectio
 function cms_admin_posts_build_inline_edit_data(object $module, array $post, bool $draftStored = false): array
 {
     $post = cms_admin_posts_sanitize_inline_post($post);
-    foreach (['content', DraftFields::english('content')] as $field) {
-        // Vom Editor nur umgeschriebener Text gilt weiter als unbearbeitet.
-        $untouched = ContentFormFields::untouchedContent($post, $field);
-        if ($untouched !== null) {
-            $post[$field] = $untouched;
-        }
-    }
     $post['id'] = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
     $editorLocale = cms_admin_posts_normalize_editor_locale($post['editor_locale'] ?? ($_GET['lang'] ?? 'de'));
+    [$post, $bothLocales] = $post['id'] > 0
+        ? (new DraftEditor())->formInput(new DraftKey('post', $post['id']), $post, (int) (Auth::instance()->getCurrentUser()->id ?? 0), $editorLocale, $draftStored)
+        : [$post, false];
 
-    // Mit Arbeitsfassung (4.5.0) kommen die Texte der anderen Sprache aus ihr, nicht aus der veröffentlichten Fassung.
-    $draft = $post['id'] > 0 && cms_admin_posts_scalar_string($post[DraftEditor::FIELD_VERSION] ?? '') !== ''
-        ? (new DraftEditor())->fields(new DraftKey('post', $post['id']), (int) (Auth::instance()->getCurrentUser()->id ?? 0)) : null;
-    if ($draft === null) {
-        return $module->formEditData($post, $editorLocale);
-    }
-    if ($draftStored) {
-        return $module->formEditData(array_replace($post, $draft), $editorLocale, true);
-    }
-    foreach (['title', 'slug', 'content', 'excerpt'] as $field) {
-        $field .= $editorLocale === 'en' ? '' : '_en';
-        $post[$field] = $draft[$field] ?? '';
-    }
-
-    return $module->formEditData($post, $editorLocale, true);
+    return $module->formEditData($post, $editorLocale, $bothLocales);
 }
 
 function cms_admin_posts_view_config(object $module, string $view, ?array $overrideEditData = null, string $editorLocale = 'de', ?array $editConflict = null, ?array $saveResult = null, bool $localeSwitch = false): array
@@ -721,7 +701,7 @@ $sectionPageConfig = [
                 $result = match ($postAction) {
                     'copy_de_to_en' => $module->copyGermanToEnglish($id, $userId, $post),
                     'draft_discard' => (new DraftEditor())->discard(new DraftKey('post', $id), $post, $userId),
-                    default => $module->loadRevisionIntoDraft($id, (int) substr($rawPostAction, strlen('draft_revision:')), $userId, $post),
+                    default => $module->loadRevisionIntoDraft($id, DraftEditor::revisionId($rawPostAction), $userId, $post),
                 };
                 if (!empty($result['success'])) {
                     return $result + ['redirect_path' => cms_admin_posts_target_url($id, $postAction === 'copy_de_to_en' ? 'en' : $editorLocale)];

@@ -1,5 +1,6 @@
 /**
- * 365CMS Editor – Bearbeitungssperre und Konfliktwarnung (4.4.0, V50-07) für Beiträge und Seiten.
+ * 365CMS Editor – Bearbeitungssperre und Konfliktwarnung (4.4.0, V50-07) für Beiträge und Seiten. Bei
+ * Inhalten ohne Sperre (`data-ping-seconds="0"`) bleibt es beim Hinweis des Servers (4.5.0).
  *
  * Meldet das Fenster regelmäßig als „in Bearbeitung“ und zeigt, wenn ein anderes Konto den Inhalt hält oder inzwischen
  * gespeichert hat. Verhindert nichts allein: Ob ein Speichern etwas überschreiben würde, prüft immer der Server
@@ -23,7 +24,8 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     }
 
     const type = String(root.dataset.contentType || '');
-    const noun = type === 'page' ? 'diese Seite' : 'diesen Beitrag';
+    const noun = String(root.dataset.contentNoun || 'diesen Inhalt');
+    const locks = root.dataset.pingSeconds !== '0';
     const notice = root.querySelector('[data-edit-guard-notice]');
     const text = root.querySelector('[data-edit-guard-text]');
     const takeover = root.querySelector('[data-edit-guard-takeover]');
@@ -95,7 +97,7 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     }
 
     async function ping(action = 'lock_ping') {
-        if (pinging || submitting) {
+        if (!locks || pinging || submitting) {
             return;
         }
         pinging = true;
@@ -108,7 +110,7 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     }
 
     takeover?.addEventListener('click', async (event) => {
-        // Bei Beiträgen übernimmt die Schaltfläche ohne JavaScript über das Formular.
+        // Ohne JavaScript übernimmt die Schaltfläche über das Formular.
         event.preventDefault();
         takeover.setAttribute('aria-busy', 'true');
         await ping('lock_takeover');
@@ -129,7 +131,7 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
     });
 
     window.addEventListener('pagehide', () => {
-        if (submitting || foreign || typeof navigator.sendBeacon !== 'function') {
+        if (!locks || submitting || foreign || typeof navigator.sendBeacon !== 'function') {
             return;
         }
         const body = new FormData();
@@ -149,7 +151,9 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
             ping();
         }
     });
-    window.setInterval(ping, interval);
+    if (locks) {
+        window.setInterval(ping, interval);
+    }
     root.querySelector('[data-edit-conflict]')?.scrollIntoView({ block: 'nearest' });
 
     /**

@@ -234,6 +234,7 @@ Seit 4.5.0 lassen sich Änderungen an veröffentlichten, geplanten und privaten 
 - **Ungesehene Änderungen:** Stehen in der Arbeitsfassung Änderungen, die dein Editor noch nicht gezeigt oder im Hinweis genannt hat, auch in der anderen Sprache, wird nicht veröffentlicht. Der Editor nennt sie und klappt die Unterschiede auf; der nächste Klick veröffentlicht. Das gilt auch, wenn die Arbeitsfassung ein Feld auf einen Wert zurücksetzt, den dein Editor noch als veröffentlicht kennt. Beim **Verwerfen** gilt dasselbe.
 - **Veröffentlichte Fassung geändert:** Andere Angaben werden still übernommen, auch einzelne eigene Felder. Wurde dasselbe Feld auf beiden Seiten geändert, wählst du zwischen „Arbeitsfassung“ und „Veröffentlichte Fassung“; vorher wird nichts veröffentlicht.
 - **Arbeitsfassung weg:** Hat jemand sie verworfen oder veröffentlicht, während dein Fenster offen war, wählst du je Feld zwischen deiner Eingabe und der gespeicherten Fassung. Vorher wird nichts gespeichert.
+- **Altes Fenster:** Hast du einen Entwurf offen, den inzwischen jemand veröffentlicht hat, sagt die Rückfrage beim Speichern, wenn der Inhalt dadurch offline ginge. Nach **Veröffentlichen** bleibt er nach der Bestätigung veröffentlicht.
 - Eine Auswahl gilt nur für die Werte, die die Rückfrage gezeigt hat. Hat sich einer davon inzwischen geändert oder hast du danach weitergetippt, fragt der Editor noch einmal. Nur „Meine Eingabe“ gilt auch für den weitergetippten Text.
 - **Eigene Felder**, die nur eine andere Rolle bearbeitet, bleiben unverändert erhalten. Hat die Arbeitsfassung eines davon geändert, steht im Vergleich „Weitere Felder geändert“ ohne den Wert. Dasselbe gilt für gelöschte Felder, weil sich ihre Rolle nicht mehr feststellen lässt, auch im Versionsvergleich.
 - Lehnt der Server das Veröffentlichen ab, etwa wegen der Checkliste, bleiben die Eingaben in der Arbeitsfassung.
@@ -265,7 +266,7 @@ Seit 4.4.6 prüfen auch Tabellen, Hub-Sites und ihre Templates, Theme-Menüs, Wi
 | GET | `revisions&post_id=…` | Revisionsliste |
 | GET | `compare&post_id=…&revision_id=…` | Vergleich mit der Vorgängerversion |
 | GET | `token` | frisches CSRF-Token (nur bei gleicher Herkunft) |
-| GET | `draft_compare&post_id=…` | Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0) |
+| GET | `draft_compare&post_id=…` | Arbeitsfassung gegen die veröffentlichte Fassung (4.5.0); andere Inhalte mit `content_type`, `content_id` und `content_locale` |
 | POST | `autosave` | Autosave mit den Formulardaten des Editors |
 | POST | `restore` (`post_id`, `revision_id`, optional `target=draft`) | Version wiederherstellen oder in die Arbeitsfassung laden. Mit `target=draft` gehören `draft_version`, `draft_read` und `edit_session` aus dem Formular dazu; ohne sie ersetzt der Server nichts |
 | POST | `lock_ping`, `lock_takeover`, `lock_release` (`content_type`, `content_id`) | Bearbeitungssperre verlängern, übernehmen, freigeben |

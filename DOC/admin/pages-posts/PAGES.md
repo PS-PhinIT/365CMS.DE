@@ -8,7 +8,8 @@
 Static pages are managed at `/admin/pages` (entry `CMS/admin/pages.php`, logic in `CMS/admin/modules/pages/PagesModule.php`, views `CMS/admin/views/pages/list.php` and `edit.php`). The entry is rendered through the shared section shell (`CMS/admin/partials/section-page-shell.php`) which handles CSRF, flash messages and Post/Redirect/Get.
 
 - Views: `list` (default) and `edit` (`?action=edit&id=<id>`, optional `&lang=en`).
-- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `switch_locale`, `copy_de_to_en`, `workflow`.
+- POST actions: `save`, `delete`/`trash`, `restore`, `delete_permanently`, `empty_trash`, `bulk`, `switch_locale`, `copy_de_to_en`, `draft_discard`, `draft_revision`, `edit_takeover`, `workflow`.
+- Working copies (4.5.0): published, scheduled and private pages can be edited without going live, as for posts ([POSTS.md](POSTS.md#arbeitsfassung)). Pages have no autosave.
 - Bulk actions: `delete`/`trash` (move to trash), `restore`, `delete_permanently`, `publish`, `draft`, `set_category`, `clear_category` (max. 200 IDs per request).
 - Bilingual content: `title`/`title_en`, `slug`/`slug_en`, `content`/`content_en` (Editor.js JSON).
 - Revisions are stored in `cms_page_revisions` and displayed as a field diff in the editor.
@@ -65,15 +66,23 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 
 **Seitenvorlagen:** `PageTemplateService` akzeptiert nur registrierte Vorlagen-IDs und vorhandene PHP-Dateien im Theme-Hauptverzeichnis. Zusatzfelder, einschließlich `array-of-objects` mit höchstens 20 Einträgen, werden vor Datenbankänderungen validiert; ungültige JSON-Werte, nicht erlaubte URLs und ungültige Werte führen zu einem sichtbaren Fehler. Inaktive Panels und Controls sind deaktiviert, damit gleichnamige Felder keine aktiven Werte überschreiben. Nicht gespeicherte Werte bleiben bei Sprachwechsel und Fehleranzeige erhalten; ältere Requests ohne `page_template` bewahren die vorhandene Auswahl und Metadaten.
 
+**Arbeitsfassung (4.5.0):** Änderungen an veröffentlichten, geplanten und privaten Seiten kannst du mit **Als Arbeitsfassung speichern** ablegen, ohne dass Besucher sie sehen; **Änderungen veröffentlichen** übernimmt sie. Schaltflächen, Rückfragen und Vergleich arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#arbeitsfassung). Für Seiten gilt außerdem:
+
+- Zur Arbeitsfassung gehören Seitenvorlage samt Zusatzfeldern, Kategorie, Seitenbild, „Titel ausblenden“ und „Titel im Inhaltsverzeichnis“. Ein geänderter Slug gilt erst nach dem Veröffentlichen; dann entsteht auch die Weiterleitung.
+- Seiten werden nicht automatisch gespeichert. Die Arbeitsfassung entsteht nur mit der Schaltfläche.
+- **In die Arbeitsfassung laden** im Bereich der Versionen übernimmt Titel, Inhalte, Seitenvorlage und eigene Felder einer früheren Version. Alle übrigen Angaben bleiben, auch Slug, Status und Termine.
+- Schreibt der Bereich *Rechtstexte* eine zugeordnete Seite neu, bleibt die Arbeitsfassung bestehen. Hast du denselben Inhalt geändert, fragt der Editor vor dem Veröffentlichen, welcher gilt.
+- Die Seitenliste zeigt das Kennzeichen „Arbeitsfassung“.
+
 **Sprachumschaltung:** Der Button „DE/EN“ sendet `switch_locale:de|en`. Die Seite wird *ohne Speichern* mit den aktuellen Formularwerten in der anderen Sprache neu gerendert, damit keine Eingaben verloren gehen.
 
-**DE → EN kopieren** (`copy_de_to_en`): Übernimmt Titel und Inhalt der deutschen Fassung in die englischen Felder. Editor.js-Block-IDs werden dabei entfernt, damit es keine doppelten IDs gibt. Die Seite muss vorher gespeichert sein.
+**DE → EN kopieren** (`copy_de_to_en`): Übernimmt Titel und Inhalt der deutschen Fassung in die englischen Felder. Editor.js-Block-IDs werden dabei entfernt, damit es keine doppelten IDs gibt. Die Seite muss vorher gespeichert sein. Mit Arbeitsfassung landet die Kopie dort. Seit 4.5.0 wird nicht kopiert, solange eine andere Person die Seite bearbeitet oder wenn jemand die englischen Texte seit dem Öffnen geändert hat; deine Eingaben bleiben stehen.
 
 **Revisionen:** Bei jedem Speichern entsteht ein Eintrag in `cms_page_revisions`. Der Editor zeigt die letzten Revisionen mit Autor, Zeitpunkt, geänderten Feldern und einer Gegenüberstellung „Aktuell / Revision“ (Text-Diff bzw. Block-Zusammenfassung für Editor.js-Inhalte).
 
 **Weiterleitung nach Slug-Änderung:** Seit 4.4.6 entsteht sie nur, wenn die Seite vorher veröffentlicht war. Entwürfe belegen ihre alte Adresse nicht mehr.
 
-**Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite.
+**Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite. „Bearbeitung übernehmen“ geht seit 4.5.0 auch ohne JavaScript, die Eingaben bleiben dabei stehen.
 
 **KI-Helfer (optional):**
 - Übersetzung (`/admin/ai-translate-editorjs`, Token `admin_ai_editorjs_translation`): nur, wenn das Core-Modul `ai_services` aktiv ist.
@@ -85,7 +94,10 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 |---|---|---|
 | `save` | Validiert und speichert, legt Revision an | `/admin/pages?action=edit&id=<id>[&lang=en]` |
 | `switch_locale:<de\|en>` | Rendert den Editor inline in der Zielsprache | keine (Inline-Render) |
-| `copy_de_to_en` | Kopiert DE-Inhalte nach EN | Editor in EN |
+| `copy_de_to_en` | Kopiert DE-Inhalte nach EN, mit Arbeitsfassung in diese | Editor in EN |
+| `draft_discard` | Arbeitsfassung verwerfen (4.5.0) | Editor |
+| `draft_revision:<id>` | Frühere Version in die Arbeitsfassung laden (4.5.0) | Editor |
+| `edit_takeover` | Bearbeitungssperre übernehmen, ohne zu speichern (4.5.0) | keine (Inline-Render) |
 | `delete` / `trash` | Verschiebt die Seite in den Papierkorb | Liste mit vorherigem Statusfilter |
 | `restore` / `delete_permanently` | Papierkorb: wiederherstellen bzw. endgültig löschen (bei verwendeten Inhalten mit Bestätigung) | Liste mit vorherigem Statusfilter |
 | `empty_trash` | Papierkorb der Seiten leeren | `/admin/pages?status=trash` |

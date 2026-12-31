@@ -316,3 +316,25 @@ T::run('Temporäre Datei eines anderen Bereichs in jeder Schreibweise', static f
         $f->uebernimm($antwort['data']);
     }
 });
+
+T::run('Altes Entwurfsfenster, Beitrag inzwischen öffentlich', static function () use ($neu, $anna, $zeile, $pdo): void {
+    $oeffentlich = static fn (int $id) => $pdo->exec("UPDATE cms_posts SET status = 'published', published_at = '2024-02-03 04:05:06', title = 'Fremder Titel' WHERE id = {$id}");
+    // „Veröffentlichen“ bleibt „Veröffentlichen“, auch wenn die Antwort auf die Rückfrage es nicht wiederholt.
+    $id = $neu(['status' => 'draft', 'published_at' => null]);
+    $a = new Fenster($id, $anna);
+    $oeffentlich($id);
+    $a->druecke('Veröffentlichen', ['title' => 'Annas Titel']);
+    T::same(['published', 'Fremder Titel', 'publish'], [$zeile($id)['status'], $zeile($id)['title'], $a->wert('publish_intent_pending')], 'Rückfrage, die Absicht steht im Formular');
+    T::check(!str_contains($a->text(), 'Der Inhalt ist gerade öffentlich.'), 'keine Warnung, denn es bleibt online');
+    $a->druecke('Meine Fassung speichern');
+    T::same(['published', 'Annas Titel'], [$zeile($id)['status'], $zeile($id)['title']], 'bestätigt: weiter öffentlich');
+    // „Speichern“ mit Status „Entwurf“ nimmt den Beitrag offline; die Rückfrage sagt es.
+    $id = $neu(['status' => 'draft', 'published_at' => null]);
+    $a = new Fenster($id, $anna);
+    $oeffentlich($id);
+    $a->druecke('Speichern', ['title' => 'Annas Titel']);
+    T::check($zeile($id)['status'] === 'published' && str_contains($a->text(), 'Der Inhalt ist gerade öffentlich. Speicherst du deine Fassung, bekommt er den Status „Entwurf“ und Besucher sehen ihn nicht mehr.'), 'Rückfrage sagt, dass der Beitrag offline geht');
+    T::same('', $a->wert('publish_intent_pending'), 'keine Absicht erfunden');
+    $a->druecke('Meine Fassung speichern');
+    T::same(['draft', 'Annas Titel'], [$zeile($id)['status'], $zeile($id)['title']], 'wer das liest und bestätigt, bekommt es');
+});

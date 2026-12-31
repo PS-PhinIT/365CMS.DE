@@ -2013,13 +2013,14 @@ class PostsModule
      * Gibt es eine Arbeitsfassung, wird darin kopiert; sonst verschwände das Ergebnis hinter ihr (4.5.0).
      *
      * @param array<string, mixed>|null $post Editorformular (4.5.0): Die Kopie ersetzt nur Texte, die es gezeigt hat
+     * @param bool $keepExcerpt einen vorhandenen englischen Auszug stehen lassen (4.5.0), für „Übersetzung anlegen“ aus der Übersicht
      */
-    public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null): array
+    public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null, bool $keepExcerpt = false): array
     {
-        $direct = fn (): array => $this->writeEnglish($id, null, $userId);
+        $direct = fn (): array => $this->writeEnglish($id, null, $userId, $keepExcerpt);
 
         return $id > 0 && $this->canAccessPost($id)
-            ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, $this->englishTexts(...), $userId, $direct) + ['id' => $id]
+            ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, fn (array $source): ?array => $this->englishTexts($source, $keepExcerpt), $userId, $direct) + ['id' => $id]
             : $direct();
     }
 
@@ -2035,23 +2036,25 @@ class PostsModule
 
     /**
      * @param array<string, mixed> $source deutsche Texte
+     * @param bool $keepExcerpt vorhandener englischer Auszug bleibt
      * @return array{title_en: string, content_en: string, excerpt_en: string}|null null ohne Text
      */
-    private function englishTexts(array $source): ?array
+    private function englishTexts(array $source, bool $keepExcerpt = false): ?array
     {
         $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
         $content = (string) ($source['content'] ?? '');
         $excerpt = $this->sanitizePlainText((string) ($source['excerpt'] ?? ''), 2000);
+        $english = trim((string) ($source[DraftFields::english('excerpt')] ?? ''));
 
         return $title === '' && trim($content) === '' && $excerpt === '' ? null : [
             'title_en' => $title,
             'content_en' => $this->prepareEditorContentForLanguageCopy($content),
-            'excerpt_en' => $excerpt,
+            'excerpt_en' => $keepExcerpt && $english !== '' ? $english : $excerpt,
         ];
     }
 
     /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
-    private function writeEnglish(int $id, ?array $texts, int $userId): array
+    private function writeEnglish(int $id, ?array $texts, int $userId, bool $keepExcerpt = false): array
     {
         if ($id <= 0) {
             return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
@@ -2072,7 +2075,7 @@ class PostsModule
                 return ['success' => false, 'error' => 'Der Beitrag wurde nicht gefunden.'];
             }
 
-            $newData = $this->englishTexts($texts ?? $currentPost);
+            $newData = $this->englishTexts($texts ?? $currentPost, $keepExcerpt);
             if ($newData === null) {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
             }
@@ -3610,25 +3613,7 @@ class PostsModule
             $notes[] = ContentDraftService::text('revision_category');
         }
 
-        $result = (new DraftEditor())->replace($key, $post, $fields, $userId);
-        if (!$result['success']) {
-            return $result;
-        }
-
-        $savedAt = strtotime((string) $revision['created_at']);
-
-        return [
-            'success' => true,
-            'id' => $postId,
-            // Auch wenn die Arbeitsfassung dabei entfällt, zeigt der Editor noch ihren Text und muss neu laden.
-            'unchanged' => $result['draft'] === null && !$result['draft_removed'],
-            'message' => match (true) {
-                $result['draft'] !== null => ContentDraftService::text('revision_loaded', $savedAt !== false ? date('d.m.Y H:i', $savedAt) : (string) $revision['created_at']),
-                $result['draft_removed'] => ContentDraftService::text('revision_removed'),
-                default => (string) $result['message'],
-            },
-            'details' => $notes,
-        ];
+        return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
     }
 
     /**
@@ -3638,9 +3623,7 @@ class PostsModule
      */
     public static function revisionQuestion(array $changes): string
     {
-        $replaced = array_filter($changes, static fn (string $name): bool => in_array(preg_replace('/_en$/', '', $name), self::REVISION_UNITS, true), ARRAY_FILTER_USE_KEY);
-
-        return ContentDraftService::text('revision_confirm') . ($replaced === [] ? '' : ' ' . ContentDraftService::text('revision_replaces', implode(', ', $replaced)));
+        return DraftEditor::revisionQuestion($changes, self::REVISION_UNITS);
     }
 
     /**

@@ -11,6 +11,7 @@ use CMS\Services\SEOService;
 
 \CMS\Bootstrap::instance();
 require_once ABSPATH . 'admin/modules/posts/PostsModule.php';
+require_once ABSPATH . 'admin/modules/pages/PagesModule.php';
 
 final class Fassung
 {
@@ -94,10 +95,31 @@ final class Fassung
         return new DraftKey('post', $id ?? (int) self::db()->lastInsertId());
     }
 
+    /** Veröffentlichte Seite, direkt in die Tabelle geschrieben. */
+    public static function seite(array $anders = []): DraftKey
+    {
+        $n = ++self::$nummer;
+        $slug = (string) ($anders['slug'] ?? "seite-{$n}");
+        $werte = $anders + [
+            'title' => "Seite {$n}", 'title_en' => "Page {$n}", 'slug' => $slug, 'slug_en' => 'en-' . $slug, 'content' => self::text("Alter Text {$n}"), 'content_en' => self::text("Old text {$n}"),
+            'hide_title' => 1, 'featured_image' => '/uploads/alt.png', 'status' => 'published', 'author_id' => (int) self::db()->get_var("SELECT id FROM cms_users WHERE username = 'admin'"), 'category_id' => self::kategorie('microsoft-365'),
+            'meta_title' => 'Alter Metatitel', 'meta_description' => 'Alte Beschreibung', 'page_template' => 'default', 'content_updated_at' => '2024-03-04 05:06:07', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
+        ];
+        self::db()->execute('INSERT INTO cms_pages (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+
+        return new DraftKey('page', (int) self::db()->lastInsertId());
+    }
+
+    /** Veröffentlichter Inhalt eines Typs. */
+    public static function inhalt(string $art, array $anders = []): DraftKey
+    {
+        return $art === 'page' ? self::seite($anders) : self::beitrag($anders);
+    }
+
     /** @return array<string, mixed> */
     public static function zeile(DraftKey $key): array
     {
-        return (array) self::db()->get_row('SELECT * FROM cms_posts WHERE id = ?', [$key->id]);
+        return (array) self::db()->get_row('SELECT * FROM cms_' . ($key->type === 'page' ? 'pages' : 'posts') . ' WHERE id = ?', [$key->id]);
     }
 
     /** @return array<string, mixed>|null */

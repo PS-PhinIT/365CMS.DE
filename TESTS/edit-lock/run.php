@@ -223,9 +223,10 @@ T::run('Rückfrage nennt Termine und weitere Einstellungen', static function () 
     T::check(!str_contains($text, 'Andere Einstellungen') && !str_contains($text, 'Sitemap') && !str_contains($text, 'Schema-Typ'), 'Beitrag: nichts, was nicht abweicht', $text);
 
     $a = $open('pages', $pageId, $anna);
-    $pdo->exec("UPDATE cms_pages SET planned_at = '2031-01-02 09:00:00', category_id = 1 WHERE id = {$pageId}");
-    $text = $frage($save('pages', $a, $anna, ['title' => 'Nur ein Tippfehler', 'slug' => 'x-pages', 'content' => $json('Text'), 'planned_date' => '', 'planned_time' => '']));
-    T::check(str_contains($text, '02.01.2031') && str_contains($text, 'Andere Einstellungen, zum Beispiel Kategorie oder SEO, können ebenfalls abweichen.'), 'Seite: Termin genannt, Hinweis auf das Übrige trotz anderer Unterschiede', $text);
+    $pdo->exec("UPDATE cms_pages SET planned_at = '2031-01-02 09:00:00', category_id = 1, hide_title = 1 WHERE id = {$pageId}");
+    $text = $frage($save('pages', $a, $anna, ['title' => 'Nur ein Tippfehler', 'slug' => 'x-pages', 'content' => $json('Text'), 'planned_date' => '', 'planned_time' => '', 'category_id' => '0']));
+    T::check(str_contains($text, '02.01.2031') && str_contains($text, 'Kategorie') && str_contains($text, 'Titel ausblenden'), 'Seite: Termin, Kategorie und das abgewählte Kästchen genannt', $text);
+    T::check(!str_contains($text, 'Andere Einstellungen') && !str_contains($text, 'Inhaltsverzeichnis'), 'Seite: nichts, was nicht abweicht', $text);
 });
 
 T::run('Ablauf und Wiedervorlage überstehen Konflikt und Ablehnung', static function () use ($site, $pdo, $anna, $row, $adminId, $json): void {
