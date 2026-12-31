@@ -23,6 +23,8 @@ use CMS\Services\EditorJsService;
 $rbIsNew = !empty($rbData['is_new']);
 $rbId = (int) ($rbBlock['id'] ?? 0);
 $rbUsages = (array) ($rbData['usages'] ?? []);
+$rbForeignUsages = (int) ($rbData['foreign_usages'] ?? 0);
+$rbUsageCount = count($rbUsages) + $rbForeignUsages;
 $rbRevisions = (array) ($rbData['revisions'] ?? []);
 $rbEditor = static function (string $name, string $value, string $label): string {
     $content = trim($value);
@@ -93,7 +95,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
         <?php if (!$rbIsNew): ?>
             <div class="card mb-4">
                 <div class="card-header"><h2 class="card-title">Verwendet in</h2></div>
-                <?php if ($rbUsages === []): ?>
+                <?php if ($rbUsageCount === 0): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Noch nirgends eingebunden.</p></div>
                 <?php else: ?>
                     <ul class="list-group list-group-flush">
@@ -107,6 +109,7 @@ $rbEditor = static function (string $name, string $value, string $label): string
                                 <?php endif; ?>
                             </li>
                         <?php endforeach; ?>
+                        <?php if ($rbForeignUsages > 0): ?><li class="list-group-item text-secondary"><?= $rbE(ReusableBlocksModule::foreignNote($rbForeignUsages)) ?></li><?php endif; ?>
                     </ul>
                 <?php endif; ?>
             </div>
@@ -151,8 +154,8 @@ $rbEditor = static function (string $name, string $value, string $label): string
                         <input type="hidden" name="block_id" value="<?= $rbId ?>">
                         <label class="form-check mb-2">
                             <input type="checkbox" class="form-check-input" name="confirmed" value="1" required>
-                            <span class="form-check-label"><?= $rbUsages !== []
-                                ? 'Mir ist klar, dass die Vorlage an ' . count($rbUsages) . ' Stelle(n) verwendet wird und dort danach nichts mehr erscheint.'
+                            <span class="form-check-label"><?= $rbUsageCount > 0
+                                ? 'Mir ist klar, dass die Vorlage an ' . $rbUsageCount . ' Stelle(n) verwendet wird und dort danach nichts mehr erscheint.'
                                 : 'Vorlage samt Verlauf endgültig löschen.' ?></span>
                         </label>
                         <button type="submit" class="btn btn-outline-danger w-100"><i class="ti ti-trash me-1" aria-hidden="true"></i>Löschen</button>

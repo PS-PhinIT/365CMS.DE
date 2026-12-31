@@ -60,3 +60,48 @@ T::run('Unbekannter Block im Browser', static function () use ($mitBlock, $site,
         }
     }
 });
+
+$dreiGleiche = static fn (string $davor): string => (string) json_encode(['time' => 1, 'blocks' => [
+    ['id' => 'absatz0001', 'type' => 'paragraph', 'data' => ['text' => $davor]], ['id' => 'kopf000001', 'type' => 'header', 'data' => ['text' => 'Eins', 'level' => 2]],
+    ['id' => 'fremd00001', 'type' => 'pluginblock', 'data' => ['n' => 7], 'tunes' => ['pluginTune' => ['farbe' => 'rot']]], ['id' => 'fremd00002', 'type' => 'pluginblock', 'data' => ['n' => 7], 'tunes' => ['pluginTune' => ['farbe' => 'blau']]],
+    ['id' => 'fremd00003', 'type' => 'pluginblock', 'data' => ['n' => 7]], ['id' => 'absatz0002', 'type' => 'paragraph', 'data' => ['text' => 'Danach']],
+], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$farben = static fn (string $text): array => array_map(static fn (array $block): string => (string) ($block['tunes']['pluginTune']['farbe'] ?? ''), array_values(array_filter(json_decode($text, true)['blocks'] ?? [], static fn (array $block): bool => $block['type'] === 'pluginblock')));
+
+$je('Gleiche unbekannte Blöcke behalten ihre Zusatzangaben', ['post', 'page', 'content_entry', 'kb_entry', 'post/fr'], static function (string $art) use ($neu, $dreiGleiche, $farben, $anna, $oeffne, $zeile, $textVon): void {
+    $id = $neu($art, [str_contains($art, '/') ? 'content_json' : 'content' => $dreiGleiche('Davor')]);
+    $oeffne($art, $id, $anna)->druecke('Aktualisieren', ['content' => $dreiGleiche('Ergänzt')]);
+    T::same(['rot', 'blau', ''], $farben($textVon($art, $zeile($art, $id))), 'jeder seine');
+});
+
+T::run('Verlauf, Zwischenablage und schmale Bildschirme', static function () use ($neu, $dreiGleiche, $farben, $site, $fassung, $textVon, $pdo): void {
+    $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
+    if ($node === '' || trim((string) @shell_exec(escapeshellarg($node) . ' -e "try{require(\'playwright\');console.log(\'ok\')}catch(e){console.log(\'no\')}" 2>/dev/null')) !== 'ok') {
+        T::info('Browserteil übersprungen: node mit playwright nicht verfügbar');
+
+        return;
+    }
+    $adressen = ['post' => '/admin/posts?action=edit&id=%d', 'page' => '/admin/pages?action=edit&id=%d', 'content_entry' => '/admin/content-entries?type=notiz&action=edit&id=%d', 'post/fr' => '/admin/translations?action=edit&type=post&locale=fr&id=%d'];
+    $inhalte = [];
+    foreach ([['post', 'loeschen'], ['post', 'ausschneiden'], ['content_entry', 'loeschen'], ['content_entry', 'ausschneiden'], ['page', 'loeschen'], ['post/fr', 'ausschneiden']] as [$art, $ablauf]) {
+        $id = $neu($art, [str_contains($art, '/') ? 'content_json' : 'content' => $dreiGleiche('Davor')]);
+        $inhalte[] = [$art, $id, sprintf($adressen[$art], $id), $ablauf];
+    }
+    $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it", "es", "nl"]));');
+    $schmal = array_map(static fn (string $art): array => [$art, sprintf($adressen[$art], $neu($art))], array_keys($adressen));
+    $zeilen = [];
+    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/verlauf.cjs', $site->base, LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD, (string) json_encode($inhalte), (string) json_encode($schmal)])) . ' 2>&1', $zeilen, $code);
+    foreach ($zeilen as $ausgabe) {
+        $ergebnis = json_decode($ausgabe, true);
+        if (isset($ergebnis['label'])) {
+            T::check($ergebnis['ok'] === true, $ergebnis['label'], (string) $ergebnis['detail']);
+        }
+    }
+    T::check($code === 0 && in_array('fertig', $zeilen, true), 'Ablauf vollständig', implode("\n", array_slice($zeilen, -8)));
+    foreach ($inhalte as [$art, $id, , $ablauf]) {
+        $text = $textVon($art, $fassung($art, $id) ?? []);
+        T::check(str_contains($text, 'Davor x') && str_contains($text, '"header"'), "{$art}, {$ablauf}: gespeichert, die Überschrift bleibt eine", $text);
+        T::same(['rot', 'blau', ''], $farben($text), "{$art}, {$ablauf}: unbekannte Blöcke gespeichert");
+    }
+    $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it"]));');
+});

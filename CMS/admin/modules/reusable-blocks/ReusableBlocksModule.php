@@ -15,7 +15,11 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Database;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\Content\Types\ContentEntryService;
+use CMS\Services\ContentEditPermission;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 final class ReusableBlocksModule
@@ -63,6 +67,7 @@ final class ReusableBlocksModule
                 'is_new' => true,
                 'block' => ['id' => 0, 'title' => '', 'content' => '', 'content_en' => null, 'updated_at' => ''],
                 'usages' => [],
+                'foreign_usages' => 0,
                 'revisions' => [],
             ];
         }
@@ -76,7 +81,7 @@ final class ReusableBlocksModule
             'is_new' => false,
             'block' => $block,
             'edit_version' => self::version($block),
-            'usages' => $this->service->usages($id),
+            ...$this->visibleUsages($this->service->usages($id)),
             'revisions' => $this->service->revisions($id),
         ];
     }
@@ -134,10 +139,11 @@ final class ReusableBlocksModule
                     $result['__redirect'] = self::url();
                 } elseif (!empty($result['needs_confirmation'])) {
                     $result['type'] = 'warning';
-                    $result['details'] = array_map(
-                        static fn (array $usage): string => $usage['label'] . ': ' . $usage['title'],
-                        (array) ($result['usages'] ?? [])
-                    );
+                    $visible = $this->visibleUsages((array) ($result['usages'] ?? []));
+                    $result['details'] = [
+                        ...array_map(static fn (array $usage): string => $usage['label'] . ': ' . $usage['title'], $visible['usages']),
+                        ...($visible['foreign_usages'] > 0 ? [self::foreignNote($visible['foreign_usages'])] : []),
+                    ];
                     $result['__redirect'] = self::url(['action' => 'edit', 'id' => $id, 'confirm_delete' => 1]);
                 }
 
@@ -154,6 +160,39 @@ final class ReusableBlocksModule
         }
 
         return ['success' => false, 'error' => 'Unbekannte Aktion.'];
+    }
+
+    /**
+     * Titel und Link nur bei Inhalten, die das Konto bearbeiten darf; von den übrigen nur die Anzahl (4.5.0). Sie können unveröffentlicht
+     * sein. Vorlagen selbst sieht jedes Konto mit Zugang zu dieser Seite.
+     *
+     * @param list<array<string, mixed>> $usages
+     * @return array{usages: list<array<string, mixed>>, foreign_usages: int}
+     */
+    private function visibleUsages(array $usages): array
+    {
+        $visible = array_values(array_filter($usages, static function (array $usage): bool {
+            if ($usage['type'] === ReusableBlockService::CONTENT_TYPE) {
+                return true;
+            }
+            if ($usage['type'] === 'content_entry') {
+                $type = ContentEntryRepository::getInstance()->typeOf($usage['id']);
+                $entry = $type !== null ? ContentEntryRepository::getInstance()->find($type, $usage['id']) : null;
+
+                return $type !== null && $entry !== null && ContentEntryService::canEdit($type, $entry, ContentEditPermission::currentUserId());
+            }
+            $db = Database::instance();
+            $table = ['post' => 'posts', 'page' => 'pages'][$usage['type']] ?? '';
+
+            return $table !== '' && ContentEditPermission::currentUserCanEdit($usage['type'], (int) $db->get_var("SELECT author_id FROM {$db->getPrefix()}{$table} WHERE id = ? LIMIT 1", [$usage['id']]));
+        }));
+
+        return ['usages' => $visible, 'foreign_usages' => count($usages) - count($visible)];
+    }
+
+    public static function foreignNote(int $count): string
+    {
+        return $count === 1 ? (string) __('reusable_blocks.usage.foreign_one') : sprintf((string) __('reusable_blocks.usage.foreign_many'), $count);
     }
 
     /** @param array<string, mixed> $block */

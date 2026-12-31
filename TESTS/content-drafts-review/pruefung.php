@@ -217,7 +217,7 @@ T::run('Abgeschaltete Sprache', static function () use ($neu, $oeffne, $pdo, $si
     T::check(str_contains($folge, 'Sprachen gespeichert.') && preg_match('/In abgeschalteten Sprachen warten noch \d+ Änderungen auf die Freigabe\./', $folge) === 1, 'Abschalten nennt, was noch wartet', $antwort['status'] . ' ' . $antwort['location']);
     [$posts, $pages, $entries, $liste, $sprachen] = $zaehle();
     T::same([false, false, false, false, false], [in_array($ids['post/fr'], $posts, true), in_array($ids['page/fr'], $pages, true), in_array($ids['content_entry/fr'], $entries, true), in_array($ids['post/fr'], $liste, true), in_array('fr', $sprachen, true)], 'abgeschaltet: Zähler, Listen und Dashboard nennen sie nicht');
-    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_content_drafts WHERE locale = 'fr' AND status = 'pending' AND entity_id IN (" . implode(',', $ids) . ')')->fetchColumn(), 'gespeichert bleiben sie');
+    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_content_drafts WHERE locale = 'fr' AND status = 'pending' AND (entity_type, entity_id) IN (" . implode(', ', array_map(static fn (string $art, int $id): string => "('" . explode('/', $art)[0] . "', {$id})", array_keys($ids), $ids)) . ')')->fetchColumn(), 'gespeichert bleiben sie');
     $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it"]));');
     T::check(in_array($ids['page/fr'], $zaehle()[1], true), 'wieder eingeschaltet: warten wieder');
 });

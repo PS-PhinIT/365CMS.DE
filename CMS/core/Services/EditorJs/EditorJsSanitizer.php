@@ -89,7 +89,9 @@ final class EditorJsSanitizer
         $blocks = [];
         foreach (EditorJsContentNormalizer::normalize($json)['blocks'] as $block) {
             $same = array_filter($kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == $block['data']);
-            $clean = $same !== [] ? reset($same) : $this->sanitizeBlock($block);
+            // Zwei Blöcke können dieselben Daten haben: Dann zählt der mit den eingereichten Zusatzangaben.
+            $clean = array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? []))
+                ?? ($same !== [] ? reset($same) : $this->sanitizeBlock($block));
             if ($clean !== null) {
                 $blocks[] = $clean;
             }

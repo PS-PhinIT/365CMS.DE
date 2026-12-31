@@ -21,7 +21,7 @@ Menü: *Bausteine → EditorJS Block Vorlagen* (Profil „Klassisch“) bzw. *Me
 |---|---|
 | Liste | Titel, Sprachen (DE bzw. DE, EN), „Verwendet in“ (Anzahl), Änderungsdatum, Duplizieren; Suche nach Titel |
 | Bearbeiten | Titel (nur intern), Inhalt **Deutsch** und optional **English** im normalen Block-Editor: ohne englische Fassung erscheint auf englischen Seiten die deutsche |
-| Verwendet in | Beiträge, Seiten und andere Vorlagen, die diese Vorlage einbinden, mit Link in den Editor |
+| Verwendet in | Beiträge, Seiten und andere Vorlagen, die diese Vorlage einbinden, mit Link in den Editor. Von Inhalten, die das Konto nicht bearbeiten darf, steht dort nur die Anzahl (4.5.0) |
 | Verlauf | Bei jedem Speichern wird der vorherige Stand gesichert, die letzten 20 Fassungen bleiben; „Wiederherstellen“ macht den aktuellen Stand selbst wieder zur Fassung |
 | Duplizieren | Kopie mit dem Titel „… (Kopie)“, ohne Verlauf und ohne Verwendungen |
 | Löschen | Bestätigung immer nötig; wird die Vorlage verwendet, nennt die Rückfrage die Zahl der Stellen. Danach erscheint dort im Frontend nichts, der Editor zeigt einen Hinweis |
@@ -54,7 +54,7 @@ Im Block gibt es außerdem:
 
 ### Rechte
 
-Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus.
+Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage oder in einem Inhalt, der aus dem Papierkorb veröffentlicht zurückkäme (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus.
 
 | Aktion | Recht |
 |---|---|

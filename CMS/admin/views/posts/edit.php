@@ -345,7 +345,7 @@ $postWorkflowPanel = [
     'author_id' => $postWorkflowAuthorId,
     'is_public' => $isLivePost,
     'form_id' => 'postWorkflowForm',
-    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'post', (int) ($post['id'] ?? 0)),
+    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'post', (int) ($post['id'] ?? 0), false),
     'editor_form_id' => 'postForm',
     'editor_locale' => $editorLocale ?? 'de',
     'variant' => 'panel',
@@ -587,6 +587,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
 
+            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('post', $isNew ? 0 : (int) ($post['id'] ?? 0), $postStoredStatus, $_POST) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 

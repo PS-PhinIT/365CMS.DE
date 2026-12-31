@@ -201,7 +201,7 @@ final class ContentEntryService
         $id = (int) ($existing['id'] ?? 0);
         $currentStatus = (string) ($existing['status'] ?? '');
         if ($currentStatus === ContentStatus::TRASH) {
-            return self::rejected('Der Eintrag liegt im Papierkorb. Stelle ihn zuerst wieder her.');
+            return self::rejected((string) __('content_drafts.entry_in_trash'));
         }
         $text = static fn (string $key): string => is_string($post[$key] ?? null) ? $post[$key] : '';
 

@@ -4,7 +4,8 @@
  *
  * `dienst.php` prüft Rechte, Verlauf, Zähler und Hooks auf der Ebene der Dienste, je Inhaltstyp und Sprache. `editor.php` spielt Einreichen,
  * Freigeben, Zurückgeben, Zurückziehen und die Vorschau-Links über echte Anfragen mit mehreren Konten durch, ohne JavaScript.
- * `pruefung.php` prüft je Inhaltstyp, was die prüfende Person sieht und dass nur das veröffentlicht wird.
+ * `pruefung.php` prüft je Inhaltstyp, was die prüfende Person sieht und dass nur das veröffentlicht wird. `vergleich.php` geht jede Angabe
+ * jeder Blockart durch: Was öffentlich anders aussieht, muss im Vergleich stehen. `randfaelle.php` prüft Beteiligte, Vorlagen und Meldungen.
  */
 
 declare(strict_types=1);
@@ -41,8 +42,10 @@ $pdo->exec("INSERT INTO cms_custom_field_groups (id, name, slug, target_types_js
 $pdo->exec("INSERT INTO cms_custom_fields (group_id, name, field_key, type) VALUES (1000, 'Hinweis', 'hinweis', 'text')");
 
 Teile::dienst($site, __DIR__ . '/dienst.php');
+Teile::dienst($site, __DIR__ . '/vergleich.php');
 
 require __DIR__ . '/editor.php';
 require __DIR__ . '/pruefung.php';
+require __DIR__ . '/randfaelle.php';
 
 T::finish();

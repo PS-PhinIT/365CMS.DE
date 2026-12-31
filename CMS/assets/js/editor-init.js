@@ -334,7 +334,8 @@
         var type = String(source.type || source.tool || '');
 
         type = TOOL_ALIASES[type] || type;
-        if (BLOCK_TOOL_NAMES.indexOf(type) === -1) {
+        // Unbekannte Blöcke bleiben dabei (4.5.0); sonst fehlten sie nach dem Einfügen ohne Hinweis.
+        if (BLOCK_TOOL_NAMES.indexOf(type) === -1 && !isUnknownBlock(source)) {
             return null;
         }
 
@@ -384,7 +385,7 @@
             .map(normalizeCmsClipboardBlock)
             .filter(Boolean)
             .map(function (block) {
-                return normalizeBlock(block);
+                return isKeptBlock(block) ? block : normalizeBlock(block);
             });
 
         return blocks;
@@ -1066,21 +1067,81 @@
         window.setTimeout(resize, 0);
     }
 
-    // Zusatzangaben unbekannter Blöcke: Editor.js gibt im Platzhalter nur Kennung, Art und Daten zurück.
-    var keptBlockTunes = {};
+    // Zusatzangaben unbekannter Blöcke: Editor.js gibt im Platzhalter nur Kennung, Art und Daten zurück. Zwei Blöcke können dieselben Daten
+    // haben, deshalb zählt zuerst die Kennung; ohne eine bekannte gilt, was zuletzt zu Art und Daten stand.
+    var keptBlockTunes = { byId: {}, byData: {} };
 
-    /** Block, den kein Werkzeug kennt, etwa der eines abgeschalteten Plugins: Editor.js zeigt einen Platzhalter und gibt ihn unverändert zurück (4.5.0). */
-    function keepUnknownBlock(block) {
+    function unknownBlockKey(block) {
+        return JSON.stringify([block.type, block.data]);
+    }
+
+    function newBlockId() {
+        var id = '';
+
+        while (id.length < 10) {
+            id += Math.random().toString(36).slice(2);
+        }
+
+        return id.slice(0, 10);
+    }
+
+    /**
+     * Block, den kein Werkzeug kennt, etwa der eines abgeschalteten Plugins: Editor.js zeigt einen Platzhalter und gibt ihn unverändert zurück (4.5.0).
+     *
+     * @param {boolean} [loading] Der Block kommt aus dem gespeicherten Inhalt: Fehlen Zusatzangaben, hat er keine.
+     */
+    function keepUnknownBlock(block, loading) {
         var kept = Object.assign({}, block);
-        var key = JSON.stringify([block.type, block.data]);
+        var key = unknownBlockKey(block);
+        var tunes = block.tunes && typeof block.tunes === 'object' ? block.tunes : null;
+        var idKey;
 
-        if (block.tunes && typeof block.tunes === 'object') {
-            keptBlockTunes[key] = block.tunes;
-        } else if (keptBlockTunes[key]) {
-            kept.tunes = keptBlockTunes[key];
+        if (loading === true && !kept.id) {
+            kept.id = newBlockId();
+        }
+        idKey = kept.id ? kept.id + key : '';
+        if (tunes || loading === true) {
+            keptBlockTunes.byData[key] = tunes;
+            if (idKey !== '') {
+                keptBlockTunes.byId[idKey] = tunes;
+            }
+
+            return kept;
+        }
+        tunes = Object.prototype.hasOwnProperty.call(keptBlockTunes.byId, idKey) ? keptBlockTunes.byId[idKey] : keptBlockTunes.byData[key];
+        if (tunes) {
+            kept.tunes = tunes;
         }
 
         return kept;
+    }
+
+    /** Hat diese Seite den unbekannten Block geladen? Nur dann nimmt ihn auch das Speichern an. */
+    function isKeptBlock(block) {
+        return isUnknownBlock(block) && Object.prototype.hasOwnProperty.call(keptBlockTunes.byData, unknownBlockKey(block));
+    }
+
+    /** Ergebnis von `block.save()` als Block; der Platzhalter eines unbekannten Blocks gibt den Block selbst zurück. */
+    function savedBlock(block) {
+        return Promise.resolve(block.save()).then(function (saved) {
+            var result = saved && typeof saved === 'object' ? saved : {};
+
+            result.type = result.type || result.tool || block.name || '';
+
+            return result.type === 'stub' && isUnknownBlock(result.data) ? keepUnknownBlock(result.data) : result;
+        });
+    }
+
+    /** Block, wie `blocks.insert()` ihn annimmt: ein unbekannter als Platzhalter unter neuer Kennung, seine Zusatzangaben merkt sich die Seite. */
+    function insertableBlock(block) {
+        var kept;
+
+        if (!isUnknownBlock(block)) {
+            return block;
+        }
+        kept = keepUnknownBlock({ id: newBlockId(), type: block.type, data: block.data, tunes: block.tunes || {} });
+
+        return { type: 'stub', data: { title: kept.type, savedData: { id: kept.id, type: kept.type, data: kept.data } } };
     }
 
     function isUnknownBlock(block) {
@@ -2236,8 +2297,11 @@
         };
     }
 
-    /** @param {boolean} [keepUnknown] unbekannte Blöcke behalten; nur für Editoren, deren Speichern sie auch annimmt. Sonst bleibt von ihnen der Text. */
-    function normalizeInitialData(raw, keepUnknown) {
+    /**
+     * @param {boolean} [keepUnknown] unbekannte Blöcke behalten; nur für Editoren, deren Speichern sie auch annimmt. Sonst bleibt von ihnen der Text.
+     * @param {boolean} [loading] `raw` ist der gespeicherte Inhalt, nicht die Ausgabe eines Editors
+     */
+    function normalizeInitialData(raw, keepUnknown, loading) {
         var decoded;
         var value = typeof raw === 'string' ? raw.trim() : raw;
 
@@ -2260,7 +2324,7 @@
                 time: decoded.time || Date.now(),
                 version: decoded.version || VERSION,
                 blocks: decoded.blocks.map(function (block) {
-                    return keepUnknown === true && isUnknownBlock(block) ? keepUnknownBlock(block) : normalizeBlock(block);
+                    return keepUnknown === true && isUnknownBlock(block) ? keepUnknownBlock(block, loading === true) : normalizeBlock(block);
                 })
             };
         }
@@ -2495,7 +2559,7 @@
 
         insertIndex = currentIndex >= 0 ? currentIndex + (shouldReplaceCurrent ? 0 : 1) : undefined;
 
-        blocks.forEach(function (block) {
+        blocks.map(insertableBlock).forEach(function (block) {
             var insertedBlock;
 
             try {
@@ -2663,20 +2727,32 @@
                 return null;
             }
 
-            return Promise.resolve(block.save()).then(function (saved) {
-                saved = saved && typeof saved === 'object' ? saved : {};
-                saved.type = saved.type || saved.tool || block.name || '';
-                return saved;
-            });
+            return savedBlock(block);
         })).then(function (blocks) {
             blocks = blocks.filter(Boolean);
             return blocks.length > 0 ? writeCmsBlocksToClipboard(blocks) : false;
         });
     }
 
+    /** Ausgeschnittene Blöcke entfernen; an ihrer Stelle bleibt wie beim Ausschneiden von Editor.js selbst ein leerer Absatz. */
+    function removeSelectedCmsEditorBlocks(editor, holder) {
+        var indices = getSelectedCmsEditorBlockIndices(holder);
+
+        if (indices.length === 0) {
+            return;
+        }
+        editor.blocks.insert('paragraph', {}, undefined, indices[0], true);
+        indices.reverse().forEach(function (index) {
+            editor.blocks.delete(index + 1);
+        });
+        editor.caret.setToBlock(indices[indices.length - 1], 'start');
+    }
+
     function bindCmsBlockClipboardBehavior(holder, editor) {
         var pasteHandler;
         var keydownHandler;
+        var transferHandler;
+        var transfer;
 
         if (!holder || !editor || holder.dataset.cmsBlockClipboardBound === '1') {
             return function () {};
@@ -2711,29 +2787,50 @@
             );
         };
 
-        keydownHandler = function (event) {
-            var copyShortcut = (event.ctrlKey || event.metaKey) && !event.altKey && String(event.key || '').toLowerCase() === 'c';
-
-            if (!copyShortcut || getSelectedCmsEditorBlockIndices(holder).length === 0) {
+        // Kopieren und Ausschneiden gehen denselben Weg. Editor.js legte sonst den sichtbaren Text samt Menübeschriftungen ab (4.5.0).
+        transfer = function (event, cut) {
+            if (getSelectedCmsEditorBlockIndices(holder).length === 0) {
                 return;
             }
 
             event.preventDefault();
+            event.stopPropagation();
             copySelectedCmsEditorBlocks(editor, holder).then(function (copied) {
                 if (!copied) {
                     throw new Error('Markierte Blöcke konnten nicht kopiert werden.');
                 }
-                showCmsEditorNotice(editor, 'Markierte Blöcke kopiert.', 'success');
+                if (cut) {
+                    removeSelectedCmsEditorBlocks(editor, holder);
+                }
+                showCmsEditorNotice(editor, cut ? 'Markierte Blöcke ausgeschnitten.' : 'Markierte Blöcke kopiert.', 'success');
             }).catch(function (error) {
                 showCmsEditorNotice(editor, error && error.message ? error.message : 'Blöcke konnten nicht kopiert werden.', 'error');
             });
         };
 
+        keydownHandler = function (event) {
+            var key = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey ? String(event.key || '').toLowerCase() : '';
+
+            if (key === 'c' || (key === 'x' && !editor.cmsReadOnly)) {
+                transfer(event, key === 'x');
+            }
+        };
+        // Aus dem Menü des Browsers; Editor.js hört am Dokument darauf. Andere Eingabefelder und das eigene Hilfsfeld bleiben unberührt.
+        transferHandler = function (event) {
+            if (!(event.target && /^(?:INPUT|TEXTAREA)$/.test(event.target.nodeName) && !holder.contains(event.target))) {
+                transfer(event, event.type === 'cut' && !editor.cmsReadOnly);
+            }
+        };
+
         holder.dataset.cmsBlockClipboardBound = '1';
+        document.addEventListener('copy', transferHandler, true);
+        document.addEventListener('cut', transferHandler, true);
         holder.addEventListener('paste', pasteHandler, true);
         holder.addEventListener('keydown', keydownHandler, true);
 
         return function () {
+            document.removeEventListener('copy', transferHandler, true);
+            document.removeEventListener('cut', transferHandler, true);
             holder.removeEventListener('paste', pasteHandler, true);
             holder.removeEventListener('keydown', keydownHandler, true);
             delete holder.dataset.cmsBlockClipboardBound;
@@ -5675,10 +5772,7 @@
                 return Promise.resolve(false);
             }
 
-            return Promise.resolve(this.block.save()).then(function (saved) {
-                var block = saved && typeof saved === 'object' ? saved : {};
-
-                block.type = block.type || block.tool || self.block.name || '';
+            return savedBlock(this.block).then(function (block) {
                 return writeCmsBlocksToClipboard([block]);
             }).then(function (copied) {
                 if (!copied) {
@@ -6350,6 +6444,78 @@
         }
     }
 
+    /** Zeichnet den Stand neu und wartet, bis die Blöcke stehen; das Versprechen von Editor.js löst erst ein, wenn der Browser nichts zu tun hat. */
+    function drawBlocks(blocks, state) {
+        var first = blocks.getBlockByIndex(0);
+        var before = first ? first.holder : null;
+        var timer;
+
+        return Promise.race([blocks.render({ blocks: state }), new Promise(function (resolve) {
+            timer = window.setInterval(function () {
+                var now = blocks.getBlockByIndex(0);
+
+                if (now && now.holder !== before && blocks.getBlocksCount() === state.length) {
+                    resolve();
+                }
+            }, 20);
+        })]).finally(function () {
+            window.clearInterval(timer);
+        });
+    }
+
+    function sameBlockOrder(state, other) {
+        return state.length === other.length && state.every(function (block, index) {
+            return block.id === other[index].id;
+        });
+    }
+
+    /**
+     * Rückgängig und Wiederholen über gelöschte, eingefügte oder verschobene Blöcke hinweg: Das Plugin setzt sie einzeln wieder ein, ohne ihre
+     * Zusatzangaben, und scheitert an Blöcken, die kein Werkzeug kennt. Den ganzen Stand neu zu zeichnen, kann beides (4.5.0).
+     */
+    function redrawChangedBlocks(undo, holder) {
+        var queue = Promise.resolve();
+
+        [['undo', 'canUndo', -1], ['redo', 'canRedo', 1]].forEach(function (step) {
+            var original = undo[step[0]];
+            var run = function () {
+                var target = undo[step[1]]() ? undo.stack[undo.position + step[2]] : null;
+                var index;
+
+                if (!target) {
+                    return undefined;
+                }
+                if (sameBlockOrder(target.state, undo.stack[undo.position].state)) {
+                    return Promise.resolve(original.call(undo)).then(function () {
+                        notifyToolChanged(holder);
+                    });
+                }
+                undo.position += step[2];
+                undo.shouldSaveHistory = false;
+                undo.onUpdate();
+                index = Math.max(0, Math.min(target.index, target.state.length - 1));
+
+                return drawBlocks(undo.blocks, target.state).then(function () {
+                    notifyToolChanged(holder);
+                    undo.setCaretIndex(index, target.caretIndex);
+                });
+            };
+
+            if (typeof original !== 'function' || !Array.isArray(undo.stack)) {
+                return;
+            }
+            // Ein Schritt nach dem anderen: Zwei gleichzeitige Neuzeichnungen brächten die Blöcke durcheinander. Jeder meldet sich selbst,
+            // weil Editor.js beim Neuzeichnen keine Änderungen meldet und das Formular sonst den alten Stand behielte.
+            undo[step[0]] = function () {
+                queue = queue.then(run).catch(function (error) {
+                    logWarn('EditorJS history step failed.', error);
+                });
+
+                return queue;
+            };
+        });
+    }
+
     function initializeEditorPlugins(editor, holder, normalizedData) {
         var UndoPlugin = tryResolvePluginClass('undo');
         var DragDropPlugin = tryResolvePluginClass('dragDrop');
@@ -6370,6 +6536,7 @@
                 if (typeof undoInstance.initialize === 'function') {
                     undoInstance.initialize(normalizedData || { blocks: [] });
                 }
+                redrawChangedBlocks(undoInstance, holder);
                 editor.cmsPlugins.undo = undoInstance;
             } catch (error) {
                 logWarn('EditorJS undo plugin init failed.', error);
@@ -6494,7 +6661,7 @@
             throw new Error('EditorJS UMD core missing.');
         }
 
-        normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true);
+        normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true, true);
         tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);
         holder.dataset.editorState = 'loading';
         holder.setAttribute('role', holder.getAttribute('role') || 'region');

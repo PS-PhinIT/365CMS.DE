@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Database;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
@@ -58,10 +59,12 @@ final class DraftEditor
     public const FIELD_WORKFLOW = 'draft_workflow';
     /** Kommentar für Einreichen, Freigeben und Zurückgeben */
     public const FIELD_COMMENT = 'draft_comment';
+    /** Eingereichter, noch nie veröffentlichter Inhalt: Stand seiner Vorlagen beim Öffnen */
+    public const FIELD_TEMPLATES = 'reviewed_templates';
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
 
-    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_INPUT_SHOWN, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS, self::FIELD_INTENT, self::FIELD_WORKFLOW, self::FIELD_COMMENT];
+    public const FORM_FIELDS = [self::FIELD_VERSION, self::FIELD_TARGET, self::FIELD_PENDING, self::FIELD_CONFIRM, self::FIELD_INPUT_CHOICE, self::FIELD_INPUT_SHOWN, self::FIELD_CHOICE, self::FIELD_CHOICE_SHOWN, self::FIELD_COMPARED, self::FIELD_READ, self::FIELD_CONTROLS, self::FIELD_INTENT, self::FIELD_WORKFLOW, self::FIELD_COMMENT, self::FIELD_TEMPLATES];
 
     public const TARGET_DRAFT = 'draft';
     public const TARGET_PUBLISH = 'publish';
@@ -82,6 +85,8 @@ final class DraftEditor
     private const OWN_KEY = 'content_draft_own';
 
     private readonly ContentDraftService $drafts;
+    /** Stand der Vorlagen, den die Seite nach einer Ablehnung in `changedTemplates()` zeigt */
+    private static ?string $shownTemplates = null;
     /** @var array<string, DraftProvider|null> Bei Einträgen und Sprachfassungen legt jede Anfrage beim Dienst einen neuen an */
     private array $providers = [];
 
@@ -306,12 +311,54 @@ final class DraftEditor
      */
     public function save(DraftKey $key, array $post, int $userId, \Closure $direct): array
     {
-        $result = $this->saveForm($key, self::withIntent($post), $userId, $direct);
+        $post = self::withIntent($post);
+        $result = $this->changedTemplates($key, $post, $userId) ?? $this->saveForm($key, $post, $userId, $direct);
         if (!empty($result['success'])) {
             $this->close($post, ContentDraftService::CODE_CHANGED);
         }
 
         return $result;
+    }
+
+    /**
+     * „Veröffentlichen“ in der Kopfleiste ist bei einem eingereichten Inhalt auch eine Freigabe: Wie dort zählt der Text der Vorlagen,
+     * den das Fenster gezeigt hat.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null
+     */
+    private function changedTemplates(DraftKey $key, array $post, int $userId): ?array
+    {
+        $provider = isset($post[self::FIELD_TEMPLATES]) && EditLockService::targetStatus($post) === ContentStatus::PUBLISHED ? $this->provider($key) : null;
+        $row = $provider?->row($key) ?? [];
+        // Ohne Freigaberecht bleibt der Inhalt eingereicht.
+        if (($row['status'] ?? '') !== ContentStatus::PENDING || !ContentWorkflow::instance()->canReview($provider->workflowType($row), $key->id, $userId)) {
+            return null;
+        }
+        $state = ReusableBlockService::getInstance()->reviewState($key->type, $key->id);
+        if ($state === self::text($post, self::FIELD_TEMPLATES)) {
+            return null;
+        }
+        self::$shownTemplates = $state;
+
+        return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('publish_template')];
+    }
+
+    /**
+     * Verstecktes Feld dazu für das Editorformular; leer, wenn der Inhalt nicht zur Prüfung eingereicht ist. Nach einer anderen Ablehnung
+     * gilt weiter der Stand, den das Fenster beim Öffnen gezeigt hat.
+     *
+     * @param array<array-key, mixed>|null $post abgelehntes Formular
+     */
+    public static function templatesField(string $type, int $id, string $status, ?array $post = null): string
+    {
+        if ($id <= 0 || $status !== ContentStatus::PENDING || !PublishGate::instance()->isActive()) {
+            return '';
+        }
+        $read = is_string($post[self::FIELD_TEMPLATES] ?? null) ? $post[self::FIELD_TEMPLATES] : null;
+        $state = self::$shownTemplates ?? $read ?? ReusableBlockService::getInstance()->reviewState($type, $id, false);
+
+        return '<input type="hidden" name="' . self::FIELD_TEMPLATES . '" value="' . htmlspecialchars($state, ENT_QUOTES, 'UTF-8') . '">';
     }
 
     /**

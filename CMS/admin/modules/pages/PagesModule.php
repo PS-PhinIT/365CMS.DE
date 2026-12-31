@@ -1604,6 +1604,22 @@ class PagesModule
     }
 
     /**
+     * Sammelaktion ohne die Inhalte in `$left`, mit dem Grund dahinter.
+     *
+     * @param list<int> $left
+     * @param list<int> $ids
+     * @return array<string, mixed>
+     */
+    private function bulkWithout(array $left, string $action, array $ids, array $payload, string $note): array
+    {
+        $rest = array_values(array_diff($ids, $left));
+        $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
+        $text = $result['success'] ? 'message' : 'error';
+
+        return ['type' => 'warning', $text => trim($result[$text] . ' ' . $note)] + $result;
+    }
+
+    /**
      * Bulk-Aktion ausführen
      */
     public function bulkAction(string $action, array $ids, array $payload = []): array
@@ -1649,11 +1665,12 @@ class PagesModule
         // Freigabepflicht (4.5.0): Diese Aktionen kennen keine Arbeitsfassung. Veröffentlichtes, das dieses Konto nicht freigeben darf, bleibt.
         $held = $action !== 'publish' ? PublishGate::instance()->heldIds(ContentWorkflow::TYPE_PAGE, $ids) : [];
         if ($held !== []) {
-            $rest = array_values(array_diff($ids, $held));
-            $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
-            $text = $result['success'] ? 'message' : 'error';
+            return $this->bulkWithout($held, $action, $ids, $payload, ContentDraftService::heldNote(count($held)));
+        }
 
-            return ['type' => 'warning', $text => trim($result[$text] . ' ' . ContentDraftService::heldNote(count($held)))] + $result;
+        $changed = $action === 'publish' ? ContentWorkflow::instance()->withChangedTemplates(ContentWorkflow::TYPE_PAGE, $ids, $this->currentUserId()) : [];
+        if ($changed !== []) {
+            return $this->bulkWithout($changed, $action, $ids, $payload, ContentDraftService::text(count($changed) === 1 ? 'bulk_template_one' : 'bulk_template_many', count($changed)));
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));

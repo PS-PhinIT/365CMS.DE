@@ -106,9 +106,10 @@ final class PublishGate
      *
      * @param string $workflowType Typ aus ContentWorkflow oder `content_entry` für Einträge gemischter Inhaltstypen
      * @param list<int> $ids
+     * @param bool $withTrash auch Inhalte im Papierkorb, die beim Wiederherstellen wieder veröffentlicht wären
      * @return list<int> Inhalte, die das Konto nicht ändern darf
      */
-    public function heldIds(string $workflowType, array $ids): array
+    public function heldIds(string $workflowType, array $ids, bool $withTrash = false): array
     {
         if ($workflowType === 'content_entry') {
             $types = [];
@@ -116,14 +117,14 @@ final class PublishGate
                 $types[ContentEntryRepository::getInstance()->typeOf($id)->key ?? ''][] = $id;
             }
 
-            return array_merge([], ...array_map($this->heldIds(...), array_map(strval(...), array_keys($types)), array_values($types)));
+            return array_merge([], ...array_map(fn (int|string $type, array $list): array => $this->heldIds((string) $type, $list, $withTrash), array_keys($types), array_values($types)));
         }
         if ($ids === [] || !$this->isApprovalRequired($workflowType) || !ContentWorkflow::isSupportedType($workflowType)) {
             return [];
         }
 
         // Mit Freigaberecht keine Abfrage; es hängt nicht vom Inhalt ab.
-        return $this->holdsNew($workflowType) ? array_keys(array_filter(ContentWorkflow::instance()->statusMap($workflowType, $ids), ContentStatus::isPublishing(...))) : [];
+        return $this->holdsNew($workflowType) ? array_keys(array_filter(ContentWorkflow::instance()->statusMap($workflowType, $ids, $withTrash), ContentStatus::isPublishing(...))) : [];
     }
 
     /** Darf das angemeldete Konto neue Inhalte dieses Typs nur als Entwurf anlegen, etwa über einen Import? */

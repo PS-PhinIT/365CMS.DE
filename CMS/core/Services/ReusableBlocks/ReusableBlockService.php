@@ -40,6 +40,8 @@ final class ReusableBlockService
     public const MAX_DEPTH = 3;
     public const REVISION_LIMIT = 20;
     public const TITLE_MAX = 150;
+    /** Größte Nummer, die Tabelle und Nutzungsindex aufnehmen (INT UNSIGNED) */
+    private const MAX_ID = 4294967295;
 
     /** Inhaltsarten, deren Verwendungen „Verwendet in“ auflöst. */
     private const USAGE_TABLES = [
@@ -52,6 +54,9 @@ final class ReusableBlockService
     private const SAVE_HOOKS = ['post' => 'cms_after_post_save', 'page' => 'cms_after_page_save', 'content_entry' => 'cms_after_content_entry_save'];
 
     private static ?self $instance = null;
+
+    /** @var array<string, string> zuletzt ermittelter Stand der Vorlagen je Inhalt, siehe `reviewState()` */
+    private array $reviewStates = [];
 
     /** @var list<int> IDs der gerade gerenderten Blöcke (Rekursionsschutz) */
     private static array $renderStack = [];
@@ -102,27 +107,26 @@ final class ReusableBlockService
             if ($content === '' || ($content[0] !== '{' && $content[0] !== '[')) {
                 return [];
             }
-            $decoded = json_decode($content, true, 64);
+            $decoded = json_decode($content, true);
             if (!is_array($decoded)) {
                 return [];
             }
             $content = $decoded;
         }
         $ids = [];
-        self::collectIds($content, $ids, 0);
+        self::collectIds($content, $ids);
 
         return array_keys($ids);
     }
 
     /**
+     * In jeder Tiefe, denn die Website zeigt eine Vorlage auch ganz innen. Begrenzt ist die Tiefe durch das Lesen des JSON.
+     *
      * @param array<mixed> $node
      * @param array<int, true> $ids
      */
-    private static function collectIds(array $node, array &$ids, int $depth): void
+    private static function collectIds(array $node, array &$ids): void
     {
-        if ($depth > 32) {
-            return;
-        }
         if (($node['type'] ?? null) === self::BLOCK_TYPE && is_array($node['data'] ?? null)) {
             $id = self::normalizeId($node['data']['id'] ?? 0);
             if ($id > 0) {
@@ -131,12 +135,12 @@ final class ReusableBlockService
         }
         foreach ($node as $value) {
             if (is_array($value)) {
-                self::collectIds($value, $ids, $depth + 1);
+                self::collectIds($value, $ids);
             } elseif (is_string($value) && $value !== '' && ($value[0] === '{' || $value[0] === '[') && str_contains($value, self::BLOCK_TYPE)) {
                 // Verschachtelte Editor.js-Inhalte, die als JSON-Zeichenkette gespeichert sind (z. B. Spalten-Blöcke).
-                $decoded = json_decode($value, true, 64);
+                $decoded = json_decode($value, true);
                 if (is_array($decoded)) {
-                    self::collectIds($decoded, $ids, $depth + 1);
+                    self::collectIds($decoded, $ids);
                 }
             }
         }
@@ -144,14 +148,9 @@ final class ReusableBlockService
 
     public static function normalizeId(mixed $value): int
     {
-        if (is_int($value)) {
-            return max(0, $value);
-        }
-        if (is_string($value) && preg_match('/^\d{1,10}$/', trim($value)) === 1) {
-            return (int) trim($value);
-        }
+        $id = is_string($value) && preg_match('/^\d{1,10}$/', trim($value)) === 1 ? (int) trim($value) : $value;
 
-        return 0;
+        return is_int($id) && $id > 0 && $id <= self::MAX_ID ? $id : 0;
     }
 
     /**
@@ -218,7 +217,7 @@ final class ReusableBlockService
         if ($json === '') {
             return false;
         }
-        $decoded = json_decode($json, true, 64);
+        $decoded = json_decode($json, true);
 
         return is_array($decoded) && is_array($decoded['blocks'] ?? null) && $decoded['blocks'] !== [];
     }
@@ -438,7 +437,7 @@ final class ReusableBlockService
             return [];
         }
         $json = $locale === 'en' && self::hasBlocks($block['content_en']) ? (string) $block['content_en'] : $block['content'];
-        $decoded = json_decode($json, true, 64);
+        $decoded = json_decode($json, true);
         $blocks = is_array($decoded) && is_array($decoded['blocks'] ?? null) ? $decoded['blocks'] : [];
         $result = [];
         foreach ($blocks as $item) {
@@ -668,14 +667,19 @@ final class ReusableBlockService
             }
         }
         try {
-            $this->db->execute(
-                "DELETE FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id = ?",
-                [$contentType, $contentId]
-            );
-            foreach (array_keys($ids) as $blockId) {
+            $known = array_map(intval(...), $this->db->get_col("SELECT block_id FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id = ?", [$contentType, $contentId]) ?: []);
+            [$added, $gone] = [array_diff(array_keys($ids), $known), array_diff($known, array_keys($ids))];
+            // Erst ergänzen, dann entfernen: Fehlte eine Zeile, gälte die Vorlage als unbenutzt und ließe sich ohne Freigabe ändern (4.5.0).
+            foreach (array_chunk($added, 500) as $list) {
                 $this->db->execute(
-                    "INSERT INTO {$this->prefix}reusable_block_usage (block_id, content_type, content_id) VALUES (?, ?, ?)",
-                    [$blockId, $contentType, $contentId]
+                    "INSERT INTO {$this->prefix}reusable_block_usage (block_id, content_type, content_id) VALUES " . implode(', ', array_fill(0, count($list), '(?, ?, ?)')),
+                    array_merge(...array_map(static fn (int $blockId): array => [$blockId, $contentType, $contentId], $list))
+                );
+            }
+            foreach (array_chunk($gone, 500) as $list) {
+                $this->db->execute(
+                    "DELETE FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id = ? AND block_id IN (" . implode(', ', array_fill(0, count($list), '?')) . ')',
+                    [$contentType, $contentId, ...$list]
                 );
             }
         } catch (\Throwable $e) {
@@ -695,11 +699,6 @@ final class ReusableBlockService
         }
     }
 
-    /**
-     * Alle Inhalte, die den Block direkt oder über andere Blöcke einbinden (ohne die Blöcke selbst).
-     *
-     * @return list<array{type:string,id:int}>
-     */
     /**
      * Wie viele Vorlagen-Ebenen liegen über $blockId (Vorlagen, die ihn – auch mittelbar – einbinden)?
      */
@@ -758,37 +757,64 @@ final class ReusableBlockService
      * Freigabepflicht (4.5.0): Stand aller Vorlagen, die ein Inhalt oder seine Arbeitsfassung einbindet, auch mittelbar. Eine Freigabe
      * veröffentlicht ihren Text mit, deshalb gehört er zu dem, was geprüft wurde.
      *
+     * @param bool $fresh false: Der Stand, den dieselbe Anfrage schon ermittelt hat, genügt. Nur zum Anzeigen, nie zum Vergleichen.
      * @return string 12 Zeichen; leer ohne Freigabepflicht oder ohne Vorlagen
      */
-    public function reviewState(string $contentType, int $contentId): string
+    public function reviewState(string $contentType, int $contentId, bool $fresh = true): string
     {
-        $queue = PublishGate::instance()->isActive() ? [[$contentType, $contentId]] : [];
-        $texts = [];
-        while ($queue !== [] && count($texts) < 500) {
-            foreach ($this->db->get_results("SELECT block_id FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id = ?", array_shift($queue)) ?: [] as $row) {
-                $id = (int) $row->block_id;
-                if (!isset($texts[$id])) {
-                    $texts[$id] = md5($this->combinedContent($id));
-                    $queue[] = [self::CONTENT_TYPE, $id];
-                }
-            }
+        $key = $contentType . ':' . $contentId;
+        if (!$fresh && isset($this->reviewStates[$key])) {
+            return $this->reviewStates[$key];
         }
+        $texts = array_map(static fn (?object $row): string => $row === null ? '' : md5(self::bothLanguages((array) $row)), PublishGate::instance()->isActive() ? $this->includedBlocks($contentType, $contentId) : []);
         ksort($texts);
 
-        return $texts === [] ? '' : substr(md5((string) json_encode($texts)), 0, 12);
+        return $this->reviewStates[$key] = $texts === [] ? '' : substr(md5((string) json_encode($texts)), 0, 12);
     }
 
-    /** Version eines eingereichten Inhalts für „Freigeben“, samt dem Stand seiner Vorlagen (4.5.0). */
-    public function reviewVersion(string $version, string $contentType, int $contentId): string
+    /** Version eines eingereichten Inhalts für „Freigeben“, samt dem Stand seiner Vorlagen (4.5.0). `$fresh` wie bei `reviewState()`. */
+    public function reviewVersion(string $version, string $contentType, int $contentId, bool $fresh = true): string
     {
-        $state = $version !== '' ? $this->reviewState($contentType, $contentId) : '';
+        $state = $version !== '' ? $this->reviewState($contentType, $contentId, $fresh) : '';
 
         return $version . ($state !== '' ? '~' . $state : '');
     }
 
     /**
+     * Wurde seit `$since` eine Vorlage geändert oder gelöscht, die der Inhalt einbindet (4.5.0)? Für Wege, die den Inhalt nicht zeigen.
+     *
+     * @param string $since Zeitpunkt wie in der Datenbank
+     */
+    public function changedSince(string $contentType, int $contentId, string $since): bool
+    {
+        return array_any($this->includedBlocks($contentType, $contentId), static fn (?object $row): bool => $row === null || (string) $row->updated_at >= $since);
+    }
+
+    /**
+     * Vorlagen, die ein Inhalt oder seine Arbeitsfassung einbindet, auch mittelbar. Zwei Abfragen je Ebene, gleich wie viele es sind.
+     *
+     * @return array<int, object|null> Nummer => Zeile; null, wenn es die Vorlage nicht gibt
+     */
+    private function includedBlocks(string $contentType, int $contentId): array
+    {
+        $usage = "SELECT DISTINCT block_id FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id";
+        $level = array_map(intval(...), $this->db->get_col("{$usage} = ?", [$contentType, $contentId]) ?: []);
+        $blocks = [];
+        while ($level !== []) {
+            $blocks += array_fill_keys($level, null);
+            $marks = implode(',', array_fill(0, count($level), '?'));
+            foreach ($this->db->get_results("SELECT * FROM {$this->prefix}reusable_blocks WHERE id IN ({$marks})", $level) ?: [] as $row) {
+                $blocks[(int) $row->id] = $row;
+            }
+            $level = array_values(array_diff(array_map(intval(...), $this->db->get_col("{$usage} IN ({$marks})", [self::CONTENT_TYPE, ...$level]) ?: []), array_keys($blocks)));
+        }
+
+        return $blocks;
+    }
+
+    /**
      * Freigabepflicht (4.5.0): Veröffentlichte Inhalte, die mit dieser Vorlage ihren Text änderten, ohne dass das angemeldete Konto sie
-     * freigeben darf.
+     * freigeben darf. Auch aus dem Papierkorb kämen sie mit dem neuen Text zurück.
      */
     private function heldContents(int $blockId): int
     {
@@ -798,9 +824,14 @@ final class ReusableBlockService
             $ids[$linked['type']][] = $linked['id'];
         }
 
-        return array_sum(array_map(static fn (string $type, array $list): int => count($gate->heldIds($type, $list)), array_keys($ids), $ids));
+        return array_sum(array_map(static fn (string $type, array $list): int => count($gate->heldIds($type, $list, true)), array_keys($ids), $ids));
     }
 
+    /**
+     * Alle Inhalte, die den Block direkt oder über andere Blöcke einbinden (ohne die Blöcke selbst).
+     *
+     * @return list<array{type:string,id:int}>
+     */
     public function linkedContent(int $blockId): array
     {
         $result = [];
@@ -906,14 +937,15 @@ final class ReusableBlockService
     private function combinedContent(int $id): string
     {
         $block = $this->find($id);
-        if ($block === null) {
-            return '';
-        }
 
-        return (string) json_encode([
-            json_decode($block['content'], true, 64),
-            json_decode((string) ($block['content_en'] ?? ''), true, 64),
-        ], JSON_UNESCAPED_UNICODE);
+        return $block !== null ? self::bothLanguages($block) : '';
+    }
+
+    /** @param array<string, mixed> $block */
+    private static function bothLanguages(array $block): string
+    {
+        // Als Zeichenketten: Neu verschachtelt läge ein sehr tiefer Inhalt jenseits dessen, was sich wieder lesen lässt.
+        return (string) json_encode([$block['content'], (string) ($block['content_en'] ?? '')], JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     public static function cleanTitle(string $title): string

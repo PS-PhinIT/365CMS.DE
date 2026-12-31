@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content;
 
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Translation\EditorJsTextMap;
@@ -91,18 +93,23 @@ final class ContentFormFields
 
     /**
      * Geladener Editor.js-Inhalt, wenn ihn laut Formular niemand bearbeitet hat: Der Editor schreibt älteren Text schon beim Öffnen um.
-     * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren.
+     * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren. Ohne JavaScript meldet das Formular nichts:
+     * Dann gilt der Inhalt als unbearbeitet, wenn es genau das zurückschickt, was die Ansicht aus dem geladenen gemacht hat.
      *
      * @param array<string, mixed> $post
      * @return string|null null, wenn die Eingabe gilt
      */
     public static function untouchedContent(array $post, string $field): ?string
     {
-        $original = $post[$field . '_original'] ?? null;
+        [$original, $input] = [$post[$field . '_original'] ?? null, $post[$field] ?? null];
+        if (!is_string($original) || !is_string($input)) {
+            return null;
+        }
+        $untouched = ($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1'
+            ? self::plainText($input) === self::plainText($original)
+            : trim($original) !== '' && EditorJsBlockIdentity::same($input, (string) json_encode(EditorJsContentNormalizer::normalize($original)));
 
-        return ($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1' && is_string($original) && is_string($post[$field] ?? null) && self::plainText($post[$field]) === self::plainText($original)
-            ? $original
-            : null;
+        return $untouched ? $original : null;
     }
 
     /** Reiner Text ohne Leerraum, aus HTML oder einem Editor.js-Dokument; Bildbeschreibungen zählen mit, der Editor macht daraus Bildunterschriften. */

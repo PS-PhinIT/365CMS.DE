@@ -53,7 +53,7 @@ $workflowPanel = [
     'type' => $ceType->key, 'id' => $ceId, 'status' => $ceStatus, 'author_id' => (int) ($ceEntry['author_id'] ?? 0), 'is_public' => (bool) $ceData['is_public'],
     'form_id' => 'entryWorkflowForm', 'editor_form_id' => 'entryForm', 'variant' => 'section',
     // Nach einem Konflikt stehen im Formular die Eingaben zum alten Stand: Dieser bleibt der geprüfte.
-    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''), 'content_entry', $ceId),
+    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''), 'content_entry', $ceId, false),
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
 // Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
@@ -89,6 +89,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
     <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('content_entry', $ceId, (string) ($ceData['stored']['status'] ?? ''), $_POST) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>

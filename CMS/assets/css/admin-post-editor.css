@@ -209,7 +209,9 @@ body.admin-body:has(.cms-post-editor-page) .cms-topbar__cta {
 
 .cms-editor-langs {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 0.125rem;
+    max-width: 100%;
 }
 
 .cms-editor-langs__link {

@@ -89,7 +89,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
             <?php $alertData = $alert; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
         <?php endif; ?>
         <?php if ($data['outdated']): ?>
-            <div class="alert alert-warning" role="status">Der deutsche Text wurde nach dieser Übersetzung geändert. Speichern bestätigt, dass die Übersetzung wieder dazu passt.</div>
+            <div class="alert alert-warning" role="status"><?= $trE($draftText('translation_outdated')) ?></div>
         <?php endif; ?>
         <?php if ($trLocked): ?>
             <div class="alert alert-info" role="status">Diese Fassung ist veröffentlicht. Zum Ändern brauchst du das Freigaberecht.</div>
