@@ -22,6 +22,9 @@ namespace CMS\Services\Content;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\PostRevisionService;
 
 if (!defined('ABSPATH')) {
@@ -67,6 +70,12 @@ final class EditLockService
         'title' => 'Titel', 'title_en' => 'Englischer Titel', 'slug' => 'Slug', 'slug_en' => 'Englischer Slug',
         'excerpt' => 'Kurzfassung', 'excerpt_en' => 'Englische Kurzfassung', 'meta_title' => 'Meta-Titel', 'meta_description' => 'Meta-Beschreibung',
         'featured_image' => 'Beitragsbild', 'tags' => 'Tags', 'author_display_name' => 'Autorenname im Artikel', 'author_display_url' => 'Website des Autors',
+    ];
+
+    /** Termine der Gegenüberstellung: Spalte => Anfang der Feldnamen im Formular und Text in `content_drafts` */
+    private const COMPARE_DATES = [
+        'published_at' => ['publish', 'control.publish_date'], 'planned_at' => ['planned', 'control.planned_date'], 'content_updated_at' => ['content_updated', 'field.content_updated'],
+        'expires_at' => ['expires', 'field.expires'], 'review_due_at' => ['review_due', 'field.review_due_date'],
     ];
 
     private static ?self $instance = null;
@@ -373,11 +382,12 @@ final class EditLockService
      * oder Status und Termine haben sich auf beiden Seiten geändert. Texte sind hier kein Grund, die gleicht ContentDraftService ab.
      * Bestätigt ist nur, was die Rückfrage genannt hat.
      *
-     * @param array<string,mixed> $post nach der Antwort mit FIELD_CONFIRM; dann geht die Bearbeitung auf dieses Konto über
+     * @param array<string,mixed> $post leer ohne Editorfenster; nach der Antwort mit FIELD_CONFIRM, dann geht die Bearbeitung auf dieses Konto über
      * @param list<array{label:string,stored:string,mine:string}> $controls strittige Angaben zu Status und Terminen
+     * @param bool $saving false, wenn die abgelehnte Aktion die Eingaben gar nicht speichern sollte
      * @return array<string,mixed>|null der Konflikt wie bei guardedSave() oder null
      */
-    public function draftConflict(string $type, int $id, array $post, int $userId, array $controls = []): ?array
+    public function draftConflict(string $type, int $id, array $post, int $userId, array $controls = [], bool $saving = true): ?array
     {
         $lock = $this->acquire($type, $id, $userId);
         $foreign = $lock['state'] === 'foreign';
@@ -399,6 +409,9 @@ final class EditLockService
         if ($controls === []) {
             $result = $this->conflict($type, $id, $post, '', $current, false, $lock);
             $result['edit_conflict']['confirm'] = $current . '+lock';
+            if (!$saving) {
+                $result['error'] = sprintf('Nicht ausgeführt: %s bearbeitet %s gerade.', $lock['name'], $type === self::TYPE_PAGE ? 'diese Seite' : 'diesen Beitrag') . ($post !== [] ? ' Deine Eingaben stehen unverändert im Editor.' : '');
+            }
 
             return $result;
         }
@@ -450,16 +463,17 @@ final class EditLockService
                 'changed_at' => $who['at'],
                 'lock' => $lock,
                 'current_version' => $current,
-                'comparison' => $changed ? $comparison ?? $this->compare($type, $id, $post, $locale) : ['fields' => [], 'content' => null],
+                'comparison' => $changed ? ($comparison ?? $this->compare($type, $id, $post, $locale)) + ['complete' => true] : ['fields' => [], 'content' => null, 'complete' => true],
             ],
         ];
     }
 
     /**
-     * Gegenüberstellung: gespeicherter Stand → eigene Eingaben.
+     * Gegenüberstellung: gespeicherter Stand → eigene Eingaben. „Meine Fassung speichern“ ersetzt alles davon; `complete` sagt, ob sie jede
+     * Angabe nennt, sonst weist die Ansicht darauf hin.
      *
      * @param array<string,mixed> $post
-     * @return array{fields:list<array{label:string,segments:list<array{op:string,text:string}>}>,content:array<string,mixed>|null}
+     * @return array{fields:list<array{label:string,segments:list<array{op:string,text:string}>}>,content:array<string,mixed>|null,complete:bool}
      */
     private function compare(string $type, int $id, array $post, string $locale): array
     {
@@ -500,11 +514,72 @@ final class EditLockService
             $fields[] = ['label' => $change['label'], 'segments' => $diff->diffText($change['before'], $change['after'])];
         }
 
+        $settings = $this->compareSettings($type, $id, $post);
+        array_push($fields, ...$this->compareDates($row, $post), ...$settings ?? []);
+
         $column = $locale === 'en' ? 'content_en' : 'content';
         $content = $diff->diffEditorContent((string) ($row[$column] ?? ''), is_scalar($post[$column] ?? null) ? (string) $post[$column] : '');
         $hasContentChanges = $content['stats']['added'] + $content['stats']['removed'] + $content['stats']['changed'] > 0;
 
-        return ['fields' => $fields, 'content' => $hasContentChanges ? $content : null];
+        return ['fields' => $fields, 'content' => $hasContentChanges ? $content : null, 'complete' => $settings !== null];
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $post
+     * @return list<array{label:string,segments:list<array{op:string,text:string}>}>
+     */
+    private function compareDates(array $row, array $post): array
+    {
+        $fields = [];
+        foreach (self::COMPARE_DATES as $column => [$prefix, $label]) {
+            $day = self::text($post, $prefix . '_date');
+            // Ein leeres Veröffentlichungsdatum heißt „unverändert“.
+            if (!array_key_exists($column, $row) || !array_key_exists($prefix . '_date', $post) || ($day === '' && $prefix === 'publish')) {
+                continue;
+            }
+            $format = $prefix === 'review_due' ? 'd.m.Y' : 'd.m.Y H:i';
+            $show = static function (string $day, string $time) use ($format): string {
+                $moment = $day !== '' ? strtotime(trim($day . ' ' . $time)) : false;
+
+                return $moment !== false ? date($format, $moment) : $day;
+            };
+            [$stored, $mine] = [$show(...ContentFormFields::splitDateTime($row[$column])), $show($day, self::text($post, $prefix . '_time'))];
+            if ($stored !== $mine) {
+                $fields[] = ['label' => ContentDraftService::text($label), 'segments' => PostRevisionService::getInstance()->diffText($stored, $mine)];
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * Übrige Einstellungen wie Kategorien und SEO-Angaben, soweit das Formular sie schickt.
+     *
+     * @param array<string,mixed> $post
+     * @return list<array{label:string,segments:list<array{op:string,text:string}>}>|null null, wenn sich der Inhaltstyp nicht so weit vergleichen lässt
+     */
+    private function compareSettings(string $type, int $id, array $post): ?array
+    {
+        $provider = ContentDraftService::getInstance()->provider($type);
+        $stored = $provider?->currentFields(new DraftKey($type, $id));
+        if ($provider === null || $stored === null) {
+            return null;
+        }
+        $input = $provider->formFields($post);
+        $listed = self::COMPARE_FIELDS + ['custom_fields' => '', 'content_updated' => '', 'expires' => '', 'review_due_date' => ''];
+        $fields = [];
+        foreach (array_diff_key(DraftFields::units($provider), $listed) as $name => $unit) {
+            $mine = DraftFields::pick($unit['fields'], $input, $stored);
+            if ($unit['group'] !== 'shared' || array_intersect_key($post, array_flip($unit['fields'])) === [] || DraftFields::same($provider, $unit['fields'], $mine, $stored)) {
+                continue;
+            }
+            $before = DraftFields::pick($unit['fields'], $stored, []);
+            [$old, $new] = [$provider->describe($name, $before), $provider->describe($name, $mine, $before)];
+            $fields[] = ['label' => ContentDraftService::unitLabel($name), 'segments' => $old === $new ? [['op' => 'eq', 'text' => ContentDraftService::text('diff.formal')]] : PostRevisionService::getInstance()->diffText($old, $new)];
+        }
+
+        return $fields;
     }
 
     // ── Hilfen ─────────────────────────────────────────────────────────────

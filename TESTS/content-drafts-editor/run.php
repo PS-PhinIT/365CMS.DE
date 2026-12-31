@@ -599,12 +599,13 @@ T::run('Gelöschte Kategorie, abgelaufener Inhalt', static function () use ($neu
 
     $pdo->exec("UPDATE cms_posts SET status = 'draft', expires_at = NULL WHERE id = {$id}");
     $f = new Fenster($id, $anna);
-    T::same(['Übernehmen und als Entwurf speichern', 'Arbeitsfassung speichern'], $f->kopf(), 'Schaltflächen nach Ablauf');
+    T::same(['Änderungen übernehmen', 'Arbeitsfassung speichern'], $f->kopf(), 'Schaltflächen nach Ablauf');
     T::same('Mit Kategorie', $f->wert('title'), 'Fassung ist noch da');
     $auto = $f->autosave(['excerpt' => 'Nach Ablauf']);
     T::same(['draft', 'Nach Ablauf'], [$auto['data']['mode'] ?? '', $fassung($id)['felder']['excerpt']], 'Autosave bleibt in der Fassung');
     $f->uebernimm($auto['data']);
-    $f->druecke('Übernehmen und als Entwurf speichern', ['excerpt' => 'Nach Ablauf']);
+    T::check(str_contains($f->text(), 'Beim Übernehmen gilt der Status, der im Editor steht.'), 'Hinweis nennt den Status, der dann gilt');
+    $f->druecke('Änderungen übernehmen', ['excerpt' => 'Nach Ablauf']);
     T::same(['draft', 'Mit Kategorie', 'Nach Ablauf', (string) $kategorie, null], [$zeile($id)['status'], $zeile($id)['title'], $zeile($id)['excerpt'], (string) $zeile($id)['category_id'], $fassung($id)], 'übernommen, nichts öffentlich');
 });
 
@@ -697,6 +698,8 @@ T::run('T450-25: Skript in Titel und Block', static function () use ($neu, $anna
 require __DIR__ . '/fremde-staende.php';
 require __DIR__ . '/mehrere-fenster.php';
 require __DIR__ . '/rueckfragen.php';
+require __DIR__ . '/zu-zweit.php';
+require __DIR__ . '/stehende-eingaben.php';
 
 T::run('Rechte', static function () use ($neu, $anna, $site, $zeile, $fassung): void {
     $id = $neu();
@@ -741,12 +744,20 @@ T::run('Englische Verwaltung', static function () use ($neu, $anna, $pdo, $site)
         $f->druecke($f->kopf()[1], ['title' => 'English admin']);
         T::same(['Publish changes', 'Save working copy'], $f->kopf(), 'mit Fassung');
         T::check(!str_contains(explode('</section>', explode('id="contentDraftPanel"', $f->html)[1] ?? '')[0], 'Arbeitsfassung'), 'Hinweis ohne deutsche Reste');
+        preg_match('/<button[^>]*id="postRevisionDraftButton"[^>]*>/', $f->html, $knopf);
+        preg_match_all('/data-(confirm-text|confirm-unsaved|confirm-cancel|confirm-label|loading)="([^"]*)"/', $knopf[0] ?? '', $texte);
+        T::same(['The texts of this version replace the texts of the working copy. The published version stays unchanged. These changes in the working copy may be lost: Title.', 'Unsaved changes in the editor are lost.', 'Cancel', 'Loading version …', 'Yes, load'],
+            array_values(array_replace(array_flip(['confirm-text', 'confirm-unsaved', 'confirm-cancel', 'loading', 'confirm-label']), array_combine($texte[1], $texte[2]))), 'Rückfrage beim Laden einer Version ganz auf Englisch');
+        $f->druecke('Publish changes');
+        $version = (string) $pdo->query("SELECT MIN(id) FROM cms_post_revisions WHERE post_id = {$id}")->fetchColumn();
+        $antwort = $f->api('restore', ['revision_id' => $version, 'target' => 'draft', 'draft_version' => $f->wert('draft_version'), 'draft_read' => $f->wert('draft_read')]);
+        T::check(preg_match('/^Version from \d\d\.\d\d\.\d{4} \d\d:\d\d loaded into the working copy\./', (string) ($antwort['data']['message'] ?? '')) === 1, 'Meldung ohne „Uhr“', json_encode($antwort['data']));
     } finally {
         $sprache('de');
     }
 });
 
-T::run('Bedienung im Browser', static function () use ($neu, $anna, $pdo, $site): void {
+T::run('Bedienung im Browser', static function () use ($neu, $anna, $bernd, $pdo, $site): void {
     $node = trim((string) @shell_exec('command -v node 2>/dev/null'));
     $probe = $node !== '' ? trim((string) @shell_exec(escapeshellarg($node) . ' -e "try{require(\'playwright\');console.log(\'ok\')}catch(e){console.log(\'no\')}" 2>/dev/null')) : '';
     if ($probe !== 'ok') {
@@ -757,7 +768,9 @@ T::run('Bedienung im Browser', static function () use ($neu, $anna, $pdo, $site)
     $konflikt = $neu();
     (new Fenster($konflikt, $anna))->druecke('Als Arbeitsfassung speichern', ['title' => 'Titel der Fassung']);
     $pdo->exec("UPDATE cms_posts SET title = 'Titel live' WHERE id = {$konflikt}");
-    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base, LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD, (string) $neu(), (string) $neu(), (string) $konflikt, (string) $neu(['content' => '<p>Alt <b>importiert</b></p><h2>Kapitel</h2><ul><li>Eins</li></ul>', 'post_template' => null]), (string) getenv('CMS_TEST_SHOTS')])) . ' 2>&1', $zeilen, $code);
+    $gesperrt = $neu();
+    new Fenster($gesperrt, $bernd);
+    exec(implode(' ', array_map(escapeshellarg(...), [$node, __DIR__ . '/browser.cjs', $site->base, LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD, (string) $neu(), (string) $neu(), (string) $konflikt, (string) $neu(['content' => '<p>Alt <b>importiert</b></p><h2>Kapitel</h2><ul><li>Eins</li></ul>', 'post_template' => null]), (string) $gesperrt, (string) getenv('CMS_TEST_SHOTS')])) . ' 2>&1', $zeilen, $code);
     $fertig = false;
     foreach ($zeilen as $zeile) {
         $ergebnis = json_decode($zeile, true);

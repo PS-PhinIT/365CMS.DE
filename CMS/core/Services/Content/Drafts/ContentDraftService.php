@@ -138,6 +138,17 @@ final class ContentDraftService
     }
 
     /**
+     * Inhalte, deren Arbeitsfassung eigenen englischen Text enthält, für die Übersetzungsübersicht.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function withEnglishText(string $type, array $ids): array
+    {
+        return $ids !== [] && $this->available() ? $this->repository()->withEnglishText($type, $ids) : [];
+    }
+
+    /**
      * Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung, nach dem stillen Abgleich.
      *
      * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos; ohne Angabe die des angemeldeten
@@ -188,13 +199,14 @@ final class ContentDraftService
      *        `$knownVersion`: Nur was davon abweicht, zählt als eigene Änderung
      * @param array<string, array{string, string}> $choices Einheit => `draft` (Wert der Arbeitsfassung behalten) oder `published`
      *        (veröffentlichten übernehmen) und die Angabe `shown` aus `compare()`; gilt nur, wenn beide Werte noch dieselben sind
+     * @param array<string, string> $own Prüfsummen der Werte, die diese Person zuletzt selbst gesichert hat
      * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
      *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
      *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
      */
-    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = []): array
+    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = []): array
     {
-        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices): array {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices, $own): array {
             // Eine vorhandene Fassung lässt sich weiter bearbeiten, wenn der Inhalt inzwischen abgelaufen ist.
             if ($draft === null && !$provider->supports($key, $row)) {
                 return $this->failure(self::CODE_UNAVAILABLE, 'unsupported');
@@ -208,8 +220,8 @@ final class ContentDraftService
             foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
                 [$choice, $shown] = $choices[$name];
                 // „Veröffentlichte Fassung“ verwirft die gezeigte Arbeitsfassung, nicht einen Text, der erst danach ins Feld kam.
-                $own = DraftFields::pick($unit['fields'], $provider->completeInput($fields, $current['fields']), $current['fields']);
-                $typed = $choice === 'published' && !DraftFields::same($provider, $unit['fields'], $own, $current['fields']) && !DraftFields::same($provider, $unit['fields'], $own, $published);
+                $input = DraftFields::pick($unit['fields'], $provider->completeInput($fields, $current['fields']), $current['fields']);
+                $typed = $choice === 'published' && !DraftFields::same($provider, $unit['fields'], $input, $current['fields']) && !DraftFields::same($provider, $unit['fields'], $input, $published);
                 if ($typed || !in_array($choice, ['draft', 'published'], true) || $shown !== DraftFields::shown($provider, $key, $unit, $current['fields'], $published)) {
                     $dropped[] = $name;
                     continue;
@@ -226,7 +238,7 @@ final class ContentDraftService
             $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
             $fields = $provider->completeInput($fields, $current['fields']);
             $input = $read !== null
-                ? DraftFields::mergeRead($provider, $key, $units, $current['fields'], $fields, $read, $published)
+                ? DraftFields::mergeRead($provider, $key, $units, $current['fields'], $fields, $read, $published, $own)
                 : $this->mergeInput($provider, $key, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
             $version = DraftFields::version($provider, $key, $current['fields']);
             if ($input['conflicts'] !== [] && ($confirmedVersion === '' || !in_array($confirmedVersion, [$version, $draft?->version], true))) {

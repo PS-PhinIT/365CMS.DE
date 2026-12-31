@@ -2,7 +2,7 @@
  * Browserteil von content-drafts-editor: der ganze Weg einer Arbeitsfassung mit JavaScript, dazu Tastatur, schmale Breiten,
  * helles und dunkles Design und ohne JavaScript. run.php startet die Installation und wertet die Ausgabe aus (eine JSON-Zeile je Prüfung).
  *
- * Aufruf: node browser.cjs <Basis-URL> <Name> <Kennwort> <Beitrag> <zweiter Beitrag> <Beitrag mit Rückfrage> <älterer Beitrag mit HTML> [Ordner für Bilder]
+ * Aufruf: node browser.cjs <Basis-URL> <Name> <Kennwort> <Beitrag> <zweiter Beitrag> <Beitrag mit Rückfrage> <älterer Beitrag mit HTML> <von anderem Konto geöffneter Beitrag> [Ordner für Bilder]
  * CMS_TEST_AXE: Pfad zu axe.min.js; ohne ihn entfällt die Prüfung der Barrierefreiheit.
  */
 'use strict';
@@ -10,7 +10,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 
-const [base, user, password, first, second, conflicted, old, shots] = process.argv.slice(2);
+const [base, user, password, first, second, conflicted, old, locked, shots] = process.argv.slice(2);
 const check = (ok, label, detail = '') => console.log(JSON.stringify({ ok: Boolean(ok), label, detail: String(detail) }));
 const axePath = process.env.CMS_TEST_AXE || '';
 const axeSource = axePath && fs.existsSync(axePath) ? fs.readFileSync(axePath, 'utf8') : '';
@@ -224,11 +224,21 @@ const editorReady = (page) => page.locator('#editorjs_wrap .cms-editorjs-paragra
     await page.keyboard.press('Escape');
     await page.fill(TITLE, 'Weitergetippt');
     check((await autosave()).success && await page.locator('#contentDraftPanel').isVisible(), 'nach dem Laden ohne Unterschied sichert der Editor weiter');
+    // Die Arbeitsfassung entstand erst durch das automatische Speichern; die Rückfrage zum direkten Wiederherstellen nennt sie trotzdem.
+    await chooseRevision('first');
+    check(await page.locator('#postRevisionRestoreDraftNote').isHidden(), 'Laden in die Arbeitsfassung: kein Hinweis, dass sie bleibt');
+    await page.click('#postRevisionRestoreCancel');
+    await page.click('#postRevisionRestoreButton');
+    check(await page.locator('#postRevisionRestoreDraftNote').isVisible(), 'direkt wiederherstellen: Die Arbeitsfassung bleibt bestehen');
+    await page.keyboard.press('Escape');
     await chooseRevision('first');
     await submit(page, () => page.click('#postRevisionRestoreConfirmButton'));
     await editorReady(page);
     check(await page.locator('#contentDraftPanel').isHidden() && await page.inputValue(TITLE) === 'Neuer Stand', 'entfällt die Arbeitsfassung, zeigt der Editor den Beitrag', await page.inputValue(TITLE));
+    // Alle Texte der Rückfrage kommen von der Schaltfläche, also in der Sprache der Verwaltung.
+    await page.evaluate(() => Object.assign(document.getElementById('postRevisionDraftButton').dataset, { confirmUnsaved: 'unsaved-text', confirmCancel: 'cancel-text' }));
     await chooseRevision('last');
+    check(await page.evaluate(() => document.getElementById('postRevisionRestoreDirtyWarning').textContent + '|' + document.getElementById('postRevisionRestoreCancel').textContent) === 'unsaved-text|cancel-text', 'Warnung und Abbrechen folgen der Verwaltungssprache');
     check((await page.innerText('#postRevisionRestoreConfirmText')).includes('Arbeitsfassung'), 'Rückfrage beim Laden einer Version', await page.innerText('#postRevisionRestoreConfirmText'));
     await axe(page, 'Versionsvergleich');
     await submit(page, () => page.click('#postRevisionRestoreConfirmButton'));
@@ -255,6 +265,15 @@ const editorReady = (page) => page.locator('#editorjs_wrap .cms-editorjs-paragra
     await submit(page, () => page.click('#postSaveButton'));
     await editorReady(page);
     check(await page.locator('#contentDraftPanel').isHidden() && await page.inputValue(TITLE) === 'Titel der Fassung', 'Auswahl und Veröffentlichen in einem Schritt', await page.inputValue(TITLE));
+
+    // Übernehmen geht mit JavaScript ohne Neuladen, die Schaltfläche schickt das Formular nicht ab.
+    await page.goto(edit(locked));
+    await editorReady(page);
+    await page.fill(TITLE, 'Vor der Übernahme getippt');
+    await page.click('[data-edit-guard-takeover]');
+    await page.waitForFunction(() => document.querySelector('[data-edit-guard-notice]').hidden, null, { timeout: 20000 });
+    check(await page.inputValue(TITLE) === 'Vor der Übernahme getippt' && await page.getAttribute('#postForm', 'data-inline-render') === '0', 'Bearbeitung übernommen, ohne das Formular abzuschicken');
+    await page.fill(TITLE, await page.evaluate(() => document.querySelector('#postForm [name="title"]').defaultValue));
 
     await page.goto(base + '/admin/posts');
     await axe(page, 'Liste');

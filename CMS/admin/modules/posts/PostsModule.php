@@ -68,6 +68,8 @@ class PostsModule
             ...ContentFormFields::DATES, ...ContentFormFields::SEO_FORM, ...ContentFormFields::CUSTOM,
         ],
     ];
+    /** Einheiten einer Arbeitsfassung, die eine frühere Version mitbringt (`loadRevisionIntoDraft()`); Texte gelten für beide Sprachen */
+    private const REVISION_UNITS = ['title', 'content', 'excerpt', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags', 'custom_fields', 'categories'];
     /** Angaben außerhalb der Felder, die sich beim Veröffentlichen einer Arbeitsfassung mit ändern lassen */
     private const CONTROLS = ['status', 'publish_intent', 'publish_date', 'publish_time', 'treat_update_as_new', 'planned_date', 'planned_time', 'review_done', 'workflow_comment'];
 
@@ -1298,13 +1300,7 @@ class PostsModule
         $draft['published_at'] = ContentFormFields::submittedDateTime($post, 'publish', $stored['published_at'] ?? null);
         $draft['content_updated_at'] = ContentFormFields::submittedDateTime($post, 'content_updated', $stored['content_updated_at'] ?? null);
         $draft['treat_update_as_new'] = !empty($post['treat_update_as_new']);
-        foreach (['expires' => 'expires_at', 'review_due' => 'review_due_at'] as $prefix => $column) {
-            if (array_key_exists($prefix . '_date', $post)) {
-                $draft[$column] = ContentFormFields::submittedDateTime($post, $prefix, null);
-            }
-        }
-
-        $draft += $this->sponsoredForm($post) + ContentFormFields::customFieldsDraft('post', $post, $stored) + ContentFormFields::plannedDraft($post);
+        $draft += ContentFormFields::expiryDraft($post) + $this->sponsoredForm($post) + ContentFormFields::customFieldsDraft('post', $post, $stored) + ContentFormFields::plannedDraft($post);
         $tagNames = array_values(array_filter(array_map(trim(...), preg_split('/[\r\n,]+/', (string) ($post['tags'] ?? '')) ?: []), static fn (string $name): bool => $name !== ''));
 
         return array_replace($editData, [
@@ -2014,11 +2010,17 @@ class PostsModule
      * Layout- und Medienreferenzen bleiben erhalten; nur Editor.js-Block-IDs werden
      * entfernt, damit die kopierte EN-Fassung eigene Block-IDs erzeugen kann.
      *
-     * @param array<string, mixed>|null $post Editorformular (4.5.0): In der Arbeitsfassung ersetzt die Kopie nur Texte, die es gezeigt hat
+     * Gibt es eine Arbeitsfassung, wird darin kopiert; sonst verschwände das Ergebnis hinter ihr (4.5.0).
+     *
+     * @param array<string, mixed>|null $post Editorformular (4.5.0): Die Kopie ersetzt nur Texte, die es gezeigt hat
      */
     public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null): array
     {
-        return $this->copyGermanToEnglishDraft($id, $userId, $post) ?? $this->writeEnglish($id, null, $userId);
+        $direct = fn (): array => $this->writeEnglish($id, null, $userId);
+
+        return $id > 0 && $this->canAccessPost($id)
+            ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, $this->englishTexts(...), $userId, $direct) + ['id' => $id]
+            : $direct();
     }
 
     /**
@@ -2046,22 +2048,6 @@ class PostsModule
             'content_en' => $this->prepareEditorContentForLanguageCopy($content),
             'excerpt_en' => $excerpt,
         ];
-    }
-
-    /** Gibt es eine Arbeitsfassung, wird darin kopiert; sonst verschwände das Ergebnis hinter ihr. null ohne Arbeitsfassung. */
-    private function copyGermanToEnglishDraft(int $id, int $userId, ?array $post): ?array
-    {
-        $key = new DraftKey('post', $id);
-        $draft = $id > 0 && $this->canAccessPost($id) ? ContentDraftService::getInstance()->find($key) : null;
-        if ($draft === null || !$draft->readable) {
-            return null;
-        }
-        $texts = $this->englishTexts($draft->fields);
-        if ($texts === null) {
-            return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
-        }
-
-        return (new DraftEditor())->replace($key, $post, $texts, $userId) + ['id' => $id];
     }
 
     /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
@@ -2093,9 +2079,9 @@ class PostsModule
 
             $comparisonPayload = array_merge($currentPost, $newData);
             if (
-                !$revisionService->hasTrackedRevisions($id)
-                && $this->hasTrackedPostRevisionChanges($currentPost, $comparisonPayload)
-                && !$revisionService->captureBaseline($id, $currentPost)
+                $this->hasTrackedPostRevisionChanges($currentPost, $comparisonPayload)
+                // Auch wenn es schon Revisionen gibt: Den letzten Autosave eines Entwurfs enthält oft keine davon.
+                && !$revisionService->captureBaseline($id, $currentPost, false)
             ) {
                 return ['success' => false, 'error' => 'Beitragsrevision konnte vor dem Kopieren nicht gesichert werden.'];
             }
@@ -2326,6 +2312,10 @@ class PostsModule
         $userId = $this->currentUserId();
         // FUN-410-03: Die Freigabe veröffentlicht – dieselbe Checkliste wie beim Speichern und in der Sammelaktion.
         if ($action === 'approve') {
+            // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
+            if (ContentDraftService::getInstance()->find(new DraftKey('post', $id)) !== null) {
+                return ['success' => false, 'error' => ContentDraftService::text('approve_blocked')];
+            }
             [, $skipped] = $this->partitionPostsByPublishChecklist([$id]);
             if ($skipped !== []) {
                 return ['success' => false, 'error' => 'Freigabe nicht möglich: Die Veröffentlichungs-Checkliste ist nicht erfüllt (Beitragsbild, Meta-Beschreibung, Kategorie, Pflichtfelder).'];
@@ -3312,7 +3302,9 @@ class PostsModule
         $draftKey = new DraftKey('post', $id);
         $draft = $draftVersion !== '' ? $drafts->find($draftKey) : null;
         if ($draftVersion !== '' && $drafts->available() && ($draft !== null ? $draft->readable : ContentStatus::isPublishing($status))) {
-            return (new DraftEditor())->autosave($draftKey, $draftPost, $userId);
+            $result = (new DraftEditor())->autosave($draftKey, $draftPost, $userId);
+
+            return $result['success'] ? $result + ['revision_question' => self::revisionQuestion($result['draft']['changes'] ?? [])] : $result;
         }
 
         if ($status === 'draft' || $status === ContentStatus::PENDING) {
@@ -3563,6 +3555,8 @@ class PostsModule
         }
 
         $meta = $revisionService->buildRevisionMeta($revision);
+        // Der Editor zeigt danach weiter die Arbeitsfassung; ohne Hinweis sähe das aus, als hätte das Wiederherstellen nichts bewirkt.
+        $notice = ((new DraftEditor())->fields(new DraftKey('post', $postId), $userId) !== null ? ' ' . ContentDraftService::text('revision_keeps_draft') : '') . $notice;
 
         return [
             'success' => true,
@@ -3590,8 +3584,8 @@ class PostsModule
             return ['success' => false, 'error' => 'Die Revision wurde nicht gefunden.'];
         }
 
-        $draft = ContentDraftService::getInstance()->find(new DraftKey('post', $postId));
-        $current = $draft !== null && $draft->readable ? $draft->fields : ($this->currentFields($postId) ?? []);
+        $key = new DraftKey('post', $postId);
+        $current = (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? [];
         $fields = [];
         $texts = ['title', 'content', 'excerpt'];
         foreach ([...$texts, ...array_map(DraftFields::english(...), $texts), 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags'] as $field) {
@@ -3613,13 +3607,15 @@ class PostsModule
             $fields['category_id'] = $categoryId;
             $fields['additional_category_ids'] = array_values(array_diff((array) ($current['additional_category_ids'] ?? []), [$categoryId]));
         } elseif ($categoryId > 0) {
-            $notes[] = 'Die damalige Kategorie existiert nicht mehr; die aktuelle Kategorie wurde beibehalten.';
+            $notes[] = ContentDraftService::text('revision_category');
         }
 
-        $result = (new DraftEditor())->replace(new DraftKey('post', $postId), $post, $fields, $userId);
+        $result = (new DraftEditor())->replace($key, $post, $fields, $userId);
         if (!$result['success']) {
             return $result;
         }
+
+        $savedAt = strtotime((string) $revision['created_at']);
 
         return [
             'success' => true,
@@ -3627,12 +3623,24 @@ class PostsModule
             // Auch wenn die Arbeitsfassung dabei entfällt, zeigt der Editor noch ihren Text und muss neu laden.
             'unchanged' => $result['draft'] === null && !$result['draft_removed'],
             'message' => match (true) {
-                $result['draft'] !== null => ContentDraftService::text('revision_loaded', $revisions->buildRevisionMeta($revision)['created_at_label']),
+                $result['draft'] !== null => ContentDraftService::text('revision_loaded', $savedAt !== false ? date('d.m.Y H:i', $savedAt) : (string) $revision['created_at']),
                 $result['draft_removed'] => ContentDraftService::text('revision_removed'),
                 default => (string) $result['message'],
             },
             'details' => $notes,
         ];
+    }
+
+    /**
+     * Rückfrage vor dem Laden einer Version in die Arbeitsfassung (4.5.0). Sie nennt die Änderungen, die dabei wegfallen können.
+     *
+     * @param array<string, string> $changes Einheiten, die die Arbeitsfassung ändert, mit Bezeichnung
+     */
+    public static function revisionQuestion(array $changes): string
+    {
+        $replaced = array_filter($changes, static fn (string $name): bool => in_array(preg_replace('/_en$/', '', $name), self::REVISION_UNITS, true), ARRAY_FILTER_USE_KEY);
+
+        return ContentDraftService::text('revision_confirm') . ($replaced === [] ? '' : ' ' . ContentDraftService::text('revision_replaces', implode(', ', $replaced)));
     }
 
     /**

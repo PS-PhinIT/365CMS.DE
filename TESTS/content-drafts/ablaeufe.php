@@ -38,6 +38,8 @@ final class Ablauf
     private array $fenster = [];
     /** @var array<string, array<string, true>> Werte, die einmal veröffentlicht waren */
     private array $oeffentlich = [];
+    /** @var array<int, array<string, string>> je Person, was sie zuletzt selbst gesichert hat */
+    private array $gesichert = [];
     private int $nummer = 100;
 
     public function __construct(private readonly \Random\Randomizer $zufall, private readonly PostsModule $modul, private int $nutzer, string $slug)
@@ -308,17 +310,21 @@ final class Ablauf
                 $this->pruefe($antwortet !== 'theirs' || $zeigt === ($fenster['gefragt'][$feld] ?? null), "nach der Frage getippt und verworfen: {$feld}={$zeigt}");
                 $this->pruefe($antwortet !== 'published' || $zeigt === $fenster['basis'][$feld], "neu getippt und verworfen: {$feld}={$zeigt}");
             }
-            // Gemeldet ist „gespeichert“: Eine eigene Eingabe gilt dann. Ein nur gelesener Wert darf einem neueren der Arbeitsfassung weichen, der
-            // vor dem Veröffentlichen noch gezeigt wird, aber nicht unbemerkt dem veröffentlichten.
+            // Gemeldet ist „gespeichert“: Eine eigene Eingabe gilt dann, auch eine früher gesicherte. Ein nur gelesener Wert
+            // darf einem neueren der Arbeitsfassung weichen, der vor dem Veröffentlichen noch gezeigt wird, aber nicht unbemerkt dem veröffentlichten.
             if ($gespeichert && $eigen && $neu[$feld] !== $zeigt && !in_array($antwortet, ['theirs', 'published'], true)) {
                 $neuer = $neu[$feld] !== $zeile[$feld] && !($veroeffentlichen && $antwort['success']);
-                $this->pruefe($zeigt === $fenster['basis'][$feld] && ($neuer || isset($this->oeffentlich[$feld][$zeigt])), "gespeichert gemeldet, aber {$feld}={$zeigt} steht nirgends");
+                $this->pruefe($zeigt === $fenster['basis'][$feld] && (($neuer && ($this->gesichert[$this->nutzer][$feld] ?? null) !== $zeigt) || isset($this->oeffentlich[$feld][$zeigt])), "gespeichert gemeldet, aber {$feld}={$zeigt} steht nirgends");
             }
         }
         if ($veroeffentlichen && $antwort['success']) {
             $this->pruefe($neu === $neueZeile && Fassung::fassung($this->key) === null, 'nach dem Veröffentlichen gibt es keine Arbeitsfassung');
         }
         $this->merkeOeffentlich();
+        // Eine Einheit zählt als Ganzes; bei eigenen Feldern lässt sich der einzelne Wert nicht zuordnen.
+        foreach ($gespeichert ? array_diff_assoc(array_diff_key($neu, self::EINHEIT), $wirksam) : [] as $feld => $wert) {
+            $this->gesichert[$this->nutzer][$feld] = $wert;
+        }
     }
 
     private function pruefe(bool $ok, string $text): void

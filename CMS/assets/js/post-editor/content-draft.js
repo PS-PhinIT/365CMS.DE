@@ -29,6 +29,7 @@ export function initContentDraft(form, { client }) {
     const preview = document.querySelector('[data-draft-hide]');
     const panel = document.getElementById('contentDraftPanel');
     const info = panel?.querySelector('[data-draft-info]');
+    const revisionButton = document.getElementById('postRevisionDraftButton');
     const compare = panel?.querySelector('[data-draft-compare]');
     const compareBody = panel?.querySelector('[data-draft-compare-body]');
     const labels = Array.from(document.querySelectorAll('[data-draft-label]'));
@@ -59,13 +60,16 @@ export function initContentDraft(form, { client }) {
 
     return {
         texts,
-        /** @param {{draft_version?: string, draft_read?: string, draft?: {info: string}|null}} result Antwort des automatischen Speicherns */
+        /** @param {{draft_version?: string, draft_read?: string, draft?: {info: string}|null, revision_question?: string}} result Antwort des automatischen Speicherns */
         update(result) {
             const version = String(result.draft_version || '');
             stale = stale || version !== field.value;
             field.value = version !== '' ? version : field.value;
             if (read && typeof result.draft_read === 'string') {
                 read.value = result.draft_read;
+            }
+            if (revisionButton && result.revision_question) {
+                revisionButton.dataset.confirmText = result.revision_question;
             }
             const exists = Boolean(result.draft);
             // Mit Arbeitsfassung speichert die Eingabetaste in sie, statt zu veröffentlichen.

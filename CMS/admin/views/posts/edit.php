@@ -28,6 +28,10 @@ $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
 $post       = $data['post'] ?? null;
 if (is_array($post)) {
     foreach ($post as $postField => $postValue) {
+        // Eingaben nach einem abgelehnten Speichern; Karte und Kennzeichnung prüfen ihre Werte selbst.
+        if (is_array($postValue) && in_array($postField, ['custom_fields_form', 'sponsored_form'], true)) {
+            continue;
+        }
         if (!is_scalar($postValue) && $postValue !== null) {
             $post[$postField] = '';
         }
@@ -391,10 +395,11 @@ foreach (['saving', 'saved', 'unchanged', 'conflict', 'loading', 'failed', 'miss
 }
 // Nur bei einem öffentlichen Beitrag „veröffentlicht“ der Klick etwas; geplante und private übernehmen die Änderungen bloß.
 $draftPublishLabel = $draftText('button.' . match (true) {
-    ($draftState['expired'] ?? false) => 'adopt',
+    ($draftState['expired'] ?? false) => 'apply',
     $draftState['live'] ?? true => 'publish',
     default => 'apply',
 });
+$draftRevisionQuestion = $draftState !== null ? \PostsModule::revisionQuestion($draftState['changes']) : '';
 $draftPublishedUrl = '';
 if ($draftState !== null && !$draftState['expired']) {
     // Der Slug der Arbeitsfassung ist noch nicht öffentlich.
@@ -568,7 +573,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
 
-            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 
             <div class="cms-editor-layout">
@@ -609,7 +614,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         id="copyPostDeToEnButton"
                                         form="postForm"
                                         formnovalidate
-                                        data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Beitragsinhalten überschrieben. Fortfahren?"
+                                        data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Beitragsinhalten überschrieben. Ungespeicherte Änderungen im Editor gehen dabei verloren, auch Keywords und eigene Felder. Fortfahren?"
                                     >DE nach EN kopieren</button>
                                 <?php endif; ?>
                                 <?php if ($aiTranslationEnabled): ?>
@@ -970,7 +975,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 </div>
                                 <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(__('calendar.planned_at.hint')); ?></div>
                             </fieldset>
-                            <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $isNew ? null : ($post['expires_at'] ?? null), 'review_due_at' => $isNew ? null : ($post['review_due_at'] ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
+                            <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $post['expires_at'] ?? null, 'review_due_at' => $post['review_due_at'] ?? null, 'review_done' => !empty($post['review_done'])]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <fieldset class="cms-editor-panel__group">
                                 <legend class="form-label">Aktualisierungsdatum (öffentlich sichtbar)</legend>
                                 <div class="row g-2">
@@ -1189,7 +1194,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                                 <noscript><details class="cms-draft-discard">
                                                     <summary class="btn btn-sm btn-outline-secondary" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></summary>
                                                     <div class="cms-draft-discard__confirm">
-                                                        <p class="mb-2"><?php echo htmlspecialchars($draftText('revision_confirm') . ' ' . $draftText('revision_unsaved')); ?></p>
+                                                        <p class="mb-2"><?php echo htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')); ?></p>
                                                         <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" formnovalidate><?php echo htmlspecialchars($draftText('revision_confirm_button')); ?></button>
                                                     </div>
                                                 </details></noscript>
@@ -1255,6 +1260,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <div class="cms-editor-dialog__footer">
                     <div class="cms-revision-restore-confirm" id="postRevisionRestoreConfirm" hidden>
                         <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreConfirmText">Der aktuelle Stand wird vorher als Revision gesichert. Status, Slug, Termine, weitere Kategorien und SEO-Angaben wie Canonical und noindex bleiben unverändert.</p>
+                        <?php if ($draftState !== null && $draftState['readable']): ?>
+                            <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreDraftNote"<?php echo $hasDraft ? '' : ' hidden'; ?>><?php echo htmlspecialchars($draftText('revision_keeps_draft')); ?></p>
+                        <?php endif; ?>
                         <p class="cms-revision-restore-confirm__warning" id="postRevisionRestoreDirtyWarning" hidden>Ungespeicherte Änderungen im Editor gehen dabei verloren.</p>
                         <div class="btn-list">
                             <button type="button" class="btn btn-outline-secondary" id="postRevisionRestoreCancel">Abbrechen</button>
@@ -1268,7 +1276,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             Diese Version wiederherstellen
                         </button>
                         <?php if ($draftState !== null && $draftState['readable']): ?>
-                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-confirm-text="<?php echo htmlspecialchars($draftText('revision_confirm'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
+                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
                         <?php endif; ?>
                     </div>
                 </div>

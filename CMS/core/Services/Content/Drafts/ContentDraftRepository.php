@@ -134,6 +134,35 @@ final class ContentDraftRepository
     }
 
     /**
+     * Inhalte, deren Arbeitsfassung eigenen englischen Text enthält.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function withEnglishText(string $type, array $ids): array
+    {
+        $found = [];
+        foreach (array_chunk($ids, 50) as $chunk) {
+            foreach ($this->db->get_results(
+                "SELECT entity_id, fields_json, base_json FROM {$this->table}
+                 WHERE site_id = 1 AND entity_type = ? AND locale = '' AND status NOT IN (?, ?) AND entity_id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')',
+                [$type, ...ContentDraft::FINISHED, ...$chunk]
+            ) as $row) {
+                [$fields, $base] = [json_decode((string) $row->fields_json, true), json_decode((string) $row->base_json, true)];
+                foreach (array_map(DraftFields::english(...), ['title', 'content', 'excerpt']) as $field) {
+                    $value = DraftFields::comparable($fields[$field] ?? null);
+                    if ($value !== '' && $value !== DraftFields::comparable($base[$field] ?? null)) {
+                        $found[] = (int) $row->entity_id;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Schlüssel von Fassungen, deren Veröffentlichung abgebrochen ist.
      *
      * @return list<DraftKey>

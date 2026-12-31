@@ -61,7 +61,7 @@ eine Fassung, wenn sie gespeichert, aus dem Deutschen angelegt oder als aktuell 
 |---|---|
 | Bearbeiten | Englisch: Editor des Inhalts in der EN-Ansicht; weitere Sprachen: Übersetzungseditor |
 | SEO | SEO-Angaben der englischen Fassung |
-| Übersetzung anlegen | Englisch: kopiert die deutsche Fassung nach EN; weitere Sprachen: Entwurf mit dem deutschen Text |
+| Übersetzung anlegen | Englisch: kopiert die deutsche Fassung nach EN, bei Beiträgen mit [Arbeitsfassung](POSTS.md#arbeitsfassung) in diese; vorhandenen englischen Text ersetzt sie nicht. Steht er schon in der Arbeitsfassung, zeigt die Übersicht „In Arbeitsfassung“ und **Bearbeiten**. Weitere Sprachen: Entwurf mit dem deutschen Text |
 | Als aktuell markieren | übernimmt den aktuellen Stand der Quelle, ohne Text zu ändern |
 
 ### Übersetzungseditor

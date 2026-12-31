@@ -677,7 +677,7 @@ class PagesModule
         $draft['show_title_toc'] = !empty($post['show_title_toc']) ? 1 : 0;
         $draft['category_id'] = max(0, (int) ($post['category_id'] ?? $stored['category_id'] ?? 0));
         $draft['content_updated_at'] = ContentFormFields::submittedDateTime($post, 'content_updated', $stored['content_updated_at'] ?? null);
-        $draft += $this->draftTemplate($post, $stored) + ContentFormFields::customFieldsDraft('page', $post, $stored) + ContentFormFields::plannedDraft($post);
+        $draft += $this->draftTemplate($post, $stored) + ContentFormFields::customFieldsDraft('page', $post, $stored) + ContentFormFields::plannedDraft($post) + ContentFormFields::expiryDraft($post);
 
         return array_replace($editData, [
             'page' => (object) array_merge($stored, $draft),

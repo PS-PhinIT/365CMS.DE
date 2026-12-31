@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Logger;
@@ -121,7 +122,7 @@ final class KnowledgebaseModule
         if (is_array($draft) && (int) ($draft['id'] ?? -1) === $id) {
             unset($draft['id']);
             $form = $draft;
-            $values = array_replace($values, $draft);
+            $values = array_replace($values, $draft, ContentFormFields::expiryDraft($draft));
         }
 
         return [

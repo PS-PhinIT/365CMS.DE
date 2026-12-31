@@ -5,7 +5,8 @@ declare(strict_types=1);
  * Bearbeitungssperre und Konfliktdialog (4.4.0, V50-07). Steht innerhalb des Editorformulars, damit „Meine Fassung speichern“ das
  * Formular ohne JavaScript absendet. Verhalten: assets/js/post-editor/edit-guard.js.
  *
- * Erwartet: $editGuard aus EditLockService::editorState() oder null (neuer Inhalt); $editGuardReloadUrl; $editGuardListUrl.
+ * Erwartet: $editGuard aus EditLockService::editorState() oder null (neuer Inhalt); $editGuardReloadUrl; $editGuardListUrl;
+ * optional $editGuardTakeoverAction: Formularaktion, mit der die Übernahme auch ohne JavaScript geht.
  */
 
 if (!defined('ABSPATH')) {
@@ -77,7 +78,7 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
             </p>
             <?php if ($editGuardConflict['reason'] === 'changed'): ?>
                 <?php if ($editGuardComparison['fields'] === [] && $editGuardContent === null): ?>
-                    <p class="cms-edit-guard__text">Titel, Text und Beschreibungen stimmen überein. Unterschiede gibt es nur in anderen Einstellungen, zum Beispiel Kategorie, Datum oder SEO.</p>
+                    <p class="cms-edit-guard__text">Titel, Text und Beschreibungen stimmen überein. Unterschiede gibt es nur in anderen Einstellungen, zum Beispiel Kategorie, Datum oder SEO. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
                 <?php else: ?>
                     <details class="cms-edit-guard__compare" open>
                         <summary>Unterschiede ansehen</summary>
@@ -106,6 +107,9 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
                             </ol>
                         <?php endif; ?>
                     </details>
+                    <?php if (!$editGuardComparison['complete']): ?>
+                        <p class="cms-edit-guard__text">Andere Einstellungen, zum Beispiel Kategorie oder SEO, können ebenfalls abweichen. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php endif; ?>
             <div class="cms-edit-guard__actions">
@@ -123,7 +127,7 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
             }
         ?></p>
         <div class="cms-edit-guard__actions">
-            <button type="button" class="btn btn-sm btn-primary" data-edit-guard-takeover<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Bearbeitung übernehmen</button>
+            <button <?php echo isset($editGuardTakeoverAction) ? 'type="submit" name="_action" value="' . $editGuardEscape($editGuardTakeoverAction) . '" formnovalidate' : 'type="button"'; ?> class="btn btn-sm btn-primary" data-edit-guard-takeover<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Bearbeitung übernehmen</button>
             <a class="btn btn-sm btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardReloadUrl); ?>" data-edit-guard-reload hidden>Gespeicherten Stand laden</a>
             <a class="btn btn-sm btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardListUrl); ?>" data-edit-guard-back<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Zurück zur Liste</a>
         </div>

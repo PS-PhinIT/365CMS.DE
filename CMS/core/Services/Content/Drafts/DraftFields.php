@@ -161,6 +161,18 @@ final class DraftFields
         return array_map(static fn (array $unit): string => self::checksum($provider, $key, $unit, $fields) . (self::same($provider, $unit['fields'], $fields, $published) ? '' : self::MARK), self::units($provider));
     }
 
+    /**
+     * Kennt das Fenster diesen Wert? Steht er nur in der Arbeitsfassung, muss es ihn auch als deren Änderung gelesen haben: Dass er früher
+     * einmal veröffentlicht war, sagt nicht, dass er wieder erscheinen soll.
+     *
+     * @param string $read was das Fenster gelesen hat; leer: nichts
+     * @param string $now Prüfsumme aus `checksums()`
+     */
+    public static function knows(string $read, string $now): bool
+    {
+        return $read === $now || $read === $now . self::MARK;
+    }
+
     /** Prüfsumme beider Werte einer Frage „Arbeitsfassung oder veröffentlichte Fassung“; die Antwort gilt nur, solange sie noch stimmt. */
     public static function shown(DraftProvider $provider, DraftKey $key, array $unit, array $draft, array $published): string
     {
@@ -171,33 +183,38 @@ final class DraftFields
      * Eingaben eines Editorfensters übernehmen, das je Einheit den gelesenen Stand nennt. Eine Einheit gilt nur dann als eigene Änderung,
      * wenn ihr Wert von dem abweicht, was das Fenster gelesen hat; sonst bleibt der gespeicherte. Zeigt das Fenster einen Wert, den es nur
      * in der Arbeitsfassung gab, und gilt dort inzwischen der veröffentlichte, stünde er danach nirgends mehr: Auch das ist ein Widerspruch.
+     * Dasselbe gilt für einen Wert, den die Person selbst gesichert hat, egal welcher jetzt dort steht.
+     * Welche Werte das Fenster kennt, sagt `knows()`; dazu kommen die, die jemand darin selbst eingegeben hat.
      *
      * @param array<string, array{group: string, fields: list<string>}> $units Einheiten, zu denen die Eingaben zählen
      * @param array<string, mixed> $current gespeicherter Stand
      * @param array<string, mixed> $input
      * @param array<string, string> $read
      * @param array<string, mixed> $published veröffentlichter Stand; ohne Arbeitsfassung derselbe wie `$current`
+     * @param array<string, string> $own Prüfsummen der Werte, die diese Person zuletzt selbst gesichert hat
      * @return array{fields: array<string, mixed>, conflicts: list<string>, seen: list<string>} `seen`: Einheiten, deren neuer Wert dem Fenster bekannt ist
      */
-    public static function mergeRead(DraftProvider $provider, DraftKey $key, array $units, array $current, array $input, array $read, array $published): array
+    public static function mergeRead(DraftProvider $provider, DraftKey $key, array $units, array $current, array $input, array $read, array $published, array $own = []): array
     {
         $fields = $current;
         $conflicts = [];
         $seen = [];
+        $now = self::checksums($provider, $key, $current, $published);
         foreach (self::units($provider) as $name => $unit) {
             $value = rtrim($read[$name] ?? '', self::MARK);
-            $known = $value === self::checksum($provider, $key, $unit, $current);
+            $known = self::knows($read[$name] ?? '', $now[$name]);
             $mine = isset($units[$name]) && array_intersect_key($input, array_flip($unit['fields'])) !== [] ? self::pick($unit['fields'], $input, $current) : null;
             $same = $mine !== null && self::same($provider, $unit['fields'], $mine, $current);
-            $lost = $value !== ($read[$name] ?? '') && $mine !== null && self::withdrawn($provider, $unit['fields'], $mine, $current, $published);
-            if ($mine !== null && !$same && ($lost || $value !== self::checksum($provider, $key, $unit, $mine))) {
+            $lost = $value !== ($read[$name] ?? '') && $mine !== null && (($own[$name] ?? null) === $value || self::withdrawn($provider, $unit['fields'], $mine, $current, $published));
+            $typed = $mine !== null && $value !== self::checksum($provider, $key, $unit, $mine);
+            if ($mine !== null && !$same && ($lost || $typed)) {
                 if (!$known) {
                     $conflicts[] = $name;
                     continue;
                 }
                 $fields = array_replace($fields, $mine);
             }
-            if ($known || $same) {
+            if ($known || ($same && $typed)) {
                 $seen[] = $name;
             }
         }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Database;
+use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\PostRevisionService;
@@ -45,7 +46,7 @@ final class DraftEditor
 
     /** Prüfsummen der Werte, die das Fenster zeigt, je Einheit; mit `DraftFields::MARK`, was nur in der Arbeitsfassung steht */
     public const FIELD_READ = 'draft_read';
-    /** Status und Termine beim Öffnen des Formulars */
+    /** Status und Termine beim Öffnen des Formulars; `{}`, wenn es sie nicht gemeldet hat und trotzdem weiter zeigt */
     public const FIELD_CONTROLS = 'draft_controls';
     /** Anhang an den Feldnamen eines Editor.js-Inhalts, z. B. `content_untouched`: Der Editor hat ihn geladen, aber niemand hat ihn bearbeitet */
     public const UNTOUCHED = '_untouched';
@@ -61,6 +62,8 @@ final class DraftEditor
     private const SESSION_KEY = 'content_draft_saves';
     /** Fenster, die mit einer Schaltfläche gespeichert oder verworfen haben => Antwort auf einen Autosave, der erst danach ankommt */
     private const CLOSED_KEY = 'content_draft_closed';
+    /** Inhalt und Konto => Prüfsummen der Werte, die diese Person zuletzt selbst gesichert hat */
+    private const OWN_KEY = 'content_draft_own';
     private const CONTROL_GROUPS = [['status'], ['publish_date', 'publish_time'], ['planned_date', 'planned_time']];
     /** Angaben, die es nur im Formular gibt; steht etwas darin, soll es wirken */
     private const CONTROL_ACTIONS = ['publish_intent', 'treat_update_as_new', 'review_done'];
@@ -80,9 +83,10 @@ final class DraftEditor
      * @param array<string, mixed>|null $post Formular beim erneuten Anzeigen
      * @param array<string, mixed>|null $result abgelehntes Ergebnis von `save()`; mit `draft_stored` zeigt der Editor die Fassung statt der Eingaben
      * @param bool $localeSwitch Das Formular zeigt jetzt die andere Sprache, frisch aus dem gespeicherten Stand
-     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string}|null
+     * @param string $locale Sprache, die der Editor zeigt; der Hinweis nennt die Änderungen an der anderen
+     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string}|null
      */
-    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false): ?array
+    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false, string $locale = 'de'): ?array
     {
         $provider = $this->drafts->available() ? $this->drafts->provider($key->type) : null;
         $row = $provider?->row($key);
@@ -94,14 +98,15 @@ final class DraftEditor
         $compared = $this->drafts->compare($key, $userId);
         $draft = $compared['draft'] ?? null;
         $unreadable = $draft === null && ($compared['code'] ?? '') === ContentDraftService::CODE_INVALID;
-        $questions = is_array($result['draft_conflicts'] ?? null) ? $result['draft_conflicts'] : [];
+        $fields = $compared['fields'] ?? $published;
+        $input = empty($result['draft_stored']) ? $post : null;
+        $asked = $input === null || isset($result['draft_conflicts']) ? $result ?? [] : $this->openQuestions($provider, $key, $input, $fields, $localeSwitch);
+        $questions = $asked['draft_conflicts'] ?? [];
         $supported = $draft !== null || $provider->supports($key, $row);
         if (!$supported && !$unreadable && $questions === []) {
             return null;
         }
         $status = (string) ($row['status'] ?? '');
-        $fields = $compared['fields'] ?? $published;
-        $input = empty($result['draft_stored']) ? $post : null;
         $open = array_filter($compared['units'] ?? [], static fn (array $unit): bool => $unit['conflict']);
 
         return [
@@ -109,28 +114,48 @@ final class DraftEditor
             'readable' => !$unreadable,
             'version' => ($input !== null ? self::text($input, self::FIELD_VERSION) : '') ?: DraftFields::version($provider, $key, $fields),
             'read' => self::encodeRead($this->shownChecksums($provider, $key, $fields, $published, $input, $localeSwitch)),
-            'controls' => $post !== null && self::text($post, self::FIELD_CONTROLS) !== '' ? self::text($post, self::FIELD_CONTROLS) : (string) json_encode($provider->controls($row)),
+            // Status und Termine stehen nach jeder Ablehnung aus den Eingaben da. Der jetzige Stand ist dann nicht der gelesene.
+            'controls' => $post !== null ? (self::text($post, self::FIELD_CONTROLS) ?: '{}') : (string) json_encode($provider->controls($row)),
             'fields' => $compared['fields'] ?? [],
+            'changes' => array_column(self::named($compared['units'] ?? []), 'label', 'name'),
             'can_publish' => $provider->canPublish($row, $userId),
             'live' => self::audience($row) === 'public',
             'scheduled' => self::audience($row) === 'scheduled',
             'expired' => !ContentStatus::isPublishing($status),
-            'info' => $this->info($draft, $row),
+            'info' => $this->info($draft, $row, $compared['units'] ?? [], $locale),
             'updated_at' => $draft->updatedAt ?? '',
             'comparison' => $this->comparison($provider, $compared['units'] ?? []),
             'compare_open' => ($result['code'] ?? '') === self::CODE_UNSEEN || !empty($result['draft_compare']),
-            'compared' => !empty($result['draft_compare']) ? self::encodeRead($this->unitChecksums($provider, $key, $compared['units'] ?? [], $fields)) : '',
+            'compared' => !empty($result['draft_compare']) ? self::encodeRead(array_intersect_key(DraftFields::checksums($provider, $key, $fields, $published), $compared['units'] ?? [])) : '',
             'conflicts' => $this->describeUnits($provider, $open),
-            'shown' => self::encodeRead(array_column(array_map(static fn (string $name, array $unit): array => ['name' => $name] + $unit, array_keys($open), $open), 'shown', 'name')),
+            'shown' => self::encodeRead(array_column(self::named($open), 'shown', 'name')),
             'notes' => $draft !== null ? $provider->notes($compared['fields']) : [],
             'input_conflicts' => $questions,
-            'confirm' => (string) ($result['draft_confirm'] ?? ''),
-            'input_shown' => (string) ($result['draft_input_shown'] ?? ''),
+            'confirm' => (string) ($asked['draft_confirm'] ?? ''),
+            'input_shown' => (string) ($asked['draft_input_shown'] ?? ''),
             // Die Antwort zu Status und Terminen gilt weiter, während noch andere Fragen offen sind.
             'settings_confirm' => $post !== null && empty($result['edit_conflict']) ? EditLockService::confirmedControls($post) : '',
             'answer_target' => $supported ? self::TARGET_DRAFT : self::TARGET_PUBLISH,
             'pending' => $result !== null && $post !== null && empty($result['draft_compare']) ? self::target($post) : '',
         ];
+    }
+
+    /**
+     * Offene Rückfragen zu Eingaben, die das Formular weiter zeigt, ohne dass gespeichert wurde: nach einer anderen Ablehnung, einer
+     * Übernahme oder beim Sprachwechsel. Danach zählen nur noch die Fragen, die auch in der neuen Ansicht gelten.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $current
+     * @return array<string, mixed> wie `withQuestions()`
+     */
+    private function openQuestions(DraftProvider $provider, DraftKey $key, array $post, array $current, bool $localeSwitch): array
+    {
+        if ($localeSwitch) {
+            $units = DraftFields::units($provider, self::text($post, 'editor_locale') === 'en' ? 'de' : 'en');
+            $post[self::FIELD_CONFIRM] = self::encodeRead(array_intersect_key(self::read($post, self::FIELD_CONFIRM), $units));
+        }
+
+        return $this->withQuestions($provider, $key, [], $post, $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current);
     }
 
     /**
@@ -200,6 +225,7 @@ final class DraftEditor
         if (!$result['success']) {
             return array_diff_key($result, ['draft_conflicts' => true, 'draft_confirm' => true, 'draft_input_shown' => true]);
         }
+        $units = $this->drafts->compare($key, $userId)['units'] ?? [];
 
         return [
             'success' => true,
@@ -207,7 +233,7 @@ final class DraftEditor
             'mode' => 'draft',
             'draft_version' => $result['version'],
             'draft_read' => self::encodeRead($result['read']),
-            'draft' => $result['draft'] !== null ? ['info' => $this->info($result['draft'], (array) $this->drafts->provider($key->type)?->row($key))] : null,
+            'draft' => $result['draft'] !== null ? ['info' => $this->info($result['draft'], (array) $this->drafts->provider($key->type)?->row($key), $units, self::text($post, 'editor_locale')), 'changes' => array_column(self::named($units), 'label', 'name')] : null,
             'message' => (string) $result['message'],
         ];
     }
@@ -255,9 +281,7 @@ final class DraftEditor
         $controls = $this->changedControls($key, $post);
         $refused = $this->conflict($key, $post, $userId, $toDraft ? [] : $controls['conflicts']);
         if ($refused !== null) {
-            $provider = $this->drafts->provider($key->type);
-
-            return $provider === null ? $refused : $this->withQuestions($provider, $key, $refused, $post, $provider->formFields($form), $this->currentFields($provider, $key, $userId));
+            return $refused;
         }
         $result = $this->store($key, $post, $userId, false);
         if (!$result['success']) {
@@ -294,7 +318,7 @@ final class DraftEditor
                 continue;
             }
             [$read, $current] = [self::controlValues($fields, $opened), self::controlValues($fields, $stored)];
-            if ($value === $read || $value === $current) {
+            if ($value === $current || ($value === $read && array_key_exists($first, $opened))) {
                 continue;
             }
             if ($read !== $current) {
@@ -339,12 +363,13 @@ final class DraftEditor
      * Rückfrage, weil eine andere Person den Inhalt gerade bearbeitet oder Status und Termine auf beiden Seiten geändert sind.
      *
      * @param list<array{label: string, stored: string, mine: string}> $controls
+     * @param bool $saving false beim Verwerfen und Ersetzen: Dort wollte niemand die Eingaben speichern
      * @return array<string, mixed>|null
      */
-    private function conflict(DraftKey $key, array $post, int $userId, array $controls = []): ?array
+    private function conflict(DraftKey $key, array $post, int $userId, array $controls = [], bool $saving = true): ?array
     {
         if (EditLockService::supports($key->type)) {
-            return EditLockService::getInstance()->draftConflict($key->type, $key->id, $post, $userId, $controls);
+            return EditLockService::getInstance()->draftConflict($key->type, $key->id, $post, $userId, $controls, $saving);
         }
 
         return $controls === [] ? null : ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('busy')];
@@ -398,12 +423,14 @@ final class DraftEditor
      */
     private function answers(DraftProvider $provider, DraftKey $key, array $post, array $current, array $fields): array
     {
-        $choices = array_intersect_key(self::choices($post, self::FIELD_INPUT_CHOICE, ['mine', 'theirs']), DraftFields::units($provider));
+        // Wer für dasselbe Feld die veröffentlichte Fassung wählt, will auch die eigene Eingabe nicht.
+        $published = array_map(static fn (string $choice): string => 'theirs', self::choices($post, self::FIELD_CHOICE, ['published']));
+        $choices = array_intersect_key(self::choices($post, self::FIELD_INPUT_CHOICE, ['mine', 'theirs']) + $published, DraftFields::units($provider));
         $theirs = $this->unitChecksums($provider, $key, $choices, $current);
         $mine = $this->unitChecksums($provider, $key, $choices, $provider->completeInput($fields, $current) + $current);
         [$shown, $own] = [self::read($post, self::FIELD_CONFIRM), self::read($post, self::FIELD_INPUT_SHOWN)];
 
-        return array_filter($choices, static fn (string $choice, string $name): bool => ($shown[$name] ?? '') === $theirs[$name] && ($choice === 'mine' || ($own[$name] ?? '') === $mine[$name]), ARRAY_FILTER_USE_BOTH);
+        return array_filter($choices, static fn (string $choice, string $name): bool => rtrim($shown[$name] ?? '', DraftFields::MARK) === $theirs[$name] && ($choice === 'mine' || ($own[$name] ?? '') === $mine[$name]), ARRAY_FILTER_USE_BOTH);
     }
 
     /**
@@ -454,10 +481,11 @@ final class DraftEditor
             }
         }
         $locale = self::text($post, 'editor_locale') === 'en' ? 'en' : 'de';
-        $result = $this->drafts->save($key, $fields, $userId, $locale, $known, $autosave, '', null, $read, $choices);
+        $result = $this->drafts->save($key, $fields, $userId, $locale, $known, $autosave, '', null, $read, $choices, $this->own($key, $userId));
         if (!$result['success']) {
             return $this->withQuestions($provider, $key, $result, $post, $input, $this->currentFields($provider, $key, $userId));
         }
+        $this->rememberOwn($provider, $key, $userId, $current, $result);
         if ($autosave) {
             $this->rememberRead($key, $post, $result);
         } else {
@@ -498,7 +526,7 @@ final class DraftEditor
             $questions[$name]['choice'] = $choice;
         }
 
-        return $result + ['draft_conflicts' => $questions, 'draft_confirm' => self::encodeRead($this->unitChecksums($provider, $key, $units, $current)),
+        return $result + ['draft_conflicts' => $questions, 'draft_confirm' => self::encodeRead(array_intersect_key(DraftFields::checksums($provider, $key, $current, $provider->currentFields($key) ?? []), $units)),
             'draft_input_shown' => self::encodeRead($this->unitChecksums($provider, $key, $units, $fields))];
     }
 
@@ -543,6 +571,30 @@ final class DraftEditor
         }
         $saves = array_diff_key((array) ($_SESSION[self::SESSION_KEY] ?? []), [(string) $key => true]);
         $_SESSION[self::SESSION_KEY] = array_slice($saves, -19, null, true) + [(string) $key => ['session' => substr($session, 0, 32), 'version' => $result['version'], 'read' => self::encodeRead($result['read'])]];
+    }
+
+    /** @return array<string, string> */
+    private function own(DraftKey $key, int $userId): array
+    {
+        return (array) ($_SESSION[self::OWN_KEY][$key . '@' . $userId] ?? []);
+    }
+
+    /**
+     * Was diese Person eben selbst gesichert hat. Zeigt eines ihrer Fenster den Wert noch, während in der Arbeitsfassung ein anderer steht,
+     * fragt das nächste Speichern nach, statt weiter „gespeichert“ zu melden.
+     *
+     * @param array<string, mixed> $before Stand vor dem Speichern
+     * @param array<string, mixed> $result
+     */
+    private function rememberOwn(DraftProvider $provider, DraftKey $key, int $userId, array $before, array $result): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE || $result['draft'] === null) {
+            return;
+        }
+        $units = DraftFields::units($provider);
+        $changed = array_diff_assoc($this->unitChecksums($provider, $key, $units, $result['draft']->fields), $this->unitChecksums($provider, $key, $units, $before));
+        $entry = $key . '@' . $userId;
+        $_SESSION[self::OWN_KEY] = array_slice(array_diff_key((array) ($_SESSION[self::OWN_KEY] ?? []), [$entry => true]), -19, null, true) + [$entry => $changed + $this->own($key, $userId)];
     }
 
     /**
@@ -630,7 +682,7 @@ final class DraftEditor
      */
     public function discard(DraftKey $key, array $post, int $userId): array
     {
-        $result = $this->forbidden($key, $userId) ?? $this->conflict($key, $post, $userId);
+        $result = $this->forbidden($key, $userId) ?? $this->conflict($key, $post, $userId, saving: false);
         if ($result !== null) {
             return $result;
         }
@@ -639,7 +691,8 @@ final class DraftEditor
         if ($provider !== null && $compared['success']) {
             // Die Version des Fensters reicht nicht: Ein automatisches Speichern liefert die neue auch dann, wenn andere mitgeschrieben haben.
             $seen = [$this->lastRead($key, $post)[1], self::read($post, self::FIELD_CONFIRM), self::read($post, self::FIELD_COMPARED)];
-            $unseen = array_filter($this->unitChecksums($provider, $key, $compared['units'], $compared['fields']), static fn (string $checksum, string $name): bool => !in_array($checksum, array_map(static fn (array $read): string => rtrim($read[$name] ?? '', DraftFields::MARK), $seen), true), ARRAY_FILTER_USE_BOTH);
+            $now = array_intersect_key(DraftFields::checksums($provider, $key, $compared['fields'], $provider->currentFields($key) ?? []), $compared['units']);
+            $unseen = array_filter($now, static fn (string $checksum, string $name): bool => array_filter($seen, static fn (array $read): bool => DraftFields::knows($read[$name] ?? '', $checksum)) === [], ARRAY_FILTER_USE_BOTH);
             if ($unseen !== []) {
                 return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('discard_unseen', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen)))), 'draft_compare' => true];
             }
@@ -654,33 +707,97 @@ final class DraftEditor
 
     /**
      * Einzelne Felder ersetzen, etwa aus einer früheren Version oder beim Übertragen in die andere Sprache. Alles andere bleibt. Ersetzt
-     * wird nur, was das Fenster gezeigt hat. Mit `draft_removed` in der Antwort gab es danach keinen Unterschied zum veröffentlichten Stand
-     * mehr, und die Arbeitsfassung ist entfernt.
+     * wird nur, was das Fenster gezeigt hat, und nichts, wenn es noch eine Arbeitsfassung zeigt, die es nicht mehr gibt. Ohne Fenster bleibt
+     * auch jeder Text stehen, den nur die Arbeitsfassung enthält. Mit `draft_removed`
+     * in der Antwort gab es danach keinen Unterschied zum veröffentlichten Stand mehr, und die Arbeitsfassung ist entfernt.
      *
      * @param array<string, mixed>|null $post Formular oder die Angaben des Fensters; null ohne Fenster, etwa aus einer Liste
-     * @param array<string, mixed> $fields
+     * @param array<string, mixed>|\Closure(array<string, mixed>): ?array<string, mixed> $fields neue Werte, auch aus dem Stand, den der Editor zeigt
+     * @param (\Closure(): array<string, mixed>)|null $direct Schreibt ohne Arbeitsfassung in den Inhalt selbst; ohne Angabe entsteht eine Fassung
      * @return array<string, mixed>
      */
-    public function replace(DraftKey $key, ?array $post, array $fields, int $userId): array
+    public function replace(DraftKey $key, ?array $post, array|\Closure $fields, int $userId, ?\Closure $direct = null): array
     {
-        $refused = $this->forbidden($key, $userId) ?? $this->conflict($key, $post ?? [], $userId);
+        $provider = $this->drafts->available() ? $this->drafts->provider($key->type) : null;
+        $known = $post !== null && self::text($post, self::FIELD_VERSION) !== '';
+        if ($direct !== null && ($provider === null || (!$known && !($this->drafts->find($key)?->readable ?? false)))) {
+            return $post === null ? $direct() : $this->replaceDirect($key, $post, $userId, $direct);
+        }
+        $refused = $this->forbidden($key, $userId) ?? $this->conflict($key, $post ?? [], $userId, saving: false);
         if ($refused !== null) {
             return $refused;
         }
-        $provider = $this->drafts->available() ? $this->drafts->provider($key->type) : null;
         if ($provider === null) {
             return ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text('unavailable')];
         }
+
+        return ContentLock::run($key->lockKey(), fn (): array => $this->replaceShown($provider, $key, $post, $fields, $userId, $direct));
+    }
+
+    /**
+     * Ersetzen im Inhalt selbst, aus einem Fenster ohne Angaben zur Arbeitsfassung. Welchen Stand es gelesen hat, sagt die Version der
+     * Bearbeitungssperre.
+     *
+     * @param array<string, mixed> $post
+     * @param \Closure(): array<string, mixed> $direct
+     * @return array<string, mixed>
+     */
+    private function replaceDirect(DraftKey $key, array $post, int $userId, \Closure $direct): array
+    {
+        $refused = $this->conflict($key, $post, $userId, saving: false);
+        if ($refused !== null) {
+            return $refused;
+        }
+        $locks = EditLockService::getInstance();
+        // Ersetzt werden nur englische Texte. Neuer deutscher Text oder andere Einstellungen sind kein Grund, die Kopie abzulehnen.
+        [$read, $current] = [explode('.', self::text($post, EditLockService::FIELD_VERSION)), explode('.', $locks->version($key->type, $key->id))];
+        $version = implode('.', count($read) === 3 && count($current) === 3 ? [$current[0], $read[1], $current[2]] : $read);
+        $result = $locks->guardedSave($key->type, ['id' => $key->id, 'editor_locale' => 'en', EditLockService::FIELD_VERSION => $version, EditLockService::FIELD_SESSION => self::text($post, EditLockService::FIELD_SESSION)], $userId, $direct);
+
+        return ($result['code'] ?? '') === 'edit_conflict' ? ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale_direct')] : $result;
+    }
+
+    /**
+     * @param array<string, mixed>|null $post
+     * @param array<string, mixed>|\Closure(array<string, mixed>): ?array<string, mixed> $fields
+     * @param (\Closure(): array<string, mixed>)|null $direct
+     * @return array<string, mixed>
+     */
+    private function replaceShown(DraftProvider $provider, DraftKey $key, ?array $post, array|\Closure $fields, int $userId, ?\Closure $direct): array
+    {
         $compared = $this->drafts->compare($key, $userId);
-        $current = $compared['fields'] ?? $provider->currentFields($key) ?? [];
-        if ($post !== null) {
+        $published = $provider->currentFields($key) ?? [];
+        $current = $compared['fields'] ?? $published;
+        $fields = $fields instanceof \Closure ? $fields($current) : $fields;
+        if ($fields === null) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'error' => ContentDraftService::text('nothing_to_copy')];
+        }
+        $replaced = array_filter(DraftFields::units($provider), static fn (array $unit): bool => array_intersect_key($fields, array_flip($unit['fields'])) !== []
+            && !DraftFields::same($provider, $unit['fields'], DraftFields::pick($unit['fields'], $fields, $current), $current));
+        if ($post === null) {
+            // Ohne Fenster hat niemand die Arbeitsfassung vor sich. Was nur in ihr steht, gäbe es danach nirgends mehr.
+            $lost = array_filter(array_intersect_key($replaced, $compared['units'] ?? []), static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $current, []));
+            if ($lost !== []) {
+                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('replace_filled', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($lost))))];
+            }
+        } else {
             $read = $this->lastRead($key, $post)[1];
-            $unseen = array_filter(DraftFields::units($provider), static fn (array $unit): bool => array_intersect_key($fields, array_flip($unit['fields'])) !== []
-                && !DraftFields::same($provider, $unit['fields'], DraftFields::pick($unit['fields'], $fields, $current), $current));
-            $unseen = array_filter($unseen, static fn (array $unit, string $name): bool => rtrim($read[$name] ?? '', DraftFields::MARK) !== DraftFields::checksum($provider, $key, $unit, $current), ARRAY_FILTER_USE_BOTH);
+            if (($compared['code'] ?? '') === ContentDraftService::CODE_MISSING && array_filter($read, static fn (string $checksum): bool => str_ends_with($checksum, DraftFields::MARK)) !== []) {
+                return ['success' => false, 'code' => ContentDraftService::CODE_MISSING, 'error' => ContentDraftService::text('missing_reload')];
+            }
+            $now = DraftFields::checksums($provider, $key, $current, $published);
+            $unseen = array_filter($replaced, static fn (string $name): bool => !DraftFields::knows($read[$name] ?? '', $now[$name]), ARRAY_FILTER_USE_KEY);
             if ($unseen !== []) {
                 return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen))))];
             }
+        }
+        if ($direct !== null && !$compared['success']) {
+            $result = $direct();
+            if ($result['success'] && $post !== null) {
+                $this->close($post, ContentDraftService::CODE_CHANGED);
+            }
+
+            return $result;
         }
         $result = $this->drafts->save($key, $fields, $userId, '', DraftFields::version($provider, $key, $current));
         if (!$result['success']) {
@@ -741,8 +858,23 @@ final class DraftEditor
         return $comparison;
     }
 
-    /** @param array<string, mixed> $row */
-    private function info(?ContentDraft $draft, array $row): string
+    /**
+     * @param array<string, array<string, mixed>> $units
+     * @return list<array<string, mixed>> dieselben Einheiten mit ihrem Namen als `name`
+     */
+    private static function named(array $units): array
+    {
+        return array_map(static fn (string $name, array $unit): array => ['name' => $name] + $unit, array_keys($units), $units);
+    }
+
+    /**
+     * Hinweis über dem Editor. Was die Fassung an der anderen Sprache ändert, steht in keinem Feld des Formulars, wird aber mit
+     * veröffentlicht oder verworfen; deshalb nennt er es.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, array<string, mixed>> $units Änderungen der Arbeitsfassung
+     */
+    private function info(?ContentDraft $draft, array $row, array $units, string $locale): string
     {
         $audience = self::audience($row);
         $sentences = [ContentDraftService::text('info'), $audience === 'none' ? '' : ContentDraftService::text($audience === 'public' ? 'info_public' : 'info_stored')];
@@ -752,6 +884,11 @@ final class DraftEditor
             $user = $draft->updatedBy > 0 ? $db->get_row("SELECT display_name, username FROM {$db->getPrefix()}users WHERE id = ? LIMIT 1", [$draft->updatedBy]) : null;
             $name = trim((string) ($user->display_name ?? '')) ?: trim((string) ($user->username ?? ''));
             $sentences[] = ContentDraftService::text($name !== '' ? 'info_saved' : 'info_saved_anonymous', $time !== false ? date('d.m.Y H:i', $time) : $draft->updatedAt, $name);
+        }
+        $other = $locale === 'en' ? 'de' : 'en';
+        $labels = array_column(array_filter($units, static fn (array $unit): bool => $unit['group'] === $other), 'label');
+        if ($labels !== []) {
+            $sentences[] = ContentDraftService::text('info_other_' . $other, implode(', ', $labels));
         }
 
         return implode(' ', array_filter($sentences, static fn (string $sentence): bool => $sentence !== ''));

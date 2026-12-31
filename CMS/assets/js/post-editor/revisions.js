@@ -183,6 +183,7 @@ export function initRevisions(form, { client, announce = null }) {
     const status = document.getElementById('postRevisionDialogStatus');
     const confirmBox = document.getElementById('postRevisionRestoreConfirm');
     const dirtyWarning = document.getElementById('postRevisionRestoreDirtyWarning');
+    const draftNote = document.getElementById('postRevisionRestoreDraftNote');
     const cancelButton = document.getElementById('postRevisionRestoreCancel');
     const confirmButton = document.getElementById('postRevisionRestoreConfirmButton');
     const actions = document.getElementById('postRevisionDialogActions');
@@ -190,7 +191,9 @@ export function initRevisions(form, { client, announce = null }) {
     // Nur bei veröffentlichten, geplanten und privaten Beiträgen (4.5.0): dieselbe Rückfrage mit eigenem Text.
     const draftButton = document.getElementById('postRevisionDraftButton');
     const confirmText = document.getElementById('postRevisionRestoreConfirmText');
-    const restoreTexts = { text: String(confirmText?.textContent || ''), label: String(confirmButton?.textContent || '') };
+    const confirmTexts = [[confirmText, 'confirmText'], [dirtyWarning, 'confirmUnsaved'], [cancelButton, 'confirmCancel'], [confirmButton, 'confirmLabel']]
+        .filter(([element]) => element)
+        .map(([element, name]) => ({ element, name, restore: String(element.textContent || '') }));
     let intoDraft = false;
 
     let currentRevisionId = 0;
@@ -390,11 +393,14 @@ export function initRevisions(form, { client, announce = null }) {
             return;
         }
         intoDraft = draft;
-        if (confirmText && confirmButton) {
-            confirmText.textContent = draft ? draftButton.dataset.confirmText : restoreTexts.text;
-            confirmButton.textContent = draft ? draftButton.dataset.confirmLabel : restoreTexts.label;
-        }
+        confirmTexts.forEach(({ element, name, restore }) => {
+            element.textContent = draft ? draftButton.dataset[name] : restore;
+        });
 
+        if (draftNote) {
+            // Das automatische Speichern kann die Arbeitsfassung erst nach dem Laden angelegt haben.
+            draftNote.hidden = draft || (document.getElementById('contentDraftPanel')?.hidden ?? true);
+        }
         if (dirtyWarning) {
             dirtyWarning.hidden = !window.cmsContentEditor?.isDirty?.();
         }
@@ -423,7 +429,7 @@ export function initRevisions(form, { client, announce = null }) {
         if (cancelButton) {
             cancelButton.disabled = true;
         }
-        setStatus(intoDraft ? 'Version wird geladen …' : 'Version wird wiederhergestellt …');
+        setStatus(intoDraft ? draftButton.dataset.loading : 'Version wird wiederhergestellt …');
 
         const values = { post_id: postId, revision_id: currentRevisionId, target: intoDraft ? 'draft' : '' };
         if (intoDraft) {
@@ -437,7 +443,7 @@ export function initRevisions(form, { client, announce = null }) {
         restoring = false;
 
         if (result.success && !result.unchanged) {
-            setStatus(String(result.message || 'Version wiederhergestellt.') + ' Der Editor wird neu geladen …');
+            setStatus(intoDraft ? String(result.message || '') : String(result.message || 'Version wiederhergestellt.') + ' Der Editor wird neu geladen …');
             window.cmsContentEditor?.allowLeave?.();
             const activeLanguage = document.querySelector('.cms-editor-langs__link.is-active');
             const target = activeLanguage instanceof HTMLAnchorElement && activeLanguage.href ? activeLanguage.href : window.location.href;

@@ -56,6 +56,24 @@ final class ContentFormFields
     }
 
     /**
+     * Ablauf und Wiedervorlage aus den Eingaben für das erneut gezeigte Formular. Geleert heißt hier „keins“.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed> leer, wenn das Formular die Felder nicht enthielt
+     */
+    public static function expiryDraft(array $post): array
+    {
+        $draft = [];
+        foreach (['expires' => 'expires_at', 'review_due' => 'review_due_at'] as $prefix => $column) {
+            if (array_key_exists($prefix . '_date', $post)) {
+                $draft[$column] = self::submittedDateTime($post, $prefix, null);
+            }
+        }
+
+        return $draft === [] ? [] : $draft + ['review_done' => ($post['review_done'] ?? '') === '1'];
+    }
+
+    /**
      * Geladener Editor.js-Inhalt, wenn ihn laut Formular niemand bearbeitet hat: Der Editor schreibt älteren Text schon beim Öffnen um.
      * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren.
      *

@@ -22,7 +22,7 @@ use CMS\Services\Content\EditLockService;
 use CMS\Services\CoreModuleService;
 use CMS\Services\EditorJsService;
 
-const CMS_ADMIN_POSTS_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'save_category', 'delete_category', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'workflow'];
+const CMS_ADMIN_POSTS_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'save_category', 'delete_category', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'edit_takeover', 'workflow'];
 const CMS_ADMIN_POSTS_LIST_STATUSES = ['published', 'scheduled', 'pending', 'draft', 'private', 'trash'];
 const CMS_ADMIN_POSTS_WORKFLOW_ACTIONS = ['approve', 'return', 'submit', 'comment', 'preview_link', 'preview_revoke'];
 const CMS_ADMIN_POSTS_ALLOWED_VIEWS = ['list', 'edit'];
@@ -294,7 +294,7 @@ function cms_admin_posts_can_run_action(string $action): bool
         return Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('manage_settings');
     }
     // SEC-410-27: Schreibaktionen nicht mit reinem Leserecht (posts.view).
-    if (in_array($action, ['copy_de_to_en', 'draft_discard', 'draft_revision'], true)) {
+    if (in_array($action, ['copy_de_to_en', 'draft_discard', 'draft_revision', 'edit_takeover'], true)) {
         return Auth::instance()->hasCapability(CMS_ADMIN_POSTS_WRITE_CAPABILITY) || Auth::instance()->hasCapability('edit_own_posts');
     }
 
@@ -433,7 +433,8 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
             (int) (Auth::instance()->getCurrentUser()->id ?? 0),
             is_array($overrideEditData) ? $_POST : null,
             $saveResult,
-            $localeSwitch
+            $localeSwitch,
+            $editorLocale
         ) : null;
         $editData = is_array($overrideEditData) ? $overrideEditData : $module->getEditData($id);
         // Editor mit Arbeitsfassung (4.5.0): ihre Felder statt der veröffentlichten, Status und Termine aus dem Beitrag.
@@ -692,19 +693,38 @@ $sectionPageConfig = [
                     'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post, !empty($result['draft_stored'])), $editorLocale, is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null, $result),
                 ];
 
+            case 'edit_takeover':
+                // „Bearbeitung übernehmen“ ohne JavaScript; mit JavaScript macht das die Editor-API. Gespeichert wird dabei nichts.
+                $id = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
+                if ($id < 1 || !empty($module->getEditData($id)['isNew'])) {
+                    return ['success' => false, 'error' => 'Dieser Beitrag ist nicht verfügbar.'];
+                }
+                EditLockService::getInstance()->takeOver(EditLockService::TYPE_POST, $id, (int) (Auth::instance()->getCurrentUser()->id ?? 0));
+
+                return [
+                    'success' => true,
+                    'message' => 'Du bearbeitest diesen Beitrag jetzt. Deine Eingaben stehen unverändert im Editor und sind noch nicht gespeichert.',
+                    'render_inline' => true,
+                    'editor_locale' => $editorLocale,
+                    'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale),
+                ];
+
+            case 'copy_de_to_en':
             case 'draft_discard':
             case 'draft_revision':
-                // Arbeitsfassung (4.5.0): verwerfen oder eine frühere Version hineinladen.
-                $id = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
+                // Nach einer Ablehnung bleiben die Eingaben im Editor stehen. Arbeitsfassung (4.5.0): verwerfen oder eine frühere Version hineinladen.
+                $id = cms_admin_posts_normalize_positive_id($post['id'] ?? ($_GET['id'] ?? 0));
                 if ($id < 1) {
-                    return ['success' => false, 'error' => 'Ungültige Beitrags-ID.'];
+                    return ['success' => false, 'error' => $postAction === 'copy_de_to_en' ? 'Bitte den Beitrag zuerst speichern, bevor Inhalte nach EN kopiert werden.' : 'Ungültige Beitrags-ID.'];
                 }
                 $userId = (int) (Auth::instance()->getCurrentUser()->id ?? 0);
-                $result = $postAction === 'draft_discard'
-                    ? (new DraftEditor())->discard(new DraftKey('post', $id), $post, $userId)
-                    : $module->loadRevisionIntoDraft($id, (int) substr($rawPostAction, strlen('draft_revision:')), $userId, $post);
+                $result = match ($postAction) {
+                    'copy_de_to_en' => $module->copyGermanToEnglish($id, $userId, $post),
+                    'draft_discard' => (new DraftEditor())->discard(new DraftKey('post', $id), $post, $userId),
+                    default => $module->loadRevisionIntoDraft($id, (int) substr($rawPostAction, strlen('draft_revision:')), $userId, $post),
+                };
                 if (!empty($result['success'])) {
-                    return $result + ['redirect_path' => cms_admin_posts_target_url($id, $editorLocale)];
+                    return $result + ['redirect_path' => cms_admin_posts_target_url($id, $postAction === 'copy_de_to_en' ? 'en' : $editorLocale)];
                 }
 
                 return [
@@ -715,21 +735,6 @@ $sectionPageConfig = [
                     'editor_locale' => $editorLocale,
                     'runtime_context' => cms_admin_posts_view_config($module, 'edit', cms_admin_posts_build_inline_edit_data($module, $post), $editorLocale, null, !empty($result['draft_compare']) ? $result : null),
                 ];
-
-            case 'copy_de_to_en':
-                $id = cms_admin_posts_normalize_positive_id($post['id'] ?? ($_GET['id'] ?? 0));
-                if ($id < 1) {
-                    return ['success' => false, 'error' => 'Bitte den Beitrag zuerst speichern, bevor Inhalte nach EN kopiert werden.'];
-                }
-
-                $userId = Auth::instance()->getCurrentUser()->id ?? 0;
-                $result = $module->copyGermanToEnglish($id, (int) $userId, $post);
-                if (!empty($result['success'])) {
-                    $result['editor_locale'] = 'en';
-                    $result['redirect_path'] = cms_admin_posts_target_url($id, 'en');
-                }
-
-                return $result;
 
             case 'delete':
             case 'trash':
