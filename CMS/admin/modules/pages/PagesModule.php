@@ -35,6 +35,7 @@ use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\RedirectService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorialCalendarService;
@@ -1219,7 +1220,7 @@ class PagesModule
         $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
         $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_PAGE, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
         $this->clearContentCacheIfEnabled($save->isNew() ? 'page_create' : 'page_update', $id);
-        $message = $this->appendWorkflowNotice($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.', $save->submittedForReview, $workflowAction);
+        $message = $this->appendWorkflowNotice($save->savedMessage ?: ($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.'), $save->submittedForReview, $workflowAction);
 
         return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message . $hookNotice . ($save->keepSeo ? SEOService::KEPT_NOTICE : '')];
     }
@@ -1559,7 +1560,7 @@ class PagesModule
             $baseVersion,
             // Wartet die Seite nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_PAGE, [$id])[$id] ?? '') === ContentStatus::PENDING
-                ? EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id) : '',
+                ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id), 'page', $id) : '',
             fn (): array => $this->runWorkflowAction($action, $id, $comment)
         );
     }

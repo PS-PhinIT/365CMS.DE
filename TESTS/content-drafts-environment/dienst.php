@@ -141,7 +141,14 @@ Fassung::teil('Links ersetzen', static function () use ($dienst, $admin, $db): v
     sort($zeilen);
     Fassung::pruefe($vorschau['total'] === 7 && in_array(['Seite (Arbeitsfassung)', 'en', 1], $zeilen, true) && in_array(['Beitrag (Arbeitsfassung)', 'fr', 1], $zeilen, true) && in_array(['Beitrag (Arbeitsfassung)', 'de', 1], $zeilen, true), 'Vorschau nennt die Arbeitsfassungen mit Sprache', $zeilen);
     $version = $dienst->find($nur)->version;
-    $antwort = $ersetzer->apply($ziel, '/neu-da', $admin);
+    $beteiligt = static fn (DraftKey $key): array => array_map(intval(...), (array) json_decode((string) $db->get_var('SELECT editors_json FROM cms_content_drafts WHERE entity_type = ? AND entity_id = ? AND locale = ?', [$key->type, $key->id, $key->locale]), true));
+    $bernd = Fassung::als('bernd');
+    $antwort = $ersetzer->apply($ziel, '/neu-da', $bernd);
+    Fassung::als('admin');
+    foreach ([$beide, $nur, $eintrag, $sprache] as $key) {
+        Fassung::gleich([$admin, $bernd], $beteiligt($key), $key->type . '/' . $key->locale . ': Wer den vorgeschlagenen Text ändert, zählt als beteiligt');
+    }
+    Fassung::gleich([$admin], $beteiligt($papierkorb), 'Papierkorb: nicht beteiligt');
     Fassung::pruefe($antwort['success'] && str_contains($antwort['message'], 'Auch in 4 Arbeitsfassungen ersetzt.'), 'Meldung nennt sie', $antwort);
     foreach ([[$beide, 'content'], [$nur, 'content_en'], [$eintrag, 'content'], [$sprache, 'content']] as [$key, $feld]) {
         $text = $dienst->find($key)->fields[$feld];
@@ -156,6 +163,14 @@ Fassung::teil('Links ersetzen', static function () use ($dienst, $admin, $db): v
     $antwort = $dienst->publish($beide, $admin, $verglichen['version']);
     Fassung::pruefe($antwort['success'] && !str_contains(Fassung::zeile($beide)['content'] . Fassung::zeile($beide)['content_en'], '/umzug'), 'Veröffentlichen bringt den alten Link nicht zurück', $antwort['error'] ?? '');
     Fassung::pruefe(empty($ersetzer->apply($ziel, '/noch-neuer', $admin)['success']), 'Danach nichts mehr zu ersetzen');
+
+    // Eine Fassung, die den Text gar nicht ändert: Wer Links ersetzt, arbeitet an ihr nicht mit.
+    $titel = Fassung::beitrag(['content' => $link('/zweiter-umzug')]);
+    $dienst->save($titel, ['title' => 'Nur der Titel'], $admin);
+    LinkCheckService::getInstance()->indexSource('post', $titel->id, true);
+    $antwort = $ersetzer->apply((int) $db->get_var("SELECT id FROM cms_link_targets WHERE url = '/zweiter-umzug'"), '/angekommen', $bernd);
+    Fassung::pruefe($antwort['success'] && !str_contains(Fassung::zeile($titel)['content'], '/zweiter-umzug'), 'Link im Inhalt ersetzt', $antwort);
+    Fassung::gleich([$admin], $beteiligt($titel), 'Text wie veröffentlicht: nicht beteiligt');
 });
 
 Fassung::teil('Mitgliedereditor', static function () use ($dienst, $db): void {

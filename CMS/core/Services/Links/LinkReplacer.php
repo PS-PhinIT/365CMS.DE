@@ -150,7 +150,7 @@ final class LinkReplacer
             }
             $this->links->indexSource($type, $id, true);
         }
-        [$drafts, $failedDrafts] = $this->replaceInDrafts($this->hashOf($targetId), $newUrl);
+        [$drafts, $failedDrafts] = $this->replaceInDrafts($this->hashOf($targetId), $newUrl, $userId);
         array_push($failed, ...$failedDrafts);
         if ($contents + $drafts > 0) {
             AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'seo.links.replaced', 'Link in Inhalten ersetzt.', 'link', $targetId, ['from' => $target['url'], 'to' => $newUrl, 'contents' => $contents, 'links' => $replaced, 'drafts' => $drafts, 'user_id' => $userId]);
@@ -261,7 +261,7 @@ final class LinkReplacer
     }
 
     /** @return array{0: int, 1: list<string>} geänderte Fassungen und Titel der Inhalte, bei denen es nicht ging */
-    private function replaceInDrafts(string $hash, string $newUrl): array
+    private function replaceInDrafts(string $hash, string $newUrl, int $userId): array
     {
         $changed = 0;
         $failed = [];
@@ -274,10 +274,10 @@ final class LinkReplacer
             try {
                 $result = ContentLock::run(
                     (new DraftKey($draft['type'], $draft['entity_id'], $draft['locale']))->lockKey(),
-                    function () use ($draft, $rewrite): array {
+                    function () use ($draft, $rewrite, $userId): array {
                         // Die Medienumstellung schreibt ohne diese Sperre; kommt sie dazwischen, gilt der neue Stand.
                         for ($try = 1; $try <= 3; $try++) {
-                            $result = (new ContentDraftRepository($this->db))->rewriteTexts($draft['id'], $rewrite, self::draftFields($draft['type'], $draft['locale']));
+                            $result = (new ContentDraftRepository($this->db))->rewriteTexts($draft['id'], $rewrite, self::draftFields($draft['type'], $draft['locale']), $userId);
                             if (!$result['leftover']) {
                                 break;
                             }

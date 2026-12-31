@@ -20,6 +20,7 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\PostRevisionService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -68,6 +69,8 @@ final class DraftEditor
     /** Im Fenster stehen nicht alle Änderungen, die beim Veröffentlichen erscheinen würden */
     public const CODE_UNSEEN = 'draft_unseen';
 
+    /** Eintrag neben den Prüfsummen der Einheiten in `draft_read`: Stand der eingebundenen Vorlagen */
+    private const READ_TEMPLATES = 'reusable-blocks';
     private const WORKFLOW_STEPS = ['submit', 'approve', 'return', 'withdraw', 'preview_link', 'preview_revoke'];
     /** So lange gilt der Link hinter „Vorschau“ im Editor; er ist nur für das neue Fenster gedacht */
     private const OWN_PREVIEW_SECONDS = 900;
@@ -127,11 +130,16 @@ final class DraftEditor
         $draft = $compared['draft'] ?? null;
         $unreadable = $draft === null && ($compared['code'] ?? '') === ContentDraftService::CODE_INVALID;
         $fields = $compared['fields'] ?? $published;
-        $input = empty($result['draft_stored']) ? $post : null;
+        // „Gespeichert“ gilt nur, wenn es eine Fassung gibt, die der Editor zeigen kann. Sonst stehen die Eingaben da, und mit ihnen gilt,
+        // was das Fenster gelesen hat.
+        $input = empty($result['draft_stored']) || $draft === null ? $post : null;
+        $input = $input !== null && isset($result['draft_read']) ? [self::FIELD_READ => $result['draft_read']] + $input : $input;
         $asked = $input === null || isset($result['draft_conflicts']) ? $result ?? [] : $this->openQuestions($provider, $key, $input, $fields, $published, $localeSwitch);
         $questions = $asked['draft_conflicts'] ?? [];
         $supported = $draft !== null || $provider->supports($key, $row);
-        if (!$supported && !$unreadable && $questions === []) {
+        // Ein abgelehntes Formular mit Angaben zur Arbeitsfassung behält sie samt Schaltflächen: Sonst ginge das nächste Speichern, etwa
+        // nach dem Wiederherstellen aus dem Papierkorb, unbemerkt an der Arbeitsfassung vorbei.
+        if (!$supported && !$unreadable && $questions === [] && ($result === null || $post === null || self::text($post, self::FIELD_VERSION) === '')) {
             return null;
         }
         $status = (string) ($row['status'] ?? '');
@@ -144,15 +152,15 @@ final class DraftEditor
             'exists' => $draft !== null || $unreadable,
             'readable' => !$unreadable,
             'version' => ($input !== null ? self::text($input, self::FIELD_VERSION) : '') ?: DraftFields::version($provider, $key, $fields),
-            'read' => self::encodeRead($this->shownChecksums($provider, $key, $fields, $published, $input, $localeSwitch)),
+            'read' => self::encodeRead($this->shownChecksums($provider, $key, $fields, $published, $input, $localeSwitch) + self::templateState($provider, $row, $key)),
             // Status und Termine stehen nach jeder Ablehnung aus den Eingaben da. Der jetzige Stand ist dann nicht der gelesene.
             'controls' => $post !== null ? (self::text($post, self::FIELD_CONTROLS) ?: '{}') : (string) json_encode($provider->controls($row)),
             'fields' => $compared['fields'] ?? [],
             'changes' => array_column(self::named($compared['units'] ?? []), 'label', 'name'),
             'can_publish' => $provider->canPublish($row, $userId),
             'held' => $this->drafts->isHeld($key, $userId, $provider, $row),
-            'live' => self::audience($row) === 'public',
-            'scheduled' => self::audience($row) === 'scheduled',
+            'live' => ContentDraftService::audience($row) === 'public',
+            'scheduled' => ContentDraftService::audience($row) === 'scheduled',
             'expired' => !ContentStatus::isPublishing($status),
             'info' => $this->info($draft, $row, $compared['units'] ?? [], $locale),
             'updated_at' => $draft->updatedAt ?? '',
@@ -218,6 +226,19 @@ final class DraftEditor
         }
 
         return $read;
+    }
+
+    /**
+     * Stand der Vorlagen, die der Inhalt oder seine Arbeitsfassung einbindet; leer ohne Freigabepflicht, denn dann darf sie jeder ändern.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, string>
+     */
+    private static function templateState(DraftProvider $provider, array $row, DraftKey $key): array
+    {
+        $state = $provider->workflowType($row) !== '' ? ReusableBlockService::getInstance()->reviewState($key->type, $key->id) : '';
+
+        return $state !== '' ? [self::READ_TEMPLATES => $state] : [];
     }
 
     /**
@@ -892,20 +913,37 @@ final class DraftEditor
     private function submit(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
     {
         $controls = $this->changedControls($key, $post, $row);
+        $typed = $this->typed($provider, $key, $row, $post, $userId);
         $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
         if (!$stored['success']) {
             return $stored;
         }
         $draft = $stored['draft'];
         if ($draft === null) {
-            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_stored' => true, 'error' => ContentDraftService::text('submit_unchanged')];
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_read' => self::encodeRead($stored['read']), 'error' => ContentDraftService::text('submit_unchanged')];
         }
         if ($stored['unseen'] !== []) {
-            return self::kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
+            return $this->keptUnsubmitted($key, $post, $userId, $typed, ['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
         }
         $result = $this->drafts->submit($key, $userId, $draft->version, self::text($post, self::FIELD_COMMENT));
 
-        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : self::kept($result);
+        return $result['success'] ? $result + ['details' => [...$provider->notes($draft->fields), ...($controls['changed'] !== [] ? [ContentDraftService::text('note_controls')] : [])]] : $this->keptUnsubmitted($key, $post, $userId, $typed, $result);
+    }
+
+    /**
+     * Nicht eingereicht, aber gespeichert: Mit eigenen Änderungen endet eine frühere Einreichung wie bei jedem Speichern, denn geprüft
+     * würde sonst ein Text, den niemand eingereicht hat.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $error
+     * @return array<string, mixed>
+     */
+    private function keptUnsubmitted(DraftKey $key, array $post, int $userId, bool $typed, array $error): array
+    {
+        $withdrawn = $typed && !empty($this->store($key, $post, $userId, false)['withdrawn']);
+        $kept = self::kept($error);
+
+        return $withdrawn ? ['details' => [...$kept['details'], ContentDraftService::text('saved_withdrawn')]] + $kept : $kept;
     }
 
     /**
@@ -921,16 +959,23 @@ final class DraftEditor
         if (!$compared['success']) {
             return $compared;
         }
-        $typed = $this->typed($provider, $key, $row, $post, $userId);
+        // Zuerst: Eigene Eingaben bleiben stehen, und dieses Fenster könnte auch den neuen Stand nicht freigeben.
+        if ($this->typed($provider, $key, $row, $post, $userId)) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('review_typed')];
+        }
         $read = $this->lastRead($key, $post)[1];
         // Alle Einheiten, nicht nur die geänderten: Auch eine zurückgenommene Änderung ist ein anderer Stand als der geprüfte.
         $now = DraftFields::checksums($provider, $key, $compared['fields'], $provider->currentFields($key) ?? []);
         if (array_filter($now, static fn (string $checksum, string $name): bool => !DraftFields::knows($read[$name] ?? '', $checksum), ARRAY_FILTER_USE_BOTH) !== []) {
-            return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('approve_changed'), 'draft_compare' => true, 'draft_stored' => !$typed];
+            return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('approve_changed'), 'draft_compare' => true, 'draft_stored' => true];
+        }
+        // Die Vorlagen gehören zum geprüften Stand: Ihren Text veröffentlicht die Freigabe mit.
+        if (array_intersect_key($read, [self::READ_TEMPLATES => 1]) !== self::templateState($provider, $row, $key)) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('approve_template'), 'draft_stored' => true];
         }
         $choices = self::choices($post, self::FIELD_CHOICE, ['draft', 'published']);
-        if ($typed || in_array('published', $choices, true)) {
-            return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text($typed ? 'review_typed' : 'review_choice')];
+        if (in_array('published', $choices, true)) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('review_choice')];
         }
         $refused = $choices === [] ? null : $this->store($key, $post, $userId, false, true);
         $result = $refused !== null && !$refused['success'] ? $refused : $this->drafts->approve($key, $userId, $compared['version'], self::text($post, self::FIELD_COMMENT));
@@ -980,7 +1025,7 @@ final class DraftEditor
 
     /**
      * Vorschau-Link der Arbeitsfassung erstellen oder alle widerrufen. Eingaben kommen vorher in die Fassung, sonst fehlten sie in der
-     * Vorschau und nach dem Neuladen im Editor.
+     * Vorschau und nach dem Neuladen im Editor. Das ist ein gewöhnliches Speichern, auch für eine Einreichung, und die Antwort nennt es.
      *
      * @param array<string, mixed> $row
      * @param array<string, mixed> $post
@@ -988,21 +1033,24 @@ final class DraftEditor
      */
     private function previewLinks(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId, string $step, string $locale): array
     {
-        $stored = null;
+        $details = [];
         if ($this->typed($provider, $key, $row, $post, $userId)) {
-            $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false, true);
+            $stored = $this->conflict($key, $post, $userId) ?? $this->store($key, $post, $userId, false);
             if (!$stored['success']) {
                 return $stored;
             }
+            $details = $stored['draft'] === null ? [] : [ContentDraftService::text('kept'), ...(!empty($stored['withdrawn']) ? [ContentDraftService::text('saved_withdrawn')] : [])];
         }
         if ($step === 'preview_revoke') {
             $count = ContentWorkflow::instance()->revokePreviewLinks($provider->workflowType($row), $key->id, $userId, $key->locale);
 
-            return ['success' => true, 'message' => ContentDraftService::text('preview_revoked', $count)];
+            return ['success' => true, 'message' => ContentDraftService::text('preview_revoked', $count), 'details' => $details];
         }
         $link = $this->previewLink($key, $locale, $userId, ContentWorkflow::PREVIEW_TTL_SECONDS);
 
-        return $link['success'] ? ['success' => true, 'message' => ContentDraftService::text('preview_created', date('d.m.Y H:i', (int) strtotime((string) $link['expires_at'])), (string) $link['url'])] : (isset($stored['draft']) ? self::kept($link) : $link);
+        return $link['success']
+            ? ['success' => true, 'message' => ContentDraftService::text('preview_created', date('d.m.Y H:i', (int) strtotime((string) $link['expires_at'])), (string) $link['url']), 'details' => $details]
+            : ($details !== [] ? ['details' => $details, 'draft_stored' => true] : []) + $link;
     }
 
     /**
@@ -1317,7 +1365,7 @@ final class DraftEditor
      */
     private function info(?ContentDraft $draft, array $row, array $units, string $locale): string
     {
-        $audience = self::audience($row);
+        $audience = ContentDraftService::audience($row);
         $sentences = [ContentDraftService::text('info'), $audience === 'none' ? '' : ContentDraftService::text($audience === 'public' ? 'info_public' : 'info_stored')];
         if ($draft !== null) {
             $time = strtotime($draft->updatedAt);
@@ -1333,25 +1381,6 @@ final class DraftEditor
         }
 
         return implode(' ', array_filter($sentences, static fn (string $sentence): bool => $sentence !== ''));
-    }
-
-    /**
-     * Wer sieht die gespeicherte Fassung? `public`, `scheduled` (erst zum Termin), `private` oder `none` (nicht mehr veröffentlicht)
-     *
-     * @param array<string, mixed> $row bei einer Sprachfassung mit `audience`: Sie erscheint nur zusammen mit dem Inhalt selbst
-     */
-    private static function audience(array $row): string
-    {
-        if (isset($row['audience'])) {
-            return (string) $row['audience'];
-        }
-        $status = (string) ($row['status'] ?? '');
-        if ($status !== ContentStatus::PUBLISHED) {
-            return ContentStatus::isPublishing($status) ? 'private' : 'none';
-        }
-        $publishedAt = strtotime((string) ($row['published_at'] ?? ''));
-
-        return $publishedAt !== false && $publishedAt > time() ? 'scheduled' : 'public';
     }
 
     /** @param array<string, string> $checksums */

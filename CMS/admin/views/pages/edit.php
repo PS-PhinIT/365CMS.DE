@@ -245,7 +245,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'author_id' => $pageWorkflowAuthorId,
                 'is_public' => $pageStoredStatus === 'published',
                 'form_id' => 'pageWorkflowForm',
-                'version' => (string) ($editGuard['version'] ?? ''),
+                'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'page', (int) ($page->id ?? 0)),
                 'editor_form_id' => 'pageForm',
                 'editor_locale' => $editorLocale,
                 'variant' => 'section',

@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Drafts;
 
 use CMS\Database;
+use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
 
 if (!defined('ABSPATH')) {
@@ -164,7 +165,7 @@ final class ContentDraftRepository
              LEFT JOIN {$prefix}pages s ON d.entity_type = 'page' AND s.id = d.entity_id
              LEFT JOIN {$prefix}content_entries e ON d.entity_type = 'content_entry' AND e.id = d.entity_id
              LEFT JOIN {$prefix}users u ON u.id = COALESCE(p.author_id, s.author_id, e.author_id)
-             WHERE d.site_id = 1 AND d.status = ? AND COALESCE(p.status, s.status, e.status, 'trash') <> 'trash'
+             WHERE d.site_id = 1 AND d.status = ? AND d.locale IN (" . self::activeLocales() . ") AND COALESCE(p.status, s.status, e.status, 'trash') <> 'trash'
              ORDER BY d.submitted_at, d.id
              LIMIT " . max(1, $limit),
             [ContentDraft::STATUS_PENDING]
@@ -194,7 +195,7 @@ final class ContentDraftRepository
     public function pendingIds(string $type, ?string $locale = null, int $limit = 1000): array
     {
         return array_map(intval(...), $this->db->get_col(
-            "SELECT DISTINCT entity_id FROM {$this->table} WHERE status = ? AND site_id = 1 AND entity_type = ?" . ($locale !== null ? ' AND locale = ?' : '') . ' LIMIT ' . max(1, $limit),
+            "SELECT DISTINCT entity_id FROM {$this->table} WHERE status = ? AND site_id = 1 AND entity_type = ?" . ($locale !== null ? ' AND locale = ?' : ' AND locale IN (' . self::activeLocales() . ')') . ' LIMIT ' . max(1, $limit),
             [ContentDraft::STATUS_PENDING, $type, ...($locale !== null ? [$locale] : [])]
         ));
     }
@@ -202,7 +203,22 @@ final class ContentDraftRepository
     /** SQL-Bedingung für Inhalte mit einer Änderung in Prüfung, damit Listen dafür keine eigene Abfrage brauchen. */
     public function pendingCondition(string $type, string $column): string
     {
-        return $column . " IN (SELECT entity_id FROM {$this->table} WHERE status = '" . ContentDraft::STATUS_PENDING . "' AND site_id = 1 AND entity_type = '" . preg_replace('/[^a-z_]/', '', $type) . "')";
+        return $column . " IN (SELECT entity_id FROM {$this->table} WHERE status = '" . ContentDraft::STATUS_PENDING . "' AND site_id = 1 AND entity_type = '" . preg_replace('/[^a-z_]/', '', $type) . "' AND locale IN (" . self::activeLocales() . '))';
+    }
+
+    /** Eingereichtes in abgeschalteten Sprachen. Es bleibt gespeichert, zählt aber nicht als wartend: Kein Editor öffnet es. @param list<string> $locales */
+    public function pendingInLocales(array $locales): int
+    {
+        return $locales === [] ? 0 : (int) $this->db->get_var(
+            "SELECT COUNT(*) FROM {$this->table} WHERE status = ? AND site_id = 1 AND locale IN (" . implode(',', array_fill(0, count($locales), '?')) . ')',
+            [ContentDraft::STATUS_PENDING, ...$locales]
+        );
+    }
+
+    /** SQL-Liste der Sprachen, deren Fassungen sich bearbeiten lassen; '' steht für Deutsch und Englisch in den eigenen Spalten. */
+    private static function activeLocales(): string
+    {
+        return "'" . implode("', '", ['', ...LocaleRegistry::additional()]) . "'";
     }
 
     /**
@@ -361,14 +377,15 @@ final class ContentDraftRepository
      *
      * @param \Closure(string): array{value: string, count: int, leftover: bool} $rewrite
      * @param list<string> $only nur diese Felder; leer: alle
+     * @param int $userId handelndes Konto; ändert es damit, was die Fassung vom veröffentlichten Stand unterscheidet, zählt es als beteiligt
      * @return array{count: int, leftover: bool} `count` zählt beide Stände
      */
-    public function rewriteTexts(int $draftId, \Closure $rewrite, array $only = []): array
+    public function rewriteTexts(int $draftId, \Closure $rewrite, array $only = [], int $userId = 0): array
     {
-        $row = $this->db->get_row("SELECT fields_json, base_json, version FROM {$this->table} WHERE id = ? LIMIT 1", [$draftId]);
+        $row = $this->db->get_row("SELECT fields_json, base_json, editors_json, version FROM {$this->table} WHERE id = ? LIMIT 1", [$draftId]);
         $count = 0;
         $leftover = false;
-        $columns = [];
+        $columns = $before = $after = [];
         foreach (['fields_json', 'base_json'] as $column) {
             $values = json_decode((string) ($row->{$column} ?? ''), true);
             if (!is_array($values)) {
@@ -383,11 +400,18 @@ final class ContentDraftRepository
                     $leftover = $leftover || $result['leftover'];
                 }
             });
+            [$before[$column], $after[$column]] = [$values, $chosen];
             $columns[$column] = self::encode(array_replace($values, $chosen));
         }
+        $editors = array_map(intval(...), (array) (json_decode((string) $row->editors_json, true) ?: []));
+        // Was die Fassung gar nicht ändert, zählt nicht als Mitarbeit an ihr.
+        $involved = array_any(array_keys($after['fields_json']), static fn (int|string $name): bool => $after['fields_json'][$name] !== $before['fields_json'][$name] && $before['fields_json'][$name] !== ($before['base_json'][$name] ?? null));
+        if ($userId > 0 && $involved) {
+            $editors[] = $userId;
+        }
         if ($count > 0 && $this->db->execute(
-            "UPDATE {$this->table} SET fields_json = ?, base_json = ?, version = ? WHERE id = ? AND version = ?",
-            [$columns['fields_json'], $columns['base_json'], 'media.' . bin2hex(random_bytes(16)), $draftId, (string) $row->version]
+            "UPDATE {$this->table} SET fields_json = ?, base_json = ?, editors_json = ?, version = ? WHERE id = ? AND version = ?",
+            [$columns['fields_json'], $columns['base_json'], self::editorsJson($editors), 'media.' . bin2hex(random_bytes(16)), $draftId, (string) $row->version]
         )->rowCount() === 0) {
             return ['count' => 0, 'leftover' => true];
         }

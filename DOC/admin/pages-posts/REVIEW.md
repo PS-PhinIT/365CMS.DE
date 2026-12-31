@@ -48,8 +48,11 @@ Seit 4.5.0 lässt sich auch eine Änderung an einem veröffentlichten, geplanten
 
 - **Beteiligt** sind der Autor des Inhalts, die einreichende Person und alle, die in der Arbeitsfassung etwas geändert haben, auch wenn nur einmal automatisch gespeichert wurde. Sie können nicht freigeben, unabhängig von der Einstellung zur zweiten Person und auch als Admin.
 - **Geprüfter Stand:** Die Freigabe gilt genau für die Fassung, die der Editor zeigt. Wurde sie inzwischen geändert, zeigt er den jetzigen Stand; erst der nächste Klick gibt ihn frei. Eigene Eingaben gibt niemand versehentlich mit frei: Dann bleibt alles im Editor stehen, und du speicherst sie zuerst oder lädst neu.
+- **Vergleich:** Neben dem Text nennt er geänderte Linkziele, die Adressen von Bildern, Videos und Einbettungen sowie ausgetauschte Blockvorlagen, auch in Tabellen und Listen. Alles Übrige steht als „Formatierung oder Einstellungen geändert“ da.
 - Wurde dasselbe Feld auch in der veröffentlichten Fassung geändert, fragt der Editor nach. Beim Freigeben kann nur der Text der Arbeitsfassung gelten. Soll der veröffentlichte bleiben, gib die Änderung zurück.
-- Solange die Änderung in Prüfung ist, lässt sie sich nicht an der Freigabe vorbei veröffentlichen, nur zurückziehen oder verwerfen. Speichert ein Konto ohne Veröffentlichungsrecht die Arbeitsfassung mit der Schaltfläche, ist die Einreichung zurückgezogen; die Meldung sagt es. Automatisches Speichern lässt sie stehen.
+- Solange die Änderung in Prüfung ist, lässt sie sich nicht an der Freigabe vorbei veröffentlichen, nur zurückziehen oder verwerfen. Speichert ein Konto ohne Veröffentlichungsrecht die Arbeitsfassung mit der Schaltfläche, ist die Einreichung zurückgezogen; die Meldung sagt es. Automatisches Speichern lässt sie stehen. Dasselbe gilt, wenn **Vorschau-Link anlegen** oder ein abgelehntes erneutes Einreichen dabei Eingaben speichert.
+- Ist der Inhalt inzwischen nicht mehr veröffentlicht, etwa weil er abgelaufen ist, lässt sich die Änderung nicht freigeben, aber zurückgeben oder zurückziehen.
+- Ist eine weitere Sprache abgeschaltet, zählen ihre eingereichten Änderungen nicht als wartend. Sie bleiben gespeichert und erscheinen nach dem Einschalten wieder. Beim Abschalten nennt die Meldung ihre Zahl.
 - Der Vergleich nennt für eigene Felder einer anderen Rolle nur, dass es weitere Änderungen gibt, nicht Feld oder Wert.
 - **Aktualisieren** wirkt weiter sofort, außer die [Freigabepflicht](#freigabepflicht-seit-450) gilt und das Konto darf nicht veröffentlichen.
 - Wissensdatenbank und Downloads haben keine Freigabe; ihre Arbeitsfassung wird direkt veröffentlicht und das protokolliert.
@@ -71,6 +74,10 @@ Ein Konto ohne dieses Recht sieht im Editor **Arbeitsfassung speichern** und **Z
 | `PageManager::updatePage()`, `EnglishTextWriter::update()`, `SEOService::saveContentMeta()` | ändern nichts: `false` beziehungsweise eine Ausnahme |
 
 Ausgenommen sind Vorgänge der Verwaltung, die alle Inhalte betreffen: Links ersetzen (mit `manage_settings`), Rechtstexte, Korrektur importierter Slugs und Adresswechsel der Website, das Löschen von Kategorien und Schlagwörtern, Verweise nach dem Umbenennen von Medien sowie der Ablauf im Cron. Links, Rechtstexte und Adressen stehen im Audit-Log. Der Papierkorb folgt weiter dem Löschrecht.
+
+**Blockvorlagen gehören zum geprüften Stand:** Ändert jemand eine Vorlage, während ein eingereichter Inhalt oder eine eingereichte Änderung mit ihr zur Freigabe geöffnet ist, veröffentlicht **Freigeben** noch nichts, sondern zeigt den jetzigen Stand. Das gilt auch für Vorlagen in Vorlagen. „Veröffentlichen“ in der Kopfleiste und die Sammelaktion prüfen das nicht. Neue Vorlagen bekommen nie eine Nummer, die schon in einem Inhalt steht; diese Regel gilt auch ohne Freigabepflicht.
+
+Ersetzt ein Konto Links in einem vorgeschlagenen Text, zählt es als beteiligt und kann diese Änderung nicht mehr freigeben.
 
 **Nur ein Konto darf freigeben:** Eigene Änderungen veröffentlicht es wie bisher selbst. Hat es an einer eingereichten Änderung mitgearbeitet oder gehört ihm der Inhalt, kann es sie nicht freigeben. Gibt es niemanden sonst, bekommt es trotzdem die Mitteilung, und der Hinweis im Editor nennt den Weg: Einreichung zurückziehen, dann selbst veröffentlichen.
 

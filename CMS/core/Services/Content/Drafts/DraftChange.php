@@ -16,6 +16,9 @@ final class DraftChange
     /** Stand der Zeile (`DraftProvider::rowVersion()`), auf dem die Änderung beruht; `apply()` schreibt nur, wenn er noch gilt. Leer: ohne Prüfung. */
     public string $rowVersion = '';
 
+    /** Meldung nach dem Veröffentlichen statt „… aktualisiert“, etwa nach einer Freigabe; leer: die des Inhaltstyps */
+    public string $savedMessage = '';
+
     /**
      * @param array<string, mixed> $fields bereinigte Feldwerte
      * @param object $save Vorgang des Moduls, z. B. ContentSave

@@ -28,6 +28,7 @@ use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\SEO\EntrySchema;
 use CMS\Services\TranslationStatusService;
 use CMS\Services\Trash\TrashConfirmationStore;
@@ -141,7 +142,8 @@ final class ContentEntriesModule
     private function withDraft(array $data, ?array $post, ?array $result): array
     {
         $id = (int) $data['entry']['id'];
-        $state = $id > 0 && $data['entry']['status'] !== ContentStatus::TRASH ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
+        // Im Papierkorb nur nach einer Ablehnung: Das Fenster soll nach dem Wiederherstellen weiter in die Arbeitsfassung speichern.
+        $state = $id > 0 && ($data['entry']['status'] !== ContentStatus::TRASH || $result !== null) ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
         $data['draft_state'] = $state;
         if ($state !== null) {
             $data['entry'] = ContentFormFields::draftRow($data['entry'], $state['fields']);
@@ -307,7 +309,7 @@ final class ContentEntriesModule
                     $stored = $this->entries->find($this->type, $id);
 
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
-                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? ContentEntryService::version($stored) : '';
+                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? ReusableBlockService::getInstance()->reviewVersion(ContentEntryService::version($stored), 'content_entry', $id) : '';
                 },
                 fn (): array => $workflow->approve($key, $id, $this->userId, $comment)
             ),

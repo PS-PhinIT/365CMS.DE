@@ -492,12 +492,7 @@ final class ReusableBlockService
         $now = $this->now();
         try {
             if ($existing === null) {
-                $this->db->execute(
-                    "INSERT INTO {$this->prefix}reusable_blocks (title, content, content_en, status, created_by, updated_by, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    [$title, $content, $contentEn, self::STATUS_ACTIVE, $userId ?: null, $userId ?: null, $now, $now]
-                );
-                $id = (int) $this->db->lastInsertId();
+                $id = $this->insertUnused([$title, $content, $contentEn, self::STATUS_ACTIVE, $userId ?: null, $userId ?: null, $now, $now]);
                 $this->syncUsage(self::CONTENT_TYPE, $id, [$content, (string) $contentEn]);
                 $this->fireHook('cms_reusable_block_saved', $id);
 
@@ -729,6 +724,66 @@ final class ReusableBlockService
         }
 
         return $max;
+    }
+
+    /**
+     * Vorlage unter einer Nummer anlegen, auf die noch nichts verweist (4.5.0). Sonst erschiene sie in einem fremden Inhalt, der die
+     * Nummer schon vorher nannte, auch in einem veröffentlichten und ohne Freigabe.
+     *
+     * @param array{string, string, ?string, string, ?int, ?int, string, string} $values
+     */
+    private function insertUnused(array $values): int
+    {
+        $insert = function (?int $id) use ($values): int {
+            $this->db->execute(
+                "INSERT INTO {$this->prefix}reusable_blocks (id, title, content, content_en, status, created_by, updated_by, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$id, ...$values]
+            );
+
+            return (int) $this->db->lastInsertId();
+        };
+        $id = $insert(null);
+        $usage = "{$this->prefix}reusable_block_usage";
+        if ((int) $this->db->get_var("SELECT COUNT(*) FROM {$usage} WHERE block_id = ?", [$id]) === 0) {
+            return $id;
+        }
+        $free = (int) $this->db->get_var("SELECT MIN(u.block_id) + 1 FROM {$usage} u LEFT JOIN {$usage} n ON n.block_id = u.block_id + 1 WHERE u.block_id >= ? AND n.block_id IS NULL", [$id]);
+        $this->db->execute("DELETE FROM {$this->prefix}reusable_blocks WHERE id = ?", [$id]);
+
+        return $insert($free) ?: $free;
+    }
+
+    /**
+     * Freigabepflicht (4.5.0): Stand aller Vorlagen, die ein Inhalt oder seine Arbeitsfassung einbindet, auch mittelbar. Eine Freigabe
+     * veröffentlicht ihren Text mit, deshalb gehört er zu dem, was geprüft wurde.
+     *
+     * @return string 12 Zeichen; leer ohne Freigabepflicht oder ohne Vorlagen
+     */
+    public function reviewState(string $contentType, int $contentId): string
+    {
+        $queue = PublishGate::instance()->isActive() ? [[$contentType, $contentId]] : [];
+        $texts = [];
+        while ($queue !== [] && count($texts) < 500) {
+            foreach ($this->db->get_results("SELECT block_id FROM {$this->prefix}reusable_block_usage WHERE content_type = ? AND content_id = ?", array_shift($queue)) ?: [] as $row) {
+                $id = (int) $row->block_id;
+                if (!isset($texts[$id])) {
+                    $texts[$id] = md5($this->combinedContent($id));
+                    $queue[] = [self::CONTENT_TYPE, $id];
+                }
+            }
+        }
+        ksort($texts);
+
+        return $texts === [] ? '' : substr(md5((string) json_encode($texts)), 0, 12);
+    }
+
+    /** Version eines eingereichten Inhalts für „Freigeben“, samt dem Stand seiner Vorlagen (4.5.0). */
+    public function reviewVersion(string $version, string $contentType, int $contentId): string
+    {
+        $state = $version !== '' ? $this->reviewState($contentType, $contentId) : '';
+
+        return $version . ($state !== '' ? '~' . $state : '');
     }
 
     /**

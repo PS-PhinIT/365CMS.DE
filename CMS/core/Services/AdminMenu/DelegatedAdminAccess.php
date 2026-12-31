@@ -33,6 +33,8 @@ final class DelegatedAdminAccess
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
     public const CONTENT_ENTRIES_PAGE = 'content-entries';
     public const AI_ASSIST_PAGE = 'ai-assist';
+    /** 4.5.0: Editor-Schnittstelle; delegierte Rollen öffnen damit nur die Vorschau einer Arbeitsfassung. */
+    public const EDITOR_API_PAGE = 'post-editor-api';
     public const ADMIN_UI_PAGE = 'admin-ui';
     /** Lesende Aktionen der Befehlspalette (4.5.0); sie liefern nur, was das Konto selbst öffnen darf. */
     public const COMMAND_ACTIONS = ['commands', 'command_search'];
@@ -72,6 +74,10 @@ final class DelegatedAdminAccess
             return array_any(array_keys(AiRoleAccess::TASKS), AiRoleAccess::allows(...)) && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
+        if ($page === self::EDITOR_API_PAGE) {
+            return self::opensDraftPreview() && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
         // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens, seit 4.5.0 laden sie die Befehlspalette; alles andere an
         // diesem Endpunkt bleibt Admins vorbehalten.
         if ($page === self::ADMIN_UI_PAGE) {
@@ -83,6 +89,12 @@ final class DelegatedAdminAccess
         }
 
         return isset(self::PAGES[$page]) && self::canAccess($page);
+    }
+
+    /** Schaltfläche „Vorschau“ im Editor eines Eintrags; das Recht am Eintrag prüft DraftEditor::preview(). */
+    public static function opensDraftPreview(): bool
+    {
+        return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && ($_POST['action'] ?? '') === 'draft_preview' && ($_POST['content_type'] ?? '') === 'content_entry' && ($_POST['content_locale'] ?? '') === '';
     }
 
     /** Darf das Konto wenigstens eine delegierte Seite der Verwaltung öffnen? */

@@ -375,7 +375,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         $values = self::changeOf($change);
         $this->editor->announce($values);
 
-        return ['success' => true, 'status' => $values['values']['status'], 'message' => ContentDraftService::text('translation_saved')];
+        return ['success' => true, 'status' => $values['values']['status'], 'message' => $change->savedMessage ?: ContentDraftService::text('translation_saved')];
     }
 
     public function resume(DraftKey $key, array $fields, array $base, int $userId): ?DraftChange

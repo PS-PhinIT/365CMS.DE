@@ -160,10 +160,16 @@ final class ContentDraftService
         return $this->available() ? $this->repository()->states($type, $ids, $locale) : [];
     }
 
-    /** Inhalte mit einer Änderung in Prüfung, auch in einer weiteren Sprachfassung. @return list<int> */
+    /** Inhalte mit einer Änderung in Prüfung, auch in einer weiteren eingeschalteten Sprache. @return list<int> */
     public function pendingIds(string $type, ?string $locale = null): array
     {
         return $this->available() ? $this->repository()->pendingIds($type, $locale) : [];
+    }
+
+    /** Eingereichtes in Sprachen, die gerade abgeschaltet werden. @param list<string> $locales */
+    public function pendingInLocales(array $locales): int
+    {
+        return $this->available() ? $this->repository()->pendingInLocales($locales) : 0;
     }
 
     /** Dasselbe als SQL-Bedingung für eine Liste. @param string $column Spalte mit der Nummer des Inhalts, fest im Code */
@@ -269,7 +275,7 @@ final class ContentDraftService
         return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices, $own, $keepSubmission, $can): array {
             // Eine vorhandene Fassung lässt sich weiter bearbeiten, wenn der Inhalt inzwischen abgelaufen ist.
             if ($draft === null && !$provider->supports($key, $row)) {
-                return $this->failure(self::CODE_UNAVAILABLE, 'unsupported');
+                return $this->failure(self::CODE_UNAVAILABLE, self::inTrash($row) ? 'in_trash' : 'unsupported');
             }
             $published = $provider->currentFields($key) ?? [];
             $current = $draft !== null
@@ -543,6 +549,9 @@ final class ContentDraftService
             return $change + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
         }
         $change->rowVersion = $rowVersion;
+        if ($draft->submittedAt !== '') {
+            $change->savedMessage = self::text(self::audience($provider->row($key) ?? []) === 'public' ? 'approved_public' : 'approved');
+        }
         $error = $provider->check($change);
         if ($error === null) {
             $error = $provider->prepare($change, function (array $media) use ($provider, &$draft, $change): void {
@@ -659,7 +668,7 @@ final class ContentDraftService
                 return $this->failure(self::CODE_MISSING, 'missing');
             }
             if (!$provider->supports($key, $row)) {
-                return $this->failure(self::CODE_REVIEW, 'review_expired');
+                return $this->failure(self::CODE_REVIEW, $draft->status === ContentDraft::STATUS_PENDING ? 'review_expired_pending' : 'review_expired');
             }
             $merged = $this->rebase($provider, $draft, $provider->currentFields($key) ?? []);
             if (!$this->isKnown($provider, $version, $draft, $merged['fields'])) {
@@ -708,7 +717,7 @@ final class ContentDraftService
                 return $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden');
             }
             if (!$provider->supports($key, $row)) {
-                return $this->failure(self::CODE_REVIEW, 'review_expired');
+                return $this->failure(self::CODE_REVIEW, 'review_expired_pending');
             }
 
             return $this->publishAttempts($provider, $key, $draft, $userId, $version, [], $comment);
@@ -764,7 +773,7 @@ final class ContentDraftService
      *
      * @param array<string, mixed> $row
      * @param (\Closure(string): bool)|null $can
-     * @return array{type: string, pending: bool, can_review: bool, can_withdraw: bool, can_submit: bool, involved: bool, alone: bool, right: bool}|null `alone`: beteiligt, und kein anderes Konto könnte freigeben
+     * @return array{type: string, pending: bool, expired: bool, can_review: bool, can_return: bool, can_withdraw: bool, can_submit: bool, involved: bool, alone: bool, right: bool}|null `alone`: beteiligt, und kein anderes Konto könnte freigeben
      */
     public function review(DraftProvider $provider, array $row, ?ContentDraft $draft, DraftKey $key, int $userId, ?\Closure $can = null): ?array
     {
@@ -776,11 +785,15 @@ final class ContentDraftService
         $supported = $provider->supports($key, $row);
         $involved = $draft !== null ? self::involved($row, $draft) : [];
         $right = $this->hasReviewRight($provider, $row, $userId, $can);
+        // Zurückgeben geht immer: Ist der Inhalt nicht mehr veröffentlicht, wäre die Fassung sonst in der Prüfung gefangen.
+        $reviews = $pending && $this->reviewRefusal($provider, $row, $draft, $userId, $can) === null;
 
         return [
             'type' => $type,
             'pending' => $pending,
-            'can_review' => $pending && $supported && $this->reviewRefusal($provider, $row, $draft, $userId, $can) === null,
+            'expired' => $pending && !$supported,
+            'can_review' => $reviews && $supported,
+            'can_return' => $reviews,
             'can_withdraw' => $pending && $this->mayWithdraw($provider, $row, $draft, $userId, $can),
             'can_submit' => $supported && (!$pending || $draft->updatedAt > $draft->submittedAt),
             'involved' => in_array($userId, $involved, true),
@@ -829,6 +842,12 @@ final class ContentDraftService
     private static function authorId(array $row): int
     {
         return (int) ($row['author_id'] ?? $row['entity']['author_id'] ?? 0);
+    }
+
+    /** @param array<string, mixed> $row bei einer Sprachfassung zählt auch der Inhalt selbst */
+    private static function inTrash(array $row): bool
+    {
+        return in_array(ContentStatus::TRASH, [$row['status'] ?? '', $row['entity']['status'] ?? ''], true);
     }
 
     /** @param array<string, mixed> $row */
@@ -1226,6 +1245,26 @@ final class ContentDraftService
     private function repository(): ContentDraftRepository
     {
         return $this->repository ??= new ContentDraftRepository($this->db, $this->maxPacket);
+    }
+
+    /**
+     * Wer sieht die gespeicherte Fassung? `public`, `scheduled` (erst zum Termin), `private` oder `none` (nicht mehr veröffentlicht)
+     *
+     * @internal
+     * @param array<string, mixed> $row bei einer Sprachfassung mit `audience`: Sie erscheint nur zusammen mit dem Inhalt selbst
+     */
+    public static function audience(array $row): string
+    {
+        if (isset($row['audience'])) {
+            return (string) $row['audience'];
+        }
+        $status = (string) ($row['status'] ?? '');
+        if ($status !== ContentStatus::PUBLISHED) {
+            return ContentStatus::isPublishing($status) ? 'private' : 'none';
+        }
+        $publishedAt = strtotime((string) ($row['published_at'] ?? ''));
+
+        return $publishedAt !== false && $publishedAt > time() ? 'scheduled' : 'public';
     }
 
     // ── Meldungen, Protokoll, Hooks ─────────────────────────────────────────────────────────────────────────────

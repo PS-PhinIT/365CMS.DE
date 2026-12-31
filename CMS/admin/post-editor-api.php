@@ -33,7 +33,8 @@ if (!defined('ABSPATH')) {
  *                                                  new_properties = JSON-Liste {label, type, value} legt neue
  *                                                  Eigenschaftsfelder an (nur manage_downloads, wie die Einstellungen)
  *
- * Alle Aktionen: angemeldete Admin-Rolle + Beitrags-Capability + Besitzprüfung im PostsModule;
+ * `draft_preview` steht für Einträge eigener Inhaltstypen auch delegierten Rollen offen (4.5.0). Sonst gilt für
+ * alle Aktionen: angemeldete Admin-Rolle + Beitrags-Capability + Besitzprüfung im PostsModule;
  * schreibende Aktionen zusätzlich mit CSRF-Token (Aktion admin_post_editor). `token` und `block_preview`
  * sowie die Block-Aktionen (`form_choices`) stehen auch dem Seiteneditor offen (`manage_pages`) und brauchen
  * keine Beitrags-ID.
@@ -42,6 +43,7 @@ if (!defined('ABSPATH')) {
 use CMS\Auth;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\AdminMenu\DelegatedAdminAccess;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
@@ -70,7 +72,7 @@ $csrfAction = 'admin_post_editor';
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $action = strtolower(trim((string) ($method === 'POST' ? ($_POST['action'] ?? '') : ($_GET['action'] ?? ''))));
 
-if (!$auth->isLoggedIn() || !$auth->isAdmin()) {
+if (!$auth->isLoggedIn() || (!$auth->isAdmin() && !DelegatedAdminAccess::routerAllows(DelegatedAdminAccess::EDITOR_API_PAGE))) {
     $cmsPostEditorApiRespond(403, ['success' => false, 'error' => 'Keine Berechtigung für den Beitragseditor.']);
 }
 

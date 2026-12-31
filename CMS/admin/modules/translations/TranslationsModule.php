@@ -1072,7 +1072,9 @@ final class TranslationsModule
         }
         AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'translations.locales', 'Inhaltssprachen geändert: ' . implode(', ', ['de', 'en', ...$locales]) . '.', 'settings', null, ['before' => $before, 'after' => $locales]);
 
-        return ['success' => true, 'message' => 'Sprachen gespeichert.'];
+        $waiting = ContentDraftService::getInstance()->pendingInLocales(array_values(array_diff($before, $locales)));
+
+        return ['success' => true, 'message' => 'Sprachen gespeichert.'] + ($waiting > 0 ? ['type' => 'warning', 'details' => [ContentDraftService::text($waiting === 1 ? 'locale_off_one' : 'locale_off_many', $waiting)]] : []);
     }
 
     /** Unter `/<kürzel>` darf nichts anderes liegen. */

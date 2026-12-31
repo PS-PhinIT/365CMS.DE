@@ -44,6 +44,7 @@ use CMS\Services\PermalinkService;
 use CMS\Services\PostPublishChecklistService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 use CMS\Services\SEO\SeoMetaRepository;
 use CMS\Services\SEOService;
 use CMS\Services\Trash\PostTrashProvider;
@@ -1994,7 +1995,7 @@ class PostsModule
         if (!$isAutosave) {
             $this->clearContentCacheIfEnabled($save->isNew() ? 'post_create' : 'post_update', $id);
         }
-        $message = $this->buildSaveMessage($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.', $save->publishIntent, $save->publishedAt);
+        $message = $this->buildSaveMessage($save->savedMessage ?: ($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.'), $save->publishIntent, $save->publishedAt);
         $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction), $revision);
         $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : '');
 
@@ -2360,7 +2361,7 @@ class PostsModule
             $baseVersion,
             // Wartet der Beitrag nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_POST, [$id])[$id] ?? '') === ContentStatus::PENDING
-                ? EditLockService::getInstance()->version(EditLockService::TYPE_POST, $id) : '',
+                ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_POST, $id), 'post', $id) : '',
             fn (): array => $this->runWorkflowAction($action, $id, $comment)
         );
     }
