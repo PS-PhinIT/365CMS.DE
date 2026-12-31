@@ -167,7 +167,20 @@ final class EditorJsBlockFacts
     {
         $clean = json_decode((new EditorJsSanitizer())->sanitize((string) json_encode(['blocks' => [$facts['block']]])), true)['blocks'] ?? [];
 
-        return count($clean) === 1 ? self::of($clean[0], $facts['hidden']) : $facts;
+        if (count($clean) !== 1) {
+            return $facts;
+        }
+        // Der Editor schreibt an jeden Block „linksbündig“ dazu. Die Website beachtet das nur ohne Ausrichtung im Block selbst, und außer
+        // bei Bildern ist es dort ohnehin die Vorgabe. Jede andere Ausrichtung zählt.
+        if (($clean[0]['data']['alignment'] ?? '') !== '' || EditorJsContentNormalizer::blockType($clean[0]) !== 'image') {
+            foreach (['cmsVisual', 'alignmentTune'] as $tune) {
+                if (($clean[0]['tunes'][$tune]['alignment'] ?? null) === 'left') {
+                    unset($clean[0]['tunes'][$tune]['alignment']);
+                }
+            }
+        }
+
+        return self::of($clean[0], $facts['hidden']);
     }
 
     /**

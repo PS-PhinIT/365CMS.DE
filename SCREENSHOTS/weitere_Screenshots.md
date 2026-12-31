@@ -9,6 +9,15 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 Beispieldaten. Für den Block-Editor lassen sich Vorgaben für neue Links und Blöcke hinterlegen; neue Links stehen auf „Folgen“.
 Änderungen an veröffentlichten Beiträgen, Seiten, Einträgen, Begriffen der Wissensdatenbank und Übersetzungen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.
+Mit der Freigabe prüft eine zweite Person die Änderung, bevor sie online geht.
+
+| Zur Prüfung einreichen | Beteiligte warten | Prüfen und freigeben | Mit Kommentar zurück |
+|:---:|:---:|:---:|:---:|
+| ![Arbeitsfassung mit Kommentar zur Freigabe](365CMS-Freigabe_1.png) | ![Eingereichte Änderung mit dem Hinweis, dass ein anderes Konto freigeben muss](365CMS-Freigabe_2.png) | ![Unterschiede ansehen, freigeben oder zurückgeben](365CMS-Freigabe_3.png) | ![Zurückgegebene Änderung mit Kommentar](365CMS-Freigabe_4.png) |
+
+| Kennzeichen „Änderung in Prüfung“ | Ausstehende Prüfungen im Dashboard | Vorschau-Link | Freigabepflicht einschalten |
+|:---:|:---:|:---:|:---:|
+| ![Seitenliste mit einer Änderung in Prüfung](365CMS-Freigabe_5.png) | ![Dashboard mit ausstehenden Prüfungen](365CMS-Freigabe_6.png) | ![Arbeitsfassung mit gültigem Vorschau-Link](365CMS-Freigabe_7.png) | ![Einstellungen mit dem Schalter für die Freigabe](365CMS-Freigabe_8.png) |
 
 | Arbeitsfassung im Beitrag | Unterschiede ansehen | Rückfrage je Feld | Kennzeichen in der Liste |
 |:---:|:---:|:---:|:---:|

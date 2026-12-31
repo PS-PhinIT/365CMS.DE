@@ -94,6 +94,23 @@ Fassung::teil('Jede Angabe jeder Blockart', static function () use ($muster, $sa
     }
 });
 
+// Der Editor schreibt an jeden Block „linksbündig“. Ohne Folge für die Website ist das keine Änderung, sonst steht es im Vergleich.
+Fassung::teil('Ausrichtung je Blockart', static function () use ($muster, $saeubern, $html, $gezeigt): void {
+    foreach ($muster as $art => $daten) {
+        $ohne = array_diff_key($daten, ['alignment' => 1]);
+        $gespeichert = static fn (array $data, string $wo = ''): string => $saeubern(['type' => $art, 'data' => $data] + ($wo === '' ? [] : ['tunes' => ['alignmentTune' => ['alignment' => $wo]]]));
+        foreach ([[$daten, '', 'left'], [$ohne, '', 'left'], [$ohne, '', 'center'], [$ohne, 'left', 'right'], [$ohne, 'center', 'left']] as [$data, $vorher, $nachher]) {
+            [$alt, $neu] = [$gespeichert($data, $vorher), $gespeichert($data, $nachher)];
+            // Kennungen in der Ausgabe zählen über die Seite weiter.
+            $wirkt = preg_replace('/\d+/', '#', $html($alt)) !== preg_replace('/\d+/', '#', $html($neu));
+            Fassung::pruefe(!$wirkt || $gezeigt($alt, $neu) !== '', "{$art}: Ausrichtung „{$vorher}“ zu „{$nachher}“ wirkt sich aus und steht im Vergleich");
+            if ($nachher === 'left' && $vorher === '' && !$wirkt) {
+                Fassung::gleich('', $gezeigt($alt, $neu), "{$art}: ergänztes „linksbündig“ ist keine Änderung");
+            }
+        }
+    }
+});
+
 Fassung::teil('Tief verschachtelt', static function () use ($absatz, $saeubern, $html, $gezeigt): void {
     foreach (['Spalten' => 'columns', 'Liste' => 'list'] as $name => $art) {
         foreach ([2, 4, 7] as $tiefe) {
