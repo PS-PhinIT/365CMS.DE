@@ -3887,6 +3887,8 @@
                     readOnly: !!(definition.readOnly || config.readOnly),
                     themeTypography: config.themeTypography || {},
                     keepUnknownBlocks: true,
+                    // Beiträge und Seiten speichern auch neue Blöcke, deren Plugin fehlt.
+                    acceptUnknownBlocks: true,
                     onReady: function () {
                         logEditor('info', '[EJS-CHAIN-BIND-READY-CALLBACK] EditorJS ready callback for "' + definition.holderId + '".');
                     },

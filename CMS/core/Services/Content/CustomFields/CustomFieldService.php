@@ -213,13 +213,18 @@ final class CustomFieldService
     public function changes(string $contentType, ?string $beforeJson, ?string $afterJson): array
     {
         [$before, $after] = [$this->describe($beforeJson), $this->describe($afterJson)];
-        $hidden = $this->hiddenValues($this->formValues($beforeJson) + $this->formValues($afterJson));
+        [$old, $new] = array_map($this->formValues(...), [$beforeJson, $afterJson]);
+        $hidden = $this->hiddenValues($old + $new);
+        $formal = $this->formalChanges($contentType, $old, $new, $before, $after);
         $changes = [];
         $hiddenChange = false;
         foreach ($after + $before as $key => $field) {
             $change = ['key' => (string) $key, 'label' => 'Feld: ' . $field['label'], 'before' => $before[$key]['text'] ?? '', 'after' => $after[$key]['text'] ?? ''];
             if ($change['before'] === $change['after']) {
-                continue;
+                if (!isset($formal[$key])) {
+                    continue;
+                }
+                [$change['before'], $change['after']] = ['', (string) __('content_drafts.diff.formal')];
             }
             if (array_key_exists($key, $hidden)) {
                 $hiddenChange = true;
@@ -229,6 +234,26 @@ final class CustomFieldService
         }
 
         return $hiddenChange ? [...$changes, ['key' => '', 'label' => 'Eigene Felder', 'before' => '', 'after' => (string) __('content_drafts.hidden_fields')]] : $changes;
+    }
+
+    /**
+     * Felder, deren Wert sich unterscheidet, obwohl ihr lesbarer Text gleich ist, etwa durch Fettschrift (4.5.0).
+     *
+     * @param array<string, mixed> $old
+     * @param array<string, mixed> $new
+     * @param array<string, array{label: string, text: string}> $before aus `describe()`
+     * @param array<string, array{label: string, text: string}> $after
+     * @return array<array-key, string> Schlüssel => Name
+     */
+    public function formalChanges(string $contentType, array $old, array $new, array $before, array $after): array
+    {
+        [$old, $new] = [$this->comparable($contentType, $old), $this->comparable($contentType, $new)];
+
+        // Lose verglichen: In der Datenbank steht 5, aus dem Formular kommt „5“.
+        $changed = array_filter(array_keys($old + $new), static fn (int|string $key): bool => ($old[$key] ?? null) != ($new[$key] ?? null) && ($before[$key]['text'] ?? '') === ($after[$key]['text'] ?? ''));
+        $fields = $changed !== [] ? $this->repository->fields() : [];
+
+        return array_combine($changed, array_map(static fn (int|string $key): string => isset($fields[$key]) ? $fields[$key]->name : (string) $key, $changed));
     }
 
     /**

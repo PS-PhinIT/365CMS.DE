@@ -50,16 +50,16 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | Area / Bereich | Files / Dateien |
 |---|---:|
 | `CMS/admin/` | 471 |
-| `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
+| `CMS/assets/` | 2858 (mostly bundled libraries; 83 of them generated `.min` files and the admin icon subset) |
 | `CMS/core/` | 770 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
-| `CMS/plugins/` | 15 |
+| `CMS/plugins/` | 16 |
 | `CMS/includes/` | 14 |
 | `CMS/install/` | 11 |
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
-| `CMS/views/` | 31 |
+| `CMS/views/` | 33 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 42 stylesheets |
 | `CMS/assets/js/` | 73 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
@@ -288,7 +288,7 @@ The only installed runtime plugin in this tree is `cms-importer` (15 files).
 
 **Deutsch**
 
-Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Dateien).
+Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (16 Dateien).
 
 - `plugins/cms-importer/cms-importer.php`
 - `plugins/cms-importer/update.json`
@@ -303,6 +303,7 @@ Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Da
 - `plugins/cms-importer/includes/trait-importer-content.php`
 - `plugins/cms-importer/includes/trait-importer-preview.php`
 - `plugins/cms-importer/includes/trait-importer-reporting.php`
+- `plugins/cms-importer/includes/trait-importer-targets.php`
 - `plugins/cms-importer/reports/.htaccess`
 - `plugins/cms-importer/reports/EXAMPLE_meta-report.md`
 
@@ -312,15 +313,16 @@ Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Da
 
 **English**
 
-The only installed runtime theme in this tree is `cms-default` (37 files). Top-level files:
+The only installed runtime theme in this tree is `cms-default` (39 files). Top-level files:
 
 **Deutsch**
 
-Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (37 Dateien). Dateien auf oberster Ebene:
+Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (39 Dateien). Dateien auf oberster Ebene:
 
 - `404.php`
 - `archive.php`
 - `author.php`
+- `authors.php`
 - `blog-single.php`
 - `blog.php`
 - `category.php`
@@ -336,6 +338,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (37 Date
 - `page.php`
 - `register.php`
 - `search.php`
+- `sitemap.php`
 - `style.css`
 - `tag.php`
 - `theme.json`

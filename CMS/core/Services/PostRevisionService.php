@@ -32,6 +32,7 @@ use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\EditorJs\EditorJsBlockFacts;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 
 final class PostRevisionService
 {
@@ -504,11 +505,13 @@ final class PostRevisionService
 
         $fields = [];
         foreach (self::COMPARE_TEXT_FIELDS as $field => $label) {
-            $old = $this->normalizeInlineText((string) ($before[$field] ?? ''));
-            $new = $this->normalizeInlineText((string) ($after[$field] ?? ''));
-            if ($old === $new) {
+            $values = [$this->normalizeInlineText((string) ($before[$field] ?? '')), $this->normalizeInlineText((string) ($after[$field] ?? ''))];
+            if ($values[0] === $values[1]) {
                 continue;
             }
+            // Tags nur weglassen, wenn sie nicht der einzige Unterschied sind.
+            [$old, $new] = array_map(fn (string $value): string => $this->normalizeInlineText(EditorJsBlockFacts::visible('', $value)), $values);
+            [$old, $new] = $old !== $new ? [$old, $new] : $values;
 
             $fields[] = [
                 'field' => $field,
@@ -803,7 +806,7 @@ final class PostRevisionService
 
         $decoded = Json::decodeArray($raw, []);
         if (!isset($decoded['blocks']) || !is_array($decoded['blocks'])) {
-            $text = $this->normalizeBlockText(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>'], "\n", $raw)));
+            $text = EditorJsBlockFacts::visible('', (string) preg_replace('/<br\b[^<>]*>|<\/p>/i', "\n", $raw));
 
             return $text === '' ? [] : [['key' => 'tx:' . sha1('html' . "\0" . $text), 'id' => '', 'type' => 'html', 'text' => $text, 'facts' => EditorJsBlockFacts::ofHtml($raw)]];
         }
@@ -814,10 +817,10 @@ final class PostRevisionService
                 continue;
             }
 
-            $type = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($block['type'] ?? '')) ?? '';
+            $type = preg_replace('/[^A-Za-z0-9_-]/', '', EditorJsContentNormalizer::blockType($block)) ?? '';
             $type = $type !== '' ? $type : 'unbekannt';
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
-            $text = $type === 'table' ? $this->extractTableText($data) : $this->normalizeBlockText(implode("\n", $this->collectStrings($data)));
+            $text = $type === 'table' ? $this->extractTableText($data) : implode("\n", $this->collectStrings($data));
             if ($text === '' && in_array($type, ['delimiter', 'spacer'], true)) {
                 $text = $type === 'delimiter' ? '* * *' : '—';
             }
@@ -826,7 +829,7 @@ final class PostRevisionService
             $id = is_scalar($block['id'] ?? null) ? trim((string) $block['id']) : '';
             $blocks[] = [
                 // Ohne Text unterscheiden sich Blöcke nur darin, worauf sie verweisen.
-                'key' => 'tx:' . sha1($type . "\0" . ($text !== '' ? $text : (string) json_encode(array_intersect_key($facts, ['link' => 1, 'address' => 1, 'template' => 1])))),
+                'key' => 'tx:' . sha1($type . "\0" . ($text !== '' ? $text : (string) json_encode(array_intersect_key($facts, array_flip(EditorJsBlockFacts::KINDS))))),
                 'id' => $id,
                 'type' => $type,
                 'text' => $text,
@@ -838,37 +841,23 @@ final class PostRevisionService
     }
 
     /**
+     * Sichtbarer Text eines Blocks, in jeder Tiefe. Was hier fehlt, muss `EditorJsBlockFacts` nennen.
+     *
      * @param array<mixed> $data
      * @return list<string>
      */
-    private function collectStrings(array $data, int $depth = 0): array
+    private function collectStrings(array $data): array
     {
-        if ($depth > 8) {
-            return [];
-        }
-
         $strings = [];
         foreach ($data as $key => $value) {
-            if (is_string($key) && in_array($key, self::BLOCK_SKIP_KEYS, true) && !is_array($value)) {
-                continue;
-            }
-
             if (is_array($value)) {
-                foreach ($this->collectStrings($value, $depth + 1) as $string) {
-                    $strings[] = $string;
-                }
-                continue;
-            }
-
-            if (is_string($value) || is_int($value) || is_float($value)) {
-                $string = trim(html_entity_decode(strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-                if ($string !== '') {
-                    $strings[] = $string;
-                }
+                array_push($strings, ...$this->collectStrings($value));
+            } elseif ((is_string($value) || is_int($value) || is_float($value)) && !(is_string($key) && in_array($key, self::BLOCK_SKIP_KEYS, true))) {
+                $strings[] = EditorJsBlockFacts::visible($key, (string) $value);
             }
         }
 
-        return $strings;
+        return array_values(array_filter($strings, static fn (string $string): bool => $string !== ''));
     }
 
     /**
@@ -876,40 +865,19 @@ final class PostRevisionService
      */
     private function extractTableText(array $data): string
     {
-        $rows = is_array($data['content'] ?? null) ? $data['content'] : [];
         $lines = [];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-
-            $cells = [];
-            foreach ($row as $cell) {
-                $cells[] = is_scalar($cell) ? trim(html_entity_decode(strip_tags((string) $cell), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '';
-            }
-            $lines[] = implode(' | ', $cells);
-        }
-
-        return $this->normalizeBlockText(implode("\n", $lines));
-    }
-
-    private function normalizeBlockText(string $text): string
-    {
-        $lines = preg_split('/\R/u', $text) ?: [];
-        $normalized = [];
-        foreach ($lines as $line) {
-            $line = trim(preg_replace('/[ \t\x{00A0}]+/u', ' ', $line) ?? '');
-            if ($line !== '') {
-                $normalized[] = $line;
+        foreach (is_array($data['content'] ?? null) ? $data['content'] : [] as $row) {
+            if (is_array($row)) {
+                $lines[] = trim(implode(' | ', array_map(static fn (mixed $cell): string => is_scalar($cell) ? str_replace("\n", ' ', EditorJsBlockFacts::visible('', (string) $cell)) : '', $row)));
             }
         }
 
-        return implode("\n", $normalized);
+        return implode("\n", array_filter($lines, static fn (string $line): bool => $line !== ''));
     }
 
     private function normalizeInlineText(string $value): string
     {
-        return trim(preg_replace('/\s+/u', ' ', strip_tags($value)) ?? '');
+        return trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
     }
 
     /**

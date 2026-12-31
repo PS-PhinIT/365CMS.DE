@@ -130,6 +130,7 @@ final class TranslationsModule
                 'meta_fields' => FeatureTranslation::metaFields($type),
                 'entity' => $entity,
                 'exists' => $row !== null,
+                'stored_content' => (string) ($row['content_json'] ?? ''),
                 'edit_version' => $seoOnly ? $this->englishVersion($type, $id) : TranslationEditorService::version($type, $locale, $row),
                 'edit_form' => $posted,
                 'status_notice' => $row !== null && !$seoOnly ? EditVersionGuard::statusNotice(ContentStatus::label((string) $row['status']), ContentStatus::label((string) $values['status'])) : '',
@@ -185,6 +186,16 @@ final class TranslationsModule
         return ($draft !== null && !$plain ? self::FROM_DRAFT : '') . EditVersionGuard::fingerprint(['meta' => $meta]);
     }
 
+    /** Warum sich diese Sprachfassung hier nicht ändern lässt; leer, wenn doch. Die Sprache zuerst: Das Recht hat, wer sie nur abgeschaltet findet. */
+    private static function refusal(string $type, int $id, string $locale): string
+    {
+        return match (true) {
+            !TranslationRepository::storesLocale($type, $locale) => ContentDraftService::text('locale_off'),
+            !TranslationEditorService::canEdit($type, $id) => 'Dafür fehlt die Berechtigung.',
+            default => '',
+        };
+    }
+
     /**
      * @param array<string, mixed> $post
      * @return array<string, mixed>
@@ -198,7 +209,7 @@ final class TranslationsModule
             return $this->saveEnglishMeta($type, $id, $post);
         }
         if (!TranslationRepository::storesLocale($type, $locale)) {
-            return ['success' => false, 'error' => 'Diese Sprache ist nicht eingeschaltet.'];
+            return ['success' => false, 'error' => ContentDraftService::text('locale_off')];
         }
         $direct = fn (array $form): array => EditVersionGuard::guardedSave(
             'translation:' . $type . ':' . $id . ':' . $locale,
@@ -319,8 +330,9 @@ final class TranslationsModule
      */
     public function restore(string $type, int $id, string $locale, int $revisionId, array $post = []): array
     {
-        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
-            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.', '__redirect' => self::editUrl($type, $id, $locale)];
+        $refused = self::refusal($type, $id, $locale);
+        if ($refused !== '') {
+            return ['success' => false, 'error' => $refused, '__redirect' => self::editUrl($type, $id, $locale)];
         }
         $version = $this->repository->revision($revisionId, $type, $id, $locale);
         $direct = fn (): array => $this->editor->restoreRevision($type, $id, $locale, $revisionId, $this->userId);
@@ -350,8 +362,9 @@ final class TranslationsModule
      */
     public function changeDraft(string $type, int $id, string $locale, int $revisionId, array $post): array
     {
-        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
-            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        $refused = self::refusal($type, $id, $locale);
+        if ($refused !== '') {
+            return ['success' => false, 'error' => $refused];
         }
         $key = new DraftKey($type, $id, $locale);
         $version = $revisionId > 0 ? $this->repository->revision($revisionId, $type, $id, $locale) : null;
@@ -377,8 +390,9 @@ final class TranslationsModule
      */
     public function draftWorkflow(string $type, int $id, string $locale, array $post): array
     {
-        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
-            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        $refused = self::refusal($type, $id, $locale);
+        if ($refused !== '') {
+            return ['success' => false, 'error' => $refused];
         }
         $result = (new DraftEditor())->workflow(new DraftKey($type, $id, $locale), $post, $this->userId);
 
@@ -645,8 +659,9 @@ final class TranslationsModule
     /** Fehlende Fassung übersetzen und als Entwurf speichern. @return array<string, mixed> */
     public function translate(string $type, int $id, string $locale): array
     {
-        if (!TranslationEditorService::canEdit($type, $id) || !TranslationRepository::storesLocale($type, $locale)) {
-            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        $refused = self::refusal($type, $id, $locale);
+        if ($refused !== '') {
+            return ['success' => false, 'error' => $refused];
         }
         try {
             $result = $this->translateToDraft($type, $id, $locale);
@@ -725,9 +740,10 @@ final class TranslationsModule
     /** Vorschlag im Formular, ohne zu speichern. @return array<string, mixed> */
     public function suggest(string $type, int $id, string $locale, array $post): array
     {
-        $entity = TranslationEditorService::canEdit($type, $id) && TranslationRepository::storesLocale($type, $locale) ? $this->editor->entity($type, $id) : null;
+        $refused = self::refusal($type, $id, $locale);
+        $entity = $refused === '' ? $this->editor->entity($type, $id) : null;
         if ($entity === null) {
-            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+            return ['success' => false, 'error' => $refused ?: 'Dafür fehlt die Berechtigung.'];
         }
         [$shown] = (new DraftEditor())->formInput(new DraftKey($type, $id, $locale), $post, $this->userId);
         $form = self::input($type, $shown);

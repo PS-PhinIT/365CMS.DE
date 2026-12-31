@@ -34,7 +34,7 @@ $cePublished = strtotime((string) ($ceEntry['published_at'] ?? ''));
 $cePublishedDate = isset($ceForm['published_date']) ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
 $cePublishedTime = isset($ceForm['published_time']) ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
 $ceImage = (string) ($ceEntry['featured_image'] ?? '');
-$ceEditor = static function (string $name, string $value, string $label) use ($ceE): string {
+$ceEditor = static function (string $name, string $value, string $label) use ($ceE, $ceData): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -43,6 +43,7 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
 
         return EditorJsService::getInstance()->render($name, $content, [
             'keep_unknown_blocks' => true,
+            'known_texts' => [$ceData['stored']['content'] ?? '', $ceData['stored']['content_en'] ?? ''],
             'height' => 360, 'context' => 'cms-content-entry', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
         ]);
     } catch (\Throwable) {
@@ -53,7 +54,7 @@ $workflowPanel = [
     'type' => $ceType->key, 'id' => $ceId, 'status' => $ceStatus, 'author_id' => (int) ($ceEntry['author_id'] ?? 0), 'is_public' => (bool) $ceData['is_public'],
     'form_id' => 'entryWorkflowForm', 'editor_form_id' => 'entryForm', 'variant' => 'section',
     // Nach einem Konflikt stehen im Formular die Eingaben zum alten Stand: Dieser bleibt der geprüfte.
-    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''), 'content_entry', $ceId),
+    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''), 'content_entry', $ceId, false),
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
 // Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
@@ -89,6 +90,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
     <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('content_entry', $ceId, (string) ($ceData['stored']['status'] ?? ''), $_POST) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>

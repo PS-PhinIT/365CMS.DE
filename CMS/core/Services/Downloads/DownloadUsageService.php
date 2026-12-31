@@ -16,6 +16,7 @@ namespace CMS\Services\Downloads;
 
 use CMS\Logger;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -70,7 +71,7 @@ final class DownloadUsageService
         if ($depth > 16) {
             return;
         }
-        if (($node['type'] ?? null) === 'download' && is_array($node['data'] ?? null)) {
+        if (EditorJsContentNormalizer::blockType($node) === 'download' && is_array($node['data'] ?? null)) {
             foreach ((array) ($node['data']['downloadIds'] ?? []) as $id) {
                 if (is_numeric($id) && (int) $id > 0) {
                     $ids[(int) $id] = true;

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content\CustomFields;
 
+use CMS\Services\EditorJs\EditorJsBlockFacts;
 use CMS\Services\EditorJs\EmbedConsent;
 use CMS\Services\Forms\FormBlock;
 use CMS\Services\SiteTableService;
@@ -52,6 +53,7 @@ final class CustomFieldRenderer
     /**
      * Wert als reiner Text.
      *
+     * @param bool $internal für Vergleiche: mit allem, was sonst nicht im Text steht, etwa Linkziele (4.5.0)
      * @param string|int|float|bool|list<string> $value
      */
     public static function text(CustomFieldDefinition $field, string|int|float|bool|array $value, string $locale = 'de', bool $internal = false): string
@@ -66,7 +68,7 @@ final class CustomFieldRenderer
         }
 
         $text = match ($field->type) {
-            CustomFieldTypes::RICHTEXT => trim(html_entity_decode(strip_tags((string) preg_replace('/<(?:br|\/p|\/li|\/h\d|\/div|\/td)\b[^>]*>/i', '$0 ', (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            CustomFieldTypes::RICHTEXT => $internal ? EditorJsBlockFacts::readable((string) preg_replace('/<(?:br|\/p|\/li|\/h\d|\/div|\/td)\b[^>]*>/i', '$0 ', (string) $value)) : trim(html_entity_decode(strip_tags((string) preg_replace('/<(?:br|\/p|\/li|\/h\d|\/div|\/td)\b[^>]*>/i', '$0 ', (string) $value)), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
             CustomFieldTypes::BOOLEAN => $value ? ($english ? 'Yes' : 'Ja') : ($english ? 'No' : 'Nein'),
             CustomFieldTypes::DATE => $english ? (string) $value : date('d.m.Y', (int) strtotime((string) $value)),
             CustomFieldTypes::TIME => $english ? (string) $value : $value . ' Uhr',

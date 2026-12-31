@@ -25,6 +25,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -298,7 +299,7 @@ final class SiteSearchService
                         if (!is_array($block) || !isset($block['data'])) {
                             continue;
                         }
-                        $resolver = self::$blockTextResolvers[(string) ($block['type'] ?? '')] ?? null;
+                        $resolver = self::$blockTextResolvers[EditorJsContentNormalizer::blockType($block)] ?? null;
                         if ($resolver !== null && is_array($block['data'])) {
                             try {
                                 $resolved = self::plainText((string) $resolver($block['data'], $locale), $locale);

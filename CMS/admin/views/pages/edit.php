@@ -228,7 +228,8 @@ $isEnglishEditorView = $editorLocale === 'en';
             // Vier-Augen-Prinzip (4.1.0, 3a): Darf dieses Konto die Seite selbst veröffentlichen?
             $pageWorkflowService = \CMS\Services\Content\ContentWorkflow::instance();
             $pageWorkflowUserId = \CMS\Services\ContentEditPermission::currentUserId();
-            $pageStoredStatus = $isNew ? '' : (string) ($page->status ?? '');
+            // Nach einem abgelehnten Speichern nennt $page den Status aus dem Formular.
+            $pageStoredStatus = $isNew ? '' : (string) ($editData['storedPublishState']['status'] ?? '');
             $pageWorkflowAuthorId = $isNew ? $pageWorkflowUserId : (int) ($page->author_id ?? 0);
             $pageWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($pageStoredStatus)
                 || $pageWorkflowService->canPublish(
@@ -245,7 +246,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 'author_id' => $pageWorkflowAuthorId,
                 'is_public' => $pageStoredStatus === 'published',
                 'form_id' => 'pageWorkflowForm',
-                'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'page', (int) ($page->id ?? 0)),
+                'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'page', (int) ($page->id ?? 0), false),
                 'editor_form_id' => 'pageForm',
                 'editor_locale' => $editorLocale,
                 'variant' => 'section',
@@ -352,6 +353,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
             <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('page', $isNew ? 0 : (int) ($page->id ?? 0), $pageStoredStatus, $_POST) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $pageEditUrlEn : $pageEditUrlDe; $editGuardListUrl = '/admin/pages'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php $draftPreviewLocales = [$isEnglishEditorView ? 'en' : 'de' => '']; require __DIR__ . '/../partials/content-draft.php'; ?>
 
@@ -534,7 +536,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                     <div class="card cms-edit-card cms-editor-card mb-3">
                         <div class="card-header d-flex justify-content-between align-items-center gap-3 flex-wrap">
                             <h2 class="card-title"><?= $isEnglishEditorView ? 'Inhalt · English' : 'Inhalt · Deutsch' ?></h2>
-                            <div class="btn-group" role="group" aria-label="Inhaltssprache wählen">
+                            <div class="btn-list" role="group" aria-label="Inhaltssprache wählen">
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= htmlspecialchars($pageEditUrlDe) ?>" aria-current="<?= $isEnglishEditorView ? 'false' : 'page' ?>" data-lang-tab="de">Deutsch</a>
                                 <a class="btn <?= $isEnglishEditorView ? 'btn-primary' : 'btn-outline-primary' ?>" href="<?= htmlspecialchars($pageEditUrlEn) ?>" aria-current="<?= $isEnglishEditorView ? 'page' : 'false' ?>" data-lang-tab="en">English</a>
                                 <?php foreach ($isNew ? [] : \CMS\Services\Content\Translation\LocaleRegistry::additional() as $extraLocale): ?>

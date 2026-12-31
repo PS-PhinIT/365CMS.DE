@@ -281,6 +281,7 @@ final class ContentDraftService
             $current = $draft !== null
                 ? $this->rebase($provider, $draft, $published)
                 : ['fields' => $published, 'base' => $published, 'conflicts' => []];
+            $rebased = $current['fields'];
 
             $dropped = [];
             foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
@@ -324,7 +325,7 @@ final class ContentDraftService
             $open = array_values(array_filter($current['conflicts'], static fn (string $name): bool => !DraftFields::same($provider, DraftFields::units($provider)[$name]['fields'], $stored, $published)));
             // Eine Auswahl, die nicht mehr gilt und keine neue Frage ergibt: Vor dem Veröffentlichen zeigt der Editor erst, was jetzt dasteht.
             $seen = array_diff($input['seen'] ?? [], array_diff($dropped, $open));
-            $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave);
+            $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave, $rebased);
             $saved = $result['draft'] ?? null;
             if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $userId, $can) && $this->closeSubmission($saved)) {
                 $this->recordStep($provider, $row, $saved, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
@@ -1181,9 +1182,10 @@ final class ContentDraftService
      * @param array<string, mixed> $base
      * @param list<string> $conflicts
      * @param array<string, mixed> $published
+     * @param array<string, mixed> $rebased Fassung nach dem stillen Abgleich, vor den Eingaben
      * @return array<string, mixed>
      */
-    private function store(DraftProvider $provider, DraftKey $key, ?ContentDraft $draft, array $fields, array $base, array $conflicts, array $published, int $userId, bool $autosave): array
+    private function store(DraftProvider $provider, DraftKey $key, ?ContentDraft $draft, array $fields, array $base, array $conflicts, array $published, int $userId, bool $autosave, array $rebased): array
     {
         $version = DraftFields::version($provider, $key, $fields);
         if ($this->changedUnits($provider, $fields, $published) === []) {
@@ -1202,8 +1204,9 @@ final class ContentDraftService
         if ($draft === null || !DraftFields::same($provider, array_keys($base), $base, $draft->base)) {
             $changes += ['base_json' => $this->encode($provider, $base), 'base_version' => DraftFields::version($provider, $key, $base)];
         }
-        // Ohne eigene Änderung bleiben Datum und Bearbeiter: Wer nur den Editor offen hat, war nicht beteiligt.
-        if ($draft !== null && !$sameFields) {
+        // Ohne eigene Änderung bleiben Datum und Bearbeiter: Wer nur den Editor offen hat, war nicht beteiligt, auch wenn beim Speichern
+        // Änderungen an der veröffentlichten Fassung dazukommen. Sonst dürfte die prüfende Person danach nicht mehr freigeben.
+        if ($draft !== null && $version !== DraftFields::version($provider, $key, $rebased)) {
             $changes += ['source' => ChangeSource::current(), 'editors' => $userId > 0 ? [...$draft->editors, $userId] : $draft->editors, 'updated_by' => $userId, 'touch' => true];
         }
         if (isset($changes['fields_json']) || isset($changes['base_json'])) {

@@ -128,10 +128,10 @@ final class Fenster
         return $this->sende($eingaben, $knopf, $ohne);
     }
 
-    /** Eingabetaste in einem Textfeld: Der Browser nimmt die erste Schaltfläche des Formulars; ist sie gesperrt, passiert nichts. @param array<string, string> $eingaben */
-    public function eingabetaste(array $eingaben = []): self
+    /** Eingabetaste in einem Textfeld: Der Browser nimmt die erste Schaltfläche des Formulars; ist sie gesperrt, passiert nichts. @param array<string, string> $eingaben @param list<string> $ohne */
+    public function eingabetaste(array $eingaben = [], array $ohne = []): self
     {
-        return ($this->standard['gesperrt'] ?? false) ? $this : $this->sende($eingaben, $this->standard, []);
+        return ($this->standard['gesperrt'] ?? false) ? $this : $this->sende($eingaben, $this->standard, $ohne);
     }
 
     /** @param array<string, string> $eingaben @param list<string> $ohne */

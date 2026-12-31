@@ -5,7 +5,7 @@
  * `formular.php` bedient Beiträge, Seiten, Einträge, Wissensdatenbank und Sprachfassungen über echte Anfragen mit zwei Konten und ohne
  * JavaScript: Eingabetaste, aufeinanderfolgende Rückfragen, geleerte Felder, gelöschte und wiederhergestellte Sprachfassungen, englische
  * SEO-Angaben. `abfragen.php` zählt die Datenbankabfragen beim Öffnen und Speichern. `bloecke.php` bearbeitet mit
- * `browser.cjs` Texte, die einen Block eines fehlenden Plugins enthalten.
+ * `browser.cjs` und `verlauf.cjs` Texte, die einen Block eines fehlenden Plugins enthalten.
  */
 
 declare(strict_types=1);

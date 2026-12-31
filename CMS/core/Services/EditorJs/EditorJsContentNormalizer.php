@@ -48,6 +48,19 @@ final class EditorJsContentNormalizer
         return ['blocks' => self::textToParagraphBlocks($raw)];
     }
 
+    /**
+     * Art eines Blocks, wie die Ausgabe sie bestimmt: auch aus `name`, ohne Leerzeichen am Rand und mit übersetzten Altnamen. Wer Blöcke
+     * einer Art sucht, zählt oder entfernt, fragt hier; sonst zeigte die Website einen Block, den er nicht kennt (4.5.0).
+     *
+     * @param array<array-key, mixed> $block
+     */
+    public static function blockType(array $block): string
+    {
+        $type = $block['type'] ?? $block['name'] ?? '';
+
+        return self::normalizeType(is_scalar($type) ? (string) $type : '');
+    }
+
     /** @return array{blocks: array<int, array<string,mixed>>} */
     private static function normalizeArrayPayload(array $payload): array
     {
@@ -91,13 +104,12 @@ final class EditorJsContentNormalizer
             return null;
         }
 
-        $rawType = (string) ($block['type'] ?? $block['name'] ?? '');
-        $type = self::normalizeType($rawType);
+        $type = self::blockType($block);
         $data = is_array($block['data'] ?? null)
             ? $block['data']
             : (is_string($block['data'] ?? null) ? ['text' => (string) $block['data']] : []);
 
-        if (trim($rawType) === 'checklist' && $type === 'list' && !isset($data['style'])) {
+        if ($type === 'list' && !isset($data['style']) && trim((string) ($block['type'] ?? $block['name'])) === 'checklist') {
             $data['style'] = 'checklist';
         }
 

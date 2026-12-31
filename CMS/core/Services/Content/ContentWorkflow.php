@@ -31,12 +31,14 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -372,14 +374,34 @@ final class ContentWorkflow
     }
 
     /**
+     * Freigabepflicht (4.5.0): Eingereichte Inhalte, in denen seit der Einreichung eine Vorlage geändert oder gelöscht wurde. Die
+     * Sammelaktion „Veröffentlichen“ zeigt ihren Text nicht; wer sie freigeben darf, öffnet sie deshalb im Editor.
+     *
      * @param list<int> $ids
+     * @return list<int>
+     */
+    public function withChangedTemplates(string $type, array $ids, int $userId): array
+    {
+        if (!PublishGate::instance()->isApprovalRequired($type)) {
+            return [];
+        }
+        $pending = array_keys($this->statusMap($type, $ids), ContentStatus::PENDING, true);
+        $submitted = $this->lastSubmissions($type, $pending);
+
+        return array_values(array_filter($pending, fn (int $id): bool => isset($submitted[$id])
+            && ReusableBlockService::getInstance()->changedSince(self::draftEntity($type), $id, $submitted[$id]['created_at']) && $this->canReview($type, $id, $userId)));
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param bool $restored Inhalte im Papierkorb mit dem Status, den sie beim Wiederherstellen bekommen (4.5.0)
      * @return array<int, string> id → Status
      */
-    public function statusMap(string $type, array $ids): array
+    public function statusMap(string $type, array $ids, bool $restored = false): array
     {
         $map = [];
-        foreach ($this->loadContentRows($type, $ids) as $row) {
-            $map[(int) $row->id] = (string) ($row->status ?? '');
+        foreach ($this->loadContentRows($type, $ids, $restored ? ', previous_status' : '') as $row) {
+            $map[(int) $row->id] = (string) ($restored && $row->status === ContentStatus::TRASH ? $row->previous_status ?? '' : $row->status ?? '');
         }
 
         return $map;
@@ -1172,7 +1194,7 @@ final class ContentWorkflow
      * @param list<int> $ids
      * @return list<object>
      */
-    private function loadContentRows(string $type, array $ids): array
+    private function loadContentRows(string $type, array $ids, string $columns = ''): array
     {
         $ids = array_values(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0));
         if (!self::isSupportedType($type) || $ids === []) {
@@ -1181,7 +1203,7 @@ final class ContentWorkflow
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
 
         return $this->db->get_results(
-            "SELECT id, status, author_id FROM {$this->prefix}" . self::types()[$type]['table'] . " WHERE id IN ({$placeholders})" . self::scope($type),
+            "SELECT id, status, author_id{$columns} FROM {$this->prefix}" . self::types()[$type]['table'] . " WHERE id IN ({$placeholders})" . self::scope($type),
             $ids
         ) ?: [];
     }
