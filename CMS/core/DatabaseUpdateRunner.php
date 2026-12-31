@@ -199,6 +199,14 @@ final class DatabaseUpdateRunner
             } catch (\Throwable) {
                 // Das Schema-Update selbst bleibt erfolgreich, wenn die optionale Historie scheitert.
             }
+            // 4.5.0: Standardregeln bis 4.4.6 sperrten auch die öffentlichen CSS- und JS-Dateien unter cache/.
+            try {
+                if (Services\SEO\RobotsTxt::repairFile()) {
+                    $this->audit('seo.robots.repaired', 'robots.txt im Webroot mit den aktuellen Standardregeln neu geschrieben.', [], 'info');
+                }
+            } catch (\Throwable $e) {
+                error_log('DatabaseUpdateRunner::run robots.txt: ' . $e::class);
+            }
             // 4.3.0 (W1.5): Audit für jeden Weg (Admin, update.php, Konsole).
             $this->audit('system.schema.updated', 'Datenbank-Update ausgeführt.', [
                 'from_schema' => (string) ($before['installed_schema_version'] ?? ''),

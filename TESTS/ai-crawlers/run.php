@@ -60,6 +60,54 @@ T::run('Statische robots.txt', static function () use ($site, $save): void {
     unlink($file);
 });
 
+T::run('Design bleibt für Suchmaschinen lesbar', static function () use ($site, $chef, $robots, $setOption): void {
+    $php = static fn (string $code): string => explode('@@', $site->runPhp('\CMS\Bootstrap::instance(); echo "@@", ' . $code . ', "@@";'))[1] ?? 'keine Ausgabe';
+    $class = '\CMS\Services\SEO\RobotsTxt';
+    $text = $robots();
+    T::check(strpos($text, 'Allow: /cache/optimized-assets/') < strpos($text, 'Disallow: /cache/') && str_contains($text, "Disallow: /cache/\n"), 'nur der öffentliche Teil von cache/ ist erlaubt', $text);
+    $old = "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /core/\nDisallow: /cache/\nDisallow: /logs/\nDisallow: /backups/\n";
+    foreach ([
+        'Standard' => [$text, false],
+        'Standard bis 4.4.6' => [$old, true],
+        'eigene Gruppe für Google ohne Sperre' => [$old . "\nUser-agent: Googlebot\nUser-agent: Bingbot\nDisallow: /admin/\n", false],
+        'eigene Gruppe nur für Bing mit Sperre' => ["User-agent: *\nDisallow:\n\nUser-agent: bingbot\nDisallow: /*.css$\n", true],
+        'Theme gesperrt' => ["User-agent: *\r\nDisallow: /themes # intern\r\n", true],
+        'ganze Website gesperrt' => ["User-agent: *\nDisallow: /\n", false],
+        'leer' => ['', false],
+    ] as $case => [$rules, $blocked]) {
+        T::same($blocked ? '1' : '0', $php('(int) ' . $class . '::blocksDesign(' . var_export($rules, true) . ')'), $case);
+    }
+
+    // Datenbank-Update mit Dateien im Webroot
+    $file = $site->dir . '/robots.txt';
+    $update = static fn (): string => $php('(int) (new \CMS\DatabaseUpdateRunner(\CMS\Database::instance()))->run()["success"]');
+    $head = "# robots.txt for Andere Website\n# Generated: 2026-05-31 21:08:38\n\n";
+    $new = str_replace("Disallow: /cache/\n", "Allow: /cache/optimized-assets/\nDisallow: /cache/\n", $old);
+    $strip = static fn (): string => (string) preg_replace('/^# (robots|Generated).*\n/m', '', (string) file_get_contents($file));
+    foreach (['alte Regeln' => $old, 'alte Regeln mit /member/' => $old . "Disallow: /member/\n", 'neue Regeln, fremde Sitemap' => $new] as $case => $rules) {
+        file_put_contents($file, $head . $rules . "\nSitemap: https://andere.example/sitemap.xml\n");
+        T::same('1', $update(), "{$case}: Update läuft");
+        T::same($text, $strip(), "{$case}: neu geschrieben, mit eigener Sitemap");
+    }
+    foreach (['zusätzliche Zeile' => $old . "Disallow: /intern/\n", 'fehlende Zeile' => str_replace("Disallow: /logs/\n", '', $old), 'eigene Gruppe' => $old . "\nUser-agent: X\nDisallow: /y/\n"] as $case => $rules) {
+        file_put_contents($file, $rules);
+        $update();
+        T::same($rules, file_get_contents($file), "{$case}: von Hand geändert, bleibt");
+    }
+    $page = $site->request('/admin/seo-sitemap', $chef)['body'];
+    T::check(str_contains($page, 'sperrt Dateien, die Suchmaschinen zum Darstellen') && !str_contains($page, 'Sitemap einer anderen Website'), 'Verwaltung warnt vor der gesperrten Datei');
+    file_put_contents($file, "User-agent: *\nDisallow: /intern/\nSitemap: https://andere.example/sitemap.xml\n");
+    $page = $site->request('/admin/seo-sitemap', $chef)['body'];
+    T::check(!str_contains($page, 'sperrt Dateien, die') && str_contains($page, 'Sitemap einer anderen Website'), 'Verwaltung warnt vor der fremden Sitemap');
+    unlink($file);
+    $update();
+    T::check(!is_file($file), 'ohne Datei legt das Update keine an');
+    $setOption('robots_txt', "User-agent: *\nDisallow: /cache/");
+    T::check(str_contains($site->request('/admin/seo-sitemap', $chef)['body'], 'Einstellungen → Allgemein → robots.txt</em>.</div>'), 'eigene Zeilen: Hinweis nennt die Einstellung');
+    $setOption('robots_txt', '');
+    T::check(!str_contains($site->request('/admin/seo-sitemap', $chef)['body'], 'sperrt Dateien, die'), 'ab Werk keine Warnung');
+});
+
 T::run('llms.txt', static function () use ($site, $save, $pdo, $setOption): void {
     T::same(404, $site->request('/llms.txt')['status'], 'ab Werk aus');
     $setOption('site_name', 'Kaffee [Haus]');

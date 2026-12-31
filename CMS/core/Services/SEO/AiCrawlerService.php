@@ -110,6 +110,9 @@ final class AiCrawlerService
         $options = OptionStore::getInstance();
         $custom = trim((string) $options->get('seo_robots_txt_content', '')) ?: (string) $options->get('robots_txt', '');
 
+        $generated = SEOService::getInstance()->generateRobotsTxt();
+        $robots = RobotsTxt::file() ?? $generated;
+
         return [
             'kinds' => self::KINDS,
             'crawlers' => self::crawlers(),
@@ -118,6 +121,10 @@ final class AiCrawlerService
             'llms_enabled' => $options->get(self::LLMS_OPTION, '0') === '1',
             'llms_intro' => (string) $options->get(self::LLMS_INTRO_OPTION, ''),
             'static_robots' => is_file(ABSPATH . 'robots.txt'),
+            'robots_blocks_design' => RobotsTxt::blocksDesign($robots),
+            'robots_foreign_sitemap' => RobotsTxt::hasForeignSitemap($robots),
+            // Stehen die Zeilen in den Einstellungen, hilft es nicht, die Datei neu zu schreiben.
+            'robots_fix_settings' => RobotsTxt::blocksDesign($generated) || RobotsTxt::hasForeignSitemap($generated),
             'static_llms' => is_file(ABSPATH . 'llms.txt'),
         ];
     }
@@ -145,10 +152,13 @@ final class AiCrawlerService
      */
     public static function isGeneratedRobotsFile(): bool
     {
-        $file = ABSPATH . 'robots.txt';
-        $current = is_file($file) ? @file_get_contents($file, false, null, 0, 65536) : false;
-        if (!is_string($current)) {
+        $current = RobotsTxt::file();
+        if ($current === null) {
             return false;
+        }
+        // Auch Standardregeln früherer Versionen stammen vom CMS.
+        if (RobotsTxt::isDefault($current)) {
+            return true;
         }
         try {
             $expected = SEOService::getInstance()->generateRobotsTxt();

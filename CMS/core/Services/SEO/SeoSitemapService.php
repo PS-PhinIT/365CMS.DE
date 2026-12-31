@@ -422,15 +422,7 @@ final class SeoSitemapService
 
         $txt = "# robots.txt for " . SITE_NAME . "\n";
         $txt .= "# Generated: " . date('Y-m-d H:i:s') . "\n\n";
-        $txt .= "User-agent: *\n";
-        $txt .= "Allow: /\n";
-        $txt .= "Disallow: /admin/\n";
-        $txt .= "Disallow: /core/\n";
-        $txt .= "Disallow: /cache/\n";
-        $txt .= "Disallow: /logs/\n";
-        $txt .= "Disallow: /backups/\n";
-        $txt .= "Disallow: /member/\n";
-        $txt = AiCrawlerService::appendRules($txt) . "\n";
+        $txt = AiCrawlerService::appendRules($txt . RobotsTxt::defaultRules()) . "\n";
         $txt .= $sitemapLine . "\n";
 
         return $txt;
