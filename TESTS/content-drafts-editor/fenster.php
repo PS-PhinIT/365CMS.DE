@@ -6,8 +6,11 @@ declare(strict_types=1);
 /** Ein geöffnetes Editorfenster; ein weiterer Editor braucht nur einen Eintrag in `EDITOREN`. */
 final class Fenster
 {
-    /** Adresse und Formular */
-    private const EDITOREN = ['post' => ['/admin/posts', 'postForm'], 'page' => ['/admin/pages', 'pageForm']];
+    /** Ziel des Formulars, dessen Kennung und Adresse des Editors ohne ID */
+    private const EDITOREN = [
+        'post' => ['/admin/posts', 'postForm', '/admin/posts?action=edit&id='], 'page' => ['/admin/pages', 'pageForm', '/admin/pages?action=edit&id='],
+        'content_entry' => ['/admin/content-entries?type=notiz', 'entryForm', '/admin/content-entries?type=notiz&action=edit&id='], 'kb_entry' => ['/admin/knowledgebase?section=edit', 'kbEntryForm', '/admin/knowledgebase?section=edit&id='],
+    ];
     public static LiveSite $site;
     public string $html = '';
     public int $status = 0;
@@ -22,8 +25,8 @@ final class Fenster
 
     public function __construct(public readonly int $id, public readonly string $jar, string $sprache = 'de', public readonly string $art = 'post')
     {
-        [$this->seite, $this->formular] = self::EDITOREN[$art];
-        $this->lies(self::$site->request("{$this->seite}?action=edit&id={$id}" . ($sprache === 'en' ? '&lang=en' : ''), $jar));
+        [$this->seite, $this->formular, $adresse] = self::EDITOREN[$art];
+        $this->lies(self::$site->request($adresse . $id . ($sprache === 'en' ? '&lang=en' : ''), $jar));
     }
 
     /** @param array{status: int, body: string, location: string} $antwort */
@@ -78,7 +81,7 @@ final class Fenster
     {
         return array_values(array_map(fn (array $knopf): string => $knopf['text'], array_filter($this->knoepfe, fn (array $knopf): bool => $this->art === 'post'
             ? in_array($knopf['name'], ['', 'save_target', 'publish_intent'], true) && $knopf['stelle'] === 0
-            : ($knopf['name'] === 'save_target' && !in_array($knopf['text'], ['Auswahl übernehmen', 'Auswahl speichern'], true)) || $knopf['wert'] === 'save')));
+            : ($knopf['name'] === 'save_target' && !in_array($knopf['text'], ['Auswahl übernehmen', 'Auswahl speichern'], true)) || $knopf['wert'] === 'save' || ($knopf['name'] === '' && $knopf['text'] === 'Speichern'))));
     }
 
     public function text(): string

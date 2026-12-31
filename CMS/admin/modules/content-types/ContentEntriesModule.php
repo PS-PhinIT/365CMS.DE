@@ -13,9 +13,15 @@ if (!defined('ABSPATH')) {
 
 use CMS\Security;
 use CMS\Services\AI\AiRoleAccess;
+use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryRevisions;
@@ -34,6 +40,8 @@ final class ContentEntriesModule
     public const ROUTE = '/admin/content-entries';
     private const PER_PAGE = 50;
     private const FORM_FIELDS = ['title', 'title_en', 'slug', 'slug_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'status'];
+    /** Einheiten, die eine Fassung aus dem Verlauf mitbringt; Texte gelten für beide Sprachen */
+    private const REVISION_UNITS = ['title', 'content', 'excerpt', 'featured_image', 'custom_fields'];
 
     private ContentEntryRepository $entries;
     private int $userId;
@@ -84,6 +92,7 @@ final class ContentEntriesModule
             'type' => $this->type,
             'items' => $list['items'],
             'pagination' => ['page' => $list['page'], 'pages' => $list['pages'], 'per_page' => self::PER_PAGE, 'total' => $list['total']],
+            'drafts' => $status === ContentStatus::TRASH ? [] : ContentDraftService::getInstance()->states('content_entry', array_map(static fn (array $row): int => (int) $row['id'], $list['items'])),
             'counts' => $this->entries->statusCounts($this->type, $author),
             'status' => $status,
             'search' => $search,
@@ -94,23 +103,49 @@ final class ContentEntriesModule
     }
 
     /** @return array<string, mixed>|null */
-    private function editData(int $id): ?array
+    private function editData(int $id, ?array $post = null, ?array $result = null): ?array
     {
         $entry = $id > 0 ? $this->entries->find($this->type, $id) : ['id' => 0, 'status' => ContentStatus::DRAFT, 'author_id' => $this->userId];
         if ($entry === null || ($id > 0 && !ContentEntryService::canEdit($this->type, $entry, $this->userId))) {
             return null;
         }
 
-        return [
+        return $this->withDraft([
             'view' => 'edit',
             'type' => $this->type,
             'entry' => $entry,
-            'edit_version' => $id > 0 ? self::version($entry) : '',
+            'stored' => $entry,
+            'edit_version' => $id > 0 ? ContentEntryService::version($entry) : '',
             'revisions' => $id > 0 ? (new ContentEntryRevisions())->list($id) : [],
             'can_publish' => ContentWorkflow::instance()->canPublish($this->type->key, $this->userId, (int) ($entry['author_id'] ?? 0)),
             'is_public' => $id > 0 && $this->type->active && cms_post_is_publicly_visible($entry),
             'schema' => $id > 0 ? EntrySchema::forEntry($this->type, $entry, rtrim((string) SITE_URL, '/') . $this->type->entryPath($entry), 'de', TranslationStatusService::hasBody((string) ($entry['content'] ?? '')) ? '…' : '') : null,
-        ];
+        ], $post, $result);
+    }
+
+    /**
+     * Arbeitsfassung zeigen (4.5.0): ihre Felder statt der veröffentlichten, Status und Termin aus dem Eintrag. `draft_state` bleibt null,
+     * wenn es für den Eintrag keine geben kann.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed>|null $post abgelehnte Eingaben
+     * @param array<string, mixed>|null $result
+     * @return array<string, mixed>
+     */
+    private function withDraft(array $data, ?array $post, ?array $result): array
+    {
+        $id = (int) $data['entry']['id'];
+        $state = $id > 0 && $data['entry']['status'] !== ContentStatus::TRASH ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
+        $data['draft_state'] = $state;
+        if ($state !== null) {
+            $data['entry'] = ContentFormFields::draftRow($data['entry'], $state['fields']);
+            $data['form'] = ['featured_image_temp_path' => (string) ($state['fields']['featured_image_temp_path'] ?? '')];
+            $data['revision_question'] = DraftEditor::revisionQuestion($state['changes'], self::REVISION_UNITS);
+        }
+        $conflict = is_array($result['edit_conflict'] ?? null) ? $result['edit_conflict'] : null;
+        $data['edit_guard'] = $conflict !== null ? EditLockService::getInstance()->editorState('content_entry', $id, $this->userId, $post, $conflict, (string) $data['edit_version']) : null;
+
+        return $data;
     }
 
     /** @param array<string, mixed> $data @return array<string, mixed> */
@@ -122,7 +157,7 @@ final class ContentEntriesModule
             'section' => 'edit',
             'page_title' => $this->type->singular . ((int) $data['entry']['id'] > 0 ? ' bearbeiten' : ' anlegen'),
             'data' => $data,
-            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
+            'page_assets' => ['css' => $data['draft_state'] !== null ? [cms_asset_url('css/admin-editor-tools.css')] : [], 'js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
         ];
     }
@@ -135,8 +170,11 @@ final class ContentEntriesModule
     {
         $id = is_scalar($post['id'] ?? null) ? max(0, (int) $post['id']) : 0;
         $action = $post['_action'] ?? $post['action'] ?? '';
+        $action = is_string($action) ? $action : '';
 
-        return match (is_string($action) ? $action : '') {
+        return match (DraftEditor::revisionId($action) > 0 ? 'draft_revision' : $action) {
+            'draft_discard' => $this->draftAction($id, $post, fn (DraftKey $key): array => (new DraftEditor())->discard($key, $post, $this->userId)),
+            'draft_revision' => $this->draftAction($id, $post, fn (DraftKey $key): array => $this->loadRevision($key, DraftEditor::revisionId($action), $post)),
             'save' => $this->save($id, $post),
             'restore_revision' => ContentEntryService::getInstance()->restoreRevision($this->type, $id, is_scalar($post['revision_id'] ?? null) ? (int) $post['revision_id'] : 0, $this->userId)
                 + ['__redirect' => $this->editUrl($id)],
@@ -147,31 +185,42 @@ final class ContentEntriesModule
         };
     }
 
-    /** @param array<string, mixed> $entry @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous() */
-    private static function version(array $entry, bool $previous = false): string
-    {
-        $values = array_map(static fn (string $column): mixed => $entry[$column] ?? null, [...self::FORM_FIELDS, 'author_id', 'custom_fields_json', 'published_at']);
-
-        return $previous ? EditVersionGuard::previous($values, $entry['custom_fields_json'] ?? null) : EditVersionGuard::fingerprint($values, 'entry:' . (int) $entry['id']);
-    }
-
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function save(int $id, array $post): array
     {
-        $save = fn (): array => ContentEntryService::getInstance()->save($this->type, $id, $post, $this->userId);
         $version = function (bool $previous = false) use ($id): string {
             $entry = $this->entries->find($this->type, $id);
 
             // Fremde Einträge: Die Ablehnung kommt aus save(), nicht von der Konfliktprüfung.
-            return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? self::version($entry, $previous) : '';
+            return $entry !== null && ContentEntryService::canEdit($this->type, $entry, $this->userId) ? ContentEntryService::version($entry, $previous) : '';
         };
-        $saved = $id <= 0 ? $save() : EditVersionGuard::guardedSave('entry:' . $id, $post, $version, $save, static fn (): string => $version(true));
+        $save = fn (array $form): array => ContentEntryService::getInstance()->save($this->type, $id, $form, $this->userId);
+        $saved = $id <= 0
+            ? $save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
+            : (new DraftEditor())->save(new DraftKey('content_entry', $id), $post, $this->userId, static fn (array $form): array => EditVersionGuard::guardedSave('entry:' . $id, $form, $version, static fn (): array => $save($form), static fn (): string => $version(true)));
         if ($saved['success']) {
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];
         }
-        $data = $this->editData($id);
+
+        return $this->rejected($id, $post, $saved);
+    }
+
+    /**
+     * Editor mit den Eingaben nach einer Ablehnung.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $saved
+     * @param bool $saving false, wenn die abgelehnte Aktion die Eingaben nicht speichern sollte
+     * @return array<string, mixed>
+     */
+    private function rejected(int $id, array $post, array $saved, bool $saving = true): array
+    {
+        $data = $this->editData($id, $post, $saving || !empty($saved['draft_compare']) ? $saved : null);
         if ($data === null) {
-            return $saved;
+            return $saved + ['__redirect' => $this->type->adminUrl()];
+        }
+        if ($data['draft_state'] !== null) {
+            $post = (new DraftEditor())->formInput(new DraftKey('content_entry', $id), $post, $this->userId, 'de', !empty($saved['draft_stored']))[0];
         }
         // Eingaben nach einem abgelehnten Speichern behalten.
         foreach (self::FORM_FIELDS as $field) {
@@ -191,12 +240,63 @@ final class ContentEntriesModule
         return $saved + ['render_inline' => true, 'runtime_context' => $this->editContext($data)];
     }
 
+    /**
+     * Arbeitsfassung verwerfen oder ersetzen. Nach einer Ablehnung bleiben die Eingaben im Editor.
+     *
+     * @param array<string, mixed> $post
+     * @param \Closure(DraftKey): array<string, mixed> $action
+     * @return array<string, mixed>
+     */
+    private function draftAction(int $id, array $post, \Closure $action): array
+    {
+        $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
+            return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        $result = $action(new DraftKey('content_entry', $id));
+        if ($result['success']) {
+            return $result + ['__redirect' => $this->editUrl($id)];
+        }
+
+        return $this->rejected($id, $post, $result, false);
+    }
+
+    /**
+     * Fassung aus dem Verlauf in die Arbeitsfassung laden; der veröffentlichte Eintrag bleibt, wie er ist.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function loadRevision(DraftKey $key, int $revisionId, array $post): array
+    {
+        $revision = (new ContentEntryRevisions())->find($key->id, $revisionId);
+        if ($revision === null) {
+            return ['success' => false, 'error' => 'Diese Fassung gibt es nicht mehr.'];
+        }
+        $custom = CustomFieldService::getInstance();
+        $provider = ContentDraftService::getInstance()->providerFor($key);
+        $current = (new DraftEditor())->fields($key, $this->userId) ?? $provider?->currentFields($key) ?? [];
+        $fields = ['featured_image' => (string) $revision['featured_image'], 'featured_image_temp_path' => ''];
+        foreach (['title', 'content', 'excerpt'] as $field) {
+            $fields[$field] = (string) $revision[$field];
+            $fields[DraftFields::english($field)] = (string) $revision[DraftFields::english($field)];
+        }
+        // Felder, die es damals nicht gab, werden leer, wie beim Wiederherstellen.
+        $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => $custom->formValues($revision[CustomFieldService::COLUMN]) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+
+        return (new DraftEditor())->loadRevision($key, $post, array_intersect_key($fields, $current), $this->userId, (string) $revision['created_at']);
+    }
+
     /** @param array<string, mixed> $post @return array<string, mixed> */
     private function workflow(int $id, array $post): array
     {
         $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
         if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
+        }
+        // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
+        if (($post['workflow_action'] ?? '') === 'approve' && ContentDraftService::getInstance()->find(new DraftKey('content_entry', $id)) !== null) {
+            return ['success' => false, 'error' => ContentDraftService::text('approve_blocked'), '__redirect' => $this->editUrl($id)];
         }
         $workflow = ContentWorkflow::instance();
         $key = $this->type->key;
@@ -209,7 +309,7 @@ final class ContentEntriesModule
                     $stored = $this->entries->find($this->type, $id);
 
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
-                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? self::version($stored) : '';
+                    return ($stored['status'] ?? '') === ContentStatus::PENDING ? ContentEntryService::version($stored) : '';
                 },
                 fn (): array => $workflow->approve($key, $id, $this->userId, $comment)
             ),

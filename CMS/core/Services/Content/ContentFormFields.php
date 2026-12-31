@@ -74,6 +74,22 @@ final class ContentFormFields
     }
 
     /**
+     * Gespeicherte Zeile mit den Werten einer Arbeitsfassung, wie der Editor sie zeigt (4.5.0).
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $fields Feldwerte der Fassung
+     * @return array<string, mixed>
+     */
+    public static function draftRow(array $row, array $fields): array
+    {
+        $custom = $fields[CustomFieldService::FIELD_VALUES] ?? null;
+
+        return array_replace($row, array_intersect_key($fields, $row), self::expiryDraft($fields), is_array($custom)
+            ? [CustomFieldService::COLUMN => CustomFieldService::getInstance()->withValues(isset($row[CustomFieldService::COLUMN]) ? (string) $row[CustomFieldService::COLUMN] : null, $custom)]
+            : []);
+    }
+
+    /**
      * Geladener Editor.js-Inhalt, wenn ihn laut Formular niemand bearbeitet hat: Der Editor schreibt älteren Text schon beim Öffnen um.
      * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren.
      *

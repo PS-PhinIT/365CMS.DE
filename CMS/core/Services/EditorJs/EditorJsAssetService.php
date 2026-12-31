@@ -285,6 +285,17 @@ final class EditorJsAssetService
                         : outputData;
                     hiddenEl.value = JSON.stringify(normalizedOutput);
                 };
+                // Hat das Formular dieses Feld (4.5.0), sagt „1“ beim Absenden: Der Editor hat den Text höchstens umgeschrieben, bearbeitet hat ihn niemand.
+                var untouchedEl = form ? form.elements.namedItem(hiddenEl.name + '_untouched') : null;
+                var untouchedValue = null;
+                var isTouched = false;
+                var rememberUntouched = function() {
+                    if (untouchedEl && !isTouched) {
+                        editor.save().then(function(outputData) {
+                            untouchedValue = isTouched ? null : JSON.stringify(outputData.blocks);
+                        }).catch(function() {});
+                    }
+                };
                 try {
                     editor = window.createCmsEditor(
                         <?php echo $holderIdJs; ?>,
@@ -298,6 +309,7 @@ final class EditorJsAssetService
                                 updateBlockCount();
                             },
                             onChange: function(outputData) {
+                                isTouched = true;
                                 syncHiddenValue(outputData);
                                 if (form && form.cmsEditorJsSaveStates) {
                                     form.cmsEditorJsSaveStates[saveStateKey] = 'dirty';
@@ -380,6 +392,7 @@ final class EditorJsAssetService
                     editor.isReady.then(function() {
                         holderEl.setAttribute('aria-busy', 'false');
                         updateBlockCount();
+                        rememberUntouched();
                     }).catch(function(error) {
                         holderEl.setAttribute('aria-busy', 'false');
                         console.error('Editor.js ready error:', error);
@@ -462,6 +475,9 @@ final class EditorJsAssetService
                             return editor.save();
                         }).then(function(outputData) {
                             syncHiddenValue(outputData);
+                            if (untouchedEl) {
+                                untouchedEl.value = untouchedValue !== null && untouchedValue === JSON.stringify(outputData.blocks) ? '1' : '';
+                            }
                             saveStates[saveStateKey] = 'saved';
 
                             var allEditorsSaved = Object.keys(saveStates).every(function(key) {

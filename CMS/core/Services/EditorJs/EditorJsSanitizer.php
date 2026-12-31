@@ -70,6 +70,34 @@ final class EditorJsSanitizer
         return (string) json_encode($cleaned, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
+    /**
+     * Wie `sanitize()`, aber Blöcke unbekannter Art, etwa eines abgeschalteten Plugins, bleiben stehen, wenn sie genauso schon in einem der
+     * bisherigen Texte vorkommen (4.5.0). Neue solche Blöcke entfallen weiterhin.
+     *
+     * @param list<string> $known bisherige Texte
+     */
+    public function sanitizeKeeping(string $json, array $known): string
+    {
+        $foreign = static fn (string $text): array => array_values(array_filter(
+            EditorJsContentNormalizer::normalize($text)['blocks'],
+            static fn (array $block): bool => !self::isAllowedType((string) ($block['type'] ?? ''))
+        ));
+        $kept = array_merge(...array_map($foreign, $known), ...[[]]);
+        if ($kept === []) {
+            return $this->sanitize($json);
+        }
+        $blocks = [];
+        foreach (EditorJsContentNormalizer::normalize($json)['blocks'] as $block) {
+            $same = array_filter($kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == $block['data']);
+            $clean = $same !== [] ? reset($same) : $this->sanitizeBlock($block);
+            if ($clean !== null) {
+                $blocks[] = $clean;
+            }
+        }
+
+        return (string) json_encode(['blocks' => $blocks], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
     private function sanitizePayload(array $payload): array
     {
         $blocks = [];

@@ -37,7 +37,7 @@ $ceDate = static function (mixed $value): string {
                 <?php if ($ceView === 'edit'): ?>
                     <a class="btn" href="<?= $ceE($ceType->adminUrl()) ?>"><i class="ti ti-arrow-left me-1" aria-hidden="true"></i>Zur Liste</a>
                     <?php if ($ceId > 0 && $ceType->active): ?>
-                        <a class="btn" href="<?= $ceE($ceType->entryPath($ceEntry, 'de')) ?>" target="_blank" rel="noopener"><i class="ti ti-eye me-1" aria-hidden="true"></i>Ansehen</a>
+                        <a class="btn" href="<?= $ceE($ceType->entryPath((array) ($ceData['stored'] ?? $ceEntry), 'de')) ?>" target="_blank" rel="noopener"><i class="ti ti-eye me-1" aria-hidden="true"></i>Ansehen</a>
                     <?php endif; ?>
                 <?php else: ?>
                     <a class="btn btn-primary" href="<?= $ceE($ceType->adminUrl(['action' => 'edit'])) ?>"><i class="ti ti-plus me-1" aria-hidden="true"></i><?= $ceE($ceType->singular) ?> anlegen</a>

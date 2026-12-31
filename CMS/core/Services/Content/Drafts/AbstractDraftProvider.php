@@ -15,6 +15,7 @@ use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\ContentMediaPlacementService;
+use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\SEO\SeoSchemaRenderer;
 use CMS\Services\SEOService;
 
@@ -35,6 +36,8 @@ abstract class AbstractDraftProvider implements DraftProvider
     protected const MEDIA_FIELDS = [];
 
     protected readonly PublishGate $gate;
+    /** @var array<string, mixed> Prüfsumme eines Texts => Vergleichswert */
+    private array $documents = [];
     /** @var \Closure(): bool */
     private readonly \Closure $mayUpload;
 
@@ -52,6 +55,12 @@ abstract class AbstractDraftProvider implements DraftProvider
 
     /** Ort der eigenen Felder in `CustomFieldService`; bei Einträgen der Schlüssel des Inhaltstyps. */
     protected function customFieldType(): string
+    {
+        return $this->type();
+    }
+
+    /** Bereich, in dessen Ordnern temporäre Dateien dieses Typs liegen. */
+    protected function mediaType(): string
     {
         return $this->type();
     }
@@ -206,13 +215,48 @@ abstract class AbstractDraftProvider implements DraftProvider
         $files = ContentMediaPlacementService::getInstance();
         $media = array_flip([...$this->documents(), ...static::MEDIA_FIELDS, CustomFieldService::FIELD_VALUES]);
         $known = array_map(static fn (array $values): array => array_intersect_key($values, $media), $known);
-        foreach (array_diff($files->temporaryFiles(array_intersect_key($fields, $media), $this->type()), $files->temporaryFiles($known, $this->type())) as $path) {
+        foreach (array_diff($files->temporaryFiles(array_intersect_key($fields, $media), $this->mediaType()), $files->temporaryFiles($known, $this->mediaType())) as $path) {
             if (static::TEMP_FOLDER === '' || !str_starts_with($path, static::TEMP_FOLDER) || !($this->mayUpload)()) {
                 return ContentDraftService::text('temp_forbidden');
             }
         }
 
         return null;
+    }
+
+    /**
+     * Vergleichswert eines Texts, den die Ansicht schon beim Ausliefern in die aktuelle Schreibweise umwandelt: Ältere Blöcke und HTML
+     * gelten dann nicht als geändert, nur weil jemand den Editor geöffnet hat.
+     */
+    protected function document(mixed $value): mixed
+    {
+        $text = is_scalar($value) ? trim((string) $value) : '';
+        if ($text === '') {
+            return '';
+        }
+        $key = hash('xxh128', $text);
+        if (!array_key_exists($key, $this->documents)) {
+            $this->documents = array_slice($this->documents, -31, null, true) + [$key => DraftFields::comparable(json_encode(EditorJsContentNormalizer::normalize($text), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE))];
+        }
+
+        return $this->documents[$key];
+    }
+
+    /**
+     * Text eines Editorfelds aus dem Formular: Hat ihn niemand bearbeitet, gilt der geladene samt Block-Kennungen.
+     *
+     * @param array<string, mixed> $post
+     * @param list<string> $names
+     * @return array<string, mixed>
+     */
+    protected function submittedFields(array $post, array $names): array
+    {
+        $fields = array_intersect_key($post, array_flip($names));
+        foreach (array_intersect($this->documents(), array_keys($fields)) as $field) {
+            $fields[$field] = ContentFormFields::untouchedContent($post, $field) ?? $fields[$field];
+        }
+
+        return $this->permittedInput($fields);
     }
 
     /**

@@ -4,7 +4,7 @@
 
 ## English (summary)
 
-The knowledge base (formerly the plugin cms-knowledgebase) is part of the core since 4.0.0. It is managed under *Building blocks → Knowledgebase* (`/admin/knowledgebase`, capability `manage_knowledgebase`). Entries define a focus term and synonyms that are linked automatically in posts and pages (with an optional tooltip), and have eight structured content sections edited with Editor.js. Public pages: `/kb`, `/kb/<slug>`, `/glossar`, `/glossar-sitemap.xml` (also under `/en/…`). Deleting an entry moves it to the trash. Data of the former plugin stays in its tables (`kb_entries`, `kb_categories`, `kb_settings`); older plugin schemas are upgraded automatically.
+The knowledge base (formerly the plugin cms-knowledgebase) is part of the core since 4.0.0. It is managed under *Building blocks → Knowledgebase* (`/admin/knowledgebase`, capability `manage_knowledgebase`). Entries define a focus term and synonyms that are linked automatically in posts and pages (with an optional tooltip), and have eight structured content sections edited with Editor.js. Public pages: `/kb`, `/kb/<slug>`, `/glossar`, `/glossar-sitemap.xml` (also under `/en/…`). Deleting an entry moves it to the trash. Data of the former plugin stays in its tables (`kb_entries`, `kb_categories`, `kb_settings`); older plugin schemas are upgraded automatically. Since 4.5.0, changes to active entries can be kept as a working copy and published later ([POSTS.md](POSTS.md#arbeitsfassung)); there is no review step and no preview.
 
 ## Deutsch
 
@@ -27,6 +27,16 @@ Wurde ein Eintrag inzwischen an anderer Stelle geändert, fragt das Speichern na
 Gilt eine Feldgruppe für die Wissensdatenbank, zeigt der Editor die Karte *Eigene Felder* ([CUSTOM-FIELDS.md](CUSTOM-FIELDS.md)); die Eintragsseite gibt öffentliche Felder unter dem Inhalt aus. Übersetzungen entstehen unter *Werkzeuge → Übersetzungen* ([TRANSLATIONS.md](TRANSLATIONS.md)).
 
 Automatisch verlinkte Begriffe zeigen beim Überfahren oder Fokussieren den Tooltip-Text, ersatzweise die Kurzbeschreibung. Escape blendet ihn aus. Skript und Stylesheet lädt nur eine Seite, die solche Links enthält.
+
+### Arbeitsfassung
+
+Seit 4.5.0 kannst du Änderungen an aktiven Einträgen mit **Als Arbeitsfassung speichern** ablegen, ohne dass Besucher sie sehen. **Änderungen veröffentlichen** übernimmt sie, **Verwerfen** löscht sie. Schaltflächen, Rückfragen und Vergleich arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#arbeitsfassung). Für die Wissensdatenbank gilt außerdem:
+
+- Zur Arbeitsfassung gehören alle Inhaltsbereiche, Begriff und Synonyme, die Regeln für die Verlinkung, Kategorie, Gültigkeit und eigene Felder. „Aktiv“ gehört nicht dazu: Eine Änderung daran speichert erst **Änderungen veröffentlichen**.
+- Bis dahin verlinkt das CMS mit dem veröffentlichten Begriff und seinen Synonymen.
+- Es gibt keine Freigabe, keine Vorschau und kein automatisches Speichern. Veröffentlichen und Verwerfen stehen im Audit-Log.
+- Wird eine Kategorie gelöscht, die nur die Arbeitsfassung nennt, weist der Editor darauf hin; der Eintrag wird dann ohne Kategorie veröffentlicht.
+- Im Papierkorb bleibt die Arbeitsfassung erhalten, endgültiges Löschen entfernt sie.
 
 ### Inhaltsbereiche
 

@@ -482,6 +482,7 @@ final class EditLockService
         return match ($type) {
             self::TYPE_PAGE => ['Seite', 'Diese Seite', 'diese Seite'],
             self::TYPE_POST => ['Beitrag', 'Dieser Beitrag', 'diesen Beitrag'],
+            'content_entry', 'kb_entry' => ['Eintrag', 'Dieser Eintrag', 'diesen Eintrag'],
             default => ['Inhalt', 'Dieser Inhalt', 'diesen Inhalt'],
         };
     }

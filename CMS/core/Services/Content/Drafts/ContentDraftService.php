@@ -73,6 +73,8 @@ final class ContentDraftService
         $this->gate = $gate ?? PublishGate::instance();
         $this->registerProvider(new PostDraftProvider($this->db, $this->gate));
         $this->registerProvider(new PageDraftProvider($this->db, $this->gate));
+        $this->registerProvider(new EntryDraftProvider($this->db, $this->gate));
+        $this->registerProvider(new KbEntryDraftProvider($this->db, $this->gate));
     }
 
     public static function getInstance(): self

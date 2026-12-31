@@ -110,6 +110,12 @@ final class ContentDraftRepository
         return $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ? AND entity_id = ?", [$type, $id])->rowCount();
     }
 
+    /** Alle Fassungen eines Bereichs, der vollständig zurückgesetzt wird; Anzahl. */
+    public function deleteType(string $type): int
+    {
+        return $this->db->execute("DELETE FROM {$this->table} WHERE entity_type = ?", [$type])->rowCount();
+    }
+
     /**
      * Fassungen für die Kennzeichnung in Listen, ohne Inhalte.
      *

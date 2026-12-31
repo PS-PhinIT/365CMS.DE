@@ -7,11 +7,15 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Types\ContentTypeDefinition;
+use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\SEOService;
 
 \CMS\Bootstrap::instance();
 require_once ABSPATH . 'admin/modules/posts/PostsModule.php';
 require_once ABSPATH . 'admin/modules/pages/PagesModule.php';
+require_once ABSPATH . 'admin/modules/content-types/ContentEntriesModule.php';
+require_once ABSPATH . 'admin/modules/knowledgebase/KnowledgebaseModule.php';
 
 final class Fassung
 {
@@ -110,16 +114,69 @@ final class Fassung
         return new DraftKey('page', (int) self::db()->lastInsertId());
     }
 
+    /** Eigener Inhaltstyp „notiz“ mit allen Bereichen, beim ersten Aufruf angelegt. */
+    public static function typ(): ContentTypeDefinition
+    {
+        $typen = ContentTypeRepository::getInstance();
+        if ($typen->byKey('notiz') === null) {
+            $typen->save(0, ['label' => 'Notizen', 'singular' => 'Notiz', 'key' => 'notiz', 'route_prefix' => 'notizen', 'content' => '1', 'excerpt' => '1', 'image' => '1', 'archive' => '1', 'search' => '1', 'sitemap' => '1', 'is_active' => '1']);
+        }
+
+        return $typen->byKey('notiz') ?? throw new LogicException('Inhaltstyp fehlt');
+    }
+
+    /** Veröffentlichter Eintrag des Typs „notiz“, direkt in die Tabelle geschrieben. */
+    public static function eintrag(array $anders = []): DraftKey
+    {
+        $n = ++self::$nummer;
+        $slug = (string) ($anders['slug'] ?? "eintrag-{$n}");
+        $werte = $anders + [
+            'content_type_id' => self::typ()->id, 'title' => "Eintrag {$n}", 'title_en' => "Entry {$n}", 'slug' => $slug, 'slug_en' => 'en-' . $slug, 'content' => self::text("Alter Text {$n}"), 'content_en' => self::text("Old text {$n}"),
+            'excerpt' => 'Alter Auszug', 'excerpt_en' => 'Old excerpt', 'featured_image' => '/uploads/alt.png', 'status' => 'published', 'author_id' => (int) self::db()->get_var("SELECT id FROM cms_users WHERE username = 'admin'"),
+            'published_at' => '2024-02-03 04:05:06', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
+        ];
+        self::db()->execute('INSERT INTO cms_content_entries (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+
+        return new DraftKey('content_entry', (int) self::db()->lastInsertId());
+    }
+
+    /** Aktiver Eintrag der Wissensdatenbank, direkt in die Tabelle geschrieben. */
+    public static function begriff(array $anders = []): DraftKey
+    {
+        $n = ++self::$nummer;
+        $werte = $anders + ['title' => "Begriff {$n}", 'keyword' => "Begriff{$n}", 'slug' => "begriff-{$n}", 'excerpt' => 'Alter Auszug', 'content' => '<p>Alter Abschnitt</p>', 'content_details' => self::text("Alte Details {$n}"), 'synonyms' => '', 'is_active' => 1,
+            'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05'];
+        self::db()->execute('INSERT INTO cms_kb_entries (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+
+        return new DraftKey('kb_entry', (int) self::db()->lastInsertId());
+    }
+
     /** Veröffentlichter Inhalt eines Typs. */
     public static function inhalt(string $art, array $anders = []): DraftKey
     {
-        return $art === 'page' ? self::seite($anders) : self::beitrag($anders);
+        return match ($art) {
+            'page' => self::seite($anders),
+            'content_entry' => self::eintrag($anders),
+            'kb_entry' => self::begriff($anders),
+            default => self::beitrag($anders),
+        };
+    }
+
+    /** Formular des Editors speichern, wie es die Seite der Verwaltung tut. @return array<string, mixed> */
+    public static function speichere(DraftKey $key, array $post, int $nutzer): array
+    {
+        return match ($key->type) {
+            'page' => (new PagesModule())->saveFromEditor($post, $nutzer),
+            'content_entry' => (new ContentEntriesModule(self::typ(), $nutzer))->handlePost(['_action' => 'save', 'id' => (string) $key->id] + $post),
+            'kb_entry' => (new KnowledgebaseModule())->handlePost(['action' => 'save_entry', 'entry_id' => (string) $key->id] + $post, $nutzer),
+            default => (new PostsModule())->saveFromEditor($post, $nutzer),
+        };
     }
 
     /** @return array<string, mixed> */
     public static function zeile(DraftKey $key): array
     {
-        return (array) self::db()->get_row('SELECT * FROM cms_' . ($key->type === 'page' ? 'pages' : 'posts') . ' WHERE id = ?', [$key->id]);
+        return (array) self::db()->get_row('SELECT * FROM cms_' . (['page' => 'pages', 'content_entry' => 'content_entries', 'kb_entry' => 'kb_entries'][$key->type] ?? 'posts') . ' WHERE id = ?', [$key->id]);
     }
 
     /** @return array<string, mixed>|null */
@@ -133,7 +190,7 @@ final class Fassung
     /** Version des veröffentlichten Stands, wie sie ein eben geöffneter Editor kennt. */
     public static function version(DraftKey $key): string
     {
-        return ContentDraftService::getInstance()->provider($key->type)->currentVersion($key);
+        return ContentDraftService::getInstance()->providerFor($key)->currentVersion($key);
     }
 
     /** Alle Werte des Beitrags außer Zählern, Zeitstempel des Änderns und dem, was sich zwischen zwei Beiträgen unterscheiden muss. */

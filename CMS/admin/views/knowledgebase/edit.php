@@ -43,16 +43,39 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
             . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '</textarea>';
     }
 };
+// Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei inaktiven Einträgen und ohne die Tabelle.
+$draftState = is_array($kbData['draft_state'] ?? null) ? $kbData['draft_state'] : null;
+$draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
+$hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+$draftPublishedUrl = $draftState !== null && !$draftState['expired'] ? '/kb/' . rawurlencode((string) $kbData['stored']['slug']) : '';
+$editGuard = $kbData['edit_guard'] ?? null;
+$kbEditUrl = KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEntry['id'] ?? 0)]);
 ?>
 <?php if (!empty($kbData['trashed'])): ?>
     <div class="alert alert-warning" role="alert"><?= $kbT('knowledgebase.admin.edit_trashed') ?> <a href="/admin/trash?type=kb_entry"><?= $kbT('knowledgebase.admin.open_trash') ?></a></div>
 <?php endif; ?>
 
-<form method="post" action="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => $kbIsNew ? null : (int) ($kbEntry['id'] ?? 0)])) ?>" class="admin-knowledgebase-editor">
+<form method="post" action="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => $kbIsNew ? null : (int) ($kbEntry['id'] ?? 0)])) ?>" class="admin-knowledgebase-editor" id="kbEntryForm">
     <input type="hidden" name="csrf_token" value="<?= $kbE($csrfToken) ?>">
     <input type="hidden" name="action" value="save_entry">
     <input type="hidden" name="entry_id" value="<?= $kbIsNew ? 0 : (int) ($kbEntry['id'] ?? 0) ?>">
-    <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) ($kbEntry['id'] ?? 0)])) ?>
+    <?php if ($hasDraft): ?>
+        <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
+        <button type="submit" name="save_target" value="draft" hidden tabindex="-1"><?= $kbE($draftText('button.save_draft')) ?></button>
+    <?php endif; ?>
+    <?php if ($editGuard !== null): ?>
+        <?php $editGuardReloadUrl = $kbEditUrl; $editGuardListUrl = KnowledgebaseModule::url(['section' => 'entries']); require __DIR__ . '/../partials/edit-guard.php'; ?>
+    <?php else: ?>
+        <?= \CMS\Services\Content\EditVersionGuard::fields((string) ($kbData['edit_version'] ?? ''), (array) ($kbData['edit_form'] ?? []), $kbEditUrl) ?>
+    <?php endif; ?>
+    <?php if ($draftState !== null): ?>
+        <?php foreach (array_column((array) $kbData['sections'], 'column') as $kbColumn): ?>
+            <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat ?>
+            <input type="hidden" name="<?= $kbE($kbColumn) ?>_original" value="<?= $kbE($kbV($kbColumn)) ?>">
+            <input type="hidden" name="<?= $kbE($kbColumn) ?>_untouched" value="">
+        <?php endforeach; ?>
+        <?php require __DIR__ . '/../partials/content-draft.php'; ?>
+    <?php endif; ?>
 
     <div class="row g-4">
         <div class="col-xl-8">
@@ -156,7 +179,16 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
                 </div>
                 <div class="card-footer d-flex gap-2">
                     <a class="btn" href="<?= $kbE(KnowledgebaseModule::url(['section' => 'entries'])) ?>"><?= $kbT('knowledgebase.admin.cancel') ?></a>
-                    <button type="submit" class="btn btn-primary ms-auto"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.save') ?></button>
+                    <?php if ($draftState === null || !$draftState['readable']): ?>
+                        <button type="submit" class="btn btn-primary ms-auto"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbT('knowledgebase.admin.save') ?></button>
+                    <?php else: ?>
+                        <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
+                            <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary"><?= $kbE($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?></button>
+                            <?php if (!$hasDraft || $draftState['can_publish']): ?>
+                                <button type="submit" name="save_target" value="publish" class="btn btn-primary"><i class="ti ti-device-floppy me-1" aria-hidden="true"></i><?= $kbE($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?></button>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
             <?php if (!$kbIsNew): ?>

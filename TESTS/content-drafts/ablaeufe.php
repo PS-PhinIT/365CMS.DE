@@ -15,6 +15,7 @@ use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
+use CMS\Services\Content\EditVersionGuard;
 
 require __DIR__ . '/helfer.php';
 
@@ -25,21 +26,23 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 final class Ablauf
 {
     /**
-     * modul: Klasse mit `saveFromEditor()`; texte: Felder je Sprache; version: was eine frühere Version mitbringt; termin: Spalte sowie
+     * modul: Klasse mit `FIELDS` und `autosave()`, wenn der Editor die Sprachen trennt; texte: Felder je Sprache; gemeinsam: übrige Felder; version: was eine frühere Version mitbringt; termin: Spalte sowie
      * Tages- und Uhrzeitfeld eines Termins im Formular; auto: speichert der Editor automatisch?
      */
     public const ARTEN = [
-        'post' => ['modul' => PostsModule::class, 'tabelle' => 'cms_posts', 'texte' => ['title', 'excerpt'], 'version' => ['title', 'excerpt', 'meta_title'], 'termin' => ['published_at', 'publish_date', 'publish_time'], 'auto' => true],
-        'page' => ['modul' => PagesModule::class, 'tabelle' => 'cms_pages', 'texte' => ['title', 'slug'], 'version' => ['title', 'meta_title'], 'termin' => ['planned_at', 'planned_date', 'planned_time'], 'auto' => false],
+        'post' => ['modul' => PostsModule::class, 'tabelle' => 'cms_posts', 'texte' => ['title', 'excerpt'], 'gemeinsam' => ['meta_title', 'keywords'], 'version' => ['title', 'excerpt', 'meta_title'], 'termin' => ['published_at', 'publish_date', 'publish_time'], 'auto' => true],
+        'page' => ['modul' => PagesModule::class, 'tabelle' => 'cms_pages', 'texte' => ['title', 'slug'], 'gemeinsam' => ['meta_title', 'keywords'], 'version' => ['title', 'meta_title'], 'termin' => ['planned_at', 'planned_date', 'planned_time'], 'auto' => false],
+        'content_entry' => ['modul' => null, 'tabelle' => 'cms_content_entries', 'texte' => ['title', 'slug'], 'gemeinsam' => ['title_en', 'excerpt', 'excerpt_en'], 'version' => ['title', 'excerpt_en'], 'termin' => ['published_at', 'published_date', 'published_time'], 'auto' => false],
+        'kb_entry' => ['modul' => null, 'tabelle' => 'cms_kb_entries', 'texte' => ['title', 'keyword'], 'gemeinsam' => ['excerpt', 'synonyms', 'tooltip_text'], 'version' => ['title', 'excerpt'], 'termin' => null, 'auto' => false],
     ];
-    private const GEMEINSAM = ['meta_title', 'keywords', 'hinweis', 'preis'];
+    private const GEMEINSAM = ['hinweis', 'preis'];
     private const EINHEIT = ['hinweis' => 'custom_fields', 'preis' => 'custom_fields'];
 
     /** @var array<string, int> wie oft welcher Schritt wie ausging */
     public static array $zaehler = [];
     /** @var list<string> */
     public array $verlauf = [];
-    /** @var array{modul: class-string, tabelle: string, texte: list<string>, version: list<string>, termin: list<string>, auto: bool} */
+    /** @var array{modul: ?class-string, tabelle: string, texte: list<string>, gemeinsam: list<string>, version: list<string>, termin: ?list<string>, auto: bool} */
     private array $art;
     /** @var list<string> */
     private array $alle;
@@ -53,10 +56,10 @@ final class Ablauf
     private array $gesichert = [];
     private int $tage = 100;
 
-    public function __construct(private readonly \Random\Randomizer $zufall, private readonly object $modul, private int $nutzer, string $art, string $slug, private int $nummer)
+    public function __construct(private readonly \Random\Randomizer $zufall, private readonly ?object $modul, private int $nutzer, string $art, string $slug, private int $nummer)
     {
         $this->art = self::ARTEN[$art];
-        $this->alle = [...$this->art['texte'], ...self::GEMEINSAM, ...$this->englisch()];
+        $this->alle = [...$this->art['texte'], ...$this->art['gemeinsam'], ...self::GEMEINSAM, ...$this->englisch()];
         $this->key = Fassung::inhalt($art, ['slug' => $slug, 'custom_fields_json' => '{"v":1,"fields":{"hinweis":"Alt","preis":1}}']);
         $this->editor = new DraftEditor();
         $this->merkeOeffentlich();
@@ -65,7 +68,7 @@ final class Ablauf
     /** @return list<string> */
     private function englisch(): array
     {
-        return array_map(static fn (string $feld): string => $feld . '_en', $this->art['texte']);
+        return $this->art['modul'] === null ? [] : array_map(static fn (string $feld): string => $feld . '_en', $this->art['texte']);
     }
 
     public function laufe(): void
@@ -80,7 +83,12 @@ final class Ablauf
         }
         $topf = [];
         foreach (['tippen' => 30, 'auto' => 14, 'verloren' => 3, 'fassung' => 13, 'raus' => 6, 'antwort' => 14, 'verwerfen' => 5, 'version' => 3, 'direkt' => 5, 'oeffnen' => 3, 'termin' => 4] as $art => $gewicht) {
-            array_push($topf, ...array_fill(0, $this->art['auto'] || !in_array($art, ['auto', 'verloren'], true) ? $gewicht : 0, $art));
+            $moeglich = match ($art) {
+                'auto', 'verloren' => $this->art['auto'],
+                'termin' => $this->art['termin'] !== null,
+                default => true,
+            };
+            array_push($topf, ...array_fill(0, $moeglich ? $gewicht : 0, $art));
         }
         for ($i = $this->zufall->getInt(10, 22); $i > 0; $i--) {
             $this->schritt($topf[$this->zufall->getInt(0, count($topf) - 1)], $this->zufall->getInt(0, $anzahl - 1));
@@ -106,7 +114,7 @@ final class Ablauf
         }
         if ($art === 'direkt') {
             // Import, Plugin oder ein anderer Weg an der Arbeitsfassung vorbei
-            $feld = [...$this->art['texte'], 'meta_title', 'title_en', 'hinweis', 'preis'][$this->zufall->getInt(0, 5)];
+            $feld = [...$this->art['texte'], $this->art['gemeinsam'][0], $this->englisch()[0] ?? $this->art['gemeinsam'][1], 'hinweis', 'preis'][$this->zufall->getInt(0, 5)];
             $wert = (string) ++$this->nummer;
             if (isset(self::EINHEIT[$feld])) {
                 $felder = [$feld => $feld === 'preis' ? (int) $wert : $wert] + (json_decode((string) Fassung::zeile($this->key)['custom_fields_json'], true)['fields'] ?? []);
@@ -157,14 +165,14 @@ final class Ablauf
 
     private function oeffne(int $i): void
     {
-        $sprache = $this->fenster[$i]['sprache'] ?? ($i === 1 && $this->treffer(30) ? 'en' : 'de');
+        $sprache = $this->fenster[$i]['sprache'] ?? ($this->englisch() !== [] && $i === 1 && $this->treffer(30) ? 'en' : 'de');
         $stand = $this->editor->state($this->key, $this->nutzer) ?? throw new LogicException('Kein Editor für diesen Inhalt');
-        $felder = $stand['fields'] !== [] ? $stand['fields'] : ContentDraftService::getInstance()->provider($this->key->type)->currentFields($this->key);
+        $felder = $stand['fields'] !== [] ? $stand['fields'] : ContentDraftService::getInstance()->providerFor($this->key)->currentFields($this->key);
         $zeigt = $this->werte($felder);
         $this->fenster[$i] = [
-            'sprache' => $sprache, 'eigene' => [...($sprache === 'en' ? $this->englisch() : $this->art['texte']), ...self::GEMEINSAM], 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
+            'sprache' => $sprache, 'eigene' => [...($sprache === 'en' ? $this->englisch() : $this->art['texte']), ...$this->art['gemeinsam'], ...self::GEMEINSAM], 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
             'gesehen' => array_map(static fn (string $wert): array => [$wert => true], $zeigt),
-            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => EditLockService::getInstance()->version($this->key->type, $this->key->id)],
+            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => ContentDraftService::getInstance()->providerFor($this->key)->rowVersion($this->key)],
         ];
         $this->uebernimm($i, $stand);
         $this->verlauf[] = "F{$i} ({$sprache}) öffnet";
@@ -172,7 +180,7 @@ final class Ablauf
 
     private function tippe(int $i): void
     {
-        if ($this->treffer(12)) {
+        if ($this->art['termin'] !== null && $this->treffer(12)) {
             $this->fenster[$i]['termin'] = $this->neuerTermin();
             $this->verlauf[] = "F{$i} tippt Termin=" . $this->fenster[$i]['termin'];
 
@@ -218,7 +226,10 @@ final class Ablauf
             $gewaehlt[$name] = $this->treffer(50) ? 'draft' : 'published';
         }
         $post = $bestaetigt + ['save_target' => $ziel, 'draft_input_choice' => $fenster['antworten'], 'draft_choice' => $gewaehlt] + $this->formular($i);
-        $antwort = $this->modul->saveFromEditor($post, $this->nutzer);
+        $antwort = Fassung::speichere($this->key, $post, $this->nutzer);
+        // Direktes Speichern ohne Bearbeitungssperre fragt wie bisher nach dem ganzen Stand.
+        $veraltet = isset($antwort[EditVersionGuard::CONFLICT]);
+        $antwort += $veraltet ? ['code' => 'veraltet'] : [];
         $this->melde($i, ($ziel === 'draft' ? 'Arbeitsfassung' : 'veröffentlichen') . ' ' . json_encode($fenster['antworten'] + $gewaehlt) . ($bestaetigt !== [] ? ' bestätigt' : ''), $antwort);
         if ($this->termin() !== $termin) {
             $this->pruefe($antwort['success'] && $ziel === 'publish' && $this->termin() === $fenster['termin'], "Termin {$termin} → " . $this->termin());
@@ -235,7 +246,7 @@ final class Ablauf
 
             return (bool) $antwort['success'];
         }
-        $konflikt = $antwort['edit_conflict'] ?? null;
+        $konflikt = $antwort['edit_conflict'] ?? ($veraltet ? ['reason' => 'changed'] : null);
         if ($konflikt !== null && $konflikt['reason'] === 'changed' && empty($konflikt['controls'])) {
             // Den Vergleich mit einer direkten Änderung prüft content-drafts-editor; hier lädt die Person neu.
             $this->oeffne($i);
@@ -395,7 +406,7 @@ final class Ablauf
             }
         }
         // Die Texte der anderen Sprache hat ein Fenster nicht im Formular.
-        $fremd = array_filter(array_keys($post), fn (string $feld): bool => in_array($feld, $this->art['modul']::FIELDS[$fenster['sprache'] === 'en' ? 'de' : 'en'], true));
+        $fremd = $this->art['modul'] === null ? [] : array_filter(array_keys($post), fn (string $feld): bool => in_array($feld, $this->art['modul']::FIELDS[$fenster['sprache'] === 'en' ? 'de' : 'en'], true));
         $stand = $fenster['stand'];
         if ($fenster['termin'] !== '') {
             $post = [$this->art['termin'][1] => substr($fenster['termin'], 0, 10), $this->art['termin'][2] => substr($fenster['termin'], 11, 5)] + $post;
@@ -416,7 +427,7 @@ final class Ablauf
     /** @return array<string, string> veröffentlichter Stand */
     private function zeile(): array
     {
-        return $this->werte((array) ContentDraftService::getInstance()->provider($this->key->type)->currentFields($this->key));
+        return $this->werte((array) ContentDraftService::getInstance()->providerFor($this->key)->currentFields($this->key));
     }
 
     /** @return array<string, string> was nach dem Veröffentlichen gälte */
@@ -429,7 +440,7 @@ final class Ablauf
 
     private function termin(): string
     {
-        return (string) Fassung::db()->get_var("SELECT {$this->art['termin'][0]} FROM {$this->art['tabelle']} WHERE id = ?", [$this->key->id]);
+        return $this->art['termin'] === null ? '' : (string) Fassung::db()->get_var("SELECT {$this->art['termin'][0]} FROM {$this->art['tabelle']} WHERE id = ?", [$this->key->id]);
     }
 
     private function merkeOeffentlich(): void
@@ -446,7 +457,8 @@ final class Ablauf
 }
 
 $nutzer = Fassung::als('admin');
-$modul = new (Ablauf::ARTEN[$art]['modul'])();
+$klasse = Ablauf::ARTEN[$art]['modul'];
+$modul = $klasse !== null ? new $klasse() : null;
 $beginn = microtime(true);
 $funde = [];
 for ($nummer = 0; $nummer < $anzahl && microtime(true) - $beginn < $sekunden && count($funde) < 3; $nummer++) {

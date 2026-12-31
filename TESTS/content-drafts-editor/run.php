@@ -522,6 +522,8 @@ spl_autoload_register(static function (string $klasse): void {
     }
 }, true, true);
 PHP);
+    // OPcache prüft geänderte Dateien nur alle zwei Sekunden; vorher gälte noch die Grenze der Datenbank.
+    sleep(3);
     try {
         $id = $neu();
         $f = new Fenster($id, $anna);
