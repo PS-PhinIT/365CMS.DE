@@ -8,11 +8,19 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 ## 4.5.0 (in Vorbereitung)
 
 Beispieldaten. Für den Block-Editor lassen sich Vorgaben für neue Links und Blöcke hinterlegen; neue Links stehen auf „Folgen“.
-Änderungen an veröffentlichten Beiträgen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.
+Änderungen an veröffentlichten Beiträgen, Seiten, Einträgen, Begriffen der Wissensdatenbank und Übersetzungen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.
 
 | Arbeitsfassung im Beitrag | Unterschiede ansehen | Rückfrage je Feld | Kennzeichen in der Liste |
 |:---:|:---:|:---:|:---:|
 | ![Beitrag mit gespeicherter Arbeitsfassung](365CMS-Arbeitsfassung_1.png) | ![Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung](365CMS-Arbeitsfassung_2.png) | ![Rückfrage, welcher von zwei geänderten Titeln gilt](365CMS-Arbeitsfassung_3.png) | ![Beitragsliste mit dem Zusatz Arbeitsfassung beim Status](365CMS-Arbeitsfassung_4.png) |
+
+| Arbeitsfassung einer Seite | Eigener Eintrag | Wissensdatenbank |
+|:---:|:---:|:---:|
+| ![Seite mit gespeicherter Arbeitsfassung](365CMS-Arbeitsfassung_6.png) | ![Eintrag eines eigenen Inhaltstyps mit Arbeitsfassung](365CMS-Arbeitsfassung_7.png) | ![Begriff der Wissensdatenbank mit Arbeitsfassung](365CMS-Arbeitsfassung_8.png) |
+
+| Französische Fassung einer Seite | Kennzeichen in der Seitenliste | Kennzeichen je Sprache |
+|:---:|:---:|:---:|
+| ![Französische Sprachfassung mit Arbeitsfassung](365CMS-Arbeitsfassung_9.png) | ![Seitenliste mit dem Zusatz Arbeitsfassung](365CMS-Arbeitsfassung_10.png) | ![Übersetzungsübersicht mit dem Zusatz In Arbeitsfassung bei Französisch](365CMS-Arbeitsfassung_11.png) |
 
 | Begonnene Übersetzung in der Übersicht | Befehlspalette (Strg+K) | Suche in der Palette | Link-Eigenschaften |
 |:---:|:---:|:---:|:---:|
