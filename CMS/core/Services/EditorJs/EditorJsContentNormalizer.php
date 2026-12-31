@@ -20,13 +20,28 @@ if (!defined('ABSPATH')) {
 
 final class EditorJsContentNormalizer
 {
+    /** Texte je Anfrage, deren Ergebnis die Klasse behält: Editor und Speichern lesen dieselben Fassungen mehrfach (4.5.0). */
+    private const MEMO_ENTRIES = 16;
+    /** @var array<string, array{blocks: array<int, array<string,mixed>>}> Prüfsumme des Textes => Ergebnis */
+    private static array $memo = [];
+
     /** @return array{blocks: array<int, array<string,mixed>>} */
     public static function normalize(string|array $content): array
     {
         if (is_array($content)) {
             return self::normalizeArrayPayload($content);
         }
+        $key = hash('xxh128', $content);
+        if (!isset(self::$memo[$key])) {
+            self::$memo = array_slice(self::$memo, 1 - self::MEMO_ENTRIES, null, true) + [$key => self::normalizeText($content)];
+        }
 
+        return self::$memo[$key];
+    }
+
+    /** @return array{blocks: array<int, array<string,mixed>>} */
+    private static function normalizeText(string $content): array
+    {
         $raw = trim($content);
         if ($raw === '') {
             return ['blocks' => []];

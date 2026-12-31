@@ -1239,7 +1239,7 @@ class PostsModule
     {
         $id = (int) $stored['id'];
         [$publishDate, $publishTime] = ContentFormFields::splitDateTime($stored['published_at'] ?? null);
-        $current = $this->currentFields($id) ?? [];
+        $current = $this->currentFields($id, $stored) ?? [];
         $fields = array_replace($current, array_intersect_key($fields, $current));
 
         return array_intersect_key($controls, array_flip(self::CONTROLS)) + ['id' => $id, 'editor_locale' => 'de', 'status' => (string) $stored['status'], 'publish_date' => $publishDate, 'publish_time' => $publishTime] + $fields;
@@ -1260,7 +1260,7 @@ class PostsModule
     {
         $stored = $this->storedRow($id);
         $post = $stored !== [] ? $this->completeInput($stored, $fields, $controls) : ['id' => $id];
-        $save = $this->checkInput($post, $userId, $autosave ? PostRevisionService::TYPE_AUTOSAVE : PostRevisionService::TYPE_MANUAL, true, $draftCustomFields);
+        $save = $this->checkInput($post, $userId, $autosave ? PostRevisionService::TYPE_AUTOSAVE : PostRevisionService::TYPE_MANUAL, true, $draftCustomFields, $stored);
 
         return $save instanceof ContentSave ? ['success' => true, 'fields' => $this->cleanedFields($save), 'save' => $save] : $save;
     }
@@ -1306,12 +1306,13 @@ class PostsModule
      *
      * @param array<string, mixed> $post bis auf Kategorien, Vorlagen- und eigene Felder nur einfache Werte
      * @param bool $bothLocales Texte beider Sprachen aus `$post` statt nur die der geöffneten
+     * @param array<string, mixed>|null $editData aus `getEditData()`, wenn der Aufrufer es schon gelesen hat
      * @return array<string, mixed> wie `getEditData()`
      */
-    public function formEditData(array $post, string $editorLocale, bool $bothLocales = false): array
+    public function formEditData(array $post, string $editorLocale, bool $bothLocales = false, ?array $editData = null): array
     {
         $id = max(0, (int) ($post['id'] ?? 0));
-        $editData = $this->getEditData($id > 0 ? $id : null);
+        $editData ??= $this->getEditData($id > 0 ? $id : null);
         $stored = is_array($editData['post'] ?? null) ? $editData['post'] : [];
         $draft = ['id' => $id > 0 ? $id : (int) ($stored['id'] ?? 0)];
         foreach (['de' => '', 'en' => '_en'] as $locale => $suffix) {
@@ -1494,7 +1495,7 @@ class PostsModule
      * @param bool $draft Arbeitsfassung: Texte beider Sprachen aus der Eingabe, keine Prüfung auf Veröffentlichung
      * @return ContentSave|array{success: false, error: string}
      */
-    private function checkInput(array $post, int $userId, string $revisionType, bool $draft = false, ?array $draftCustomFields = null): ContentSave|array
+    private function checkInput(array $post, int $userId, string $revisionType, bool $draft = false, ?array $draftCustomFields = null, ?array $stored = null): ContentSave|array
     {
         $invalidInputField = $this->findUnexpectedInput($post);
         if ($invalidInputField !== '') {
@@ -1502,7 +1503,7 @@ class PostsModule
         }
 
         $id = (int) ($post['id'] ?? 0);
-        $stored = $this->storedRow($id);
+        $stored ??= $this->storedRow($id);
         if (!$draft && $id > 0 && !$this->canAccessPost($id)) {
             return $this->rejected('Sie dürfen nur Ihre eigenen Beiträge bearbeiten.');
         }

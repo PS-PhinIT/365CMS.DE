@@ -1,5 +1,5 @@
 # 365CMS Asset-Dokumentation
-> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Aktuell | **Update:** 2026-11-23
+> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Aktuell | **Update:** 2026-11-23
 
 ## Inhaltsverzeichnis
 - <a>Tabellarische Übersicht</a>
@@ -28,7 +28,7 @@
 | Mail | `mailer` | `8.2.2` | Mail-Versand | System |
 | Mail | `mime` | `8.2.2` | MIME-Objekte / Anhänge | System |
 | Mail | `egulias-email-validator` + `doctrine-lexer` | `4.0.7` / `3.0.3` | RFC-Adressvalidierung (Pflicht für `Mime\Address` / SMTP) | System |
-| Search | `tntsearch` | `5.4.0` | Volltextsuche | Suche |
+| Search | `tntsearch` | `5.4.0` (1 Datei lokal angepasst) | Volltextsuche | Suche |
 | Markdown | `commonmark` (Bündel) | `2.11.5` (mit `league/config` 1.2.0, `dflydev/dot-access-data` 3.0.3, `nette/schema` 1.4.0, `nette/utils` 4.1.7; eine gescopte Datei) | Markdown-Renderer der Community (`ContentRenderer`) | Community |
 | SEO | `melbahja-seo` | `3.1.0` (5 Dateien lokal angepasst) | SEO-Helfer | SEO |
 | Security | `htmlpurifier` | `4.19.1` | XSS-Schutz | System |
@@ -85,7 +85,7 @@ Hinweise zum Abgleich:
 | Mail | `symfony/mime` | `CMS/assets/mime/` | 8.2.2 | 8.2.2 | MIT | [symfony.com/components/Mime](https://symfony.com/components/Mime) | [symfony/mime](https://github.com/symfony/mime) |
 | Mail | `egulias/email-validator` | `CMS/assets/egulias-email-validator/` | 4.0.7 | 4.0.7 | MIT | [packagist.org/packages/egulias/email-validator](https://packagist.org/packages/egulias/email-validator) | [egulias/EmailValidator](https://github.com/egulias/EmailValidator) |
 | Mail | `doctrine/lexer` | `CMS/assets/doctrine-lexer/` | 3.0.3 | 3.0.3 | MIT | [doctrine-project.org/projects/lexer.html](https://www.doctrine-project.org/projects/lexer.html) | [doctrine/lexer](https://github.com/doctrine/lexer) |
-| Search | `teamtnt/tntsearch` | `CMS/assets/tntsearchsrc/`, `CMS/assets/tntsearchhelper/` | 5.4.0 | 5.4.0 | MIT | [packagist.org/packages/teamtnt/tntsearch](https://packagist.org/packages/teamtnt/tntsearch) | [teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
+| Search | `teamtnt/tntsearch` | `CMS/assets/tntsearchsrc/`, `CMS/assets/tntsearchhelper/` | 5.4.0 (lokal angepasst) | 5.4.0 | MIT | [packagist.org/packages/teamtnt/tntsearch](https://packagist.org/packages/teamtnt/tntsearch) | [teamtnt/tntsearch](https://github.com/teamtnt/tntsearch) |
 | Markdown (Bündel) | `league/commonmark` | `CMS/assets/commonmark/commonmark.php` | 2.11.5 | 2.11.5 | BSD-3-Clause | [commonmark.thephpleague.com](https://commonmark.thephpleague.com/) | [thephpleague/commonmark](https://github.com/thephpleague/commonmark) |
 | Markdown (Bündel) | `league/config` | `CMS/assets/commonmark/commonmark.php` | 1.2.0 | 1.2.0 | BSD-3-Clause | [config.thephpleague.com](https://config.thephpleague.com/) | [thephpleague/config](https://github.com/thephpleague/config) |
 | Markdown (Bündel) | `dflydev/dot-access-data` | `CMS/assets/commonmark/commonmark.php` | 3.0.3 | 3.0.3 | MIT | [packagist.org/packages/dflydev/dot-access-data](https://packagist.org/packages/dflydev/dot-access-data) | [dflydev/dflydev-dot-access-data](https://github.com/dflydev/dflydev-dot-access-data) |
@@ -285,7 +285,7 @@ Abgleich mit `CMS/assets/`, `CMS/assets/autoload.php` und `CMS/core/VendorRegist
 | `melbahja-seo` | 3.0.3 (5 Dateien lokal angepasst) | `SeoSchemaRenderer`, `SitemapService`, `IndexingService`, SEO-Suite |
 | `mailer` / `mime` | 8.1.12 / 8.1.10 | `MailService` |
 | `translation` / `yaml` | 8.1.5 / 8.1.11 | `TranslationService` (Kataloge `CMS/lang/*.yaml`) |
-| `tntsearch` | 5.3.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |
+| `tntsearch` | 5.4.0 | `SearchService` (Index `cache/search/`); die Seitensuche `/search` nutzt seit 3.4.06 `SiteSearchService` |
 | `commonmark` (Bündel) | 2.10.7 (4.2.0) | `Community\Support\ContentRenderer` (Markdown der Community) über `assets/autoload.php` (Präfixe `CMS\Vendor\…`); Probe in `VendorRegistry` |
 | `Carbon` | 3.15.2 | Datums- und Zeitrechnung in Core und Plugins; `time_ago()` nutzt seit 4.3.6 eigene Texte ohne Carbon |
 | `suneditor` | 3.4.3 | `EditorService` (Member-Profil), nur bei `setting_editor_type = suneditor` |

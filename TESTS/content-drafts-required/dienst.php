@@ -375,6 +375,37 @@ Fassung::teil('Nur eine Person mit Freigaberecht', static function () use ($neu,
     $db->execute("UPDATE cms_users SET status = 'active' WHERE role = 'admin'");
 });
 
+Fassung::teil('Auch im Papierkorb gilt die Freigabepflicht', static function () use ($pflicht, $neu, $db): void {
+    // Wiederhergestellt käme der Inhalt mit dem früheren Status zurück, samt allem, was inzwischen geändert wurde.
+    $wege = [
+        'SEO-Angaben' => static function (DraftKey $k): bool { try { SEOService::getInstance()->saveContentMeta($k->type, $k->id, ['focus_keyphrase' => 'Neu']); return true; } catch (RuntimeException) { return false; } },
+        'englische Texte' => static fn (DraftKey $k): bool => EnglishTextWriter::update($k->type, $k->id, ['title' => 'New']),
+        'SEO-Prüfung' => static fn (DraftKey $k): bool => (new SeoSuiteModule())->saveAuditItem(['content_type' => $k->type, 'content_id' => (string) $k->id, 'meta_title' => 'Neu'])['success'],
+        'SEO-Übersicht' => static fn (DraftKey $k): bool => (new SeoDashboardModule())->saveAuditItem(['content_type' => $k->type, 'content_id' => (string) $k->id, 'meta_title' => 'Neu'])['success'],
+        'PageManager' => static fn (DraftKey $k): bool => $k->type === 'page' && PageManager::instance()->updatePage($k->id, ['title' => 'Neu']),
+    ];
+    $pflicht(true);
+    foreach (['post' => 'posts', 'page' => 'pages'] as $art => $tabelle) {
+        foreach (['published' => 'veröffentlicht', 'draft' => 'Entwurf'] as $vorher => $name) {
+            foreach (['autor' => $vorher === 'draft', 'admin' => true] as $konto => $erlaubt) {
+                foreach ($wege as $weg => $aufruf) {
+                    if ($weg === 'PageManager' && $art === 'post') {
+                        continue;
+                    }
+                    $key = $neu($art);
+                    $db->execute("UPDATE cms_{$tabelle} SET status = 'trash', previous_status = ?, trashed_at = NOW() WHERE id = ?", [$vorher, $key->id]);
+                    $davor = [Fassung::zeile($key), (array) $db->get_row('SELECT * FROM cms_seo_meta WHERE content_type = ? AND content_id = ?', [$art, $key->id])];
+                    Fassung::als($konto);
+                    Fassung::gleich($erlaubt, $aufruf($key), "{$art}, vorher {$name}, {$konto}: {$weg}");
+                    if (!$erlaubt) {
+                        Fassung::gleich($davor, [Fassung::zeile($key), (array) $db->get_row('SELECT * FROM cms_seo_meta WHERE content_type = ? AND content_id = ?', [$art, $key->id])], "{$art}, {$konto}: {$weg} ändert nichts");
+                    }
+                }
+            }
+        }
+    }
+});
+
 Fassung::teil('Freigabepflicht je Typ', static function () use ($pflicht, $db): void {
     $gate = PublishGate::instance();
     $pflicht(true);

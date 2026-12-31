@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)

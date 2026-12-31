@@ -281,15 +281,19 @@ final class DraftEditor
      */
     public function autosave(DraftKey $key, array $post, int $userId): array
     {
-        $refused = $this->forbidden($key, $userId) ?? $this->closed($post) ?? $this->conflict($key, $post, $userId);
+        $provider = $this->provider($key);
+        $row = $provider?->row($key);
+        $refused = $this->forbidden($key, $userId, $row) ?? $this->closed($post) ?? $this->conflict($key, $post, $userId);
         if ($refused !== null) {
             return $refused;
         }
-        $result = $this->store($key, $post, $userId, true);
+        // Läuft jede Minute: Zeile und veröffentlichter Stand werden hier einmal gelesen und danach nur noch unter der Sperre.
+        $published = $provider !== null && $row !== null ? self::published($provider, $key, $row) : null;
+        $result = $this->store($key, $post, $userId, true, false, $published);
         if (!$result['success']) {
             return array_diff_key($result, ['draft_conflicts' => true, 'draft_confirm' => true, 'draft_input_shown' => true]);
         }
-        $units = $this->drafts->compare($key, $userId)['units'] ?? [];
+        $units = $result['draft'] !== null ? $this->drafts->compare($key, $userId, null, $published !== null ? $provider : null, $published)['units'] ?? [] : [];
 
         return [
             'success' => true,
@@ -297,7 +301,7 @@ final class DraftEditor
             'mode' => 'draft',
             'draft_version' => $result['version'],
             'draft_read' => self::encodeRead($result['read']),
-            'draft' => $result['draft'] !== null ? ['info' => $this->info($result['draft'], (array) $this->provider($key)?->row($key), $units, self::text($post, 'editor_locale')), 'changes' => array_column(self::named($units), 'label', 'name')] : null,
+            'draft' => $result['draft'] !== null ? ['info' => $this->info($result['draft'], (array) $row, $units, self::text($post, 'editor_locale')), 'changes' => array_column(self::named($units), 'label', 'name')] : null,
             'message' => (string) $result['message'],
         ];
     }
@@ -365,7 +369,7 @@ final class DraftEditor
     public static function refuseNew(string $type, string $workflowType, array $post, int $userId): ?array
     {
         return PublishGate::instance()->isActive() && ContentStatus::isPublishing(EditLockService::targetStatus($post)) && ContentWorkflow::instance()->canPublish($workflowType, $userId, $userId)
-            ? self::refuseUnseen($type, 0, self::documents($post, ['content', 'content_en']), $post, $userId, null)
+            ? self::refuseUnseen($type, 0, self::documents($post, ['content', DraftFields::english('content')]), $post, $userId, null)
             : null;
     }
 
@@ -680,14 +684,14 @@ final class DraftEditor
      * @param array<string, mixed> $post
      * @return array<string, mixed> wie `ContentDraftService::save()`; bei einer Rückfrage dazu `draft_conflicts`, `draft_confirm` und `draft_input_shown`
      */
-    private function store(DraftKey $key, array $post, int $userId, bool $autosave, bool $keepSubmission = false): array
+    private function store(DraftKey $key, array $post, int $userId, bool $autosave, bool $keepSubmission = false, ?array $published = null): array
     {
         $provider = $this->provider($key);
         if ($provider === null) {
             return ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text('unavailable')];
         }
         $input = $fields = $provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS)));
-        $current = $this->currentFields($provider, $key, $userId)[0];
+        $current = $this->currentFields($provider, $key, $userId, $published)[0];
         [$known, $read] = $this->lastRead($key, $post);
         [$fields, $read] = $this->answered($provider, $key, $post, $current, $fields, $read, $autosave);
         $choices = [];
@@ -889,12 +893,13 @@ final class DraftEditor
     /**
      * Nur nach `forbidden()`: Das Recht zum Bearbeiten ist hier schon geprüft.
      *
+     * @param array<string, mixed>|null $published veröffentlichter Stand, wenn er schon gelesen ist
      * @return array{array<string, mixed>, array<string, mixed>} Felder, wie sie die Fassung jetzt enthält, ohne Fassung die veröffentlichten;
      *         dazu die veröffentlichten
      */
-    private function currentFields(DraftProvider $provider, DraftKey $key, int $userId): array
+    private function currentFields(DraftProvider $provider, DraftKey $key, int $userId, ?array $published = null): array
     {
-        $published = $provider->currentFields($key) ?? [];
+        $published ??= $provider->currentFields($key) ?? [];
 
         return [$this->drafts->compare($key, $userId, null, $provider, $published)['fields'] ?? $published, $published];
     }

@@ -15,6 +15,8 @@ use CMS\AuditLogger;
 use CMS\CacheManager;
 use CMS\Database;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\EditorJs\EditorDefaults;
 use CMS\Services\MailService;
 use CMS\Services\MarketplaceEndpoints;
@@ -56,6 +58,23 @@ class SettingsModule
         ['table' => 'content_entries', 'column' => 'custom_fields_json'],
         ['table' => 'downloads_items', 'column' => 'custom_fields_json'],
         ['table' => 'kb_entries', 'column' => 'custom_fields_json'],
+        ['table' => 'downloads_items', 'column' => 'summary'],
+        ['table' => 'downloads_items', 'column' => 'description'],
+        ['table' => 'downloads_items', 'column' => 'cover_media'],
+        ['table' => 'downloads_items', 'column' => 'external_links'],
+        ['table' => 'kb_entries', 'column' => 'excerpt'],
+        ['table' => 'kb_entries', 'column' => 'content'],
+        ['table' => 'kb_entries', 'column' => 'content_details'],
+        ['table' => 'kb_entries', 'column' => 'content_benefits'],
+        ['table' => 'kb_entries', 'column' => 'content_practice'],
+        ['table' => 'kb_entries', 'column' => 'content_notes'],
+        ['table' => 'kb_entries', 'column' => 'content_license'],
+        ['table' => 'kb_entries', 'column' => 'content_conclusion'],
+        ['table' => 'kb_entries', 'column' => 'content_links'],
+        ['table' => 'content_translations', 'column' => 'content_json'],
+        ['table' => 'content_translations', 'column' => 'excerpt'],
+        ['table' => 'content_translations', 'column' => 'meta_json'],
+        ['table' => 'reusable_blocks', 'column' => 'content'],
         ['table' => 'landing_sections', 'column' => 'data'],
         ['table' => 'plugins', 'column' => 'settings'],
         ['table' => 'plugin_meta', 'column' => 'meta_value'],
@@ -704,7 +723,7 @@ class SettingsModule
         $quotedOldUrl = $this->encodeUrlForJsonStorage($oldUrl);
         $quotedNewUrl = $this->encodeUrlForJsonStorage($newUrl);
 
-        foreach (self::URL_MIGRATION_TARGETS as $target) {
+        foreach ([...self::URL_MIGRATION_TARGETS, ['table' => 'reusable_blocks', 'column' => DraftFields::english('content')]] as $target) {
             $table = $target['table'];
             $column = $target['column'];
 
@@ -733,8 +752,38 @@ class SettingsModule
                 $summary['rows_affected'] += $affected;
             }
         }
+        $drafts = $this->migrateDraftUrls([$quotedOldUrl => $quotedNewUrl, $oldUrl => $newUrl]);
 
-        return $summary;
+        return $drafts === 0 ? $summary : ['columns_updated' => $summary['columns_updated'] + 1, 'rows_affected' => $summary['rows_affected'] + $drafts];
+    }
+
+    /**
+     * Arbeitsfassungen (4.5.0): Fassung und Ausgangsstand zusammen, sonst meldete das Veröffentlichen einen Konflikt oder brächte die alte
+     * Adresse zurück.
+     *
+     * @param array<string, string> $replace
+     * @return int geänderte Fassungen
+     */
+    private function migrateDraftUrls(array $replace): int
+    {
+        if (!ContentDraftRepository::available($this->db)) {
+            return 0;
+        }
+        $repository = new ContentDraftRepository($this->db);
+        $rewrite = static function (string $value) use ($replace): array {
+            $count = 0;
+
+            return ['value' => str_replace(array_keys($replace), array_values($replace), $value, $count), 'count' => $count, 'leftover' => false];
+        };
+        $changed = 0;
+        foreach ($this->db->get_col("SELECT id FROM {$this->prefix}content_drafts") ?: [] as $id) {
+            // Speichert gerade jemand in dieselbe Fassung, gilt ein zweiter Versuch dem neuen Stand.
+            $result = $repository->rewriteTexts((int) $id, $rewrite);
+            $result = $result['leftover'] ? $repository->rewriteTexts((int) $id, $rewrite) : $result;
+            $changed += $result['count'] > 0 ? 1 : 0;
+        }
+
+        return $changed;
     }
 
     private function extractAffectedRows(): int

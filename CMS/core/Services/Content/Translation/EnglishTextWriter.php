@@ -53,7 +53,7 @@ final class EnglishTextWriter
     {
         $table = self::table($type);
         $data += self::columns($type, $english) + ['updated_at' => date('Y-m-d H:i:s')];
-        if ($id > 0 && PublishGate::instance()->heldIds($type, [$id]) !== []) {
+        if ($id > 0 && PublishGate::instance()->heldIds($type, [$id], true) !== []) {
             // Freigabepflicht: Plugins und Themes ändern veröffentlichte Texte nicht für ein Konto ohne Freigaberecht.
             Database::instance()->last_error = (string) __('content_drafts.held_refused');
 

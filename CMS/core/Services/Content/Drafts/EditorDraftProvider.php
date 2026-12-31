@@ -91,8 +91,9 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
 
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
     {
-        $current = $this->currentFields($key) ?? [];
-        $error = $this->temporaryFileError($fields, [$accepted, $current]);
+        $error = $this->temporaryFileError($fields, [$accepted]);
+        // Den Inhalt nur lesen, wenn die Eingabe temporäre Dateien nennt, die nicht schon in der Fassung stehen.
+        $error = $error !== null ? $this->temporaryFileError($fields, [$accepted, $this->currentFields($key) ?? []]) : null;
         if ($error !== null) {
             return ['success' => false, 'error' => $error];
         }

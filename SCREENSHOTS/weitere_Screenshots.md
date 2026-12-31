@@ -5,7 +5,7 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
-## 4.5.0 (in Vorbereitung)
+## 4.5.0 (31.12.2026)
 
 Beispieldaten. Für den Block-Editor lassen sich Vorgaben für neue Links und Blöcke hinterlegen; neue Links stehen auf „Folgen“.
 Änderungen an veröffentlichten Beiträgen, Seiten, Einträgen, Begriffen der Wissensdatenbank und Übersetzungen lassen sich als Arbeitsfassung sichern, bevor Besucher sie sehen.

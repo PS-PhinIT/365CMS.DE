@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | DEVLIST
-> **Stand:** 2026-12-30 | **Version:** 4.4.6 | **Status:** Stable | **Update:** 2026-11-23
+> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable | **Update:** 2026-11-23
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -730,6 +730,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.4.4** (schema `v30`; released 2026-12-30): audit fixes: settings, mail delivery, bulk actions, GDPR requests and English member pages.
 - **4.4.5** (schema `v30`; released 2026-12-30): performance with large data sets, user groups with many members, privacy and accessibility.
 - **4.4.6** (schema `v30`; released 2026-12-30): second large audit with 160 fixes, full backups including private files, colour in the admin area.
+- **4.5.0** (schema `v31`, 134 tables; released 2026-12-31): working drafts and approval for published content, command palette (Ctrl+K), defaults for the block editor.
 - **4.3.9** (schema `v29`; released 2026-12-28): Performance → Database counts and prunes revisions of posts and pages, optimises only tables with reclaimable space; server load is shown, not rated; rate-limit counter rows are kept for 2 hours.
 - **4.3.11** (schema `v29`; released 2026-12-29): `/media-file` serves the existing format of a replaced image, `media:repair-references` and an admin action fix the references, identical log warnings are written once per hour.
 - **4.3.10** (schema `v29`; released 2026-12-29): fixes for tables, forms, redirects and asset minifying, faster category and tag archives, limits for public search and confirmation mails, two libraries with security fixes.
@@ -753,6 +754,7 @@ Versionsquelle: `CMS/core/Version.php` (`Version::CURRENT`). `CMS/update.json`, 
 - **4.4.4** (Schema `v30`; veröffentlicht 2026-12-30): Korrekturen aus den Audit-Läufen: Einstellungen, Mailversand, Sammelaktionen, DSGVO-Anträge und englische Mitgliederseiten.
 - **4.4.5** (Schema `v30`; veröffentlicht 2026-12-30): Leistung mit großen Datenmengen, Benutzergruppen mit vielen Mitgliedern, Datenschutz und Barrierefreiheit.
 - **4.4.6** (Schema `v30`; veröffentlicht 2026-12-30): zweites großes Audit mit 160 Korrekturen, Vollsicherung mit privaten Dateien, Farbe im Adminbereich.
+- **4.5.0** (Schema `v31`, 134 Tabellen; veröffentlicht 2026-12-31): Arbeitsfassungen und Freigabe für veröffentlichte Inhalte, Befehlspalette mit Strg+K, Voreinstellungen für den Block-Editor.
 - **4.3.9** (Schema `v29`; veröffentlicht 2026-12-28): Performance → Datenbank-Wartung zählt und bereinigt Revisionen von Beiträgen und Seiten, optimiert nur Tabellen mit rückgewinnbarem Platz; Serverlast wird angezeigt, nicht bewertet; Zählzeilen des Rate-Limits bleiben 2 Stunden.
 - **4.3.11** (Schema `v29`; veröffentlicht 2026-12-29): `/media-file` liefert die vorhandene Fassung eines ersetzten Bildes, `media:repair-references` und eine Aktion im Admin stellen die Verweise um, gleiche Warnungen stehen nur einmal je Stunde im Protokoll.
 - **4.3.10** (Schema `v29`; veröffentlicht 2026-12-29): Korrekturen an Tabellen, Formularen, Weiterleitungen und Minimierung, schnellere Kategorie- und Schlagwortarchive, Grenzen für öffentliche Suche und Bestätigungsmails, zwei Bibliotheken mit Sicherheitskorrekturen.

@@ -16,7 +16,9 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Types\ContentEntryRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -463,6 +465,11 @@ final class TranslationRepository
         )->rowCount() > 0;
         if ($deleted) {
             $this->drafts()?->deleteLocale($type, $id, $locale);
+            // Ein alter Vorschau-Link zeigte sonst die nächste Arbeitsfassung dieser Sprache.
+            $workflowType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf($id)->key ?? '' : $type;
+            if (ContentWorkflow::isSupportedType($workflowType)) {
+                ContentWorkflow::instance()->deleteDraftLinks($workflowType, $id, $locale);
+            }
         }
         $this->forget($type, $id);
 

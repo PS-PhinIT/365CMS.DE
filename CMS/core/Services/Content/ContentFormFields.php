@@ -107,7 +107,8 @@ final class ContentFormFields
         }
         $untouched = ($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1'
             ? self::plainText($input) === self::plainText($original)
-            : trim($original) !== '' && EditorJsBlockIdentity::same($input, (string) json_encode(EditorJsContentNormalizer::normalize($original)));
+            // Meist genügt der direkte Vergleich; das Aufbereiten langer Texte kostet mehr als das übrige Speichern.
+            : trim($original) !== '' && (EditorJsBlockIdentity::same($input, $original) || EditorJsBlockIdentity::same($input, (string) json_encode(EditorJsContentNormalizer::normalize($original))));
 
         return $untouched ? $original : null;
     }
