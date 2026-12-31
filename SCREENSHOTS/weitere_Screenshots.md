@@ -14,9 +14,9 @@ Beispieldaten. Neue Links sind im Block-Editor auf „Nicht folgen“ (`nofollow
 |:---:|:---:|:---:|:---:|
 | ![Beitrag mit gespeicherter Arbeitsfassung](365CMS-Arbeitsfassung_1.png) | ![Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung](365CMS-Arbeitsfassung_2.png) | ![Rückfrage, welcher von zwei geänderten Titeln gilt](365CMS-Arbeitsfassung_3.png) | ![Beitragsliste mit dem Zusatz Arbeitsfassung beim Status](365CMS-Arbeitsfassung_4.png) |
 
-| Befehlspalette (Strg+K) | Suche in der Palette | Link-Eigenschaften |
-|:---:|:---:|:---:|
-| ![Befehlspalette mit Aktionen und Seiten der Verwaltung](365CMS-Befehlspalette_1.png) | ![Befehlspalette mit Treffern zu einem Suchbegriff](365CMS-Befehlspalette_2.png) | ![Link-Eigenschaften mit vorausgewähltem nofollow](365CMS-Link-Eigenschaften_1.png) |
+| Begonnene Übersetzung in der Übersicht | Befehlspalette (Strg+K) | Suche in der Palette | Link-Eigenschaften |
+|:---:|:---:|:---:|:---:|
+| ![Übersetzungsübersicht mit dem Zusatz In Arbeitsfassung](365CMS-Arbeitsfassung_5.png) | ![Befehlspalette mit Aktionen und Seiten der Verwaltung](365CMS-Befehlspalette_1.png) | ![Befehlspalette mit Treffern zu einem Suchbegriff](365CMS-Befehlspalette_2.png) | ![Link-Eigenschaften mit vorausgewähltem nofollow](365CMS-Link-Eigenschaften_1.png) |
 
 | Button-Block | Quelle einer Version | Zugriff auf englische Texte |
 |:---:|:---:|:---:|
