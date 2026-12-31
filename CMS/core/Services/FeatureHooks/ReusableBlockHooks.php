@@ -28,7 +28,12 @@ if (!defined('ABSPATH')) {
 
 final class ReusableBlockHooks
 {
-    private const TABLES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries'];
+    private const TABLES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', ReusableBlockService::CONTENT_TYPE => 'reusable_blocks'];
+    /** Bis 4.4 fehlten im Nutzungsindex Vorlagen, die ein Inhalt in alter Schreibweise einbindet. */
+    private const INDEX_OPTION = 'reusable_block_usage_rebuilt';
+    private const INDEX_REVISION = '4.5.0';
+    /** Inhalte je Schritt: Ihre Texte liegen gleichzeitig im Speicher. */
+    private const INDEX_PORTION = 100;
 
     public static function register(): void
     {
@@ -80,6 +85,10 @@ final class ReusableBlockHooks
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('content_entry', (int) $id));
         });
 
+        Hooks::addAction('cms_cron_daily', static function (): void {
+            self::guard(self::ensureIndexed(...));
+        });
+
         Hooks::addAction(MediaUsageIndex::REGISTER_ACTION, static function (mixed $index = null): void {
             if ($index instanceof MediaUsageIndex) {
                 $index->register(new ReusableBlockMediaExtractor());
@@ -87,27 +96,78 @@ final class ReusableBlockHooks
         });
     }
 
-    private static function sync(string $type, int $id): void
+    /**
+     * Baut den Nutzungsindex nach dem Update einmal neu auf (4.5.0): im täglichen Lauf, spätestens bevor die Freigabepflicht sich auf ihn
+     * verlässt. Die Option merkt sich nach jeder Portion Art und letzte Nummer; ein abgebrochener Lauf macht dort weiter.
+     */
+    public static function ensureIndexed(): void
     {
-        if ($id <= 0) {
+        $state = function_exists('get_option') ? (string) get_option(self::INDEX_OPTION, '') : self::INDEX_REVISION;
+        if ($state === self::INDEX_REVISION) {
             return;
         }
-        self::guard(static function () use ($type, $id): void {
-            $db = Database::instance();
-            $row = $db->get_row(
-                'SELECT content, content_en FROM ' . $db->getPrefix() . self::TABLES[$type] . ' WHERE id = ? LIMIT 1',
-                [$id]
-            );
-            if ($row === null) {
-                ReusableBlockService::getInstance()->removeUsage($type, $id);
-
-                return;
+        [$current, $last] = explode(':', $state) + ['', '0'];
+        $types = array_keys(self::TABLES);
+        foreach (array_slice($types, (int) array_search($current, $types, true)) as $type) {
+            $last = $type === $current ? (int) $last : 0;
+            while (($ids = self::idsWithBlocks($type, $last)) !== []) {
+                try {
+                    self::index($type, $ids);
+                } catch (\PDOException) {
+                    // Ein zweiter Aufruf hat dieselben Zeilen gerade angelegt; jetzt sind sie bekannt.
+                    self::index($type, $ids);
+                }
+                $last = max($ids);
+                update_option(self::INDEX_OPTION, $type . ':' . $last);
             }
-            ReusableBlockService::getInstance()->syncUsage($type, $id, [
-                (string) ($row->content ?? ''), (string) ($row->content_en ?? ''), ...TranslationRepository::getInstance()->texts($type, $id),
-                ...(ContentDraftRepository::available($db) ? (new ContentDraftRepository($db))->texts($type, $id) : []),
-            ]);
-        });
+        }
+        update_option(self::INDEX_OPTION, self::INDEX_REVISION);
+    }
+
+    /** @return list<int> die nächsten Inhalte ab einer Nummer, in denen irgendwo eine Vorlage steht */
+    private static function idsWithBlocks(string $type, int $after): array
+    {
+        $db = Database::instance();
+        $uses = '%' . ReusableBlockService::BLOCK_TYPE . '%';
+        $limit = self::INDEX_PORTION;
+        $ids = $db->get_col('SELECT id FROM ' . $db->getPrefix() . self::TABLES[$type] . " WHERE id > ? AND (content LIKE ? OR content_en LIKE ?) ORDER BY id LIMIT {$limit}", [$after, $uses, $uses]) ?: [];
+        foreach ($type !== ReusableBlockService::CONTENT_TYPE ? ['content_translations' => 'content_json', 'content_drafts' => 'fields_json'] : [] as $side => $column) {
+            if ($db->tableExists($db->getPrefix() . $side)) {
+                array_push($ids, ...$db->get_col("SELECT DISTINCT entity_id FROM {$db->getPrefix()}{$side} WHERE entity_type = ? AND entity_id > ? AND {$column} LIKE ? ORDER BY entity_id LIMIT {$limit}", [$type, $after, $uses]) ?: []);
+            }
+        }
+        $ids = array_values(array_unique(array_map(intval(...), $ids)));
+        sort($ids);
+
+        return array_slice($ids, 0, $limit);
+    }
+
+    private static function sync(string $type, int $id): void
+    {
+        self::guard(static fn () => $id > 0 ? self::index($type, [$id]) : null);
+    }
+
+    /** @param list<int> $ids */
+    private static function index(string $type, array $ids): void
+    {
+        $db = Database::instance();
+        $service = ReusableBlockService::getInstance();
+        $texts = [];
+        foreach ($db->get_results('SELECT id, content, content_en FROM ' . $db->getPrefix() . self::TABLES[$type] . ' WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')', $ids) ?: [] as $row) {
+            $texts[(int) $row->id] = array_map(strval(...), array_slice(array_values((array) $row), 1));
+        }
+        foreach (array_diff($ids, array_keys($texts)) as $gone) {
+            $service->removeUsage($type, $gone);
+        }
+        if ($type !== ReusableBlockService::CONTENT_TYPE) {
+            $drafts = ContentDraftRepository::available($db) ? new ContentDraftRepository($db) : null;
+            foreach ([$db->tableExists($db->getPrefix() . 'content_translations') ? TranslationRepository::getInstance()->textsOf($type, array_keys($texts)) : [], $drafts?->textsOf($type, array_keys($texts)) ?? []] as $more) {
+                foreach ($more as $id => $list) {
+                    array_push($texts[$id], ...$list);
+                }
+            }
+        }
+        $service->syncUsages($type, $texts);
     }
 
     private static function guard(callable $callback): void

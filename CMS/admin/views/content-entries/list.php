@@ -85,7 +85,7 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                                 <td><input class="form-check-input" type="checkbox" name="ids[]" value="<?= (int) $ceRow['id'] ?>" aria-label="<?= $ceE($ceTitle) ?> auswählen"></td>
                                 <td>
                                     <?php if ($ceIsTrash): ?><?= $ceE($ceTitle) ?><?php else: ?><a href="<?= $ceE($ceType->adminUrl(['action' => 'edit', 'id' => (int) $ceRow['id']])) ?>"><?= $ceE($ceTitle) ?></a><?php endif; ?>
-                                    <?php if (isset($ceData['drafts'][(int) $ceRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $ceE(__('content_drafts.badge')) ?></span><?php endif; ?>
+                                    <?php if (isset($ceData['drafts'][(int) $ceRow['id']]) || isset($ceData['in_review'][(int) $ceRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $ceE(__(isset($ceData['in_review'][(int) $ceRow['id']]) ? 'content_drafts.badge_review' : 'content_drafts.badge')) ?></span><?php endif; ?>
                                     <div class="text-secondary small">/<?= $ceE($ceType->routePrefix) ?>/<?= $ceE($ceIsTrash && (string) $ceRow['trash_slug'] !== '' ? $ceRow['trash_slug'] : $ceRow['slug']) ?><?= trim((string) $ceRow['title_en']) !== '' ? ' · DE/EN' : '' ?></div>
                                 </td>
                                 <td><span class="badge <?= $ceE(ContentStatus::badgeClass((string) $ceRow['status'])) ?>"><?= $ceE(ContentStatus::label((string) $ceRow['status'])) ?></span><?php if ($ceScheduled): ?><div class="text-secondary small">ab <?= $ceE($ceDate($ceRow['published_at'])) ?></div><?php endif; ?></td>

@@ -84,6 +84,49 @@ final class SiteTableRepository
     }
 
     /**
+     * Hub-Sites zu mehreren Slugs in einer Abfrage, sonst wie {@see self::getHubTableBySlug()}. Slugs ohne Hub-Site fehlen im Ergebnis.
+     *
+     * @param list<string> $slugs
+     * @return array<string, array<string, mixed>>
+     */
+    public function getHubTablesBySlugs(array $slugs): array
+    {
+        $slugs = array_values(array_unique(array_filter($slugs, static fn (string $slug): bool => $slug !== '')));
+        $open = array_values(array_filter($slugs, fn (string $slug): bool => !array_key_exists($slug, $this->hubBySlugCache)));
+        if ($open !== []) {
+            $rows = [];
+            foreach ($this->db->fetchAll(
+                "SELECT id, table_name, description, columns_json, rows_json, settings_json, updated_at, table_slug
+                 FROM {$this->prefix}site_tables
+                 WHERE table_slug IN (" . implode(',', array_fill(0, count($open), '?')) . ")
+                   AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+                   AND trashed_at IS NULL",
+                $open
+            ) as $row) {
+                $rows[(string) $row['table_slug']] ??= $row;
+            }
+            // Die Datenbank vergleicht ohne Groß-/Kleinschreibung und Akzente. Was sich hier nicht sicher zuordnen lässt, klärt die Einzelabfrage.
+            $folded = array_change_key_case($rows);
+            $loose = array_diff_key($folded, array_change_key_case(array_flip($open))) !== [];
+            foreach ($open as $slug) {
+                $row = $rows[$slug] ?? $folded[strtolower($slug)] ?? null;
+                if ($row !== null) {
+                    $this->hubBySlugCache[$slug] = $this->hydrateTable($row);
+                } elseif (!$loose && preg_match('/[^\x20-\x7E]/', $slug) !== 1) {
+                    $this->hubBySlugCache[$slug] = null;
+                }
+            }
+        }
+
+        $hubs = [];
+        foreach ($slugs as $slug) {
+            $hubs[$slug] = $this->getHubTableBySlug($slug);
+        }
+
+        return array_filter($hubs, 'is_array');
+    }
+
+    /**
      * ID der Hub-Site, die unter dieser Domain ausgeliefert wird, ohne die Zeile zu laden (AIHUB-13).
      */
     public function getHubTableIdByDomain(string $domain): ?int

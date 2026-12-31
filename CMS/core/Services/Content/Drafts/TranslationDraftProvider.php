@@ -19,6 +19,7 @@ use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\TranslationStatusService;
 
@@ -36,7 +37,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     /** Stand der deutschen Fassung, zu dem eine geladene ältere Version gehört; leer: Es gilt der heutige. Im Formular steht das Feld nicht. */
     public const SOURCE = 'source_state';
     /** Bis 4.4.5 nannten Versionen den Stand nicht. */
-    private const SOURCE_UNKNOWN = 'unknown';
+    public const SOURCE_UNKNOWN = 'unknown';
 
     private readonly TranslationEditorService $editor;
     private readonly TranslationRepository $repository;
@@ -62,7 +63,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     {
         return match ($this->key->type) {
             'post', 'page' => $this->key->type,
-            'content_entry' => ContentEntryRepository::getInstance()->typeOf($this->key->id)?->key ?? '',
+            'content_entry' => (isset($row['entity']['content_type_id']) ? ContentTypeRepository::getInstance()->find((int) $row['entity']['content_type_id']) : ContentEntryRepository::getInstance()->typeOf($this->key->id))?->key ?? '',
             default => '',
         };
     }
@@ -107,6 +108,12 @@ final class TranslationDraftProvider extends AbstractDraftProvider
     public function units(): array
     {
         return [];
+    }
+
+    public function accompanying(): array
+    {
+        // Steht wieder der veröffentlichte Text da, gilt auch wieder, wozu er gehört.
+        return [self::SOURCE];
     }
 
     public function describe(string $unit, array $values, ?array $before = null): string
@@ -267,7 +274,19 @@ final class TranslationDraftProvider extends AbstractDraftProvider
 
     public function previewRow(DraftKey $key, array $fields, string $locale = 'de'): ?array
     {
-        return null;
+        $entity = $this->row($key)['entity'] ?? null;
+        // Wissensdatenbank und Downloads haben keine Vorschau.
+        if ($entity === null || !in_array($key->type, ['post', 'page', 'content_entry'], true)) {
+            return null;
+        }
+        $input = self::toInput($key->type, $fields);
+        // Wie `TranslationRepository::hydrate()`, das eine so vorbelegte Zeile nicht mehr anfasst.
+        foreach (self::TEXTS as $field) {
+            $entity[$field . '_' . $key->locale] = $input[$field];
+        }
+        $entity['content_' . $key->locale] = $input['content'];
+
+        return ['_translation_' . $key->locale => 1, '_translation_meta' => $input['meta']] + array_replace($entity, array_intersect_key(['excerpt' => '', 'meta_title' => '', 'meta_description' => ''], $entity));
     }
 
     public function canEdit(array $row, int $userId, ?\Closure $can = null): bool
@@ -316,7 +335,8 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         if ($values['values']['status'] !== TranslationRepository::PUBLISHED) {
             return null;
         }
-        if (!$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'])) {
+        // Bei einer veröffentlichten Fassung hat `canPublish()` das Recht schon geprüft; einreichen darf sie auch, wer es nicht hat.
+        if (($values['existing']['status'] ?? '') !== TranslationRepository::PUBLISHED && !$this->editor->canPublish($change->key->type, $values['entity'], $values['user_id'])) {
             return ['success' => false, 'error' => ContentDraftService::text('publish_forbidden')];
         }
 
@@ -355,7 +375,7 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         $values = self::changeOf($change);
         $this->editor->announce($values);
 
-        return ['success' => true, 'status' => $values['values']['status'], 'message' => ContentDraftService::text('translation_saved')];
+        return ['success' => true, 'status' => $values['values']['status'], 'message' => $change->savedMessage ?: ContentDraftService::text('translation_saved')];
     }
 
     public function resume(DraftKey $key, array $fields, array $base, int $userId): ?DraftChange

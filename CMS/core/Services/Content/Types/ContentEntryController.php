@@ -144,10 +144,11 @@ final class ContentEntryController
     }
 
     /** Vorschau-Link; Token und Kopfzeilen hat ThemeRouter::renderPreview() schon geprüft bzw. gesendet. */
-    public function renderPreview(Router $router, string $typeKey, int $id): bool
+    /** @param array<string, mixed>|null $row Zeile der Arbeitsfassung statt der gespeicherten (4.5.0) */
+    public function renderPreview(Router $router, string $typeKey, int $id, ?array $row = null): bool
     {
         $type = ContentTypeRepository::getInstance()->byKey($typeKey);
-        $row = $type !== null ? ContentEntryRepository::getInstance()->find($type, $id) : null;
+        $row ??= $type !== null ? ContentEntryRepository::getInstance()->find($type, $id) : null;
         if ($type === null || $row === null || (string) $row['status'] === 'trash') {
             return false;
         }
@@ -167,10 +168,14 @@ final class ContentEntryController
         foreach (TranslationRepository::getInstance()->publishedSlugs('content_entry', (int) $row['id']) as $other => $otherSlug) {
             $alternates[$other] = self::absolute($type->entryPath(['slug_' . $other => $otherSlug] + $row, $other));
         }
+        // Die Arbeitsfassung einer Sprache steht vielleicht noch nicht unter einer Adresse, aber in der Zeile.
+        if (!empty($row['_translation_' . $locale])) {
+            $alternates[$locale] ??= self::absolute($type->entryPath($row, $locale));
+        }
         // Ohne eigene Fassung steht unter /en oder /fr der deutsche Text: Maßgeblich ist dann die deutsche Adresse.
         $canonical = self::absolute($type->entryPath($row, isset($alternates[$locale]) ? $locale : 'de'));
         // Eigene SEO-Angaben haben nur die Sprachfassungen; ohne eigenen Text zeigt die Adresse den deutschen Eintrag samt dessen Angaben.
-        $own = $locale !== 'de' && isset($alternates[$locale]) ? TranslationRepository::getInstance()->meta('content_entry', (int) $row['id'], $locale) : [];
+        $own = $locale !== 'de' && isset($alternates[$locale]) ? ($row['_translation_meta'] ?? TranslationRepository::getInstance()->meta('content_entry', (int) $row['id'], $locale)) : [];
         $alternates = count($alternates) > 1 ? $alternates : [];
         $entry = ContentLocalizationService::getInstance()->localizeEntry($row, $locale);
         $image = $type->hasImage ? trim((string) ($entry['featured_image'] ?? '')) : '';

@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\CacheManager;
 use CMS\Database;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\EditorJs\EditorDefaults;
 use CMS\Services\MailService;
 use CMS\Services\MarketplaceEndpoints;
@@ -93,7 +94,7 @@ class SettingsModule
         'setting_editor_type', EditorDefaults::SETTING, 'setting_page_default_status',
         'setting_post_default_status', 'setting_page_editor_width',
         'setting_post_editor_width', 'setting_post_permalink_structure',
-        'setting_post_permalink_custom', 'setting_content_review_second_person',
+        'setting_post_permalink_custom', 'setting_content_review_second_person', PublishGate::SETTING_DRAFT_REQUIRED,
         'setting_content_expiry_action', 'setting_content_review_interval', 'setting_content_expiry_response',
         'routing.category_base_de', 'routing.category_base_en',
         'routing.tag_base_de', 'routing.tag_base_en',
@@ -109,6 +110,7 @@ class SettingsModule
         'setting_post_permalink_structure',
         'setting_post_permalink_custom',
         'setting_content_review_second_person',
+        PublishGate::SETTING_DRAFT_REQUIRED,
         'setting_content_expiry_action',
         'setting_content_review_interval',
         'setting_content_expiry_response',
@@ -221,6 +223,7 @@ class SettingsModule
                 'page_default_status'  => $pageDefaultStatus,
                 'post_default_status'  => $postDefaultStatus,
                 'content_review_second_person' => ($settings['setting_content_review_second_person'] ?? '0') === '1',
+                'content_draft_required' => ($settings[PublishGate::SETTING_DRAFT_REQUIRED] ?? '0') === '1',
                 'content_expiry_action' => \CMS\Services\Content\ContentExpiryService::normalizeAction((string) ($settings['setting_content_expiry_action'] ?? 'draft')),
                 'content_review_interval' => \CMS\Services\Content\ContentExpiryService::normalizeInterval($settings['setting_content_review_interval'] ?? 12),
                 'content_expiry_response' => ($settings['setting_content_expiry_response'] ?? '404') === '410' ? '410' : '404',
@@ -434,6 +437,9 @@ class SettingsModule
                 'setting_content_review_second_person' => $isContentSettingsSave
                     ? (!empty($post['content_review_second_person']) ? '1' : '0')
                     : (($settings['setting_content_review_second_person'] ?? '0') === '1' ? '1' : '0'),
+                PublishGate::SETTING_DRAFT_REQUIRED => $isContentSettingsSave
+                    ? (!empty($post['content_draft_required']) ? '1' : '0')
+                    : (($settings[PublishGate::SETTING_DRAFT_REQUIRED] ?? '0') === '1' ? '1' : '0'),
                 'setting_content_expiry_action' => \CMS\Services\Content\ContentExpiryService::normalizeAction((string) ($isContentSettingsSave ? ($post['content_expiry_action'] ?? 'draft') : ($settings['setting_content_expiry_action'] ?? 'draft'))),
                 'setting_content_expiry_response' => ($isContentSettingsSave ? (string) ($post['content_expiry_response'] ?? '404') : (string) ($settings['setting_content_expiry_response'] ?? '404')) === '410' ? '410' : '404',
                 'setting_content_review_interval' => (string) \CMS\Services\Content\ContentExpiryService::normalizeInterval($isContentSettingsSave ? ($post['content_review_interval'] ?? 12) : ($settings['setting_content_review_interval'] ?? 12)),
@@ -1313,6 +1319,11 @@ PHP;
                     "UPDATE {$this->prefix}import_items SET target_slug = ?, target_url = ? WHERE target_type = 'page' AND target_id = ?",
                     [$newSlug, $newUrl, $targetId]
                 );
+            }
+
+            if ($updatedPosts + $updatedPages > 0) {
+                // Ändert veröffentlichte Adressen ohne Freigabe; das dürfen nur Admins, und es steht im Protokoll (4.5.0).
+                AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'settings.import_slug_repair', 'Slugs importierter Inhalte korrigiert', 'setting', null, ['posts' => $updatedPosts, 'pages' => $updatedPages], 'warning');
             }
 
             return [

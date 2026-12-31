@@ -6,7 +6,7 @@ declare(strict_types=1);
  * JavaScript aus; assets/js/post-editor/content-draft.js hält den Hinweis nach dem automatischen Speichern aktuell.
  *
  * Erwartet: $draftState aus DraftEditor::state() oder null; $draftPublishedUrl zur veröffentlichten Fassung, leer ohne öffentliche Seite.
- * Optional $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
+ * Optional $draftPreviewLocales, siehe content-draft-review.php, und $draftLoaded: Feldname => geladener Text je Editor.js-Feld, dessen Editor kein eigenes Skript zum Vergleichen hat.
  */
 
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -110,6 +110,9 @@ $draftQuestion = static function (string $field, array $units, array $options) u
         </div>
     </section>
 <?php endif; ?>
+<?php if ($draftState['held'] && $draftState['locale'] === ''): // Bei Sprachfassungen steht der Hinweis über dem Formular. ?>
+    <div class="alert alert-info" role="status" data-draft-held><?php echo $draftEscape($draftText('held_hint')); ?></div>
+<?php endif; ?>
 <section class="cms-edit-guard__panel cms-draft-panel" id="contentDraftPanel" aria-labelledby="contentDraftTitle"<?php echo $draftState['exists'] ? '' : ' hidden'; ?> data-content-type="<?php echo $draftEscape($draftState['type']); ?>" data-content-id="<?php echo (int) $draftState['id']; ?>" data-content-locale="<?php echo $draftEscape($draftState['locale']); ?>">
     <h2 class="cms-edit-guard__title" id="contentDraftTitle"><i class="ti ti-file-description" aria-hidden="true"></i><?php echo $draftEscape($draftText('title')); ?></h2>
     <?php if (!$draftState['readable']): ?>
@@ -156,6 +159,7 @@ $draftQuestion = static function (string $field, array $units, array $options) u
                 <?php endforeach; ?>
             </div>
         </details>
+        <?php require __DIR__ . '/content-draft-review.php'; ?>
     <?php endif; ?>
     <div class="cms-edit-guard__actions cms-draft-panel__actions">
         <?php if ($draftPublishedUrl !== ''): ?>

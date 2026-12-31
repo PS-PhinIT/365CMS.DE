@@ -120,6 +120,32 @@ final class HubTranslationService
     }
 
     /**
+     * Übersetzungen mehrerer Hub-Sites in einer Abfrage laden; {@see self::map()} liest sie danach aus dem Speicher.
+     *
+     * @param list<int> $hubIds
+     */
+    public function prime(array $hubIds, string $locale): void
+    {
+        $open = array_values(array_unique(array_filter($hubIds, fn (int $id): bool => $id > 0 && !isset($this->maps[$id . ':' . $locale]))));
+        if (count($open) < 2 || !LocaleRegistry::isTableLocale($locale)) {
+            return;
+        }
+        try {
+            $rows = $this->db->get_results(
+                "SELECT entity_id, content_json FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND locale = ? AND entity_id IN (" . implode(',', array_fill(0, count($open), '?')) . ')',
+                [TranslationRepository::SITE_ID, self::TYPE, $locale, ...$open]
+            ) ?: [];
+        } catch (\Throwable) {
+            return;
+        }
+        $stored = array_column($rows, 'content_json', 'entity_id');
+        foreach ($open as $id) {
+            $map = json_decode((string) ($stored[$id] ?? ''), true);
+            $this->maps[$id . ':' . $locale] = is_array($map) ? array_filter($map, 'is_string') : [];
+        }
+    }
+
+    /**
      * @param array<string, mixed> $values
      * @param list<string> $fields
      * @return array<string, mixed>

@@ -549,7 +549,7 @@ Fassung::teil('Rechte, Freigabepflicht und Quelle', static function () use ($die
     $fassung = $dienst->save($eigener, ['title' => 'Vom Autor'], $autor);
     $gate = PublishGate::instance();
     $db->execute("REPLACE INTO cms_settings (option_name, option_value, autoload) VALUES ('setting_content_draft_required', '1', 1)");
-    Fassung::pruefe(!$gate->isApprovalRequired('post') && !$gate->isApprovalRequired('page'), 'Einstellung an: gilt erst, wenn alle Schreibwege eines Typs sie prüfen');
+    Fassung::pruefe($gate->isApprovalRequired('post') && $gate->isApprovalRequired('page') && !$gate->isApprovalRequired(''), 'Einstellung an: gilt für Beiträge und Seiten, nicht für Inhalte ohne Freigabe');
     $streng = new ContentDraftService(null, new PublishGate(static fn (string $typ): bool => $typ === 'post'));
     $antwort = $streng->publish($eigener, $autor, $fassung['version']);
     Fassung::pruefe($antwort['code'] === 'draft_forbidden' && Fassung::zeile($eigener)['title'] !== 'Vom Autor', 'Freigabepflicht: ohne Freigaberecht wird nicht veröffentlicht', $antwort);

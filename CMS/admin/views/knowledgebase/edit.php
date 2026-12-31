@@ -24,7 +24,7 @@ $kbV = static fn (string $key, string $default = ''): string => is_scalar($kbEnt
 $kbChecked = static fn (string $key, string $default): string => ($kbV($key, $default) === '1') ? ' checked' : '';
 $kbCategories = (array) ($kbData['categories'] ?? []);
 $kbCurrentCategory = $kbV('category');
-$kbEditor = static function (string $name, string $value, string $label, int $height): string {
+$kbEditor = static function (string $name, string $value, string $label, int $height) use ($kbData): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -32,6 +32,8 @@ $kbEditor = static function (string $name, string $value, string $label, int $he
         }
 
         return EditorJsService::getInstance()->render($name, $content, [
+            'keep_unknown_blocks' => true,
+            'known_texts' => array_intersect_key((array) ($kbData['stored'] ?? []), array_flip(\CMS\Services\Knowledgebase\Support\ContentSections::columns())),
             'height' => $height,
             'context' => 'cms-knowledgebase',
             'aria_label' => $label,

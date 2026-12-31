@@ -219,7 +219,10 @@ T::run('Importer: vorhandene englische Fassungen bleiben, private werden nicht �
     T::same('<p>NACHBEARBEITET</p>', $value("SELECT content_en FROM cms_posts WHERE slug = 'bericht'"), 'Nachbearbeitung bleibt');
     T::same(1, (int) $value("SELECT COUNT(*) FROM cms_comments WHERE content LIKE '%KOMMENTAREN%'"), 'Kommentar genau einmal');
 
-    $import($wxr([$en(43, 'eigener'), $en(45, 'eigene-seite', ['type' => 'page', 'link' => 'https://alt.example.test/en/eigene-seite/'])]), ['skip_duplicates']);
+    $pdo->exec("INSERT INTO cms_content_drafts (entity_type, entity_id, locale, status, fields_json, base_json, version, format, editors_json, created_at, updated_at) SELECT 'post', id, '', 'draft', '{\"title\":\"Wartet\"}', '{\"title\":\"Eigener\"}', 'v1', 1, '[1]', NOW(), NOW() FROM cms_posts WHERE slug = 'eigener'");
+    [, $result] = $import($wxr([$en(43, 'eigener'), $en(45, 'eigene-seite', ['type' => 'page', 'link' => 'https://alt.example.test/en/eigene-seite/'])]), ['skip_duplicates']);
+    T::same([1], array_values(array_filter((array) $result['result']['notices'], static fn (string $notice): bool => str_contains($notice, 'Arbeitsfassung'), ARRAY_FILTER_USE_KEY)), 'Bericht nennt den überschriebenen Inhalt mit Arbeitsfassung (4.5.0)');
+    T::same('{"title":"Wartet"}', $value("SELECT fields_json FROM cms_content_drafts WHERE entity_type = 'post' AND version = 'v1'"), 'die Arbeitsfassung bleibt');
     T::check(str_contains((string) $value("SELECT content_en FROM cms_posts WHERE slug = 'eigener'"), 'AUSWP'), 'ohne „Duplikate überspringen“ ersetzt');
     T::same(1, (int) $value("SELECT COUNT(*) FROM cms_post_revisions WHERE content_en LIKE '%MEINE%'"), 'vorher Revision (Beitrag)');
     T::same(1, (int) $value("SELECT COUNT(*) FROM cms_page_revisions WHERE content_en LIKE '%MEINE%'"), 'vorher Revision (Seite)');

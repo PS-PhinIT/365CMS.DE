@@ -72,7 +72,7 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 - Seiten werden nicht automatisch gespeichert. Die Arbeitsfassung entsteht nur mit der Schaltfläche.
 - **In die Arbeitsfassung laden** im Bereich der Versionen übernimmt Titel, Inhalte, Seitenvorlage und eigene Felder einer früheren Version. Alle übrigen Angaben bleiben, auch Slug, Status und Termine.
 - Schreibt der Bereich *Rechtstexte* eine zugeordnete Seite neu, bleibt die Arbeitsfassung bestehen. Hast du denselben Inhalt geändert, fragt der Editor vor dem Veröffentlichen, welcher gilt.
-- Die Seitenliste zeigt das Kennzeichen „Arbeitsfassung“.
+- Die Seitenliste zeigt das Kennzeichen „Arbeitsfassung“ oder „Änderung in Prüfung“. Vorschau und Freigabe beschreibt [REVIEW.md](REVIEW.md#änderungen-prüfen-lassen).
 
 **Sprachumschaltung:** Der Button „DE/EN“ sendet `switch_locale:de|en`. Die Seite wird *ohne Speichern* mit den aktuellen Formularwerten in der anderen Sprache neu gerendert, damit keine Eingaben verloren gehen.
 
@@ -96,6 +96,7 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 | `switch_locale:<de\|en>` | Rendert den Editor inline in der Zielsprache | keine (Inline-Render) |
 | `copy_de_to_en` | Kopiert DE-Inhalte nach EN, mit Arbeitsfassung in diese | Editor in EN |
 | `draft_discard` | Arbeitsfassung verwerfen (4.5.0) | Editor |
+| `draft_workflow` | Arbeitsfassung einreichen, freigeben, zurückgeben oder zurückziehen, Vorschau-Links anlegen und widerrufen (4.5.0); der Schritt steht im gleichnamigen Feld | Editor |
 | `draft_revision:<id>` | Frühere Version in die Arbeitsfassung laden (4.5.0) | Editor |
 | `edit_takeover` | Bearbeitungssperre übernehmen, ohne zu speichern (4.5.0) | keine (Inline-Render) |
 | `delete` / `trash` | Verschiebt die Seite in den Papierkorb | Liste mit vorherigem Statusfilter |

@@ -44,7 +44,7 @@ Erreichbare Adressen kommen nach sieben Tagen wieder dran, auffällige nach zwö
 | Aktion | Wirkung |
 |---|---|
 | Ändern | zeigt alle Fundstellen. Nach Eingabe der neuen Adresse folgt eine Vorschau, erst danach wird ersetzt |
-| Ersetzen | in Beiträgen, Seiten, Einträgen und Vorlagen, in allen Sprachfassungen; jeder Inhalt bekommt eine Revision. Ein Anker (`#teil`) bleibt erhalten |
+| Ersetzen | in Beiträgen, Seiten, Einträgen und Vorlagen, in allen Sprachfassungen; jeder Inhalt bekommt eine Revision. Ein Anker (`#teil`) bleibt erhalten. Arbeitsfassungen ziehen mit (4.5.0), auch wenn nur sie den Link enthalten; die Vorschau zeigt sie als eigene Zeile |
 | Weiterleitung anlegen | 301 vom defekten eigenen Pfad auf die neue Adresse |
 | Prüfen | prüft das Ziel sofort |
 | Ignorieren | meldet das Ziel nicht mehr; unter *Ignoriert* rückgängig zu machen |

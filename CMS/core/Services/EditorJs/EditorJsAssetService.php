@@ -91,6 +91,11 @@ final class EditorJsAssetService
         $mediaUploadUrlJs = (string) json_encode(rtrim((string) $siteUrl, '/') . '/api/media', $jsonFlags);
         $csrfTokenJs = (string) json_encode($csrfToken, $jsonFlags);
 
+        // Blöcke fehlender Plugins aus der veröffentlichten Fassung (4.5.0): Auch nach dem Ausschneiden nimmt das Speichern sie wieder an.
+        $knownBlocksJs = json_encode(EditorJsSanitizer::foreignIn(array_values(array_filter((array) ($settings['known_texts'] ?? []), is_string(...)))), $jsonFlags) ?: '[]';
+        // Arten, die das Speichern auch ohne Werkzeug im Editor annimmt, etwa Spalten. Wo das Formular unbekannte Blöcke nicht behält, gilt das nicht.
+        $acceptedTypesJs = json_encode(empty($settings['keep_unknown_blocks']) ? [] : EditorJsSanitizer::allowedTypes(), $jsonFlags) ?: '[]';
+
         // Core-Blöcke der EditorJsBlockRegistry (Download, Formular) in der Schnellleiste – nur mit geladenem
         // Tool-Skript und nur für Admins, weil die Tools /admin/post-editor-api nutzen (nicht im Mitgliederprofil).
         $registryBlocks = [];
@@ -285,7 +290,7 @@ final class EditorJsAssetService
                 };
                 var syncHiddenValue = function(outputData) {
                     var normalizedOutput = typeof window.cmsNormalizeEditorJsData === 'function'
-                        ? window.cmsNormalizeEditorJsData(outputData)
+                        ? window.cmsNormalizeEditorJsData(outputData, keepUnknown)
                         : outputData;
                     hiddenEl.value = JSON.stringify(normalizedOutput);
                     markUntouched(normalizedOutput);
@@ -293,6 +298,8 @@ final class EditorJsAssetService
                 // Für Arbeitsfassungen (4.5.0): Der Editor schreibt älteren Text schon beim Laden um. Steht das Feld „…_untouched“ im
                 // Formular, meldet es mit „1“, dass ihn danach niemand bearbeitet hat.
                 var loadedBlocks = null;
+                // Blöcke, die der Editor nicht kennt, behält er nur, wenn auch das Speichern sie annimmt.
+                var keepUnknown = <?php echo empty($settings['keep_unknown_blocks']) ? 'false' : 'true'; ?>;
                 var markUntouched = function(data) {
                     var field = form ? form.elements.namedItem(hiddenEl.name + '_untouched') : null;
                     if (field) {
@@ -307,6 +314,9 @@ final class EditorJsAssetService
                         <?php echo $csrfTokenJs; ?>,
                         {
                             readOnly: <?php echo $readOnly ? 'true' : 'false'; ?>,
+                            keepUnknownBlocks: keepUnknown,
+                            knownBlocks: <?php echo $knownBlocksJs; ?>,
+                            acceptedTypes: <?php echo $acceptedTypesJs; ?>,
                             onReady: function() {
                                 holderEl.setAttribute('aria-busy', 'false');
                                 updateBlockCount();
@@ -399,7 +409,7 @@ final class EditorJsAssetService
                         editor.isReady.then(function() {
                             return editor.save();
                         }).then(function(outputData) {
-                            var loaded = typeof window.cmsNormalizeEditorJsData === 'function' ? window.cmsNormalizeEditorJsData(outputData) : outputData;
+                            var loaded = typeof window.cmsNormalizeEditorJsData === 'function' ? window.cmsNormalizeEditorJsData(outputData, keepUnknown) : outputData;
                             loadedBlocks = touched ? null : JSON.stringify(loaded && loaded.blocks || []);
                         }).catch(function() {});
                     }

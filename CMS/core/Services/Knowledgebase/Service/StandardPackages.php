@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Knowledgebase\Service;
 
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\CsvExchange;
 use CMS\Services\Knowledgebase\Repository\EntryRepository;
 use CMS\Services\Knowledgebase\Support\ContentSections;
@@ -235,7 +236,8 @@ final class StandardPackages
                 (int) ($result['updated'] ?? 0),
                 (int) ($result['skipped'] ?? 0)
             ) . ((int) ($result['errors'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), (int) ($result['errors'] ?? 0)) : '')
-            . ((int) ($result['duplicates'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), (int) ($result['duplicates'] ?? 0)) : ''),
+            . ((int) ($result['duplicates'] ?? 0) > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), (int) ($result['duplicates'] ?? 0)) : '')
+            . self::draftNotice((int) ($result['drafts'] ?? 0)),
         ];
     }
 
@@ -249,6 +251,7 @@ final class StandardPackages
         $skipped = 0;
         $errors = 0;
         $duplicates = 0;
+        $drafts = 0;
 
         foreach ($this->packageDefinitions() as $packageKey => $package) {
             if ($package['entries'] === []) {
@@ -261,6 +264,7 @@ final class StandardPackages
             $skipped += (int) ($result['skipped'] ?? 0);
             $errors += (int) ($result['errors'] ?? 0);
             $duplicates += (int) ($result['duplicates'] ?? 0);
+            $drafts += (int) ($result['drafts'] ?? 0);
         }
 
         $this->repository->saveCsvImportStatus($created + $updated, $created, $updated, $skipped, 'all');
@@ -269,8 +273,14 @@ final class StandardPackages
             'success' => ($created + $updated + $skipped) > 0,
             'message' => sprintf((string) __('knowledgebase.admin.packages_imported'), $created, $updated, $skipped)
                 . ($errors > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_errors'), $errors) : '')
-                . ($duplicates > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), $duplicates) : ''),
+                . ($duplicates > 0 ? ' ' . sprintf((string) __('knowledgebase.admin.import_duplicates'), $duplicates) : '')
+                . self::draftNotice($drafts),
         ];
+    }
+
+    private static function draftNotice(int $drafts): string
+    {
+        return $drafts > 0 ? ' ' . ($drafts === 1 ? (string) __('content_drafts.waiting_one') : ContentDraftService::text('waiting_many', $drafts)) : '';
     }
 
     /**

@@ -26,6 +26,8 @@ if (!LiveSite::configured()) {
 
 $site = LiveSite::start('speichervertrag');
 $pdo = $site->pdo();
+// Verglichen wird mit 4.4.6, also der Stand nach einem Update: ohne die Freigabepflicht der Neuinstallationen (4.5.0).
+$pdo->exec("DELETE FROM cms_settings WHERE option_name = 'setting_content_draft_required'");
 // Fester Schlüssel: Von ihm hängen die Fingerabdrücke der Inhalte in `erwartet.json` ab.
 $config = $site->dir . '/config/app.php';
 file_put_contents($config, (string) preg_replace("/(define\\('NONCE_KEY',\\s*)'(?:[^'\\\\]|\\\\.)*'/", "$1'fester-schluessel-speichervertrag'", (string) file_get_contents($config), 1, $ersetzt));

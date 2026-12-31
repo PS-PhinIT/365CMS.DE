@@ -328,7 +328,8 @@ $storedPublishedAtIso = $storedPublishedAtTimestamp !== false ? date('c', $store
 // Vier-Augen-Prinzip (4.1.0, 3a): Darf dieses Konto den Beitrag selbst veröffentlichen?
 $postWorkflowService = \CMS\Services\Content\ContentWorkflow::instance();
 $postWorkflowUserId = \CMS\Services\ContentEditPermission::currentUserId();
-$postStoredStatus = $isNew ? '' : (string) ($post['status'] ?? '');
+// Nach einem abgelehnten Speichern nennt $post den Status aus dem Formular.
+$postStoredStatus = $isNew ? '' : (string) ($storedPublishState['status'] ?? '');
 $postWorkflowAuthorId = $isNew ? $postWorkflowUserId : (int) ($post['author_id'] ?? 0);
 $postWorkflowCanPublish = \CMS\Services\Content\ContentStatus::isPublishing($postStoredStatus)
     || $postWorkflowService->canPublish(
@@ -345,7 +346,7 @@ $postWorkflowPanel = [
     'author_id' => $postWorkflowAuthorId,
     'is_public' => $isLivePost,
     'form_id' => 'postWorkflowForm',
-    'version' => (string) ($editGuard['version'] ?? ''),
+    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($editGuard['version'] ?? ''), 'post', (int) ($post['id'] ?? 0), false),
     'editor_form_id' => 'postForm',
     'editor_locale' => $editorLocale ?? 'de',
     'variant' => 'panel',
@@ -389,6 +390,13 @@ if ($postEditorIsInlineRender) {
 $draftState = is_array($draftState ?? null) ? $draftState : null;
 $draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
 $hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+// Freigabepflicht (Approval\PublishGate): Dieses Konto ändert den Beitrag nur über die Arbeitsfassung.
+$draftHeld = $draftState !== null && $draftState['held'];
+$draftInReview = $hasDraft && !empty($draftState['review']['pending']);
+$draftCanOnlySubmit = $draftState !== null && $draftState['readable'] && !empty($draftState['review']['can_submit']) && !$draftState['review']['right'];
+$draftSubmitButton = '<button type="submit" form="postForm" name="' . \CMS\Services\Content\Drafts\DraftEditor::FIELD_WORKFLOW . '" value="submit" class="btn btn-outline-primary cms-editor-header__btn" id="postDraftSubmitButton"><i class="ti ti-send" aria-hidden="true"></i><span class="cms-editor-header__label">'
+    . htmlspecialchars($draftText('review.submit')) . '</span></button>';
+$draftPreviewLocales = [$isEnglishEditorView ? 'en' : 'de' => ''];
 $draftScriptTexts = [];
 foreach (['saving', 'saved', 'unchanged', 'conflict', 'loading', 'failed', 'missing'] as $draftScriptText) {
     $draftScriptTexts[$draftScriptText] = $draftText('js.' . $draftScriptText);
@@ -436,9 +444,16 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     <i class="ti ti-layout-columns" aria-hidden="true"></i>
                     <span class="cms-editor-header__label">Live-Vorschau</span>
                 </button>
+                <?php if ($draftState !== null && $draftState['readable'] && $draftState['review'] !== null): ?>
+                    <button type="submit" form="draftPreviewForm" name="locale" value="<?php echo $isEnglishEditorView ? 'en' : 'de'; ?>" class="btn btn-ghost-secondary cms-editor-header__btn" id="postDraftPreviewButton" data-draft-show<?php echo $hasDraft ? '' : ' hidden'; ?>>
+                        <i class="ti ti-eye" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label"><?php echo htmlspecialchars($draftText('preview.open')); ?></span>
+                        <span class="visually-hidden"><?php echo htmlspecialchars($draftText('new_tab')); ?></span>
+                    </button>
+                <?php endif; ?>
                 <?php if ($hasDraft && $draftState['expired']): ?>
                 <?php elseif (!$isNew): ?>
-                    <?php // Mit Arbeitsfassung zeigte die Vorschau etwas anderes als der Editor; die veröffentlichte Fassung verlinkt der Hinweis darunter. ?>
+                    <?php // Die gespeicherte Fassung; mit Arbeitsfassung tritt die Schaltfläche darüber an ihre Stelle. ?>
                     <a<?php echo $hasDraft ? ' hidden' : ''; ?><?php echo $draftState !== null ? ' data-draft-hide' : ''; ?> class="btn btn-ghost-secondary cms-editor-header__btn" id="postPreviewButton" href="<?php echo htmlspecialchars($draftPublishedUrl !== '' ? $draftPublishedUrl : $activePostPreviewUrl, ENT_QUOTES); ?>" target="_blank" rel="noopener noreferrer" title="Vorschau">
                         <i class="ti ti-eye" aria-hidden="true"></i>
                         <span class="cms-editor-header__label">Vorschau</span>
@@ -453,10 +468,10 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <?php endif; ?>
                 <?php if ($draftState !== null && $draftState['readable']): ?>
                     <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
-                    <button type="<?php echo $hasDraft || $draftState['pending'] === 'draft' ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default="optional"><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
+                    <button type="<?php echo $hasDraft || $draftHeld || $draftState['pending'] === 'draft' ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1"<?php echo $draftHeld ? '' : ' data-draft-default="optional"'; ?>><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
                 <?php endif; ?>
                 <?php if ($hasDraft): ?>
-                    <?php if ($draftState['can_publish']): ?>
+                    <?php if ($draftState['can_publish'] && !$draftInReview): ?>
                     <button type="submit" form="postForm" name="save_target" value="publish" class="btn btn-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
                         <i class="ti <?php echo $draftState['live'] ? 'ti-send' : 'ti-device-floppy'; ?>" aria-hidden="true"></i>
                         <span class="cms-editor-header__label"><?php echo htmlspecialchars($draftPublishLabel); ?></span>
@@ -466,16 +481,20 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                         <i class="ti ti-file-description" aria-hidden="true"></i>
                         <span class="cms-editor-header__label"><?php echo htmlspecialchars($draftText('button.save_draft')); ?></span>
                     </button>
+                    <?php if (!$draftInReview && $draftCanOnlySubmit): ?><?php echo $draftSubmitButton; ?><?php endif; ?>
                 <?php elseif ($isLivePost || ($draftState !== null && !$draftState['expired'])): ?>
+                    <?php if (!$draftHeld): ?>
                     <button type="submit" form="postForm" name="save_target" value="publish" class="btn btn-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
                         <i class="ti ti-device-floppy" aria-hidden="true"></i>
                         <span class="cms-editor-header__label" data-draft-label="<?php echo htmlspecialchars($draftPublishLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.update')); ?></span>
                     </button>
+                    <?php endif; ?>
                     <?php if ($draftState !== null && $draftState['readable']): ?>
                     <button type="submit" form="postForm" name="save_target" value="draft" class="btn btn-outline-primary cms-editor-header__btn" id="postDraftButton">
                         <i class="ti ti-file-description" aria-hidden="true"></i>
-                        <span class="cms-editor-header__label" data-draft-label="<?php echo htmlspecialchars($draftText('button.save_draft'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.save_as_draft')); ?></span>
+                        <span class="cms-editor-header__label" data-draft-label="<?php echo htmlspecialchars($draftText('button.save_draft'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText($draftHeld ? 'button.save_draft' : 'button.save_as_draft')); ?></span>
                     </button>
+                    <?php if ($draftCanOnlySubmit): ?><?php echo $draftSubmitButton; ?><?php endif; ?>
                     <?php endif; ?>
                 <?php else: ?>
                     <button type="submit" form="postForm" class="btn btn-outline-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
@@ -499,7 +518,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     <span class="visually-hidden" id="postSubmitReviewHint">Veröffentlichen muss eine zweite Person; ein eingetragenes Datum wird bei der Freigabe übernommen.</span>
                     <?php endif; ?>
                 <?php endif; ?>
-                <?php if (!$isLivePost && $draftState !== null && !$draftState['expired'] && ($hasDraft ? $draftState['can_publish'] : $postWorkflowCanPublish)): ?>
+                <?php if (!$isLivePost && $draftState !== null && !$draftState['expired'] && ($hasDraft ? $draftState['can_publish'] && !$draftInReview : $postWorkflowCanPublish && !$draftHeld)): ?>
                     <button type="submit" form="postForm" name="publish_intent" value="schedule" class="btn btn-outline-primary cms-editor-header__btn" id="postScheduleButton" data-checklist-gate="always">
                         <i class="ti ti-calendar-time" aria-hidden="true"></i>
                         <span class="cms-editor-header__label">Planen</span>
@@ -569,6 +588,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                 <input type="hidden" name="content_en_untouched" value="">
             <?php endif; ?>
 
+            <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('post', $isNew ? 0 : (int) ($post['id'] ?? 0), $postStoredStatus, $_POST) ?>
             <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
             <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 
@@ -610,7 +630,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         id="copyPostDeToEnButton"
                                         form="postForm"
                                         formnovalidate
-                                        data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Beitragsinhalten überschrieben. Ungespeicherte Änderungen im Editor gehen dabei verloren, auch Keywords und eigene Felder. Fortfahren?"
+                                        data-confirm="<?php echo htmlspecialchars(\CMS\Services\Content\EditLockService::label('copy_post'), ENT_QUOTES, 'UTF-8'); ?>"
                                     >DE nach EN kopieren</button>
                                 <?php endif; ?>
                                 <?php if ($aiTranslationEnabled): ?>
@@ -1216,6 +1236,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
         </form>
         </div>
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
+        <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
 
         <dialog class="cms-editor-dialog" id="postChecklistDialog" aria-labelledby="postChecklistDialogTitle" aria-describedby="postChecklistDialogText">
             <div class="cms-editor-dialog__header">
@@ -1261,10 +1282,12 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     </div>
                     <div class="btn-list" id="postRevisionDialogActions">
                         <button type="button" class="btn btn-outline-secondary" data-dialog-close>Schließen</button>
+                        <?php if (!$draftHeld): ?>
                         <button type="button" class="btn btn-primary" id="postRevisionRestoreButton">
                             <i class="ti ti-restore" aria-hidden="true"></i>
                             Diese Version wiederherstellen
                         </button>
+                        <?php endif; ?>
                         <?php if ($draftState !== null && $draftState['readable']): ?>
                             <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-draft-revision data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
                         <?php endif; ?>

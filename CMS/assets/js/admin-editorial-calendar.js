@@ -449,6 +449,9 @@
         link.href = String(event.edit_url || '#');
         link.draggable = false;
         const details = [kindLabel(kind), type === 'page' ? t.typePage : t.typePost];
+        if (event.in_review) {
+            details.push(t.inReview);
+        }
         if (event.author) {
             details.push(sprintf(t.author, event.author));
         }
@@ -460,6 +463,9 @@
         body.appendChild(element('span', 'visually-hidden', ', ' + details.join(', ')));
         if (withMeta) {
             const meta = [kindLabel(kind)];
+            if (event.in_review) {
+                meta.push(t.inReview);
+            }
             if (event.author) {
                 meta.push(event.author);
             }

@@ -36,6 +36,10 @@ T::run('AP-17 / 17.1: Selbstauskunft sammelt die Kern-Tabellen des Kontos ohne G
         } elseif ($table === 'content_drafts') {
             $owner = ['created_by', 'updated_by', 'submitted_by'];
             $extra = ['title', 'editors_json'];
+        } elseif ($table === 'downloads_items') {
+            $owner = ['created_by', 'updated_by', 'trashed_by'];
+        } elseif ($table === 'downloads_versions') {
+            $owner = ['created_by'];
         }
         $all = array_values(array_unique(array_merge(['id'], $columns, $extra, $owner, [$order])));
         $pdo->exec("CREATE TABLE {$prefix}{$table} (" . implode(', ', array_map(static fn (string $c): string => $c === 'id' ? 'id INTEGER PRIMARY KEY' : $c . ' TEXT', $all)) . ')');

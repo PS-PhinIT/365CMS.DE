@@ -49,17 +49,17 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 469 |
-| `CMS/assets/` | 2834 (mostly bundled libraries; 84 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 627 |
+| `CMS/admin/` | 471 |
+| `CMS/assets/` | 2858 (mostly bundled libraries; 83 of them generated `.min` files and the admin icon subset) |
+| `CMS/core/` | 770 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
-| `CMS/plugins/` | 15 |
+| `CMS/plugins/` | 16 |
 | `CMS/includes/` | 14 |
 | `CMS/install/` | 11 |
 | `CMS/config/` | 3 |
 | `CMS/lang/` | 2 |
-| `CMS/views/` | 31 |
+| `CMS/views/` | 33 |
 | `CMS/licenses/` | 17 |
 | `CMS/assets/css/` | 42 stylesheets |
 | `CMS/assets/js/` | 73 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
@@ -212,7 +212,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 Admin-Menü und Erweiterungspunkte / Admin menu and extension points:
 
 - `Services/AdminMenu/`, admin sidebar with profiles / Admin-Sidebar mit Profilen: `AdminMenuItem`, `AdminMenuService`, `BadgeProvider`, `CoreCatalog`, `LayoutRepository`, `LayoutValidator`, `MenuBuilder`, `MenuRegistry`, `ProfileLayouts` (see / siehe [admin/ADMIN-MENU.md](admin/ADMIN-MENU.md))
-- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
+- `Services/FeatureHooks/Registry.php`, `Services/PluginMigration/PluginMigrator.php`, `Services/Retention/RetentionRule.php`, `Services/EditorJs/EditorJsBlockRegistry.php`, `Services/EditorJs/EditorJsBlockFacts.php` (4.5.0: link targets, addresses and templates in version comparisons / Linkziele, Adressen und Vorlagen im Versionsvergleich), `Services/ContentTypes/ContentTypeRegistry.php` (+ provider interfaces and value objects / Provider-Schnittstellen und Wertobjekte), shared extension points / gemeinsame Erweiterungspunkte
 
 ---
 
@@ -288,7 +288,7 @@ The only installed runtime plugin in this tree is `cms-importer` (15 files).
 
 **Deutsch**
 
-Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Dateien).
+Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (16 Dateien).
 
 - `plugins/cms-importer/cms-importer.php`
 - `plugins/cms-importer/update.json`
@@ -303,6 +303,7 @@ Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Da
 - `plugins/cms-importer/includes/trait-importer-content.php`
 - `plugins/cms-importer/includes/trait-importer-preview.php`
 - `plugins/cms-importer/includes/trait-importer-reporting.php`
+- `plugins/cms-importer/includes/trait-importer-targets.php`
 - `plugins/cms-importer/reports/.htaccess`
 - `plugins/cms-importer/reports/EXAMPLE_meta-report.md`
 
@@ -312,15 +313,16 @@ Das einzige installierte Runtime-Plugin in diesem Baum ist `cms-importer` (15 Da
 
 **English**
 
-The only installed runtime theme in this tree is `cms-default` (37 files). Top-level files:
+The only installed runtime theme in this tree is `cms-default` (39 files). Top-level files:
 
 **Deutsch**
 
-Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (37 Dateien). Dateien auf oberster Ebene:
+Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (39 Dateien). Dateien auf oberster Ebene:
 
 - `404.php`
 - `archive.php`
 - `author.php`
+- `authors.php`
 - `blog-single.php`
 - `blog.php`
 - `category.php`
@@ -336,6 +338,7 @@ Das einzige installierte Runtime-Theme in diesem Baum ist `cms-default` (37 Date
 - `page.php`
 - `register.php`
 - `search.php`
+- `sitemap.php`
 - `style.css`
 - `tag.php`
 - `theme.json`
@@ -491,7 +494,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 469 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 471 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -499,7 +502,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 469 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 471 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

@@ -71,6 +71,11 @@ abstract class AbstractDraftProvider implements DraftProvider
         return ['content_updated' => self::CONTENT_UPDATED, 'expires' => self::EXPIRES, 'custom_fields' => ContentFormFields::CUSTOM];
     }
 
+    public function accompanying(): array
+    {
+        return [];
+    }
+
     public function dates(): array
     {
         return ['content_updated_date' => 'content_updated_time', 'expires_date' => 'expires_time', 'review_due_date' => null];
@@ -120,7 +125,16 @@ abstract class AbstractDraftProvider implements DraftProvider
                 return $text($unit) !== '' && strtotime($text($unit)) !== false ? date('d.m.Y', (int) strtotime($text($unit))) : '';
             case 'custom_fields':
                 $custom = CustomFieldService::getInstance();
-                $lines = array_map(static fn (array $field): string => $field['label'] . ': ' . $field['text'], $custom->describe($custom->applyInput($this->customFieldType(), $values, null, false, true)['json']));
+                $describe = fn (array $fields): array => $custom->describe($custom->applyInput($this->customFieldType(), $fields, null, false, true)['json']);
+                $described = $describe($values);
+                $lines = array_map(static fn (array $field): string => $field['label'] . ': ' . $field['text'], $described);
+                if ($before !== null) {
+                    // Auch neben anderen Änderungen soll keine fehlen, die der Text nicht zeigt.
+                    [$old, $new] = array_map(static fn (array $fields): array => array_diff_key(self::customFields($fields), $custom->hiddenValues(self::customFields($fields))), [$before, $values]);
+                    foreach ($custom->formalChanges($this->customFieldType(), $old, $new, $describe($before), $described) as $label) {
+                        $lines[] = $label . ': ' . ContentDraftService::text('diff.formal');
+                    }
+                }
                 $hidden = fn (array $fields): array => $custom->comparable($this->customFieldType(), $custom->hiddenValues(self::customFields($fields)));
                 if ($before !== null && DraftFields::comparable($hidden($values)) !== DraftFields::comparable($hidden($before))) {
                     $lines[] = ContentDraftService::text('hidden_fields');

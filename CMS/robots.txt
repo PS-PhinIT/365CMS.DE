@@ -5,6 +5,7 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /core/
+Allow: /cache/optimized-assets/
 Disallow: /cache/
 Disallow: /logs/
 Disallow: /backups/

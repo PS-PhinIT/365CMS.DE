@@ -17,7 +17,10 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Services\TranslationStatusService;
 use CMS\Logger;
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryRevisions;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -177,6 +180,11 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
                 return new ImportResult(ImportResult::SKIPPED, $existingId, $preview->message);
             }
             if ($context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
+                if (PublishGate::instance()->heldIds($type->key, [$existingId]) !== []) {
+                    $context->map(self::TYPE, $oldId, $existingId);
+
+                    return new ImportResult(ImportResult::FAILED, $existingId, ContentDraftService::text('held_refused'));
+                }
                 $existing = $repository->find($type, $existingId);
                 $status = ImportResult::UPDATED;
             } else {
@@ -193,6 +201,11 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         }
 
         $values = $this->values($record, $context);
+        // Freigabepflicht (4.5.0): Ohne Freigaberecht legt ein Import nur Entwürfe an und ersetzt nichts Veröffentlichtes.
+        $held = ContentStatus::isPublishing((string) ($values['status'] ?? '')) && PublishGate::instance()->holdsNew($type->key);
+        if ($held) {
+            $values['status'] = ContentStatus::DRAFT;
+        }
         $values['slug'] = $slug;
         if (($values['slug_en'] ?? null) !== null && $repository->slugTaken($type, (string) $values['slug_en'], (int) ($existing['id'] ?? 0))) {
             $values['slug_en'] = null;
@@ -230,7 +243,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         }
         TranslationExchange::import(self::TYPE, $id, $record['translations'] ?? null, $context);
 
-        return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '');
+        return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '', $held ? (string) __('exchange.notice.held') : '');
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────

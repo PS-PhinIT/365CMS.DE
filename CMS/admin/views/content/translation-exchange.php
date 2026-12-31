@@ -75,7 +75,7 @@ $txTerms = (int) $data['glossary_terms'];
             <label class="form-check mb-3">
                 <input class="form-check-input" type="checkbox" name="live" value="1" aria-describedby="txLiveHint">
                 <span class="form-check-label">Auch öffentliche Fassungen ersetzen</span>
-                <span class="form-hint d-block" id="txLiveHint">Das betrifft veröffentlichte Übersetzungen und englische Texte veröffentlichter Beiträge, Seiten und Einträge. Besucher sehen die neuen Texte sofort.</span>
+                <span class="form-hint d-block" id="txLiveHint">Das betrifft veröffentlichte Übersetzungen und englische Texte veröffentlichter Beiträge, Seiten und Einträge. Besucher sehen die neuen Texte sofort. Ohne die Auswahl kommen sie in die Arbeitsfassung und warten dort auf die Veröffentlichung.</span>
             </label>
             <button type="submit" class="btn btn-primary">Einlesen</button>
         </form>

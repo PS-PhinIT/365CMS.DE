@@ -20,12 +20,14 @@ use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
-use CMS\Services\EditorJsService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\RedirectService;
 use CMS\Slug;
@@ -135,6 +137,12 @@ final class ContentEntryService
         if ($existing !== null ? !self::canEdit($type, $existing, $userId) : !self::canCreate($type)) {
             return self::error('Dafür fehlt die Berechtigung.');
         }
+        $drafts = ContentDraftService::getInstance();
+        $key = $existing !== null ? new DraftKey('content_entry', $id) : null;
+        if ($key !== null && $drafts->isHeld($key, $userId)) {
+            // Freigabepflicht (4.5.0): Ohne Freigaberecht kommt die Eingabe in die Arbeitsfassung.
+            return $drafts->hold($key, $drafts->providerFor($key)?->formFields($post) ?? [], $userId, '', $post);
+        }
         $change = $this->clean($type, $existing, $post, $userId);
         if ($change['error'] !== null) {
             return self::error($change['error']);
@@ -193,7 +201,7 @@ final class ContentEntryService
         $id = (int) ($existing['id'] ?? 0);
         $currentStatus = (string) ($existing['status'] ?? '');
         if ($currentStatus === ContentStatus::TRASH) {
-            return self::rejected('Der Eintrag liegt im Papierkorb. Stelle ihn zuerst wieder her.');
+            return self::rejected((string) __('content_drafts.entry_in_trash'));
         }
         $text = static fn (string $key): string => is_string($post[$key] ?? null) ? $post[$key] : '';
 
@@ -262,8 +270,10 @@ final class ContentEntryService
         // einschaltet, während das Formular offen ist: Nur gesendete Felder zählen.
         $sent = static fn (bool $enabled, string $field): bool => $enabled && is_string($post[$field] ?? null);
         $stored = static fn (string $field): mixed => $existing[$field] ?? null;
+        $texts = static fn (array $values): array => array_filter(array_intersect_key($values, array_flip(self::CONTENT_FIELDS)), is_string(...));
+        $known = [...array_values($texts((array) $existing)), ...array_values($texts($draft ?? []))];
         [$content, $contentEn] = array_map(fn (string $field): mixed => $sent($type->hasContent, $field)
-            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null)
+            ? $this->content($text($field), $stored($field), $draft !== null ? (string) ($draft[$field] ?? '') : null, $known)
             : $stored($field), self::CONTENT_FIELDS);
         $image = $sent($type->hasImage, 'featured_image') ? self::image($text('featured_image')) : $stored('featured_image');
         $values = [
@@ -432,6 +442,13 @@ final class ContentEntryService
             return self::error('Diese Fassung gibt es nicht mehr.');
         }
 
+        $key = new DraftKey('content_entry', $id);
+        $drafts = ContentDraftService::getInstance();
+        if ($drafts->isHeld($key, $userId)) {
+            // Freigabepflicht (4.5.0): Die Fassung kommt in die Arbeitsfassung.
+            return $drafts->hold($key, self::revisionFields($revision, $drafts->providerFor($key)?->currentFields($key) ?? []), $userId);
+        }
+
         $this->revisions->record($entry, PostRevisionService::TYPE_BASELINE, $userId);
         $values = array_intersect_key($revision, array_flip(ContentEntryRevisions::FIELDS));
         $kept = [];
@@ -460,6 +477,26 @@ final class ContentEntryService
         Hooks::doAction(self::SAVE_HOOK, $id, $values, []);
 
         return ['success' => true, 'message' => 'Fassung wiederhergestellt.' . ($kept !== [] ? ' Die Adresse blieb unverändert, weil die alte inzwischen vergeben ist.' : '')];
+    }
+
+    /**
+     * Felder einer früheren Fassung für die Arbeitsfassung, ohne Adresse (4.5.0).
+     *
+     * @param array<string, mixed> $revision
+     * @param array<string, mixed> $current Felder, die gerade gelten
+     * @return array<string, mixed>
+     */
+    public static function revisionFields(array $revision, array $current): array
+    {
+        $fields = ['featured_image' => (string) $revision['featured_image'], 'featured_image_temp_path' => ''];
+        foreach (['title', 'content', 'excerpt'] as $field) {
+            $fields[$field] = (string) $revision[$field];
+            $fields[DraftFields::english($field)] = (string) $revision[DraftFields::english($field)];
+        }
+        // Felder, die es damals nicht gab, werden leer, wie beim Wiederherstellen.
+        $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => CustomFieldService::getInstance()->formValues($revision[CustomFieldService::COLUMN]) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+
+        return array_intersect_key($fields, $current);
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────
@@ -521,20 +558,21 @@ final class ContentEntryService
         }
     }
 
-    /** @param mixed $draft bisheriger Text der Arbeitsfassung, null beim direkten Speichern */
-    private function content(string $submitted, mixed $stored, mixed $draft = null): ?string
+    /**
+     * @param mixed $draft bisheriger Text der Arbeitsfassung, null beim direkten Speichern
+     * @param list<string> $known alle bisherigen Texte des Eintrags, auch die der anderen Sprache
+     */
+    private function content(string $submitted, mixed $stored, mixed $draft, array $known): ?string
     {
         $submitted = trim($submitted);
         if ($submitted === '') {
             return null;
         }
-        $stored = is_string($stored) ? $stored : '';
         if ($submitted === $stored || $submitted === $draft) {
             return $submitted;
         }
-        $clean = is_string($draft)
-            ? (new EditorJsSanitizer())->sanitizeKeeping($submitted, [$stored, $draft])
-            : EditorJsService::getInstance()->sanitize($submitted);
+        // Ein Block, dessen Plugin gerade fehlt, bleibt auch beim direkten Speichern.
+        $clean = (new EditorJsSanitizer())->sanitizeKeeping($submitted, $known);
         $decoded = json_decode($clean, true, 64);
 
         return is_array($decoded) && !empty($decoded['blocks']) ? $clean : null;

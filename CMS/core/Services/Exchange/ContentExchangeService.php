@@ -25,6 +25,7 @@ use CMS\Logger;
 use CMS\MigrationManager;
 use CMS\Services\BatchJobService;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
@@ -189,6 +190,7 @@ final class ContentExchangeService
                     }
                 }
                 $state['counts'][$type] = (int) ($state['counts'][$type] ?? 0) + count($batch->records);
+                $state['drafts'] = (int) ($state['drafts'] ?? 0) + self::draftCount($type, $batch->records);
                 $state['cursor'] = $batch->nextCursor;
                 if ($batch->done) {
                     $state['index']++;
@@ -202,8 +204,20 @@ final class ContentExchangeService
             $file = $this->buildArchive((string) $state['token'], $state, (int) ($job['created_by'] ?? 0));
             $state['file'] = $file;
 
-            return ['state' => $state, 'done' => true, 'errors' => $this->importLimitWarnings($file), 'message' => (string) __('exchange.progress.export_done')];
+            return ['state' => $state, 'done' => true, 'errors' => [...$this->importLimitWarnings($file), ...self::draftNotice((int) ($state['drafts'] ?? 0))], 'message' => (string) __('exchange.progress.export_done')];
         });
+    }
+
+    /** Arbeitsfassungen zu diesen Datensätzen (4.5.0). @param array<int, array<string, mixed>> $records */
+    private static function draftCount(string $type, array $records): int
+    {
+        return array_sum(ContentDraftService::getInstance()->countFor($type, array_map(intval(...), array_column($records, 'id'))));
+    }
+
+    /** @return list<string> Das Paket enthält nur den gespeicherten Stand; der Bericht sagt, was fehlt. */
+    private static function draftNotice(int $drafts): array
+    {
+        return $drafts > 0 ? [(string) ($drafts === 1 ? __('exchange.warning.draft') : sprintf((string) __('exchange.warning.drafts'), $drafts))] : [];
     }
 
     /**
@@ -497,7 +511,7 @@ final class ContentExchangeService
                     $errors[] = $label . $result->message;
                 }
                 if ($result->succeeded()) {
-                    $notices = array_filter([...$notices, $result->notice, self::blockNotice($record, $context)], static fn (string $notice): bool => $notice !== '');
+                    $notices = array_filter([...$notices, $result->notice, self::blockNotice($record, $context), $result->status === ImportResult::UPDATED ? ContentDraftService::getInstance()->waitingNotice($type, (int) $result->newId) : ''], static fn (string $notice): bool => $notice !== '');
                     if ($notices !== []) {
                         $remember($label . implode(' ', $notices));
                     }

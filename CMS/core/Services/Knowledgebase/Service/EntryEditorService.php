@@ -143,7 +143,7 @@ final class EntryEditorService
         if ($custom['json'] !== $storedFields) {
             $post[CustomFieldService::COLUMN] = $custom['json'];
         }
-        $change = $this->repository->cleanEntry($post, false, $draft !== null ? [$stored ?? [], $draft] : []);
+        $change = $this->repository->cleanEntry($post, false, array_values(array_filter([$stored, $draft])), $draft !== null);
 
         return $change['error'] !== null ? $change : $change + ['created' => $id <= 0, 'dates' => $dates, 'review_done' => $text('review_done') === '1'];
     }

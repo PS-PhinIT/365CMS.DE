@@ -271,9 +271,8 @@ register_shutdown_function(static function () use (&$server, &$jars, $dbName, $s
     tcRemoveTree($siteDir);
 });
 
-$probe = stream_socket_server('tcp://127.0.0.1:0');
-$port = (int) substr((string) stream_socket_get_name($probe, false), strrpos((string) stream_socket_get_name($probe, false), ':') + 1);
-fclose($probe);
+require_once __DIR__ . '/../lib/TestPort.php';
+$port = \TestPort::take();
 $base = 'http://127.0.0.1:' . $port;
 
 tcBuildSite($siteDir);

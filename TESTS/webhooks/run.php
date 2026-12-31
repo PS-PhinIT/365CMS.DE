@@ -461,9 +461,8 @@ PHP);
     $f['clock']['now'] = time();
     $s0 = $f['service'];
     $endpoint = $s0->createEndpoint('Kunde', 'https://hooks.example.com/365cms', ['content.published'], 1);
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $address = (string) stream_socket_get_name($probe, false);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $address = '127.0.0.1:' . \TestPort::take();
     $server = proc_open([PHP_BINARY, '-S', $address, $dir . '/receiver.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'a'], 2 => ['file', '/dev/null', 'a']], $pipes, $dir,
         array_merge(getenv(), ['WH_SECRET' => (string) $endpoint['secret'], 'WH_LOG' => $dir . '/received.log']));
     for ($i = 0; $i < 50 && @fsockopen('127.0.0.1', (int) substr($address, strrpos($address, ':') + 1)) === false; $i++) {

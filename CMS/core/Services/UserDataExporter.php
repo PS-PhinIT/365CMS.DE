@@ -3,7 +3,7 @@
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
  * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
- * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
+ * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Downloads (seit 4.5.0), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
  * KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
@@ -53,6 +53,9 @@ final class UserDataExporter
         // 4.5.0: Arbeitsfassungen, an denen das Konto beteiligt war, ohne Inhalt. Die Nummer steht auch in `editors_json` („[3,7]“).
         'content_drafts' => ['content_drafts', ['entity_type', 'entity_id', 'locale', 'status', 'created_at', 'updated_at', 'submitted_at'],
             "(created_by = ? OR updated_by = ? OR submitted_by = ? OR INSTR(REPLACE(REPLACE(REPLACE(REPLACE(editors_json, ' ', ''), '\"', ''), '[', ','), ']', ','), REPLACE(',#,', '#', ?)) > 0)", null, 'id'],
+        // 4.5.0: Downloads und Versionen, die das Konto angelegt, geändert oder in den Papierkorb gelegt hat.
+        'downloads' => ['downloads_items', ['id', 'title', 'status', 'created_at', 'updated_at', 'trashed_at'], '(created_by = ? OR updated_by = ? OR trashed_by = ?)', null, 'id'],
+        'download_versions' => ['downloads_versions', ['download_id', 'version', 'file_name', 'created_at'], 'created_by = ?', null, 'id'],
     ];
 
     /**

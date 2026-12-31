@@ -33,7 +33,7 @@ final class MenuLocalizer
         '/cms-login', '/cms-register', '/cms-password-forgot', '/login', '/register'];
     private const CORE_PREFIXES = ['/contact/', '/kontakt/', '/author/', '/downloads/'];
 
-    /** @var array<string, array<string, string>> Sprache => deutscher Pfad => Pfad der Sprache */
+    /** @var array<string, array<string, string|null>> Sprache => deutscher Pfad => Pfad der Sprache, null = geprüft, keine Fassung */
     private static array $resolved = [];
 
     /**
@@ -50,7 +50,7 @@ final class MenuLocalizer
         $open = array_values(array_diff(array_keys($paths), array_keys(self::$resolved[$locale] ?? [])));
         if ($open !== []) {
             try {
-                self::$resolved[$locale] = self::resolve(array_map('strval', $open), $locale) + (self::$resolved[$locale] ?? []);
+                self::$resolved[$locale] = self::resolve(array_map('strval', $open), $locale) + array_fill_keys($open, null) + (self::$resolved[$locale] ?? []);
             } catch (\Throwable $e) {
                 Logger::instance()->withChannel('translations')->warning('Menüziele konnten nicht in die Sprache der Seite übertragen werden.', ['locale' => $locale, 'exception' => $e->getMessage()]);
             }
@@ -213,10 +213,13 @@ final class MenuLocalizer
             }
         }
 
-        $hubs = new SiteTableRepository($db, $prefix);
-        foreach ($slugs as $slug => $path) {
-            if (!isset($targets[$path]) && ($hub = $hubs->getHubTableBySlug((string) $slug)) !== null && HubTranslationService::getInstance()->isTranslated($hub, $locale)) {
-                $targets[$path] = $localization->buildLocalizedPath($path, $locale);
+        $open = array_filter($slugs, static fn (string $path): bool => !isset($targets[$path]));
+        $hubs = $open !== [] ? (new SiteTableRepository($db, $prefix))->getHubTablesBySlugs(array_map('strval', array_keys($open))) : [];
+        $translations = HubTranslationService::getInstance();
+        $translations->prime(array_map(static fn (array $hub): int => (int) ($hub['id'] ?? 0), array_values($hubs)), $locale);
+        foreach ($hubs as $slug => $hub) {
+            if ($translations->isTranslated($hub, $locale)) {
+                $targets[$open[$slug]] = $localization->buildLocalizedPath($open[$slug], $locale);
             }
         }
 

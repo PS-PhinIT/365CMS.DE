@@ -32,6 +32,8 @@ final class ContentSave
     public bool $submittedForReview = false;
     public string $publishIntent = '';
     public string $workflowComment = '';
+    /** Meldung statt „… aktualisiert“ (4.5.0), etwa nach der Freigabe einer Arbeitsfassung */
+    public string $savedMessage = '';
     public ?string $treatAsNewPublishedAt = null;
     public ?string $publishedAt = null;
     public ?string $expiresAt = null;

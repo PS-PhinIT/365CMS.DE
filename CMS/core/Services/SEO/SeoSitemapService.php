@@ -404,36 +404,7 @@ final class SeoSitemapService
      */
     public function generateRobotsTxt(?string $siteUrl = null): string
     {
-        $sitemapLine = 'Sitemap: ' . rtrim($siteUrl ?? SITE_URL, '/') . '/sitemap.xml';
-        $customContent = trim($this->metaService->getSetting('robots_txt_content'));
-        if ($customContent === '') {
-            // Feld „robots.txt“ unter Einstellungen → Allgemein (bisher gespeichert, aber nie ausgewertet).
-            $customContent = trim((string) (\CMS\Services\OptionStore::getInstance()->get('robots_txt') ?? ''));
-        }
-        if ($customContent !== '') {
-            $customContent = trim(AiCrawlerService::appendRules($customContent));
-            // Eigene Regeln ohne Sitemap-Zeile machen das Sitemap-Bundle für Crawler unauffindbar.
-            if (preg_match('/^\s*sitemap\s*:/im', $customContent) !== 1) {
-                $customContent .= "\n\n" . $sitemapLine;
-            }
-
-            return $customContent . "\n";
-        }
-
-        $txt = "# robots.txt for " . SITE_NAME . "\n";
-        $txt .= "# Generated: " . date('Y-m-d H:i:s') . "\n\n";
-        $txt .= "User-agent: *\n";
-        $txt .= "Allow: /\n";
-        $txt .= "Disallow: /admin/\n";
-        $txt .= "Disallow: /core/\n";
-        $txt .= "Disallow: /cache/\n";
-        $txt .= "Disallow: /logs/\n";
-        $txt .= "Disallow: /backups/\n";
-        $txt .= "Disallow: /member/\n";
-        $txt = AiCrawlerService::appendRules($txt) . "\n";
-        $txt .= $sitemapLine . "\n";
-
-        return $txt;
+        return RobotsTxt::generate($siteUrl);
     }
 
     public function saveSitemap(): bool

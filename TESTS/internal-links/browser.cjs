@@ -29,7 +29,7 @@ const [, , base, user, password, post, page] = process.argv;
         await p.waitForTimeout(800);
         await Promise.all([p.waitForNavigation(), p.evaluate(() => {
             const form = document.querySelector('[data-link-suggestions]').closest('form');
-            form.requestSubmit(Array.from(form.elements).find((element) => element.type === 'submit' && !element.hasAttribute('form') && element.name !== '_action') || null);
+            form.requestSubmit(Array.from(form.elements).find((element) => element.type === 'submit' && !element.hasAttribute('form') && !['_action', 'draft_workflow'].includes(element.name)) || null);
         })]);
         await p.waitForLoadState();
     }

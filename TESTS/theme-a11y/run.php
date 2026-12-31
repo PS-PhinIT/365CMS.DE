@@ -677,10 +677,8 @@ function clearCache(string $siteDir): void
 /** @return array{0: resource, 1: string} Prozess und Basis-URL */
 function startServer(string $siteDir): array
 {
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $name = (string) stream_socket_get_name($probe, false);
-    $port = (int) substr($name, strrpos($name, ':') + 1);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $port = \TestPort::take();
     $env = array_merge(getenv(), ['CMS_A11Y_SITE' => $siteDir]);
     unset($env['PHP_CLI_SERVER_WORKERS']);
     $process = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $siteDir, __DIR__ . '/router.php'], [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);

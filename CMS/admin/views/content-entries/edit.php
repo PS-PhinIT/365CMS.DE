@@ -34,7 +34,7 @@ $cePublished = strtotime((string) ($ceEntry['published_at'] ?? ''));
 $cePublishedDate = isset($ceForm['published_date']) ? (string) $ceForm['published_date'] : ($cePublished !== false ? date('Y-m-d', $cePublished) : '');
 $cePublishedTime = isset($ceForm['published_time']) ? (string) $ceForm['published_time'] : ($cePublished !== false ? date('H:i', $cePublished) : '');
 $ceImage = (string) ($ceEntry['featured_image'] ?? '');
-$ceEditor = static function (string $name, string $value, string $label) use ($ceE): string {
+$ceEditor = static function (string $name, string $value, string $label) use ($ceE, $ceData): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -42,6 +42,8 @@ $ceEditor = static function (string $name, string $value, string $label) use ($c
         }
 
         return EditorJsService::getInstance()->render($name, $content, [
+            'keep_unknown_blocks' => true,
+            'known_texts' => array_map(static fn (string $suffix): string => (string) ($ceData['stored']['content' . $suffix] ?? ''), ['', '_en']),
             'height' => 360, 'context' => 'cms-content-entry', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
         ]);
     } catch (\Throwable) {
@@ -52,7 +54,7 @@ $workflowPanel = [
     'type' => $ceType->key, 'id' => $ceId, 'status' => $ceStatus, 'author_id' => (int) ($ceEntry['author_id'] ?? 0), 'is_public' => (bool) $ceData['is_public'],
     'form_id' => 'entryWorkflowForm', 'editor_form_id' => 'entryForm', 'variant' => 'section',
     // Nach einem Konflikt stehen im Formular die Eingaben zum alten Stand: Dieser bleibt der geprüfte.
-    'version' => (string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''),
+    'version' => \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance()->reviewVersion((string) ($ceData['edit_form'][EditVersionGuard::FIELD_VERSION] ?? $ceData['edit_version'] ?? ''), 'content_entry', $ceId, false),
 ];
 $ceLocales = ['' => 'Deutsch', '_en' => 'English'];
 // Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
@@ -88,6 +90,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= $ceId ?>">
     <?= \CMS\Services\Content\Drafts\DraftEditor::defaultButton($draftState) ?>
+    <?= \CMS\Services\Content\Drafts\DraftEditor::templatesField('content_entry', $ceId, (string) ($ceData['stored']['status'] ?? ''), $_POST) ?>
     <?php if ($editGuard !== null): ?>
         <?php $editGuardReloadUrl = $ceType->adminUrl(['action' => 'edit', 'id' => $ceId]); $editGuardListUrl = $ceType->adminUrl(); require __DIR__ . '/../partials/edit-guard.php'; ?>
     <?php else: ?>
@@ -95,7 +98,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
             EditVersionGuard::statusNotice(ContentStatus::label((string) ($ceData['stored']['status'] ?? '')), ContentStatus::label(\CMS\Services\Content\EditLockService::targetStatus((array) ($ceData['edit_form'] ?? []))))) ?>
     <?php endif; ?>
     <?php if ($draftState !== null): ?>
-        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; require __DIR__ . '/../partials/content-draft.php'; ?>
+        <?php $draftLoaded = $ceType->hasContent ? array_intersect_key($ceEntry, array_flip(array_map(static fn (string $suffix): string => 'content' . $suffix, array_keys($ceLocales)))) : []; $draftPreviewLocales = count($ceLocales) > 1 ? ['de' => $ceLocales[''], 'en' => $ceLocales['_en']] : ['de' => '']; require __DIR__ . '/../partials/content-draft.php'; ?>
     <?php endif; ?>
     <?php if ($ceAiTasks !== []): ?>
         <input type="hidden" data-ai-assist data-type="<?= $ceE($ceType->key) ?>" data-token="<?= $ceE(\CMS\Security::instance()->generateToken('admin_ai_assist')) ?>">
@@ -211,6 +214,7 @@ $ceAiButtons = static function (string $suffix, array $buttons) use ($ceAiTasks)
 $workflowFormAction = $ceType->adminUrl();
 $workflowFormCsrfToken = $csrfToken;
 require __DIR__ . '/../partials/content-workflow-form.php';
+require __DIR__ . '/../partials/content-draft-preview-form.php';
 ?>
 
 <?php if ($ceId > 0): ?>

@@ -8,7 +8,8 @@
 media, forms, pages, posts and hub sites as a ZIP archive and imports such an archive into this installation. The
 export runs in steps; the archive is kept for 48 hours in private storage. The import validates the upload (structure,
 file names, size, schema version, SHA-256 checksums), shows a preview with new, existing and invalid entries and then
-imports with a conflict strategy (skip, overwrite, create additionally), optional draft status and author mapping.
+imports with a conflict strategy (skip, overwrite, create additionally), optional draft status and author mapping. Working
+copies are neither exported nor overwritten; the reports mention them (4.5.0).
 There is no target site: content is imported into the installation. Since 4.4.6 pages and posts carry SEO data, expiry and
 review dates; categories, tags and embedded tables are matched by address, and overwriting stores a revision first.
 
@@ -64,6 +65,13 @@ behält eine bestehende Hub-Site ihre eigenen Domains (bis 4.3.5 wurden sie gele
 Hub-Site danach nicht mehr). Eine Hub-Site überschreibt keine Tabelle gleicher Adresse und umgekehrt; der Eintrag bekommt
 eine freie Adresse. Enthält ein Paket für eine Hub-Site oder Tabelle ungültiges JSON in `columns_json`,
 `rows_json` oder `settings_json`, scheitert dieser Datensatz mit Meldung; die vorhandene Zeile bleibt unverändert.
+
+### Arbeitsfassungen (seit 4.5.0)
+
+- Ein Paket enthält nur den gespeicherten Stand. Zu wie vielen exportierten Inhalten Arbeitsfassungen warten, nennt das Ergebnis.
+- Der Import schreibt in den Inhalt selbst. Eine vorhandene Arbeitsfassung bleibt stehen, das Ergebnis nennt den Inhalt, und der Editor
+  fragt vor dem Veröffentlichen nach, wenn beide dasselbe Feld geändert haben.
+- Bei [Freigabepflicht](../pages-posts/REVIEW.md#freigabepflicht-seit-450) legt ein Konto ohne Veröffentlichungsrecht Beiträge, Seiten und eigene Einträge nur als Entwurf an. Veröffentlichte ersetzt es nicht, auch nicht mit „Überschreiben“; das Ergebnis nennt sie.
 
 ### Seiten und Beiträge (seit 4.4.6)
 

@@ -43,6 +43,15 @@ $newsSitemapEnabled = !empty($settings['seo_sitemap_news_enabled']);
 
         <?php require __DIR__ . '/subnav.php'; ?>
 
+        <?php $robotsCheck = (array) ($sitemap['ai'] ?? []); ?>
+        <?php $robotsFix = empty($robotsCheck['robots_fix_settings']) ? 'Wähle <em>robots.txt schreiben</em>. Eigene Zeilen in der Datei übernimmst Du vorher nach <em>Einstellungen → Allgemein</em>.' : 'Ändere Deine Zeilen unter <em>Einstellungen → Allgemein → robots.txt</em>.'; ?>
+        <?php if (!empty($robotsCheck['robots_blocks_design'])): ?>
+            <div class="alert alert-warning">Die <code>robots.txt</code> sperrt Dateien, die Suchmaschinen zum Darstellen der Seiten brauchen. Erlaubt sein müssen <code>/assets/</code>, <code>/themes/</code> und <code>/cache/optimized-assets/</code>. <?= $robotsFix ?></div>
+        <?php endif; ?>
+        <?php if (!empty($robotsCheck['robots_foreign_sitemap'])): ?>
+            <div class="alert alert-warning">Die <code>robots.txt</code> nennt nur die Sitemap einer anderen Website. <?= $robotsFix ?></div>
+        <?php endif; ?>
+
         <div class="row row-deck row-cards mb-4">
             <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Pages</div><div class="h1 mb-0"><?= (int)($counts['pages'] ?? 0) ?></div></div></div></div>
             <div class="col-sm-6 col-lg-3"><div class="card"><div class="card-body"><div class="subheader">Posts</div><div class="h1 mb-0"><?= (int)($counts['posts'] ?? 0) ?></div></div></div></div>

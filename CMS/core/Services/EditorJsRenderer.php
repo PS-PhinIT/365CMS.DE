@@ -18,6 +18,7 @@ use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJs\EditorJsHtmlSanitizer;
 use CMS\Services\EditorJs\EmbedConsent;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -49,6 +50,9 @@ final class EditorJsRenderer
 
     /** Attribute, die der Renderer an die ersten `perf_lazy_loading_eager_images` Inhaltsbilder hängt (PERF-23). */
     public const EAGER_IMAGE_ATTRIBUTES = ' loading="eager" fetchpriority="high" decoding="async"';
+
+    /** Zusatzangaben eines Bildblocks mit einem Zuschnitt (`croppedImage`), den die Website anstelle der Bilddatei zeigt; der erste gilt. */
+    public const CROP_TUNES = ['Cropper', 'CropperTune'];
 
     public static function getInstance(): self
     {
@@ -127,10 +131,19 @@ final class EditorJsRenderer
             return '';
         }
 
+        // Vorlagen gemeinsam laden statt je Block einzeln (4.5.0).
+        $templates = $isRootRender ? ReusableBlockService::extractBlockIds($data) : [];
+        if ($templates !== []) {
+            ReusableBlockService::getInstance()->preload($templates);
+        }
+
         try {
             return $this->renderBlocks($data['blocks']);
         } finally {
             $this->renderDepth = max(0, $this->renderDepth - 1);
+            if ($templates !== []) {
+                ReusableBlockService::getInstance()->forgetPreloaded();
+            }
         }
     }
 
@@ -684,7 +697,7 @@ final class EditorJsRenderer
         $file = is_array($data['file'] ?? null) ? $data['file'] : [];
         $imageUrl = $this->normalizeRenderableAssetUrl((string)($file['url'] ?? $data['url'] ?? ''), true);
 
-        foreach (['Cropper', 'CropperTune'] as $tuneKey) {
+        foreach (self::CROP_TUNES as $tuneKey) {
             $croppedImage = $this->normalizeRenderableAssetUrl((string) ($tunes[$tuneKey]['croppedImage'] ?? ''), true);
             if ($croppedImage !== '') {
                 $imageUrl = $croppedImage;

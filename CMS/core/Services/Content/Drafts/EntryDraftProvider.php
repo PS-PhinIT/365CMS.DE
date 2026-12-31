@@ -284,7 +284,9 @@ final class EntryDraftProvider extends AbstractDraftProvider
     {
         $entry = (array) $change->save;
 
-        return ContentEntryService::answer($entry, ContentEntryService::getInstance()->announce($this->requireType(), $entry));
+        $answer = ContentEntryService::answer($entry, ContentEntryService::getInstance()->announce($this->requireType(), $entry));
+
+        return $change->savedMessage !== '' ? ['message' => $change->savedMessage] + $answer : $answer;
     }
 
     public function resume(DraftKey $key, array $fields, array $base, int $userId): ?DraftChange

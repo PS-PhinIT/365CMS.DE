@@ -696,10 +696,8 @@ function sponsoredInstallSite(string $siteDir, string $dbName): void
 /** @return array{0: resource, 1: string} */
 function sponsoredStartServer(string $siteDir): array
 {
-    $probe = stream_socket_server('tcp://127.0.0.1:0');
-    $name = (string) stream_socket_get_name($probe, false);
-    $port = (int) substr($name, strrpos($name, ':') + 1);
-    fclose($probe);
+    require_once __DIR__ . '/../lib/TestPort.php';
+    $port = \TestPort::take();
     $env = array_merge(getenv(), ['CMS_PERF_SITE' => $siteDir, 'CMS_PERF_STATS' => $siteDir . '/perf-stats', 'PHP_CLI_SERVER_WORKERS' => '4']);
     $command = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $siteDir, dirname(__DIR__) . '/core-performance/router.php'];
     $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $siteDir . '/logs/server.log', 'a'], 2 => ['file', $siteDir . '/logs/server.log', 'a']], $pipes, $siteDir, $env);
