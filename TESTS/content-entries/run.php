@@ -414,7 +414,13 @@ T::run('Prüfung Welle 2: Freigabe und Papierkorb eigener Einträge', static fun
     $entryPost(['title' => 'Terminiert', 'status' => 'published'], $author);
     $id = (int) $one("SELECT id FROM cms_content_entries WHERE title = 'Terminiert'");
     $pdo->exec("UPDATE cms_content_entries SET status = 'published', published_at = '" . date('Y-m-d H:i:s', time() + 172800) . "' WHERE id = {$id}");
-    $entryPost(['id' => (string) $id, 'title' => 'Terminiert', 'slug' => 'terminiert', 'status' => 'published', 'published_date' => date('Y-m-d', time() - 86400), 'published_time' => '10:00', 'content' => $editor('Ungeprüft')], $author);
+    $moveUp = static fn () => $entryPost(['id' => (string) $id, 'title' => 'Terminiert', 'slug' => 'terminiert', 'status' => 'published', 'published_date' => date('Y-m-d', time() - 86400), 'published_time' => '10:00', 'content' => $editor('Ungeprüft')], $author);
+    $moveUp();
+    T::check($status($id) === 'published' && (int) $one("SELECT published_at > NOW() FROM cms_content_entries WHERE id = {$id}") === 1 && !str_contains((string) $one("SELECT content FROM cms_content_entries WHERE id = {$id}"), 'Ungeprüft'), 'mit Freigabepflicht (4.5.0) bleiben Termin und Text, die Änderung wartet in der Arbeitsfassung');
+    // Wie nach einem Update: ohne die Freigabepflicht der Neuinstallationen.
+    $pdo->exec("DELETE FROM cms_content_drafts");
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name = 'setting_content_draft_required'");
+    $moveUp();
     T::same(['pending', 404], [$status($id), $site->request('/referenzen/terminiert')['status']], 'geplanter Eintrag: vorziehen braucht eine Freigabe');
     $pdo->exec("UPDATE cms_content_entries SET status = 'published', published_at = '" . date('Y-m-d H:i:s', time() + 172800) . "' WHERE id = {$id}");
     $revision = (int) $one('SELECT MIN(id) FROM cms_content_entry_revisions WHERE entry_id = ?', [$id]);

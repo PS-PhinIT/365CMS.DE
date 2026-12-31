@@ -19,7 +19,6 @@ use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
-use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
@@ -281,18 +280,9 @@ final class ContentEntriesModule
         if ($revision === null) {
             return ['success' => false, 'error' => ContentDraftService::text('revision_missing')];
         }
-        $custom = CustomFieldService::getInstance();
-        $provider = ContentDraftService::getInstance()->providerFor($key);
-        $current = (new DraftEditor())->fields($key, $this->userId) ?? $provider?->currentFields($key) ?? [];
-        $fields = ['featured_image' => (string) $revision['featured_image'], 'featured_image_temp_path' => ''];
-        foreach (['title', 'content', 'excerpt'] as $field) {
-            $fields[$field] = (string) $revision[$field];
-            $fields[DraftFields::english($field)] = (string) $revision[DraftFields::english($field)];
-        }
-        // Felder, die es damals nicht gab, werden leer, wie beim Wiederherstellen.
-        $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => $custom->formValues($revision[CustomFieldService::COLUMN]) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+        $current = (new DraftEditor())->fields($key, $this->userId) ?? ContentDraftService::getInstance()->providerFor($key)?->currentFields($key) ?? [];
 
-        return (new DraftEditor())->loadRevision($key, $post, array_intersect_key($fields, $current), $this->userId, (string) $revision['created_at']);
+        return (new DraftEditor())->loadRevision($key, $post, ContentEntryService::revisionFields($revision, $current), $this->userId, (string) $revision['created_at']);
     }
 
     /** @param array<string, mixed> $post @return array<string, mixed> */

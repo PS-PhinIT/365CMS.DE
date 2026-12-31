@@ -41,7 +41,8 @@ $draftLast = $draftLast !== null && $draftLast['action'] === $draftLastAction ? 
     <?php if ($draftReview['pending']): ?>
         <?php foreach (array_filter([
             'review.changed' => $draftReview['can_submit'],
-            'review.involved' => $draftReview['right'] && $draftReview['involved'],
+            'review.involved' => $draftReview['right'] && $draftReview['involved'] && !$draftReview['alone'],
+            'review.alone' => $draftReview['alone'],
             'review.waiting' => !$draftReview['right'],
             'review.save_withdraws' => !$draftReview['right'],
         ]) as $draftHint => $draftApplies): ?>

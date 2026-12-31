@@ -36,7 +36,10 @@ use CMS\Services\Community\Support\Transaction;
 use CMS\Services\PostRevisionService;
 use CMS\Services\SEOService;
 use CMS\Services\TranslationStatusService;
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentTypes\ExchangeFilter;
 use CMS\Services\ContentTypes\ExchangeProvider;
@@ -175,6 +178,11 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
         if ($postponed) {
             $values = ['status' => 'draft', 'published_at' => null] + $values;
         }
+        // Freigabepflicht (4.5.0): Ohne Freigaberecht legt ein Import nur Entwürfe an und ersetzt nichts Veröffentlichtes.
+        $held = ContentStatus::isPublishing((string) ($values['status'] ?? '')) && PublishGate::instance()->holdsNew($this->type);
+        if ($held) {
+            $values['status'] = ContentStatus::DRAFT;
+        }
         $slug = $preview->conflictKey;
         $status = ImportResult::CREATED;
         $targetId = 0;
@@ -187,6 +195,11 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
                 return new ImportResult(ImportResult::SKIPPED, $existing, $preview->message);
             }
             if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
+                if (PublishGate::instance()->heldIds($this->type, [$existing]) !== []) {
+                    $context->map($this->type, $oldId, $existing);
+
+                    return new ImportResult(ImportResult::FAILED, $existing, ContentDraftService::text('held_refused'));
+                }
                 $targetId = $existing;
                 $status = ImportResult::UPDATED;
             } else {
@@ -274,6 +287,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
             implode(' ', array_filter([
                 $notices !== [] ? sprintf((string) __('exchange.notice.terms_missing'), implode(', ', array_unique($notices))) : '',
                 $longUrls ? (string) __('exchange.notice.long_urls') : '',
+                $held ? (string) __('exchange.notice.held') : '',
             ]))
         );
     }

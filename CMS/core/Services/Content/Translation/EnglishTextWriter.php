@@ -14,6 +14,7 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Approval\PublishGate;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -46,11 +47,18 @@ final class EnglishTextWriter
      *
      * @param array<string, string|null> $english wie bei `insert()`; nicht genannte Felder bleiben
      * @param array<string, mixed> $data ohne `updated_at` gilt die aktuelle Zeit
+     * @return bool auch false, wenn der Inhalt veröffentlicht ist und das angemeldete Konto Änderungen freigeben lassen muss
      */
     public static function update(string $type, int $id, array $english, array $data = []): bool
     {
         $table = self::table($type);
         $data += self::columns($type, $english) + ['updated_at' => date('Y-m-d H:i:s')];
+        if ($id > 0 && PublishGate::instance()->heldIds($type, [$id]) !== []) {
+            // Freigabepflicht: Plugins und Themes ändern veröffentlichte Texte nicht für ein Konto ohne Freigaberecht.
+            Database::instance()->last_error = (string) __('content_drafts.held_refused');
+
+            return false;
+        }
         if ($id <= 0 || !Database::instance()->update($table, $data, ['id' => $id])) {
             return false;
         }

@@ -193,7 +193,9 @@ final class XliffExchangeService
         $columns = self::usesColumns($type, $locale);
         $existing = $this->existing($type, $entity, $locale);
         $public = $columns ? !in_array((string) ($entity['status'] ?? ''), [ContentStatus::DRAFT, ContentStatus::PENDING], true) : ($existing['status'] ?? '') === TranslationRepository::PUBLISHED;
-        $toDraft = $public && !$live;
+        // Freigabepflicht: Ohne Freigaberecht geht öffentlicher Text auch mit dieser Wahl in die Arbeitsfassung.
+        $held = $public && $live && ContentDraftService::getInstance()->isHeld(new DraftKey($type, $id, $columns ? '' : $locale), $userId);
+        $toDraft = $public && (!$live || $held);
         $into = [];
         if ($toDraft) {
             $into = $this->draftTarget($type, $id, $locale, $userId);
@@ -265,6 +267,7 @@ final class XliffExchangeService
                 self::gapNotice($missing, $broken, $unchecked),
                 $missing + $broken + $unchecked > 0 ? 'Bitte vor dem Veröffentlichen prüfen.' : '',
                 $withdrawn ? ContentDraftService::text('saved_withdrawn') : '',
+                $held ? ContentDraftService::text('held') : '',
             ]))];
         }
         if ($columns) {

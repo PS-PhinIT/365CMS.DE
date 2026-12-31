@@ -112,7 +112,7 @@ final class DraftEditor
      * @param array<string, mixed>|null $result abgelehntes Ergebnis von `save()`; mit `draft_stored` zeigt der Editor die Fassung statt der Eingaben
      * @param bool $localeSwitch Das Formular zeigt jetzt die andere Sprache, frisch aus dem gespeicherten Stand
      * @param string $locale Sprache, die der Editor zeigt; der Hinweis nennt die Änderungen an der anderen
-     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string, review: array<string, mixed>|null, preview: bool, comment: string}|null
+     * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, held: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string, review: array<string, mixed>|null, preview: bool, comment: string}|null
      */
     public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false, string $locale = 'de'): ?array
     {
@@ -150,6 +150,7 @@ final class DraftEditor
             'fields' => $compared['fields'] ?? [],
             'changes' => array_column(self::named($compared['units'] ?? []), 'label', 'name'),
             'can_publish' => $provider->canPublish($row, $userId),
+            'held' => $this->drafts->isHeld($key, $userId, $provider, $row),
             'live' => self::audience($row) === 'public',
             'scheduled' => self::audience($row) === 'scheduled',
             'expired' => !ContentStatus::isPublishing($status),
@@ -326,6 +327,9 @@ final class DraftEditor
         if ($refused !== null) {
             return $refused;
         }
+        // Freigabepflicht: Auch „Aktualisieren“ aus einem älteren Fenster landet dann in der Arbeitsfassung.
+        $held = !$toDraft && $provider !== null && $row !== null && $this->drafts->isHeld($key, $userId, $provider, $row);
+        $toDraft = $toDraft || $held;
         if (!$toDraft) {
             $draft = $this->drafts->find($key, $provider);
             if ($draft !== null && !$draft->readable) {
@@ -351,7 +355,7 @@ final class DraftEditor
         }
 
         return $toDraft
-            ? $this->savedAnswer($key, $result, $controls['changed'] !== [])
+            ? $this->savedAnswer($key, $held ? ContentDraftService::heldAnswer($result) : $result, $controls['changed'] !== [])
             : $this->publish($key, $form, $userId, $result, $controls['changed'], $direct);
     }
 
@@ -1210,6 +1214,7 @@ final class DraftEditor
      */
     public static function defaultButton(?array $state, bool $direct = true): string
     {
+        $direct = $direct && empty($state['held']);
         $toDraft = $state !== null && $state['readable'] && ($state['exists'] || !$direct || $state['pending'] === self::TARGET_DRAFT);
 
         // Ohne Namen nennt sie kein Ziel; content-draft.js setzt ihn, sobald das automatische Speichern eine Fassung anlegt.

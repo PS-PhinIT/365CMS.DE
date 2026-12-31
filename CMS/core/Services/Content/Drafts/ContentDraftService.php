@@ -28,6 +28,7 @@ use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -329,6 +330,87 @@ final class ContentDraftService
                 'unseen' => $result['draft'] !== null ? array_values(array_diff(array_keys($this->changedUnits($provider, $stored, $published)), $seen)) : [],
             ] : $result;
         });
+    }
+
+    /**
+     * Freigabepflicht: Gehört eine Änderung dieses Kontos in die Arbeitsfassung, weil es den Inhalt nicht freigeben darf?
+     *
+     * @param array<string, mixed>|null $row aus `DraftProvider::row()`, wenn sie schon gelesen ist
+     * @param (\Closure(string): bool)|null $can
+     */
+    public function isHeld(DraftKey $key, int $userId, ?DraftProvider $provider = null, ?array $row = null, ?\Closure $can = null): bool
+    {
+        // Ohne Pflicht keine Abfrage.
+        if (!$this->gate->isActive()) {
+            return false;
+        }
+        // Bei Beiträgen und Seiten steht der Typ fest: Mit Freigaberecht braucht es die Zeile nicht.
+        if ($row === null && in_array($key->type, ['post', 'page'], true) && !$this->gate->holdsBack($key->type, ContentStatus::PUBLISHED, $userId, 0, $can)) {
+            return false;
+        }
+        $provider ??= $this->providerFor($key);
+        $row ??= $provider?->row($key);
+
+        return $provider !== null && $row !== null && $this->gate->holdsBack($provider->workflowType($row), (string) ($row['status'] ?? ''), $userId, self::authorId($row), $can);
+    }
+
+    /**
+     * Änderung eines Wegs, der sonst sofort veröffentlicht, in die Arbeitsfassung schreiben; nach `isHeld()`.
+     *
+     * @param array<string, mixed> $fields wie bei `save()`
+     * @param string $editedLocale wie bei `save()`
+     * @param array<string, mixed> $post Formular; verlangt es einen anderen Status, sagt die Antwort, dass er nicht gilt
+     * @return array{success: bool, id: int, status: string, message?: string, error?: string, code?: string, held: true, details?: list<string>, draft: ?true} `draft` ist null ohne Unterschied zur veröffentlichten Fassung
+     */
+    public function hold(DraftKey $key, array $fields, int $userId, string $editedLocale = '', array $post = []): array
+    {
+        $status = (string) ($this->providerFor($key)?->row($key)['status'] ?? '');
+        $result = $this->save($key, $fields, $userId, $editedLocale);
+        if ($result['success'] && !in_array($post['status'] ?? '', ['', $status], true)) {
+            $result['details'] = [self::text('note_controls')];
+        }
+        if (($result['code'] ?? '') === self::CODE_CONFLICT) {
+            $result['error'] = self::text('replace_filled', self::unitLabels($result['conflicts'], $key->type));
+        }
+
+        // Nur Meldungen: Manche Aufrufer geben die Antwort an den Browser, und die Fassung enthält auch Felder anderer Rollen.
+        return ['held' => true, 'id' => $key->id, 'status' => $status, 'draft' => $result['success'] && $result['draft'] !== null ? true : null]
+            + array_intersect_key(self::heldAnswer($result), array_flip(['success', 'code', 'type', 'message', 'error', 'details']));
+    }
+
+    /**
+     * Ablehnung für Wege, die keine Arbeitsfassung schreiben, mit Verweis auf den Editor; null, wenn das Konto den Inhalt ändern darf.
+     *
+     * @return array{success: false, code: string, error: string, held: true}|null
+     */
+    public function refusal(DraftKey $key, int $userId): ?array
+    {
+        return $this->isHeld($key, $userId) ? ['held' => true] + $this->failure(self::CODE_FORBIDDEN, 'held_refused') : null;
+    }
+
+    /** Satz für Sammelaktionen: So viele Inhalte blieben unverändert, weil ihre Änderung eine Freigabe braucht; leer bei 0. */
+    public static function heldNote(int $count): string
+    {
+        return match (true) {
+            $count <= 0 => '',
+            $count === 1 => self::text('held_one'),
+            default => self::text('held_many', $count),
+        };
+    }
+
+    /**
+     * Meldung nach dem Speichern, wenn das Konto nicht freigeben darf: Gespeichert ist gespeichert, und so geht es weiter.
+     *
+     * @param array<string, mixed> $result aus `save()`
+     * @return array<string, mixed>
+     */
+    public static function heldAnswer(array $result): array
+    {
+        if (!$result['success'] || ($result['draft'] ?? null) === null) {
+            return $result;
+        }
+
+        return ['message' => trim((($result['conflicts'] ?? []) === [] ? '' : $result['message'] . ' ') . self::text('held') . (empty($result['withdrawn']) ? '' : ' ' . self::text('saved_withdrawn')))] + $result;
     }
 
     /**
@@ -682,7 +764,7 @@ final class ContentDraftService
      *
      * @param array<string, mixed> $row
      * @param (\Closure(string): bool)|null $can
-     * @return array{type: string, pending: bool, can_review: bool, can_withdraw: bool, can_submit: bool, involved: bool, right: bool}|null
+     * @return array{type: string, pending: bool, can_review: bool, can_withdraw: bool, can_submit: bool, involved: bool, alone: bool, right: bool}|null `alone`: beteiligt, und kein anderes Konto könnte freigeben
      */
     public function review(DraftProvider $provider, array $row, ?ContentDraft $draft, DraftKey $key, int $userId, ?\Closure $can = null): ?array
     {
@@ -692,6 +774,8 @@ final class ContentDraftService
         }
         $pending = $draft?->status === ContentDraft::STATUS_PENDING;
         $supported = $provider->supports($key, $row);
+        $involved = $draft !== null ? self::involved($row, $draft) : [];
+        $right = $this->hasReviewRight($provider, $row, $userId, $can);
 
         return [
             'type' => $type,
@@ -699,8 +783,10 @@ final class ContentDraftService
             'can_review' => $pending && $supported && $this->reviewRefusal($provider, $row, $draft, $userId, $can) === null,
             'can_withdraw' => $pending && $this->mayWithdraw($provider, $row, $draft, $userId, $can),
             'can_submit' => $supported && (!$pending || $draft->updatedAt > $draft->submittedAt),
-            'involved' => $draft !== null && in_array($userId, self::involved($row, $draft), true),
-            'right' => $this->hasReviewRight($provider, $row, $userId, $can),
+            'involved' => in_array($userId, $involved, true),
+            // Sonst steckte die Änderung fest: Diese Person darf sie nicht freigeben, und eine andere gibt es nicht.
+            'alone' => $pending && $right && in_array($userId, $involved, true) && !ContentWorkflow::instance()->hasReviewer($type, $involved),
+            'right' => $right,
         ];
     }
 

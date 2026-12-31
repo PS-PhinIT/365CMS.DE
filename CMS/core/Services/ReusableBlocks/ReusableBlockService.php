@@ -25,6 +25,8 @@ namespace CMS\Services\ReusableBlocks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Drafts\ContentDraftService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -502,9 +504,12 @@ final class ReusableBlockService
                 return ['success' => true, 'id' => $id, 'message' => 'Vorlage angelegt.'];
             }
 
-            $unchanged = $existing['title'] === $title && $existing['content'] === $content && ($existing['content_en'] ?? null) === $contentEn;
-            if ($unchanged) {
+            $sameText = $existing['content'] === $content && ($existing['content_en'] ?? null) === $contentEn;
+            if ($sameText && $existing['title'] === $title) {
                 return ['success' => true, 'id' => $id, 'message' => 'Keine Änderungen.'];
+            }
+            if (!$sameText && $this->heldContents($id) > 0) {
+                return ['success' => false, 'error' => ContentDraftService::text('held_block')];
             }
             $this->addRevision($existing, $userId);
             $this->db->execute(
@@ -552,6 +557,9 @@ final class ReusableBlockService
     {
         if ($this->find($id) === null) {
             return ['success' => false, 'error' => 'Die Vorlage existiert nicht mehr.'];
+        }
+        if ($this->heldContents($id) > 0) {
+            return ['success' => false, 'error' => ContentDraftService::text('held_block_delete')];
         }
         $usages = $this->usages($id);
         if ($usages !== [] && !$confirmed) {
@@ -721,6 +729,21 @@ final class ReusableBlockService
         }
 
         return $max;
+    }
+
+    /**
+     * Freigabepflicht (4.5.0): Veröffentlichte Inhalte, die mit dieser Vorlage ihren Text änderten, ohne dass das angemeldete Konto sie
+     * freigeben darf.
+     */
+    private function heldContents(int $blockId): int
+    {
+        $gate = PublishGate::instance();
+        $ids = [];
+        foreach ($gate->isActive() ? $this->linkedContent($blockId) : [] as $linked) {
+            $ids[$linked['type']][] = $linked['id'];
+        }
+
+        return array_sum(array_map(static fn (string $type, array $list): int => count($gate->heldIds($type, $list)), array_keys($ids), $ids));
     }
 
     public function linkedContent(int $blockId): array

@@ -303,11 +303,28 @@ trait CMS_Importer_Service_Targets_Trait
             ? $this->plan_localized_item($db, $p, $item, $targetType, $plan, $context)
             : $this->plan_primary_item($db, $p, $item, $targetType, $plan, $context);
 
+        $gate = $this->publish_gate();
+        if ($plan['action'] === 'create' && in_array($status, ['published', 'private'], true) && $gate?->holdsNew($targetType)) {
+            $plan['status'] = 'draft';
+        }
+        if ($plan['action'] === 'merge' && $gate !== null && $gate->heldIds($targetType, [(int) ($plan['target']['target_id'] ?? 0)]) !== []) {
+            return ['action' => 'skip', 'reason' => self::REASON_APPROVAL] + $plan;
+        }
+
         if ($context !== null && $plan['action'] !== 'skip') {
             $this->remember_planned_item($item, $targetType, $plan, $context);
         }
 
         return $plan;
+    }
+
+    /**
+     * Freigabepflicht ab 365CMS 4.5.0: Ein Konto ohne Freigaberecht legt nur Entwürfe an und ergänzt nichts Veröffentlichtes. Ältere
+     * Versionen kennen sie nicht.
+     */
+    private function publish_gate(): ?\CMS\Services\Content\Approval\PublishGate
+    {
+        return method_exists('CMS\\Services\\Content\\Approval\\PublishGate', 'holdsNew') ? \CMS\Services\Content\Approval\PublishGate::instance() : null;
     }
 
     private function plan_primary_item(\CMS\Database $db, string $p, array $item, string $targetType, array $plan, ?array &$context): array

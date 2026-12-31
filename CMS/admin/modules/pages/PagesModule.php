@@ -20,6 +20,7 @@ use CMS\PageManager;
 use CMS\Slug;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -769,8 +770,33 @@ class PagesModule
 
     // ── Speichern in Phasen (4.5.0): prüfen, vorbereiten, schreiben, bekanntgeben ────────────────────────────────
 
+    /**
+     * Freigabepflicht (4.5.0): Darf das Konto die veröffentlichte Fassung nicht selbst ändern, kommt die Eingabe in die Arbeitsfassung.
+     * Gilt auch für Aufrufer außerhalb des Editors, etwa Plugins.
+     *
+     * @param array<string, mixed> $post Formularwerte
+     * @return array<string, mixed>|null null: Es darf direkt gespeichert werden
+     */
+    private function holdForApproval(array $post, int $userId): ?array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $key = $id > 0 ? new DraftKey('page', $id) : null;
+        if ($key === null || !ContentDraftService::getInstance()->isHeld($key, $userId)) {
+            return null;
+        }
+        $invalid = $this->findUnexpectedInput($post);
+
+        return $invalid !== ''
+            ? $this->rejected('Ungültige Eingabe für das Feld „' . $invalid . '“. Bitte die Seite neu laden und erneut speichern.')
+            : ContentDraftService::getInstance()->hold($key, $this->formFields($post), $userId, $this->editedSuffix($post) === '_en' ? 'en' : 'de', $post);
+    }
+
     private function persist(array $post, int $userId): array
     {
+        $held = $this->holdForApproval($post, $userId);
+        if ($held !== null) {
+            return $held;
+        }
         $save = $this->checkInput($post, $userId);
         if (!$save instanceof ContentSave) {
             return $save;
@@ -1312,6 +1338,9 @@ class PagesModule
             if ($payload === null) {
                 return ['success' => false, 'error' => 'Die deutsche Seite enthält keinen kopierbaren Inhalt.'];
             }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('page', $id), $userId)) {
+                return ContentDraftService::getInstance()->hold(new DraftKey('page', $id), $payload, $userId, 'en');
+            }
 
             if (!$this->pageManager->updatePage($id, $payload)) {
                 return ['success' => false, 'error' => 'Die englischen Seiteninhalte konnten nicht aktualisiert werden.'];
@@ -1614,6 +1643,16 @@ class PagesModule
         $ids = $this->withoutTrashedPages($ids);
         if ($ids === []) {
             return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
+        }
+
+        // Freigabepflicht (4.5.0): Diese Aktionen kennen keine Arbeitsfassung. Veröffentlichtes, das dieses Konto nicht freigeben darf, bleibt.
+        $held = $action !== 'publish' ? PublishGate::instance()->heldIds(ContentWorkflow::TYPE_PAGE, $ids) : [];
+        if ($held !== []) {
+            $rest = array_values(array_diff($ids, $held));
+            $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
+            $text = $result['success'] ? 'message' : 'error';
+
+            return ['type' => 'warning', $text => trim($result[$text] . ' ' . ContentDraftService::heldNote(count($held)))] + $result;
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));

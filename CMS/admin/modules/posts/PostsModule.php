@@ -23,6 +23,7 @@ use CMS\Slug;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -1392,8 +1393,33 @@ class PostsModule
 
     // ── Speichern in Phasen (4.5.0): prüfen, vorbereiten, schreiben, bekanntgeben ────────────────────────────────
 
+    /**
+     * Freigabepflicht (4.5.0): Darf das Konto die veröffentlichte Fassung nicht selbst ändern, kommt die Eingabe in die Arbeitsfassung.
+     * Gilt auch für Aufrufer außerhalb des Editors, etwa Plugins.
+     *
+     * @param array<string, mixed> $post Formularwerte
+     * @return array<string, mixed>|null null: Es darf direkt gespeichert werden
+     */
+    private function holdForApproval(array $post, int $userId): ?array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        $key = $id > 0 ? new DraftKey('post', $id) : null;
+        if ($key === null || !ContentDraftService::getInstance()->isHeld($key, $userId)) {
+            return null;
+        }
+        $invalid = $this->findUnexpectedInput($post);
+
+        return $invalid !== ''
+            ? $this->rejected('Ungültige Eingabe für das Feld „' . $invalid . '“. Bitte die Seite neu laden und erneut speichern.')
+            : ContentDraftService::getInstance()->hold($key, $this->formFields($post), $userId, $this->editedSuffix($post) === '_en' ? 'en' : 'de', $post);
+    }
+
     private function persist(array $post, int $userId, string $revisionType): array
     {
+        $held = $this->holdForApproval($post, $userId);
+        if ($held !== null) {
+            return $held;
+        }
         $save = $this->checkInput($post, $userId, $revisionType);
         if (!$save instanceof ContentSave) {
             return $save;
@@ -2107,6 +2133,9 @@ class PostsModule
             if ($newData === null) {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
             }
+            if (ContentDraftService::getInstance()->isHeld(new DraftKey('post', $id), $userId)) {
+                return ContentDraftService::getInstance()->hold(new DraftKey('post', $id), $newData, $userId, 'en');
+            }
 
             $comparisonPayload = array_merge($currentPost, $newData);
             if (
@@ -2433,6 +2462,16 @@ class PostsModule
         $ids = $this->withoutTrashedPosts($ids);
         if ($ids === []) {
             return ['success' => false, 'error' => TrashSupport::t('trash.list.error.is_trashed')];
+        }
+
+        // Freigabepflicht (4.5.0): Diese Aktionen kennen keine Arbeitsfassung. Veröffentlichtes, das dieses Konto nicht freigeben darf, bleibt.
+        $held = $action !== 'publish' ? PublishGate::instance()->heldIds(ContentWorkflow::TYPE_POST, $ids) : [];
+        if ($held !== []) {
+            $rest = array_values(array_diff($ids, $held));
+            $result = $rest !== [] ? $this->bulkAction($action, $rest, $payload) : ['success' => false, 'error' => ''];
+            $text = $result['success'] ? 'message' : 'error';
+
+            return ['type' => 'warning', $text => trim($result[$text] . ' ' . ContentDraftService::heldNote(count($held)))] + $result;
         }
 
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -3451,6 +3490,14 @@ class PostsModule
         if ($current === null) {
             return ['success' => false, 'error' => 'Der Beitrag existiert nicht mehr. Bitte Liste neu laden.'];
         }
+        $drafts = ContentDraftService::getInstance();
+        if ($drafts->isHeld(new DraftKey('post', $postId), $userId)) {
+            // Freigabepflicht (4.5.0): Die Version kommt in die Arbeitsfassung.
+            [$fields, $notes] = $this->revisionFields($revision, $this->currentFields($postId) ?? []);
+            $held = $drafts->hold(new DraftKey('post', $postId), $fields, $userId);
+
+            return ['details' => $held['success'] ? $notes : []] + $held;
+        }
 
         $restored = $current;
         foreach (['title', 'title_en', 'content', 'content_en', 'excerpt', 'excerpt_en', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags', 'custom_fields_json'] as $field) {
@@ -3616,7 +3663,20 @@ class PostsModule
         }
 
         $key = new DraftKey('post', $postId);
-        $current = (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? [];
+        [$fields, $notes] = $this->revisionFields($revision, (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? []);
+
+        return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
+    }
+
+    /**
+     * Felder einer Version für die Arbeitsfassung.
+     *
+     * @param array<string, mixed> $revision
+     * @param array<string, mixed> $current Felder, die gerade gelten
+     * @return array{array<string, mixed>, list<string>} Felder und Hinweise, was die Version nicht mitbringen konnte
+     */
+    private function revisionFields(array $revision, array $current): array
+    {
         $fields = [];
         $texts = ['title', 'content', 'excerpt'];
         foreach ([...$texts, ...array_map(DraftFields::english(...), $texts), 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags'] as $field) {
@@ -3641,7 +3701,7 @@ class PostsModule
             $notes[] = ContentDraftService::text('revision_category');
         }
 
-        return (new DraftEditor())->loadRevision($key, $post, $fields, $userId, (string) $revision['created_at'], $notes);
+        return [$fields, $notes];
     }
 
     /**

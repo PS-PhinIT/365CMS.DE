@@ -89,7 +89,7 @@ sind dieselben wie bei [Beiträgen](POSTS.md#arbeitsfassung), mit diesen Untersc
 - Jede Sprache hat ihre eigene Arbeitsfassung. Dazu gehören Titel, Slug, Kurztext, Text und SEO-Angaben, in der Wissensdatenbank jeder Bereich
   einzeln. Der Status gehört nicht dazu.
 - Es gibt weder automatisches Speichern noch Bearbeitungssperre. Haben zwei Personen dieselbe Angabe geändert, fragt der Editor nach.
-- Ohne Freigaberecht lässt sich eine veröffentlichte Fassung nur als Arbeitsfassung ändern.
+- Ohne Freigaberecht lässt sich eine veröffentlichte Fassung nur als Arbeitsfassung ändern. Mit [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) gilt das auch für englische Texte und SEO-Angaben von Beiträgen und Seiten sowie für XLIFF-Dateien mit „Auch öffentliche Fassungen ersetzen“.
 - **In die Arbeitsfassung laden** ersetzt bei veröffentlichten Fassungen **Wiederherstellen**. Der Slug bleibt, ein Hinweis nennt den damaligen. Gehört die Version zu einem älteren deutschen Text, sagt das ein Hinweis; veröffentlicht steht die Übersetzung dann wie beim Wiederherstellen auf *Veraltet*.
 - Steht danach wieder der veröffentlichte Text da, entfällt die Arbeitsfassung und die Übersetzung bleibt aktuell.
 - Blöcke eines Plugins, das gerade fehlt, bleiben in der Arbeitsfassung, beim Veröffentlichen und beim direkten Speichern erhalten.

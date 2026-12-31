@@ -557,6 +557,13 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                             </label>
                             <small id="settingsContentReviewSecondPersonHint" class="form-hint">Wer einen Beitrag oder eine Seite verfasst oder eingereicht hat, kann ihn nur zur Prüfung einreichen – freigeben muss ein anderes Konto mit Veröffentlichungsrecht. Gilt auch für Admins. Bereits veröffentlichte Inhalte bleiben beim Bearbeiten veröffentlicht.</small>
                         </div>
+                        <div class="mt-3">
+                            <label class="form-check form-switch">
+                                <input type="checkbox" class="form-check-input" name="content_draft_required" id="settingsContentDraftRequired" value="1" aria-describedby="settingsContentDraftRequiredHint" <?php echo !empty($s['content_draft_required']) ? 'checked' : ''; ?>>
+                                <span class="form-check-label"><?php echo htmlspecialchars(__('content_drafts.setting.required'), ENT_QUOTES, 'UTF-8'); ?></span>
+                            </label>
+                            <small id="settingsContentDraftRequiredHint" class="form-hint"><?php echo htmlspecialchars(__('content_drafts.setting.required_hint'), ENT_QUOTES, 'UTF-8'); ?></small>
+                        </div>
                         <div class="row g-3 mt-1">
                             <div class="col-md-6">
                                 <label class="form-label" for="settingsContentExpiryAction">Bei Ablauf</label>

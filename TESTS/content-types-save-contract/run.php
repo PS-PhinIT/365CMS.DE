@@ -27,6 +27,8 @@ if (!LiveSite::configured()) {
 }
 $site = LiveSite::start('typensave');
 $pdo = $site->pdo();
+// Verglichen wird mit 4.4.6, also der Stand nach einem Update: ohne die Freigabepflicht der Neuinstallationen (4.5.0).
+$pdo->exec("DELETE FROM cms_settings WHERE option_name = 'setting_content_draft_required'");
 $site->createUser('autorin', 'Autorin-Passwort-123!', 'author');
 $site->grant('author', 'manage_translations');
 $site->grant('author', 'posts.publish', false);

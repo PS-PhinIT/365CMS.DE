@@ -17,6 +17,7 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\CsvExchange;
@@ -260,6 +261,11 @@ final class PostSeoMetaCsvService
                 $metaChanged = $newMeta !== $currentMeta;
                 if (!$postFieldsChanged && !$metaChanged) {
                     $summary['unchanged']++;
+                    continue;
+                }
+                if (PublishGate::instance()->heldIds('post', [$postId]) !== []) {
+                    $summary['failed']++;
+                    $errors[] = sprintf('Zeile %d (%s): %s', $line, $label, ContentDraftService::text('held_refused'));
                     continue;
                 }
 

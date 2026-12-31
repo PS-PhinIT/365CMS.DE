@@ -71,6 +71,7 @@ eine freie Adresse. Enthält ein Paket für eine Hub-Site oder Tabelle ungültig
 - Ein Paket enthält nur den gespeicherten Stand. Zu wie vielen exportierten Inhalten Arbeitsfassungen warten, nennt das Ergebnis.
 - Der Import schreibt in den Inhalt selbst. Eine vorhandene Arbeitsfassung bleibt stehen, das Ergebnis nennt den Inhalt, und der Editor
   fragt vor dem Veröffentlichen nach, wenn beide dasselbe Feld geändert haben.
+- Bei [Freigabepflicht](../pages-posts/REVIEW.md#freigabepflicht-seit-450) legt ein Konto ohne Veröffentlichungsrecht Beiträge, Seiten und eigene Einträge nur als Entwurf an. Veröffentlichte ersetzt es nicht, auch nicht mit „Überschreiben“; das Ergebnis nennt sie.
 
 ### Seiten und Beiträge (seit 4.4.6)
 

@@ -9,6 +9,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\SEOService;
 use CMS\Services\SeoAnalysisService;
 
@@ -109,6 +111,10 @@ class SeoDashboardModule
         $id = (int)($post['content_id'] ?? 0);
         if (!in_array($contentType, ['page', 'post'], true) || $id <= 0) {
             return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
+        }
+        $refused = ContentDraftService::getInstance()->refusal(new DraftKey($contentType, $id), \CMS\Services\ContentEditPermission::currentUserId());
+        if ($refused !== null) {
+            return $refused;
         }
 
         $table = $contentType === 'page' ? 'pages' : 'posts';

@@ -24,6 +24,10 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\EnglishSeo;
+use CMS\Services\Content\Drafts\TranslationDraftProvider;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\ContentLocalizationService;
@@ -173,6 +177,10 @@ final class TranslationEditorService
      */
     public function save(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null): array
     {
+        $held = $this->hold($type, $id, $locale, $input, $userId, $sourceVersion);
+        if ($held !== null) {
+            return $held;
+        }
         $change = $this->clean($type, $id, $locale, $input, $userId, $method, $sourceVersion);
         if ($change['error'] !== null) {
             return self::error($change['error']);
@@ -192,6 +200,34 @@ final class TranslationEditorService
         return $change['meta_only']
             ? ['success' => true, 'message' => 'SEO-Angaben gespeichert.']
             : ['success' => true, 'status' => $change['values']['status'], 'message' => 'Übersetzung gespeichert.' . $change['notice']];
+    }
+
+    /**
+     * Freigabepflicht (4.5.0): Darf das Konto die veröffentlichte Fassung nicht selbst ändern, kommt die Eingabe in die Arbeitsfassung, bei
+     * den englischen SEO-Angaben in die des Inhalts. null: Es gelten die Regeln von `clean()`.
+     *
+     * @param array<string, mixed> $input wie bei `save()`
+     * @return array<string, mixed>|null
+     */
+    private function hold(string $type, int $id, string $locale, array $input, int $userId, ?string $sourceVersion): ?array
+    {
+        $columns = $locale === 'en' && !TranslationRepository::isTableOnly($type);
+        if ($id <= 0 || !isset(TranslationRepository::TYPES[$type]) || (!$columns && !TranslationRepository::storesLocale($type, $locale))) {
+            return null;
+        }
+        $key = new DraftKey($type, $id, $columns ? '' : $locale);
+        $drafts = ContentDraftService::getInstance();
+        if (!$drafts->isHeld($key, $userId)) {
+            return null;
+        }
+        if (!$columns) {
+            $source = $sourceVersion === null ? [] : [TranslationDraftProvider::SOURCE => $sourceVersion ?: TranslationDraftProvider::SOURCE_UNKNOWN];
+
+            return $drafts->hold($key, $source + TranslationDraftProvider::fromSnapshot($type, $input), $userId, '', $input);
+        }
+        $change = $this->clean($type, $id, $locale, $input, $userId, fieldsOnly: true);
+
+        return $change['error'] !== null ? self::error($change['error']) : $drafts->hold($key, [EnglishSeo::FIELD => EnglishSeo::encode($change['values']['meta'])], $userId, 'en');
     }
 
     /**
@@ -400,7 +436,7 @@ final class TranslationEditorService
         // Der Status bleibt: Eine alte Version darf nichts veröffentlichen. Sie passt zum deutschen Text von damals (4.4.6); ältere
         // Versionen nennen ihn nicht und gelten als veraltet.
         $result = $this->save($type, $id, $locale, ['status' => $existing['status']] + $snapshot, $userId, 'restore', (string) ($snapshot['source_version'] ?? ''));
-        if ($result['success']) {
+        if ($result['success'] && empty($result['held'])) {
             $result['message'] = 'Version wiederhergestellt.';
         }
 

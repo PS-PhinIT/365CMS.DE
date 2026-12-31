@@ -7,7 +7,7 @@
 
 Posts and pages gain the status **`pending`** ("Zur Prüfung"). Publishing (status `published`, also scheduled, or `private`) requires `posts.publish` / `pages.publish`; admins hold every capability. The setting **"Veröffentlichung braucht eine zweite Person"** additionally forbids anyone, admins included, to publish content they authored or submitted: they can only submit it, and another account with the publish right approves it. Content that is already published stays published when edited. The rule is enforced on the server in `PostsModule::save()`, `PagesModule::save()` (also after the `cms_prepare_*_save_payload` filters), in autosave and in the bulk action "publish", which submits drafts the user may not publish. Reviewers approve (status `published`; a future date is kept, so the post is scheduled) or return the item with a mandatory comment (status `draft`). Every step is stored in `cms_content_workflow_events` and shown as a history in the editor; the other parties get an in-app notification and an email from the mail queue. The dashboard shows "Ausstehende Prüfungen", the menu entries *Beiträge* and *Seiten* carry the badges `content_pending_posts` / `content_pending_pages`, both lists have the filter "Zur Prüfung". Shareable preview links `/preview/<token>` show drafts without login (only the SHA-256 hash is stored, valid for 7 days, revocable, `noindex`, `no-store`, `Referrer-Policy: no-referrer`). Hooks: `cms_content_submitted`, `cms_content_approved`, `cms_content_returned`. Service: `CMS\Services\Content\ContentWorkflow`; status values: `ContentStatus`.
 
-Since 4.5.0, changes to published, scheduled and private posts, pages and custom entries, and to each of their translations, can be reviewed as a working copy: submit, approve, return with a comment, withdraw. The public version stays unchanged until approval, which publishes the working copy in one step. The author of the content, the submitter and everyone who saved the working copy, even once by autosave, cannot approve it. Approval covers exactly the version shown in the editor. Preview links of a working copy end when it is published or discarded. Nothing changes for accounts that keep using "Aktualisieren".
+Since 4.5.0, changes to published, scheduled and private posts, pages and custom entries, and to each of their translations, can be reviewed as a working copy: submit, approve, return with a comment, withdraw. The public version stays unchanged until approval, which publishes the working copy in one step. The author of the content, the submitter and everyone who saved the working copy, even once by autosave, cannot approve it. Approval covers exactly the version shown in the editor. Preview links of a working copy end when it is published or discarded. The setting **"Änderungen an veröffentlichten Inhalten brauchen eine Freigabe"** (on for new installations, off after an update) makes this mandatory for accounts without the publish right: every way of saving then writes to the working copy or refuses the change and names the editor. Accounts with the publish right work as before.
 
 ## Deutsch
 
@@ -20,7 +20,8 @@ Since 4.5.0, changes to published, scheduled and private posts, pages and custom
 | Einstellung an, fremder Inhalt, den man selbst eingereicht hat | ebenfalls keine Freigabe durch einen selbst (Autor **und** einreichende Person sind ausgeschlossen) |
 | Inhalt ist bereits veröffentlicht oder privat | Bearbeiten bleibt ohne neue Prüfung möglich; der Status bleibt |
 | Änderung an einem veröffentlichten Inhalt als Arbeitsfassung eingereicht (4.5.0) | Besucher sehen weiter die veröffentlichte Fassung, bis ein unbeteiligtes Konto mit Veröffentlichungsrecht freigibt, siehe [Änderungen prüfen lassen](#änderungen-prüfen-lassen) |
-| Zurück auf Entwurf, Einreichen | immer erlaubt |
+| Einstellung **„Änderungen an veröffentlichten Inhalten brauchen eine Freigabe“** an, Konto ohne Veröffentlichungsrecht ändert einen veröffentlichten, geplanten oder privaten Inhalt (4.5.0) | die Änderung kommt in die Arbeitsfassung, siehe [Freigabepflicht](#freigabepflicht-seit-450) |
+| Zurück auf Entwurf, Einreichen | erlaubt; mit Freigabepflicht nimmt nur einen Inhalt offline, wer veröffentlichen darf |
 
 Admins haben in 365CMS alle Rechte. Solange nur Admins den Admin-Bereich nutzen, wirkt das Vier-Augen-Prinzip deshalb **nur über die Einstellung**. Der Weg über die Rechte (`posts.publish`/`pages.publish`) greift automatisch, sobald andere Rollen Zugang zum Admin-Bereich erhalten.
 
@@ -50,8 +51,28 @@ Seit 4.5.0 lässt sich auch eine Änderung an einem veröffentlichten, geplanten
 - Wurde dasselbe Feld auch in der veröffentlichten Fassung geändert, fragt der Editor nach. Beim Freigeben kann nur der Text der Arbeitsfassung gelten. Soll der veröffentlichte bleiben, gib die Änderung zurück.
 - Solange die Änderung in Prüfung ist, lässt sie sich nicht an der Freigabe vorbei veröffentlichen, nur zurückziehen oder verwerfen. Speichert ein Konto ohne Veröffentlichungsrecht die Arbeitsfassung mit der Schaltfläche, ist die Einreichung zurückgezogen; die Meldung sagt es. Automatisches Speichern lässt sie stehen.
 - Der Vergleich nennt für eigene Felder einer anderen Rolle nur, dass es weitere Änderungen gibt, nicht Feld oder Wert.
-- **Aktualisieren** wirkt weiter sofort. Eine Pflicht zur Freigabe von Änderungen gibt es nicht.
+- **Aktualisieren** wirkt weiter sofort, außer die [Freigabepflicht](#freigabepflicht-seit-450) gilt und das Konto darf nicht veröffentlichen.
 - Wissensdatenbank und Downloads haben keine Freigabe; ihre Arbeitsfassung wird direkt veröffentlicht und das protokolliert.
+
+### Freigabepflicht (seit 4.5.0)
+
+Schalter: *Einstellungen → Beiträge & Sites → Standard beim Speichern → **Änderungen an veröffentlichten Inhalten brauchen eine Freigabe*** (`setting_content_draft_required`). Neuinstallationen schalten ihn ein, nach einem Update ist er aus. Er gilt für Beiträge, Seiten und eigene Einträge samt Sprachfassungen und nur für Konten **ohne** Veröffentlichungsrecht. Wer veröffentlichen darf, arbeitet wie bisher; Admins haben dieses Recht immer.
+
+Ein Konto ohne dieses Recht sieht im Editor **Arbeitsfassung speichern** und **Zur Prüfung einreichen** statt „Aktualisieren“, dazu einen Hinweis. Fenster, die vor dem Einschalten offen waren, speichern ebenfalls in die Arbeitsfassung, und die Meldung sagt es. Außerhalb des Editors gilt:
+
+| Weg | Ohne Veröffentlichungsrecht |
+|---|---|
+| Speichern, Version wiederherstellen, „DE nach EN kopieren“, englische SEO-Angaben, XLIFF auch mit „Auch öffentliche Fassungen ersetzen“ | kommt in die Arbeitsfassung |
+| Speichern über `PostsModule`, `PagesModule`, `ContentEntryService` und `TranslationEditorService`, etwa aus einem Theme oder Plugin | kommt in die Arbeitsfassung, die Antwort enthält `held` |
+| Sammelaktionen für Kategorie, Autorenname und „Als Entwurf“ | veröffentlichte Inhalte bleiben, die Meldung nennt ihre Zahl |
+| SEO-Seiten, SEO-Angaben als CSV | abgelehnt mit Verweis auf den Editor |
+| Import von Paketen und aus WordPress | neue Inhalte als Entwurf, veröffentlichte werden nicht ersetzt oder ergänzt |
+| [Blockvorlagen](BLOCK-TEMPLATES.md) in veröffentlichten Inhalten | lassen sich weder ändern noch löschen; eine Kopie anlegen geht |
+| `PageManager::updatePage()`, `EnglishTextWriter::update()`, `SEOService::saveContentMeta()` | ändern nichts: `false` beziehungsweise eine Ausnahme |
+
+Ausgenommen sind Vorgänge der Verwaltung, die alle Inhalte betreffen: Links ersetzen (mit `manage_settings`), Rechtstexte, Korrektur importierter Slugs und Adresswechsel der Website, das Löschen von Kategorien und Schlagwörtern, Verweise nach dem Umbenennen von Medien sowie der Ablauf im Cron. Links, Rechtstexte und Adressen stehen im Audit-Log. Der Papierkorb folgt weiter dem Löschrecht.
+
+**Nur ein Konto darf freigeben:** Eigene Änderungen veröffentlicht es wie bisher selbst. Hat es an einer eingereichten Änderung mitgearbeitet oder gehört ihm der Inhalt, kann es sie nicht freigeben. Gibt es niemanden sonst, bekommt es trotzdem die Mitteilung, und der Hinweis im Editor nennt den Weg: Einreichung zurückziehen, dann selbst veröffentlichen.
 
 ### Listen, Dashboard, Menü
 
@@ -69,7 +90,7 @@ Seit 4.5.0 lässt sich auch eine Änderung an einem veröffentlichten, geplanten
 | Eingereicht | alle aktiven Konten, die den Inhaltstyp freigeben dürften: ohne Autor und einreichende Person | In-App-Hinweis + Mail (Mail-Warteschlange, Quelle `content_workflow`) |
 | Freigegeben, Zurückgegeben | Autor und einreichende Person: ohne die handelnde Person | wie oben |
 
-Die Mail enthält Titel, Kommentar und den Link in den Editor. Für eingereichte Änderungen (4.5.0) gilt dasselbe; wer an der Arbeitsfassung mitgearbeitet hat, bekommt keine Bitte um Prüfung.
+Die Mail enthält Titel, Kommentar und den Link in den Editor. Für eingereichte Änderungen (4.5.0) gilt dasselbe; wer an der Arbeitsfassung mitgearbeitet hat, bekommt keine Bitte um Prüfung, außer nur Beteiligte dürften veröffentlichen.
 
 ### Vorschau-Link
 
@@ -86,8 +107,8 @@ Mit 4.1.0 werden `posts.publish` und `pages.publish` erstmals geprüft. Damit ni
 
 ### Grenzen
 
-- Import (*Inhalte & Daten*) übernimmt den Status der Datei unverändert; „Als Entwurf importieren“ verhindert veröffentlichte Importe.
-- Änderungen an bereits veröffentlichten Inhalten brauchen keine Freigabe; seit 4.5.0 kannst du sie freiwillig prüfen lassen. Was sich geändert hat, zeigen die Revisionen.
+- Import (*Inhalte & Daten*) übernimmt den Status der Datei unverändert, außer die Freigabepflicht gilt für das Konto; „Als Entwurf importieren“ verhindert veröffentlichte Importe.
+- Ohne [Freigabepflicht](#freigabepflicht-seit-450) brauchen Änderungen an bereits veröffentlichten Inhalten keine Freigabe; seit 4.5.0 kannst du sie freiwillig prüfen lassen. Was sich geändert hat, zeigen die Revisionen.
 - Downloads, Wissensdatenbank und Newsletter haben keinen Freigabe-Ablauf.
 
 ### Technik
@@ -97,6 +118,7 @@ Mit 4.1.0 werden `posts.publish` und `pages.publish` erstmals geprüft. Damit ni
 | `CMS\Services\Content\ContentStatus` | Statuswerte, Bezeichnungen, Badges, „ist Veröffentlichung?“ |
 | `CMS\Services\Content\ContentWorkflow` | `canPublish()`, `resolveSaveStatus()`, `submit()`, `approve()`, `returnToAuthor()`, `addComment()`, `history()`, `pendingItems()`, Vorschau-Links, `migrateCapabilities()` |
 | `CMS\Services\Content\Drafts\ContentDraftService` | `submit()`, `approve()`, `returnToAuthor()`, `withdraw()` für Arbeitsfassungen (4.5.0) |
+| `CMS\Services\Content\Approval\PublishGate` | Freigaberecht und Freigabepflicht (4.5.0): `isActive()`, `holdsBack()`, `heldIds()`, `holdsNew()` |
 | `FeatureHooks\ContentWorkflowHooks` | Badges, Aufräumen der Vorschau-Links |
 | Tabellen | `cms_content_workflow_events`, `cms_content_preview_links` ([DATABASE-SCHEMA.md](../../core/DATABASE-SCHEMA.md)) |
 | Hooks | `cms_content_submitted`, `cms_content_approved`, `cms_content_returned`, `cms_content_withdrawn`; für Arbeitsfassungen `cms_content_draft_submitted`, `_approved`, `_returned`, `_withdrawn` ([HOOKS-REFERENCE.md](../../core/HOOKS-REFERENCE.md)) |

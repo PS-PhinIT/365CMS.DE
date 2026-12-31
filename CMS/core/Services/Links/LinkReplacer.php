@@ -15,12 +15,15 @@ declare(strict_types=1);
 namespace CMS\Services\Links;
 
 use CMS\AuditLogger;
+use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\Translation\TranslationEditorService;
@@ -111,8 +114,15 @@ final class LinkReplacer
         $replaced = 0;
         $contents = 0;
         $failed = [];
+        $held = 0;
+        // Tote Links ersetzen darf auch ohne Freigabe, wer die Website verwaltet; der Vorgang steht im Protokoll.
+        $manages = Auth::instance()->hasCapability('manage_settings');
         foreach ($this->sourcesOf($targetId) as [$type, $id, $usages]) {
             if (!isset(LinkSources::REPLACEABLE[$type])) {
+                continue;
+            }
+            if (!$manages && $type !== 'reusable_block' && PublishGate::instance()->heldIds($type, [$id]) !== []) {
+                $held++;
                 continue;
             }
             // Dieselben Sperren wie Speichern und Veröffentlichen: Gelesen und geschrieben wird ohne fremde Änderung dazwischen.
@@ -145,6 +155,9 @@ final class LinkReplacer
         if ($contents + $drafts > 0) {
             AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'seo.links.replaced', 'Link in Inhalten ersetzt.', 'link', $targetId, ['from' => $target['url'], 'to' => $newUrl, 'contents' => $contents, 'links' => $replaced, 'drafts' => $drafts, 'user_id' => $userId]);
         }
+        if ($held > 0 && $contents + $drafts === 0 && $failed === []) {
+            return ['success' => false, 'error' => ContentDraftService::heldNote($held)];
+        }
         if ($failed !== []) {
             return ['success' => false, 'error' => sprintf('In %d Inhalten ersetzt. Nicht gespeichert: %s.', $contents, implode(', ', array_slice($failed, 0, 5)))];
         }
@@ -154,6 +167,7 @@ final class LinkReplacer
             1 => 'Auch in einer Arbeitsfassung ersetzt.',
             default => sprintf('Auch in %d Arbeitsfassungen ersetzt.', $drafts),
         };
+        $draftNote = trim($draftNote . ' ' . ContentDraftService::heldNote($held));
 
         return match (true) {
             $contents + $drafts === 0 => ['success' => false, 'error' => 'In Beiträgen, Seiten, Einträgen und Vorlagen kommt dieser Link nicht mehr vor.'],

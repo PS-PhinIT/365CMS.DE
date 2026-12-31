@@ -11,6 +11,8 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\ContentEditPermission;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 
 if (!defined('ABSPATH')) {
@@ -161,11 +163,19 @@ class PageManager
     
     /**
      * Update Page
+     *
+     * @return bool false auch dann, wenn die Seite veröffentlicht ist und das angemeldete Konto Änderungen freigeben lassen muss (4.5.0)
      */
     public function updatePage(int $id, array $data): bool
     {
         $currentPage = $this->getPage($id);
         if ($currentPage === null) {
+            return false;
+        }
+        $userId = ContentEditPermission::currentUserId();
+        if (PublishGate::instance()->holdsBack('page', (string) ($currentPage['status'] ?? ''), $userId, (int) ($currentPage['author_id'] ?? 0))) {
+            Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Das Konto darf veröffentlichte Seiten nur über die Arbeitsfassung ändern.', ['page_id' => $id, 'user_id' => $userId]);
+
             return false;
         }
 

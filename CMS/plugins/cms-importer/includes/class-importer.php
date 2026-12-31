@@ -303,6 +303,7 @@ class CMS_Importer_Service
     public const SEO_BACKUP_OPTION = 'cms_importer_seo_backup';
 
     private const REASON_OTHER_SOURCE = 'Slug bereits durch eine andere WordPress-Website belegt';
+    private const REASON_APPROVAL = 'Veröffentlicht, Änderungen brauchen eine Freigabe: bitte die englische Fassung im Editor als Arbeitsfassung eintragen';
 
     /** Status-Mapping WP → CMS */
     private const STATUS_MAP = [

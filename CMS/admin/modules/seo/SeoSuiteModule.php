@@ -10,6 +10,8 @@ use CMS\AuditLogger;
 use CMS\Services\AnalyticsService;
 use CMS\Services\CsvExchange;
 use CMS\Services\IndexingService;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Links\InternalLinkAdvisor;
 use CMS\Services\Links\LinkCheckService;
@@ -924,6 +926,11 @@ final class SeoSuiteModule
 		$id = (int)($post['content_id'] ?? 0);
 		if (!in_array($contentType, ['page', 'post'], true) || $id <= 0) {
 			return ['success' => false, 'error' => 'Ungültiger Inhalt für das SEO-Audit.'];
+		}
+		// Freigabepflicht (4.5.0): Diese Seite schreibt sofort in die veröffentlichte Fassung.
+		$refused = ContentDraftService::getInstance()->refusal(new DraftKey($contentType, $id), \CMS\Services\ContentEditPermission::currentUserId());
+		if ($refused !== null) {
+			return $refused;
 		}
 
 		foreach (['canonical_url' => ['Canonical-URL', false], 'og_image' => ['OG-Bild', true], 'twitter_image' => ['Twitter-Bild', true]] as $field => [$label, $allowRelative]) {

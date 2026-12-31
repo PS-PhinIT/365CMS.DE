@@ -1276,7 +1276,12 @@ final class ContentWorkflow
             ) ?: [];
             $ids = self::recipientIds($action, $type, $users, $this->roleCan, $actorId, $authorId, $submitterId);
             // Mitbearbeiter dürfen die Fassung nicht freigeben; eine Bitte um Prüfung ginge ins Leere.
-            $ids = $draft !== null && in_array($action, [self::ACTION_SUBMITTED, self::ACTION_WITHDRAWN], true) ? array_values(array_diff($ids, $draft['editors'])) : $ids;
+            $review = $draft !== null && in_array($action, [self::ACTION_SUBMITTED, self::ACTION_WITHDRAWN], true);
+            $ids = $review ? array_values(array_diff($ids, $draft['editors'])) : $ids;
+            if ($review && $ids === []) {
+                // Freigeben könnten nur Beteiligte: Wer das Recht hat, veröffentlicht die Änderung dann selbst und muss davon wissen.
+                $ids = array_values(array_diff(self::recipientIds($action, $type, $users, $this->roleCan, $actorId, 0, 0), [$actorId]));
+            }
             if ($ids === []) {
                 return;
             }
@@ -1308,6 +1313,18 @@ final class ContentWorkflow
         } catch (\Throwable $e) {
             $this->logWarning('Benachrichtigung zum Freigabe-Ablauf fehlgeschlagen.', $e);
         }
+    }
+
+    /**
+     * Gibt es ein aktives Konto mit Freigaberecht außer den genannten?
+     *
+     * @param list<int> $involved
+     */
+    public function hasReviewer(string $type, array $involved): bool
+    {
+        $users = $this->db->get_results("SELECT id, role FROM {$this->prefix}users WHERE status = 'active'") ?: [];
+
+        return array_diff(self::recipientIds(self::ACTION_SUBMITTED, $type, $users, $this->roleCan, 0, 0, 0), $involved) !== [];
     }
 
     /**
