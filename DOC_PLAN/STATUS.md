@@ -143,7 +143,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] Entscheidungen für 4.5.0: Freigabepflicht und Downloads (D45-51, D45-52, 30.12.2026).
 - [x] Voreinstellungen für den Block-Editor unter Einstellungen → Inhalte; neue Links stehen auf „Folgen“ (4.5.0, 31.12.2026).
 - [x] Offene Fragen zu 4.5.1 bis 4.5.3 beantwortet (D45-58 bis D45-65, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
-- [ ] Drei offene Fragen zu 4.5.4 beantworten ([v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md#offen-für-den-betreiber)); Empfehlungen stehen dabei.
+- [x] Offene Fragen zu 4.5.4 beantwortet (D45-82 bis D45-84, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
 - [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.3 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
 - [x] Bilder für Downloads und Abgleich mit öffentlichen Repositorys auf GitHub als 4.5.4 eingeplant (V45-BILD, V45-GH, D45-66 bis D45-81, 31.12.2026).
 - [ ] Vor dem Bau von 4.5.4 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
