@@ -158,6 +158,7 @@ function cms_admin_settings_action_handlers(SettingsModule $module): array
 {
     return [
         'save' => static fn (array $post): array => $module->saveSettings($post),
+        'reset_editor_defaults' => static fn (array $post): array => $module->resetEditorDefaults(),
         'run_site_url_migration' => static fn (array $post): array => $module->runSiteUrlMigration($post),
         'repair_imported_slugs' => static fn (array $post): array => $module->repairImportedSlugs(),
         'send_test_email' => static fn (array $post): array => $module->sendTestEmail($post),

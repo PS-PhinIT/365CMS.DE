@@ -127,6 +127,13 @@
         }
         var link = document.createElement('a');
         link.setAttribute('href', suggestion.path);
+        // Gleiche Vorauswahl wie im Link-Panel (4.5.0); Vorschläge sind intern und bleiben damit „Folgen“.
+        var rel = window.CmsEditorLinkProperties && typeof window.CmsEditorLinkProperties.defaultRel === 'function'
+            ? window.CmsEditorLinkProperties.defaultRel(suggestion.path)
+            : '';
+        if (rel !== '') {
+            link.setAttribute('rel', rel);
+        }
         link.appendChild(hit.range.extractContents());
         hit.range.insertNode(link);
         // Beim Ausschneiden bleiben leere Hüllen wie <b></b> neben dem Link stehen.

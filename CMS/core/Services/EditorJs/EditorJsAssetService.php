@@ -107,6 +107,10 @@ final class EditorJsAssetService
             }
         }
 
+        // Startwerte der Schnellleiste (4.5.0).
+        $defaults = EditorDefaults::get();
+        $headingLevel = (int) $defaults['editor_heading_level'];
+
         ob_start();
         ?>
         <input type="hidden"
@@ -118,11 +122,11 @@ final class EditorJsAssetService
              id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_wrap"
              data-editorjs-content-width="<?php echo $contentWidth; ?>"
              data-editorjs-content-width-expanded="<?php echo $expandedContentWidth; ?>"
-             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>">
+             data-editorjs-content-padding-x="<?php echo $contentPaddingX; ?>"<?php echo EditorDefaults::clientAttribute(); ?>>
             <div class="editorjs-toolbar" id="<?php echo htmlspecialchars($holderId, ENT_QUOTES); ?>_toolbar" role="toolbar" aria-label="EditorJS Schnellwerkzeuge">
-                <button type="button" data-block="header" data-level="2" title="Überschrift H2" aria-label="Überschrift H2 einfügen">
+                <button type="button" data-block="header" data-level="<?php echo $headingLevel; ?>" title="Überschrift H<?php echo $headingLevel; ?>" aria-label="Überschrift H<?php echo $headingLevel; ?> einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 4v16"/><path d="M7 12h10"/><path d="M17 4v16"/></svg>
-                    <span>H2</span>
+                    <span>H<?php echo $headingLevel; ?></span>
                 </button>
                 <button type="button" data-block="paragraph" title="Textabsatz" aria-label="Textabsatz einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h12"/></svg>
@@ -144,7 +148,7 @@ final class EditorJsAssetService
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="8" height="8" rx="2"/><path d="M14 6h7"/><path d="M14 10h7"/><path d="M3 16h18"/><path d="M3 20h14"/></svg>
                     <span>Bild+Text</span>
                 </button>
-                <button type="button" data-block="imageGallery" data-columns="3" title="Bildergalerie" aria-label="Bildergalerie einfügen">
+                <button type="button" data-block="imageGallery" data-columns="<?php echo (int) $defaults['editor_gallery_columns']; ?>" title="Bildergalerie" aria-label="Bildergalerie einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
                     <span>Galerie</span>
                 </button>
@@ -180,7 +184,7 @@ final class EditorJsAssetService
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
                     <span>Hinweis</span>
                 </button>
-                <button type="button" data-block="alert" data-variant="info" title="Alert" aria-label="Alert-Box einfügen">
+                <button type="button" data-block="alert" data-variant="<?php echo htmlspecialchars((string) $defaults['editor_notice_type'], ENT_QUOTES, 'UTF-8'); ?>" title="Alert" aria-label="Alert-Box einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v12H5.17L4 17.17z"/><path d="M8 8h8"/><path d="M8 12h5"/></svg>
                     <span>Alert</span>
                 </button>
@@ -192,7 +196,7 @@ final class EditorJsAssetService
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/></svg>
                     <span>Trenner</span>
                 </button>
-                <button type="button" data-block="spacer" data-height="40" title="Abstand" aria-label="Abstand einfügen">
+                <button type="button" data-block="spacer" data-height="<?php echo (int) $defaults['editor_spacer_height']; ?>" title="Abstand" aria-label="Abstand einfügen">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M8 7l4-4l4 4"/><path d="M8 17l4 4l4-4"/></svg>
                     <span>Abstand</span>
                 </button>

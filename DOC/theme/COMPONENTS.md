@@ -89,6 +89,10 @@ Ein Theme kann Übersicht und Eintrag eigener Typen ([CONTENT-TYPES.md](../admin
 | `$entries`, `$total`, `$currentPage`, `$totalPages` | `archive.php` | Einträge der Seite (Datenbankzeile in der Sprache, dazu `url`) |
 | `$entry`, `$isPreview` | `single.php` | Eintrag; `content` ist fertiges HTML. Die Helfer für eigene Felder nehmen `$entry` entgegen |
 
+### Abstand zwischen Blöcken
+
+Seit 4.5.0. Ist unter *Seiten & Beiträge → Einstellungen* ein Abstand gewählt, trägt jeder Block (`.editorjs-block`), auch in eingebundenen Vorlagen, Spalten und Akkordeons, eine der Klassen `cms-block-gap--tight` (0,5 rem), `cms-block-gap--normal` (1,1 rem) oder `cms-block-gap--wide` (2,2 rem). Die Regeln stehen in `editorjs-content.css`. Mit „Vorgabe des Themes“ fehlt die Klasse, und das Theme bestimmt den Abstand wie bisher.
+
 ### Kennzeichnung „Anzeige“
 
 Seit 4.3.5 ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)). Kernhelfer für jedes Theme (`CMS/includes/functions/sponsored-content.php`):

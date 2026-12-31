@@ -155,6 +155,20 @@ final class EditorJsHtmlSanitizer
         return in_array($scheme, $allowedSchemes, true) ? $url : '';
     }
 
+    /**
+     * Ziel eines Buttons: vollständige Adresse oder Weg auf der eigenen Website (`/kontakt`, `#anker`). Eine Angabe wie
+     * `//host` oder `/\host` zeigt auf einen fremden Server und bleibt gesperrt.
+     */
+    public static function sanitizeButtonUrl(string $url): string
+    {
+        $url = trim($url);
+        if (preg_match('~^(?:/(?![/\\\\])|#)[^\s<>"\'\\\\\x00-\x1F]*$~D', $url) === 1) {
+            return $url;
+        }
+
+        return self::sanitizeUrl($url, ['http', 'https', 'mailto', 'tel'], false);
+    }
+
     public static function plainText(string $value): string
     {
         return trim(strip_tags($value));

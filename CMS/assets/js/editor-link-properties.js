@@ -29,8 +29,6 @@
     var HOVER_OPEN_DELAY = 300;
     var HOVER_CLOSE_DELAY = 200;
     var SEO_TOKENS = ['nofollow', 'sponsored', 'ugc'];
-    /** Vorauswahl für neue Links (4.5.0), im Panel abwählbar; vorhandene Links behalten ihre Werte. */
-    var NEW_LINK_TOKENS = ['nofollow'];
     var BLANK_TOKENS = ['noopener', 'noreferrer'];
     var ADVANCED_TOKENS = ['noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
     var FALLBACK_ALLOWED_REL = ['nofollow', 'sponsored', 'ugc', 'noopener', 'noreferrer', 'external', 'author', 'bookmark', 'license', 'tag'];
@@ -56,6 +54,10 @@
     var SHORTCUT_LABEL = IS_MAC ? 'Cmd+K' : 'Strg+K';
     var instanceCounter = 0;
     var controllers = [];
+    /** Links der letzten Kopie aus einem Editor (4.5.0), im Browser geteilt, damit auch ein anderer Beitrag sie wiedererkennt. */
+    var OWN_COPY_KEY = 'cmsEditorCopiedLinks';
+    var OWN_COPY_MAX_AGE = 86400000;
+    var ownCopy = { time: 0, links: [] };
 
     function linkRelConfig() {
         var shared = window.CmsEditorLinkRel && typeof window.CmsEditorLinkRel === 'object' ? window.CmsEditorLinkRel : null;
@@ -149,6 +151,10 @@
         return sanitizeUrl(url) !== '';
     }
 
+    function comparableText(value) {
+        return String(value || '').replace(/\s+/g, ' ').trim();
+    }
+
     function relTokens(value) {
         var tokens = [];
 
@@ -183,6 +189,64 @@
         return hosts;
     }
 
+    /** Eigene Domain für die Vorauswahl (4.5.0): mit und ohne `www.` dieselbe Website. Die Ausgaberegel LinkRelPolicy bleibt strenger. */
+    function isOwnHost(host) {
+        var bare = function (name) {
+            return name.replace(/^www\./, '');
+        };
+
+        return siteHosts().map(bare).indexOf(bare(host)) !== -1;
+    }
+
+    /**
+     * Kennung eines kopierten Links aus vollständiger Adresse und Linktext. Nur der Hashwert wird gespeichert, damit im Browser
+     * keine Texte aus unveröffentlichten Beiträgen zurückbleiben.
+     */
+    function copyKey(href, text) {
+        var source;
+        var hash = 0x811c9dc5;
+        var index;
+
+        try {
+            source = new URL(href, window.location.href).href;
+        } catch (_error) {
+            source = String(href);
+        }
+        source += '\n' + comparableText(text);
+        for (index = 0; index < source.length; index += 1) {
+            hash = Math.imul(hash ^ source.charCodeAt(index), 0x01000193);
+        }
+
+        return (hash >>> 0).toString(36) + '-' + source.length;
+    }
+
+    function rememberCopy(links) {
+        ownCopy = { time: Date.now(), links: links };
+        try {
+            window.localStorage.setItem(OWN_COPY_KEY, JSON.stringify(ownCopy));
+        } catch (_error) {
+            // Ohne Speicher gilt die Kopie nur auf dieser Seite.
+        }
+    }
+
+    /** Zuletzt kopierte Links, höchstens einen Tag alt: [{ key, rel, target }]. */
+    function copiedLinks() {
+        var stored = null;
+
+        try {
+            stored = JSON.parse(window.localStorage.getItem(OWN_COPY_KEY) || 'null');
+        } catch (_error) {
+            stored = null;
+        }
+        if (!stored || !Array.isArray(stored.links) || !(stored.time >= ownCopy.time)) {
+            stored = ownCopy;
+        }
+
+        return Date.now() - stored.time < OWN_COPY_MAX_AGE ? stored.links.filter(function (entry) {
+            return entry && typeof entry === 'object';
+        }) : [];
+    }
+
     /**
      * Art des Links für die Anzeige (keine Sicherheitsentscheidung; verbindlich ist LinkRelPolicy::isExternal beim Rendern).
      * Protokollrelative Adressen gelten wie dort als extern, wenn der Host fremd ist.
@@ -214,6 +278,78 @@
         }
 
         return siteHosts().indexOf(String(parsed.hostname || '').toLowerCase()) === -1 ? 'external' : 'internal';
+    }
+
+    /**
+     * Voreinstellungen aus „Beiträge & Sites“ (4.5.0, EditorDefaults::clientAttribute()); ohne Attribut die Werkseinstellung.
+     */
+    function editorDefaults() {
+        var node = document.querySelector('[data-cms-editor-defaults]');
+        var data = {};
+
+        try {
+            data = node ? JSON.parse(node.getAttribute('data-cms-editor-defaults')) || {} : {};
+        } catch (_error) {
+            data = {};
+        }
+
+        return {
+            rel: SEO_TOKENS.indexOf(data.rel) !== -1 ? data.rel : '',
+            sponsored: Array.isArray(data.sponsored) ? data.sponsored : [],
+            untrusted: Array.isArray(data.untrusted) ? data.untrusted : [],
+            newTab: data.newTab !== false,
+            gap: ['tight', 'normal', 'wide'].indexOf(data.gap) !== -1 ? data.gap : '',
+            blocks: data.blocks && typeof data.blocks === 'object' ? data.blocks : {}
+        };
+    }
+
+    /** Host einer fremden Adresse; '' für die eigene Website (mit und ohne `www.`), E-Mail, Telefon und Sprungmarken. */
+    function foreignHost(href) {
+        var host = '';
+
+        if (linkScope(href) !== 'external') {
+            return '';
+        }
+        try {
+            host = String(new URL(String(href).replace(/[\t\r\n]/g, '').trim(), window.location.href).hostname || '').toLowerCase().replace(/\.$/, '');
+        } catch (_error) {
+            return '';
+        }
+
+        return isOwnHost(host) ? '' : host;
+    }
+
+    /** Werte, die eine Domainliste der Voreinstellungen für diese Adresse verlangt; Unterdomains zählen mit. */
+    function listedTokens(href, defaults) {
+        var host = foreignHost(href);
+        var listed = function (domains) {
+            return domains.some(function (domain) {
+                return host === domain || host.slice(-domain.length - 1) === '.' + domain;
+            });
+        };
+
+        if (host === '') {
+            return [];
+        }
+
+        return SEO_TOKENS.filter(function (token) {
+            return (token === 'sponsored' && listed(defaults.sponsored)) || (token === 'nofollow' && listed(defaults.untrusted));
+        });
+    }
+
+    /**
+     * Vorauswahl für neue Links (4.5.0): intern, E-Mail, Telefon und Sprungmarken immer „Folgen“, sonst Domainlisten vor der
+     * allgemeinen Vorgabe. Vorhandene Links behalten ihre Werte.
+     */
+    function defaultTokens(href) {
+        var defaults = editorDefaults();
+        var tokens = listedTokens(href, defaults);
+
+        if (tokens.length === 0 && defaults.rel !== '' && foreignHost(href) !== '') {
+            tokens = [defaults.rel];
+        }
+
+        return tokens;
     }
 
     var SCOPE_LABELS = {
@@ -265,6 +401,9 @@
             editable: null,
             range: null,
             originalTokens: [],
+            // Eigene Wahl der Person: Danach führt eine geänderte Adresse Beziehung bzw. Ziel nicht mehr nach.
+            relTouched: false,
+            blankTouched: false,
             hintLink: null,
             openTimer: null,
             closeTimer: null,
@@ -379,6 +518,7 @@
                 button.setAttribute('data-preset', preset.key);
                 button.setAttribute('aria-pressed', 'false');
                 button.addEventListener('click', function () {
+                    state.relTouched = true;
                     SEO_TOKENS.forEach(function (token) {
                         seoChecks[token].input.checked = preset.tokens.indexOf(token) !== -1;
                     });
@@ -432,9 +572,15 @@
             panel.appendChild(actions);
 
             url.addEventListener('input', refresh);
-            blank.input.addEventListener('change', refresh);
+            blank.input.addEventListener('change', function () {
+                state.blankTouched = true;
+                refresh();
+            });
             Object.keys(seoChecks).forEach(function (token) {
-                seoChecks[token].input.addEventListener('change', refresh);
+                seoChecks[token].input.addEventListener('change', function () {
+                    state.relTouched = true;
+                    refresh();
+                });
             });
             Object.keys(advancedChecks).forEach(function (token) {
                 advancedChecks[token].input.addEventListener('change', refresh);
@@ -613,10 +759,17 @@
             var value = completeUrl(ui.url.value);
             var valid = isAcceptableUrl(value, sanitizeUrl);
             var scope = linkScope(valid ? sanitizeUrl(value) : '');
-            var blankTarget = ui.blank.checked;
-            var selected = SEO_TOKENS.filter(function (token) { return ui.seo[token].input.checked; });
+            var blankTarget;
+            var selected;
+            var listed;
             var messages = [];
             var unknown = state.originalTokens.filter(function (token) { return allowed.indexOf(token) === -1; });
+
+            if (!state.link) {
+                applyNewLinkDefaults(value, scope);
+            }
+            blankTarget = ui.blank.checked;
+            selected = SEO_TOKENS.filter(function (token) { return ui.seo[token].input.checked; });
 
             ui.url.setAttribute('aria-invalid', valid ? 'false' : 'true');
             ui.url.classList.toggle('is-invalid', !valid);
@@ -657,6 +810,10 @@
             if (scope === 'internal' && (selected.indexOf('nofollow') !== -1 || selected.indexOf('sponsored') !== -1)) {
                 messages.push('Hinweis: „nofollow“ oder „sponsored“ an einem internen Link schwächt die interne Verlinkung.');
             }
+            listed = listedTokens(valid ? sanitizeUrl(value) : '', editorDefaults());
+            if (listed.length > 0 && listed.some(function (token) { return selected.indexOf(token) === -1; })) {
+                messages.push('Hinweis: Diese Domain steht in den Voreinstellungen als „' + (listed.indexOf('sponsored') !== -1 ? 'Bezahlt / Werbung' : 'Nicht folgen') + '“.');
+            }
             if (unknown.length > 0) {
                 messages.push('Wird beim Speichern entfernt (nicht erlaubt): ' + unknown.join(', ') + '.');
             }
@@ -668,18 +825,35 @@
             }
         }
 
+        /** Vorauswahl eines neuen Links; ohne brauchbare Adresse zeigt das Panel die Vorgabe für externe Links. */
+        function applyNewLinkDefaults(value, scope) {
+            var defaults = editorDefaults();
+            var tokens = scope === 'none' ? (defaults.rel === '' ? [] : [defaults.rel]) : defaultTokens(value);
+
+            if (!state.relTouched) {
+                SEO_TOKENS.forEach(function (token) {
+                    ui.seo[token].input.checked = tokens.indexOf(token) !== -1;
+                });
+            }
+            if (!state.blankTouched && !defaults.newTab) {
+                ui.blank.checked = false;
+            }
+        }
+
         function fillFromLink(link) {
             var target = String(link ? link.getAttribute('target') || '' : '').toLowerCase();
             var href = link ? String(link.getAttribute('href') || '') : '';
             var linkText = link ? String(link.textContent || '').replace(/\s+/g, ' ').trim() : '';
 
             state.originalTokens = link ? relTokens(link.getAttribute('rel')) : [];
+            state.relTouched = false;
+            state.blankTouched = false;
             ui.url.value = link ? href : 'https://';
             ui.title.value = link ? String(link.getAttribute('title') || '') : '';
             // Ohne ausdrückliches Ziel öffnen http(s)-Links nach dem Speichern in einem neuen Tab (Sanitizer); das Panel zeigt das an.
             ui.blank.checked = target === '_blank' || (target === '' && /^https?:\/\//i.test(href)) || (!link);
             SEO_TOKENS.forEach(function (token) {
-                ui.seo[token].input.checked = (link ? state.originalTokens : NEW_LINK_TOKENS).indexOf(token) !== -1;
+                ui.seo[token].input.checked = state.originalTokens.indexOf(token) !== -1;
             });
             Object.keys(ui.advanced).forEach(function (token) {
                 ui.advanced[token].input.checked = state.originalTokens.indexOf(token) !== -1;
@@ -1137,6 +1311,142 @@
             closePanel(false);
         }
 
+        /** Von der Auswahl erfasster Text eines Links; '' außerhalb der Auswahl. */
+        function selectedLinkText(link, range) {
+            var part;
+
+            if (!range.intersectsNode(link)) {
+                return '';
+            }
+            part = document.createRange();
+            part.selectNodeContents(link);
+            if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) {
+                part.setStart(range.startContainer, range.startOffset);
+            }
+            if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
+                part.setEnd(range.endContainer, range.endOffset);
+            }
+
+            return part.toString();
+        }
+
+        /**
+         * Beim Kopieren und Ausschneiden Beziehung und Ziel der Links merken (4.5.0): Editor.js legt markierte Blöcke ohne beides in
+         * die Zwischenablage, und einem Link ohne Angabe sieht man nicht an, ob „Folgen“ gewählt wurde. Am Dokument, weil bei
+         * markierten Blöcken der Fokus außerhalb des Editors liegen kann.
+         */
+        function handleCopy() {
+            var selection = window.getSelection ? window.getSelection() : null;
+            var range = selection && selection.rangeCount > 0 && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+            var blocks = holder.querySelectorAll('.ce-block--selected');
+            var links = [];
+
+            if (blocks.length === 0 && (!range || !range.intersectsNode(holder))) {
+                return;
+            }
+            Array.prototype.slice.call(holder.querySelectorAll('a[href]')).forEach(function (link) {
+                var href = link.getAttribute('href') || '';
+                var text = blocks.length === 0 ? selectedLinkText(link, range) : (link.closest('.ce-block--selected') ? link.textContent : '');
+
+                if (comparableText(text) === '' || !findEditable(link, holder)) {
+                    return;
+                }
+                links.push({
+                    key: copyKey(href, text),
+                    rel: relTokens(link.getAttribute('rel')).join(' '),
+                    // Ein relativer Link ohne Ziel öffnet im selben Tab, wird beim Kopieren aber zur vollständigen Adresse.
+                    target: link.getAttribute('target') || (/^(?:https?:)?\/\//i.test(href) ? '' : '_self')
+                });
+            });
+            rememberCopy(links);
+        }
+
+        /**
+         * Eingefügte Links (4.5.0) sind neue Links: Ohne eigene Angabe (`nofollow`, `sponsored`, `ugc`) in der Quelle bekommen sie die
+         * Vorauswahl ihrer Adresse. Links einer Kopie aus dem Editor behalten Beziehung und Ziel. Editor.js setzt Blöcke zeitversetzt ein, daher mehrere Durchgänge.
+         */
+        function handlePaste(event) {
+            var data = event.clipboardData || null;
+            var html = data && typeof data.getData === 'function' ? data.getData('text/html') : '';
+            var text = data && typeof data.getData === 'function' ? data.getData('text/plain') : '';
+            var known = Array.prototype.slice.call(holder.querySelectorAll('a[href]'));
+            var copied = copiedLinks();
+            var pasted = {};
+
+            if (!/<a\s/i.test(html) || text.indexOf('CMS_EDITORJS_BLOCKS_V1:') === 0) {
+                return;
+            }
+            if (window.CmsEditorLinkRel && typeof window.CmsEditorLinkRel.linksIn === 'function') {
+                window.CmsEditorLinkRel.linksIn(html).forEach(function (link) {
+                    // Wert: Die Quelle nennt selbst ein Ziel (`target`).
+                    pasted[sanitizeUrl(link.href)] = link.hasTarget;
+                });
+            }
+            [0, 120, 600].forEach(function (delay) {
+                window.setTimeout(function () {
+                    applyPasteDefaults(known, pasted, copied);
+                }, delay);
+            });
+        }
+
+        function applyPasteDefaults(known, pasted, copied) {
+            var openInTab = editorDefaults().newTab;
+
+            Array.prototype.slice.call(holder.querySelectorAll('a[href]')).forEach(function (link) {
+                var href = sanitizeUrl(link.getAttribute('href'));
+                var tokens = relTokens(link.getAttribute('rel'));
+                var rel = tokens.join(' ');
+                var isWeb = /^(?:https?:)?\/\//i.test(href);
+                var target = link.getAttribute('target') || '';
+                var editable = findEditable(link, holder);
+                var defaults;
+                var original;
+                var changed;
+
+                if (known.indexOf(link) !== -1 || !editable || !Object.prototype.hasOwnProperty.call(pasted, href)) {
+                    return;
+                }
+                known.push(link);
+                original = copied.filter(function (entry) { return entry.key === copyKey(href, link.textContent); })[0] || null;
+                if (!tokens.some(function (token) { return SEO_TOKENS.indexOf(token) !== -1; })) {
+                    defaults = original
+                        ? relTokens(original.rel).filter(function (token) { return allowed.indexOf(token) !== -1; })
+                        : defaultTokens(href);
+                    tokens = defaults.concat(tokens.filter(function (token) { return defaults.indexOf(token) === -1; }));
+                }
+                // Der Sanitizer setzt für http(s) ohne Ziel `_blank` samt `noopener noreferrer`, auch bei Adressen der eigenen Website.
+                if (isWeb && original && ['_blank', '_self'].indexOf(original.target) !== -1) {
+                    target = original.target;
+                } else if (isWeb && !original && !openInTab && !pasted[href]) {
+                    target = '_self';
+                }
+                changed = target !== (link.getAttribute('target') || '');
+                if (changed) {
+                    link.setAttribute('target', target);
+                    if (target === '_self') {
+                        tokens = tokens.filter(function (token) {
+                            return BLANK_TOKENS.indexOf(token) === -1 || (original && relTokens(original.rel).indexOf(token) !== -1);
+                        });
+                    }
+                }
+                if (target === '_blank') {
+                    tokens = tokens.concat(BLANK_TOKENS.filter(function (token) { return tokens.indexOf(token) === -1; }));
+                }
+                changed = changed || tokens.join(' ') !== rel;
+                if (changed && tokens.length > 0) {
+                    link.setAttribute('rel', tokens.join(' '));
+                } else if (changed) {
+                    link.removeAttribute('rel');
+                }
+                if (changed) {
+                    notifyChanged(editable);
+                }
+            });
+        }
+
+        document.addEventListener('copy', handleCopy, true);
+        document.addEventListener('cut', handleCopy, true);
+        holder.addEventListener('paste', handlePaste, true);
         holder.addEventListener('pointerover', handlePointerType, true);
         holder.addEventListener('pointerdown', handlePointerType, true);
         holder.addEventListener('mouseover', handleMouseover);
@@ -1182,6 +1492,9 @@
                 hideHint();
                 clearTimer('openTimer');
                 clearTimer('closeTimer');
+                document.removeEventListener('copy', handleCopy, true);
+                document.removeEventListener('cut', handleCopy, true);
+                holder.removeEventListener('paste', handlePaste, true);
                 holder.removeEventListener('pointerover', handlePointerType, true);
                 holder.removeEventListener('pointerdown', handlePointerType, true);
                 holder.removeEventListener('mouseover', handleMouseover);
@@ -1324,6 +1637,11 @@
         openForRange: openForRange,
         openForLink: openForLink,
         linkScope: linkScope,
+        // Voreinstellungen (4.5.0): defaults() für die Editor-Skripte, defaultRel(href) als Vorauswahl eines neuen Links.
+        defaults: editorDefaults,
+        defaultRel: function (href) {
+            return defaultTokens(completeUrl(href)).join(' ');
+        },
         completeUrl: completeUrl,
         // Bereinigung, die das Panel beim Übernehmen anwendet (geteilte Regel aus editor-init.js, sonst der Rückfall).
         sanitizeUrl: function (value) {
