@@ -69,6 +69,25 @@ T::run('Einreichen ohne eigene Änderung', static function () use ($arten, $neu,
     }
 });
 
+T::run('Einreichen und beim Widerspruch den veröffentlichten Text behalten', static function () use ($arten, $neu, $oeffne, $pdo, $tabelle, $fassung, $clara, $frei): void {
+    // `content_untouched` setzt im Browser der Editor, wenn niemand den Text bearbeitet hat.
+    foreach ($arten as $art) {
+        $id = $neu($art);
+        $oeffne($art, $id, $clara)->druecke('Als Arbeitsfassung speichern', ['title' => 'Mein Titel', 'content_untouched' => '1']);
+        [$typ, $sprache] = explode('/', $art . '/');
+        $pdo->exec($sprache !== '' ? "UPDATE cms_content_translations SET title = 'Neuer Stand' WHERE entity_type = '{$typ}' AND entity_id = {$id}" : "UPDATE cms_{$tabelle($art)} SET title = 'Neuer Stand' WHERE id = {$id}");
+        $frei();
+        $c = $oeffne($art, $id, $clara);
+        T::same('Mein Titel', $c->wert('title'), "{$art}: Der Editor zeigt den Widerspruch mit dem eigenen Titel");
+        $c->druecke('Zur Prüfung einreichen', ['draft_choice[title]' => 'published', 'content_untouched' => '1']);
+        T::check(!$c->erledigt && str_contains($c->html, 'Nicht eingereicht. Es gibt keine Änderungen') && $fassung($art, $id) === null, "{$art}: nichts einzureichen", mb_substr($c->text(), 0, 300));
+        T::same('Neuer Stand', $c->wert('title'), "{$art}: Das Formular zeigt den gewählten Text");
+        $c->druecke('Als Arbeitsfassung speichern', ['content_untouched' => '1']);
+        T::check($fassung($art, $id) === null, "{$art}: Erneutes Speichern macht die Auswahl nicht rückgängig");
+        $frei();
+    }
+});
+
 T::run('Freigeben mit eigenen Eingaben', static function () use ($arten, $neu, $oeffne, $fassung, $clara, $bernd, $frei): void {
     foreach ($arten as $art) {
         $id = $neu($art);
@@ -217,7 +236,7 @@ T::run('Abgeschaltete Sprache', static function () use ($neu, $oeffne, $pdo, $si
     T::check(str_contains($folge, 'Sprachen gespeichert.') && preg_match('/In abgeschalteten Sprachen warten noch \d+ Änderungen auf die Freigabe\./', $folge) === 1, 'Abschalten nennt, was noch wartet', $antwort['status'] . ' ' . $antwort['location']);
     [$posts, $pages, $entries, $liste, $sprachen] = $zaehle();
     T::same([false, false, false, false, false], [in_array($ids['post/fr'], $posts, true), in_array($ids['page/fr'], $pages, true), in_array($ids['content_entry/fr'], $entries, true), in_array($ids['post/fr'], $liste, true), in_array('fr', $sprachen, true)], 'abgeschaltet: Zähler, Listen und Dashboard nennen sie nicht');
-    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_content_drafts WHERE locale = 'fr' AND status = 'pending' AND entity_id IN (" . implode(',', $ids) . ')')->fetchColumn(), 'gespeichert bleiben sie');
+    T::same(3, (int) $pdo->query("SELECT COUNT(*) FROM cms_content_drafts WHERE locale = 'fr' AND status = 'pending' AND (entity_type, entity_id) IN (('post', {$ids['post/fr']}), ('page', {$ids['page/fr']}), ('content_entry', {$ids['content_entry/fr']}))")->fetchColumn(), 'gespeichert bleiben sie');
     $site->runPhp('\CMS\Bootstrap::instance(); update_option("content_additional_locales", json_encode(["fr", "it"]));');
     T::check(in_array($ids['page/fr'], $zaehle()[1], true), 'wieder eingeschaltet: warten wieder');
 });

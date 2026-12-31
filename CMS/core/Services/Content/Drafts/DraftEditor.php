@@ -130,9 +130,9 @@ final class DraftEditor
         $draft = $compared['draft'] ?? null;
         $unreadable = $draft === null && ($compared['code'] ?? '') === ContentDraftService::CODE_INVALID;
         $fields = $compared['fields'] ?? $published;
-        // „Gespeichert“ gilt nur, wenn es eine Fassung gibt, die der Editor zeigen kann. Sonst stehen die Eingaben da, und mit ihnen gilt,
-        // was das Fenster gelesen hat.
-        $input = empty($result['draft_stored']) || $draft === null ? $post : null;
+        // „Gespeichert“ gilt nur, wenn der Editor den Stand zeigen kann. Sonst stehen die Eingaben da, und mit ihnen gilt, was das Fenster
+        // gelesen hat. Ohne Unterschied bleibt keine Fassung übrig, der Stand ist dann der veröffentlichte.
+        $input = empty($result['draft_stored']) || $unreadable ? $post : null;
         $input = $input !== null && isset($result['draft_read']) ? [self::FIELD_READ => $result['draft_read']] + $input : $input;
         $asked = $input === null || isset($result['draft_conflicts']) ? $result ?? [] : $this->openQuestions($provider, $key, $input, $fields, $published, $localeSwitch);
         $questions = $asked['draft_conflicts'] ?? [];
@@ -920,7 +920,7 @@ final class DraftEditor
         }
         $draft = $stored['draft'];
         if ($draft === null) {
-            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_read' => self::encodeRead($stored['read']), 'error' => ContentDraftService::text('submit_unchanged')];
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNCHANGED, 'type' => 'info', 'draft_stored' => true, 'error' => ContentDraftService::text('submit_unchanged')];
         }
         if ($stored['unseen'] !== []) {
             return $this->keptUnsubmitted($key, $post, $userId, $typed, ['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('submit_unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
@@ -1286,7 +1286,11 @@ final class DraftEditor
             // Das Ergebnis ist null, wenn die Eingabe gilt oder das Feld fehlt.
             $post = array_replace($post, array_filter([$field => ContentFormFields::untouchedContent($post, $field)], is_string(...)));
         }
-        $draft = $provider !== null && self::text($post, self::FIELD_VERSION) !== '' ? ($state !== null ? ($state['fields'] ?: null) : $this->fields($key, $userId)) : null;
+        $draft = null;
+        if ($provider !== null && self::text($post, self::FIELD_VERSION) !== '') {
+            $compared = $state === null ? $this->drafts->compare($key, $userId) : ['fields' => $state['fields'] ?: null, 'code' => $state['exists'] ? '' : ContentDraftService::CODE_MISSING];
+            $draft = $compared['fields'] ?? ($stored && $compared['code'] === ContentDraftService::CODE_MISSING ? $provider->currentFields($key) : null);
+        }
         if ($draft === null) {
             return [$post, false];
         }
