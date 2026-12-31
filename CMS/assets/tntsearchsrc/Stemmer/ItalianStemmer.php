@@ -182,6 +182,9 @@ class ItalianStemmer implements StemmerInterface
         } elseif (in_array($str[0], self::$consonanti) && in_array($str[1], self::$vocali)) {
             return mb_substr($str, 3);
         }
+
+        // 365CMS: Zahlen, „b2b“ oder Umlaute an zweiter Stelle
+        return '';
     }
 
     private static function returnR1($str)
