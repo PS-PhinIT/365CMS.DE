@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/LiveSite.php';
+require_once dirname(__DIR__) . '/content-drafts/teile.php';
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 
@@ -44,23 +45,7 @@ foreach ([['editor', 'manage_pages', true], ['editor', 'pages.publish', true], [
 $pdo->exec("INSERT INTO cms_custom_field_groups (id, name, slug, target_types_json) VALUES (1000, 'Angaben', 'angaben', '[\"post\",\"page\"]')");
 $pdo->exec("INSERT INTO cms_custom_fields (group_id, name, field_key, type) VALUES (1000, 'Preis', 'preis', 'number'), (1000, 'Hinweis', 'hinweis', 'text')");
 
-$ausgabe = $site->runPhp('require ' . var_export(__DIR__ . '/dienst.php', true) . ';');
-$teile = explode('@@', $ausgabe);
-$pruefungen = json_decode($teile[1] ?? '', true);
-if (T::check(is_array($pruefungen), 'Alle Teile laufen durch', mb_substr($ausgabe, 0, 3000))) {
-    $abschnitte = [];
-    foreach ($pruefungen as [$abschnitt, $ok, $text, $detail]) {
-        $abschnitte[$abschnitt][] = [$ok, $text, $detail];
-    }
-    foreach ($abschnitte as $abschnitt => $eintraege) {
-        T::run($abschnitt, static function () use ($eintraege): void {
-            foreach ($eintraege as [$ok, $text, $detail]) {
-                T::check($ok, $text, $detail);
-            }
-        });
-    }
-    T::check(trim($teile[0]) === '', 'Keine PHP-Meldung', mb_substr($teile[0], 0, 2000));
-}
+Teile::dienst($site, __DIR__ . '/dienst.php');
 
 require __DIR__ . '/editor.php';
 

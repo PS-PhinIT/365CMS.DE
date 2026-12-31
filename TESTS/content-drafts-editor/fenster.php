@@ -6,7 +6,7 @@ declare(strict_types=1);
 /** Ein geöffnetes Editorfenster; ein weiterer Editor braucht nur einen Eintrag in `EDITOREN`. */
 final class Fenster
 {
-    /** Ziel des Formulars, dessen Kennung und Adresse des Editors ohne ID */
+    /** Ziel des Formulars, dessen Kennung und Adresse des Editors ohne ID; „post/fr“ und andere Arten mit Sprache öffnen den Editor der Sprachfassung */
     private const EDITOREN = [
         'post' => ['/admin/posts', 'postForm', '/admin/posts?action=edit&id='], 'page' => ['/admin/pages', 'pageForm', '/admin/pages?action=edit&id='],
         'content_entry' => ['/admin/content-entries?type=notiz', 'entryForm', '/admin/content-entries?type=notiz&action=edit&id='], 'kb_entry' => ['/admin/knowledgebase?section=edit', 'kbEntryForm', '/admin/knowledgebase?section=edit&id='],
@@ -25,8 +25,9 @@ final class Fenster
 
     public function __construct(public readonly int $id, public readonly string $jar, string $sprache = 'de', public readonly string $art = 'post')
     {
-        [$this->seite, $this->formular, $adresse] = self::EDITOREN[$art];
-        $this->lies(self::$site->request($adresse . $id . ($sprache === 'en' ? '&lang=en' : ''), $jar));
+        [$typ, $fassung] = explode('/', $art . '/');
+        [$this->seite, $this->formular, $adresse] = $fassung !== '' ? ['/admin/translations', 'translationForm', "/admin/translations?action=edit&type={$typ}&locale={$fassung}&id="] : self::EDITOREN[$art];
+        $this->lies(self::$site->request($adresse . $id . ($fassung === '' && $sprache === 'en' ? '&lang=en' : ''), $jar));
     }
 
     /** @param array{status: int, body: string, location: string} $antwort */
@@ -49,7 +50,7 @@ final class Fenster
             $name = (string) $feld->getAttribute('name');
             $art = strtolower((string) $feld->getAttribute('type'));
             if ($feld->tagName === 'BUTTON') {
-                if ($art !== 'button' && !$feld->hasAttribute('hidden')) {
+                if ($art !== 'button' && !$feld->hasAttribute('hidden') && $feld->getAttribute('aria-hidden') !== 'true') {
                     $this->knoepfe[] = ['text' => trim((string) preg_replace('/\s+/', ' ', $feld->textContent)), 'name' => $name, 'wert' => (string) $feld->getAttribute('value'), 'stelle' => count($this->felder)];
                 }
             } elseif ($name === '' || in_array($art, ['submit', 'file', 'button'], true) || (in_array($art, ['checkbox', 'radio'], true) && !$feld->hasAttribute('checked'))) {

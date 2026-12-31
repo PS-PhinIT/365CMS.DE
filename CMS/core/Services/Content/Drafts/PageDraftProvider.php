@@ -35,7 +35,7 @@ final class PageDraftProvider extends EditorDraftProvider
     {
         $this->module();
 
-        return \PagesModule::FIELDS;
+        return EnglishSeo::withField(\PagesModule::FIELDS);
     }
 
     public function units(): array

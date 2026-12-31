@@ -181,6 +181,16 @@ abstract class AbstractDraftProvider implements DraftProvider
         return [[CustomFieldService::FIELD_VALUES => $own] + $draft, [CustomFieldService::FIELD_VALUES => $before] + $base];
     }
 
+    /**
+     * Veröffentlichte Werte für das direkte Speichern ohne Arbeitsfassung. Was der Editor nicht zeigt, darf fehlen und spart so Abfragen.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function editorFields(DraftKey $key): ?array
+    {
+        return $this->currentFields($key);
+    }
+
     public function currentVersion(DraftKey $key): string
     {
         $fields = $this->currentFields($key);

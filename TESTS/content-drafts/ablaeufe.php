@@ -14,6 +14,8 @@ declare(strict_types=1);
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Translation\TranslationEditorService;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 
@@ -27,15 +29,21 @@ final class Ablauf
 {
     /**
      * modul: Klasse mit `FIELDS` und `autosave()`, wenn der Editor die Sprachen trennt; texte: Felder je Sprache; gemeinsam: übrige Felder; version: was eine frühere Version mitbringt; termin: Spalte sowie
-     * Tages- und Uhrzeitfeld eines Termins im Formular; auto: speichert der Editor automatisch?
+     * Tages- und Uhrzeitfeld eines Termins im Formular; auto: speichert der Editor automatisch? Eine Sprachfassung hat weder englische noch eigene Felder, keinen Termin und keine Bearbeitungssperre.
      */
     public const ARTEN = [
         'post' => ['modul' => PostsModule::class, 'tabelle' => 'cms_posts', 'texte' => ['title', 'excerpt'], 'gemeinsam' => ['meta_title', 'keywords'], 'version' => ['title', 'excerpt', 'meta_title'], 'termin' => ['published_at', 'publish_date', 'publish_time'], 'auto' => true],
         'page' => ['modul' => PagesModule::class, 'tabelle' => 'cms_pages', 'texte' => ['title', 'slug'], 'gemeinsam' => ['meta_title', 'keywords'], 'version' => ['title', 'meta_title'], 'termin' => ['planned_at', 'planned_date', 'planned_time'], 'auto' => false],
         'content_entry' => ['modul' => null, 'tabelle' => 'cms_content_entries', 'texte' => ['title', 'slug'], 'gemeinsam' => ['title_en', 'excerpt', 'excerpt_en'], 'version' => ['title', 'excerpt_en'], 'termin' => ['published_at', 'published_date', 'published_time'], 'auto' => false],
         'kb_entry' => ['modul' => null, 'tabelle' => 'cms_kb_entries', 'texte' => ['title', 'keyword'], 'gemeinsam' => ['excerpt', 'synonyms', 'tooltip_text'], 'version' => ['title', 'excerpt'], 'termin' => null, 'auto' => false],
+        'post/fr' => self::SPRACHFASSUNG,
+        'page/fr' => self::SPRACHFASSUNG,
+        'content_entry/fr' => self::SPRACHFASSUNG,
+        'kb_entry/en' => ['gemeinsam' => ['meta_title', 'meta_description', 'tooltip_text']] + self::SPRACHFASSUNG,
+        'download/fr' => ['gemeinsam' => ['meta_title', 'meta_description']] + self::SPRACHFASSUNG,
     ];
-    private const GEMEINSAM = ['hinweis', 'preis'];
+    private const SPRACHFASSUNG = ['modul' => null, 'tabelle' => '', 'texte' => ['title', 'slug', 'excerpt'], 'gemeinsam' => ['meta_title', 'meta_description', 'og_title'], 'version' => ['title', 'excerpt', 'meta_title'], 'termin' => null, 'auto' => false];
+    private const EIGENE = ['hinweis', 'preis'];
     private const EINHEIT = ['hinweis' => 'custom_fields', 'preis' => 'custom_fields'];
 
     /** @var array<string, int> wie oft welcher Schritt wie ausging */
@@ -44,6 +52,8 @@ final class Ablauf
     public array $verlauf = [];
     /** @var array{modul: ?class-string, tabelle: string, texte: list<string>, gemeinsam: list<string>, version: list<string>, termin: ?list<string>, auto: bool} */
     private array $art;
+    /** @var list<string> Felder, die in jeder Sprache des Fensters stehen */
+    private array $gemeinsam;
     /** @var list<string> */
     private array $alle;
     private DraftKey $key;
@@ -59,8 +69,10 @@ final class Ablauf
     public function __construct(private readonly \Random\Randomizer $zufall, private readonly ?object $modul, private int $nutzer, string $art, string $slug, private int $nummer)
     {
         $this->art = self::ARTEN[$art];
-        $this->alle = [...$this->art['texte'], ...$this->art['gemeinsam'], ...self::GEMEINSAM, ...$this->englisch()];
-        $this->key = Fassung::inhalt($art, ['slug' => $slug, 'custom_fields_json' => '{"v":1,"fields":{"hinweis":"Alt","preis":1}}']);
+        $fassung = explode('/', $art . '/')[1];
+        $this->key = Fassung::inhalt($art, ['slug' => ($fassung !== '' ? $fassung . '-' : '') . $slug] + ($fassung !== '' ? [] : ['custom_fields_json' => '{"v":1,"fields":{"hinweis":"Alt","preis":1}}']));
+        $this->gemeinsam = [...$this->art['gemeinsam'], ...($fassung !== '' ? [] : self::EIGENE)];
+        $this->alle = [...$this->art['texte'], ...$this->gemeinsam, ...$this->englisch()];
         $this->editor = new DraftEditor();
         $this->merkeOeffentlich();
     }
@@ -114,9 +126,14 @@ final class Ablauf
         }
         if ($art === 'direkt') {
             // Import, Plugin oder ein anderer Weg an der Arbeitsfassung vorbei
-            $feld = [...$this->art['texte'], $this->art['gemeinsam'][0], $this->englisch()[0] ?? $this->art['gemeinsam'][1], 'hinweis', 'preis'][$this->zufall->getInt(0, 5)];
+            $felder = $this->key->locale !== '' ? $this->alle : [...$this->art['texte'], $this->art['gemeinsam'][0], $this->englisch()[0] ?? $this->art['gemeinsam'][1], ...self::EIGENE];
+            $feld = $felder[$this->zufall->getInt(0, count($felder) - 1)];
             $wert = (string) ++$this->nummer;
-            if (isset(self::EINHEIT[$feld])) {
+            if ($this->key->locale !== '') {
+                $zeile = Fassung::zeile($this->key);
+                $zeile = array_replace_recursive(['scope_id' => $zeile['scope_id']] + TranslationEditorService::snapshot($zeile), in_array($feld, $this->art['texte'], true) ? [$feld => $wert] : ['meta' => [$feld => $wert]]);
+                TranslationRepository::getInstance()->save($this->key->type, $this->key->id, $this->key->locale, $zeile);
+            } elseif (isset(self::EINHEIT[$feld])) {
                 $felder = [$feld => $feld === 'preis' ? (int) $wert : $wert] + (json_decode((string) Fassung::zeile($this->key)['custom_fields_json'], true)['fields'] ?? []);
                 Fassung::db()->execute("UPDATE {$this->art['tabelle']} SET custom_fields_json = ? WHERE id = ?", [json_encode(['v' => 1, 'fields' => $felder]), $this->key->id]);
             } else {
@@ -152,7 +169,7 @@ final class Ablauf
         $andere = Fassung::als($konten[1]);
         $this->nutzer = Fassung::als($konten[0]);
         Fassung::db()->execute('UPDATE cms_content_edit_locks SET user_id = 0 WHERE content_type = ? AND content_id = ?', [$this->key->type, $this->key->id]);
-        if ($gesperrt) {
+        if ($gesperrt && $this->key->locale === '') {
             EditLockService::getInstance()->takeOver($this->key->type, $this->key->id, $andere);
             $this->verlauf[] = $konten[1] . ' übernimmt die Bearbeitung';
         }
@@ -170,9 +187,10 @@ final class Ablauf
         $felder = $stand['fields'] !== [] ? $stand['fields'] : ContentDraftService::getInstance()->providerFor($this->key)->currentFields($this->key);
         $zeigt = $this->werte($felder);
         $this->fenster[$i] = [
-            'sprache' => $sprache, 'eigene' => [...($sprache === 'en' ? $this->englisch() : $this->art['texte']), ...$this->art['gemeinsam'], ...self::GEMEINSAM], 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
+            'sprache' => $sprache, 'eigene' => [...($sprache === 'en' ? $this->englisch() : $this->art['texte']), ...$this->gemeinsam], 'felder' => $felder, 'zeigt' => $zeigt, 'basis' => $zeigt, 'stand' => $stand, 'antworten' => [], 'gefragt' => [], 'klick' => '', 'termin' => '', 'termine' => [$this->termin() => true],
             'gesehen' => array_map(static fn (string $wert): array => [$wert => true], $zeigt),
-            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => ContentDraftService::getInstance()->providerFor($this->key)->rowVersion($this->key)],
+            'post' => ['id' => (string) $this->key->id, 'editor_locale' => $sprache, 'edit_session' => bin2hex($this->zufall->getBytes(8)), 'edit_base_version' => $this->art['modul'] !== null ? EditLockService::getInstance()->version($this->key->type, $this->key->id) : ContentDraftService::getInstance()->providerFor($this->key)->rowVersion($this->key)]
+                + ($this->key->locale !== '' ? ['type' => $this->key->type, 'locale' => $this->key->locale, 'status' => 'published'] : []),
         ];
         $this->uebernimm($i, $stand);
         $this->verlauf[] = "F{$i} ({$sprache}) öffnet";
@@ -247,7 +265,7 @@ final class Ablauf
             return (bool) $antwort['success'];
         }
         $konflikt = $antwort['edit_conflict'] ?? ($veraltet ? ['reason' => 'changed'] : null);
-        if ($konflikt !== null && $konflikt['reason'] === 'changed' && empty($konflikt['controls'])) {
+        if (isset($antwort[EditVersionGuard::CONFLICT]) || ($konflikt !== null && $konflikt['reason'] === 'changed' && empty($konflikt['controls']))) {
             // Den Vergleich mit einer direkten Änderung prüft content-drafts-editor; hier lädt die Person neu.
             $this->oeffne($i);
 
@@ -366,7 +384,7 @@ final class Ablauf
 
     private function melde(int $i, string $was, array $antwort): void
     {
-        $ausgang = $antwort['success'] ? 'ja' : (string) ($antwort['code'] ?? 'abgelehnt');
+        $ausgang = $antwort['success'] ? 'ja' : (string) ($antwort['code'] ?? (isset($antwort[EditVersionGuard::CONFLICT]) ? 'geändert' : 'abgelehnt'));
         $this->verlauf[] = "F{$i} {$was} → {$ausgang}" . ($antwort['success'] ? '' : ': ' . ($antwort['error'] ?? ''));
         $art = strtok($was, ' ,') . ' ' . $ausgang;
         self::$zaehler[$art] = (self::$zaehler[$art] ?? 0) + 1;

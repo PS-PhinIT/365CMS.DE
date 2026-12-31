@@ -35,6 +35,8 @@ final class EditLockService
 {
     public const TYPE_POST = 'post';
     public const TYPE_PAGE = 'page';
+    /** Fassung aus `content_translations` (4.5.0): ohne Bearbeitungssperre, der Name steht nur in Meldungen. */
+    public const TYPE_TRANSLATION = 'translation';
 
     public const FIELD_VERSION = 'edit_base_version';
     public const FIELD_SESSION = 'edit_session';
@@ -483,6 +485,7 @@ final class EditLockService
             self::TYPE_PAGE => ['Seite', 'Diese Seite', 'diese Seite'],
             self::TYPE_POST => ['Beitrag', 'Dieser Beitrag', 'diesen Beitrag'],
             'content_entry', 'kb_entry' => ['Eintrag', 'Dieser Eintrag', 'diesen Eintrag'],
+            self::TYPE_TRANSLATION => ['Sprachfassung', 'Diese Sprachfassung', 'diese Sprachfassung'],
             default => ['Inhalt', 'Dieser Inhalt', 'diesen Inhalt'],
         };
     }
@@ -508,9 +511,8 @@ final class EditLockService
      */
     private function offlineNotice(string $type, int $id, array $post): string
     {
-        $status = self::targetStatus($post);
-        $key = new DraftKey($type, $id);
-        $row = $status === '' || $status === ContentStatus::PUBLISHED ? null : ContentDraftService::getInstance()->providerFor($key)?->row($key);
+        $status = $type !== self::TYPE_TRANSLATION ? self::targetStatus($post) : '';
+        $row = $status === '' || $status === ContentStatus::PUBLISHED ? null : ContentDraftService::getInstance()->providerFor($key = new DraftKey($type, $id))?->row($key);
         $publishedAt = strtotime((string) ($row['published_at'] ?? ''));
 
         return ($row['status'] ?? '') !== ContentStatus::PUBLISHED || ($publishedAt !== false && $publishedAt > time()) ? '' : ContentDraftService::text('offline_notice', ContentStatus::label($status));
@@ -626,7 +628,7 @@ final class EditLockService
             }
             $before = DraftFields::pick($unit['fields'], $stored, []);
             [$old, $new] = [$provider->describe($name, $before), $provider->describe($name, $mine, $before)];
-            $fields[] = ['label' => ContentDraftService::unitLabel($name), 'segments' => $old === $new ? [['op' => 'eq', 'text' => ContentDraftService::text('diff.formal')]] : PostRevisionService::getInstance()->diffText($old, $new)];
+            $fields[] = ['label' => ContentDraftService::unitLabel($name, $provider->type()), 'segments' => $old === $new ? [['op' => 'eq', 'text' => ContentDraftService::text('diff.formal')]] : PostRevisionService::getInstance()->diffText($old, $new)];
         }
 
         return $fields;

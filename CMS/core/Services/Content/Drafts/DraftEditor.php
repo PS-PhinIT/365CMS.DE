@@ -379,7 +379,7 @@ final class DraftEditor
     {
         $version = self::locks($key) ? null : (string) $this->drafts->providerFor($key)?->rowVersion($key);
 
-        return EditLockService::getInstance()->draftConflict($key->type, $key->id, $post, $userId, $controls, $saving, $version);
+        return EditLockService::getInstance()->draftConflict($key->locale === '' ? $key->type : EditLockService::TYPE_TRANSLATION, $key->id, $post, $userId, $controls, $saving, $version);
     }
 
     /** Gibt es für diesen Inhalt eine Bearbeitungssperre? Eine Fassung aus `content_translations` steht nicht in der Zeile, für die sie gilt. */
@@ -406,13 +406,13 @@ final class DraftEditor
     {
         $locale = self::editedLocale($key, $post);
         $provider = $this->drafts->providerFor($key);
-        $published = $provider?->currentFields($key);
+        $published = $provider instanceof AbstractDraftProvider ? $provider->editorFields($key) : $provider?->currentFields($key);
         if ($provider === null || $published === null) {
             return $direct($form);
         }
         $input = $provider->completeInput($provider->formFields($form), $published);
         [$fields, $read] = $this->answered($provider, $key, $post, $published, $input, $this->lastRead($key, $post)[1]);
-        $units = DraftFields::units($provider, $locale);
+        $units = array_filter(DraftFields::units($provider, $locale), static fn (array $unit): bool => array_intersect_key(array_flip($unit['fields']), $published) !== []);
         $merged = DraftFields::mergeRead($provider, $key, $units, $published, $fields, $read, $published);
         $others = array_filter($units, static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $merged['fields'], DraftFields::pick($unit['fields'], $input, $published)));
         // Hat sich der Inhalt selbst geändert, zeigt das direkte Speichern den genaueren Vergleich.
@@ -424,7 +424,8 @@ final class DraftEditor
             return $direct($form);
         }
         if ($merged['conflicts'] !== []) {
-            $refused = $this->conflict($key, $post, $userId) ?? $this->drafts->inputConflict($merged['conflicts'], $read, DraftFields::version($provider, $key, $published), null);
+            $published = $provider->currentFields($key) ?? $published;
+            $refused = $this->conflict($key, $post, $userId) ?? $this->drafts->inputConflict($merged['conflicts'], $read, DraftFields::version($provider, $key, $published), null, $key->type);
 
             return $this->withQuestions($provider, $key, $refused, $post, $input, $published);
         }
@@ -541,7 +542,7 @@ final class DraftEditor
         }
         $conflicts = [];
         foreach ($units as $name => $unit) {
-            $conflicts[$name] = ['group' => $unit['group'], 'label' => ContentDraftService::unitLabel($name), 'conflict' => true, 'published' => DraftFields::pick($unit['fields'], $current, []), 'draft' => DraftFields::pick($unit['fields'], $fields, $current)];
+            $conflicts[$name] = ['group' => $unit['group'], 'label' => ContentDraftService::unitLabel($name, $key->type), 'conflict' => true, 'published' => DraftFields::pick($unit['fields'], $current, []), 'draft' => DraftFields::pick($unit['fields'], $fields, $current)];
         }
 
         $questions = $this->describeUnits($provider, $conflicts);
@@ -662,7 +663,7 @@ final class DraftEditor
         // Die Eingaben sind schon in der Fassung; abgelehnt ist nur das Veröffentlichen.
         $kept = static fn (array $error): array => ['details' => [...(array) ($error['details'] ?? []), ContentDraftService::text('kept')], 'draft_stored' => true] + $error;
         if ($stored['unseen'] !== []) {
-            return $kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('unseen', implode(', ', array_map(ContentDraftService::unitLabel(...), $stored['unseen'])))]);
+            return $kept(['success' => false, 'code' => self::CODE_UNSEEN, 'type' => 'warning', 'error' => ContentDraftService::text('unseen', ContentDraftService::unitLabels($stored['unseen'], $key->type))]);
         }
         $result = $this->drafts->publish($key, $userId, $draft->version, null, $controls);
 
@@ -717,7 +718,7 @@ final class DraftEditor
             $now = array_intersect_key(DraftFields::checksums($provider, $key, $compared['fields'], $provider->currentFields($key) ?? []), $compared['units']);
             $unseen = array_filter($now, static fn (string $checksum, string $name): bool => array_filter($seen, static fn (array $read): bool => DraftFields::knows($read[$name] ?? '', $checksum)) === [], ARRAY_FILTER_USE_BOTH);
             if ($unseen !== []) {
-                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('discard_unseen', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen)))), 'draft_compare' => true];
+                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('discard_unseen', ContentDraftService::unitLabels(array_keys($unseen), $key->type)), 'draft_compare' => true];
             }
         }
         $result = $this->drafts->discard($key, $userId, $compared['version'] ?? '-');
@@ -809,7 +810,7 @@ final class DraftEditor
             // Ohne Fenster hat niemand die Arbeitsfassung vor sich. Was nur in ihr steht, gäbe es danach nirgends mehr.
             $lost = array_filter(array_intersect_key($replaced, $compared['units'] ?? []), static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $current, []));
             if ($lost !== []) {
-                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('replace_filled', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($lost))))];
+                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'type' => 'warning', 'error' => ContentDraftService::text('replace_filled', ContentDraftService::unitLabels(array_keys($lost), $key->type))];
             }
         } else {
             $read = $this->lastRead($key, $post)[1];
@@ -819,7 +820,7 @@ final class DraftEditor
             $now = DraftFields::checksums($provider, $key, $current, $published);
             $unseen = array_filter($replaced, static fn (string $name): bool => !DraftFields::knows($read[$name] ?? '', $now[$name]), ARRAY_FILTER_USE_KEY);
             if ($unseen !== []) {
-                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale', implode(', ', array_map(ContentDraftService::unitLabel(...), array_keys($unseen))))];
+                return ['success' => false, 'code' => ContentDraftService::CODE_CHANGED, 'error' => ContentDraftService::text('stale', ContentDraftService::unitLabels(array_keys($unseen), $key->type))];
             }
         }
         if ($direct !== null && !$compared['success']) {
@@ -1006,10 +1007,13 @@ final class DraftEditor
     /**
      * Wer sieht die gespeicherte Fassung? `public`, `scheduled` (erst zum Termin), `private` oder `none` (nicht mehr veröffentlicht)
      *
-     * @param array<string, mixed> $row
+     * @param array<string, mixed> $row bei einer Sprachfassung mit `audience`: Sie erscheint nur zusammen mit dem Inhalt selbst
      */
     private static function audience(array $row): string
     {
+        if (isset($row['audience'])) {
+            return (string) $row['audience'];
+        }
         $status = (string) ($row['status'] ?? '');
         if ($status !== ContentStatus::PUBLISHED) {
             return ContentStatus::isPublishing($status) ? 'private' : 'none';

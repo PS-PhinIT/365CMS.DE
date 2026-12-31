@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/TestRunner.php';
 require_once dirname(__DIR__) . '/lib/LiveSite.php';
+require_once dirname(__DIR__) . '/content-drafts/teile.php';
 
 T::$verbose = in_array('-v', $argv ?? [], true);
 
@@ -33,40 +34,11 @@ foreach ([['editor', 'manage_content_notiz', true], ['author', 'edit_content_not
 $pdo->exec("INSERT INTO cms_custom_field_groups (id, name, slug, target_types_json) VALUES (1000, 'Angaben', 'angaben', '[\"notiz\",\"kb_entry\"]')");
 $pdo->exec("INSERT INTO cms_custom_fields (group_id, name, field_key, type) VALUES (1000, 'Preis', 'preis', 'number'), (1000, 'Hinweis', 'hinweis', 'text')");
 
-$ausgabe = $site->runPhp('require ' . var_export(__DIR__ . '/dienst.php', true) . ';');
-$teile = explode('@@', $ausgabe);
-$pruefungen = json_decode($teile[1] ?? '', true);
-if (T::check(is_array($pruefungen), 'Alle Teile laufen durch', mb_substr($ausgabe, 0, 3000))) {
-    $abschnitte = [];
-    foreach ($pruefungen as [$abschnitt, $ok, $text, $detail]) {
-        $abschnitte[$abschnitt][] = [$ok, $text, $detail];
-    }
-    foreach ($abschnitte as $abschnitt => $eintraege) {
-        T::run($abschnitt, static function () use ($eintraege): void {
-            foreach ($eintraege as [$ok, $text, $detail]) {
-                T::check($ok, $text, $detail);
-            }
-        });
-    }
-    T::check(trim($teile[0]) === '', 'Keine PHP-Meldung', mb_substr($teile[0], 0, 2000));
-}
+Teile::dienst($site, __DIR__ . '/dienst.php');
 
 // Zwei Konten, die beide Bereiche bearbeiten dürfen.
 $pdo->exec("UPDATE cms_users SET role = 'admin' WHERE username = 'redakteur'");
-foreach (['content_entry' => 'eigene Einträge', 'kb_entry' => 'Wissensdatenbank'] as $art => $name) {
-    T::run('Zufällige Abläufe mit mehreren Fenstern: ' . $name, static function () use ($site, $art): void {
-        $start = (int) (getenv('CMS_TEST_SEED') ?: 1);
-        $anzahl = (int) (getenv('CMS_TEST_RUNS') ?: 40);
-        $ausgabe = $site->runPhp("\$art = '{$art}'; \$start = {$start}; \$anzahl = {$anzahl}; \$sekunden = " . max(15, $anzahl / 4) . '; require ' . var_export(dirname(__DIR__) . '/content-drafts/ablaeufe.php', true) . ';');
-        $teile = explode('@@', $ausgabe);
-        $ergebnis = json_decode($teile[1] ?? '', true);
-        if (!T::check(is_array($ergebnis) && trim($teile[0]) === '', 'Abläufe laufen durch, keine PHP-Meldung', mb_substr($ausgabe, 0, 3000))) {
-            return;
-        }
-        T::same([], $ergebnis['funde'], 'nichts ungefragt ersetzt, verworfen oder veröffentlicht, keine Schleife');
-        T::check($ergebnis['funde'] !== [] || $ergebnis['laeufe'] >= min(20, $anzahl) && count($ergebnis['zaehler']) >= 10, 'genug Abläufe und Ausgänge', json_encode($ergebnis['zaehler']));
-    });
-}
+Teile::zufall($site, ['content_entry' => 'eigene Einträge', 'kb_entry' => 'Wissensdatenbank'], 40);
 
 require __DIR__ . '/editor.php';
 

@@ -11,6 +11,7 @@ namespace CMS\Services\Media\Usage;
 
 use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Media\MediaReferenceExtractor;
 
@@ -64,6 +65,8 @@ final class DownloadReferenceExtractor implements MediaReferenceExtractor
                 // 4.4.0: eigene Felder und Sprachfassungen.
                 ['context' => 'content', 'value' => array_values(CustomFieldValueBag::fromJson(isset($row->custom_fields_json) ? (string) $row->custom_fields_json : null)->all())],
                 ...array_map(static fn (string $text): array => ['context' => 'content', 'value' => $text], TranslationRepository::getInstance()->texts('download', $id)),
+                // 4.5.0: Ein Bild, das bisher nur in der Arbeitsfassung einer Sprachfassung steht, wird gebraucht.
+                ...(ContentDraftRepository::available($db) ? (new ContentDraftRepository($db))->mediaValues('download', $id) : []),
             ],
         ];
     }

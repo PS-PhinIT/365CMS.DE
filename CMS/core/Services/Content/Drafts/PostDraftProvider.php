@@ -41,7 +41,7 @@ final class PostDraftProvider extends EditorDraftProvider
     {
         $this->module();
 
-        return \PostsModule::FIELDS;
+        return EnglishSeo::withField(\PostsModule::FIELDS);
     }
 
     public function units(): array

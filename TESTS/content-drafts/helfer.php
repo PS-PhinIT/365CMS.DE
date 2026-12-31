@@ -7,8 +7,11 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\Content\Types\ContentTypeRepository;
+use CMS\Services\Knowledgebase\Support\ContentSections;
 use CMS\Services\SEOService;
 
 \CMS\Bootstrap::instance();
@@ -16,6 +19,7 @@ require_once ABSPATH . 'admin/modules/posts/PostsModule.php';
 require_once ABSPATH . 'admin/modules/pages/PagesModule.php';
 require_once ABSPATH . 'admin/modules/content-types/ContentEntriesModule.php';
 require_once ABSPATH . 'admin/modules/knowledgebase/KnowledgebaseModule.php';
+require_once ABSPATH . 'admin/modules/translations/TranslationsModule.php';
 
 final class Fassung
 {
@@ -83,6 +87,14 @@ final class Fassung
         return (int) self::db()->get_var('SELECT id FROM cms_post_categories WHERE slug = ?', [$slug]);
     }
 
+    /** Zeile direkt in eine Tabelle schreiben; deren Nummer. @param array<string, mixed> $werte */
+    private static function datensatz(string $tabelle, array $werte): int
+    {
+        self::db()->execute("INSERT INTO cms_{$tabelle} (" . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+
+        return (int) self::db()->lastInsertId();
+    }
+
     /** Veröffentlichter Beitrag, direkt in die Tabelle geschrieben. */
     public static function beitrag(array $anders = [], ?int $id = null): DraftKey
     {
@@ -94,9 +106,9 @@ final class Fassung
             'category_id' => self::kategorie('microsoft-365'), 'tags' => '', 'meta_title' => 'Alter Metatitel', 'meta_description' => str_repeat('Beschreibung mit genug Zeichen. ', 5), 'post_template' => 'default',
             'published_at' => '2024-02-03 04:05:06', 'content_updated_at' => '2024-03-04 05:06:07', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
         ] + ($id !== null ? ['id' => $id] : []);
-        self::db()->execute('INSERT INTO cms_posts (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+        $neu = self::datensatz('posts', $werte);
 
-        return new DraftKey('post', $id ?? (int) self::db()->lastInsertId());
+        return new DraftKey('post', $id ?? $neu);
     }
 
     /** Veröffentlichte Seite, direkt in die Tabelle geschrieben. */
@@ -109,9 +121,8 @@ final class Fassung
             'hide_title' => 1, 'featured_image' => '/uploads/alt.png', 'status' => 'published', 'author_id' => (int) self::db()->get_var("SELECT id FROM cms_users WHERE username = 'admin'"), 'category_id' => self::kategorie('microsoft-365'),
             'meta_title' => 'Alter Metatitel', 'meta_description' => 'Alte Beschreibung', 'page_template' => 'default', 'content_updated_at' => '2024-03-04 05:06:07', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
         ];
-        self::db()->execute('INSERT INTO cms_pages (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
 
-        return new DraftKey('page', (int) self::db()->lastInsertId());
+        return new DraftKey('page', self::datensatz('pages', $werte));
     }
 
     /** Eigener Inhaltstyp „notiz“ mit allen Bereichen, beim ersten Aufruf angelegt. */
@@ -135,9 +146,8 @@ final class Fassung
             'excerpt' => 'Alter Auszug', 'excerpt_en' => 'Old excerpt', 'featured_image' => '/uploads/alt.png', 'status' => 'published', 'author_id' => (int) self::db()->get_var("SELECT id FROM cms_users WHERE username = 'admin'"),
             'published_at' => '2024-02-03 04:05:06', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
         ];
-        self::db()->execute('INSERT INTO cms_content_entries (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
 
-        return new DraftKey('content_entry', (int) self::db()->lastInsertId());
+        return new DraftKey('content_entry', self::datensatz('content_entries', $werte));
     }
 
     /** Aktiver Eintrag der Wissensdatenbank, direkt in die Tabelle geschrieben. */
@@ -146,18 +156,20 @@ final class Fassung
         $n = ++self::$nummer;
         $werte = $anders + ['title' => "Begriff {$n}", 'keyword' => "Begriff{$n}", 'slug' => "begriff-{$n}", 'excerpt' => 'Alter Auszug', 'content' => '<p>Alter Abschnitt</p>', 'content_details' => self::text("Alte Details {$n}"), 'synonyms' => '', 'is_active' => 1,
             'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05'];
-        self::db()->execute('INSERT INTO cms_kb_entries (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
 
-        return new DraftKey('kb_entry', (int) self::db()->lastInsertId());
+        return new DraftKey('kb_entry', self::datensatz('kb_entries', $werte));
     }
 
-    /** Veröffentlichter Inhalt eines Typs. */
+    /** Veröffentlichter Inhalt eines Typs; mit Sprache dahinter („post/fr“) dessen Sprachfassung. */
     public static function inhalt(string $art, array $anders = []): DraftKey
     {
-        return match ($art) {
-            'page' => self::seite($anders),
-            'content_entry' => self::eintrag($anders),
-            'kb_entry' => self::begriff($anders),
+        [$typ, $sprache] = explode('/', $art . '/');
+
+        return match (true) {
+            $sprache !== '' => self::uebersetzung($typ, $sprache, $anders),
+            $typ === 'page' => self::seite($anders),
+            $typ === 'content_entry' => self::eintrag($anders),
+            $typ === 'kb_entry' => self::begriff($anders),
             default => self::beitrag($anders),
         };
     }
@@ -165,7 +177,8 @@ final class Fassung
     /** Formular des Editors speichern, wie es die Seite der Verwaltung tut. @return array<string, mixed> */
     public static function speichere(DraftKey $key, array $post, int $nutzer): array
     {
-        return match ($key->type) {
+        return match ($key->locale !== '' ? 'translation' : $key->type) {
+            'translation' => array_diff_key((new TranslationsModule())->save($key->type, $key->id, $key->locale, $post), ['runtime_context' => 1]),
             'page' => (new PagesModule())->saveFromEditor($post, $nutzer),
             'content_entry' => (new ContentEntriesModule(self::typ(), $nutzer))->handlePost(['_action' => 'save', 'id' => (string) $key->id] + $post),
             'kb_entry' => (new KnowledgebaseModule())->handlePost(['action' => 'save_entry', 'entry_id' => (string) $key->id] + $post, $nutzer),
@@ -173,9 +186,35 @@ final class Fassung
         };
     }
 
+    /** Veröffentlichte Sprachfassung eines veröffentlichten Inhalts. @param array<string, mixed> $anders Werte wie bei `TranslationRepository::save()` */
+    public static function uebersetzung(string $typ, string $sprache = 'fr', array $anders = [], ?int $id = null): DraftKey
+    {
+        $n = ++self::$nummer;
+        // Jeder Prozess zählt von vorn; die Adressen müssen trotzdem verschieden sein.
+        $eigen = $n . '-' . bin2hex(random_bytes(3));
+        $id ??= match ($typ) {
+            'post' => self::beitrag(['slug' => "original-{$eigen}"])->id,
+            'page' => self::seite(['slug' => "original-{$eigen}"])->id,
+            'content_entry' => self::eintrag(['slug' => "original-{$eigen}"])->id,
+            'kb_entry' => self::begriff(['slug' => "original-{$eigen}", 'keyword' => "Begriff {$eigen}", 'content' => self::text("Allgemein {$n}")])->id,
+            'download' => self::datensatz('downloads_items', ['title' => "Datei {$n}", 'slug' => "datei-{$eigen}", 'summary' => 'Kurz', 'description' => self::text("Lang {$n}"), 'status' => 'published', 'created_by' => 1]),
+        };
+        $text = self::text("Ancien texte {$n}");
+        TranslationRepository::getInstance()->save($typ, $id, $sprache, $anders + [
+            'scope_id' => $typ === 'content_entry' ? self::typ()->id : 0, 'title' => "Ancien {$n}", 'slug' => "ancien-{$eigen}", 'excerpt' => 'Ancien extrait', 'status' => 'published', 'method' => 'edit', 'meta' => ['meta_title' => 'Ancien titre'],
+            'content' => $typ === 'kb_entry' ? FeatureTranslation::join(['content' => $text] + array_fill_keys(ContentSections::columns(), '')) : $text,
+        ]);
+
+        return new DraftKey($typ, $id, $sprache);
+    }
+
     /** @return array<string, mixed> */
     public static function zeile(DraftKey $key): array
     {
+        if ($key->locale !== '') {
+            return TranslationRepository::getInstance()->find($key->type, $key->id, $key->locale) ?? [];
+        }
+
         return (array) self::db()->get_row('SELECT * FROM cms_' . (['page' => 'pages', 'content_entry' => 'content_entries', 'kb_entry' => 'kb_entries'][$key->type] ?? 'posts') . ' WHERE id = ?', [$key->id]);
     }
 

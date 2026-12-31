@@ -16,6 +16,7 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -445,6 +446,9 @@ final class TranslationRepository
             "DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale = ?",
             [self::SITE_ID, $type, $id, $locale]
         )->rowCount() > 0;
+        if ($deleted) {
+            $this->drafts()?->deleteLocale($type, $id, $locale);
+        }
         $this->forget($type, $id);
 
         return $deleted;
@@ -455,6 +459,7 @@ final class TranslationRepository
     {
         $count = $this->db->execute("DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ? AND entity_id = ?", [self::SITE_ID, $type, $id])->rowCount();
         $count += $this->db->execute("DELETE FROM {$this->revisions} WHERE entity_type = ? AND entity_id = ?", [$type, $id])->rowCount();
+        $this->drafts()?->deleteEntity($type, $id);
         $this->forget($type, $id);
 
         return $count;
@@ -465,7 +470,14 @@ final class TranslationRepository
     {
         $this->db->execute("DELETE FROM {$this->table} WHERE site_id = ? AND entity_type = ?", [self::SITE_ID, $type]);
         $this->db->execute("DELETE FROM {$this->revisions} WHERE entity_type = ?", [$type]);
+        $this->drafts()?->deleteType($type);
         $this->published = [];
+    }
+
+    /** Arbeitsfassungen (4.5.0) gehen mit ihrer Sprachfassung; null, solange es die Tabelle nicht gibt. */
+    private function drafts(): ?ContentDraftRepository
+    {
+        return ContentDraftRepository::available($this->db) ? new ContentDraftRepository($this->db) : null;
     }
 
     /** @param array<string, mixed> $snapshot */

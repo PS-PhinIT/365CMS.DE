@@ -284,6 +284,16 @@ final class EditorJsAssetService
                         ? window.cmsNormalizeEditorJsData(outputData)
                         : outputData;
                     hiddenEl.value = JSON.stringify(normalizedOutput);
+                    markUntouched(normalizedOutput);
+                };
+                // Für Arbeitsfassungen (4.5.0): Der Editor schreibt älteren Text schon beim Laden um. Steht das Feld „…_untouched“ im
+                // Formular, meldet es mit „1“, dass ihn danach niemand bearbeitet hat.
+                var loadedBlocks = null;
+                var markUntouched = function(data) {
+                    var field = form ? form.elements.namedItem(hiddenEl.name + '_untouched') : null;
+                    if (field) {
+                        field.value = loadedBlocks !== null && loadedBlocks === JSON.stringify(data && data.blocks || []) ? '1' : '';
+                    }
                 };
                 // Hat das Formular dieses Feld (4.5.0), sagt „1“ beim Absenden: Der Editor hat den Text höchstens umgeschrieben, bearbeitet hat ihn niemand.
                 var untouchedEl = form ? form.elements.namedItem(hiddenEl.name + '_untouched') : null;
@@ -389,6 +399,18 @@ final class EditorJsAssetService
                 }
 
                 if (editor.isReady && typeof editor.isReady.then === 'function') {
+                    if (form && form.elements.namedItem(hiddenEl.name + '_untouched')) {
+                        var touched = false;
+                        ['input', 'pointerdown', 'keydown', 'drop'].forEach(function(name) {
+                            holderEl.addEventListener(name, function() { touched = true; }, { capture: true, once: true });
+                        });
+                        editor.isReady.then(function() {
+                            return editor.save();
+                        }).then(function(outputData) {
+                            var loaded = typeof window.cmsNormalizeEditorJsData === 'function' ? window.cmsNormalizeEditorJsData(outputData) : outputData;
+                            loadedBlocks = touched ? null : JSON.stringify(loaded && loaded.blocks || []);
+                        }).catch(function() {});
+                    }
                     editor.isReady.then(function() {
                         holderEl.setAttribute('aria-busy', 'false');
                         updateBlockCount();

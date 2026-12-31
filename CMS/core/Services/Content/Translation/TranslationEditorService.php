@@ -24,8 +24,8 @@ use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
-use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
@@ -52,6 +52,7 @@ final class TranslationEditorService
     ];
 
     private const SLUG_MAX = 190;
+    public const EMPTY_CONTENT = 'Zum Veröffentlichen fehlt der übersetzte Inhalt.';
     private const NO_ENGLISH = 'Es gibt noch keine englische Fassung.';
 
     private static ?self $instance = null;
@@ -72,40 +73,47 @@ final class TranslationEditorService
 
     // ── Rechte ──────────────────────────────────────────────────────────────
 
-    /** Darf das angemeldete Konto Übersetzungen dieses Inhalts bearbeiten? */
-    public static function canEdit(string $type, int $id = 0): bool
+    /**
+     * Darf das Konto Übersetzungen dieses Inhalts bearbeiten?
+     *
+     * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos (4.5.0); ohne Angabe die des angemeldeten
+     */
+    public static function canEdit(string $type, int $id = 0, ?\Closure $can = null): bool
     {
-        $auth = Auth::instance();
-        if (!$auth->hasCapability('manage_translations')) {
+        $can ??= static fn (string $right): bool => Auth::instance()->hasCapability($right);
+        if (!$can('manage_translations')) {
             return false;
         }
         if ($type === 'content_entry') {
             $entryType = $id > 0 ? ContentEntryRepository::getInstance()->typeOf($id) : null;
 
-            return $entryType !== null && ContentEntryService::canManage($entryType);
+            return $entryType !== null && $can($entryType->manageCapability());
         }
 
         return match ($type) {
-            'post' => $auth->hasCapability('edit_all_posts'),
-            'page' => $auth->hasCapability('manage_pages'),
-            FeatureTranslation::DOWNLOAD, FeatureTranslation::KB_ENTRY => $auth->hasCapability(FeatureTranslation::CAPABILITIES[$type]),
+            'post' => $can('edit_all_posts'),
+            'page' => $can('manage_pages'),
+            FeatureTranslation::DOWNLOAD, FeatureTranslation::KB_ENTRY => $can(FeatureTranslation::CAPABILITIES[$type]),
             default => false,
         };
     }
 
-    /** @param array<string, mixed> $entity */
-    public function canPublish(string $type, array $entity, int $userId): bool
+    /**
+     * @param array<string, mixed> $entity
+     * @param (\Closure(string): bool)|null $can wie bei `canEdit()`
+     */
+    public function canPublish(string $type, array $entity, int $userId, ?\Closure $can = null): bool
     {
         if (isset(FeatureTranslation::CAPABILITIES[$type])) {
             // Diese Bereiche kennen keinen Freigabeablauf: Wer sie verwaltet, veröffentlicht auch.
-            return $userId > 0 && Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]);
+            return $userId > 0 && ($can !== null ? $can(FeatureTranslation::CAPABILITIES[$type]) : Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]));
         }
         $workflowType = $type;
         if ($type === 'content_entry') {
             $workflowType = ContentEntryRepository::getInstance()->typeOf((int) $entity['id'])?->key ?? '';
         }
 
-        return ContentWorkflow::instance()->canPublish($workflowType, $userId, (int) ($entity['author_id'] ?? 0));
+        return ContentWorkflow::instance()->canPublish($workflowType, $userId, (int) ($entity['author_id'] ?? 0), $can);
     }
 
     // ── Lesen ───────────────────────────────────────────────────────────────
@@ -120,6 +128,20 @@ final class TranslationEditorService
         $row = $this->db->execute("SELECT * FROM {$this->db->getPrefix()}{$source['table']} WHERE id = ? AND trashed_at IS NULL", [$id])->fetch(\PDO::FETCH_ASSOC);
 
         return is_array($row) ? FeatureTranslation::source($type, $row) : null;
+    }
+
+    /**
+     * Fingerabdruck der gespeicherten Fassung für die Konfliktprüfung (4.4.6). Auch eine noch fehlende hat einen: Legen zwei Konten
+     * dieselbe Sprache an, ersetzt sonst das zweite die erste. Englisch zählt nur mit den SEO-Angaben, mehr hat das Formular nicht.
+     *
+     * @param array<string, mixed>|null $row
+     */
+    public static function version(string $type, string $locale, ?array $row): string
+    {
+        $values = $row === null ? [] : self::snapshot($row);
+        unset($values['source_version']);
+
+        return EditVersionGuard::fingerprint($locale === 'en' && !TranslationRepository::isTableOnly($type) ? ['meta' => $values['meta'] ?? []] : $values);
     }
 
     /** Öffentlicher Pfad des Inhalts in einer Sprache. `$slug` '' = wie im Deutschen. */
@@ -230,7 +252,7 @@ final class TranslationEditorService
             $notice = ' Veröffentlichen braucht das Freigaberecht, die Fassung bleibt ein Entwurf.';
         }
         if (!$fieldsOnly && $status === TranslationRepository::PUBLISHED && $content === '' && TranslationStatusService::hasBody((string) ($entity['content'] ?? ''))) {
-            return self::rejected('Zum Veröffentlichen fehlt der übersetzte Inhalt.');
+            return self::rejected(self::EMPTY_CONTENT);
         }
 
         $scope = TranslationRepository::TYPES[$type]['scope'];
@@ -454,7 +476,7 @@ final class TranslationEditorService
      * @param array<mixed> $input
      * @return array{values: array<string, string>, error?: string}
      */
-    private function cleanMeta(string $type, array $input): array
+    public function cleanMeta(string $type, array $input): array
     {
         $values = [];
         foreach (FeatureTranslation::metaFields($type) as $field => $max) {

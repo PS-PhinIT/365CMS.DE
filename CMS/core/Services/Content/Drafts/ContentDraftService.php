@@ -63,6 +63,8 @@ final class ContentDraftService
     /** @var array<string, DraftProvider> */
     private array $providers = [];
     private bool $providersAnnounced = false;
+    /** @var array<string, DraftProvider> die des CMS selbst; ein anderer für denselben Typ kümmert sich auch um dessen Sprachfassungen */
+    private readonly array $core;
     /** @var array<string, true> Fassungen, deren Folgeaktionen gerade laufen; für Hooks darin gibt es sie nicht mehr */
     private array $finishing = [];
 
@@ -75,6 +77,7 @@ final class ContentDraftService
         $this->registerProvider(new PageDraftProvider($this->db, $this->gate));
         $this->registerProvider(new EntryDraftProvider($this->db, $this->gate));
         $this->registerProvider(new KbEntryDraftProvider($this->db, $this->gate));
+        $this->core = $this->providers;
     }
 
     public static function getInstance(): self
@@ -108,7 +111,11 @@ final class ContentDraftService
     /** Provider für einen Inhalt; dessen Felder können von Inhaltstyp und Sprache abhängen. */
     public function providerFor(DraftKey $key): ?DraftProvider
     {
-        return $this->provider($key->type)?->forKey($key);
+        $provider = $this->provider($key->type);
+
+        return $key->locale !== '' && $provider === ($this->core[$key->type] ?? null)
+            ? new TranslationDraftProvider($this->db, $key, $this->gate)
+            : $provider?->forKey($key);
     }
 
     // ── Lesen ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -180,7 +187,7 @@ final class ContentDraftService
         foreach ($this->changedUnits($provider, $merged['fields'], $published) as $name => $unit) {
             $units[$name] = [
                 'group' => $unit['group'],
-                'label' => self::unitLabel($name),
+                'label' => self::unitLabel($name, $key->type),
                 'conflict' => in_array($name, $merged['conflicts'], true),
                 'published' => DraftFields::pick($unit['fields'], $published, []),
                 'draft' => DraftFields::pick($unit['fields'], $merged['fields'], []),
@@ -251,7 +258,7 @@ final class ContentDraftService
                 : $this->mergeInput($provider, $key, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
             $version = DraftFields::version($provider, $key, $current['fields']);
             if ($input['conflicts'] !== [] && ($confirmedVersion === '' || !in_array($confirmedVersion, [$version, $draft?->version], true))) {
-                return $this->inputConflict($input['conflicts'], $read ?? [], $version, $draft);
+                return $this->inputConflict($input['conflicts'], $read ?? [], $version, $draft, $key->type);
             }
             foreach ($input['conflicts'] as $name) {
                 $input['fields'] = array_replace($input['fields'], DraftFields::pick($units[$name]['fields'], $fields, $current['fields']));
@@ -282,13 +289,14 @@ final class ContentDraftService
      * @param list<string> $conflicts
      * @param array<string, string> $read
      * @param ContentDraft|null $draft null: Verglichen wurde mit dem veröffentlichten Stand
+     * @param string $type Inhaltstyp für die Bezeichnung der Felder
      * @return array{success: false, code: string, error: string, conflicts: list<string>, version: string, draft: ?ContentDraft}
      */
-    public function inputConflict(array $conflicts, array $read, string $version, ?ContentDraft $draft): array
+    public function inputConflict(array $conflicts, array $read, string $version, ?ContentDraft $draft, string $type = ''): array
     {
         $gone = $draft === null && array_filter($read, static fn (string $value): bool => str_ends_with($value, DraftFields::MARK)) !== [];
 
-        return $this->failure($gone ? self::CODE_MISSING : self::CODE_CONFLICT, $gone ? 'missing_input' : 'conflict_input', self::unitLabels($conflicts)) + ['conflicts' => $conflicts, 'version' => $version, 'draft' => $draft];
+        return $this->failure($gone ? self::CODE_MISSING : self::CODE_CONFLICT, $gone ? 'missing_input' : 'conflict_input', self::unitLabels($conflicts, $type)) + ['conflicts' => $conflicts, 'version' => $version, 'draft' => $draft];
     }
 
     /**
@@ -374,7 +382,7 @@ final class ContentDraftService
             return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
         }
         if ($merged['conflicts'] !== []) {
-            return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'])) + ['conflicts' => $merged['conflicts'], 'version' => $draft->version, 'draft' => $draft];
+            return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'], $key->type)) + ['conflicts' => $merged['conflicts'], 'version' => $draft->version, 'draft' => $draft];
         }
         if ($controls === [] && $this->changedUnits($provider, $merged['fields'], $published) === []) {
             $this->removeUnchanged($key, $draft, $userId);
@@ -761,7 +769,7 @@ final class ContentDraftService
             $this->emit('cms_content_draft_saved', $key, ['created' => $draft === null, 'autosave' => $autosave, 'user_id' => $userId, 'version' => $version, 'source' => ChangeSource::current()]);
         }
 
-        return ['success' => true, 'message' => self::text($conflicts === [] ? 'saved' : 'saved_with_conflicts', self::unitLabels($conflicts)), 'draft' => $this->load($provider, $key),
+        return ['success' => true, 'message' => self::text($conflicts === [] ? 'saved' : 'saved_with_conflicts', self::unitLabels($conflicts, $key->type)), 'draft' => $this->load($provider, $key),
             'version' => $version, 'created' => $draft === null, 'conflicts' => $conflicts];
     }
 
@@ -795,18 +803,25 @@ final class ContentDraftService
     }
 
     /** Bezeichnung einer Einheit; Felder eines Plugins ohne Eintrag in der Sprachdatei zeigen ihren Namen. */
-    public static function unitLabel(string $unit): string
+    public static function unitLabel(string $unit, string $type = ''): string
     {
-        $key = 'content_drafts.field.' . $unit;
-        $label = (string) __($key);
+        // Die Bereiche der Wissensdatenbank heißen in ihren Sprachfassungen `section_…`, meinen aber dieselben Spalten.
+        $name = str_starts_with($unit, TranslationDraftProvider::SECTION) ? substr($unit, strlen(TranslationDraftProvider::SECTION)) : $unit;
+        foreach ([$type . '.' . $name, $name] as $entry) {
+            $key = 'content_drafts.field.' . $entry;
+            $label = (string) __($key);
+            if ($label !== $key) {
+                return $label;
+            }
+        }
 
-        return $label !== $key ? $label : $unit;
+        return $unit;
     }
 
     /** @param list<string> $units */
-    public static function unitLabels(array $units): string
+    public static function unitLabels(array $units, string $type = ''): string
     {
-        return implode(', ', array_map(self::unitLabel(...), $units));
+        return implode(', ', array_map(static fn (string $unit): string => self::unitLabel($unit, $type), $units));
     }
 
     /** @return array{success: false, code: string, error: string} */

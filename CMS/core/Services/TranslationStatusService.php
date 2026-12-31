@@ -27,6 +27,7 @@ use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -163,22 +164,35 @@ final class TranslationStatusService
     }
 
     /**
-     * Fehlende englische Texte, die schon in einer Arbeitsfassung stehen (4.5.0), mit `in_draft` kennzeichnen. Der Status bleibt, denn
-     * veröffentlicht ist noch nichts.
+     * Arbeitsfassungen (4.5.0) mit `in_draft` kennzeichnen: Sprachfassungen mit einer eigenen und fehlende englische Texte, die schon in der
+     * des Inhalts stehen. Der Status bleibt, denn veröffentlicht ist noch nichts.
      *
      * @param list<array<string,mixed>> $items
      * @return list<array<string,mixed>>
      */
     private function markDrafts(array $items): array
     {
+        $drafts = ContentDraftService::getInstance();
         $missing = [];
+        $stored = [];
         foreach ($items as $index => $item) {
-            if (($item['cells']['en']['status'] ?? '') === 'missing') {
-                $missing[$item['type']][$item['id']] = $index;
+            foreach ($item['cells'] as $locale => $cell) {
+                if ($cell['status'] !== 'missing' && TranslationRepository::storesLocale($item['type'], $locale)) {
+                    $stored[$locale][$item['type']][$item['id']] = $index;
+                } elseif ($cell['status'] === 'missing' && $locale === 'en') {
+                    $missing[$item['type']][$item['id']] = $index;
+                }
+            }
+        }
+        foreach ($stored as $locale => $types) {
+            foreach ($types as $type => $indexes) {
+                foreach (array_keys($drafts->states($type, array_keys($indexes), (string) $locale)) as $id) {
+                    $items[$indexes[$id]]['cells'][$locale]['in_draft'] = true;
+                }
             }
         }
         foreach ($missing as $type => $indexes) {
-            foreach (ContentDraftService::getInstance()->withEnglishText($type, array_keys($indexes)) as $id) {
+            foreach ($drafts->withEnglishText($type, array_keys($indexes)) as $id) {
                 $items[$indexes[$id]]['cells']['en']['in_draft'] = true;
             }
         }
@@ -252,7 +266,7 @@ final class TranslationStatusService
                     continue;
                 }
                 $record = $records[$type . ':' . $id . ':' . $locale] ?? null;
-                if ($record === null || $record['target_hash'] !== self::targetHash($row, $locale)) {
+                if ($record === null || !in_array($record['target_hash'], [self::targetHash($row, $locale), self::hash($row, '_' . $locale, true)], true)) {
                     $this->store($type, $id, $locale, $row, (int) (\CMS\Auth::instance()->currentUser()->id ?? 0), 'edit');
                 }
             }
@@ -413,7 +427,7 @@ final class TranslationStatusService
             return 'current';
         }
 
-        return hash_equals((string) $record['source_hash'], self::sourceHash($row)) ? 'current' : 'outdated';
+        return self::matchesSource((string) $record['source_hash'], $row) ? 'current' : 'outdated';
     }
 
     /** @param array<string, mixed> $row */
@@ -440,27 +454,40 @@ final class TranslationStatusService
     /** @param array<string, mixed> $row */
     public static function sourceHash(array $row): string
     {
-        return sha1(trim((string) ($row['title'] ?? '')) . "\0" . self::normalizeContent((string) ($row['content'] ?? '')) . "\0" . trim((string) ($row['excerpt'] ?? '')));
+        return self::hash($row, '');
+    }
+
+    /**
+     * Gehört ein gespeicherter Fingerabdruck zum heutigen deutschen Text? Bis 4.4 zählten Kennungen in Spalten und anderen verschachtelten
+     * Blöcken mit; solche Werte gelten weiter, sonst stünde nach dem Update jede Übersetzung eines solchen Inhalts als veraltet da.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function matchesSource(string $stored, array $row): bool
+    {
+        return hash_equals(self::sourceHash($row), $stored) || hash_equals(self::hash($row, '', true), $stored);
     }
 
     /** @param array<string, mixed> $row */
     public static function targetHash(array $row, string $locale = 'en'): string
     {
-        return sha1(trim((string) ($row['title_' . $locale] ?? '')) . "\0" . self::normalizeContent((string) ($row['content_' . $locale] ?? '')) . "\0" . trim((string) ($row['excerpt_' . $locale] ?? '')));
+        return self::hash($row, '_' . $locale);
     }
 
-    /** Editor.js-JSON ohne Zeitstempel/Versionsangabe vergleichen (nur die Blöcke zählen). */
-    private static function normalizeContent(string $content): string
+    /** @param array<string, mixed> $row @param bool $nestedIds wie bis 4.4: nur Kennungen der obersten Ebene weglassen */
+    private static function hash(array $row, string $suffix, bool $nestedIds = false): string
+    {
+        return sha1(trim((string) ($row['title' . $suffix] ?? '')) . "\0" . self::normalizeContent((string) ($row['content' . $suffix] ?? ''), $nestedIds) . "\0" . trim((string) ($row['excerpt' . $suffix] ?? '')));
+    }
+
+    /** Editor.js-JSON ohne Zeitstempel, Versionsangabe und Block-Kennungen vergleichen (nur die Blöcke zählen). */
+    private static function normalizeContent(string $content, bool $nestedIds): string
     {
         $decoded = json_decode($content, true);
         if (is_array($decoded) && isset($decoded['blocks']) && is_array($decoded['blocks'])) {
-            $blocks = array_map(static function (mixed $block): mixed {
-                if (is_array($block)) {
-                    unset($block['id']);
-                }
-
-                return $block;
-            }, $decoded['blocks']);
+            $blocks = $nestedIds
+                ? array_map(static fn (mixed $block): mixed => is_array($block) ? array_diff_key($block, ['id' => 1]) : $block, $decoded['blocks'])
+                : EditorJsBlockIdentity::strip($decoded['blocks']);
 
             return (string) json_encode($blocks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         }

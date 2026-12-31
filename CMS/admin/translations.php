@@ -10,7 +10,8 @@ declare(strict_types=1);
  *        /admin/translations?action=xliff&type=…&locale=…[&id=…][&scope=all][&q=…] (4.4.2: Datei für Übersetzungsbüros)
  *
  * Aktionen (POST, CSRF): `create` (Englisch: DE → EN kopieren über die bestehenden Modul-Methoden; weitere Sprachen: Entwurf mit
- * dem deutschen Text), `mark_current`, `save`, `restore`, `delete` und `save_locales` (Inhaltssprachen).
+ * dem deutschen Text), `mark_current`, `save`, `restore`, `delete` und `save_locales` (Inhaltssprachen); für Arbeitsfassungen (4.5.0)
+ * `_action=draft_discard` und `_action=draft_revision:<id>`.
  * „Mit KI übersetzen“ öffnet den Editor in der Zielsprache und startet die vorhandene KI-Übersetzung; das Ergebnis
  * erscheint als Vorschau und wird nie automatisch veröffentlicht.
  */
@@ -161,6 +162,11 @@ $sectionPageConfig = [
         $userId = (int) (Auth::instance()->currentUser()->id ?? 0);
         $action = is_scalar($post['action'] ?? null) ? (string) $post['action'] : '';
         $module = new TranslationsModule();
+        // Schaltflächen der Arbeitsfassung (4.5.0) stehen im Formular, dessen `action` sonst „save“ heißt.
+        $draftAction = is_scalar($post['_action'] ?? null) ? (string) $post['_action'] : '';
+        if ($draftAction === 'draft_discard' || \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction) > 0) {
+            return $module->changeDraft($type, $id, $locale, \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction), $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
         if ($action === 'save_locales') {
             return $module->saveLocales($post) + ['__redirect' => TranslationsModule::ROUTE];
         }
@@ -200,8 +206,8 @@ $sectionPageConfig = [
             // Rechte und Sprache prüft das Modul je Inhalt, auch für Einträge eigener Inhaltstypen.
             return match ($action) {
                 'save' => $module->save($type, $id, $locale, $post),
-                'restore' => $module->restore($type, $id, $locale, is_scalar($post['revision_id'] ?? null) ? (int) $post['revision_id'] : 0),
-                'delete' => $module->delete($type, $id, $locale),
+                'restore' => $module->restore($type, $id, $locale, is_scalar($post['revision_id'] ?? null) ? (int) $post['revision_id'] : 0, $post),
+                'delete' => $module->delete($type, $id, $locale, $post),
                 default => $module->createFromSource($type, $id, $locale),
             } + ['__redirect' => $return];
         }

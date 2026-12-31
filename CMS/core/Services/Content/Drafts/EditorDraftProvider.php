@@ -65,12 +65,25 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
     {
         SEOService::getInstance()->forgetContentMeta($this->type(), $key->id);
 
+        $fields = $this->editorFields($key);
+
+        return $fields !== null ? $fields + [EnglishSeo::FIELD => EnglishSeo::current($this->type(), $key->id)] : null;
+    }
+
+    public function describe(string $unit, array $values, ?array $before = null): string
+    {
+        return $unit === EnglishSeo::FIELD ? EnglishSeo::describe($values[$unit] ?? '') : parent::describe($unit, $values, $before);
+    }
+
+    public function editorFields(DraftKey $key): ?array
+    {
         return $this->module()->currentFields($key->id);
     }
 
     public function rowVersion(DraftKey $key): string
     {
-        return EditLockService::getInstance()->version($this->type(), $key->id);
+        // Die englischen SEO-Angaben stehen nicht in der Zeile; ihre Änderung soll das Veröffentlichen trotzdem bemerken.
+        return EditLockService::getInstance()->version($this->type(), $key->id) . '.' . hash('crc32b', EnglishSeo::current($this->type(), $key->id));
     }
 
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
@@ -84,8 +97,12 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
         if (!$result['success']) {
             return $result;
         }
+        $seo = EnglishSeo::clean($this->type(), $key->id, $fields[EnglishSeo::FIELD] ?? '');
+        if (isset($seo['error'])) {
+            return ['success' => false, 'error' => $seo['error']];
+        }
         $save = $result['save'];
-        $cleaned = $result['fields'];
+        $cleaned = $result['fields'] + [EnglishSeo::FIELD => $seo['value']];
         // SEO-Angaben und Termine kommen aus der Prüfung wie eingegeben zurück; gespeichert wird, was auch in der Zeile stünde.
         foreach (array_intersect_key(SEOService::getInstance()->cleanValues($this->type(), $cleaned), array_flip(ContentFormFields::SEO)) as $field => $value) {
             $cleaned[$field] = (string) $value;
@@ -137,6 +154,7 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
             }
             $save = self::save($change);
             $this->write($save);
+            EnglishSeo::apply($this->type(), $change->key->id, $change->fields[EnglishSeo::FIELD] ?? null);
             // Ablauf und Wiedervorlage schreibt sonst erst der Speicher-Hook nach dem Commit; ein Abbruch dazwischen ließe sie verfallen.
             $review = ContentExpiryService::normalizeInput((string) ($save->post['review_due_date'] ?? ''), '', '')['value'];
             ContentExpiryService::instance()->saveDates($this->type(), $change->key->id, $save->expiresAt ?: null, $review);

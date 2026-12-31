@@ -132,7 +132,9 @@ T::run('Feldlisten der Arbeitsfassung gegen die Formulare', static function () u
     );
     $post = $value("SELECT id FROM cms_posts WHERE slug = 'kraeuter'");
     $languageMeta = [...$meta, 'type', 'id', 'locale', 'status'];
-    $covers('Sprachfassung', $names("/admin/translations?action=edit&type=post&id={$post}&locale=fr", 'title'), $lists['fr'], [], $languageMeta);
+    // Mit Arbeitsfassung (4.5.0): Stand, Einstellungen und Ziel; kein Feld der Fassung selbst
+    $draftMeta = ['_action', 'save_target', 'draft_version', 'draft_read', 'draft_controls', 'content_original', 'content_untouched'];
+    $covers('Sprachfassung', $names("/admin/translations?action=edit&type=post&id={$post}&locale=fr", 'title'), $lists['fr'], [], [...$languageMeta, ...$draftMeta]);
     $covers('Englische SEO-Angaben', $names("/admin/translations?action=edit&type=post&id={$post}&locale=en", 'meta'), $lists['en'], [], $languageMeta);
 });
 $site->stop();

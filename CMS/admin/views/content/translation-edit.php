@@ -59,7 +59,13 @@ $trHidden = static function (string $action) use ($trE, $csrfToken, $trType, $tr
 };
 $trDate = static fn (string $value): string => ($time = strtotime($value)) !== false ? date('d.m.Y H:i', $time) : '';
 $trPublished = $trValues['status'] === TranslationRepository::PUBLISHED;
-$trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublished;
+// Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
+$draftState = is_array($data['draft']) ? $data['draft'] : null;
+$draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
+$hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+$draftPublishedUrl = $draftState !== null ? (string) $data['public_url'] : '';
+$trUrl = TranslationsModule::editUrl($trType, $trId, $trLocale);
+$trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublished;
 ?>
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
@@ -71,7 +77,7 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
             <div class="d-flex flex-wrap gap-2">
                 <a class="btn btn-outline-secondary" href="<?= $trE($trSourceUrl) ?>">Deutsche Fassung bearbeiten</a>
                 <a class="btn btn-outline-secondary" href="<?= $trE($trRoute . '?' . http_build_query(['action' => 'xliff', 'type' => $trType, 'id' => $trId, 'locale' => $trLocale])) ?>">Als XLIFF laden</a>
-                <?php if ($data['public_url'] !== ''): ?><a class="btn btn-outline-secondary" href="<?= $trE($data['public_url']) ?>" target="_blank" rel="noopener">Ansehen</a><?php endif; ?>
+                <?php if ($data['public_url'] !== '' && !$hasDraft): ?><a class="btn btn-outline-secondary" href="<?= $trE($data['public_url']) ?>" target="_blank" rel="noopener">Ansehen</a><?php endif; ?>
             </div>
         </div>
     </div>
@@ -89,6 +95,13 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
             <div class="alert alert-info" role="status">Diese Fassung ist veröffentlicht. Zum Ändern brauchst du das Freigaberecht.</div>
         <?php endif; ?>
 
+        <?php if ($draftState !== null && !$draftState['can_publish']): ?>
+            <div class="alert alert-info" role="status"><?= $trE($draftText('translation_needs_right')) ?></div>
+        <?php endif; ?>
+        <?php if ($data['seo_draft']): ?>
+            <div class="alert alert-info" role="status"><?= $trE($draftText('seo_info')) ?></div>
+        <?php endif; ?>
+
         <?php if ($data['glossary'] !== []): ?>
             <details class="card cms-collapsible-card mb-4" id="translationGlossaryTerms">
                 <summary class="card-header cms-collapsible-card__summary"><span class="card-title">Fachbegriffe in diesem Text (<?= count($data['glossary']) ?>)</span><span class="cms-collapsible-card__chevron" aria-hidden="true"></span></summary>
@@ -102,7 +115,16 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
 
         <form method="post" action="<?= $trE($trRoute) ?>" id="translationForm">
             <?= $trHidden('save') ?>
-            <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], TranslationsModule::editUrl($trType, $trId, $trLocale)) ?>
+            <?php if ($draftState !== null): ?>
+                <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll eine Arbeitsfassung nicht veröffentlichen. ?>
+                <button type="submit" name="save_target" value="<?= $hasDraft || !$draftState['can_publish'] ? 'draft' : 'publish' ?>" hidden tabindex="-1">Speichern</button>
+            <?php endif; ?>
+            <?php if ($data['edit_guard'] !== null): ?>
+                <?php $editGuard = $data['edit_guard']; $editGuardReloadUrl = $trUrl; $editGuardListUrl = $trRoute; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php else: ?>
+                <?= \CMS\Services\Content\EditVersionGuard::fields($data['edit_version'], $data['edit_form'], $trUrl) ?>
+            <?php endif; ?>
+            <?php require __DIR__ . '/../partials/content-draft.php'; ?>
             <?php // Die Eingabetaste löst die erste Schaltfläche aus; sie muss speichern und darf nichts an den Übersetzungsdienst senden. ?>
             <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
             <div class="row g-4">
@@ -136,18 +158,20 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                     <?php if (trim((string) ($trEntity['excerpt'] ?? '')) !== ''): ?><div class="form-hint" id="trExcerptSource">Deutsch: <?= $trE($trEntity['excerpt']) ?></div><?php endif; ?>
                                 </div>
                                 <?php
-                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE): string {
+                                $trEditor = static function (string $name, string $value, string $label, int $height) use ($trE, $draftState): string {
                                     $content = trim($value);
+                                    // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat (EditorJsAssetService)
+                                    $loaded = $draftState !== null ? '<input type="hidden" name="' . $trE($name) . '_original" value="' . $trE($value) . '"><input type="hidden" name="' . $trE($name) . '_untouched" value="">' : '';
                                     try {
                                         if ($content !== '') {
                                             $content = (string) json_encode(EditorJsContentNormalizer::normalize($content), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                                         }
 
-                                        return EditorJsService::getInstance()->render($name, $content, [
+                                        return $loaded . EditorJsService::getInstance()->render($name, $content, [
                                             'height' => $height, 'context' => 'cms-translation', 'aria_label' => $label, 'content_width' => 920, 'content_padding_x' => 28,
                                         ]);
                                     } catch (\Throwable) {
-                                        return '<textarea class="form-control" name="' . $trE($name) . '" rows="10" aria-label="' . $trE($label) . '">' . $trE($value) . '</textarea>';
+                                        return $loaded . '<textarea class="form-control" name="' . $trE($name) . '" rows="10" aria-label="' . $trE($label) . '">' . $trE($value) . '</textarea>';
                                     }
                                 };
                                 if ($trType === FeatureTranslation::KB_ENTRY): ?>
@@ -226,7 +250,16 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                     <div class="form-hint" id="trStatusHint"><?= $data['can_publish'] ? 'Sichtbar ist die Fassung, solange auch der Inhalt selbst veröffentlicht ist.' : 'Veröffentlichen braucht das Freigaberecht.' ?></div>
                                 </div>
                             <?php endif; ?>
-                            <button type="submit" class="btn btn-primary w-100"<?= $trLocked ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
+                            <?php if ($draftState !== null && $draftState['readable']): ?>
+                                <div class="d-flex flex-column gap-2">
+                                    <?php if ($draftState['can_publish']): ?>
+                                        <button type="submit" name="save_target" value="publish" class="btn btn-primary w-100"><?= $trE($draftText('button.' . (!$hasDraft ? 'update' : ($draftState['live'] && !$draftState['expired'] ? 'publish' : 'apply')))) ?></button>
+                                    <?php endif; ?>
+                                    <button type="submit" name="save_target" value="draft" class="btn btn-outline-primary w-100"><?= $trE($draftText($hasDraft ? 'button.save_draft' : 'button.save_as_draft')) ?></button>
+                                </div>
+                            <?php else: ?>
+                                <button type="submit" class="btn btn-primary w-100"<?= $trLocked ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
+                            <?php endif; ?>
                             <?php if ($data['updated_at'] !== '' && !$trSeoOnly): ?><p class="text-secondary small mt-2 mb-0">Zuletzt geändert: <?= $trE($trDate($data['updated_at'])) ?></p><?php endif; ?>
                         </div>
                     </div>
@@ -246,7 +279,17 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                                 <?php foreach ($data['revisions'] as $trRevision): ?>
                                     <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
                                         <span><?= $trE($trDate($trRevision['created_at'])) ?><span class="text-secondary small d-block"><?= $trE(implode(' · ', array_filter([$trRevision['user_name'], $trRevision['source_label'], $trRevision['title']]))) ?></span></span>
-                                        <?php if (!$trLocked): ?>
+                                        <?php if ($draftState !== null): ?>
+                                            <?php if ($draftState['readable']): ?>
+                                                <details class="cms-draft-discard">
+                                                    <summary class="btn btn-sm btn-outline-secondary" aria-label="<?= $trE($draftText('button.load_revision') . ': ' . $trDate($trRevision['created_at'])) ?>"><?= $trE($draftText('button.load_revision')) ?></summary>
+                                                    <div class="cms-draft-discard__confirm">
+                                                        <p class="mb-2"><?= $trE(TranslationsModule::revisionQuestion($trType, $draftState['changes']) . ' ' . $draftText('revision_unsaved')) ?></p>
+                                                        <button type="submit" form="translationForm" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?= (int) $trRevision['id'] ?>" formnovalidate><?= $trE($draftText('revision_confirm_button')) ?></button>
+                                                    </div>
+                                                </details>
+                                            <?php endif; ?>
+                                        <?php elseif (!$trLocked): ?>
                                             <form method="post" action="<?= $trE($trRoute) ?>">
                                                 <?= $trHidden('restore') ?>
                                                 <input type="hidden" name="revision_id" value="<?= $trRevision['id'] ?>">
@@ -259,10 +302,11 @@ $trLocked = !$trSeoOnly && $data['exists'] && !$data['can_publish'] && $trPublis
                         <?php endif; ?>
                     </div>
                 </div>
-                <?php if (!$trLocked): ?>
+                <?php if (!$trLocked && ($draftState === null || $draftState['can_publish'])): ?>
                     <div class="col-xl-4">
-                        <form method="post" action="<?= $trE($trRoute) ?>" data-confirm-message="<?= $trE('Die Fassung „' . $trLabel . '“ dieses Inhalts löschen? Der deutsche Inhalt bleibt.') ?>">
+                        <form method="post" action="<?= $trE($trRoute) ?>" data-confirm-message="<?= $trE('Die Fassung „' . $trLabel . '“ dieses Inhalts löschen? Der deutsche Inhalt bleibt.' . ($draftState !== null && $draftState['exists'] ? ' ' . $draftText('translation_delete') : '')) ?>">
                             <?= $trHidden('delete') ?>
+                            <?php if ($draftState !== null && $draftState['exists']): ?><input type="hidden" name="draft_version" value="<?= $trE($draftState['version']) ?>"><?php endif; ?>
                             <button type="submit" class="btn btn-outline-danger w-100"><i class="ti ti-trash me-1" aria-hidden="true"></i>Sprachfassung löschen</button>
                         </form>
                     </div>

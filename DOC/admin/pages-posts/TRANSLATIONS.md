@@ -48,7 +48,7 @@ Inhaltstyp, eine Hub-Site oder ein Ordner liegt. Beim Abschalten bleiben die Üb
 |---|---|
 | Fehlt | Titel und Inhalt der Sprache sind leer |
 | Aktuell | Die deutsche Fassung ist seit dem letzten Abgleich unverändert |
-| Veraltet | Die deutsche Fassung (Titel, Inhalt oder Auszug) wurde nach dem letzten Abgleich geändert |
+| Veraltet | Die deutsche Fassung (Titel, Inhalt oder Auszug) wurde nach dem letzten Abgleich geändert. Block-Kennungen des Editors zählen nicht, auch nicht in Spalten |
 
 Verglichen wird ein Fingerabdruck aus Titel, Editor.js-Blöcken (ohne Zeitstempel und Versionsangabe) und Auszug. Für Englisch
 steht der Abgleich in `translation_sync`, für weitere Sprachen in `content_translations.source_version`. Als abgeglichen gilt
@@ -78,6 +78,24 @@ das Fachglossar.
 
 Die englischen SEO-Angaben bleiben erhalten, wenn Titel und Text der englischen Fassung geleert werden (seit 4.4.6): Sobald es
 wieder eine englische Fassung gibt, gelten sie wieder.
+
+### Arbeitsfassung je Sprachfassung
+
+Seit 4.5.0 kannst du Änderungen an veröffentlichten Sprachfassungen von Beiträgen, Seiten, eigenen Einträgen, Wissensdatenbank und
+Downloads mit **Als Arbeitsfassung speichern** ablegen. Besucher sehen bis **Änderungen veröffentlichen** die bisherige Fassung. Die Regeln
+sind dieselben wie bei [Beiträgen](POSTS.md#arbeitsfassung), mit diesen Unterschieden:
+
+- Jede Sprache hat ihre eigene Arbeitsfassung. Dazu gehören Titel, Slug, Kurztext, Text und SEO-Angaben, in der Wissensdatenbank jeder Bereich
+  einzeln. Der Status gehört nicht dazu.
+- Es gibt weder automatisches Speichern noch Bearbeitungssperre. Haben zwei Personen dieselbe Angabe geändert, fragt der Editor nach.
+- Ohne Freigaberecht lässt sich eine veröffentlichte Fassung nur als Arbeitsfassung ändern.
+- **In die Arbeitsfassung laden** ersetzt bei veröffentlichten Fassungen **Wiederherstellen**. Der Slug bleibt, ein Hinweis nennt den damaligen.
+- Mit der Sprachfassung oder dem Inhalt verschwindet auch die Arbeitsfassung. Hat dein Fenster sie nicht gezeigt, lehnt der Server das Löschen ab.
+- **Veraltet** verschwindet erst mit dem Veröffentlichen. Die Übersicht zeigt „In Arbeitsfassung“.
+- **Englische SEO-Angaben** von Beiträgen und Seiten gehören zur Arbeitsfassung des Inhalts. Gibt es eine, landen sie dort und erscheinen, wenn
+  sie im Editor des Inhalts veröffentlicht wird.
+
+Aktionen: `_action=draft_discard` und `_action=draft_revision:<id>`; `delete` nimmt `draft_version` entgegen.
 
 ### Downloads und Wissensdatenbank
 
