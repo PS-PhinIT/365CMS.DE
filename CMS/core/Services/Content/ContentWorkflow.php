@@ -49,6 +49,9 @@ final class ContentWorkflow
     public const ACTION_COMMENT = 'comment';
     public const ACTION_PREVIEW_CREATED = 'preview_created';
     public const ACTION_PREVIEW_REVOKED = 'preview_revoked';
+    // 4.5.0: Arbeitsfassung veröffentlichter Inhalte
+    public const ACTION_DRAFT_PUBLISHED = 'draft_published';
+    public const ACTION_DRAFT_DISCARDED = 'draft_discarded';
 
     public const PREVIEW_TTL_SECONDS = 7 * 86400;
     public const COMMENT_MAX = 2000;
@@ -617,6 +620,19 @@ final class ContentWorkflow
         return ['success' => true, 'message' => 'Kommentar gespeichert.'];
     }
 
+    /**
+     * Schritt einer Arbeitsfassung (4.5.0) im Verlauf festhalten; der Status des Inhalts bleibt gleich, deshalb ohne Hook und Benachrichtigung.
+     *
+     * @param string $locale Sprachfassung; leer für Deutsch, Englisch und gemeinsame Angaben
+     */
+    public function recordDraftEvent(string $type, int $id, string $action, int $userId, string $comment = '', string $locale = ''): void
+    {
+        if (self::isSupportedType($type) && $id > 0) {
+            $status = (string) ($this->loadContent($type, $id)->status ?? '');
+            $this->addEvent($type, $id, $action, $status, $status, $userId, $comment, $locale);
+        }
+    }
+
     // ── Lesen ───────────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -667,6 +683,8 @@ final class ContentWorkflow
             self::ACTION_COMMENT => 'Kommentar',
             self::ACTION_PREVIEW_CREATED => 'Vorschau-Link erstellt',
             self::ACTION_PREVIEW_REVOKED => 'Vorschau-Links widerrufen',
+            self::ACTION_DRAFT_PUBLISHED => 'Arbeitsfassung veröffentlicht',
+            self::ACTION_DRAFT_DISCARDED => 'Arbeitsfassung verworfen',
             default => $action,
         };
     }
@@ -1087,15 +1105,15 @@ final class ContentWorkflow
         return $this->lastSubmission($type, $id)['user_id'];
     }
 
-    private function addEvent(string $type, int $id, string $action, string $from, string $to, int $userId, string $comment): void
+    private function addEvent(string $type, int $id, string $action, string $from, string $to, int $userId, string $comment, string $locale = ''): void
     {
         $this->pendingMemo = [];
         try {
             $this->db->execute(
                 "INSERT INTO {$this->prefix}content_workflow_events
                  (content_type, content_id, locale, action, from_status, to_status, user_id, comment, created_at)
-                 VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)",
-                [$type, $id, $action, $from !== '' ? $from : null, $to !== '' ? $to : null, $userId > 0 ? $userId : null, self::cleanComment($comment) ?: null, $this->now()]
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$type, $id, $locale, $action, $from !== '' ? $from : null, $to !== '' ? $to : null, $userId > 0 ? $userId : null, self::cleanComment($comment) ?: null, $this->now()]
             );
         } catch (\Throwable $e) {
             $this->logWarning('Freigabe-Schritt konnte nicht gespeichert werden.', $e);

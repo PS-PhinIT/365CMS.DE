@@ -3,7 +3,7 @@
  * Editor-Felder „Gültigkeit“ (4.1.0, Bereich 3c): Ablaufdatum und Wiedervorlage für Beiträge und Seiten.
  * Gespeichert über FeatureHooks\ContentExpiryHooks nach dem Speichern; geprüft in PostsModule/PagesModule.
  *
- * Erwartet $expiryFields = ['prefix' => 'post'|'page', 'expires_at' => ?string, 'review_due_at' => ?string, 'is_new' => bool].
+ * Erwartet $expiryFields = ['prefix' => 'post'|'page', 'expires_at' => ?string, 'review_due_at' => ?string, 'review_done' => bool].
  */
 
 declare(strict_types=1);
@@ -40,7 +40,7 @@ $exE = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES,
     <div class="form-hint" id="<?= $exE($exPrefix) ?>ReviewHint">Optional. Am Stichtag erhält der Autor einen Hinweis; der Inhalt bleibt unverändert.</div>
     <?php if ($exReviewDate !== ''): ?>
         <label class="form-check mt-2 mb-0">
-            <input type="checkbox" class="form-check-input" name="review_done" value="1">
+            <input type="checkbox" class="form-check-input" name="review_done" value="1"<?= !empty($expiryFields['review_done']) ? ' checked' : '' ?>>
             <span class="form-check-label">Als geprüft markieren<?= $exReviewDue ? ' (fällig)' : '' ?> – setzt die nächste Wiedervorlage</span>
         </label>
     <?php endif; ?>

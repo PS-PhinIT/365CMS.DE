@@ -27,12 +27,15 @@ use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Drafts\DraftFields;
+use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\PostTags;
 use CMS\Services\Content\SponsoredContentService;
 use CMS\Services\ContentLocalizationService;
-use CMS\Services\EditorJsService;
 use CMS\Services\EditorialCalendarService;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\FeatureHooks\SponsoredContentHooks;
@@ -65,6 +68,10 @@ class PostsModule
             ...ContentFormFields::DATES, ...ContentFormFields::SEO_FORM, ...ContentFormFields::CUSTOM,
         ],
     ];
+    /** Einheiten einer Arbeitsfassung, die eine frühere Version mitbringt (`loadRevisionIntoDraft()`); Texte gelten für beide Sprachen */
+    private const REVISION_UNITS = ['title', 'content', 'excerpt', 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags', 'custom_fields', 'categories'];
+    /** Angaben außerhalb der Felder, die sich beim Veröffentlichen einer Arbeitsfassung mit ändern lassen */
+    private const CONTROLS = ['status', 'publish_intent', 'publish_date', 'publish_time', 'treat_update_as_new', 'planned_date', 'planned_time', 'review_done', 'workflow_comment'];
 
     private Database $db;
     private string $prefix;
@@ -711,6 +718,8 @@ class PostsModule
 
         return [
             'posts'      => $postRows,
+            // Arbeitsfassungen (4.5.0): eine Abfrage für die ganze Seite.
+            'drafts'     => $isTrashView ? [] : ContentDraftService::getInstance()->states('post', array_map(intval(...), array_column($postRows, 'id'))),
             'editors'    => $isTrashView ? [] : EditLockService::getInstance()->activeEditors(EditLockService::TYPE_POST, array_column($postRows, 'id'), $this->currentUserId()),
             'categories' => $categories,
             'counts'     => $counts,
@@ -763,7 +772,7 @@ class PostsModule
             'revisions'  => $postData !== null ? $this->listPostRevisions((int) ($postData['id'] ?? 0)) : [],
             // Gespeicherter Veröffentlichungszustand (bleibt beim Inline-Rendern nach Fehlern unverändert).
             'storedPublishState' => $postData !== null
-                ? ['status' => (string) ($postData['status'] ?? ''), 'published_at' => $postData['published_at'] ?? null]
+                ? ['status' => (string) ($postData['status'] ?? ''), 'published_at' => $postData['published_at'] ?? null, 'slugs' => ['de' => (string) ($postData['slug'] ?? ''), 'en' => (string) ($postData[DraftFields::english('slug')] ?? '')]]
                 : null,
         ];
     }
@@ -976,6 +985,31 @@ class PostsModule
         return $result;
     }
 
+    /**
+     * Speichern aus dem Editor (4.5.0): `save_target` nennt Arbeitsfassung oder veröffentlichte Fassung. Formulare ohne `draft_version`
+     * und nicht veröffentlichte Beiträge ohne Arbeitsfassung speichern über `save()`.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public function saveFromEditor(array $post, int $userId): array
+    {
+        $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
+        if ($id > 0 && !$this->canAccessPost($id)) {
+            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
+        }
+        if ($id <= 0) {
+            return $this->save(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)), $userId);
+        }
+
+        return (new DraftEditor())->save(
+            new DraftKey('post', $id),
+            $post,
+            $userId,
+            fn (array $form): array => $this->save($form, $userId)
+        );
+    }
+
     /** Abgelehnte Eingaben als Revision ablegen: Sie gehen auch dann nicht verloren, wenn das Fenster geschlossen wird. */
     private function keepRejectedInput(array $post, int $id, int $userId): bool
     {
@@ -1076,7 +1110,7 @@ class PostsModule
             $sponsored->carryReservedNamespace($this->sanitizePostTemplateMeta($post['post_meta'] ?? [], $row['post_template'], $templates), $storedMeta),
             $sponsoredInput['present'] ? $sponsoredInput['value'] : $sponsored->fromMetaJson($storedMeta)
         );
-        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('post', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true)['json'];
+        $row['custom_fields_json'] = CustomFieldService::getInstance()->applyInput('post', $post, isset($stored['custom_fields_json']) ? (string) $stored['custom_fields_json'] : null, false, true, $bothLocales ? CustomFieldService::ALL_ROLES : null)['json'];
 
         return $row;
     }
@@ -1151,7 +1185,11 @@ class PostsModule
             $fields += [SponsoredContentService::FIELD_ENABLED => '0'];
         }
         foreach (['content', 'content_en'] as $field) {
-            if (is_string($post[$field] ?? null)) {
+            // Der Editor schreibt älteren Text schon beim Öffnen um. Hat ihn niemand bearbeitet, gilt der geladene.
+            $untouched = ContentFormFields::untouchedContent($post, $field);
+            if ($untouched !== null) {
+                $fields[$field] = $untouched;
+            } elseif (is_string($post[$field] ?? null)) {
                 $fields[$field] = $this->preserveOriginalEditorContentIfUnchanged($post[$field], is_string($post[$field . '_original'] ?? null) ? $post[$field . '_original'] : '');
             }
         }
@@ -1164,21 +1202,17 @@ class PostsModule
      *
      * @param array<string, mixed> $stored
      * @param array<string, mixed> $fields
+     * @param array<string, string> $controls Angaben aus `CONTROLS`, die beim Veröffentlichen mit geändert werden
      * @return array<string, mixed>
      */
-    private function completeInput(array $stored, array $fields): array
+    private function completeInput(array $stored, array $fields, array $controls = []): array
     {
         $id = (int) $stored['id'];
         [$publishDate, $publishTime] = ContentFormFields::splitDateTime($stored['published_at'] ?? null);
         $current = $this->currentFields($id) ?? [];
         $fields = array_replace($current, array_intersect_key($fields, $current));
-        foreach (['content', 'content_en'] as $field) {
-            if (is_string($fields[$field]) && trim($fields[$field]) !== '' && $fields[$field] !== $current[$field]) {
-                $fields[$field] = EditorJsService::getInstance()->sanitize($fields[$field]);
-            }
-        }
 
-        return ['id' => $id, 'editor_locale' => 'de', 'status' => (string) $stored['status'], 'publish_date' => $publishDate, 'publish_time' => $publishTime] + $fields;
+        return array_intersect_key($controls, array_flip(self::CONTROLS)) + ['id' => $id, 'editor_locale' => 'de', 'status' => (string) $stored['status'], 'publish_date' => $publishDate, 'publish_time' => $publishTime] + $fields;
     }
 
     /**
@@ -1188,13 +1222,15 @@ class PostsModule
      *
      * @internal Prüft keine Rechte; das ist Sache des Aufrufers.
      * @param array<string, mixed> $fields
+     * @param array<string, string> $controls Status und Termine, die mit veröffentlicht werden
+     * @param array<string, mixed>|null $draftCustomFields bisherige eigene Felder der Arbeitsfassung; null: die der Zeile
      * @return array{success: true, fields: array<string, mixed>, save: ContentSave}|array{success: false, error: string}
      */
-    public function checkFields(int $id, array $fields, int $userId, bool $autosave = false): array
+    public function checkFields(int $id, array $fields, int $userId, bool $autosave = false, array $controls = [], ?array $draftCustomFields = null): array
     {
         $stored = $this->storedRow($id);
-        $post = $stored !== [] ? $this->completeInput($stored, $fields) : ['id' => $id];
-        $save = $this->checkInput($post, $userId, $autosave ? PostRevisionService::TYPE_AUTOSAVE : PostRevisionService::TYPE_MANUAL, true);
+        $post = $stored !== [] ? $this->completeInput($stored, $fields, $controls) : ['id' => $id];
+        $save = $this->checkInput($post, $userId, $autosave ? PostRevisionService::TYPE_AUTOSAVE : PostRevisionService::TYPE_MANUAL, true, $draftCustomFields);
 
         return $save instanceof ContentSave ? ['success' => true, 'fields' => $this->cleanedFields($save), 'save' => $save] : $save;
     }
@@ -1214,8 +1250,24 @@ class PostsModule
             'additional_category_ids' => array_values(array_diff($save->categoryIds, [$categoryId])),
             'featured_image_temp_path' => $save->temporaryImage,
             'post_meta' => ContentFormFields::templateValues($payload['post_meta_json']),
-            CustomFieldService::FIELD_VALUES => CustomFieldService::getInstance()->formValues($payload['custom_fields_json']),
+            CustomFieldService::FIELD_VALUES => $this->cleanedCustomFields($save),
         ], $this->sponsoredFields(SponsoredContentService::getInstance()->normalizeInput($save->post)['value']));
+    }
+
+    /** @return array<string, mixed> eigene Felder samt denen, die gegenüber Zeile oder Arbeitsfassung geleert sind */
+    private function cleanedCustomFields(ContentSave $save): array
+    {
+        $custom = CustomFieldService::getInstance();
+        $input = is_array($save->post[CustomFieldService::FIELD_VALUES] ?? null) ? $save->post[CustomFieldService::FIELD_VALUES] : [];
+        $json = $save->payload['custom_fields_json'];
+
+        return $custom->valuesWithBlanks('post', $json !== null ? (string) $json : null, $input + ($save->draftCustomFields ?? []) + $custom->formValues($save->existing->custom_fields_json ?? null));
+    }
+
+    /** Vorlage, mit der ein Beitrag angezeigt und gespeichert wird: Unbekannte und fehlende Angaben gelten als Standard. */
+    public function effectiveTemplate(string $template): string
+    {
+        return $this->sanitizePostTemplate($template, $this->getPostTemplateDefinitions());
     }
 
     /**
@@ -1248,8 +1300,7 @@ class PostsModule
         $draft['published_at'] = ContentFormFields::submittedDateTime($post, 'publish', $stored['published_at'] ?? null);
         $draft['content_updated_at'] = ContentFormFields::submittedDateTime($post, 'content_updated', $stored['content_updated_at'] ?? null);
         $draft['treat_update_as_new'] = !empty($post['treat_update_as_new']);
-
-        $draft += $this->sponsoredForm($post) + ContentFormFields::customFieldsDraft('post', $post, $stored) + ContentFormFields::plannedDraft($post);
+        $draft += ContentFormFields::expiryDraft($post) + $this->sponsoredForm($post) + ContentFormFields::customFieldsDraft('post', $post, $stored) + ContentFormFields::plannedDraft($post);
         $tagNames = array_values(array_filter(array_map(trim(...), preg_split('/[\r\n,]+/', (string) ($post['tags'] ?? '')) ?: []), static fn (string $name): bool => $name !== ''));
 
         return array_replace($editData, [
@@ -1258,7 +1309,7 @@ class PostsModule
                 array_map(intval(...), [$post['category_id'] ?? 0, ...(array) ($post['additional_category_ids'] ?? [])]),
                 static fn (int $categoryId): bool => $categoryId > 0
             ))), 0, 200),
-            'postTags' => $tagNames !== [] ? array_map(static fn (string $name): array => ['name' => $name, 'slug' => ''], $tagNames) : ($editData['postTags'] ?? []),
+            'postTags' => array_key_exists('tags', $post) ? array_map(static fn (string $name): array => ['name' => $name, 'slug' => ''], $tagNames) : ($editData['postTags'] ?? []),
             'seoMeta' => array_merge(is_array($editData['seoMeta'] ?? null) ? $editData['seoMeta'] : [], ContentFormFields::seoEditorData($post, 'Article', 'monthly')),
         ]);
     }
@@ -1388,7 +1439,7 @@ class PostsModule
      * @param bool $draft Arbeitsfassung: Texte beider Sprachen aus der Eingabe, keine Prüfung auf Veröffentlichung
      * @return ContentSave|array{success: false, error: string}
      */
-    private function checkInput(array $post, int $userId, string $revisionType, bool $draft = false): ContentSave|array
+    private function checkInput(array $post, int $userId, string $revisionType, bool $draft = false, ?array $draftCustomFields = null): ContentSave|array
     {
         $invalidInputField = $this->findUnexpectedInput($post);
         if ($invalidInputField !== '') {
@@ -1409,6 +1460,7 @@ class PostsModule
 
         $save = new ContentSave(ContentWorkflow::TYPE_POST, $id, $post, $userId, $revisionType);
         $save->existing = $stored !== [] ? (object) $stored : null;
+        $save->draftCustomFields = $draftCustomFields;
         $save->keepSeo = $stored !== [] && !SEOService::formIsComplete($post);
         $texts = [];
         foreach (['', '_en'] as $suffix) {
@@ -1674,9 +1726,17 @@ class PostsModule
     /** @return array{error: ?string, json: ?string} */
     private function applyCustomFields(ContentSave $save, bool $enforceRequired): array
     {
-        $storedJson = $save->existing->custom_fields_json ?? null;
+        $custom = CustomFieldService::getInstance();
+        $storedJson = isset($save->existing->custom_fields_json) ? (string) $save->existing->custom_fields_json : null;
+        if ($save->draftCustomFields === null) {
+            return $custom->applyInput('post', $save->post, $storedJson, $enforceRequired, $save->isAutosave());
+        }
+        // Was das Konto nicht bearbeiten darf, hat DraftEditor schon aus dem Formular entfernt. Hier stehen auch die Werte anderer Rollen
+        // aus der Arbeitsfassung, und die bleiben, auch wenn sie nicht mehr zu ihrem Feld passen. Geprüft wird wie beim direkten
+        // Speichern nur, was die eigene Rolle bearbeitet.
+        $result = $custom->applyInput('post', $save->post, $custom->withValues($storedJson, $save->draftCustomFields), false, true, CustomFieldService::ALL_ROLES);
 
-        return CustomFieldService::getInstance()->applyInput('post', $save->post, $storedJson !== null ? (string) $storedJson : null, $enforceRequired, $save->isAutosave());
+        return $custom->applyInput('post', $save->post, $result['json'], $enforceRequired, $save->isAutosave());
     }
 
     private function targetPublishedAt(ContentSave $save): ?string
@@ -1747,6 +1807,9 @@ class PostsModule
                 'featured_image_temp_path' => $save->temporaryImage,
                 'exception' => $e->getMessage(),
             ]);
+        }
+        if ($save->mediaMoved !== null) {
+            ($save->mediaMoved)(array_map(strval(...), array_intersect_key($payload, array_flip(['content', DraftFields::english('content'), 'featured_image']))));
         }
     }
 
@@ -1946,10 +2009,18 @@ class PostsModule
      *
      * Layout- und Medienreferenzen bleiben erhalten; nur Editor.js-Block-IDs werden
      * entfernt, damit die kopierte EN-Fassung eigene Block-IDs erzeugen kann.
+     *
+     * Gibt es eine Arbeitsfassung, wird darin kopiert; sonst verschwände das Ergebnis hinter ihr (4.5.0).
+     *
+     * @param array<string, mixed>|null $post Editorformular (4.5.0): Die Kopie ersetzt nur Texte, die es gezeigt hat
      */
-    public function copyGermanToEnglish(int $id, int $userId = 0): array
+    public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null): array
     {
-        return $this->writeEnglish($id, null, $userId);
+        $direct = fn (): array => $this->writeEnglish($id, null, $userId);
+
+        return $id > 0 && $this->canAccessPost($id)
+            ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, $this->englishTexts(...), $userId, $direct) + ['id' => $id]
+            : $direct();
     }
 
     /**
@@ -1960,6 +2031,23 @@ class PostsModule
     public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
     {
         return $this->writeEnglish($id, $texts, $userId);
+    }
+
+    /**
+     * @param array<string, mixed> $source deutsche Texte
+     * @return array{title_en: string, content_en: string, excerpt_en: string}|null null ohne Text
+     */
+    private function englishTexts(array $source): ?array
+    {
+        $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
+        $content = (string) ($source['content'] ?? '');
+        $excerpt = $this->sanitizePlainText((string) ($source['excerpt'] ?? ''), 2000);
+
+        return $title === '' && trim($content) === '' && $excerpt === '' ? null : [
+            'title_en' => $title,
+            'content_en' => $this->prepareEditorContentForLanguageCopy($content),
+            'excerpt_en' => $excerpt,
+        ];
     }
 
     /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
@@ -1984,26 +2072,16 @@ class PostsModule
                 return ['success' => false, 'error' => 'Der Beitrag wurde nicht gefunden.'];
             }
 
-            $source = $texts ?? $currentPost;
-            $title = $this->sanitizePlainText((string) ($source['title'] ?? ''), 255);
-            $content = (string) ($source['content'] ?? '');
-            $excerpt = $this->sanitizePlainText((string) ($source['excerpt'] ?? ''), 2000);
-
-            if ($title === '' && trim($content) === '' && $excerpt === '') {
+            $newData = $this->englishTexts($texts ?? $currentPost);
+            if ($newData === null) {
                 return ['success' => false, 'error' => 'Der deutsche Beitrag enthält keinen kopierbaren Inhalt.'];
             }
 
-            $newData = [
-                'title_en' => $title,
-                'content_en' => $this->prepareEditorContentForLanguageCopy($content),
-                'excerpt_en' => $excerpt,
-            ];
-
             $comparisonPayload = array_merge($currentPost, $newData);
             if (
-                !$revisionService->hasTrackedRevisions($id)
-                && $this->hasTrackedPostRevisionChanges($currentPost, $comparisonPayload)
-                && !$revisionService->captureBaseline($id, $currentPost)
+                $this->hasTrackedPostRevisionChanges($currentPost, $comparisonPayload)
+                // Auch wenn es schon Revisionen gibt: Den letzten Autosave eines Entwurfs enthält oft keine davon.
+                && !$revisionService->captureBaseline($id, $currentPost, false)
             ) {
                 return ['success' => false, 'error' => 'Beitragsrevision konnte vor dem Kopieren nicht gesichert werden.'];
             }
@@ -2234,6 +2312,10 @@ class PostsModule
         $userId = $this->currentUserId();
         // FUN-410-03: Die Freigabe veröffentlicht – dieselbe Checkliste wie beim Speichern und in der Sammelaktion.
         if ($action === 'approve') {
+            // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
+            if (ContentDraftService::getInstance()->find(new DraftKey('post', $id)) !== null) {
+                return ['success' => false, 'error' => ContentDraftService::text('approve_blocked')];
+            }
             [, $skipped] = $this->partitionPostsByPublishChecklist([$id]);
             if ($skipped !== []) {
                 return ['success' => false, 'error' => 'Freigabe nicht möglich: Die Veröffentlichungs-Checkliste ist nicht erfüllt (Beitragsbild, Meta-Beschreibung, Kategorie, Pflichtfelder).'];
@@ -3182,13 +3264,16 @@ class PostsModule
     /**
      * Autosave aus dem Beitragseditor.
      *
-     * Entwürfe werden gespeichert (Revision höchstens alle zehn Minuten). Veröffentlichte, geplante und
-     * private Beiträge erhalten nur eine Autosave-Revision, damit ungeprüfte Zwischenstände nicht live gehen.
+     * Entwürfe werden gespeichert (Revision höchstens alle zehn Minuten). Bei veröffentlichten, geplanten und privaten
+     * Beiträgen landet der Zwischenstand in der Arbeitsfassung, ohne deren Tabelle wie in 4.4 als Autosave-Revision.
      *
      * @return array<string,mixed>
      */
     public function autosave(array $post, int $userId): array
     {
+        $draftVersion = $post[DraftEditor::FIELD_VERSION] ?? '';
+        $draftPost = $post;
+        $post = array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS));
         $invalidInputField = $this->findUnexpectedNonScalarInput(array_diff_key($post, [CustomFieldService::FIELD_VALUES => true]), ['additional_category_ids', 'post_meta']);
         if ($invalidInputField !== '') {
             return ['success' => false, 'error' => 'Ungültige Eingabe für das Feld „' . $invalidInputField . '“. Bitte die Seite neu laden.'];
@@ -3210,6 +3295,16 @@ class PostsModule
 
         if ($status === 'trash') {
             return ['success' => false, 'error' => TrashSupport::t('trash.edit.blocked')];
+        }
+
+        // Ab 4.5.0 landet der Zwischenstand in der Arbeitsfassung. Fenster von vor dem Update sichern ihn weiter als Revision.
+        $drafts = ContentDraftService::getInstance();
+        $draftKey = new DraftKey('post', $id);
+        $draft = $draftVersion !== '' ? $drafts->find($draftKey) : null;
+        if ($draftVersion !== '' && $drafts->available() && ($draft !== null ? $draft->readable : ContentStatus::isPublishing($status))) {
+            $result = (new DraftEditor())->autosave($draftKey, $draftPost, $userId);
+
+            return $result['success'] ? $result + ['revision_question' => self::revisionQuestion($result['draft']['changes'] ?? [])] : $result;
         }
 
         if ($status === 'draft' || $status === ContentStatus::PENDING) {
@@ -3460,6 +3555,8 @@ class PostsModule
         }
 
         $meta = $revisionService->buildRevisionMeta($revision);
+        // Der Editor zeigt danach weiter die Arbeitsfassung; ohne Hinweis sähe das aus, als hätte das Wiederherstellen nichts bewirkt.
+        $notice = ((new DraftEditor())->fields(new DraftKey('post', $postId), $userId) !== null ? ' ' . ContentDraftService::text('revision_keeps_draft') : '') . $notice;
 
         return [
             'success' => true,
@@ -3467,6 +3564,83 @@ class PostsModule
             'revision_id' => $record['revision_id'],
             'message' => $this->appendRevisionWarning('Version vom ' . $meta['created_at_label'] . ' wiederhergestellt.' . $notice, $record),
         ];
+    }
+
+    /**
+     * Inhalte einer Version in die Arbeitsfassung übernehmen (4.5.0); die veröffentlichte Fassung bleibt, wie sie ist.
+     *
+     * @param array<string, mixed> $post Formular oder `draft_version`, `draft_read` und `edit_session` daraus; ohne sie wird nichts ersetzt, was
+     *        sich vom Inhalt der Version unterscheidet
+     * @return array<string, mixed>
+     */
+    public function loadRevisionIntoDraft(int $postId, int $revisionId, int $userId, array $post = []): array
+    {
+        if ($postId <= 0 || !$this->canAccessPost($postId)) {
+            return ['success' => false, 'error' => 'Sie dürfen nur Ihre eigenen Beiträge bearbeiten.'];
+        }
+        $revisions = PostRevisionService::getInstance();
+        $revision = $revisionId > 0 ? $revisions->getRevision($postId, $revisionId) : null;
+        if ($revision === null) {
+            return ['success' => false, 'error' => 'Die Revision wurde nicht gefunden.'];
+        }
+
+        $key = new DraftKey('post', $postId);
+        $current = (new DraftEditor())->fields($key, $userId) ?? $this->currentFields($postId) ?? [];
+        $fields = [];
+        $texts = ['title', 'content', 'excerpt'];
+        foreach ([...$texts, ...array_map(DraftFields::english(...), $texts), 'featured_image', 'meta_title', 'meta_description', 'author_display_name', 'author_display_url', 'tags'] as $field) {
+            // Ältere Versionen kennen manche Felder nicht; die bleiben, wie sie sind.
+            if (($revision[$field] ?? null) !== null) {
+                $fields[$field] = (string) $revision[$field];
+            }
+        }
+        if (isset($fields['featured_image'])) {
+            $fields['featured_image_temp_path'] = '';
+        }
+        if (($revision['custom_fields_json'] ?? null) !== null) {
+            // Felder, die es damals nicht gab, werden leer, wie beim direkten Wiederherstellen.
+            $fields += [CustomFieldService::FIELD_PRESENT => '1', CustomFieldService::FIELD_VALUES => CustomFieldService::getInstance()->formValues((string) $revision['custom_fields_json']) + array_fill_keys(array_keys((array) ($current[CustomFieldService::FIELD_VALUES] ?? [])), '')];
+        }
+        $notes = [];
+        $categoryId = (int) ($revision['category_id'] ?? 0);
+        if ($categoryId > 0 && $this->categoryExists($categoryId)) {
+            $fields['category_id'] = $categoryId;
+            $fields['additional_category_ids'] = array_values(array_diff((array) ($current['additional_category_ids'] ?? []), [$categoryId]));
+        } elseif ($categoryId > 0) {
+            $notes[] = ContentDraftService::text('revision_category');
+        }
+
+        $result = (new DraftEditor())->replace($key, $post, $fields, $userId);
+        if (!$result['success']) {
+            return $result;
+        }
+
+        $savedAt = strtotime((string) $revision['created_at']);
+
+        return [
+            'success' => true,
+            'id' => $postId,
+            // Auch wenn die Arbeitsfassung dabei entfällt, zeigt der Editor noch ihren Text und muss neu laden.
+            'unchanged' => $result['draft'] === null && !$result['draft_removed'],
+            'message' => match (true) {
+                $result['draft'] !== null => ContentDraftService::text('revision_loaded', $savedAt !== false ? date('d.m.Y H:i', $savedAt) : (string) $revision['created_at']),
+                $result['draft_removed'] => ContentDraftService::text('revision_removed'),
+                default => (string) $result['message'],
+            },
+            'details' => $notes,
+        ];
+    }
+
+    /**
+     * Rückfrage vor dem Laden einer Version in die Arbeitsfassung (4.5.0). Sie nennt die Änderungen, die dabei wegfallen können.
+     *
+     * @param array<string, string> $changes Einheiten, die die Arbeitsfassung ändert, mit Bezeichnung
+     */
+    public static function revisionQuestion(array $changes): string
+    {
+        $replaced = array_filter($changes, static fn (string $name): bool => in_array(preg_replace('/_en$/', '', $name), self::REVISION_UNITS, true), ARRAY_FILTER_USE_KEY);
+
+        return ContentDraftService::text('revision_confirm') . ($replaced === [] ? '' : ' ' . ContentDraftService::text('revision_replaces', implode(', ', $replaced)));
     }
 
     /**

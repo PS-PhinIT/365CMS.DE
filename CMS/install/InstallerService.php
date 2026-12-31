@@ -1435,6 +1435,9 @@ PHP;
                 ['active_theme', 'cms-default'],
                 ['active_plugins', '[]'],
                 ['landing_page_content', ''],
+                // 4.5.0: Freigabepflicht für Änderungen an veröffentlichten Inhalten. Nur Neuinstallationen; nach einem Update fehlt der
+                // Eintrag, und das heißt „aus“ (Approval\PublishGate).
+                ['setting_content_draft_required', '1'],
                 ['admin_menu_profile', $this->normalizeAdminMenuProfile($adminMenuProfile)],
             ];
 

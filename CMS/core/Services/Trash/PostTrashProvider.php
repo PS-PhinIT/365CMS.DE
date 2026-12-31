@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Trash;
 
+use CMS\Services\Content\Drafts\ContentDraftRepository;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -87,6 +89,8 @@ final class PostTrashProvider extends AbstractContentTrashProvider
             'content_preview_links' => $this->deleteFrom('content_preview_links', 'content_type = ? AND content_id = ?', ['post', $id]),
             'post_tag_rel' => $this->deleteFrom('post_tag_rel', 'post_id = ?', [$id]),
             'post_category_rel' => $this->deleteFrom('post_category_rel', 'post_id = ?', [$id]),
+            // 4.5.0: Arbeitsfassungen aller Sprachen
+            'content_drafts' => ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->deleteEntity('post', $id) : 0,
             'favorites' => $this->deleteFrom('favorites', 'post_id = ?', [$id]),
         ];
     }

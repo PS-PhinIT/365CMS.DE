@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Logger;
@@ -121,7 +122,7 @@ final class KnowledgebaseModule
         if (is_array($draft) && (int) ($draft['id'] ?? -1) === $id) {
             unset($draft['id']);
             $form = $draft;
-            $values = array_replace($values, $draft);
+            $values = array_replace($values, $draft, ContentFormFields::expiryDraft($draft));
         }
 
         return [
@@ -236,11 +237,13 @@ final class KnowledgebaseModule
     private function saveEntry(array $post): array
     {
         $id = (int) ($post['entry_id'] ?? 0);
-        $result = $id <= 0 ? $this->persistEntry($post) : EditVersionGuard::guardedSave('kb:' . $id, $post, function () use ($id): string {
+        $version = function (bool $previous = false) use ($id): string {
             $entry = $this->repository->getEntry($id);
 
-            return $entry !== null ? self::version($entry) : '';
-        }, fn (): array => $this->persistEntry($post));
+            return $entry !== null ? self::version($entry, $previous) : '';
+        };
+        $result = $id <= 0 ? $this->persistEntry($post)
+            : EditVersionGuard::guardedSave('kb:' . $id, $post, $version, fn (): array => $this->persistEntry($post), static fn (): string => $version(true));
         if (empty($result['success'])) {
             $post = EditVersionGuard::rejectedForm($post, $result);
             // Eingaben für das erneut angezeigte Formular aufbewahren (nur skalare Formularfelder).
@@ -254,10 +257,15 @@ final class KnowledgebaseModule
         return $result;
     }
 
-    /** @param array<string, mixed> $entry alle Spalten außer denen, die sich ohne Bearbeitung ändern */
-    private static function version(array $entry): string
+    /**
+     * @param array<string, mixed> $entry alle Spalten außer denen, die sich ohne Bearbeitung ändern
+     * @param bool $previous wie vor 4.5.0, siehe EditVersionGuard::previous()
+     */
+    private static function version(array $entry, bool $previous = false): string
     {
-        return EditVersionGuard::fingerprint(array_diff_key($entry, array_flip(['id', 'created_at', 'updated_at', 'expiry_notified_at', 'review_notified_at'])));
+        $values = array_diff_key($entry, array_flip(['id', 'created_at', 'updated_at', 'expiry_notified_at', 'review_notified_at']));
+
+        return $previous ? EditVersionGuard::previous($values, $entry[CustomFieldService::COLUMN] ?? null) : EditVersionGuard::fingerprint($values, 'kb_entry:' . (int) $entry['id']);
     }
 
     /**

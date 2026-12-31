@@ -23,7 +23,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | ✅ in 4.4.0: eigene Felder (32 Typen) und eigene Inhaltstypen | Stufe 3 (Wiederholung, Gruppe) in einem eigenen Release |
 | Ergänzungen 4.4.0 vom 29.12.2026 | ✅ in 4.4.0: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | – |
-| Release 4.5.0 | 🟡 Welle 1 fertig: Vorarbeiten V1 bis V21, Schema v31, Befehlspalette, Warnung bei `*_en` ([v4/4.5-README.md](v4/4.5-README.md)) | Welle 2 Arbeitsfassung für Beiträge, Welle 3 Seiten, Einträge, Übersetzungen, Freigabe und Vorschau |
+| Release 4.5.0 | 🟡 Welle 1 und 2 fertig: Vorarbeiten V1 bis V21, Schema v31, Befehlspalette, Warnung bei `*_en`, Arbeitsfassung für Beiträge ([v4/4.5-README.md](v4/4.5-README.md)) | Welle 3 Seiten, Einträge, Übersetzungen, Freigabe und Vorschau |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |

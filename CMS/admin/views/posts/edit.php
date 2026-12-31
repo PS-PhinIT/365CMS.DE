@@ -28,6 +28,10 @@ $aiSettingsUrl = is_string($aiSettingsUrl ?? null) ? trim($aiSettingsUrl) : '';
 $post       = $data['post'] ?? null;
 if (is_array($post)) {
     foreach ($post as $postField => $postValue) {
+        // Eingaben nach einem abgelehnten Speichern; Karte und Kennzeichnung prüfen ihre Werte selbst.
+        if (is_array($postValue) && in_array($postField, ['custom_fields_form', 'sponsored_form'], true)) {
+            continue;
+        }
         if (!is_scalar($postValue) && $postValue !== null) {
             $post[$postField] = '';
         }
@@ -236,7 +240,7 @@ $twitterImage = htmlspecialchars((string)($seoMeta['twitter_image'] ?? ''));
 $twitterCard = htmlspecialchars((string)($seoMeta['twitter_card'] ?? 'summary_large_image'));
 $schemaType = htmlspecialchars((string)($seoMeta['schema_type'] ?? 'Article'));
 $sitemapPriority = htmlspecialchars((string)($seoMeta['sitemap_priority'] ?? ''));
-$sitemapChangefreq = htmlspecialchars((string)($seoMeta['sitemap_changefreq'] ?? 'monthly'));
+$sitemapChangefreq = htmlspecialchars((string)(($seoMeta['sitemap_changefreq'] ?? '') ?: 'monthly'));
 $hreflangGroup = htmlspecialchars((string)($seoMeta['hreflang_group'] ?? ''));
 $hasGermanVariant = trim((string)($post['title'] ?? '')) !== ''
     || trim((string)($post['content'] ?? '')) !== ''
@@ -381,6 +385,32 @@ if ($postEditorIsInlineRender) {
 } else {
     $postEditorSaveStateLabel = $isNew ? 'Noch nicht gespeichert' : 'Gespeichert';
 }
+// Arbeitsfassung (4.5.0): Angaben aus DraftEditor::state(), null bei Entwürfen und ohne die Tabelle.
+$draftState = is_array($draftState ?? null) ? $draftState : null;
+$draftText = \CMS\Services\Content\Drafts\ContentDraftService::text(...);
+$hasDraft = $draftState !== null && $draftState['exists'] && $draftState['readable'];
+$draftScriptTexts = [];
+foreach (['saving', 'saved', 'unchanged', 'conflict', 'loading', 'failed', 'missing'] as $draftScriptText) {
+    $draftScriptTexts[$draftScriptText] = $draftText('js.' . $draftScriptText);
+}
+// Nur bei einem öffentlichen Beitrag „veröffentlicht“ der Klick etwas; geplante und private übernehmen die Änderungen bloß.
+$draftPublishLabel = $draftText('button.' . match (true) {
+    ($draftState['expired'] ?? false) => 'apply',
+    $draftState['live'] ?? true => 'publish',
+    default => 'apply',
+});
+$draftRevisionQuestion = $draftState !== null ? \PostsModule::revisionQuestion($draftState['changes']) : '';
+$draftPublishedUrl = '';
+if ($draftState !== null && !$draftState['expired']) {
+    // Der Slug der Arbeitsfassung ist noch nicht öffentlich.
+    $publishedSlugs = $storedPublishState['slugs'] ?? ['de' => '', 'en' => ''];
+    $publishedSlug = $isEnglishEditorView && $publishedSlugs['en'] !== '' ? $publishedSlugs['en'] : $publishedSlugs['de'];
+    $draftPublishedUrl = str_replace('{slug}', ltrim($publishedSlug, '/'), $activePostPreviewUrlTemplate);
+}
+if ($hasDraft && !$postEditorIsInlineRender) {
+    $draftUpdatedTimestamp = strtotime($draftState['updated_at']);
+    $postEditorSaveStateLabel = $draftUpdatedTimestamp !== false ? $draftText('state_saved', date('d.m.Y H:i', $draftUpdatedTimestamp)) : $draftText('title');
+}
 $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
 ?>
 
@@ -410,8 +440,10 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     <i class="ti ti-layout-columns" aria-hidden="true"></i>
                     <span class="cms-editor-header__label">Live-Vorschau</span>
                 </button>
-                <?php if (!$isNew): ?>
-                    <a class="btn btn-ghost-secondary cms-editor-header__btn" id="postPreviewButton" href="<?php echo htmlspecialchars($activePostPreviewUrl, ENT_QUOTES); ?>" target="_blank" rel="noopener noreferrer">
+                <?php if ($hasDraft && $draftState['expired']): ?>
+                <?php elseif (!$isNew): ?>
+                    <?php // Mit Arbeitsfassung zeigte die Vorschau etwas anderes als der Editor; die veröffentlichte Fassung verlinkt der Hinweis darunter. ?>
+                    <a<?php echo $hasDraft ? ' hidden' : ''; ?><?php echo $draftState !== null ? ' data-draft-hide' : ''; ?> class="btn btn-ghost-secondary cms-editor-header__btn" id="postPreviewButton" href="<?php echo htmlspecialchars($draftPublishedUrl !== '' ? $draftPublishedUrl : $activePostPreviewUrl, ENT_QUOTES); ?>" target="_blank" rel="noopener noreferrer" title="Vorschau">
                         <i class="ti ti-eye" aria-hidden="true"></i>
                         <span class="cms-editor-header__label">Vorschau</span>
                         <span class="visually-hidden">(öffnet in neuem Tab)</span>
@@ -423,11 +455,32 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     </button>
                     <span class="visually-hidden" id="postPreviewHint">Die Vorschau ist nach dem ersten Speichern verfügbar.</span>
                 <?php endif; ?>
-                <?php if ($isLivePost): ?>
-                    <button type="submit" form="postForm" class="btn btn-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
-                        <i class="ti ti-device-floppy" aria-hidden="true"></i>
-                        <span class="cms-editor-header__label">Aktualisieren</span>
+                <?php if ($draftState !== null && $draftState['readable']): ?>
+                    <?php // Eingabetaste in einem Textfeld: Standardschaltfläche ist die erste vom Typ „submit“, und die soll mit Arbeitsfassung nichts veröffentlichen. ?>
+                    <button type="<?php echo $hasDraft ? 'submit' : 'button'; ?>" form="postForm" name="save_target" value="draft" hidden tabindex="-1" data-draft-default><?php echo htmlspecialchars($draftText('button.save_draft')); ?></button>
+                <?php endif; ?>
+                <?php if ($hasDraft): ?>
+                    <?php if ($draftState['can_publish']): ?>
+                    <button type="submit" form="postForm" name="save_target" value="publish" class="btn btn-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
+                        <i class="ti <?php echo $draftState['live'] ? 'ti-send' : 'ti-device-floppy'; ?>" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label"><?php echo htmlspecialchars($draftPublishLabel); ?></span>
                     </button>
+                    <?php endif; ?>
+                    <button type="submit" form="postForm" name="save_target" value="draft" class="btn btn-outline-primary cms-editor-header__btn" id="postDraftButton">
+                        <i class="ti ti-file-description" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label"><?php echo htmlspecialchars($draftText('button.save_draft')); ?></span>
+                    </button>
+                <?php elseif ($isLivePost || ($draftState !== null && !$draftState['expired'])): ?>
+                    <button type="submit" form="postForm" name="save_target" value="publish" class="btn btn-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
+                        <i class="ti ti-device-floppy" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label" data-draft-label="<?php echo htmlspecialchars($draftPublishLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.update')); ?></span>
+                    </button>
+                    <?php if ($draftState !== null && $draftState['readable']): ?>
+                    <button type="submit" form="postForm" name="save_target" value="draft" class="btn btn-outline-primary cms-editor-header__btn" id="postDraftButton">
+                        <i class="ti ti-file-description" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label" data-draft-label="<?php echo htmlspecialchars($draftText('button.save_draft'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.save_as_draft')); ?></span>
+                    </button>
+                    <?php endif; ?>
                 <?php else: ?>
                     <button type="submit" form="postForm" class="btn btn-outline-primary cms-editor-header__btn" id="postSaveButton" data-checklist-gate="conditional">
                         <i class="ti ti-device-floppy" aria-hidden="true"></i>
@@ -449,6 +502,16 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                     </button>
                     <span class="visually-hidden" id="postSubmitReviewHint">Veröffentlichen muss eine zweite Person; ein eingetragenes Datum wird bei der Freigabe übernommen.</span>
                     <?php endif; ?>
+                <?php endif; ?>
+                <?php if (!$isLivePost && $draftState !== null && !$draftState['expired'] && ($hasDraft ? $draftState['can_publish'] : $postWorkflowCanPublish)): ?>
+                    <button type="submit" form="postForm" name="publish_intent" value="schedule" class="btn btn-outline-primary cms-editor-header__btn" id="postScheduleButton" data-checklist-gate="always">
+                        <i class="ti ti-calendar-time" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label">Planen</span>
+                    </button>
+                    <button type="submit" form="postForm" name="publish_intent" value="publish" class="btn btn-outline-primary cms-editor-header__btn" id="postPublishButton" data-checklist-gate="always">
+                        <i class="ti ti-send" aria-hidden="true"></i>
+                        <span class="cms-editor-header__label">Veröffentlichen</span>
+                    </button>
                 <?php endif; ?>
                 <span class="visually-hidden" id="postChecklistGateHint">Nicht verfügbar, solange die Veröffentlichungs-Checkliste unvollständig ist.</span>
             </div>
@@ -477,6 +540,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             data-api-token="<?php echo htmlspecialchars($postEditorApiToken, ENT_QUOTES); ?>"
             data-locale="<?php echo htmlspecialchars($editorLocale, ENT_QUOTES); ?>"
             data-writing-width="<?php echo (int) $postEditorWidth; ?>"
+            <?php if ($draftState !== null && $draftState['readable']): ?>
+            data-draft-texts="<?php echo htmlspecialchars((string) json_encode($draftScriptTexts, JSON_UNESCAPED_UNICODE), ENT_QUOTES); ?>"
+            <?php endif; ?>
             data-inline-render="<?php echo $postEditorIsInlineRender ? '1' : '0'; ?>"
         >
             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
@@ -501,8 +567,14 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
             <?php endif; ?>
             <input type="hidden" name="content_original" value="<?php echo htmlspecialchars($postContentValue); ?>">
             <input type="hidden" name="content_en_original" value="<?php echo htmlspecialchars($postContentEnValue); ?>">
+            <?php if ($draftState !== null): ?>
+                <?php // „1“, wenn der Editor den Text zwar umgeschrieben hat, ihn aber niemand bearbeitet hat (assets/js/admin-content-editor.js) ?>
+                <input type="hidden" name="content_untouched" value="">
+                <input type="hidden" name="content_en_untouched" value="">
+            <?php endif; ?>
 
-            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php $editGuardReloadUrl = $isEnglishEditorView ? $postEditUrlEn : $postEditUrlDe; $editGuardListUrl = '/admin/posts'; $editGuardTakeoverAction = 'edit_takeover'; require __DIR__ . '/../partials/edit-guard.php'; ?>
+            <?php require __DIR__ . '/../partials/content-draft.php'; ?>
 
             <div class="cms-editor-layout">
                 <div class="cms-editor-main">
@@ -542,7 +614,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                         id="copyPostDeToEnButton"
                                         form="postForm"
                                         formnovalidate
-                                        data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Beitragsinhalten überschrieben. Fortfahren?"
+                                        data-confirm="Die EN-Fassung wird serverseitig mit den deutschen Beitragsinhalten überschrieben. Ungespeicherte Änderungen im Editor gehen dabei verloren, auch Keywords und eigene Felder. Fortfahren?"
                                     >DE nach EN kopieren</button>
                                 <?php endif; ?>
                                 <?php if ($aiTranslationEnabled): ?>
@@ -903,7 +975,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 </div>
                                 <div class="form-hint" id="plannedAtHint"><?php echo htmlspecialchars(__('calendar.planned_at.hint')); ?></div>
                             </fieldset>
-                            <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $isNew ? null : ($post['expires_at'] ?? null), 'review_due_at' => $isNew ? null : ($post['review_due_at'] ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
+                            <?php $expiryFields = ['prefix' => 'post', 'expires_at' => $post['expires_at'] ?? null, 'review_due_at' => $post['review_due_at'] ?? null, 'review_done' => !empty($post['review_done'])]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <fieldset class="cms-editor-panel__group">
                                 <legend class="form-label">Aktualisierungsdatum (öffentlich sichtbar)</legend>
                                 <div class="row g-2">
@@ -1105,7 +1177,7 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                 <span class="cms-editor-panel__chevron" aria-hidden="true"></span>
                             </summary>
                             <div class="cms-editor-panel__body">
-                                <p class="cms-editor-panel__hint">Bei jedem Speichern und automatisch höchstens alle 10 Minuten; die letzten 30 Versionen bleiben erhalten.</p>
+                                <p class="cms-editor-panel__hint"><?php echo $draftState !== null ? 'Bei jedem Veröffentlichen; die letzten 30 Versionen bleiben erhalten. ' . htmlspecialchars($draftText('autosave_hint')) : 'Bei jedem Speichern und automatisch höchstens alle 10 Minuten; die letzten 30 Versionen bleiben erhalten.'; ?></p>
                                 <ol class="cms-revision-list" id="postRevisionList" aria-label="Gespeicherte Revisionen"<?php echo $postRevisions === [] ? ' hidden' : ''; ?>>
                                     <?php foreach ($postRevisions as $revision): ?>
                                         <?php
@@ -1118,6 +1190,15 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                                                 <span class="cms-revision-list__author"><?php echo htmlspecialchars((string) ($revision['author_label'] ?? 'Unbekannt')); ?> · <?php echo htmlspecialchars(implode(' · ', array_filter([(string) ($revision['type_label'] ?? ''), (string) ($revision['source_label'] ?? '')]))); ?></span>
                                             </div>
                                             <button type="button" class="btn btn-sm btn-outline-secondary cms-revision-list__compare" data-revision-compare="<?php echo $revisionId; ?>" aria-label="Revision vom <?php echo htmlspecialchars($revisionDateLabel, ENT_QUOTES); ?> vergleichen">Vergleichen</button>
+                                            <?php if ($draftState !== null && $draftState['readable']): ?>
+                                                <noscript><details class="cms-draft-discard">
+                                                    <summary class="btn btn-sm btn-outline-secondary" aria-label="<?php echo htmlspecialchars($draftText('button.load_revision') . ': ' . $revisionDateLabel, ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></summary>
+                                                    <div class="cms-draft-discard__confirm">
+                                                        <p class="mb-2"><?php echo htmlspecialchars($draftRevisionQuestion . ' ' . $draftText('revision_unsaved')); ?></p>
+                                                        <button type="submit" class="btn btn-sm btn-primary" name="_action" value="draft_revision:<?php echo $revisionId; ?>" formnovalidate><?php echo htmlspecialchars($draftText('revision_confirm_button')); ?></button>
+                                                    </div>
+                                                </details></noscript>
+                                            <?php endif; ?>
                                         </li>
                                     <?php endforeach; ?>
                                 </ol>
@@ -1174,11 +1255,14 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                         <i class="ti ti-x" aria-hidden="true"></i>
                     </button>
                 </div>
-                <div class="cms-editor-dialog__body cms-revision-compare" id="postRevisionDialogBody" tabindex="-1" aria-busy="false"></div>
+                <div class="cms-editor-dialog__body cms-revision-compare" id="postRevisionDialogBody" tabindex="0" aria-busy="false"></div>
                 <div class="cms-editor-dialog__status" id="postRevisionDialogStatus" role="status" aria-live="polite"></div>
                 <div class="cms-editor-dialog__footer">
                     <div class="cms-revision-restore-confirm" id="postRevisionRestoreConfirm" hidden>
                         <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreConfirmText">Der aktuelle Stand wird vorher als Revision gesichert. Status, Slug, Termine, weitere Kategorien und SEO-Angaben wie Canonical und noindex bleiben unverändert.</p>
+                        <?php if ($draftState !== null && $draftState['readable']): ?>
+                            <p class="cms-revision-restore-confirm__text" id="postRevisionRestoreDraftNote"<?php echo $hasDraft ? '' : ' hidden'; ?>><?php echo htmlspecialchars($draftText('revision_keeps_draft')); ?></p>
+                        <?php endif; ?>
                         <p class="cms-revision-restore-confirm__warning" id="postRevisionRestoreDirtyWarning" hidden>Ungespeicherte Änderungen im Editor gehen dabei verloren.</p>
                         <div class="btn-list">
                             <button type="button" class="btn btn-outline-secondary" id="postRevisionRestoreCancel">Abbrechen</button>
@@ -1191,6 +1275,9 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
                             <i class="ti ti-restore" aria-hidden="true"></i>
                             Diese Version wiederherstellen
                         </button>
+                        <?php if ($draftState !== null && $draftState['readable']): ?>
+                            <button type="button" class="btn btn-outline-primary" id="postRevisionDraftButton" data-confirm-text="<?php echo htmlspecialchars($draftRevisionQuestion, ENT_QUOTES); ?>" data-confirm-unsaved="<?php echo htmlspecialchars($draftText('revision_unsaved'), ENT_QUOTES); ?>" data-confirm-cancel="<?php echo htmlspecialchars($draftText('revision_cancel'), ENT_QUOTES); ?>" data-loading="<?php echo htmlspecialchars($draftText('revision_loading'), ENT_QUOTES); ?>" data-confirm-label="<?php echo htmlspecialchars($draftText('revision_confirm_button'), ENT_QUOTES); ?>"><?php echo htmlspecialchars($draftText('button.load_revision')); ?></button>
+                        <?php endif; ?>
                     </div>
                 </div>
             </dialog>

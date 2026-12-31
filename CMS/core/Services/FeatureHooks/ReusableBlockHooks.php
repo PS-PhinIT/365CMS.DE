@@ -14,6 +14,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\Media\MediaUsageIndex;
@@ -60,6 +61,14 @@ final class ReusableBlockHooks
                 self::sync($type, (int) $id);
             }
         }, 30);
+        // 4.5.0: Eine Vorlage, die nur in einer Arbeitsfassung vorkommt, ist in Gebrauch.
+        foreach (['cms_content_draft_saved', 'cms_content_draft_deleted', 'cms_content_draft_published'] as $hook) {
+            Hooks::addAction($hook, static function (mixed $type = '', mixed $id = 0): void {
+                if (isset(self::TABLES[$type])) {
+                    self::sync($type, (int) $id);
+                }
+            }, 30);
+        }
         Hooks::addAction('post_deleted', static function (mixed $id = 0): void {
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('post', (int) $id));
         });
@@ -94,7 +103,10 @@ final class ReusableBlockHooks
 
                 return;
             }
-            ReusableBlockService::getInstance()->syncUsage($type, $id, [(string) ($row->content ?? ''), (string) ($row->content_en ?? ''), ...TranslationRepository::getInstance()->texts($type, $id)]);
+            ReusableBlockService::getInstance()->syncUsage($type, $id, [
+                (string) ($row->content ?? ''), (string) ($row->content_en ?? ''), ...TranslationRepository::getInstance()->texts($type, $id),
+                ...(ContentDraftRepository::available($db) ? (new ContentDraftRepository($db))->texts($type, $id) : []),
+            ]);
         });
     }
 

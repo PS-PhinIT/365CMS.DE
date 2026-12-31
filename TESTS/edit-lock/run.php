@@ -210,6 +210,93 @@ T::run('Deutsch und Englisch nebeneinander, Änderungen außerhalb des Editors',
     T::check(in_array($save('posts', $de, $anna, $base + ['title' => 'Alt', 'content' => $json('Alt')])['status'], [302, 303], true), 'Formular ohne Version speichert wie bisher');
 });
 
+T::run('Rückfrage nennt Termine und weitere Einstellungen', static function () use ($postId, $pageId, $open, $save, $row, $anna, $pdo, $json): void {
+    $frage = static fn (array $antwort): string => (string) preg_replace('/\s+/', ' ', strip_tags(explode('</section>', explode('data-edit-conflict', $antwort['body'])[1] ?? '')[0]));
+    $pdo->exec('UPDATE cms_content_edit_locks SET user_id = 0');
+    $a = $open('posts', $postId, $anna);
+    $alt = date('Y-m-d H:i:00', time() + 86400);
+    $pdo->exec("UPDATE cms_posts SET published_at = '2031-02-03 08:00:00', planned_at = '2031-01-02 09:00:00' WHERE id = {$postId}");
+    $pdo->exec("INSERT INTO cms_seo_meta (content_type, content_id, keywords) VALUES ('post', {$postId}, 'von Bernd') ON DUPLICATE KEY UPDATE keywords = 'von Bernd'");
+    $text = $frage($save('posts', $a, $anna, ['title' => 'Nur ein Tippfehler', 'slug' => 'x-posts', 'content' => $json('Text'), 'publish_date' => substr($alt, 0, 10), 'publish_time' => substr($alt, 11, 5), 'planned_date' => '', 'planned_time' => '', 'keywords' => '', 'seo_form_complete' => '1']));
+    T::check(str_contains($text, 'Veröffentlichungsdatum') && str_contains($text, '03.02.2031') && str_contains($text, date('d.m.Y', strtotime($alt))), 'Beitrag: beide Veröffentlichungstermine', $text);
+    T::check(str_contains($text, 'Geplantes Datum') && str_contains($text, '02.01.2031') && str_contains($text, 'Keywords') && str_contains($text, 'von Bernd'), 'Beitrag: geplantes Datum und Keywords', $text);
+    T::check(!str_contains($text, 'Andere Einstellungen') && !str_contains($text, 'Sitemap') && !str_contains($text, 'Schema-Typ'), 'Beitrag: nichts, was nicht abweicht', $text);
+
+    $a = $open('pages', $pageId, $anna);
+    $pdo->exec("UPDATE cms_pages SET planned_at = '2031-01-02 09:00:00', category_id = 1 WHERE id = {$pageId}");
+    $text = $frage($save('pages', $a, $anna, ['title' => 'Nur ein Tippfehler', 'slug' => 'x-pages', 'content' => $json('Text'), 'planned_date' => '', 'planned_time' => '']));
+    T::check(str_contains($text, '02.01.2031') && str_contains($text, 'Andere Einstellungen, zum Beispiel Kategorie oder SEO, können ebenfalls abweichen.'), 'Seite: Termin genannt, Hinweis auf das Übrige trotz anderer Unterschiede', $text);
+});
+
+T::run('Ablauf und Wiedervorlage überstehen Konflikt und Ablehnung', static function () use ($site, $pdo, $anna, $row, $adminId, $json): void {
+    /** Alle Felder des Formulars, wie sie der Browser absenden würde. */
+    $felder = static function (string $html): array {
+        $dokument = \Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR);
+        $werte = [];
+        foreach ($dokument->querySelectorAll('#postForm [name], #pageForm [name], .admin-knowledgebase-editor [name]') as $feld) {
+            $art = $feld->getAttribute('type');
+            if ($feld->tagName === 'BUTTON' || $feld->hasAttribute('disabled') || (in_array($art, ['checkbox', 'radio'], true) && !$feld->hasAttribute('checked'))) {
+                continue;
+            }
+            $gewaehlt = $feld->tagName === 'SELECT' ? ($feld->querySelector('option[selected]') ?? $feld->querySelector('option')) : null;
+            $werte[$feld->getAttribute('name')] = (string) ($gewaehlt !== null ? $gewaehlt->getAttribute('value') : ($feld->tagName === 'TEXTAREA' ? $feld->textContent : ($feld->getAttribute('value') ?? '')));
+        }
+
+        return $werte;
+    };
+    $knopf = static function (string $html): array {
+        $button = \Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR)->querySelector('[data-edit-conflict] button[name]');
+
+        return $button === null ? [] : [$button->getAttribute('name') => $button->getAttribute('value')];
+    };
+    $sende = static function (string $url, array $post) use ($site, $anna): string {
+        parse_str(http_build_query($post), $post);
+        $antwort = $site->request($url, $anna, $post);
+
+        return in_array($antwort['status'], [302, 303], true) ? $site->request($antwort['location'], $anna)['body'] : $antwort['body'];
+    };
+    $gezeigt = static fn (array $werte): array => array_map(static fn (string $name): string => $werte[$name] ?? '', ['expires_date', 'expires_time', 'review_due_date', 'review_done']);
+    $arten = [
+        'Beitrag' => ['posts', '/admin/posts', '/admin/posts?action=edit', 'title'],
+        'Seite' => ['pages', '/admin/pages', '/admin/pages?action=edit', 'title'],
+        'Wissensdatenbank' => ['kb_entries', '/admin/knowledgebase?section=edit', '/admin/knowledgebase?section=edit', 'keyword'],
+    ];
+    $pdo->exec('UPDATE cms_content_edit_locks SET user_id = 0');
+    foreach ($arten as $art => [$tabelle, $ziel, $editor, $pflicht]) {
+        $anlegen = static function (?string $ablauf) use ($pdo, $tabelle, $adminId, $json): int {
+            static $nummer = 0;
+            $n = ++$nummer;
+            $werte = ['title' => "Gültig {$n}", 'expires_at' => $ablauf, 'review_due_at' => $ablauf] + ($tabelle === 'kb_entries'
+                ? ['keyword' => "gueltig-{$n}", 'slug' => "gueltig-{$n}"]
+                : ['slug' => "gueltig-{$n}", 'content' => $json('Text'), 'status' => 'published', 'author_id' => $adminId, 'published_at' => '2024-01-02 03:04:05']);
+            $pdo->prepare("INSERT INTO cms_{$tabelle} (" . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')')->execute(array_values($werte));
+
+            return (int) $pdo->lastInsertId();
+        };
+        $faelle = [
+            'gesetzt' => [null, ['expires_date' => '2035-06-07', 'expires_time' => '08:09', 'review_due_date' => '2036-01-02'], ['2035-06-07 08:09:00', '2036-01-02 00:00:00']],
+            'geleert' => ['2031-01-01 00:00:00', ['expires_date' => '', 'expires_time' => '', 'review_due_date' => ''], [null, null]],
+        ];
+        foreach ($faelle as $fall => [$vorher, $eingabe, $soll]) {
+            $id = $anlegen($vorher);
+            $werte = $eingabe + ['title' => 'Meins'] + $felder($site->request("{$editor}&id={$id}", $anna)['body']);
+            $pdo->exec("UPDATE cms_{$tabelle} SET title = 'Fremd' WHERE id = {$id}");
+            $html = $sende($ziel . ($tabelle === 'kb_entries' ? "&id={$id}" : ''), $werte);
+            T::check($knopf($html) !== [] && $row($tabelle, $id)['title'] === 'Fremd', "{$art}, {$fall}: Rückfrage");
+            T::same([...array_values($eingabe), ''], $gezeigt($felder($html)), "{$art}, {$fall}: die Eingaben stehen im Formular");
+            $sende($ziel . ($tabelle === 'kb_entries' ? "&id={$id}" : ''), $knopf($html) + $felder($html));
+            $danach = $row($tabelle, $id);
+            T::same(['Meins', ...$soll], [$danach['title'], $danach['expires_at'], $danach['review_due_at']], "{$art}, {$fall}: nach dem Bestätigen gespeichert");
+        }
+        // Pflichtfeld fehlt, beim vorhandenen und beim neuen Inhalt.
+        foreach (['vorhanden' => $anlegen('2031-01-01 00:00:00'), 'neu' => 0] as $fall => $id) {
+            $werte = [$pflicht => '', 'title' => ''] + $faelle['gesetzt'][1] + ['review_done' => '1'] + $felder($site->request($editor . ($id > 0 ? "&id={$id}" : ''), $anna)['body']);
+            $html = $sende($ziel . ($tabelle === 'kb_entries' && $id > 0 ? "&id={$id}" : ''), $werte);
+            T::same(['2035-06-07', '08:09', '2036-01-02', '1'], $gezeigt($felder($html)), "{$art}, {$fall}: nach der Ablehnung stehen die Eingaben da");
+        }
+    }
+});
+
 T::run('Ohne Tabelle (Datenbank-Update steht aus)', static function () use ($postId, $open, $save, $anna, $pdo, $json): void {
     $pdo->exec('RENAME TABLE cms_content_edit_locks TO cms_weg');
     $a = $open('posts', $postId, $anna);

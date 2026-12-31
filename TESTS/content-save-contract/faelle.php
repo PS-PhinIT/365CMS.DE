@@ -109,6 +109,14 @@ final class Vertrag
     /** Formulardaten gehen unverändert an die Hooks; es genügt, eine Abweichung zu bemerken. */
     private static function kurz(mixed $post): string
     {
+        if (is_array($post)) {
+            // Die nächste Wiedervorlage zählt vom Tag des Laufs an.
+            array_walk_recursive($post, static function (mixed &$wert): void {
+                $tag = is_string($wert) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $wert) === 1 ? (int) strtotime($wert) - time() : 0;
+                $wert = $tag > 0 && $tag < 370 * 86400 ? '<später>' : $wert;
+            });
+        }
+
         return is_array($post) ? count($post) . ':' . substr(hash('sha256', (string) json_encode($post)), 0, 12) : gettype($post);
     }
 

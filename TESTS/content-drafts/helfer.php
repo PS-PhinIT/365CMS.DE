@@ -1,0 +1,148 @@
+<?php
+/** Teil von content-drafts: Helfer der Teile, die im Prozess der Testinstallation laufen. */
+
+declare(strict_types=1);
+
+use CMS\Auth;
+use CMS\Database;
+use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\SEOService;
+
+\CMS\Bootstrap::instance();
+require_once ABSPATH . 'admin/modules/posts/PostsModule.php';
+
+final class Fassung
+{
+    /** @var list<array{string, bool, string, string}> */
+    public static array $pruefungen = [];
+    private static string $abschnitt = '';
+    private static int $nummer = 0;
+
+    public static function db(): Database
+    {
+        return Database::instance();
+    }
+
+    public static function teil(string $abschnitt, Closure $pruefungen): void
+    {
+        self::$abschnitt = $abschnitt;
+        try {
+            $pruefungen();
+        } catch (Throwable $e) {
+            self::pruefe(false, 'Ausnahme ' . $e::class . ': ' . $e->getMessage(), $e->getFile() . ':' . $e->getLine() . "\n" . $e->getTraceAsString());
+        }
+        self::als('admin');
+    }
+
+    public static function pruefe(bool $ok, string $text, mixed $detail = ''): void
+    {
+        self::$pruefungen[] = [self::$abschnitt, $ok, $text, $ok ? '' : mb_substr(is_string($detail) ? $detail : (string) json_encode($detail, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR), 0, 1800)];
+    }
+
+    public static function gleich(mixed $soll, mixed $ist, string $text): void
+    {
+        self::pruefe($soll === $ist, $text, ['soll' => $soll, 'ist' => $ist]);
+    }
+
+    public static function als(string $konto): int
+    {
+        $nutzer = self::db()->get_row('SELECT * FROM cms_users WHERE username = ?', [$konto]);
+        (new ReflectionProperty(Auth::class, 'currentUser'))->setValue(Auth::instance(), $nutzer);
+
+        return (int) $nutzer->id;
+    }
+
+    public static function text(string ...$absaetze): string
+    {
+        $bloecke = array_map(static fn (string $text): array => ['id' => 'b' . substr(md5($text), 0, 9), 'type' => 'paragraph', 'data' => ['text' => $text]], $absaetze);
+
+        return (string) json_encode(['time' => 1700000000000, 'blocks' => $bloecke, 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** Gleicher Inhalt, wie ihn der Editor beim nächsten Speichern schickt: neue Zeit, neue Kennungen. */
+    public static function neuGespeichert(string $text): string
+    {
+        $dokument = json_decode($text, true);
+        $dokument['time'] = 1800000000000;
+        $dokument['version'] = '2.99.0';
+        foreach ($dokument['blocks'] as $nummer => $block) {
+            $dokument['blocks'][$nummer]['id'] = 'neu' . $nummer . 'abcdef';
+        }
+
+        return (string) json_encode($dokument, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    public static function kategorie(string $slug): int
+    {
+        return (int) self::db()->get_var('SELECT id FROM cms_post_categories WHERE slug = ?', [$slug]);
+    }
+
+    /** Veröffentlichter Beitrag, direkt in die Tabelle geschrieben. */
+    public static function beitrag(array $anders = [], ?int $id = null): DraftKey
+    {
+        $n = ++self::$nummer;
+        $slug = (string) ($anders['slug'] ?? "bestand-{$n}");
+        $werte = $anders + [
+            'title' => "Bestand {$n}", 'title_en' => "Existing {$n}", 'slug' => $slug, 'slug_en' => 'en-' . $slug, 'content' => self::text("Alter Text {$n}"), 'content_en' => self::text("Old text {$n}"),
+            'excerpt' => 'Alter Auszug', 'excerpt_en' => 'Old excerpt', 'featured_image' => '/uploads/alt.png', 'status' => 'published', 'author_id' => (int) self::db()->get_var("SELECT id FROM cms_users WHERE username = 'admin'"),
+            'category_id' => self::kategorie('microsoft-365'), 'tags' => '', 'meta_title' => 'Alter Metatitel', 'meta_description' => str_repeat('Beschreibung mit genug Zeichen. ', 5), 'post_template' => 'default',
+            'published_at' => '2024-02-03 04:05:06', 'content_updated_at' => '2024-03-04 05:06:07', 'created_at' => '2024-01-02 03:04:05', 'updated_at' => '2024-01-02 03:04:05',
+        ] + ($id !== null ? ['id' => $id] : []);
+        self::db()->execute('INSERT INTO cms_posts (' . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')', array_values($werte));
+
+        return new DraftKey('post', $id ?? (int) self::db()->lastInsertId());
+    }
+
+    /** @return array<string, mixed> */
+    public static function zeile(DraftKey $key): array
+    {
+        return (array) self::db()->get_row('SELECT * FROM cms_posts WHERE id = ?', [$key->id]);
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function fassung(DraftKey $key): ?array
+    {
+        $zeile = self::db()->get_row('SELECT * FROM cms_content_drafts WHERE entity_type = ? AND entity_id = ? AND locale = ?', [$key->type, $key->id, $key->locale]);
+
+        return $zeile !== null ? (array) $zeile : null;
+    }
+
+    /** Version des veröffentlichten Stands, wie sie ein eben geöffneter Editor kennt. */
+    public static function version(DraftKey $key): string
+    {
+        return ContentDraftService::getInstance()->provider($key->type)->currentVersion($key);
+    }
+
+    /** Alle Werte des Beitrags außer Zählern, Zeitstempel des Änderns und dem, was sich zwischen zwei Beiträgen unterscheiden muss. */
+    public static function stand(int $id): array
+    {
+        $db = self::db();
+        $ohne = static fn (?object $zeile, string ...$spalten): array => array_diff_key((array) $zeile, array_flip($spalten));
+        SEOService::getInstance()->forgetContentMeta('post', $id);
+
+        return [
+            'zeile' => $ohne($db->get_row('SELECT * FROM cms_posts WHERE id = ?', [$id]), 'id', 'views', 'updated_at'),
+            'seo' => $ohne($db->get_row("SELECT * FROM cms_seo_meta WHERE content_type = 'post' AND content_id = ?", [$id]), 'id', 'content_id', 'created_at', 'updated_at'),
+            'schlagwoerter' => $db->get_col('SELECT t.slug FROM cms_post_tag_rel r JOIN cms_post_tags t ON t.id = r.tag_id WHERE r.post_id = ? ORDER BY t.slug', [$id]),
+            'kategorien' => $db->get_col('SELECT category_id FROM cms_post_category_rel WHERE post_id = ? ORDER BY category_id', [$id]),
+            'revisionen' => array_map(static fn (object $zeile): array => $ohne($zeile, 'id', 'post_id', 'created_at', 'updated_at'), $db->get_results('SELECT * FROM cms_post_revisions WHERE post_id = ? ORDER BY id', [$id])),
+        ];
+    }
+
+    public static function datei(string $pfad, string $farbe = ''): string
+    {
+        $datei = ABSPATH . 'uploads/' . $pfad;
+        if (!is_dir(dirname($datei))) {
+            mkdir(dirname($datei), 0755, true);
+        }
+        file_put_contents($datei, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==') . $farbe);
+
+        return $pfad;
+    }
+
+    public static function bild(string $adresse): string
+    {
+        return (string) json_encode(['time' => 1700000000000, 'blocks' => [['id' => 'bild000001', 'type' => 'image', 'data' => ['file' => ['url' => $adresse], 'caption' => 'Bild']]], 'version' => '2.31.0'], JSON_UNESCAPED_SLASHES);
+    }
+}

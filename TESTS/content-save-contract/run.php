@@ -26,6 +26,10 @@ if (!LiveSite::configured()) {
 
 $site = LiveSite::start('speichervertrag');
 $pdo = $site->pdo();
+// Fester Schlüssel: Von ihm hängen die Fingerabdrücke der Inhalte in `erwartet.json` ab.
+$config = $site->dir . '/config/app.php';
+file_put_contents($config, (string) preg_replace("/(define\\('NONCE_KEY',\\s*)'(?:[^'\\\\]|\\\\.)*'/", "$1'fester-schluessel-speichervertrag'", (string) file_get_contents($config), 1, $ersetzt));
+T::same(1, $ersetzt, 'Konfiguration hat einen Schlüssel');
 
 // Eigenes Theme-Verzeichnis: das mitgelieferte Theme kennt keine Vorlagen mit Zusatzfeldern.
 $original = (string) realpath($site->dir . '/themes');

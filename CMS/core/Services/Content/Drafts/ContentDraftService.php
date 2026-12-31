@@ -1,0 +1,839 @@
+<?php
+/**
+ * Arbeitsfassungen veröffentlichter Inhalte (4.5.0): Änderungen liegen in `content_drafts`, bis jemand sie veröffentlicht. Die Zeile des
+ * Inhalts bleibt solange, wie sie ist; Website, Suche, Feeds und API lesen nur sie.
+ *
+ * - Alles Schreiben läuft unter `ContentLock` mit demselben Schlüssel wie das direkte Speichern und zusätzlich nur, wenn die Fassung noch
+ *   die gelesene Marke trägt. Die Bearbeitungssperre einer anderen Person (EditLockService) prüft, wer die Anfrage entgegennimmt.
+ * - Verglichen wird je Einheit (Feld oder zusammengehörige Felder). Hat sich an der veröffentlichten Fassung etwas geändert, das die
+ *   Arbeitsfassung nicht anfasst, übernimmt sie es still. Fragen entstehen nur, wenn beide Seiten dieselbe Einheit verschieden änderten.
+ * - Veröffentlichen schreibt die Zeile und setzt die Fassung in derselben Transaktion auf „publishing“; gelöscht wird sie nach den
+ *   Folgeaktionen. Bricht der Vorgang dazwischen ab, holen `find()`, das nächste Schreiben oder der tägliche Lauf sie nach.
+ *
+ * Einreichen, Zurückgeben und Zurückziehen (`submit`, `returnToAuthor`, `withdraw`) kommen mit dem Freigabeablauf dazu; Status `pending` und
+ * die Spalten dafür gibt es schon.
+ *
+ * @package CMSv2\Core\Services\Content\Drafts
+ */
+
+declare(strict_types=1);
+
+namespace CMS\Services\Content\Drafts;
+
+use CMS\AuditLogger;
+use CMS\Database;
+use CMS\Hooks;
+use CMS\Logger;
+use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\ContentLock;
+use CMS\Services\Content\ContentWorkflow;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class ContentDraftService
+{
+    /** Einmal je Anfrage: Hier melden sich weitere Inhaltstypen über `registerProvider()` an. */
+    public const REGISTER_ACTION = 'cms_register_draft_providers';
+
+    public const CODE_UNAVAILABLE = 'draft_unavailable';
+    public const CODE_FORBIDDEN = 'draft_forbidden';
+    public const CODE_INVALID = 'draft_invalid';
+    public const CODE_UNCHANGED = 'draft_unchanged';
+    /** Es gibt keine Arbeitsfassung (mehr), z. B. nach einer doppelten Anfrage */
+    public const CODE_MISSING = 'draft_missing';
+    /** Die Fassung ist nicht mehr die, die der Aufrufer genannt hat */
+    public const CODE_CHANGED = 'draft_changed';
+    /** Beide Seiten haben dasselbe Feld verschieden geändert; `conflicts` nennt sie */
+    public const CODE_CONFLICT = 'draft_conflict';
+    public const CODE_TOO_LARGE = 'draft_too_large';
+    public const CODE_FAILED = 'draft_failed';
+
+    /** So oft gleicht das Veröffentlichen neu ab, wenn jemand die Zeile zwischen Prüfen und Schreiben ändert. */
+    private const PUBLISH_ATTEMPTS = 3;
+
+    private static ?self $instance = null;
+
+    private readonly Database $db;
+    private readonly PublishGate $gate;
+    private ?ContentDraftRepository $repository = null;
+    /** @var array<string, DraftProvider> */
+    private array $providers = [];
+    private bool $providersAnnounced = false;
+    /** @var array<string, true> Fassungen, deren Folgeaktionen gerade laufen; für Hooks darin gibt es sie nicht mehr */
+    private array $finishing = [];
+
+    /** @param int|null $maxPacket `@@max_allowed_packet`, für Tests austauschbar */
+    public function __construct(?Database $db = null, ?PublishGate $gate = null, private readonly ?int $maxPacket = null)
+    {
+        $this->db = $db ?? Database::instance();
+        $this->gate = $gate ?? PublishGate::instance();
+        $this->registerProvider(new PostDraftProvider($this->db, $this->gate));
+    }
+
+    public static function getInstance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    /** Fehlt die Tabelle (Datenbank-Update steht aus), arbeitet der Editor wie in 4.4. */
+    public function available(): bool
+    {
+        return ContentDraftRepository::available($this->db);
+    }
+
+    public function registerProvider(DraftProvider $provider): void
+    {
+        $this->providers[$provider->type()] = $provider;
+    }
+
+    public function provider(string $type): ?DraftProvider
+    {
+        if (!$this->providersAnnounced) {
+            $this->providersAnnounced = true;
+            Hooks::doActionIsolated(self::REGISTER_ACTION, static function (\Throwable $e): void {
+                Logger::instance()->withChannel('content.drafts')->warning('Ein Inhaltstyp konnte sich nicht für Arbeitsfassungen anmelden.', ['exception' => $e->getMessage()]);
+            }, $this);
+        }
+
+        return $this->providers[$type] ?? null;
+    }
+
+    // ── Lesen ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Arbeitsfassung laden; null ohne Fassung. Holt Folgeaktionen einer abgebrochenen Veröffentlichung nach und entfernt eine Fassung, die
+     * sich vom veröffentlichten Stand nicht mehr unterscheidet.
+     *
+     * @internal Prüft keine Rechte; wer Inhalte ausgibt, muss das vorher tun.
+     */
+    public function find(DraftKey $key): ?ContentDraft
+    {
+        $provider = $this->available() ? $this->provider($key->type) : null;
+        $draft = $provider !== null && !isset($this->finishing[(string) $key]) ? $this->load($provider, $key) : null;
+        if ($draft === null || !$draft->readable) {
+            return $draft;
+        }
+        $published = $draft->isFinished() ? null : $provider->currentFields($key);
+        if ($published === null || $this->changedUnits($provider, $draft->fields, $published) === []) {
+            // Ist die Sperre belegt, räumt der andere Vorgang selbst auf.
+            return ContentLock::run($key->lockKey(), fn (): ?ContentDraft => $this->tidy($provider, $key), static fn (): ?ContentDraft => $draft->isFinished() ? null : $draft, 0);
+        }
+
+        return $draft;
+    }
+
+    /**
+     * Kennzeichen für Listen, ohne Inhalte und in einer Abfrage.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{status: string, updated_at: string, updated_by: int}> Nummer des Inhalts => Angaben
+     */
+    public function states(string $type, array $ids, string $locale = ''): array
+    {
+        return $this->available() ? $this->repository()->states($type, $ids, $locale) : [];
+    }
+
+    /**
+     * Inhalte, deren Arbeitsfassung eigenen englischen Text enthält, für die Übersetzungsübersicht.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function withEnglishText(string $type, array $ids): array
+    {
+        return $ids !== [] && $this->available() ? $this->repository()->withEnglishText($type, $ids) : [];
+    }
+
+    /**
+     * Unterschiede zwischen Arbeitsfassung und veröffentlichter Fassung, nach dem stillen Abgleich.
+     *
+     * @param (\Closure(string): bool)|null $can Rechte des handelnden Kontos; ohne Angabe die des angemeldeten
+     * @return array{success: true, draft: ContentDraft, fields: array<string, mixed>, version: string, units: array<string, array{group: string, label: string, conflict: bool, published: array<string, mixed>, draft: array<string, mixed>, base: array<string, mixed>, shown: string}>, conflicts: list<string>}|array{success: false, code: string, error: string}
+     */
+    public function compare(DraftKey $key, int $userId, ?\Closure $can = null): array
+    {
+        $context = $this->context($key, $userId, $can);
+        if (isset($context['error'])) {
+            return $context;
+        }
+        ['provider' => $provider] = $context;
+        $draft = $this->find($key);
+        if ($draft === null || !$draft->readable) {
+            return $draft === null ? $this->failure(self::CODE_MISSING, 'missing') : $this->failure(self::CODE_INVALID, 'unreadable');
+        }
+        $published = (array) $provider->currentFields($key);
+        $merged = $this->rebase($provider, $draft, $published);
+        $units = [];
+        foreach ($this->changedUnits($provider, $merged['fields'], $published) as $name => $unit) {
+            $units[$name] = [
+                'group' => $unit['group'],
+                'label' => self::unitLabel($name),
+                'conflict' => in_array($name, $merged['conflicts'], true),
+                'published' => DraftFields::pick($unit['fields'], $published, []),
+                'draft' => DraftFields::pick($unit['fields'], $merged['fields'], []),
+                'base' => DraftFields::pick($unit['fields'], $draft->base, []),
+                'shown' => DraftFields::shown($provider, $key, $unit, $merged['fields'], $published),
+            ];
+        }
+
+        return ['success' => true, 'draft' => $draft, 'fields' => $merged['fields'], 'version' => DraftFields::version($provider, $key, $merged['fields']), 'units' => $units, 'conflicts' => $merged['conflicts']];
+    }
+
+    // ── Speichern, Verwerfen, Abgleichen ────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Änderungen in die Arbeitsfassung schreiben. Zählen nur bekannte Felder der bearbeiteten Sprache und die gemeinsamen; was fehlt,
+     * bleibt unverändert.
+     *
+     * @param array<string, mixed> $fields Feldwerte, aus einem Formular über `DraftProvider::formFields()`
+     * @param string $editedLocale `de` oder `en`: Texte der anderen Sprache in `$fields` zählen nicht; leer: beide Sprachen zählen
+     * @param string $knownVersion Version, von der die Eingaben ausgehen (Arbeitsfassung oder veröffentlichter Stand). Leer: Die Eingaben
+     *        nennen nur Änderungen am veröffentlichten Stand.
+     * @param string $confirmedVersion nach einer Rückfrage die Version, die überschrieben werden darf
+     * @param (\Closure(string): bool)|null $can
+     * @param array<string, string>|null $read Prüfsummen der gelesenen Werte je Einheit (`DraftFields::checksums()`). Sie gelten statt
+     *        `$knownVersion`: Nur was davon abweicht, zählt als eigene Änderung
+     * @param array<string, array{string, string}> $choices Einheit => `draft` (Wert der Arbeitsfassung behalten) oder `published`
+     *        (veröffentlichten übernehmen) und die Angabe `shown` aus `compare()`; gilt nur, wenn beide Werte noch dieselben sind
+     * @param array<string, string> $own Prüfsummen der Werte, die diese Person zuletzt selbst gesichert hat
+     * @return array<string, mixed> `success`, `message` oder `error` mit `code`; dazu `draft`, `version`, `created` und `conflicts`: beim
+     *         Fehler `draft_conflict` oder `draft_missing` die Einheiten, die eine andere Person geändert hat, sonst
+     *         offene Widersprüche zur veröffentlichten Fassung. Mit `$read` außerdem `read` (neue Prüfsummen für das Fenster) und `unseen` (Änderungen der Fassung, die es noch nicht gezeigt hat)
+     */
+    public function save(DraftKey $key, array $fields, int $userId, string $editedLocale = 'de', string $knownVersion = '', bool $autosave = false, string $confirmedVersion = '', ?\Closure $can = null, ?array $read = null, array $choices = [], array $own = []): array
+    {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $fields, $userId, $editedLocale, $knownVersion, $autosave, $confirmedVersion, $read, $choices, $own): array {
+            // Eine vorhandene Fassung lässt sich weiter bearbeiten, wenn der Inhalt inzwischen abgelaufen ist.
+            if ($draft === null && !$provider->supports($key, $row)) {
+                return $this->failure(self::CODE_UNAVAILABLE, 'unsupported');
+            }
+            $published = $provider->currentFields($key) ?? [];
+            $current = $draft !== null
+                ? $this->rebase($provider, $draft, $published)
+                : ['fields' => $published, 'base' => $published, 'conflicts' => []];
+
+            $dropped = [];
+            foreach ($draft !== null ? array_intersect_key(DraftFields::units($provider), $choices) : [] as $name => $unit) {
+                [$choice, $shown] = $choices[$name];
+                // „Veröffentlichte Fassung“ verwirft die gezeigte Arbeitsfassung, nicht einen Text, der erst danach ins Feld kam.
+                $input = DraftFields::pick($unit['fields'], $provider->completeInput($fields, $current['fields']), $current['fields']);
+                $typed = $choice === 'published' && !DraftFields::same($provider, $unit['fields'], $input, $current['fields']) && !DraftFields::same($provider, $unit['fields'], $input, $published);
+                if ($typed || !in_array($choice, ['draft', 'published'], true) || $shown !== DraftFields::shown($provider, $key, $unit, $current['fields'], $published)) {
+                    $dropped[] = $name;
+                    continue;
+                }
+                $value = DraftFields::pick($unit['fields'], $published, []);
+                $current['base'] = array_replace($current['base'], $value);
+                $current['conflicts'] = array_values(array_diff($current['conflicts'], [$name]));
+                if ($choice === 'published') {
+                    $current['fields'] = array_replace($current['fields'], $value);
+                    $fields = array_diff_key($fields, $value);
+                }
+            }
+
+            $units = DraftFields::units($provider, $key->locale === '' && $editedLocale !== '' ? ($editedLocale === 'en' ? 'en' : 'de') : '');
+            $fields = $provider->completeInput($fields, $current['fields']);
+            $input = $read !== null
+                ? DraftFields::mergeRead($provider, $key, $units, $current['fields'], $fields, $read, $published, $own)
+                : $this->mergeInput($provider, $key, $units, $fields, $knownVersion, $current['fields'], array_filter([$draft?->fields, $draft?->base, $published]), $published);
+            $version = DraftFields::version($provider, $key, $current['fields']);
+            if ($input['conflicts'] !== [] && ($confirmedVersion === '' || !in_array($confirmedVersion, [$version, $draft?->version], true))) {
+                return $this->inputConflict($input['conflicts'], $read ?? [], $version, $draft);
+            }
+            foreach ($input['conflicts'] as $name) {
+                $input['fields'] = array_replace($input['fields'], DraftFields::pick($units[$name]['fields'], $fields, $current['fields']));
+            }
+
+            $change = $provider->clean($key, $input['fields'], $userId, $draft !== null ? $current['fields'] : [], $autosave);
+            if (!$change instanceof DraftChange) {
+                return $change + ['code' => self::CODE_INVALID];
+            }
+
+            // Was die Eingabe nicht ändert, bleibt auch dann stehen, wenn die Prüfung es umschriebe, etwa ein Slug aus alten Zeiten.
+            $stored = $this->keepUnchanged($provider, $change->fields, $current['fields'], $input['fields']);
+            $open = array_values(array_filter($current['conflicts'], static fn (string $name): bool => !DraftFields::same($provider, DraftFields::units($provider)[$name]['fields'], $stored, $published)));
+            // Eine Auswahl, die nicht mehr gilt und keine neue Frage ergibt: Vor dem Veröffentlichen zeigt der Editor erst, was jetzt dasteht.
+            $seen = array_diff($input['seen'] ?? [], array_diff($dropped, $open));
+            $result = $this->store($provider, $key, $draft, $stored, DraftFields::keepOpen($provider, $current['base'], $current['fields'], $stored, $published), $open, $published, $userId, $autosave);
+
+            return $read !== null && $result['success'] ? $result + [
+                'read' => array_replace($read, array_intersect_key(DraftFields::checksums($provider, $key, $stored, $published), array_flip($seen))),
+                'unseen' => $result['draft'] !== null ? array_values(array_diff(array_keys($this->changedUnits($provider, $stored, $published)), $seen)) : [],
+            ] : $result;
+        });
+    }
+
+    /**
+     * Rückfrage, weil Eingaben eines Fensters Werten widersprechen, die es nicht gelesen hat.
+     *
+     * @param list<string> $conflicts
+     * @param array<string, string> $read
+     * @param ContentDraft|null $draft null: Verglichen wurde mit dem veröffentlichten Stand
+     * @return array{success: false, code: string, error: string, conflicts: list<string>, version: string, draft: ?ContentDraft}
+     */
+    public function inputConflict(array $conflicts, array $read, string $version, ?ContentDraft $draft): array
+    {
+        $gone = $draft === null && array_filter($read, static fn (string $value): bool => str_ends_with($value, DraftFields::MARK)) !== [];
+
+        return $this->failure($gone ? self::CODE_MISSING : self::CODE_CONFLICT, $gone ? 'missing_input' : 'conflict_input', self::unitLabels($conflicts)) + ['conflicts' => $conflicts, 'version' => $version, 'draft' => $draft];
+    }
+
+    /**
+     * Arbeitsfassung verwerfen; die veröffentlichte Fassung bleibt, wie sie ist. Geht auch bei einer Fassung, die sich nicht mehr lesen lässt.
+     *
+     * @param string $version Version, die verworfen werden soll; leer ohne Prüfung
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function discard(DraftKey $key, int $userId, string $version = '', ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version): array {
+            if ($draft === null) {
+                return $this->failure(self::CODE_MISSING, 'missing');
+            }
+            if ($version !== '' && $draft->readable && !$this->isKnown($provider, $version, $draft, $this->rebase($provider, $draft, $provider->currentFields($key) ?? [])['fields'])) {
+                return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
+            }
+            if (!$this->repository()->delete($draft)) {
+                return $this->failure(self::CODE_CHANGED, 'changed');
+            }
+            $this->workflow($provider->workflowType($row), $key, ContentWorkflow::ACTION_DRAFT_DISCARDED, $userId);
+            $this->audit('content.draft_discarded', 'Arbeitsfassung verworfen', $key, $userId);
+            $this->emit('cms_content_draft_deleted', $key, ['reason' => 'discarded', 'user_id' => $userId, 'version' => $draft->version]);
+
+            return ['success' => true, 'message' => self::text('discarded')];
+        }, true);
+    }
+
+    // ── Veröffentlichen ─────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Arbeitsfassung veröffentlichen, über dieselben Phasen wie das direkte Speichern. Status und Termine des Inhalts bleiben, außer
+     * `$controls` nennt neue; beides steht dann mit einem Schreibvorgang in der Zeile.
+     *
+     * @param string $version Version, die veröffentlicht werden soll; weicht sie ab, passiert nichts
+     * @param (\Closure(string): bool)|null $can
+     * @param array<string, string> $controls geänderte Angaben zu Status und Terminen, wie im Formular
+     * @return array<string, mixed> Antwort des Speicherns oder `error` mit `code`
+     */
+    public function publish(DraftKey $key, int $userId, string $version, ?\Closure $can = null, array $controls = []): array
+    {
+        if (!$this->gate->sourceMayPublish()) {
+            return $this->failure(self::CODE_FORBIDDEN, 'source_forbidden');
+        }
+
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version, $can, $controls): array {
+            if ($draft === null) {
+                return $this->failure(self::CODE_MISSING, 'missing');
+            }
+            if (!$provider->canPublish($row, $userId, $can)) {
+                return $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden');
+            }
+            for ($attempt = 1; $attempt <= self::PUBLISH_ATTEMPTS; $attempt++) {
+                try {
+                    return $this->publishOnce($provider, $key, $draft, $userId, $attempt === 1 ? $version : null, $controls);
+                } catch (StaleContentException) {
+                    // Jemand hat die Zeile an der Speichersperre vorbei geändert, etwa eine Sammelaktion: neu lesen und abgleichen.
+                    $draft = $this->load($provider, $key);
+                    if ($draft === null || !$draft->readable) {
+                        return $this->failure(self::CODE_CHANGED, 'changed');
+                    }
+                }
+            }
+
+            return $this->failure(self::CODE_CHANGED, 'busy') + ['version' => $draft->version, 'draft' => $draft];
+        });
+    }
+
+    /**
+     * @param string|null $version null beim erneuten Versuch: Die Fassung hat dann der eigene Lauf geändert
+     * @param array<string, string> $controls
+     * @return array<string, mixed>
+     * @throws StaleContentException
+     */
+    private function publishOnce(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, ?string $version, array $controls): array
+    {
+        // Vor den Feldern lesen: Eine Änderung dazwischen fällt dann beim Schreiben auf.
+        $rowVersion = $provider->rowVersion($key);
+        $published = $provider->currentFields($key) ?? [];
+        $merged = $this->rebase($provider, $draft, $published);
+        if ($version !== null && !$this->isKnown($provider, $version, $draft, $merged['fields'])) {
+            return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
+        }
+        if ($merged['conflicts'] !== []) {
+            return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'])) + ['conflicts' => $merged['conflicts'], 'version' => $draft->version, 'draft' => $draft];
+        }
+        if ($controls === [] && $this->changedUnits($provider, $merged['fields'], $published) === []) {
+            $this->removeUnchanged($key, $draft, $userId);
+
+            return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged')];
+        }
+
+        $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields'], false, $controls);
+        if (!$change instanceof DraftChange) {
+            return $change + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
+        }
+        $change->rowVersion = $rowVersion;
+        $error = $provider->check($change);
+        if ($error === null) {
+            $error = $provider->prepare($change, function (array $media) use ($provider, &$draft, $change): void {
+                $change->fields = array_replace($change->fields, $media);
+                $draft = $this->storeMovedMedia($provider, $draft, $media);
+            });
+        }
+        if ($error !== null) {
+            return $error + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
+        }
+
+        try {
+            Transaction::run($this->db, function () use ($provider, $key, $change, $published, $draft, $userId): void {
+                $provider->apply($change);
+                $this->markPublished($provider, $key, $published, $draft, $userId);
+            });
+        } catch (StaleContentException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            return $this->writeFailure($e, $key) + ['version' => $draft->version, 'draft' => $draft];
+        }
+
+        return $this->finish($provider, $key, $change, $draft, $userId);
+    }
+
+    /** Verschobene Dateien sofort in der Fassung nachziehen: Scheitert das Veröffentlichen danach, zeigt sie sonst ins Leere. */
+    private function storeMovedMedia(DraftProvider $provider, ContentDraft $draft, array $media): ContentDraft
+    {
+        $media = array_intersect_key($media, $draft->fields);
+        $fields = array_replace($draft->fields, $media);
+        if ($fields === $draft->fields) {
+            return $draft;
+        }
+        $version = DraftFields::version($provider, $draft->key, $fields);
+        if (!$this->repository()->update($draft, ['fields_json' => $this->encode($provider, $fields), 'version' => $version])) {
+            throw new StaleContentException('Die Arbeitsfassung wurde inzwischen geändert.');
+        }
+
+        return $this->load($provider, $draft->key) ?? throw new StaleContentException('Die Arbeitsfassung wurde inzwischen entfernt.');
+    }
+
+    /**
+     * In der Transaktion des Schreibens: Ab dem Commit steht fest, dass die Zeile diese Fassung enthält, und was für die Folgeaktionen
+     * noch gebraucht wird.
+     *
+     * @param array<string, mixed> $before veröffentlichter Stand davor
+     */
+    private function markPublished(DraftProvider $provider, DraftKey $key, array $before, ContentDraft $draft, int $userId): void
+    {
+        $marked = $this->repository()->update($draft, [
+            'fields_json' => $this->encode($provider, (array) $provider->currentFields($key)),
+            'base_json' => $this->encode($provider, $before),
+            'status' => ContentDraft::STATUS_PUBLISHING,
+            'updated_by' => $userId,
+        ]);
+        if (!$marked) {
+            throw new StaleContentException('Die Arbeitsfassung wurde inzwischen geändert.');
+        }
+    }
+
+    /**
+     * Folgeaktionen, Verlauf und Aufräumen nach dem Commit.
+     *
+     * @return array<string, mixed> Antwort des Speicherns
+     */
+    private function finish(DraftProvider $provider, DraftKey $key, DraftChange $change, ContentDraft $draft, int $userId): array
+    {
+        $this->finishing[(string) $key] = true;
+        try {
+            $result = $provider->announce($change);
+        } catch (\Throwable $e) {
+            // Veröffentlicht ist der Inhalt schon; eine Fehlermeldung wäre falsch.
+            $this->log('Folgeaktion nach dem Veröffentlichen fehlgeschlagen.', $key, $e);
+            $result = ['success' => true, 'message' => self::text('published_with_notice')];
+        } finally {
+            unset($this->finishing[(string) $key]);
+        }
+        $this->closePublished($provider, $key, $draft, $userId);
+
+        return $result;
+    }
+
+    /** Veröffentlichte Fassung löschen und den Vorgang in Verlauf und Protokoll festhalten. */
+    private function closePublished(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId): void
+    {
+        $this->repository()->delete($draft);
+        $this->workflow($provider->workflowType($provider->row($key) ?? []), $key, ContentWorkflow::ACTION_DRAFT_PUBLISHED, $userId);
+        $this->audit('content.draft_published', 'Arbeitsfassung veröffentlicht', $key, $userId);
+        $this->emit('cms_content_draft_published', $key, ['user_id' => $userId, 'version' => $draft->version]);
+    }
+
+    // ── Aufräumen ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Täglicher Lauf: abgebrochene Veröffentlichungen abschließen und Fassungen gelöschter Inhalte entfernen. Alte Fassungen bleiben.
+     *
+     * @return array{resumed: int, orphans: int}
+     */
+    public function maintain(): array
+    {
+        if (!$this->available()) {
+            return ['resumed' => 0, 'orphans' => 0];
+        }
+        $interrupted = $this->repository()->interrupted();
+        array_map($this->find(...), $interrupted);
+
+        return ['resumed' => count($interrupted), 'orphans' => $this->repository()->deleteOrphans()];
+    }
+
+    /** Unter der Sperre: Abgebrochenes abschließen, Fassung ohne Unterschied entfernen. */
+    private function tidy(DraftProvider $provider, DraftKey $key): ?ContentDraft
+    {
+        $draft = $this->loadActive($provider, $key);
+        $published = $draft !== null && $draft->readable ? $provider->currentFields($key) : null;
+        if ($published !== null && $this->changedUnits($provider, $draft->fields, $published) === []) {
+            $this->removeUnchanged($key, $draft, 0);
+
+            return null;
+        }
+
+        return $draft;
+    }
+
+    /** Fassung unter der Sperre laden; eine abgebrochene Veröffentlichung wird vorher abgeschlossen. */
+    private function loadActive(DraftProvider $provider, DraftKey $key): ?ContentDraft
+    {
+        $draft = $this->load($provider, $key);
+        if ($draft === null || !$draft->isFinished()) {
+            return $draft;
+        }
+        if ($draft->status === ContentDraft::STATUS_RESUMING || !$this->repository()->update($draft, ['status' => ContentDraft::STATUS_RESUMING])) {
+            $this->log('Folgeaktionen einer Veröffentlichung sind zweimal abgebrochen und werden nicht wiederholt.', $key);
+            $this->closePublished($provider, $key, $draft, $draft->updatedBy);
+
+            return null;
+        }
+        // Gilt die Zeile nicht mehr so, wie sie veröffentlicht wurde, hat danach jemand gespeichert und dabei alles Nötige ausgelöst.
+        $published = $provider->currentFields($key) ?? [];
+        $change = $published !== [] && $this->changedUnits($provider, $draft->fields, $published) === []
+            ? $provider->resume($key, $draft->fields, $draft->base, $draft->updatedBy)
+            : null;
+        if ($change !== null) {
+            ChangeSource::during(ChangeSource::HUMAN, fn (): array => $this->finish($provider, $key, $change, $draft, $draft->updatedBy));
+        } else {
+            $this->log('Folgeaktionen einer abgebrochenen Veröffentlichung entfallen, der Inhalt wurde inzwischen geändert.', $key);
+            $this->closePublished($provider, $key, $draft, $draft->updatedBy);
+        }
+
+        return null;
+    }
+
+    private function removeUnchanged(DraftKey $key, ContentDraft $draft, int $userId): void
+    {
+        if ($this->repository()->delete($draft)) {
+            $this->emit('cms_content_draft_deleted', $key, ['reason' => 'unchanged', 'user_id' => $userId, 'version' => $draft->version]);
+        }
+    }
+
+    // ── Bausteine ───────────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Provider und Zeile samt Recht zum Bearbeiten.
+     *
+     * @return array{provider: DraftProvider, row: array<string, mixed>}|array{success: false, code: string, error: string}
+     */
+    private function context(DraftKey $key, int $userId, ?\Closure $can): array
+    {
+        $provider = $this->available() ? $this->provider($key->type) : null;
+        if ($provider === null) {
+            return $this->failure(self::CODE_UNAVAILABLE, 'unavailable');
+        }
+        $row = $provider->row($key);
+        if ($row === null) {
+            return $this->failure(self::CODE_UNAVAILABLE, 'content_missing');
+        }
+
+        return $provider->canEdit($row, $userId, $can) ? ['provider' => $provider, 'row' => $row] : $this->failure(self::CODE_FORBIDDEN, 'forbidden');
+    }
+
+    /**
+     * @param \Closure(DraftProvider, array<string, mixed>, ?ContentDraft): array<string, mixed> $work
+     * @param bool $unreadable auch mit einer Fassung aufrufen, die sich nicht lesen lässt
+     * @return array<string, mixed>
+     */
+    private function locked(DraftKey $key, int $userId, ?\Closure $can, \Closure $work, bool $unreadable = false): array
+    {
+        return ContentLock::run($key->lockKey(), function () use ($key, $userId, $can, $work, $unreadable): array {
+            if (isset($this->finishing[(string) $key])) {
+                return $this->failure(self::CODE_CHANGED, 'busy');
+            }
+            try {
+                $context = $this->context($key, $userId, $can);
+                if (isset($context['error'])) {
+                    return $context;
+                }
+                $draft = $this->loadActive($context['provider'], $key);
+
+                return $draft === null || $draft->readable || $unreadable
+                    ? $work($context['provider'], $context['row'], $draft)
+                    : $this->failure(self::CODE_INVALID, 'unreadable');
+            } catch (\Throwable $e) {
+                return $this->writeFailure($e, $key);
+            }
+        });
+    }
+
+    /** Fassung mit Ortszeiten und allen Feldern; was es beim Speichern noch nicht gab, kommt aus dem veröffentlichten Stand. */
+    private function load(DraftProvider $provider, DraftKey $key): ?ContentDraft
+    {
+        $draft = $this->repository()->find($key);
+        if ($draft === null || !$draft->readable) {
+            return $draft;
+        }
+        $names = array_merge(...array_values($provider->fields()));
+        $base = DraftFields::unpack($provider->dates(), $draft->base);
+        $fields = DraftFields::unpack($provider->dates(), $draft->fields);
+        if (array_diff($names, array_keys($base), array_keys($fields)) !== [] || array_diff($names, array_keys($fields)) !== []) {
+            $published = $provider->currentFields($key) ?? [];
+            $base = DraftFields::pick($names, $base, $published);
+            $fields = DraftFields::pick($names, $fields, $base);
+        }
+        $fields = array_intersect_key($fields, array_flip($names));
+
+        return $draft->withContent($fields, array_intersect_key($base, array_flip($names)), DraftFields::version($provider, $key, $fields));
+    }
+
+    /**
+     * Änderungen an der veröffentlichten Fassung seit dem Ausgangsstand übernehmen.
+     *
+     * @param array<string, mixed> $published
+     * @return array{fields: array<string, mixed>, base: array<string, mixed>, conflicts: list<string>} `base` bleibt für offene Widersprüche der alte
+     */
+    private function rebase(DraftProvider $provider, ContentDraft $draft, array $published): array
+    {
+        $units = DraftFields::units($provider);
+        [$fields, $ancestor] = $provider->carryOver($draft->fields, $draft->base, $published);
+        $merged = DraftFields::merge($provider, $units, $ancestor, $fields, $published);
+        $base = $published;
+        foreach ($merged['conflicts'] as $name) {
+            $base = array_replace($base, DraftFields::pick($units[$name]['fields'], $ancestor, []));
+        }
+
+        return $merged + ['base' => $base];
+    }
+
+    /**
+     * Eingaben je Gruppe mit dem Stand zusammenführen, von dem sie ausgehen. Ist er nicht mehr bekannt, gilt jeder Unterschied als Widerspruch.
+     *
+     * @param array<string, array{group: string, fields: list<string>}> $units
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $current
+     * @param array<int, array<string, mixed>> $ancestors weitere Stände, von denen die Eingaben ausgehen können
+     * @param array<string, mixed> $published
+     * @return array{fields: array<string, mixed>, conflicts: list<string>}
+     */
+    private function mergeInput(DraftProvider $provider, DraftKey $key, array $units, array $input, string $knownVersion, array $current, array $ancestors, array $published): array
+    {
+        $fields = $current;
+        $conflicts = [];
+        $known = explode('.', $knownVersion);
+        foreach (array_keys($provider->fields()) as $index => $group) {
+            $groupUnits = array_filter($units, static fn (array $unit): bool => $unit['group'] === $group);
+            $ancestor = $knownVersion === '' ? $published : null;
+            foreach ($knownVersion === '' ? [] : [$current, ...$ancestors] as $candidate) {
+                if (($known[$index] ?? '') === explode('.', DraftFields::version($provider, $key, $candidate))[$index]) {
+                    $ancestor = $candidate;
+                    break;
+                }
+            }
+            if ($ancestor === null) {
+                foreach ($groupUnits as $name => $unit) {
+                    if (!DraftFields::same($provider, $unit['fields'], DraftFields::pick($unit['fields'], $input, $current), $current)) {
+                        $conflicts[] = $name;
+                    }
+                }
+                continue;
+            }
+            $merged = DraftFields::merge($provider, $groupUnits, $ancestor, $fields, $input);
+            $fields = $merged['fields'];
+            array_push($conflicts, ...$merged['conflicts']);
+        }
+
+        return ['fields' => $fields, 'conflicts' => $conflicts];
+    }
+
+    /**
+     * Unveränderte Einheiten behalten ihren bisherigen Wert samt Zeitstempel und Kennungen des Editors.
+     *
+     * @param array<string, mixed> $fields geprüfte Werte
+     * @param array<string, mixed> $before
+     * @param array<string, mixed> $input Werte vor der Prüfung
+     * @return array<string, mixed>
+     */
+    private function keepUnchanged(DraftProvider $provider, array $fields, array $before, array $input): array
+    {
+        foreach (DraftFields::units($provider) as $unit) {
+            if (DraftFields::same($provider, $unit['fields'], $input, $before) || DraftFields::same($provider, $unit['fields'], $fields, $before)) {
+                $fields = array_replace($fields, array_intersect_key($before, array_flip($unit['fields'])));
+            }
+        }
+
+        return $fields;
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $published
+     * @return array<string, array{group: string, fields: list<string>}>
+     */
+    private function changedUnits(DraftProvider $provider, array $fields, array $published): array
+    {
+        return array_filter(DraftFields::units($provider), static fn (array $unit): bool => !DraftFields::same($provider, $unit['fields'], $fields, $published));
+    }
+
+    /**
+     * Ist das die Version, die der Aufrufer gesehen hat? Auch die nach dem stillen Abgleich gilt, `compare()` zeigt sie.
+     *
+     * @param array<string, mixed> $merged
+     */
+    private function isKnown(DraftProvider $provider, string $version, ContentDraft $draft, array $merged): bool
+    {
+        return $version !== '' && ($version === $draft->version || $version === DraftFields::version($provider, $draft->key, $merged));
+    }
+
+    /**
+     * Fassung anlegen, ändern oder entfernen, je nachdem, was sie vom veröffentlichten Stand unterscheidet.
+     *
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $base
+     * @param list<string> $conflicts
+     * @param array<string, mixed> $published
+     * @return array<string, mixed>
+     */
+    private function store(DraftProvider $provider, DraftKey $key, ?ContentDraft $draft, array $fields, array $base, array $conflicts, array $published, int $userId, bool $autosave): array
+    {
+        $version = DraftFields::version($provider, $key, $fields);
+        if ($this->changedUnits($provider, $fields, $published) === []) {
+            if ($draft !== null) {
+                $this->removeUnchanged($key, $draft, $userId);
+            }
+
+            return ['success' => true, 'code' => self::CODE_UNCHANGED, 'message' => self::text('unchanged'), 'draft' => null, 'version' => $version, 'created' => false, 'conflicts' => []];
+        }
+
+        $sameFields = $draft !== null && $version === $draft->version;
+        $changes = [];
+        if ($draft === null || !$sameFields || $draft->storedVersion !== $draft->version) {
+            $changes = ['title' => $this->title($fields), 'fields_json' => $this->encode($provider, $fields), 'version' => $version];
+        }
+        if ($draft === null || !DraftFields::same($provider, array_keys($base), $base, $draft->base)) {
+            $changes += ['base_json' => $this->encode($provider, $base), 'base_version' => DraftFields::version($provider, $key, $base)];
+        }
+        // Ohne eigene Änderung bleiben Datum und Bearbeiter: Wer nur den Editor offen hat, war nicht beteiligt.
+        if ($draft !== null && !$sameFields) {
+            $changes += ['source' => ChangeSource::current(), 'editors' => $userId > 0 ? [...$draft->editors, $userId] : $draft->editors, 'updated_by' => $userId, 'touch' => true];
+        }
+        if (isset($changes['fields_json']) || isset($changes['base_json'])) {
+            if (!$this->repository()->fits($changes['fields_json'] ?? $this->encode($provider, $fields), $changes['base_json'] ?? $this->encode($provider, $base))) {
+                return $this->failure(self::CODE_TOO_LARGE, 'too_large') + ['draft' => $draft];
+            }
+        }
+        if ($draft === null) {
+            $this->repository()->insert($key, $changes['title'], $changes['fields_json'], $changes['base_json'], $changes['base_version'], $version, ChangeSource::current(), $userId);
+        } elseif ($changes !== [] && !$this->repository()->update($draft, $changes)) {
+            return $this->failure(self::CODE_CHANGED, 'changed') + ['draft' => $draft];
+        }
+
+        if (!$sameFields) {
+            if (!$autosave) {
+                $this->audit('content.draft_saved', 'Arbeitsfassung gespeichert', $key, $userId);
+            }
+            $this->emit('cms_content_draft_saved', $key, ['created' => $draft === null, 'autosave' => $autosave, 'user_id' => $userId, 'version' => $version, 'source' => ChangeSource::current()]);
+        }
+
+        return ['success' => true, 'message' => self::text($conflicts === [] ? 'saved' : 'saved_with_conflicts', self::unitLabels($conflicts)), 'draft' => $this->load($provider, $key),
+            'version' => $version, 'created' => $draft === null, 'conflicts' => $conflicts];
+    }
+
+    /** @param array<string, mixed> $fields */
+    private function title(array $fields): string
+    {
+        $title = trim((string) ($fields['title'] ?? ''));
+
+        return mb_substr($title !== '' ? $title : trim((string) ($fields[DraftFields::english('title')] ?? '')), 0, 255);
+    }
+
+    /** @param array<string, mixed> $fields */
+    private function encode(DraftProvider $provider, array $fields): string
+    {
+        return ContentDraftRepository::encode(DraftFields::pack($provider->dates(), $fields));
+    }
+
+    private function repository(): ContentDraftRepository
+    {
+        return $this->repository ??= new ContentDraftRepository($this->db, $this->maxPacket);
+    }
+
+    // ── Meldungen, Protokoll, Hooks ─────────────────────────────────────────────────────────────────────────────
+
+    /** Text aus der Sprachdatei, Bereich `content_drafts`. @internal */
+    public static function text(string $name, string|int ...$args): string
+    {
+        $text = (string) __('content_drafts.' . $name);
+
+        return $args === [] || !str_contains($text, '%') ? $text : vsprintf($text, $args);
+    }
+
+    /** Bezeichnung einer Einheit; Felder eines Plugins ohne Eintrag in der Sprachdatei zeigen ihren Namen. */
+    public static function unitLabel(string $unit): string
+    {
+        $key = 'content_drafts.field.' . $unit;
+        $label = (string) __($key);
+
+        return $label !== $key ? $label : $unit;
+    }
+
+    /** @param list<string> $units */
+    private static function unitLabels(array $units): string
+    {
+        return implode(', ', array_map(self::unitLabel(...), $units));
+    }
+
+    /** @return array{success: false, code: string, error: string} */
+    private function failure(string $code, string $text, string|int ...$args): array
+    {
+        return ['success' => false, 'code' => $code, 'error' => self::text($text, ...$args)];
+    }
+
+    /** @return array{success: false, code: string, error: string} */
+    private function writeFailure(\Throwable $e, DraftKey $key): array
+    {
+        $this->log('Arbeitsfassung konnte nicht verarbeitet werden.', $key, $e);
+
+        return $this->failure(self::CODE_FAILED, 'failed');
+    }
+
+    private function log(string $message, DraftKey $key, ?\Throwable $e = null): void
+    {
+        Logger::instance()->withChannel('content.drafts')->warning($message, ['draft' => (string) $key] + ($e !== null ? ['exception' => $e->getMessage()] : []));
+    }
+
+    private function workflow(string $workflowType, DraftKey $key, string $action, int $userId): void
+    {
+        if ($workflowType !== '') {
+            ContentWorkflow::instance()->recordDraftEvent($workflowType, $key->id, $action, $userId, '', $key->locale);
+        }
+    }
+
+    private function audit(string $action, string $description, DraftKey $key, int $userId): void
+    {
+        AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, $action, $description . ': ' . $key, $key->type, $key->id, ['locale' => $key->locale, 'user_id' => $userId, 'source' => ChangeSource::current()]);
+    }
+
+    /** @param array<string, mixed> $info Angaben ohne Inhalte */
+    private function emit(string $hook, DraftKey $key, array $info): void
+    {
+        Hooks::doActionIsolated($hook, fn (\Throwable $e) => $this->log('Folgeaktion der Arbeitsfassung fehlgeschlagen (' . $hook . ').', $key, $e), $key->type, $key->id, $key->locale, $info);
+    }
+}

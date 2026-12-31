@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Content;
 
+use CMS\Services\Content\CustomFields\CustomFieldService;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -27,14 +29,46 @@ final class EditVersionGuard
 
     private const SESSION_KEY = 'edit_version_saves';
 
-    /** @param array<array-key, mixed> $values nur Inhalte: keine Zeitstempel, Zähler oder IDs, die sich ohne Bearbeitung ändern */
-    public static function fingerprint(array $values): string
+    /**
+     * @param array<array-key, mixed> $values nur Inhalte: keine Zeitstempel, Zähler oder IDs, die sich ohne Bearbeitung ändern
+     * @param string $content Art und Nummer des Inhalts (4.5.0), wenn darin Werte stehen können, die nicht jedes Konto sehen darf. Der
+     *        Fingerabdruck hängt dann vom Schlüssel der Installation ab; sonst ließen sich solche Werte durch Ausprobieren finden.
+     */
+    public static function fingerprint(array $values, string $content = ''): string
     {
         array_walk_recursive($values, static function (mixed &$value): void {
             $value = (string) (is_scalar($value) ? $value : '');
         });
 
-        return substr(hash('sha256', (string) json_encode($values, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)), 0, 32);
+        $text = (string) json_encode($values, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return substr($content === '' ? hash('sha256', $text) : hash_hmac('sha256', $content . '|' . $text, self::secret()), 0, 32);
+    }
+
+    /** Geheimnis der Installation: erste brauchbare Schlüsselkonstante. */
+    private static function secret(): string
+    {
+        foreach (['NONCE_KEY', 'SECURE_AUTH_KEY', 'AUTH_KEY', 'JWT_SECRET', 'DB_PASS'] as $constant) {
+            $value = defined($constant) ? (string) constant($constant) : '';
+            if ($value !== '' && !str_contains($value, 'REPLACE_VIA_INSTALLER')) {
+                return hash('sha256', 'cms-edit-version|' . $value);
+            }
+        }
+
+        return hash('sha256', 'cms-edit-version|' . ABSPATH);
+    }
+
+    /**
+     * Fingerabdruck wie vor 4.5.0 für Formulare, die beim Update schon offen waren; leer, wenn der Inhalt Werte enthält, die das Konto nicht
+     * sehen darf. Dann fragt das Speichern nach.
+     *
+     * @param array<array-key, mixed> $values
+     */
+    public static function previous(array $values, ?string $customFieldsJson): string
+    {
+        $custom = CustomFieldService::getInstance();
+
+        return $custom->hiddenValues($custom->formValues($customFieldsJson)) === [] ? self::fingerprint($values) : '';
     }
 
     /**
@@ -45,22 +79,23 @@ final class EditVersionGuard
      * @param array<string, mixed> $post
      * @param \Closure(): string $version Fingerabdruck des gespeicherten Stands, leer ohne Datensatz
      * @param \Closure(): array<string, mixed> $save
+     * @param (\Closure(): string)|null $previous derselbe Stand mit `previous()`
      * @return array<string, mixed>
      */
-    public static function guardedSave(string $key, array $post, \Closure $version, \Closure $save): array
+    public static function guardedSave(string $key, array $post, \Closure $version, \Closure $save, ?\Closure $previous = null): array
     {
         $base = self::text($post, self::FIELD_VERSION);
         if ($base === '') {
             return $save();
         }
 
-        return ContentLock::run($key, static function () use ($base, $post, $version, $save): array {
+        return ContentLock::run($key, static function () use ($base, $post, $version, $save, $previous): array {
             $current = $version();
             $session = self::text($post, self::FIELD_SESSION);
             $session = preg_match('/^[a-f0-9]{32}$/', $session) === 1 ? $session : '';
             // Dasselbe Formular ein zweites Mal abgesendet (Doppelklick, Zurück-Taste): Der andere Stand stammt von ihm selbst.
             $ownSave = $session !== '' && ($_SESSION[self::SESSION_KEY][$session] ?? '') === $current;
-            if ($current !== '' && $current !== $base && !$ownSave && self::text($post, self::FIELD_CONFIRM) !== $current) {
+            if ($current !== '' && $current !== $base && !$ownSave && self::text($post, self::FIELD_CONFIRM) !== $current && ($previous === null || $previous() !== $base)) {
                 return [
                     'success' => false,
                     'error' => 'Nicht gespeichert: Der Inhalt wurde inzwischen an anderer Stelle geändert. Deine Eingaben stehen noch im Formular.',

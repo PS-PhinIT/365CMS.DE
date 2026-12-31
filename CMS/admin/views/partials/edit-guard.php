@@ -5,7 +5,8 @@ declare(strict_types=1);
  * Bearbeitungssperre und Konfliktdialog (4.4.0, V50-07). Steht innerhalb des Editorformulars, damit „Meine Fassung speichern“ das
  * Formular ohne JavaScript absendet. Verhalten: assets/js/post-editor/edit-guard.js.
  *
- * Erwartet: $editGuard aus EditLockService::editorState() oder null (neuer Inhalt); $editGuardReloadUrl; $editGuardListUrl.
+ * Erwartet: $editGuard aus EditLockService::editorState() oder null (neuer Inhalt); $editGuardReloadUrl; $editGuardListUrl;
+ * optional $editGuardTakeoverAction: Formularaktion, mit der die Übernahme auch ohne JavaScript geht.
  */
 
 if (!defined('ABSPATH')) {
@@ -72,11 +73,12 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
             <p class="cms-edit-guard__text">
                 Deine Eingaben stehen unverändert im Editor und sind noch nicht gespeichert.
                 <?php if (!empty($editGuardConflict['revision_stored'])): ?>Sie liegen zusätzlich als Revision „Konflikt, nicht übernommen“ bereit.<?php endif; ?>
-                <?php if ($editGuardConflict['reason'] === 'changed'): ?>Speicherst du deine Fassung, bleibt der andere Text als Revision erhalten.<?php endif; ?>
+                <?php if ($editGuardConflict['reason'] === 'changed' && $editGuardConflict['lock']['state'] === 'foreign'): ?><?php echo $editGuardEscape($editGuardConflict['lock']['name']); ?> bearbeitet <?php echo $editGuardThis; ?> gerade.<?php endif; ?>
+                <?php if (!empty($editGuardConflict['controls'])): ?>Speicherst du deine Fassung, gelten deine Angaben.<?php elseif ($editGuardConflict['reason'] === 'changed'): ?>Speicherst du deine Fassung, bleibt der andere Text als Revision erhalten.<?php endif; ?>
             </p>
             <?php if ($editGuardConflict['reason'] === 'changed'): ?>
                 <?php if ($editGuardComparison['fields'] === [] && $editGuardContent === null): ?>
-                    <p class="cms-edit-guard__text">Titel, Text und Beschreibungen stimmen überein. Unterschiede gibt es nur in anderen Einstellungen, zum Beispiel Kategorie, Datum oder SEO.</p>
+                    <p class="cms-edit-guard__text">Titel, Text und Beschreibungen stimmen überein. Unterschiede gibt es nur in anderen Einstellungen, zum Beispiel Kategorie, Datum oder SEO. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
                 <?php else: ?>
                     <details class="cms-edit-guard__compare" open>
                         <summary>Unterschiede ansehen</summary>
@@ -105,10 +107,13 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
                             </ol>
                         <?php endif; ?>
                     </details>
+                    <?php if (!$editGuardComparison['complete']): ?>
+                        <p class="cms-edit-guard__text">Andere Einstellungen, zum Beispiel Kategorie oder SEO, können ebenfalls abweichen. Speicherst du deine Fassung, gelten auch dafür deine Angaben.</p>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php endif; ?>
             <div class="cms-edit-guard__actions">
-                <button type="submit" class="btn btn-primary" name="<?php echo $editGuardService::FIELD_CONFIRM; ?>" value="<?php echo $editGuardEscape($editGuardConflict['current_version']); ?>">
+                <button type="submit" class="btn btn-primary" name="<?php echo $editGuardService::FIELD_CONFIRM; ?>" value="<?php echo $editGuardEscape($editGuardConflict['confirm'] ?? $editGuardConflict['current_version']); ?>">
                     <?php echo $editGuardConflict['reason'] === 'locked' ? 'Übernehmen und meine Fassung speichern' : 'Meine Fassung speichern'; ?>
                 </button>
                 <a class="btn btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardReloadUrl); ?>" target="_blank" rel="noopener">Gespeicherten Stand in neuem Tab öffnen</a>
@@ -122,7 +127,7 @@ $editGuardSegments = static function (array $segments) use ($editGuardEscape): s
             }
         ?></p>
         <div class="cms-edit-guard__actions">
-            <button type="button" class="btn btn-sm btn-primary" data-edit-guard-takeover<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Bearbeitung übernehmen</button>
+            <button <?php echo isset($editGuardTakeoverAction) ? 'type="submit" name="_action" value="' . $editGuardEscape($editGuardTakeoverAction) . '" formnovalidate' : 'type="button"'; ?> class="btn btn-sm btn-primary" data-edit-guard-takeover<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Bearbeitung übernehmen</button>
             <a class="btn btn-sm btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardReloadUrl); ?>" data-edit-guard-reload hidden>Gespeicherten Stand laden</a>
             <a class="btn btn-sm btn-outline-secondary" href="<?php echo $editGuardEscape($editGuardListUrl); ?>" data-edit-guard-back<?php echo $editGuardForeign ? '' : ' hidden'; ?>>Zurück zur Liste</a>
         </div>

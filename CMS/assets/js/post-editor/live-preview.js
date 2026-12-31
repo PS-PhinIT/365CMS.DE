@@ -9,7 +9,7 @@
 const DEBOUNCE_MS = 500;
 const TIMEOUT_MS = 25000;
 const STORAGE_KEY = 'cms-live-preview';
-const SKIPPED_FIELDS = new Set(['csrf_token', '_action', 'publish_intent', 'edit_base_version', 'edit_session', 'edit_conflict_confirm', 'content_type']);
+const SKIPPED_FIELDS = new Set(['csrf_token', '_action', 'publish_intent', 'edit_base_version', 'edit_session', 'edit_conflict_confirm', 'content_type', 'save_target', 'save_target_pending']);
 
 function storageGet(key) {
     try {
@@ -93,7 +93,7 @@ export function initLivePreview(form, { client, toggle, announce = null, onOpen 
     function collect() {
         const entries = [];
         new FormData(form).forEach((value, name) => {
-            if (typeof value === 'string' && !SKIPPED_FIELDS.has(name)) {
+            if (typeof value === 'string' && !SKIPPED_FIELDS.has(name) && !name.startsWith('draft_')) {
                 entries.push([name, value]);
             }
         });

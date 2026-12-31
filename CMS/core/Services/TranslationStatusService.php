@@ -23,6 +23,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -153,12 +154,36 @@ final class TranslationStatusService
         $page = max(1, min($pages, $page));
 
         return [
-            'items' => array_slice($items, ($page - 1) * $perPage, $perPage),
+            'items' => $this->markDrafts(array_slice($items, ($page - 1) * $perPage, $perPage)),
             'counts' => $counts,
             'total' => $total,
             'page' => $page,
             'pages' => $pages,
         ];
+    }
+
+    /**
+     * Fehlende englische Texte, die schon in einer Arbeitsfassung stehen (4.5.0), mit `in_draft` kennzeichnen. Der Status bleibt, denn
+     * veröffentlicht ist noch nichts.
+     *
+     * @param list<array<string,mixed>> $items
+     * @return list<array<string,mixed>>
+     */
+    private function markDrafts(array $items): array
+    {
+        $missing = [];
+        foreach ($items as $index => $item) {
+            if (($item['cells']['en']['status'] ?? '') === 'missing') {
+                $missing[$item['type']][$item['id']] = $index;
+            }
+        }
+        foreach ($missing as $type => $indexes) {
+            foreach (ContentDraftService::getInstance()->withEnglishText($type, array_keys($indexes)) as $id) {
+                $items[$indexes[$id]]['cells']['en']['in_draft'] = true;
+            }
+        }
+
+        return $items;
     }
 
     /** Status eines einzelnen Inhalts (für Editor und Tests). */

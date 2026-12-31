@@ -677,7 +677,7 @@ class PagesModule
         $draft['show_title_toc'] = !empty($post['show_title_toc']) ? 1 : 0;
         $draft['category_id'] = max(0, (int) ($post['category_id'] ?? $stored['category_id'] ?? 0));
         $draft['content_updated_at'] = ContentFormFields::submittedDateTime($post, 'content_updated', $stored['content_updated_at'] ?? null);
-        $draft += $this->draftTemplate($post, $stored) + ContentFormFields::customFieldsDraft('page', $post, $stored) + ContentFormFields::plannedDraft($post);
+        $draft += $this->draftTemplate($post, $stored) + ContentFormFields::customFieldsDraft('page', $post, $stored) + ContentFormFields::plannedDraft($post) + ContentFormFields::expiryDraft($post);
 
         return array_replace($editData, [
             'page' => (object) array_merge($stored, $draft),
@@ -1816,10 +1816,9 @@ class PagesModule
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Status', $currentPage['status'] ?? '', $revision['status'] ?? '');
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Seitenvorlage', $currentPage['page_template'] ?? '', $revision['page_template'] ?? '');
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Vorlagen-Zusatzfelder', $currentPage['page_meta_json'] ?? '', $revision['page_meta_json'] ?? '');
-        $currentFields = CustomFieldService::getInstance()->describe(is_string($currentPage['custom_fields_json'] ?? null) ? $currentPage['custom_fields_json'] : null);
-        $revisionFields = CustomFieldService::getInstance()->describe(is_string($revision['custom_fields_json'] ?? null) ? $revision['custom_fields_json'] : null);
-        foreach ($currentFields + $revisionFields as $key => $field) {
-            $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Feld: ' . $field['label'], $currentFields[$key]['text'] ?? '', $revisionFields[$key]['text'] ?? '');
+        $customFields = static fn (array $row): ?string => is_string($row['custom_fields_json'] ?? null) ? $row['custom_fields_json'] : null;
+        foreach (CustomFieldService::getInstance()->changes('page', $customFields($currentPage), $customFields($revision)) as $change) {
+            $this->appendRevisionTextDiff($changedFields, $fieldDiffs, $change['label'], $change['before'], $change['after']);
         }
         $this->appendRevisionTextDiff($changedFields, $fieldDiffs, 'Aktualisierungsdatum', $currentPage['content_updated_at'] ?? '', $revision['content_updated_at'] ?? '');
         $this->appendRevisionContentDiff($changedFields, $fieldDiffs, 'Inhalt (DE)', $currentPage['content'] ?? '', $revision['content'] ?? '');

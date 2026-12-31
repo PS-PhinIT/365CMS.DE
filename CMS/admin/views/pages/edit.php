@@ -314,7 +314,7 @@ $isEnglishEditorView = $editorLocale === 'en';
             $pageTwitterCardValue = (string)($seoMeta['twitter_card'] ?? 'summary_large_image');
             $pageSchemaTypeValue = (string)($seoMeta['schema_type'] ?? 'WebPage');
             $pageSitemapPriorityValue = (string)($seoMeta['sitemap_priority'] ?? '');
-            $pageSitemapChangefreqValue = (string)($seoMeta['sitemap_changefreq'] ?? 'weekly');
+            $pageSitemapChangefreqValue = (string)(($seoMeta['sitemap_changefreq'] ?? '') ?: 'weekly');
             $pageHreflangGroupValue = (string)($seoMeta['hreflang_group'] ?? '');
             $pageEditorDraftKey = $isNew
                 ? substr(hash('sha256', 'page:' . ($pageTitleValue !== '' ? $pageTitleValue : microtime((bool) true)) . ':' . session_id()), 0, 12)
@@ -483,7 +483,7 @@ $isEnglishEditorView = $editorLocale === 'en';
                                 </div>
                                 <div class="form-hint" id="pagePlannedAtHint"><?= htmlspecialchars(__('calendar.planned_at.hint')) ?></div>
                             </fieldset>
-                            <?php $expiryFields = ['prefix' => 'page', 'expires_at' => $isNew ? null : ($page->expires_at ?? null), 'review_due_at' => $isNew ? null : ($page->review_due_at ?? null)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
+                            <?php $expiryFields = ['prefix' => 'page', 'expires_at' => $page->expires_at ?? null, 'review_due_at' => $page->review_due_at ?? null, 'review_done' => !empty($page->review_done)]; require __DIR__ . '/../partials/content-expiry-fields.php'; ?>
                             <div class="mb-0">
                                 <label class="form-label" for="pageContentUpdatedDate">Aktualisierungsdatum (öffentlich sichtbar)</label>
                                 <div class="row g-2">

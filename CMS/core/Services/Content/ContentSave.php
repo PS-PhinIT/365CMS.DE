@@ -37,6 +37,20 @@ final class ContentSave
     public ?string $expiresAt = null;
     /** Nummer nach dem Schreiben, bei neuen Inhalten erst dann bekannt */
     public int $savedId;
+    /**
+     * Bekommt die Texte und das Beitragsbild, sobald temporäre Medien verschoben sind (4.5.0): Scheitert das Speichern danach,
+     * muss die Arbeitsfassung schon auf die neuen Orte zeigen.
+     *
+     * @var (\Closure(array{content: string, content_en: string, featured_image: string}): void)|null
+     */
+    public ?\Closure $mediaMoved = null;
+    /**
+     * Arbeitsfassung (4.5.0): eigene Felder, wie sie bisher darin stehen. Sie gelten statt der veröffentlichten Werte, wenn eine Eingabe
+     * fehlt oder ungültig ist. null beim direkten Speichern.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $draftCustomFields = null;
     /** @var array<string, mixed> Angaben für das Protokoll, falls das Speichern scheitert */
     public array $logContext = [];
 

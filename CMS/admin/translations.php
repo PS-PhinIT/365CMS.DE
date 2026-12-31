@@ -219,6 +219,10 @@ $sectionPageConfig = [
                 : ['success' => false, 'error' => __('translations_status.error.mark'), '__redirect' => $return];
         }
         if ($action === 'create' && $locale === 'en' && in_array($type, ['post', 'page'], true)) {
+            // Die Übersicht kann älter sein als eine Übersetzung, die inzwischen jemand geschrieben hat.
+            if ($service->statusOf($type, $id) !== 'missing') {
+                return ['success' => false, 'type' => 'warning', 'error' => __('translations_status.error.exists'), '__redirect' => $return];
+            }
             if ($type === 'post') {
                 require_once __DIR__ . '/modules/posts/PostsModule.php';
                 $result = (new PostsModule())->copyGermanToEnglish($id, $userId);
@@ -228,7 +232,7 @@ $sectionPageConfig = [
             }
             $result['__redirect'] = $return;
             if (!empty($result['success'])) {
-                $result['message'] = __('translations_status.created');
+                $result['message'] = __(($result['draft'] ?? null) !== null ? 'translations_status.created_draft' : 'translations_status.created');
             }
 
             return $result;

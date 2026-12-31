@@ -107,7 +107,9 @@ export function initEditGuard(form, { client, endpoint, announce = null }) {
         }
     }
 
-    takeover?.addEventListener('click', async () => {
+    takeover?.addEventListener('click', async (event) => {
+        // Bei Beiträgen übernimmt die Schaltfläche ohne JavaScript über das Formular.
+        event.preventDefault();
         takeover.setAttribute('aria-busy', 'true');
         await ping('lock_takeover');
         takeover.removeAttribute('aria-busy');

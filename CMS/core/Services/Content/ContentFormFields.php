@@ -9,6 +9,8 @@ declare(strict_types=1);
 namespace CMS\Services\Content;
 
 use CMS\Services\Content\CustomFields\CustomFieldService;
+use CMS\Services\Content\Drafts\DraftEditor;
+use CMS\Services\Content\Translation\EditorJsTextMap;
 use CMS\Services\SEOService;
 
 if (!defined('ABSPATH')) {
@@ -30,8 +32,9 @@ final class ContentFormFields
      * Felder, die nicht zum Inhalt gehören: Status, Termine, Aktionen, Bearbeitungsstand. Eine Arbeitsfassung enthält sie nie.
      */
     public const CONTROL = [
-        'csrf_token', '_action', 'action', 'id', 'editor_locale', 'content_original', 'content_en_original', 'status', 'publish_intent', 'publish_date', 'publish_time',
+        'csrf_token', '_action', 'action', 'id', 'editor_locale', 'content_original', 'content_en_original', 'content_untouched', 'content_en_untouched', 'status', 'publish_intent', 'publish_date', 'publish_time',
         'treat_update_as_new', 'planned_date', 'planned_time', 'review_done', 'workflow_comment', CustomFieldService::FIELD_TEMPLATE, EditLockService::FIELD_VERSION, EditLockService::FIELD_SESSION, EditLockService::FIELD_CONFIRM,
+        ...DraftEditor::FORM_FIELDS,
     ];
 
     /** @return array{string, string} Tag und Uhrzeit für Datumsfelder, leer ohne Zeitpunkt */
@@ -50,6 +53,60 @@ final class ContentFormFields
         $time = trim((string) ($post[$prefix . '_time'] ?? ''));
 
         return $date !== '' ? $date . ' ' . ($time !== '' ? $time : '00:00') . ':00' : trim((string) ($stored ?? ''));
+    }
+
+    /**
+     * Ablauf und Wiedervorlage aus den Eingaben für das erneut gezeigte Formular. Geleert heißt hier „keins“.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed> leer, wenn das Formular die Felder nicht enthielt
+     */
+    public static function expiryDraft(array $post): array
+    {
+        $draft = [];
+        foreach (['expires' => 'expires_at', 'review_due' => 'review_due_at'] as $prefix => $column) {
+            if (array_key_exists($prefix . '_date', $post)) {
+                $draft[$column] = self::submittedDateTime($post, $prefix, null);
+            }
+        }
+
+        return $draft === [] ? [] : $draft + ['review_done' => ($post['review_done'] ?? '') === '1'];
+    }
+
+    /**
+     * Geladener Editor.js-Inhalt, wenn ihn laut Formular niemand bearbeitet hat: Der Editor schreibt älteren Text schon beim Öffnen um.
+     * Stimmt der Text nicht überein, zählt die Eingabe; sonst ginge sie ohne Hinweis verloren.
+     *
+     * @param array<string, mixed> $post
+     * @return string|null null, wenn die Eingabe gilt
+     */
+    public static function untouchedContent(array $post, string $field): ?string
+    {
+        $original = $post[$field . '_original'] ?? null;
+
+        return ($post[$field . DraftEditor::UNTOUCHED] ?? '') === '1' && is_string($original) && is_string($post[$field] ?? null) && self::plainText($post[$field]) === self::plainText($original)
+            ? $original
+            : null;
+    }
+
+    /** Reiner Text ohne Leerraum, aus HTML oder einem Editor.js-Dokument; Bildbeschreibungen zählen mit, der Editor macht daraus Bildunterschriften. */
+    private static function plainText(string $content): string
+    {
+        $document = json_decode($content, true);
+        if (is_array($document) && is_array($document['blocks'] ?? null)) {
+            $content = '';
+            foreach ($document['blocks'] as $block) {
+                $content .= is_scalar($block['data']['code'] ?? null) ? htmlspecialchars((string) $block['data']['code']) : '';
+                EditorJsTextMap::map(['blocks' => [$block]], static function (string $text, bool $isHtml) use (&$content): string {
+                    $content .= $isHtml ? $text : htmlspecialchars($text);
+
+                    return $text;
+                });
+            }
+        }
+        $content = (string) preg_replace('/<img\b[^>]*?\salt=(["\'])(.*?)\1[^>]*>/is', '$2', $content);
+
+        return (string) preg_replace('/[\s\x{00A0}\x{200B}\x{FEFF}]+/u', '', html_entity_decode(strip_tags($content), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     /**

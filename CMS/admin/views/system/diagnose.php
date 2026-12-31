@@ -162,7 +162,7 @@ foreach ($tables as $tableInfo) {
         <div class="card mb-4" id="locale-columns">
             <div class="card-header">
                 <div>
-                    <h3 class="card-title mb-0"><?php echo htmlspecialchars(__('diagnose.locale_columns.title')); ?></h3>
+                    <h2 class="card-title mb-0"><?php echo htmlspecialchars(__('diagnose.locale_columns.title')); ?></h2>
                     <div class="text-secondary small"><?php echo htmlspecialchars(__('diagnose.locale_columns.intro')); ?></div>
                 </div>
             </div>
