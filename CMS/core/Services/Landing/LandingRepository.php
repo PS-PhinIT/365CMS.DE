@@ -31,9 +31,21 @@ final class LandingRepository
     }
 
     /**
+     * Gespeicherte Werte eines Abschnitts ohne jede Vorgabe (4.5.1). Fehlende und leere Angaben heißen: Es gilt der Standard.
+     *
+     * @return array<string, mixed>
+     */
+    public function getStoredData(string $type): array
+    {
+        $data = json_decode((string) ($this->getSection($type)['data'] ?? ''), true);
+
+        return is_array($data) ? $data : [];
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
-    public function getSectionsByType(string $type, string $orderBy = 'sort_order ASC'): array
+    public function getSectionsByType(string $type, string $orderBy = 'sort_order ASC, id ASC'): array
     {
         $rows = $this->db->get_results(
             "SELECT * FROM {$this->db->getPrefix()}landing_sections WHERE type = ? ORDER BY {$orderBy}",
@@ -160,16 +172,92 @@ final class LandingRepository
         }
     }
 
-    public function deleteAllFeatures(): void
+    /**
+     * 4.5.1: Mehrere Änderungen zusammen ausführen; ein Fehler macht alle rückgängig. {@see self::changed()} meldet der Aufrufer danach.
+     */
+    public function transaction(callable $work): mixed
     {
+        if (!$this->db instanceof Database) {
+            return $work();
+        }
+        $pdo = $this->db->getPdo();
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
         try {
-            $this->db->execute("DELETE FROM {$this->db->getPrefix()}landing_sections WHERE type = 'feature'");
-            $this->changed();
-        } catch (\Throwable) {
+            $result = $work();
+            if ($own) {
+                $pdo->commit();
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            if ($own && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
     }
 
-    private function changed(): void
+    /** Nächste freie Stelle hinter den vorhandenen Karten. */
+    public function nextCardOrder(): int
+    {
+        return 1 + (int) $this->db->get_var("SELECT MAX(sort_order) FROM {$this->db->getPrefix()}landing_sections WHERE type = 'feature'");
+    }
+
+    /** Abschnitt schreiben, ohne die Änderung zu melden; Fehler gehen an den Aufrufer. */
+    public function writeSection(string $type, array $data, int $sortOrder): void
+    {
+        $json = json_encode($data, JSON_THROW_ON_ERROR);
+        $id = (int) ($this->getSection($type)['id'] ?? 0);
+        $table = $this->db->getPrefix() . 'landing_sections';
+        $id > 0
+            ? $this->db->execute("UPDATE {$table} SET data = ?, updated_at = NOW() WHERE id = ?", [$json, $id])
+            : $this->db->execute("INSERT INTO {$table} (type, data, sort_order, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())", [$type, $json, $sortOrder]);
+    }
+
+    public function insertCard(array $data, int $sortOrder): void
+    {
+        $this->db->execute(
+            "INSERT INTO {$this->db->getPrefix()}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('feature', ?, ?, NOW(), NOW())",
+            [json_encode($data, JSON_THROW_ON_ERROR), $sortOrder]
+        );
+    }
+
+    /** @param list<int> $ids */
+    public function deleteCards(array $ids): void
+    {
+        foreach ($ids as $id) {
+            $this->db->execute("DELETE FROM {$this->db->getPrefix()}landing_sections WHERE id = ? AND type = 'feature'", [$id]);
+        }
+    }
+
+    /** Einstellung direkt aus der Datenbank; null = nicht vorhanden. `$lock` sperrt die Zeile bis zum Ende der Transaktion. */
+    public function getOption(string $name, bool $lock = false): ?string
+    {
+        $value = $this->db->execute("SELECT option_value FROM {$this->db->getPrefix()}settings WHERE option_name = ? LIMIT 1" . ($lock ? ' FOR UPDATE' : ''), [$name])->fetchColumn();
+
+        return $value === false ? null : (string) $value;
+    }
+
+    /** Einstellung ohne Autoload schreiben. */
+    public function setOption(string $name, string $value): void
+    {
+        $this->db->execute(
+            "INSERT INTO {$this->db->getPrefix()}settings (option_name, option_value, autoload) VALUES (?, ?, 0)
+             ON DUPLICATE KEY UPDATE option_value = VALUES(option_value), autoload = 0",
+            [$name, $value]
+        );
+    }
+
+    public function deleteOption(string $name): void
+    {
+        $this->db->execute("DELETE FROM {$this->db->getPrefix()}settings WHERE option_name = ?", [$name]);
+    }
+
+    /** Medienverwendung und Folgeaktionen nach einer Änderung anstoßen. */
+    public function changed(): void
     {
         SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
         \CMS\Services\FeatureHooks\SaveHooks::fire('cms_landing_changed');

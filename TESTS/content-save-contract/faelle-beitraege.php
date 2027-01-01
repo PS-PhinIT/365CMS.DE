@@ -61,7 +61,7 @@ $bild = static function (string $pfad): string {
 
     return $pfad;
 };
-$bildtext = static fn (string $adresse): string => (string) json_encode(['time' => 1700000000000, 'blocks' => [['id' => 'i1', 'type' => 'image', 'data' => ['file' => ['url' => $adresse], 'caption' => 'Bild']]], 'version' => '2.31.0'], JSON_UNESCAPED_SLASHES);
+$bildtext = static fn (string $adresse): string => (string) json_encode(['time' => 1700000000000, 'blocks' => [['id' => 'block-i1', 'type' => 'image', 'data' => ['file' => ['url' => $adresse], 'caption' => 'Bild']]], 'version' => '2.31.0'], JSON_UNESCAPED_SLASHES);
 
 // ── Neue Beiträge ────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -240,7 +240,7 @@ $id = $beitrag(['status' => 'draft']);
 $temp = $bild('articles/temp/automatisch.png');
 $automatisch('Entwurf', $formular($id, ['title' => 'Halb', 'slug' => 'halb', 'featured_image_temp_path' => $temp, 'featured_image' => '/uploads/' . $temp, 'publish_intent' => 'publish', 'tags' => 'Halb getippt',
     'expires_date' => '2020-01-01', 'custom_fields' => ['preis' => 'viel', 'hinweis' => 'bleibt'], 'content_original' => '']));
-$automatisch('Entwurf nur neuer Zeitstempel', $formular($id, ['content' => $text('Alter Text', 'b1', 1700000099999)]));
+$automatisch('Entwurf nur neuer Zeitstempel', $formular($id, ['content' => $text('Alter Text', 'block-01', 1700000099999)]));
 $automatisch('Entwurf ohne Titel', $formular($id, ['title' => '', 'title_en' => '']));
 $automatisch('eingereicht', $formular($beitrag(['status' => 'pending']), ['title' => 'In Prüfung', 'status' => 'published']));
 $id = $beitrag();

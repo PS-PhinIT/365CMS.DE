@@ -405,11 +405,44 @@ final class MediaTrashProvider implements TrashProvider
             return [];
         }
 
+        return $this->usageWarnings([$path], ['id' => $id]);
+    }
+
+    /**
+     * Inhalte, die eine Datei oder Dateien eines Ordners verwenden, vor dem Verschieben in den Papierkorb (4.5.1).
+     *
+     * @return list<string>
+     */
+    public function trashWarnings(string $relativePath): array
+    {
+        $path = self::normalizeRelativePath($relativePath);
+        $absolute = $path !== '' ? $this->absolutePath($path) : null;
+        if ($absolute === null || !file_exists($absolute)) {
+            return [];
+        }
+        $files = [$path];
+        if (is_dir($absolute) && !is_link($absolute)) {
+            $files = [];
+            // Zu große Ordner lehnt trashPath() ohnehin ab.
+            if (!$this->collectFolderFiles($absolute, $path, $files)) {
+                return [];
+            }
+        }
+
+        return $files === [] ? [] : $this->usageWarnings($files, ['path' => $path]);
+    }
+
+    /**
+     * @param list<string> $paths
+     * @param array<string, mixed> $context für das Protokoll
+     * @return list<string>
+     */
+    private function usageWarnings(array $paths, array $context): array
+    {
         try {
-            $usages = MediaUsageService::getInstance()->buildUsageMap([$path])[$path] ?? [];
+            $usages = array_merge([], ...array_values(MediaUsageService::getInstance()->buildUsageMap($paths)));
         } catch (\Throwable $e) {
-            Logger::instance()->withChannel('trash')->warning('Medien-Verwendungen konnten nicht geprüft werden.', [
-                'id' => $id,
+            Logger::instance()->withChannel('trash')->warning('Medien-Verwendungen konnten nicht geprüft werden.', $context + [
                 'exception' => $e->getMessage(),
             ]);
 
@@ -430,7 +463,7 @@ final class MediaTrashProvider implements TrashProvider
             );
         }
 
-        return $warnings;
+        return array_values(array_unique($warnings));
     }
 
     public function deletePermanently(int $id, int $userId, bool $confirmed = false): TrashResult

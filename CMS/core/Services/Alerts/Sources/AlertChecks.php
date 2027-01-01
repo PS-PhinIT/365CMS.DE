@@ -42,6 +42,8 @@ final class AlertChecks
             SchemaPendingCheck::create($db),
             // Audit 4.3 OPS-07 (4.3.3): überfällige Sperren (ops.lock_overdue:<name>).
             LockOverdueCheck::create($settings),
+            // Freigabestufen, die zu lange warten (4.5.1).
+            ApprovalOverdueCheck::create($db),
         ];
     }
 

@@ -26,7 +26,14 @@ $nlAction = $nlE(NewsletterModule::url(['section' => 'campaign', 'id' => $nlNew 
 $nlHidden = $nlCsrf . '<input type="hidden" name="id" value="' . $nlId . '">';
 $nlRo = $nlEditable ? '' : ' readonly';
 $nlDis = $nlEditable ? '' : ' disabled';
+$nlDigest = is_array($nlData['digest'] ?? null) ? $nlData['digest'] : null;
+if ($nlNew) {
+    require __DIR__ . '/digest-picker.php';
+}
 ?>
+<?php if (($nlDigest['notice'] ?? null) !== null && $nlEditable): ?>
+    <div class="alert alert-warning" role="alert"><?= $nlE($nlDate($nlDigest['notice']['at'])) ?>: <?= $nlT($nlDigest['notice']['key']) ?><?= $nlDigest['notice']['posts'] !== '' ? ' (' . $nlE($nlDigest['notice']['posts']) . ')' : '' ?></div>
+<?php endif; ?>
 <?php if (!$nlNew): ?>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <span class="badge <?= $nlE($nlStatusBadge[$nlStatus] ?? '') ?>"><?= $nlT('newsletter.status.' . $nlStatus) ?></span>
@@ -60,11 +67,14 @@ $nlDis = $nlEditable ? '' : ' disabled';
                 <div class="col-12"><label class="form-label" for="nlText"><?= $nlT('newsletter.admin.field_content_text') ?></label><textarea class="form-control font-monospace" id="nlText" name="content_text" rows="4"<?= $nlRo ?>><?= $nlE($nlC['content_text'] ?? '') ?></textarea></div>
                 <div class="col-md-6"><label class="form-label" for="nlSeg"><?= $nlT('newsletter.admin.col_segment') ?></label>
                     <select class="form-select" id="nlSeg" name="segment_slug"<?= $nlDis ?>><option value=""><?= $nlT('newsletter.admin.all_segments') ?></option>
-                        <?php foreach ((array) $nlData['segments'] as $nlSlug => $nlL): ?><option value="<?= $nlE($nlSlug) ?>"<?= ($nlC['segment_slug'] ?? '') === $nlSlug ? ' selected' : '' ?>><?= $nlE($nlL['de']) ?> (<?= (int) (($nlData['segment_counts'] ?? [])[$nlSlug] ?? 0) ?>)</option><?php endforeach; ?>
+                        <?php foreach ((array) $nlData['segments'] as $nlSlug => $nlL): ?><option value="<?= $nlE($nlSlug) ?>"<?= ($nlC['segment_slug'] ?? '') === (string) $nlSlug ? ' selected' : '' ?>><?= $nlE($nlL['de']) ?> (<?= (int) (($nlData['segment_counts'] ?? [])[$nlSlug] ?? 0) ?>)</option><?php endforeach; ?>
                     </select></div>
                 <div class="col-md-6"><label class="form-label" for="nlLoc"><?= $nlT('newsletter.admin.field_language') ?></label>
                     <select class="form-select" id="nlLoc" name="locale"<?= $nlDis ?>><option value=""><?= $nlT('newsletter.admin.all_languages') ?></option><option value="de"<?= ($nlC['locale'] ?? '') === 'de' ? ' selected' : '' ?>>Deutsch</option><option value="en"<?= ($nlC['locale'] ?? '') === 'en' ? ' selected' : '' ?>>English</option></select></div>
                 <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="is_public" value="1"<?= (int) ($nlC['is_public'] ?? 0) === 1 ? ' checked' : '' ?>><span class="form-check-label"><?= $nlT('newsletter.admin.field_public') ?></span></label></div>
+                <?php if ($nlDigest !== null && $nlEditable): ?>
+                    <div class="col-12"><input type="hidden" name="digest_present" value="1"><label class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" name="digest_refresh" value="1"<?= $nlDigest['refresh'] ? ' checked' : '' ?> aria-describedby="nlDigestHint"><span class="form-check-label"><?= $nlT('newsletter.digest.field_refresh') ?></span></label><div class="form-hint" id="nlDigestHint"><?= $nlT('newsletter.digest.campaign_hint') ?></div></div>
+                <?php endif; ?>
             </div>
             <div class="card-footer d-flex gap-2">
                 <a class="btn" href="<?= $nlE(NewsletterModule::url(['section' => 'campaigns'])) ?>"><?= $nlT('newsletter.admin.back') ?></a>
@@ -102,6 +112,7 @@ $nlDis = $nlEditable ? '' : ' disabled';
                     <?php endif; ?>
                 </div>
                 <div class="card-footer d-flex flex-wrap gap-2">
+                    <?php if ($nlDigest !== null && $nlEditable): ?><form method="post" action="<?= $nlAction ?>" data-confirm-title="<?= $nlT('newsletter.digest.refresh_now') ?>" data-confirm-message="<?= $nlT('newsletter.digest.refresh_confirm') ?>" data-confirm-text="<?= $nlT('newsletter.digest.refresh_now') ?>" data-confirm-class="btn-primary"><?= $nlHidden ?><input type="hidden" name="action" value="refresh_digest"><button type="submit" class="btn btn-sm"><i class="ti ti-refresh me-1" aria-hidden="true"></i><?= $nlT('newsletter.digest.refresh_now') ?></button></form><?php endif; ?>
                     <form method="post" action="<?= $nlAction ?>"><?= $nlHidden ?><input type="hidden" name="action" value="duplicate_campaign"><button type="submit" class="btn btn-sm"><i class="ti ti-copy me-1" aria-hidden="true"></i><?= $nlT('newsletter.admin.duplicate') ?></button></form>
                     <?php if ($nlStatus === 'sent' && (int) ($nlC['is_public'] ?? 0) === 1): ?><a class="btn btn-sm" href="/newsletter/issue/<?= $nlId ?>" target="_blank" rel="noopener"><?= $nlT('newsletter.admin.web_version') ?></a><?php endif; ?>
                     <?php if ($nlStatus !== 'sending'): ?>

@@ -186,10 +186,18 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
                 </div>
                 <a href="<?= htmlspecialchars('/admin/not-found-monitor') ?>" class="btn btn-outline-secondary btn-sm">404-Einträge prüfen</a>
             </div>
+            <?php
+            $bulkBar = $data['bulk'];
+            $bulkUrl = '/admin/redirect-manager';
+            if (!empty($redirects)) {
+                require dirname(__DIR__) . '/partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                             <th>Quelle</th>
                             <th>Site</th>
                             <th>Ziel</th>
@@ -201,10 +209,11 @@ $alertDetails = is_array($alert['details'] ?? null) ? $alert['details'] : [];
                     </thead>
                     <tbody>
                         <?php if (empty($redirects)): ?>
-                            <tr><td colspan="7" class="text-center text-secondary py-4">Noch keine Weiterleitungen angelegt.</td></tr>
+                            <tr><td colspan="8" class="text-center text-secondary py-4">Noch keine Weiterleitungen angelegt.</td></tr>
                         <?php else: ?>
                             <?php foreach ($redirects as $redirect): ?>
                                 <tr>
+                                    <td><?= $bulkBar->checkbox((string) (int) $redirect['id'], (string) $redirect['source_path']) ?></td>
                                     <td><code><?= htmlspecialchars((string)$redirect['source_path']) ?></code></td>
                                     <td><span class="badge bg-azure-lt text-azure"><?= htmlspecialchars((string)($redirect['site_scope_label'] ?? 'Global / alle Sites')) ?></span></td>
                                     <td class="text-secondary"><?= htmlspecialchars((string)$redirect['target_url']) ?></td>

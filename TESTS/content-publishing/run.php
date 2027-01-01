@@ -182,21 +182,24 @@ T::run('Verwaltung: gelöschte Kacheln, CTA-Button, Adressen und Slugs', static 
         return $site->request($url, $admin, ['csrf_token' => LiveSite::csrfToken($site->request($url, $admin)['body'], '<form method="post"')] + $fields);
     };
     $count = static fn (): int => (int) $pdo->query("SELECT COUNT(*) FROM cms_landing_sections WHERE type = 'feature'")->fetchColumn();
-    $site->request('/admin/landing-page?tab=content', $admin);
+    T::same(0, $count(), 'neu installiert ohne Kacheln');
+    foreach (['Eins', 'Zwei'] as $title) {
+        $post('/admin/landing-page?tab=content', ['action' => 'save_feature', 'title' => $title]);
+    }
     $before = $count();
     $first = (int) $pdo->query("SELECT MIN(id) FROM cms_landing_sections WHERE type = 'feature'")->fetchColumn();
     $post('/admin/landing-page?tab=content', ['action' => 'delete_feature', 'feature_id' => (string) $first]);
     $site->request('/admin/landing-page?tab=content', $admin);
-    T::same([true, $before - 1], [$before > 1, $count()], 'eine gelöschte Standard-Kachel kommt nicht zurück');
+    T::same([true, $before - 1], [$before > 1, $count()], 'eine gelöschte Kachel kommt nicht zurück');
     $pdo->exec("DELETE FROM cms_landing_sections WHERE type = 'feature'");
     $site->request('/admin/landing-page?tab=content', $admin);
     T::same(0, $count(), 'auch nicht, wenn alle gelöscht sind');
 
-    $post('/admin/landing-page', ['action' => 'save_header', 'title' => 'Start', 'cta_text' => 'Jetzt lesen', 'cta_url' => '/blog']);
+    $post('/admin/landing-page', ['action' => 'save_header', 'title' => 'Start', 'buttons' => [['text' => 'Jetzt lesen', 'url' => '/blog']]]);
     $html = $site->request('/admin/landing-page', $admin)['body'];
-    T::check(str_contains($html, 'value="Jetzt lesen"') && str_contains($html, 'value="/blog"'), 'Text und Adresse des CTA-Buttons bleiben gespeichert');
+    T::check(str_contains($html, 'value="Jetzt lesen"') && str_contains($html, 'value="/blog"'), 'Text und Adresse der Schaltfläche bleiben gespeichert');
     $button = $site->runPhp('echo json_encode(CMS\Services\LandingPageService::getInstance()->getHeader()["header_buttons"]);');
-    T::check(str_contains($button, 'Jetzt lesen'), 'und erscheinen als erster Button', $button);
+    T::check(str_contains($button, 'Jetzt lesen'), 'und erscheinen an erster Stelle', $button);
 
     $out = $site->runPhp('require ABSPATH . "includes/functions.php"; foreach (["https://example.test/größe", "https://bücher.example/a b"] as $u) { echo esc_url($u), "|", esc_url_raw($u), "\n"; }'
         . 'foreach (["hub/HubSitesModule", "tables/TablesModule", "subscriptions/PackagesModule"] as $f) { require_once ABSPATH . "admin/modules/" . $f . ".php"; $c = basename($f); $r = new ReflectionClass($c); echo $r->getMethod("sanitizeSlug")->invoke($r->newInstanceWithoutConstructor(), "ÜBER Größe"), "\n"; }');

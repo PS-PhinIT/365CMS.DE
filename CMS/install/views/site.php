@@ -70,7 +70,7 @@ if (!defined('ABSPATH')) {
             <input type="hidden" name="site_config" value="1">
             <div class="form-group">
                 <label for="site_name">Website-Name</label>
-                <input type="text" id="site_name" name="site_name" value="<?php echo $escape($defaultValues['site_name'] ?? 'IT Expert Network'); ?>" required>
+                <input type="text" id="site_name" name="site_name" value="<?php echo $escape($defaultValues['site_name'] ?? ''); ?>" required>
             </div>
 
             <div class="form-group">

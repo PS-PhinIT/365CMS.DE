@@ -650,4 +650,47 @@ T::run('RACE-03: Bestätigungsmail je Empfänger atomar beansprucht (eine je 10 
     T::check(str_contains($controller, '!Security::consumeDbRateLimit($ip, self::RATE_ACTION, self::RATE_MAX, self::RATE_WINDOW)'), 'IP-Grenze atomar über Security::consumeDbRateLimit() (Wirkung parallel: Suite rate-limits)');
 });
 
+T::run('4.5.1: Standard-Thema steht nicht doppelt in der öffentlichen Auswahl', static function (): void {
+    $topics = "news|Newsletter|Newsletter\nprodukt|Produkt-News|Product news";
+    foreach (['newsletter' => 'news', 'product-news' => 'produkt', 'produkt' => 'produkt', 'general' => 'news', '' => 'news'] as $stored => $expected) {
+        nlmDatabase(['segments' => $topics, 'default_segment' => (string) $stored, 'show_segment_choice' => '1']);
+        T::same(['news', 'produkt'], array_keys(NewsletterSettings::segments()), "Standard „{$stored}“: kein zusätzliches Thema");
+        T::same($expected, NewsletterSettings::defaultSegment(), "Standard „{$stored}“ gilt als {$expected}");
+        T::same(['news' => 'Newsletter', 'produkt' => 'Produkt-News'], nlmService()->segmentChoices('de'), "Standard „{$stored}“: Auswahl im Mitgliederbereich ohne Doppel");
+    }
+
+    nlmDatabase(['segments' => '', 'default_segment' => 'aktuelles']);
+    T::same(['aktuelles'], array_keys(NewsletterSettings::segments()), 'ohne Themen bleibt das Standard-Thema');
+    nlmDatabase(['segments' => "Produkt News\nevents|Events", 'default_segment' => 'events']);
+    T::same('Produkt News', NewsletterSettings::segments()['produkt-news']['de'] ?? null, 'Zeile ohne Schlüssel behält ihren Namen');
+    nlmDatabase(['segments' => "a|News\nb|News", 'default_segment' => 'news']);
+    T::same('a', NewsletterSettings::defaultSegment(), 'mehrdeutiger Name: erstes Thema');
+    T::same(['News'], NewsletterSettings::duplicateSegmentNames(), 'gleiche Namen werden gemeldet');
+
+    $db = nlmDatabase(['segments' => $topics, 'default_segment' => 'newsletter']);
+    $db->sqlite->exec("CREATE TABLE cms_newsletter_campaigns (id INTEGER PRIMARY KEY, segment_slug TEXT, status TEXT)");
+    $db->sqlite->exec("INSERT INTO cms_newsletter_campaigns (segment_slug, status) VALUES ('newsletter', 'draft'), ('newsletter', 'sent')");
+    foreach (['a' => 'newsletter', 'b' => 'produkt', 'c' => 'general'] as $name => $slug) {
+        $db->execute('INSERT INTO cms_newsletter_subscribers (email, status, segment_slug) VALUES (?, ?, ?)', ["{$name}@example.org", 'active', $slug]);
+    }
+    NewsletterSettings::alignDefaultSegment();
+    T::same('news', NewsletterSettings::get('default_segment'), 'gespeichert wird der geltende Schlüssel');
+    T::same(1, NewsletterRepository::instance()->mergeNamedSegments(), 'ein Abonnent wird zugeordnet');
+    T::same(['news', 'produkt', 'general'], array_map(static fn (string $n): string => (string) nlmRow($db, "{$n}@example.org")['segment_slug'], ['a', 'b', 'c']), 'unbekanntes Thema bleibt unverändert');
+    T::same(['news', 'newsletter'], $db->execute('SELECT segment_slug FROM cms_newsletter_campaigns ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), 'Entwurf zugeordnet, versendete Kampagne unverändert');
+    T::same(0, NewsletterRepository::instance()->mergeNamedSegments(), 'zweiter Lauf ändert nichts');
+    T::same(['news', 'produkt', 'general', 'alt'], array_keys(NewsletterRepository::instance()->adminSegments('alt')), 'Verwaltung zeigt benutzte, nicht festgelegte Themen');
+});
+
+T::run('4.5.1: Nur-Text-Fassung der Mails nennt die Adressen der Links', static function (): void {
+    $plain = CMS\Services\MailService::plainTextFromHtml(...);
+    T::same('Weiterlesen (https://a.de/x?a=1&b=2)', $plain('<html><head><title>T</title><style>a{}</style></head><body><a class="b" href="https://a.de/x?a=1&amp;b=2">Weiterlesen</a></body></html>'), 'Link mit Adresse, Kopf fällt weg');
+    T::same("Hallo & Max,\nlos", $plain("<p>Hallo &amp; <b>Max</b>,<br>\r\n  los</p>"), 'Zeichen und Umbrüche');
+    T::same('https://a.de x@y.de oben', $plain('<a href="https://a.de">https://a.de</a> <a href="mailto:x@y.de">x@y.de</a> <a href="#o">oben</a>'), 'keine doppelte Adresse, kein Anker');
+    T::same('Böse', $plain('<a href="javascript:alert(1)">Böse</a>'), 'nur http, mailto und tel');
+    T::same('Logo (https://a.de)', $plain('<a href="https://a.de"><img src="x.png" alt="Logo"></a>'), 'Bild mit Alternativtext');
+    T::same('', $plain('<a href="https://a.de"><img src="x.png" alt=""></a>'), 'Schmuckbild ohne nackte Adresse');
+    T::same("- eins\n- zwei", $plain('<ul><li>eins</li><li>zwei</li></ul>&zwnj;&nbsp;&zwnj;&nbsp;'), 'Liste, Füllzeichen entfernt');
+});
+
 T::finish();

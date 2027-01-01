@@ -7,7 +7,7 @@ if (!defined('ABSPATH')) {
 
 /**
  * Newsletter – Einstellungen: Allgemein (Absender, Anmeldung, Segmente), Inhalte (Texte DE/EN, Archiv, Menü),
- * Versand (Blockgröße, Mail-Fußzeile, Absender-Domain).
+ * Aussehen (settings-appearance.php), Versand (Blockgröße, Mail-Fußzeile, Absender-Domain).
  *
  * @var array<string, mixed> $nlData
  * @var callable $nlE
@@ -21,7 +21,7 @@ $nlV = static fn (string $k): string => is_scalar($nlS[$k] ?? null) ? (string) $
 $nlSwitch = static fn (string $k, string $label): string => '<label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="' . $nlE($k) . '" value="1"' . ($nlV($k) === '1' ? ' checked' : '') . '><span class="form-check-label">' . $nlT($label) . '</span></label>';
 $nlInput = static fn (string $k, string $label, string $type = 'text', string $extra = ''): string => '<label class="form-label" for="nlSet_' . $nlE($k) . '">' . $nlT($label) . '</label><input type="' . $type . '" class="form-control" id="nlSet_' . $nlE($k) . '" name="' . $nlE($k) . '" value="' . $nlE($nlV($k)) . '"' . $extra . '>';
 $nlArea = static fn (string $k, string $label, int $rows = 3): string => '<label class="form-label" for="nlSet_' . $nlE($k) . '">' . $nlT($label) . '</label><textarea class="form-control" id="nlSet_' . $nlE($k) . '" name="' . $nlE($k) . '" rows="' . $rows . '" maxlength="4000">' . $nlE($nlV($k)) . '</textarea>';
-$nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsletter.admin.settings_content', 'delivery' => 'newsletter.admin.settings_delivery'];
+$nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsletter.admin.settings_content', 'appearance' => 'newsletter.admin.settings_appearance', 'delivery' => 'newsletter.admin.settings_delivery'];
 ?>
 <ul class="nav nav-pills mb-4">
     <?php foreach ($nlTabs as $nlKey => $nlLabel): ?>
@@ -58,7 +58,9 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 <div class="card-header"><h2 class="card-title"><?= $nlT('newsletter.admin.set_group_segments') ?></h2></div>
                 <div class="card-body row g-3">
                     <div class="col-md-8"><?= $nlArea('segments', 'newsletter.admin.set_segments', 5) ?><div class="form-hint"><?= $nlT('newsletter.admin.set_segments_hint') ?></div></div>
-                    <div class="col-md-4"><?= $nlInput('default_segment', 'newsletter.admin.set_default_segment', 'text', ' maxlength="80" pattern="[a-z0-9\-]+"') ?></div>
+                    <div class="col-md-4"><label class="form-label" for="nlSet_default_segment"><?= $nlT('newsletter.admin.set_default_segment') ?></label>
+                        <select class="form-select" id="nlSet_default_segment" name="default_segment" aria-describedby="nlSetDefaultSegmentHint"><?php foreach ((array) ($nlData['segments'] ?? []) as $nlSlug => $nlLabels): ?><option value="<?= $nlE($nlSlug) ?>"<?= (string) $nlSlug === (string) ($nlData['default_segment'] ?? '') ? ' selected' : '' ?>><?= $nlE($nlLabels['de']) ?></option><?php endforeach; ?></select>
+                        <div class="form-hint" id="nlSetDefaultSegmentHint"><?= $nlT('newsletter.admin.set_default_segment_hint') ?></div></div>
                 </div>
             </div></div>
         </div>
@@ -89,6 +91,8 @@ $nlTabs = ['general' => 'newsletter.admin.settings_general', 'content' => 'newsl
                 </div>
             </div></div>
         </div>
+    <?php elseif ($nlTab === 'appearance'): ?>
+        <?php require __DIR__ . '/settings-appearance.php'; ?>
     <?php else: ?>
         <div class="row g-4">
             <div class="col-lg-7"><div class="card">

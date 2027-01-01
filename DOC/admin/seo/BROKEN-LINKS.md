@@ -98,6 +98,13 @@ Erreichbare Adressen kommen nach sieben Tagen wieder dran, auffällige nach zwö
 | Prüfen | prüft das Ziel sofort |
 | Ignorieren | meldet das Ziel nicht mehr; unter *Ignoriert* rückgängig zu machen |
 
+Mehrere Ziele auf einmal (4.5.1): ankreuzen und über der Liste *Erneut prüfen*, *Ignorieren*, *Wieder melden* oder *Vorschlag übernehmen* wählen.
+
+- *Vorschlag übernehmen* ersetzt nur Adressen mit genau einem Vorschlag. Vorher zeigt eine Zwischenseite alte und neue Adresse und die Zahl der Fundstellen.
+- *Erneut prüfen* läuft höchstens 25 Sekunden und hält zwischen zwei Abrufen desselben fremden Servers die übliche Pause ein. Was übrig bleibt, nennt die Meldung.
+
+Alles Weitere zur [Mehrfachauswahl](../BULK-ACTIONS.md).
+
 Alle übrigen Quellen und eigene Felder ändert man im jeweiligen Editor; die Vorschau verlinkt ihn.
 Die Ignorierliste des früheren Berichts wird beim ersten Durchgang übernommen.
 

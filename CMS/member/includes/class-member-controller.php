@@ -1394,7 +1394,7 @@ final class MemberController
             return '';
         }
 
-        $sanitized = \CMS\Services\EditorJs\EditorJsSanitizer::withoutRegisteredBlocks(\CMS\Services\EditorService::getInstance()->sanitize($value));
+        $sanitized = \CMS\Services\EditorJs\EditorJsSanitizer::withoutRegisteredBlocks(\CMS\Services\EditorJs\EditorJsBlockIdentity::stripJson(\CMS\Services\EditorService::getInstance()->sanitize($value)));
         if (trim($sanitized) === '') {
             return '';
         }

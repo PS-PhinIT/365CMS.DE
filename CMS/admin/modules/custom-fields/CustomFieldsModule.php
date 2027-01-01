@@ -17,6 +17,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\CacheManager;
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Services\Content\CustomFields\CustomFieldDefinition;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldLocation;
@@ -29,7 +30,7 @@ use CMS\ThemeManager;
 final class CustomFieldsModule
 {
     public const ROUTE = '/admin/custom-fields';
-    public const ACTIONS = ['save_group', 'delete_group', 'save_field', 'delete_field'];
+    public const ACTIONS = ['save_group', 'delete_group', 'save_field', 'delete_field', 'bulk_groups', 'bulk_fields'];
     private const REINDEX_HINT = ' Damit die Suche den neuen Stand kennt, bitte unter „Suchindex“ neu aufbauen.';
 
     /** Formularwerte der Angaben aus CustomFieldSettings. */
@@ -56,7 +57,7 @@ final class CustomFieldsModule
     /** @return array<string, mixed> */
     public function getListData(): array
     {
-        return ['view' => 'list', 'groups' => $this->repository->groups()];
+        return ['view' => 'list', 'groups' => $this->repository->groups(), 'bulk' => self::groupBulkAction()];
     }
 
     /** @return array<string, mixed>|null null = Gruppe existiert nicht */
@@ -67,7 +68,7 @@ final class CustomFieldsModule
             'locations' => CustomFieldLocation::EMPTY, 'sort_order' => 0, 'is_active' => true, 'fields' => [],
         ];
 
-        return $group !== null ? ['view' => 'group', 'group' => $group, 'places' => self::places()] : null;
+        return $group !== null ? ['view' => 'group', 'group' => $group, 'places' => self::places(), 'bulk' => self::fieldBulkAction()] : null;
     }
 
     /** @return array<string, mixed>|null null = Feld oder Gruppe existiert nicht */
@@ -110,6 +111,8 @@ final class CustomFieldsModule
             'save_field' => $this->saveField($id, $groupId, $post),
             'delete_group' => $this->deleteGroup($id),
             'delete_field' => $this->deleteField($id),
+            'bulk_groups' => $this->bulkGroups($post),
+            'bulk_fields' => $this->bulkFields($post),
         };
     }
 
@@ -206,6 +209,79 @@ final class CustomFieldsModule
             'message' => 'Feld gelöscht. Gespeicherte Werte bleiben an den Inhalten erhalten.' . ($field->searchable ? self::REINDEX_HINT : ''),
             '__redirect' => self::url(['action' => 'group', 'id' => $field->groupId]),
         ];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Feldgruppen. */
+    public static function groupBulkAction(): BulkAction
+    {
+        return new BulkAction('fieldGroupsBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'danger' => true, 'question' => ['Eine Feldgruppe löschen?', '%d Feldgruppen löschen?'],
+                'done' => ['Eine Feldgruppe gelöscht.' . self::REINDEX_HINT, '%d Feldgruppen gelöscht.' . self::REINDEX_HINT],
+                'warning' => 'Die Gruppen und ihre Felder werden gelöscht. Gespeicherte Werte bleiben an den Inhalten, erscheinen aber weder im Editor noch auf der Website.',
+            ],
+        ]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Felder einer Gruppe. */
+    public static function fieldBulkAction(): BulkAction
+    {
+        return new BulkAction('fieldsBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Feld gelöscht.', '%d Felder gelöscht.'], 'danger' => true,
+                'question' => ['Ein Feld löschen?', '%d Felder löschen?'],
+                'warning' => 'Gespeicherte Werte bleiben an den Inhalten, erscheinen aber weder im Editor noch auf der Website.',
+            ],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkGroups(array $post): array
+    {
+        return self::groupBulkAction()->handle($post, fn (string $id): array => $this->deleteGroup((int) $id), [
+            'name' => fn (string $id): string => (string) ($this->repository->group((int) $id)['name'] ?? ''),
+            'preview' => fn (array $ids): array => ['columns' => [], 'rows' => array_map(function (string $id): array {
+                $group = $this->repository->group((int) $id);
+                $fields = array_map(static fn (CustomFieldDefinition $field): string => $field->name, $group['fields'] ?? []);
+
+                return [
+                    'id' => $id,
+                    'cells' => [(string) ($group['name'] ?? $id)],
+                    'skip' => $group === null ? 'nicht mehr vorhanden.' : '',
+                    'notes' => [$fields === [] ? 'Ohne Felder.' : 'Felder: ' . implode(', ', $fields)],
+                ];
+            }, $ids)],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkFields(array $post): array
+    {
+        $searchable = false;
+        // Zurück zur Gruppe, von deren Seite die Auswahl kam.
+        $first = is_array($post['ids'] ?? null) ? reset($post['ids']) : '';
+        $groupId = $this->repository->field(is_string($first) ? (int) $first : 0)->groupId ?? 0;
+        $result = self::fieldBulkAction()->handle($post, function (string $id) use (&$searchable): array {
+            $before = $this->repository->field((int) $id);
+            $deleted = $this->deleteField((int) $id);
+            $searchable = $searchable || (!empty($deleted['success']) && $before !== null && $before->searchable);
+
+            return $deleted;
+        }, [
+            'name' => fn (string $id): string => $this->repository->field((int) $id)->name ?? '',
+            'back' => $groupId > 0 ? self::url(['action' => 'group', 'id' => $groupId]) : self::url(),
+        ]);
+        if ($searchable) {
+            $result['message'] .= self::REINDEX_HINT;
+        }
+
+        return $result;
     }
 
     /**

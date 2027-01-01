@@ -44,16 +44,18 @@ function cms_admin_updates_redirect(): never
 function cms_admin_updates_flash(array $payload): void
 {
     $_SESSION['admin_alert'] = [
-        'type' => ($payload['type'] ?? 'danger') === 'success' ? 'success' : (($payload['type'] ?? 'danger') === 'info' ? 'info' : 'danger'),
+        'type' => in_array($payload['type'] ?? '', ['success', 'info', 'warning'], true) ? $payload['type'] : 'danger',
         'message' => trim((string) ($payload['message'] ?? '')),
+        'details' => is_array($payload['details'] ?? null) ? $payload['details'] : [],
     ];
 }
 
 function cms_admin_updates_flash_result(array $result, string $fallbackMessage): void
 {
     cms_admin_updates_flash([
-        'type' => !empty($result['success']) ? 'success' : 'danger',
+        'type' => !empty($result['success']) ? (($result['type'] ?? '') === 'warning' ? 'warning' : 'success') : 'danger',
         'message' => (string) ($result['message'] ?? $result['error'] ?? $fallbackMessage),
+        'details' => $result['details'] ?? [],
     ]);
 }
 
@@ -86,6 +88,7 @@ function cms_admin_updates_allowed_actions(): array
         'run_database_update' => true,
         'install_core' => true,
         'install_plugin' => true,
+        'bulk_plugins' => true,
         'install_theme' => true,
     ];
 }
@@ -104,6 +107,7 @@ function cms_admin_updates_handle_action(UpdatesModule $module, string $action, 
         'run_database_update' => $module->runDatabaseUpdate(),
         'install_core' => $module->installCoreUpdate(),
         'install_plugin' => $module->installPluginUpdate(cms_admin_updates_normalize_plugin_slug($post)),
+        'bulk_plugins' => $module->bulkPluginUpdates($post),
         'install_theme' => $module->installThemeUpdate(),
         default => ['success' => false, 'error' => 'Ungültige Update-Aktion.'],
     };
@@ -125,6 +129,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $result = cms_admin_updates_handle_action($module, $action, $_POST);
+
+    // 4.5.1: Rückfrage der Mehrfachauswahl. Installiert ist bis hierher nichts.
+    if (!empty($result['render_inline'])) {
+        $bulkConfirm = $result['runtime_context']['template_vars']['bulkConfirm'];
+        $csrfToken = Security::instance()->generateToken('admin_updates');
+        $routePath = cms_admin_updates_target_url();
+        $pageTitle = 'Updates';
+        $activePage = 'updates';
+        $pageAssets = ['js' => [cms_asset_url('js/admin-bulk.js')]];
+        require __DIR__ . '/partials/header.php';
+        require __DIR__ . '/partials/sidebar.php';
+        require __DIR__ . '/views/partials/bulk-confirm.php';
+        require __DIR__ . '/partials/footer.php';
+
+        return;
+    }
+
     $callback = $result['callback'] ?? null;
     if (is_callable($callback)) {
         $callback();
@@ -158,7 +179,7 @@ $csrfToken  = Security::instance()->generateToken('admin_updates');
 $data       = $module->getData();
 $pageTitle  = 'Updates';
 $activePage = 'updates';
-$pageAssets = [];
+$pageAssets = ['js' => [cms_asset_url('js/admin-bulk.js')]];
 
 require __DIR__ . '/partials/header.php';
 require __DIR__ . '/partials/sidebar.php';

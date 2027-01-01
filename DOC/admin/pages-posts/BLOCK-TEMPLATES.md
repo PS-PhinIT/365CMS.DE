@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: EditorJS Block Vorlagen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** veröffentlicht
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** veröffentlicht
 > **Route:** `/admin/reusable-blocks` | **Capability:** `blocks.reusable` | **CSRF-Aktion:** `admin_reusable_blocks` | **Editor.js-Block:** „Vorlagen“ (`reusableBlock`)
 
 ## English (summary)
@@ -21,7 +21,7 @@ Menü: *Bausteine → EditorJS Block Vorlagen* (Profil „Klassisch“) bzw. *Me
 |---|---|
 | Liste | Titel, Sprachen (DE bzw. DE, EN), „Verwendet in“ (Anzahl), Änderungsdatum, Duplizieren; Suche nach Titel |
 | Bearbeiten | Titel (nur intern), Inhalt **Deutsch** und optional **English** im normalen Block-Editor: ohne englische Fassung erscheint auf englischen Seiten die deutsche |
-| Verwendet in | Beiträge, Seiten und andere Vorlagen, die diese Vorlage einbinden, mit Link in den Editor. Von Inhalten, die das Konto nicht bearbeiten darf, steht dort nur die Anzahl (4.5.0) |
+| Verwendet in | Beiträge, Seiten, eigene Einträge, Downloads (seit 4.5.1) und andere Vorlagen, die diese Vorlage einbinden, auch in Sprachfassungen und Arbeitsfassungen, mit Link in den Editor. Von Inhalten, die das Konto nicht bearbeiten darf, steht dort nur die Anzahl (4.5.0) |
 | Verlauf | Bei jedem Speichern wird der vorherige Stand gesichert, die letzten 20 Fassungen bleiben; „Wiederherstellen“ macht den aktuellen Stand selbst wieder zur Fassung |
 | Duplizieren | Kopie mit dem Titel „… (Kopie)“, ohne Verlauf und ohne Verwendungen |
 | Löschen | Bestätigung immer nötig; wird die Vorlage verwendet, nennt die Rückfrage die Zahl der Stellen. Danach erscheint dort im Frontend nichts, der Editor zeigt einen Hinweis |
@@ -39,7 +39,7 @@ Im Block gibt es außerdem:
 - **Vorlage bearbeiten**: öffnet die Vorlage in einem neuen Tab (mit `blocks.reusable`).
 - **In normale Blöcke umwandeln**: ersetzt den Verweis durch eine Kopie der Blöcke in der Sprache des Editors. Die Verknüpfung endet; spätere Änderungen an der Vorlage erscheinen hier nicht mehr.
 
-> **Wo der Block fehlt:** Der Nutzungsindex („Verwendet in“, Löschwarnung, Neuindizieren) kennt Beiträge, Seiten und andere Vorlagen. Im Editor der **Wissensdatenbank** und der **Hub-Sites** steht „Vorlagen“ deshalb seit 4.1.9 nicht in der Block-Auswahl. Bereits eingefügte Blöcke bleiben erhalten und werden weiter ausgegeben, tauchen aber nicht unter „Verwendet in“ auf.
+> **Wo der Block fehlt:** Der Nutzungsindex („Verwendet in“, Löschwarnung, Neuindizieren) kennt Beiträge, Seiten, eigene Einträge, Downloads und andere Vorlagen. Im Editor der **Wissensdatenbank** und der **Hub-Sites** steht „Vorlagen“ deshalb seit 4.1.9 nicht in der Block-Auswahl. Bereits eingefügte Blöcke bleiben erhalten und werden weiter ausgegeben, tauchen aber nicht unter „Verwendet in“ auf.
 
 ### Was nach einer Änderung passiert
 
@@ -54,7 +54,7 @@ Im Block gibt es außerdem:
 
 ### Rechte
 
-Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage oder in einem Inhalt, der aus dem Papierkorb veröffentlicht zurückkäme (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus. Nach dem Update auf 4.5.0 baut das CMS den Nutzungsindex einmal neu auf, im täglichen Cron oder sobald die Freigabepflicht ihn braucht. Danach kennt er auch Vorlagen, die ältere Inhalte in Akkordeons oder in einer früheren Schreibweise des Blocks einbinden.
+Bei [Freigabepflicht](REVIEW.md#freigabepflicht-seit-450) ändert, löscht oder stellt ein Konto ohne Veröffentlichungsrecht keine Vorlage wieder her, die in veröffentlichten Inhalten steht, auch nicht über eine andere Vorlage oder in einem Inhalt, der aus dem Papierkorb veröffentlicht zurückkäme (4.5.0). Es legt eine Kopie an und tauscht sie in der Arbeitsfassung des Inhalts aus. Nach dem Update auf 4.5.0 baut das CMS den Nutzungsindex einmal neu auf, im täglichen Cron oder sobald die Freigabepflicht ihn braucht. Das Update auf 4.5.1 trägt die Downloads nach, auch beim Öffnen einer Vorlage. Danach kennt er auch Vorlagen, die ältere Inhalte in Akkordeons oder in einer früheren Schreibweise des Blocks einbinden.
 
 | Aktion | Recht |
 |---|---|

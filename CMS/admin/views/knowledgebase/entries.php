@@ -65,10 +65,17 @@ $kbBase = ['section' => 'entries', 'q' => $kbFilters['search'] ?? '', 'category'
     <?php if ($kbEntries === []): ?>
         <div class="card-body text-secondary"><?= $kbT($kbTotal === 0 && ($kbFilters['search'] ?? '') === '' && ($kbFilters['category'] ?? '') === '' && ($kbFilters['status'] ?? '') === '' ? 'knowledgebase.admin.empty_entries' : 'knowledgebase.admin.empty_filtered') ?></div>
     <?php else: ?>
+        <?php
+        $bulkBar = $kbData['bulk'];
+        $bulkUrl = '/admin/knowledgebase';
+        $bulkAction = 'bulk_entries';
+        require __DIR__ . '/../partials/bulk-bar.php';
+        ?>
         <div class="table-responsive">
             <table class="table table-vcenter card-table">
                 <thead>
                 <tr>
+                    <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                     <th><?= $kbT('knowledgebase.admin.col_title') ?></th>
                     <th><?= $kbT('knowledgebase.admin.col_keyword') ?></th>
                     <th><?= $kbT('knowledgebase.admin.col_category') ?></th>
@@ -81,6 +88,7 @@ $kbBase = ['section' => 'entries', 'q' => $kbFilters['search'] ?? '', 'category'
                 <?php foreach ($kbEntries as $kbRow): ?>
                     <?php $kbActive = (int) ($kbRow['is_active'] ?? 0) === 1; ?>
                     <tr>
+                        <td><?= $bulkBar->checkbox((string) (int) $kbRow['id'], (string) ($kbRow['title'] ?? '')) ?></td>
                         <td>
                             <a href="<?= $kbE(KnowledgebaseModule::url(['section' => 'edit', 'id' => (int) $kbRow['id']])) ?>" class="fw-medium"><?= $kbE($kbRow['title'] ?? '') ?></a>
                             <?php if (isset($kbData['drafts'][(int) $kbRow['id']])): ?><span class="badge bg-purple-lt text-purple ms-2"><?= $kbT('content_drafts.badge') ?></span><?php endif; ?>

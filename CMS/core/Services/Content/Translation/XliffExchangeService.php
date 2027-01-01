@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace CMS\Services\Content\Translation;
 
 use CMS\AuditLogger;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\Drafts\ContentDraftService;
@@ -207,7 +208,7 @@ final class XliffExchangeService
         }
         // Auch ein eingereichter Text darf sich nicht unter der Prüfung ändern.
         if (!$toDraft && ($public || ($columns && ($entity['status'] ?? '') !== ContentStatus::DRAFT)) && !$this->editor->canPublish($type, $entity, $userId)) {
-            return $failed('Nicht übernommen, dafür fehlt das Freigaberecht.');
+            return $failed(ApprovalStages::isActive(TranslationEditorService::workflowType($type, $id)) ? ApprovalStages::text('import_waiting') : 'Nicht übernommen, dafür fehlt das Freigaberecht.');
         }
 
         $texts = $this->texts($type, $entity, $locale);

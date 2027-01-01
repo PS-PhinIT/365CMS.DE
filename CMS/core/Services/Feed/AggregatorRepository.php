@@ -189,6 +189,25 @@ final class AggregatorRepository
         )->rowCount();
     }
 
+    /**
+     * Anzeigenamen zu Kennungen, für die Rückfrage vor dem Löschen (4.5.1). Was es nicht mehr gibt, fehlt.
+     *
+     * @param 'categories'|'sources'|'items' $section
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    public function names(string $section, array $ids): array
+    {
+        $ids = $this->ids($ids);
+        if ($ids === []) {
+            return [];
+        }
+        $column = $section === 'items' ? 'title' : 'name';
+        $table = $this->table(match ($section) { 'categories' => 'feeds_categories', 'sources' => 'feeds_sources', 'items' => 'feeds_items' });
+
+        return array_column($this->rows("SELECT id, {$column} AS label FROM {$table} WHERE id IN ({$this->placeholders($ids)})", $ids), 'label', 'id');
+    }
+
     // ── Quellen ─────────────────────────────────────────────────────────────
 
     /**

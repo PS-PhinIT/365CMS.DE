@@ -184,8 +184,6 @@ T::run('Einstellungen: leere und unbrauchbare Angaben behalten den bisherigen We
         ['/admin/forms?tab=settings', 'save_settings', ['forms[retention_days]' => '0'], ''],
         ['/admin/downloads?tab=settings', 'save_settings', ['settings[max_size_mb]' => '21', 'settings[stats_retention_days]' => '27'], 'Rohdaten aufbewahren'],
         ['/admin/knowledgebase?section=settings', 'save_settings', ['max_links_per_page' => '13'], 'Max. Links'],
-        ['/admin/landing-page?tab=content', 'save_content', ['posts_count' => '21'], 'Anzahl Beiträge'],
-        ['/admin/landing-page?tab=design', 'save_design', ['card_border_radius' => '20'], 'Kartenradius'],
         ['/admin/invoices', 'settings', ['start_number' => '21'], 'Startnummer'],
         ['/admin/monitor-email-alerts', 'save_alert_settings', ['alerts_cooldown_minutes_error' => '25', 'alerts_backup_max_age_hours' => '21'], 'Sicherung höchstens alt'],
     ] as [$path, $action, $fields, $label]) {

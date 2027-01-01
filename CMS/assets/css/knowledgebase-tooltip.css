@@ -392,6 +392,9 @@
         text-transform: uppercase;
     }
 
+    .cms-kb-richtext .cms-site-table td[data-label=""] { grid-template-columns: minmax(0, 1fr); }
+    .cms-kb-richtext .cms-site-table td[data-label=""]::before { content: none; }
+
     .cms-kb-richtext .cms-site-table td:first-child::before,
     .cms-kb-richtext .cms-site-table__cell--primary::before {
         color: color-mix(in srgb, var(--kb-accent, #0d9488) 78%, #000);

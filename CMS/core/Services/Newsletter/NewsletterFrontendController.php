@@ -13,6 +13,10 @@
  * Die Rückmeldung nach der Anmeldung ist für neue, bestehende und abgemeldete Adressen gleich, damit sich
  * nicht ausforschen lässt, wer den Newsletter bezieht.
  *
+ * Aussehen seit 4.5.1 über `NewsletterLayouts`: Die Vorlagen erhalten `$newsletter['layout']` (Schlüssel), `['structure']`
+ * (Grundgerüst) und `['class']` (Klassen der Wurzel). Angemeldete mit dem Recht `manage_newsletter` sehen mit `/newsletter?layout=…`
+ * ein anderes Layout, ohne es einzustellen.
+ *
  * @package CMS\Services\Newsletter
  */
 
@@ -30,6 +34,8 @@ if (!defined('ABSPATH')) {
 final class NewsletterFrontendController
 {
     private const CSRF_ACTION = 'newsletter_subscribe';
+    /** Rückmeldungen, die eine erneute Eingabe brauchen. */
+    public const ERROR_NOTICES = ['invalid', 'consent', 'rate-limit', 'error', 'expired'];
     private const NOTICES = ['check-inbox', 'subscribed', 'confirmed', 'unsubscribed', 'invalid', 'consent', 'rate-limit', 'error', 'expired'];
     public const RATE_WINDOW = 3600;
     public const RATE_MAX = 6;
@@ -53,27 +59,83 @@ final class NewsletterFrontendController
     public static function page(): void
     {
         $locale = NewsletterI18n::requestLocale();
-        $notice = in_array($_GET['notice'] ?? '', self::NOTICES, true) ? (string) $_GET['notice'] : '';
-        $archive = NewsletterSettings::flag('public_archive') ? NewsletterRepository::instance()->publicCampaigns() : [];
+        $notice = self::notice();
+        $preview = self::previewLayout();
+        if ($preview !== '' && isset($_GET['frame'])) {
+            // Verkleinerte Vorschau in den Einstellungen: nur in die eigene Website einbettbar, ohne Skripte.
+            \CMS\Security::instance()->useLivePreviewPolicy();
+        }
+        NewsletterLayouts::usePage(NewsletterLayouts::design(['layout' => $preview]));
         self::render('page', NewsletterSettings::localized('archive_title', $locale) ?: 'Newsletter', [
             'locale' => $locale,
             'notice' => $notice,
             'form' => self::form($locale, 'page'),
-            'archive' => $archive,
+            'archive' => self::archive($locale),
         ]);
     }
 
-    /** Anmeldeformular (Seite und Editor-Block). */
+    /**
+     * Ausgaben des Archivs: Betreff und Vorschautext ohne Platzhalter, im Layout „Magazin“ mit Bild.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function archive(string $locale): array
+    {
+        if (!NewsletterSettings::flag('public_archive')) {
+            return [];
+        }
+        $repo = NewsletterRepository::instance();
+        $issues = $repo->publicCampaigns();
+        $images = NewsletterLayouts::all()[NewsletterLayouts::pageKey()]['structure'] === 'magazin' ? $repo->campaignImages(array_map(static fn (array $issue): int => (int) $issue['id'], $issues)) : [];
+
+        return array_map(static fn (array $issue): array => [
+            'subject' => NewsletterMailer::publicText((string) $issue['subject'], $locale),
+            'preview_text' => NewsletterMailer::publicText((string) ($issue['preview_text'] ?? ''), $locale),
+            'image' => $images[(int) $issue['id']] ?? '',
+        ] + $issue, $issues);
+    }
+
+    private static function notice(): string
+    {
+        return in_array($_GET['notice'] ?? '', self::NOTICES, true) ? (string) $_GET['notice'] : '';
+    }
+
+    /** Layout aus `?layout=`, nur für Angemeldete, die den Newsletter verwalten. */
+    private static function previewLayout(): string
+    {
+        $layout = NewsletterLayouts::valid($_GET['layout'] ?? '');
+        try {
+            return $layout !== '' && \CMS\Auth::instance()->isAdmin() && \CMS\Auth::instance()->hasCapability('manage_newsletter') ? $layout : '';
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    /**
+     * Anmeldeformular. Mit einem anderen `$context` als `page` lässt es sich in eigene Seiten, Seitenleisten und Blöcke einbetten: Es
+     * bringt dann Stylesheet, Farben und die Rückmeldung selbst mit und steht am Anker `#newsletter`, zu dem `subscribe()` zurückführt.
+     */
     public static function form(string $locale, string $context = 'page', string $returnTo = ''): string
     {
         $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         $t = static fn (string $k): string => $e(NewsletterI18n::t($k, $locale));
         $segments = NewsletterSettings::segments();
+        $embedded = $context !== 'page';
+        $structure = NewsletterLayouts::all()[NewsletterLayouts::pageKey()]['structure'];
         $id = 'nl-' . substr(bin2hex(random_bytes(4)), 0, 8);
-        $html = '<form class="cms-newsletter-form" method="post" action="' . $e(NewsletterI18n::path('/newsletter/subscribe', $locale)) . '">'
+        $notice = self::notice();
+        $isError = in_array($notice, self::ERROR_NOTICES, true);
+        $invalid = static fn (string $field): string => $notice === $field ? ' aria-invalid="true" aria-describedby="' . $id . '-err"' : '';
+        $error = static fn (string $field): string => $notice === $field ? '<span class="cms-newsletter-form__error" id="' . $id . '-err">' . $t('newsletter.notice.' . $field) . '</span>' : '';
+        $html = ($embedded ? NewsletterLayouts::styles() : '')
+            . '<form class="cms-newsletter-form cms-newsletter-form--' . $structure . ($embedded ? ' cms-newsletter-form--embedded" id="newsletter' : '') . '" method="post" action="' . $e(NewsletterI18n::path('/newsletter/subscribe', $locale)) . '">'
             . '<input type="hidden" name="csrf_token" value="' . $e(Security::instance()->generateToken(self::CSRF_ACTION)) . '">'
             . ($returnTo !== '' ? '<input type="hidden" name="return_to" value="' . $e($returnTo) . '">' : '')
-            . '<div class="cms-newsletter-form__hp" aria-hidden="true"><label>Website <input type="text" name="website" value="" tabindex="-1" autocomplete="off"></label></div>';
+            . '<div class="cms-newsletter-form__hp" aria-hidden="true"><label>Website <input type="text" name="website" value="" tabindex="-1" autocomplete="off"></label></div>'
+            . ($embedded && $notice !== '' ? '<div class="cms-newsletter__notice' . ($isError ? ' cms-newsletter__notice--error" role="alert"' : '" role="status"') . '>' . $t('newsletter.notice.' . $notice) . '</div>' : '')
+            . '<div class="cms-newsletter-form__fields">'
+            . '<p class="cms-newsletter-form__field cms-newsletter-form__field--email"><label for="' . $id . '-em">' . $t('newsletter.public.email') . '</label>'
+            . '<input id="' . $id . '-em" type="email" name="email" maxlength="190" required autocomplete="email"' . $invalid('invalid') . '>' . $error('invalid') . '</p>';
         if (NewsletterSettings::flag('show_name_fields')) {
             $html .= '<div class="cms-newsletter-form__row">'
                 . '<p class="cms-newsletter-form__field"><label for="' . $id . '-fn">' . $t('newsletter.public.first_name') . ' <span class="cms-newsletter-form__optional">' . $t('newsletter.public.optional') . '</span></label>'
@@ -81,20 +143,19 @@ final class NewsletterFrontendController
                 . '<p class="cms-newsletter-form__field"><label for="' . $id . '-ln">' . $t('newsletter.public.last_name') . ' <span class="cms-newsletter-form__optional">' . $t('newsletter.public.optional') . '</span></label>'
                 . '<input id="' . $id . '-ln" type="text" name="last_name" maxlength="120" autocomplete="family-name"></p></div>';
         }
-        $html .= '<p class="cms-newsletter-form__field"><label for="' . $id . '-em">' . $t('newsletter.public.email') . '</label>'
-            . '<input id="' . $id . '-em" type="email" name="email" maxlength="190" required autocomplete="email"></p>';
         if (NewsletterSettings::flag('show_segment_choice') && count($segments) > 1) {
-            $html .= '<p class="cms-newsletter-form__field"><label for="' . $id . '-sg">' . $t('newsletter.public.segment') . '</label><select id="' . $id . '-sg" name="segment">';
+            $html .= '<p class="cms-newsletter-form__field cms-newsletter-form__field--topic"><label for="' . $id . '-sg">' . $t('newsletter.public.segment') . '</label><select id="' . $id . '-sg" name="segment">';
+            $default = NewsletterSettings::defaultSegment();
             foreach ($segments as $slug => $labels) {
-                $html .= '<option value="' . $e($slug) . '"' . ($slug === NewsletterSettings::get('default_segment') ? ' selected' : '') . '>' . $e($labels[$locale] ?? $labels['de']) . '</option>';
+                $html .= '<option value="' . $e((string) $slug) . '"' . ((string) $slug === $default ? ' selected' : '') . '>' . $e($labels[$locale] ?? $labels['de']) . '</option>';
             }
             $html .= '</select></p>';
         }
         $consent = NewsletterSettings::localized('consent_text', $locale);
         $privacy = self::privacyUrl();
-        $html .= '<p class="cms-newsletter-form__consent"><label><input type="checkbox" name="consent" value="1" required> ' . $e($consent)
-            . ($privacy !== '' ? ' <a href="' . $e($privacy) . '">' . $t('newsletter.public.privacy') . '</a>' : '') . '</label></p>'
-            . '<p><button type="submit" class="cms-newsletter-form__submit">' . $t('newsletter.public.submit') . '</button></p>';
+        $html .= '</div><p class="cms-newsletter-form__consent"><label for="' . $id . '-co"><input id="' . $id . '-co" type="checkbox" name="consent" value="1" required' . $invalid('consent') . '> <span>' . $e($consent) . '</span></label>'
+            . $error('consent') . ($privacy !== '' ? ' <a class="cms-newsletter-form__privacy" href="' . $e($privacy) . '">' . $t('newsletter.public.privacy') . '</a>' : '') . '</p>'
+            . '<p class="cms-newsletter-form__actions"><button type="submit" class="cms-newsletter-form__submit">' . $t('newsletter.public.submit') . '</button></p>';
         $note = NewsletterSettings::localized('footer_note', $locale);
         if ($note !== '') {
             $html .= '<p class="cms-newsletter-form__note">' . $e($note) . '</p>';
@@ -217,7 +278,10 @@ final class NewsletterFrontendController
             return;
         }
         header('X-Robots-Tag: ' . ($public ? 'index, follow' : 'noindex, nofollow'));
-        self::render('issue', (string) $campaign['subject'], [
+        // Aussehen wie beim Versand, auch wenn die Einstellung inzwischen ein anderes Layout nennt.
+        NewsletterLayouts::usePage(NewsletterLayouts::design($campaign));
+        $campaign['subject'] = NewsletterMailer::publicText((string) $campaign['subject'], $locale);
+        self::render('issue', $campaign['subject'], [
             'locale' => $locale,
             'campaign' => $campaign,
             'html' => NewsletterMailer::renderWebVersion($campaign, $subscriber, $locale),
@@ -261,9 +325,16 @@ final class NewsletterFrontendController
         header('Cache-Control: no-store, private');
         $theme = ThemeManager::instance();
         $theme->getHeader(['title' => $title]);
-        $newsletter = $vars + ['title' => $title];
+        $layout = NewsletterLayouts::pageKey();
+        $newsletter = $vars + ['title' => $title, 'layout' => $layout, 'structure' => NewsletterLayouts::all()[$layout]['structure'], 'class' => NewsletterLayouts::classes($layout)];
         include self::viewPath($view);
         $theme->getFooter();
+    }
+
+    /** Vorlagen, die das aktive Theme selbst mitbringt (`newsletter/<name>.php`). @return list<string> */
+    public static function themeTemplates(): array
+    {
+        return array_values(array_filter(['page', 'action', 'issue'], static fn (string $view): bool => self::viewPath($view) !== ABSPATH . 'views/newsletter/' . $view . '.php'));
     }
 
     private static function viewPath(string $view): string

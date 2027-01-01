@@ -108,6 +108,14 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                 </div>
             </div>
         <?php else: ?>
+            <div class="card mb-3">
+                <?php
+                $bulkBar = PackagesModule::bulkAction();
+                $bulkUrl = '/admin/packages';
+                $bulkAll = '';
+                require __DIR__ . '/../partials/bulk-bar.php';
+                ?>
+            </div>
             <div class="row row-deck row-cards subscription-package-grid">
                 <?php foreach ($packages as $pkg): ?>
                     <?php
@@ -122,8 +130,9 @@ $packageHistorySeverityMeta = static function (string $severity): array {
                                 <div class="card-status-top bg-primary"></div>
                             <?php endif; ?>
                             <div class="card-body">
-                                <div class="d-flex justify-content-between align-items-start mb-3">
-                                    <div>
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                                    <?= $bulkBar->checkbox((string)(int)$pkg['id'], (string)$pkg['name']) ?>
+                                    <div class="me-auto">
                                         <h2 class="card-title mb-1"><?= htmlspecialchars($pkg['name']) ?></h2>
                                         <span class="badge <?= (int)$pkg['is_active'] ? 'bg-success' : 'bg-secondary' ?>">
                                             <?= (int)$pkg['is_active'] ? 'Aktiv' : 'Inaktiv' ?>

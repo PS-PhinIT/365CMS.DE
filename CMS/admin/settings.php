@@ -161,6 +161,7 @@ function cms_admin_settings_action_handlers(SettingsModule $module): array
         'reset_editor_defaults' => static fn (array $post): array => $module->resetEditorDefaults(),
         'run_site_url_migration' => static fn (array $post): array => $module->runSiteUrlMigration($post),
         'repair_imported_slugs' => static fn (array $post): array => $module->repairImportedSlugs(),
+        'save_approval_stages' => static fn (array $post): array => $module->saveApprovalStages($post),
         'send_test_email' => static fn (array $post): array => $module->sendTestEmail($post),
     ];
 }
@@ -197,6 +198,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         cms_admin_settings_clear_form_state();
     }
+    // Abgelehnte Freigabestufen zeigt das Formular wieder an (4.5.1).
+    if (is_array($result['approval'] ?? null)) {
+        $_SESSION['cms_admin_settings_approval'] = $result['approval'];
+    }
     cms_admin_settings_flash_result($result);
 
     cms_admin_settings_redirect($currentTab);
@@ -208,6 +213,8 @@ $formState = cms_admin_settings_pull_form_state($currentTab);
 $csrfToken  = Security::instance()->generateToken('admin_settings');
 $editorMediaToken = Security::instance()->generateToken('editorjs_media');
 $data       = $module->getData();
+$approvalData = $currentTab === 'content' ? $module->approvalStages(is_array($_SESSION['cms_admin_settings_approval'] ?? null) ? $_SESSION['cms_admin_settings_approval'] : []) : [];
+unset($_SESSION['cms_admin_settings_approval']);
 $pageTitle  = $currentTab === 'content' ? 'Beiträge & Sites' : 'Allgemeine Einstellungen';
 $activePage = $currentTab === 'content' ? 'content-settings' : 'settings';
 $pageAssets = [

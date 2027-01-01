@@ -106,6 +106,7 @@ final class ThemeRouter
         $this->router->addRoute('GET', '/site-table/export/:id/:format', [$this, 'streamSiteTableExport']);
         $this->router->addRoute('GET', '/blog', [$this, 'renderBlogIndex']);
         // Vorschau-Link für Entwürfe und eingereichte Inhalte (4.1.0, 3a): signierter Token statt Login.
+        $this->router->addRoute('GET', '/preview/review', [$this, 'renderReviewPreview']);
         $this->router->addRoute('GET', '/preview/:token', [$this, 'renderPreview']);
         $this->router->addRoute('POST', Services\Content\LivePreviewService::ROUTE, [$this, 'renderLivePreview']);
         // Beitragsmuster erst nach den Routen der Funktionsbereiche und Plugins (`register_routes`) eintragen:
@@ -1923,13 +1924,34 @@ final class ThemeRouter
             header('Location: ' . Services\Content\ContentWorkflow::previewPath(rawurldecode($token), $link['locale']), true, 302);
             return;
         }
-        if ($link['type'] === Services\Content\ContentWorkflow::TYPE_POST) {
+        $this->renderPreviewRow($link['type'], $link['id'], $row, $locale);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function renderPreviewRow(string $type, int $id, array $row, string $locale): void
+    {
+        if ($type === Services\Content\ContentWorkflow::TYPE_POST) {
             $this->renderPostPreview($this->withPreviewRelations($row, $locale), $locale, is_array($row['tag_items'] ?? null) ? $row['tag_items'] : null);
-        } elseif ($link['type'] === Services\Content\ContentWorkflow::TYPE_PAGE) {
+        } elseif ($type === Services\Content\ContentWorkflow::TYPE_PAGE) {
             $this->renderPagePreview($row, $locale);
-        } elseif (!Services\Content\Types\ContentEntryController::instance()->renderPreview($this->router, $link['type'], $link['id'], $row)) {
+        } elseif (!Services\Content\Types\ContentEntryController::instance()->renderPreview($this->router, $type, $id, $row)) {
             $this->router->render404();
         }
+    }
+
+    /**
+     * `/preview/review?type=…&id=…`: Inhalt für das iframe der Arbeitsseite „Freigaben und Aufgaben“ (4.5.1), nur mit Anmeldung und Recht
+     * am Inhalt. Die Sprache steht wie beim Vorschau-Link am Anfang der Adresse.
+     */
+    public function renderReviewPreview(): void
+    {
+        $locale = $this->router->getRequestLocale();
+        $type = is_string($_GET['type'] ?? null) ? $_GET['type'] : '';
+        $id = is_string($_GET['id'] ?? null) && ctype_digit($_GET['id']) ? (int) $_GET['id'] : 0;
+        (new Services\Content\LivePreviewService())->respondStored(
+            static fn (): ?array => Services\Content\Approval\ContentReviews::previewRow($type, $id, $locale, Services\ContentEditPermission::currentUserId()),
+            fn (string $type, array $row) => $this->renderPreviewRow($type, $id, $row, $locale)
+        );
     }
 
     /**

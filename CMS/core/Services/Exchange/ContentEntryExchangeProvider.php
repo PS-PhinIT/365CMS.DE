@@ -15,8 +15,10 @@ namespace CMS\Services\Exchange;
 
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\TranslationStatusService;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -122,13 +124,19 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         foreach ($records as $record) {
             $type = $this->typeFor($record);
             if ($type !== null) {
-                $title = ExchangeSupport::text($record['title'] ?? '', 255) ?: ExchangeSupport::text($record['title_en'] ?? '', 255);
+                $title = self::recordTitle($record);
                 $slugs[$type->id][] = self::recordSlug($record, $title);
             }
         }
         foreach ($slugs as $typeId => $own) {
             $this->preload?->load($this->table, 'slug', $own, 'content_type_id = ' . (int) $typeId);
         }
+    }
+
+    /** @param array<string, mixed> $record */
+    private static function recordTitle(array $record): string
+    {
+        return ExchangeSupport::text($record['title'] ?? '', 255) ?: ExchangeSupport::text($record['title_en'] ?? '', 255);
     }
 
     /** @param array<string, mixed> $record */
@@ -139,7 +147,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
 
     public function preview(array $record, ImportContext $context): ImportPreview
     {
-        $title = ExchangeSupport::text($record['title'] ?? '', 255) ?: ExchangeSupport::text($record['title_en'] ?? '', 255);
+        $title = self::recordTitle($record);
         $slug = self::recordSlug($record, $title);
         if ($title === '' || $slug === '') {
             return new ImportPreview(ImportPreview::ACTION_INVALID, $title !== '' ? $title : '#' . (int) ($record['id'] ?? 0), '', (string) __('exchange.error.invalid_record'));
@@ -158,6 +166,19 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
     }
 
     public function import(array $record, ImportContext $context): ImportResult
+    {
+        $target = function () use ($record): ?int {
+            $type = $this->typeFor($record);
+            $title = self::recordTitle($record);
+
+            return $type !== null ? $this->idBySlug($type, self::recordSlug($record, $title)) : null;
+        };
+
+        return TranslationExchange::exclusive(self::TYPE, $target, $record['translations'] ?? null, $context, fn (): ImportResult => $this->write($record, $context));
+    }
+
+    /** @param array<string, mixed> $record */
+    private function write(array $record, ImportContext $context): ImportResult
     {
         $preview = $this->preview($record, $context);
         $type = $this->typeFor($record);
@@ -206,6 +227,13 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         if ($held) {
             $values['status'] = ContentStatus::DRAFT;
         }
+        // Release-Paket (4.5.1): Ein Import soll nicht vorab zeigen, was mit dem Paket erscheint.
+        $inRelease = $existing !== null ? ReleaseService::getInstance()->saveRefusal($type->key, (int) $existing['id'], (string) $existing['status'], $existing['published_at'] ?? null, (string) ($values['status'] ?? ''), $values['published_at'] ?? null) : null;
+        if ($inRelease !== null) {
+            $context->map(self::TYPE, $oldId, (int) $existing['id']);
+
+            return new ImportResult(ImportResult::FAILED, (int) $existing['id'], $inRelease);
+        }
         $values['slug'] = $slug;
         if (($values['slug_en'] ?? null) !== null && $repository->slugTaken($type, (string) $values['slug_en'], (int) ($existing['id'] ?? 0))) {
             $values['slug_en'] = null;
@@ -242,6 +270,7 @@ final class ContentEntryExchangeProvider implements ExchangeProvider, ReportsExc
         } catch (\Throwable) {
         }
         TranslationExchange::import(self::TYPE, $id, $record['translations'] ?? null, $context);
+        ApprovalRunService::getInstance()->afterImport($type->key, $id, max(0, $context->userId));
 
         return new ImportResult($status, $id, $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '', $held ? (string) __('exchange.notice.held') : '');
     }

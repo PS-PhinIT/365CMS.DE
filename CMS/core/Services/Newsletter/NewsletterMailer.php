@@ -3,8 +3,9 @@
  * Newsletter-Mails: Ausgaben (personalisiert), Testversand, Bestätigungsmail (Double-Opt-In), Webversion.
  *
  * Platzhalter in Betreff und Inhalt: {{first_name}}, {{last_name}}, {{email}}, {{site_name}}, {{site_url}},
- * {{unsubscribe_url}}, {{web_url}}, {{date}}. Jede Ausgabe erhält eine Fußzeile mit Abmelde- und Weblink sowie
+ * {{unsubscribe_url}}, {{web_url}}, {{date}}; bei Kampagnen aus Beiträgen auch die aus NewsletterDigest. Jede Ausgabe erhält eine Fußzeile mit Abmelde- und Weblink sowie
  * die Kopfzeilen `List-Unsubscribe` und `List-Unsubscribe-Post` (RFC 8058, Abmeldung mit einem Klick).
+ * Aussehen: `NewsletterMailLayout` im Layout der Kampagne, sonst der Einstellungen (`NewsletterLayouts`, seit 4.5.1).
  *
  * @package CMS\Services\Newsletter
  */
@@ -42,11 +43,14 @@ final class NewsletterMailer
             $html = trim((string) ($template['content_html'] ?? ''));
             $text = trim((string) ($template['content_text'] ?? ''));
         }
+        $digest = NewsletterDigest::of($campaign);
+        $html = trim(NewsletterDigest::fill($html, $digest));
+        $text = trim(NewsletterDigest::fill($text, $digest));
         if ($html === '' && $text !== '') {
             $html = nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
         }
 
-        return ['subject' => (string) ($campaign['subject'] ?? ''), 'html' => $html, 'text' => $text];
+        return ['subject' => NewsletterDigest::fill((string) ($campaign['subject'] ?? ''), $digest), 'html' => $html, 'text' => $text];
     }
 
     /**
@@ -61,13 +65,16 @@ final class NewsletterMailer
         $locale = NewsletterI18n::locale((string) ($subscriber['locale'] ?? 'de'));
         $token = (string) ($subscriber['optin_token'] ?? '');
         $unsubscribe = self::unsubscribeUrl($token, $locale);
-        $web = self::webUrl((int) $campaign['id'], $locale, $token);
+        $web = (string) ($campaign['web_url'] ?? '') ?: self::webUrl((int) $campaign['id'], $locale, $token);
         $vars = self::vars($subscriber, $locale, $unsubscribe, $web);
         $content = self::content($campaign);
+        $design = NewsletterLayouts::design($campaign);
+        $subject = self::replace($content['subject'], $vars, false);
+        $body = self::replace(NewsletterMailLayout::inline($content['html'], $design), $vars, true);
 
         return [
-            'subject' => self::replace($content['subject'], $vars, false),
-            'html' => self::layout(self::replace($content['html'], $vars, true), (string) ($campaign['preview_text'] ?? ''), $locale, $unsubscribe, $web, $vars),
+            'subject' => $subject,
+            'html' => self::layout($body, self::replace(NewsletterDigest::fill((string) ($campaign['preview_text'] ?? ''), NewsletterDigest::of($campaign)), $vars, false), $locale, $unsubscribe, $web, $vars, $subject, $design),
             'headers' => self::listHeaders($unsubscribe),
         ];
     }
@@ -87,6 +94,26 @@ final class NewsletterMailer
         // bei jeder Ausgabe bereinigt, nicht nur beim Speichern: ältere Bestände (Übernahme aus dem früheren Plugin) und direkt
         // geschriebene Daten liefen sonst ungefiltert in die Seite, geschützt nur durch die CSP.
         return self::replace(NewsletterRepository::html(self::content($campaign)['html']), $vars, true);
+    }
+
+    /** Betreff oder Vorschautext für öffentliche Seiten: Platzhalter der Website ersetzt, persönliche mit der neutralen Anrede. */
+    public static function publicText(string $text, string $locale): string
+    {
+        return self::replace($text, self::vars([], $locale, NewsletterI18n::url('/newsletter', $locale), ''), false);
+    }
+
+    /** Beispielmail für die Auswahl der Layouts. */
+    public static function renderSample(string $layout, string $locale = 'de'): string
+    {
+        $t = static fn (string $key): string => NewsletterI18n::t('newsletter.sample.' . $key, $locale);
+        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $html = '<p>' . $e($t('intro')) . '</p><h2>' . $e($t('first_title')) . '</h2><p>' . $e($t('first_text')) . '</p><p><a href="{{site_url}}">' . $e($t('read')) . '</a></p>'
+            . '<h2>' . $e($t('second_title')) . '</h2><p>' . $e($t('second_text')) . '</p><ul><li>' . $e($t('item_one')) . '</li><li>' . $e($t('item_two')) . '</li></ul><blockquote><p>' . $e($t('quote')) . '</p></blockquote>';
+
+        return self::renderCampaign(
+            ['id' => 0, 'subject' => $t('subject'), 'preview_text' => $t('preview'), 'content_html' => $html, 'layout' => $layout, 'web_url' => NewsletterI18n::url('/newsletter', $locale)],
+            ['email' => 'max@example.org', 'first_name' => 'Max', 'last_name' => 'Muster', 'locale' => $locale, 'optin_token' => str_repeat('0', 48)]
+        )['html'];
     }
 
     /**
@@ -175,12 +202,13 @@ final class NewsletterMailer
         $url = NewsletterI18n::url('/newsletter/confirm/' . rawurlencode((string) $subscriber['optin_token']), $locale);
         $site = self::siteName();
         $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $design = NewsletterLayouts::design();
         $body = '<p>' . $e(NewsletterI18n::t('newsletter.mail.confirm_intro', $locale, $site)) . '</p>'
-            . '<p style="margin:24px 0"><a href="' . $e($url) . '" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;border-radius:6px;text-decoration:none;font-weight:600">'
-            . $e(NewsletterI18n::t('newsletter.mail.confirm_button', $locale)) . '</a></p>'
-            . '<p style="font-size:13px;color:#6b7280">' . $e(NewsletterI18n::t('newsletter.mail.confirm_link_hint', $locale)) . '<br><a href="' . $e($url) . '">' . $e($url) . '</a></p>'
-            . '<p style="font-size:13px;color:#6b7280">' . $e(NewsletterI18n::t('newsletter.mail.confirm_ignore', $locale, NewsletterSettings::int('confirm_expiry_days'))) . '</p>';
-        $html = self::layout($body, '', $locale, '', '', []);
+            . '{{button}}'
+            . '<p class="nl-meta">' . $e(NewsletterI18n::t('newsletter.mail.confirm_link_hint', $locale)) . '<br><a href="' . $e($url) . '">' . $e($url) . '</a></p>'
+            . '<p class="nl-meta">' . $e(NewsletterI18n::t('newsletter.mail.confirm_ignore', $locale, NewsletterSettings::int('confirm_expiry_days'))) . '</p>';
+        $body = str_replace('{{button}}', NewsletterMailLayout::button($url, NewsletterI18n::t('newsletter.mail.confirm_button', $locale), $design), NewsletterMailLayout::inline($body, $design));
+        $html = self::layout($body, '', $locale, '', '', [], NewsletterI18n::t('newsletter.public.confirm_title', $locale), $design);
         $subject = NewsletterI18n::t('newsletter.mail.confirm_subject', $locale, $site);
 
         $result = self::deliver((string) $subscriber['email'], $subject, $html, ['X-365CMS-Force-Direct' => '1'], false);
@@ -255,30 +283,24 @@ final class NewsletterMailer
         }, $text);
     }
 
-    /** @param array<string, string> $vars */
-    private static function layout(string $body, string $preheader, string $locale, string $unsubscribe, string $web, array $vars): string
+    /**
+     * @param array<string, string> $vars
+     * @param array{key: string, structure: string, accent: string, mail: array<string, string|int>} $design
+     */
+    private static function layout(string $body, string $preheader, string $locale, string $unsubscribe, string $web, array $vars, string $title, array $design): string
     {
-        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         $footer = NewsletterSettings::localized('mail_footer', $locale);
-        $footerHtml = $footer !== '' ? '<p style="margin:0 0 8px">' . nl2br($e($vars !== [] ? self::replace($footer, $vars, false) : $footer)) . '</p>' : '';
-        $links = [];
-        if ($web !== '') {
-            $links[] = '<a href="' . $e($web) . '" style="color:#6b7280">' . $e(NewsletterI18n::t('newsletter.mail.web_version', $locale)) . '</a>';
-        }
-        if ($unsubscribe !== '') {
-            $links[] = '<a href="' . $e($unsubscribe) . '" style="color:#6b7280">' . $e(NewsletterI18n::t('newsletter.mail.unsubscribe', $locale)) . '</a>';
-        }
 
-        return '<!doctype html><html lang="' . $e($locale) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . $e(self::siteName()) . '</title></head>'
-            . '<body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#111827">'
-            . ($preheader !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' . $e($preheader) . '</div>' : '')
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6"><tr><td align="center" style="padding:24px 12px">'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;border-radius:8px">'
-            . '<tr><td style="padding:24px 28px 8px;font-size:13px;color:#6b7280">' . $e(self::siteName()) . '</td></tr>'
-            . '<tr><td style="padding:8px 28px 24px;font-size:16px;line-height:1.6">' . $body . '</td></tr>'
-            . '<tr><td style="padding:16px 28px 24px;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.5;color:#6b7280">'
-            . $footerHtml . ($links !== [] ? '<p style="margin:0">' . implode(' · ', $links) . '</p>' : '')
-            . '</td></tr></table></td></tr></table></body></html>';
+        return NewsletterMailLayout::render([
+            'body' => $body,
+            'title' => $title,
+            'preheader' => $preheader,
+            'locale' => $locale,
+            'unsubscribe' => $unsubscribe,
+            'web' => $web,
+            'footer' => $vars !== [] ? self::replace($footer, $vars, false) : $footer,
+            'date' => $vars['date'] ?? '',
+        ], $design);
     }
 
     /**

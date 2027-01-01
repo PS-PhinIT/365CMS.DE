@@ -9,7 +9,8 @@
  *                            `&manage=0` das fehlende Recht „Downloads verwalten“, `&content=links` lädt Beispiel-
  *                            inhalte mit Links (Absatz, Überschrift, Liste, Tabelle, Zitat, Bild + Text), `&content={…}`
  *                            ein gespeichertes Editor.js-JSON (Neuladen nach dem Speichern),
- * - /kb?content=…            KB-Editor wie in der Wissensdatenbank (admin-knowledgebase.js: Inline-Toolbar an),
+ * - /kb?content=…            KB-Editor wie in der Wissensdatenbank (admin-knowledgebase.js: Inline-Toolbar an), `&known=[…]` mit bekannten
+ *                            Blöcken fehlender Plugins; `/editor?…&en=1` zeigt zusätzlich den englischen Editor samt Kopierknopf,
  * - /layouts                 die vier Download-Templates mit Beispieldaten,
  * - /timeline                die drei Zeitleisten-Layouts (Frontend-Renderer, timeline.css/.js),
  * - /incidents               die drei Layouts der Vorfallsanzeige (Frontend-Renderer, incidents.css/.js),
@@ -62,14 +63,15 @@ function initialContent(value) {
     return value && value.charAt(0) === '{' ? value : '';
 }
 
-function kbPage(content) {
+function kbPage(content, known) {
     const scripts = editorJsFiles().map((file) => 'editorjs/' + file).concat(['js/editor-link-properties.js', 'js/editor-init.js', 'js/admin-knowledgebase.js']);
     // Editor-Oberfläche seit 4.3.6 in editor-ui.css (EditorJsAssetService, AJS-02).
     const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css'];
     // Wie die Editor-Einbindung im Admin: createCmsEditor() nach dem Laden, Speichern in ein verstecktes Feld.
     const boot = 'document.addEventListener("DOMContentLoaded",function(){var input=document.getElementById("kbContent");'
         + 'var data={};try{data=JSON.parse(input.value||"{}");}catch(e){}'
-        + 'window.kbEditor=window.createCmsEditor("kbEditor",data,"/api/media","test",{onChange:function(output){input.value=JSON.stringify(output);}});});';
+        // `known`: bisherige Blöcke fehlender Plugins; damit verhält sich der Editor wie bei Einträgen und Sprachfassungen (keep_unknown_blocks).
+        + 'window.kbEditor=window.createCmsEditor("kbEditor",data,"/api/media","test",{' + (known ? 'keepUnknownBlocks:true,knownBlocks:' + JSON.stringify(JSON.parse(known)).replace(/</g, '\\u003c') + ',' : '') + 'onChange:function(output){input.value=JSON.stringify(output);}});});';
 
     return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>KB-Editor</title>'
         + css.map((file) => '<link rel="stylesheet" href="/assets/' + file + '">').join('')
@@ -82,7 +84,7 @@ function kbPage(content) {
         + '</body></html>';
 }
 
-function editorPage(type, withBlocks, content) {
+function editorPage(type, withBlocks, content, english) {
     const page = type === 'page';
     const ids = page
         ? { form: 'pageForm', input: 'editorContent', plain: 'pagePlainEditorDe', wrap: 'pagePlainEditorWrapDe' }
@@ -99,6 +101,10 @@ function editorPage(type, withBlocks, content) {
         themeTypography: {},
         editors: [{ key: 'de', holderId: 'editorjs', inputId: ids.input, lazy: false, plainTextareaId: ids.plain, plainWrapperId: ids.wrap }]
     };
+    if (english) {
+        editorConfig.editors.push({ key: 'en', holderId: 'editorjsEn', inputId: 'contentInputEn', lazy: false });
+        editorConfig.copyAction = { buttonId: 'copyToEnglish', sourceEditorKey: 'de', targetEditorKey: 'en' };
+    }
     const css = ['tabler/css/tabler.min.css', 'css/admin-tabler.css', 'css/admin.css', 'css/editor-ui.css', 'css/admin-post-editor.css'];
 
     return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Editor-Test (' + type + ')</title>'
@@ -109,6 +115,7 @@ function editorPage(type, withBlocks, content) {
         + '<input type="hidden" id="' + ids.input + '" name="content" value="' + escapeAttr(content || '') + '">'
         + '<div class="cms-editor-plain-wrap" id="' + ids.wrap + '" hidden><textarea id="' + ids.plain + '" disabled></textarea></div>'
         + '<div class="editorjs-wrap" id="editorjs_wrap" data-editor-state="loading"><div id="editorjs" class="editorjs-holder"></div></div>'
+        + (english ? '<button type="button" id="copyToEnglish">Englisch</button><input type="hidden" id="contentInputEn" name="content_en" value=""><div class="editorjs-wrap" id="editorjsEn_wrap"><div id="editorjsEn" class="editorjs-holder"></div></div>' : '')
         + '</form>'
         + '<input type="hidden" id="contentEditorUiConfig" value="' + escapeAttr(JSON.stringify({ formId: ids.form })) + '">'
         + '<input type="hidden" id="contentEditorEditorJsConfig" value="' + escapeAttr(JSON.stringify(editorConfig)) + '">'
@@ -186,12 +193,12 @@ function create(state) {
             state.uploads = [];
             state.fields = PROPERTY_FIELDS.slice();
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0', initialContent(url.searchParams.get('content') || '')));
+            response.end(editorPage(url.searchParams.get('type') === 'page' ? 'page' : 'post', url.searchParams.get('blocks') !== '0', initialContent(url.searchParams.get('content') || ''), url.searchParams.get('en') === '1'));
             return;
         }
         if (url.pathname === '/kb') {
             response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8' });
-            response.end(kbPage(initialContent(url.searchParams.get('content') || 'links')));
+            response.end(kbPage(initialContent(url.searchParams.get('content') || 'links'), url.searchParams.get('known') || ''));
             return;
         }
         if (url.pathname === '/timeline') {

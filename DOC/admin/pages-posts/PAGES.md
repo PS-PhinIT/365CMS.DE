@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)
@@ -83,6 +83,8 @@ Die Seitenverwaltung pflegt statische Inhalte wie „Über uns“, Leistungsseit
 **Weiterleitung nach Slug-Änderung:** Seit 4.4.6 entsteht sie nur, wenn die Seite vorher veröffentlicht war. Entwürfe belegen ihre alte Adresse nicht mehr.
 
 **Gleichzeitiges Bearbeiten:** Bearbeitungssperre und Konfliktwarnung arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Die abgewiesene Fassung bleibt im Editor stehen; beim bewussten Überschreiben liegt die ersetzte Fassung in den Revisionen der Seite. „Bearbeitung übernehmen“ geht seit 4.5.0 auch ohne JavaScript, die Eingaben bleiben dabei stehen.
+
+**Notizen und Aufgaben (4.5.1):** Die Karte **Notizen** unter dem Editor arbeitet wie bei Beiträgen, siehe [NOTES.md](NOTES.md).
 
 **KI-Helfer (optional):**
 - Übersetzung (`/admin/ai-translate-editorjs`, Token `admin_ai_editorjs_translation`): nur, wenn das Core-Modul `ai_services` aktiv ist.

@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\PurifierService;
@@ -134,6 +135,7 @@ class TablesModule
             'total'  => $total,
             'pagination' => $paging,
             'search' => $search,
+            'bulk' => self::bulkAction(),
         ];
     }
 
@@ -545,6 +547,28 @@ class TablesModule
                 'table_id' => $id,
             ]);
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Liste. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('tablesBulk', [
+            'duplicate' => ['label' => 'Duplizieren', 'done' => ['Eine Tabelle dupliziert.', '%d Tabellen dupliziert.'], 'max' => 20],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Tabelle gelöscht.', '%d Tabellen gelöscht.'], 'danger' => true,
+                'question' => ['Eine Tabelle löschen?', '%d Tabellen löschen?'],
+                'warning' => 'Wo eine Tabelle eingebunden ist, erscheint danach nichts mehr. Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => match ($action) {
+            'duplicate' => $this->duplicate((int) $id),
+            'delete' => $this->delete((int) $id),
+        }, ['name' => fn (string $id): string => (string) $this->db->get_var("SELECT table_name FROM {$this->prefix}site_tables WHERE id = ? AND " . self::TABLE_SCOPE, [(int) $id])]);
     }
 
     private function sanitizeSearchTerm(string $search): string

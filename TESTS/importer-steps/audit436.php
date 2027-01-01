@@ -281,6 +281,13 @@ T::run('Audit 4.3.6 AIHUB-05: „Nur Beiträge“ und „Nur Seiten“ hinterlas
         $db->execute("INSERT INTO cms_translation_sync (content_type, content_id, locale, source_hash, target_hash, synced_at) VALUES (?, ?, 'en', ?, ?, NOW())", [$type, $id, sha1('a'), sha1('b')]);
         $db->execute("INSERT INTO cms_content_drafts (entity_type, entity_id, fields_json, base_json, editors_json, created_at, updated_at) VALUES (?, ?, '{}', '{}', '[1]', NOW(), NOW())", [$type, $id]);
         $db->execute('INSERT INTO cms_downloads_usage (download_id, content_type, content_id) VALUES (?, ?, ?)', [$downloadId, $type, $id]);
+        // 4.5.1: Notiz mit Erwähnung, offener Durchlauf mit Entscheidung, Eintrag in einem Paketentwurf
+        $db->execute("INSERT INTO cms_content_notes (content_type, content_id, locale, body, created_at, updated_at) VALUES (?, ?, 'de', 'Bitte prüfen', NOW(), NOW())", [$type, $id]);
+        $db->execute('INSERT INTO cms_content_note_mentions (note_id, user_id) VALUES (?, 1)', [$db->lastInsertId()]);
+        $db->execute("INSERT INTO cms_content_approval_runs (content_type, content_id, stages_json, editors_json, stage_since, submitted_at) VALUES (?, ?, '[]', '[1]', NOW(), NOW())", [$type, $id]);
+        $db->execute("INSERT INTO cms_content_approvals (run_id, position, decision, created_at) VALUES (?, 1, 'approved', NOW())", [$db->lastInsertId()]);
+        $db->execute("INSERT INTO cms_content_releases (title, created_at, updated_at) VALUES ('Paket', NOW(), NOW())");
+        $db->execute('INSERT INTO cms_content_release_items (release_id, content_type, content_id) VALUES (?, ?, ?)', [$db->lastInsertId(), $type, $id]);
     };
     $seed('post', $postId);
     $seed('page', $pageId);
@@ -290,24 +297,31 @@ T::run('Audit 4.3.6 AIHUB-05: „Nur Beiträge“ und „Nur Seiten“ hinterlas
         foreach (['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage'] as $table) {
             $out[$table] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$table} WHERE content_type = ?", [$type]);
         }
+        foreach (['content_notes', 'content_approval_runs', 'content_release_items'] as $table) {
+            $out[$table] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$table} WHERE content_type = ?", [$type]);
+        }
+        foreach (['content_note_mentions' => ['content_notes', 'note_id'], 'content_approvals' => ['content_approval_runs', 'run_id']] as $table => [$parent, $column]) {
+            // Ohne zugehörige Zeile zählt der Eintrag bei beiden Typen mit.
+            $out[$table] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$table} x LEFT JOIN cms_{$parent} p ON p.id = x.{$column} WHERE p.id IS NULL OR p.content_type = ?", [$type]);
+        }
         $out['content_drafts'] = (int) $db->get_var('SELECT COUNT(*) FROM cms_content_drafts WHERE entity_type = ?', [$type]);
         $out[$type . '_revisions'] = (int) $db->get_var("SELECT COUNT(*) FROM cms_{$type}_revisions");
 
         return $out;
     };
-    T::same(8, array_sum($dependents('post')), 'vorher: 8 abhängige Zeilen je Beitrag');
+    T::same(13, array_sum($dependents('post')), 'vorher: 13 abhängige Zeilen je Beitrag');
 
     [$message, $type, $result] = aihubAdmin('cleanup_posts_entries', false);
     T::same('success', $type, 'Nur Beiträge: erfolgreich (' . $message . ')');
-    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_drafts', 'post_revisions'], 0), $dependents('post'), 'Nur Beiträge: keine verwaisten Zeilen (Verwendungen, Freigabeverlauf, Vorschau-Links, Übersetzungsstand, Revisionen)');
-    T::same(8, array_sum($dependents('page')), 'Nur Beiträge: Zeilen der Seiten unberührt');
+    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_notes', 'content_approval_runs', 'content_release_items', 'content_note_mentions', 'content_approvals', 'content_drafts', 'post_revisions'], 0), $dependents('post'), 'Nur Beiträge: keine verwaisten Zeilen (Verwendungen, Freigabeverlauf, Vorschau-Links, Übersetzungsstand, Revisionen)');
+    T::same(13, array_sum($dependents('page')), 'Nur Beiträge: Zeilen der Seiten unberührt');
     T::same(1, (int) $db->get_var("SELECT COUNT(*) FROM cms_media_usage WHERE content_type = 'menu'"), 'Nur Beiträge: Verwendungen anderer Inhaltstypen unberührt');
     T::same(0, (int) $db->get_var('SELECT COUNT(*) FROM cms_comments'), 'Nur Beiträge: Kommentare entfernt');
-    T::check(($result['dependents'] ?? 0) >= 7, 'Ergebnis zählt die abhängigen Zeilen (' . ($result['dependents'] ?? '–') . ')');
+    T::check(($result['dependents'] ?? 0) >= 12, 'Ergebnis zählt die abhängigen Zeilen (' . ($result['dependents'] ?? '–') . ')');
 
     [$message, $type] = aihubAdmin('cleanup_pages_entries', false);
     T::same('success', $type, 'Nur Seiten: erfolgreich (' . $message . ')');
-    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_drafts', 'page_revisions'], 0), $dependents('page'), 'Nur Seiten: keine verwaisten Zeilen');
+    T::same(array_fill_keys(['media_usage', 'reusable_block_usage', 'content_workflow_events', 'content_preview_links', 'translation_sync', 'downloads_usage', 'content_notes', 'content_approval_runs', 'content_release_items', 'content_note_mentions', 'content_approvals', 'content_drafts', 'page_revisions'], 0), $dependents('page'), 'Nur Seiten: keine verwaisten Zeilen');
     T::same(1, (int) $db->get_var("SELECT COUNT(*) FROM cms_media_usage WHERE content_type = 'menu'"), 'Nur Seiten: Verwendungen anderer Inhaltstypen unberührt');
 
     // „Alle Inhalte löschen“ nutzt dieselbe Methode für beide Typen.

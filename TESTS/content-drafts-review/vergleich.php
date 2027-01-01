@@ -284,7 +284,7 @@ Fassung::teil('Vorlagen in alter Schreibweise', static function () use ($absatz,
         $db->execute('DELETE FROM cms_reusable_block_usage');
         update_option('reusable_block_usage_rebuilt', '');
         Fassung::pruefe(!$dienst->save($innen, "Bestand {$art}", $text('Untergeschoben'), null, Fassung::als('autor'))['success'], "{$art}: auch im Bestand braucht ändern Freigaberecht");
-        Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), "{$art}: der Index ist einmal neu aufgebaut");
+        Fassung::gleich('4.5.1', get_option('reusable_block_usage_rebuilt', ''), "{$art}: der Index ist einmal neu aufgebaut");
     }
     Fassung::als('admin');
     $schalter('setting_content_draft_required', '0');
@@ -347,7 +347,7 @@ Fassung::teil('Nutzungsindex nach dem Update in Portionen', static function () u
     ReusableBlockHooks::ensureIndexed();
     $gebraucht = $fragen() - $vorher;
     Fassung::gleich($ids, $indiziert(), 'alle Inhalte stehen im Index');
-    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'und der Aufbau gilt als fertig');
+    Fassung::gleich('4.5.1', get_option('reusable_block_usage_rebuilt', ''), 'und der Aufbau gilt als fertig');
     Fassung::pruefe($gebraucht < $anzahl / 2, 'mit weit weniger Abfragen als Inhalten', (string) $gebraucht);
 
     // Ein abgebrochener Lauf: Was davor liegt, ist schon erledigt.
@@ -355,7 +355,7 @@ Fassung::teil('Nutzungsindex nach dem Update in Portionen', static function () u
     update_option('reusable_block_usage_rebuilt', 'post:' . $ids[149]);
     ReusableBlockHooks::ensureIndexed();
     Fassung::gleich(array_slice($ids, 150), $indiziert(), 'der nächste Lauf macht dort weiter');
-    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'und wird fertig');
+    Fassung::gleich('4.5.1', get_option('reusable_block_usage_rebuilt', ''), 'und wird fertig');
     // Der Stand wird während des Laufs gemerkt, nicht erst am Ende.
     $db->execute('DELETE FROM cms_reusable_block_usage');
     update_option('reusable_block_usage_rebuilt', '');
@@ -367,7 +367,7 @@ Fassung::teil('Nutzungsindex nach dem Update in Portionen', static function () u
     $db->execute('ALTER TABLE cms_pages RENAME COLUMN content_en_weg TO content_en');
     Fassung::pruefe(str_starts_with((string) get_option('reusable_block_usage_rebuilt', ''), 'post:'), 'nach einem Abbruch ist der Stand gemerkt', (string) get_option('reusable_block_usage_rebuilt', ''));
     ReusableBlockHooks::ensureIndexed();
-    Fassung::gleich('4.5.0', get_option('reusable_block_usage_rebuilt', ''), 'danach geht es weiter bis zum Ende');
+    Fassung::gleich('4.5.1', get_option('reusable_block_usage_rebuilt', ''), 'danach geht es weiter bis zum Ende');
     $db->execute("DELETE FROM cms_posts WHERE slug LIKE 'portion-%'");
 });
 

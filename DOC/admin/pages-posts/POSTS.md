@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Beiträge, Kategorien und Tags
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Routen:** `/admin/posts`, `/admin/post-categories`, `/admin/post-tags`, `/admin/post-editor-api` (JSON) | **CSRF-Aktionen:** `admin_posts`, `admin_post_editor` (Editor-API)
 
 ## English (summary)
@@ -261,6 +261,14 @@ Seit 4.4.0 schützt der Editor für Beiträge und Seiten davor, dass zwei Person
 - **Ohne JavaScript** wirkt die Konfliktprüfung beim Speichern weiter; nur die laufenden Meldungen entfallen. Bei Beiträgen geht auch **Bearbeitung übernehmen** ohne JavaScript; die Eingaben bleiben dabei im Editor und werden nicht gespeichert. Formulare ohne die Fassungsangabe (ältere Plugins, Import) speichern wie bisher.
 
 Seit 4.4.6 prüfen auch Tabellen, Hub-Sites und ihre Templates, Theme-Menüs, Wissensdatenbank, Block-Vorlagen und Einträge eigener Inhaltstypen beim Speichern, ob der Stand inzwischen geändert wurde. Dort gibt es keine Sperre und keine Gegenüberstellung: Das Formular bleibt mit den Eingaben offen, **Gespeicherten Stand in neuem Tab öffnen** zeigt die fremde Fassung, **Trotzdem speichern** ersetzt sie.
+
+### Notizen und Aufgaben (4.5.1)
+
+Unter dem Editor steht die Karte **Notizen**: Hinweise und Aufgaben für die Redaktion, am ganzen Beitrag oder an einem Block (Blockmenü *Notiz*). Sie erscheinen nicht auf der Website. Alles Weitere steht in [NOTES.md](NOTES.md).
+
+### Release-Pakete (4.5.1)
+
+Beiträge lassen sich aus Editor und Liste in ein Paket aufnehmen und erscheinen dann zusammen mit anderen Inhalten. Solange ein Beitrag zu einem offenen Paket gehört, lässt er sich nicht einzeln veröffentlichen ([RELEASES.md](RELEASES.md)).
 
 ### Editor-API (`/admin/post-editor-api`)
 

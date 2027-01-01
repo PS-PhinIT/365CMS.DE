@@ -1,6 +1,6 @@
 <?php
 /**
- * Kennungen der Editor.js-Blöcke (4.5.0).
+ * Kennungen der Editor.js-Blöcke (4.5.0). Seit 4.5.1 bleiben sie beim Bearbeiten und Speichern erhalten.
  *
  * Eine Kennung ordnet einem Block Notizen zu (ab 4.5.1). Sie ist kein Inhalt: Ändern sich nur Kennungen, Zeitstempel oder
  * Editor-Version, gilt der Text als unverändert, es entsteht keine Version und kein neues Änderungsdatum. Kopien und
@@ -32,27 +32,79 @@ final class EditorJsBlockIdentity
 
     /**
      * Jeder Block der obersten Ebene hat danach eine gültige Kennung, und keine kommt doppelt vor. Der erste Block behält
-     * seine. In Spalten und anderen verschachtelten Blöcken werden nur vorhandene Kennungen berichtigt.
+     * seine. In Spalten und Akkordeons werden nur vorhandene Kennungen berichtigt. Listen in den Daten anderer Blöcke bleiben, wie sie
+     * sind: Deren „id“ gehört dem Block. Dieselben Blöcke ergeben immer dieselben Kennungen.
      *
      * @param array<array-key, mixed> $blocks
+     * @param bool $complete false: auch auf der obersten Ebene nur vorhandene Kennungen berichtigen (4.5.1)
      * @return array<array-key, mixed>
      */
-    public static function ensureUnique(array $blocks): array
+    public static function ensureUnique(array $blocks, bool $complete = true): array
     {
+        $taken = [];
+        self::eachId($blocks, static function (array $block) use (&$taken): array {
+            if (self::isValid($block['id'] ?? null)) {
+                $taken[$block['id']] = true;
+            }
+
+            return $block;
+        });
         $seen = [];
 
-        return self::walk($blocks, static function (array $block, bool $nested) use (&$seen): array {
-            if ($nested && !array_key_exists('id', $block)) {
+        return self::eachId($blocks, static function (array $block, bool $nested) use (&$seen, $taken, $complete): array {
+            if (($nested || !$complete) && !array_key_exists('id', $block)) {
                 return $block;
             }
             $id = $block['id'] ?? null;
-            while (!self::isValid($id) || isset($seen[$id])) {
-                $id = bin2hex(random_bytes(6));
+            if (!self::isValid($id) || isset($seen[$id])) {
+                $seed = self::textHash($block) . "\0" . (is_scalar($id) ? (string) $id : '');
+                for ($number = 0; !self::isValid($id) || isset($seen[$id]) || isset($taken[$id]); $number++) {
+                    // Nie nur Ziffern: PHP machte daraus einen Zahlenschlüssel.
+                    $id = 'b' . substr(md5($seed . "\0" . $number), 0, 11);
+                }
             }
             $seen[$id] = true;
 
             return ['id' => $id] + array_diff_key($block, ['id' => 1]);
         });
+    }
+
+    /** `ensureUnique()` ohne neue Kennungen für gespeichertes JSON; ist nichts zu berichtigen, bleibt der Text, wie er ist (4.5.1). */
+    public static function repairJson(string $json): string
+    {
+        $document = str_contains($json, '"id"') ? self::document($json) : null;
+        if ($document === null) {
+            return $json;
+        }
+        $blocks = self::ensureUnique($document['blocks'], false);
+        if ($blocks === $document['blocks']) {
+            return $json;
+        }
+        $document['blocks'] = $blocks;
+        $repaired = json_encode($document, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return is_string($repaired) ? $repaired : $json;
+    }
+
+    /**
+     * Stelle eines Blocks der obersten Ebene, zu dem etwas gehört: über die Kennung, sonst über Art und Text (4.5.1). Passt beides nicht
+     * auf genau einen Block, gibt es keine Stelle.
+     *
+     * @param array<array-key, mixed> $blocks
+     * @param string $textHash Wert aus `textHash()`; '' sucht nur nach der Kennung
+     * @return int|null Nummer ab 0
+     */
+    public static function locate(array $blocks, string $id, string $textHash = ''): ?int
+    {
+        $blocks = array_values($blocks);
+        $only = static function (callable $matches) use ($blocks): ?int {
+            $found = array_keys(array_filter($blocks, static fn (mixed $block): bool => is_array($block) && $matches($block)));
+
+            return count($found) === 1 ? $found[0] : null;
+        };
+
+        return ($id !== '' ? $only(static fn (array $block): bool => ($block['id'] ?? null) === $id) : null)
+            ?? ($textHash !== '' ? $only(static fn (array $block): bool => self::textHash($block) === $textHash) : null);
     }
 
     /**
@@ -158,6 +210,47 @@ final class EditorJsBlockIdentity
         $type = is_string($block['type'] ?? null) ? $block['type'] : '';
 
         return md5($type . "\0" . $text);
+    }
+
+    /**
+     * Blöcke dort, wo Editor und Website wirklich Blöcke lesen: oberste Ebene, Spalten und Akkordeons.
+     *
+     * @param array<array-key, mixed> $blocks
+     * @param callable(array<array-key, mixed>, bool): array<array-key, mixed> $change Block, verschachtelt
+     * @return array<array-key, mixed>
+     */
+    private static function eachId(array $blocks, callable $change, bool $nested = false): array
+    {
+        foreach ($blocks as $index => $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+            $block = $change($block, $nested);
+            if (is_array($block['data'] ?? null)) {
+                $data = &$block['data'];
+                $type = EditorJsContentNormalizer::blockType($block);
+                if ($type === 'columns' && is_array($data['cols'] ?? null)) {
+                    foreach ($data['cols'] as $number => $column) {
+                        if (is_array($column['blocks'] ?? null)) {
+                            $data['cols'][$number]['blocks'] = self::eachId($column['blocks'], $change, true);
+                        }
+                    }
+                } elseif ($type === 'accordion') {
+                    if (is_array($data['blocks'] ?? null)) {
+                        $data['blocks'] = self::eachId($data['blocks'], $change, true);
+                    }
+                    if (is_array($data['content']['blocks'] ?? null)) {
+                        $data['content']['blocks'] = self::eachId($data['content']['blocks'], $change, true);
+                    } elseif (is_array($data['content'] ?? null) && array_is_list($data['content'])) {
+                        $data['content'] = self::eachId($data['content'], $change, true);
+                    }
+                }
+                unset($data);
+            }
+            $blocks[$index] = $block;
+        }
+
+        return $blocks;
     }
 
     /**

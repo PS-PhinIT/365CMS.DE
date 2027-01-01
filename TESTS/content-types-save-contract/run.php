@@ -19,7 +19,9 @@ T::$verbose = in_array('-v', $argv ?? [], true);
 
 const EXPECTED = __DIR__ . '/erwartet-4.4.6.json';
 /** Bewusst anders seit 4.5.0: Eine abgelehnte Eingabe gleicht den Spiegel der englischen Spalten nicht mehr nebenbei an. */
-const CHANGED = ['sprache/Englisch ohne Freigaberecht' => ['geaendert' => []], 'sprache/Englisch fehlt' => ['geaendert' => []]];
+const CHANGED = ['sprache/Englisch ohne Freigaberecht' => ['geaendert' => []], 'sprache/Englisch fehlt' => ['geaendert' => []],
+    // Seit 4.5.1 (A45-0-Z2-05): Wer einen gelöschten Eintrag speichert, bekommt keine Erfolgsmeldung mehr.
+    'kb/gibt es nicht' => ['antwort' => ['success' => false, 'error' => 'Knowledgebase-Eintrag nicht gefunden.'], 'hooks' => []]];
 
 if (!LiveSite::configured()) {
     T::info(LiveSite::skipNotice());
@@ -42,7 +44,12 @@ T::run('Gleiche Eingaben, gleiche Zeilen wie in 4.4.6', static function () use (
         file_put_contents(EXPECTED, str_replace($site->base, '<website>', $json) . "\n");
     }
     $expected = (array) json_decode((string) file_get_contents(EXPECTED), true);
+    // Seit 4.5.1 bleiben die Kennungen der Blöcke im Text (`block-ids`). Der Vergleich nimmt sie heraus: Alles andere ist wie in 4.4.6.
+    $withoutIds = static fn (string $json): array => (array) json_decode((string) preg_replace('~\\\\*"id\\\\*":\\\\*"block-[0-9]+\\\\*",~', '', $json), true);
     $actual = (array) json_decode(str_replace($site->base, '<website>', $json), true);
+    T::check(str_contains((string) ($actual['eintrag/neu']['zeilen'][1]['content'] ?? ''), '"id":"block-0001"'), 'Kennungen der Blöcke gespeichert');
+    $actual = $withoutIds(str_replace($site->base, '<website>', $json));
+    $expected = $withoutIds((string) file_get_contents(EXPECTED));
     T::check(count($expected) > 60, 'Vergleichsstand vorhanden');
     T::same(array_keys($expected), array_keys($actual), 'alle Fälle gelaufen');
     foreach ($expected as $case => $result) {

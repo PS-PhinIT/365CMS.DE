@@ -69,10 +69,18 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
             <?php if ($fmForms === []): ?>
                 <div class="card-body text-secondary"><?= $fmT($fmSearch !== '' ? 'forms.admin.empty_search' : ($fmFilter === 'trash' ? 'forms.admin.empty_trash' : 'forms.admin.empty')) ?></div>
             <?php else: ?>
+                <?php
+                $bulkBar = $fmData['bulk'];
+                $bulkUrl = '/admin/forms';
+                $bulkOnly = ['active' => ['deactivate', 'duplicate', 'trash'], 'inactive' => ['activate', 'duplicate', 'trash'], 'trash' => ['restore', 'delete']][$fmFilter]
+                    ?? ['activate', 'deactivate', 'duplicate', 'trash'];
+                require __DIR__ . '/../partials/bulk-bar.php';
+                ?>
                 <div class="table-responsive">
                     <table class="table table-vcenter card-table">
                         <thead>
                             <tr>
+                                <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                                 <th><?= $fmT('forms.admin.col_form') ?></th>
                                 <th><?= $fmT('forms.admin.col_status') ?></th>
                                 <th class="text-end"><?= $fmT('forms.admin.col_fields') ?></th>
@@ -90,6 +98,7 @@ $fmRowForm = static function (string $action, int $id, string $label, string $ic
                             $fmEditUrl = FormsModule::url(['action' => 'edit', 'id' => $fmId]);
                             ?>
                             <tr>
+                                <td><?= $bulkBar->checkbox((string) $fmId, (string) $fmRow['title']) ?></td>
                                 <td>
                                     <?php if ($fmIsTrash): ?>
                                         <span class="fw-medium"><?= $fmE($fmRow['title']) ?></span>

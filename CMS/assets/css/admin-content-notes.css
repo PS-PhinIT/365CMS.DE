@@ -1,0 +1,142 @@
+/* Notizen und Aufgaben im Editor (4.5.1), views/partials/content-notes.php */
+.cms-notes__heading {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+}
+
+.cms-notes__status:focus {
+    outline: none;
+}
+
+.cms-notes__list,
+.cms-note__replies,
+.cms-notes__persons {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.cms-note {
+    padding: 0.75rem;
+    border: 1px solid var(--cms-border);
+    border-radius: 8px;
+}
+
+.cms-note + .cms-note {
+    margin-top: 0.75rem;
+}
+
+.cms-note:focus {
+    outline: var(--cms-focus-outline);
+    outline-offset: 2px;
+}
+
+.cms-note p {
+    margin-bottom: 0.375rem;
+}
+
+.cms-note__body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.cms-note__block,
+.cms-note__meta {
+    color: var(--cms-text-muted);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.cms-note__jump {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--cms-accent-strong);
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+}
+
+.cms-note__task,
+.cms-note__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+}
+
+.cms-note__actions {
+    gap: 0.5rem;
+    align-items: flex-start;
+}
+
+.cms-note__delete > summary {
+    list-style: none;
+}
+
+.cms-note__delete > summary::-webkit-details-marker {
+    display: none;
+}
+
+.cms-note__delete form {
+    margin-top: 0.5rem;
+}
+
+.cms-note__replies {
+    margin: 0.75rem 0 0;
+    padding-inline-start: 1rem;
+    border-inline-start: 3px solid var(--cms-border);
+}
+
+.cms-notes__form {
+    margin-top: 1.25rem;
+    border-top: 1px solid var(--cms-border);
+}
+
+.cms-notes__person {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    align-items: center;
+    padding: 0.375rem 0;
+}
+
+.cms-notes__person-name {
+    flex: 1 1 10rem;
+    overflow-wrap: anywhere;
+}
+
+.cms-notes__due {
+    max-width: 14rem;
+}
+
+.cms-notes [hidden] {
+    display: none !important;
+}
+
+/* Markierungen am Rand des Editors */
+.cms-note-host {
+    position: relative;
+}
+
+.cms-note-marker {
+    position: absolute;
+    inset-inline-end: 4px;
+    z-index: 15;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--cms-accent);
+    border-radius: 14px;
+    background: var(--cms-accent-soft);
+    color: var(--cms-accent-strong);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.cms-note-marker:focus-visible {
+    outline: var(--cms-focus-outline);
+    outline-offset: 2px;
+}

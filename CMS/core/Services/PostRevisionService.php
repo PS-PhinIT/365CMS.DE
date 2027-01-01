@@ -115,6 +115,18 @@ final class PostRevisionService
         'apiEndpoint' => 'API-Endpunkt',
     ];
 
+    /** @return array<string, string> Blockart => Bezeichnung für die Verwaltung, ohne die Blöcke der Plugins (4.5.1) */
+    public static function blockTypeLabels(): array
+    {
+        return self::BLOCK_TYPE_LABELS;
+    }
+
+    /** Bezeichnung einer Blockart für die Verwaltung (4.5.1). */
+    public static function blockTypeLabel(string $type): string
+    {
+        return self::BLOCK_TYPE_LABELS[$type] ?? \CMS\Services\EditorJs\EditorJsBlockRegistry::label($type) ?? $type;
+    }
+
     /** Schlüssel in Block-Daten, die keinen lesbaren Inhalt tragen. */
     private const BLOCK_SKIP_KEYS = [
         'id', 'style', 'level', 'alignment', 'align', 'variant', 'withBorder', 'withBackground', 'stretched',
@@ -891,7 +903,7 @@ final class PostRevisionService
         return [
             'status' => $status,
             'type' => $type,
-            'type_label' => self::BLOCK_TYPE_LABELS[$type] ?? \CMS\Services\EditorJs\EditorJsBlockRegistry::label($type) ?? $type,
+            'type_label' => self::blockTypeLabel($type),
             'segments' => $segments,
         ];
     }

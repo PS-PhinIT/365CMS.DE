@@ -188,8 +188,26 @@ function cms_admin_site_tables_page_assets(string $viewAction): array
         ],
         'js' => [
             cms_asset_url('js/admin-site-tables.js'),
+            ...($viewAction === 'list' ? [cms_asset_url('js/admin-bulk.js')] : []),
         ],
     ];
+}
+
+// Mehrfachauswahl (4.5.1): Token, Rückfrage und Rücksprung übernimmt die gemeinsame Seitenhülle.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk') {
+    $sectionPageConfig = [
+        'route_path' => '/admin/site-tables',
+        'view_file' => __DIR__ . '/views/tables/list.php',
+        'page_title' => 'Tabellen',
+        'active_page' => 'site-tables',
+        'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
+        'csrf_action' => 'admin_tables',
+        'module_factory' => static fn (): TablesModule => $module,
+        'access_checker' => static fn (): bool => cms_admin_site_tables_can_access(),
+        'post_handler' => static fn (TablesModule $module, string $section, array $post): array => $module->bulk($post),
+    ];
+    require __DIR__ . '/partials/section-page-shell.php';
+    exit;
 }
 
 // ─── POST-Handling ───────────────────────────────────────

@@ -26,13 +26,13 @@ final class LandingSectionProfileService
     ) {
     }
 
+    /** Fehlende Abschnitte anlegen: leer bis auf die Schalter (4.5.1). */
     public function ensureDefaultSections(): void
     {
-        $this->repository->ensureSingleSectionRecord('content', $this->defaults->getDefaultContentSettings(), 50);
-        $this->repository->ensureSingleSectionRecord('footer', $this->defaults->getDefaultFooter(), 99);
-        $this->repository->ensureSingleSectionRecord('design', $this->defaults->getDefaultDesign(), 90);
+        $this->repository->ensureSingleSectionRecord('content', [], 50);
+        $this->repository->ensureSingleSectionRecord('footer', ['show_footer' => true], 99);
+        $this->repository->ensureSingleSectionRecord('design', [], 90);
         $this->repository->ensureSingleSectionRecord('settings', $this->defaults->getDefaultSettings(), 100);
-        $this->upgradeLegacyFooterDefaults();
     }
 
     /**
@@ -54,7 +54,7 @@ final class LandingSectionProfileService
                 'content' => $data['content'] ?? '',
                 'button_text' => $data['button_text'] ?? '',
                 'button_url' => $data['button_url'] ?? '',
-                'copyright' => $data['copyright'] ?? '&copy; ' . date('Y') . ' IT Expert Network',
+                'copyright' => $data['copyright'] ?? '',
                 'show_footer' => $data['show_footer'] ?? true,
             ];
         } catch (\Throwable $e) {
@@ -101,9 +101,9 @@ final class LandingSectionProfileService
 
             return [
                 'id' => (int)($result['id'] ?? 0),
-                'content_type' => $data['content_type'] ?? 'features',
+                'content_type' => ($data['content_type'] ?? '') ?: 'features',
                 'content_text' => $data['content_text'] ?? '',
-                'posts_count' => max(1, (int)($data['posts_count'] ?? 5)),
+                'posts_count' => max(1, (int)(($data['posts_count'] ?? '') ?: 5)),
             ];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('landing')->warning('Landing content settings could not be loaded.', [
@@ -113,12 +113,15 @@ final class LandingSectionProfileService
         }
     }
 
+    /** Was fehlt, bleibt; leer heißt Standard (Karten, fünf Beiträge). */
     public function updateContentSettings(array $data): bool
     {
+        $stored = $this->repository->getStoredData('content');
+        $count = trim((string)($data['posts_count'] ?? $stored['posts_count'] ?? ''));
         $payload = [
-            'content_type' => $this->sanitizer->sanitizeEnum((string)($data['content_type'] ?? 'features'), self::ALLOWED_CONTENT_TYPES, 'features'),
-            'content_text' => $this->sanitizer->normalizeHtml($data['content_text'] ?? ''),
-            'posts_count' => max(1, min(50, (int)($data['posts_count'] ?? 5))),
+            'content_type' => $this->sanitizer->sanitizeEnum((string)($data['content_type'] ?? $stored['content_type'] ?? ''), self::ALLOWED_CONTENT_TYPES, ''),
+            'content_text' => $this->sanitizer->normalizeHtml($data['content_text'] ?? $stored['content_text'] ?? ''),
+            'posts_count' => $count === '' ? '' : max(1, min(50, (int)$count)),
         ];
 
         try {
@@ -187,7 +190,7 @@ final class LandingSectionProfileService
 
             $data = Json::decodeArray($result['data'] ?? null, []);
             $data = is_array($data) ? $data : [];
-            $merged = array_merge($this->defaults->getDefaultDesign(), $data);
+            $merged = LandingDefaultsProvider::merge($this->defaults->getDefaultDesign(), $data);
             $merged['id'] = (int)($result['id'] ?? 0);
             return $merged;
         } catch (\Throwable $e) {
@@ -198,35 +201,33 @@ final class LandingSectionProfileService
         }
     }
 
+    /** Was fehlt, bleibt; leere und unbrauchbare Angaben werden leer gespeichert und heißen: Es gilt der Standard. */
     public function updateDesign(array $data): bool
     {
-        $defaults = $this->defaults->getDefaultDesign();
-        $existing = $this->getDesign();
-        $allowedKeys = array_keys($defaults);
+        $enum = fn (array $allowed): \Closure => fn (string $value): string => $this->sanitizer->sanitizeEnum($value, $allowed, '');
+        $color = fn (string $value): string => $this->sanitizer->sanitizeColor($value, '');
+        $number = static fn (int $max): \Closure => static fn (string $value): int|string => preg_match('/^[+-]?\d+$/D', $value) === 1 ? max(0, min($max, (int)$value)) : '';
+        $rules = [
+            'card_border_radius' => $number(48),
+            'button_border_radius' => $number(50),
+            'card_icon_layout' => $enum(self::ALLOWED_ICON_LAYOUTS),
+            'card_border_color' => $color,
+            'card_border_width' => $enum(self::ALLOWED_BORDER_WIDTHS),
+            'card_shadow' => $enum(self::ALLOWED_SHADOWS),
+            'feature_columns' => $enum(self::ALLOWED_COLUMNS),
+            'hero_padding' => $enum(self::ALLOWED_PADDINGS),
+            'feature_padding' => $enum(self::ALLOWED_PADDINGS),
+            'footer_bg' => $color,
+            'footer_text_color' => $color,
+            'content_section_bg' => $color,
+        ];
 
-        $designData = [];
-        foreach ($allowedKeys as $key) {
-            if ($key === 'id') {
-                continue;
+        $designData = $this->repository->getStoredData('design');
+        foreach ($rules as $key => $clean) {
+            if (array_key_exists($key, $data)) {
+                $designData[$key] = $clean(trim((string)$data[$key]));
             }
-
-            $designData[$key] = array_key_exists($key, $data)
-                ? $data[$key]
-                : ($existing[$key] ?? $defaults[$key]);
         }
-
-        $designData['card_border_radius'] = max(0, min(48, (int)($designData['card_border_radius'] ?? 12)));
-        $designData['button_border_radius'] = max(0, min(50, (int)($designData['button_border_radius'] ?? 8)));
-        $designData['card_icon_layout'] = $this->sanitizer->sanitizeEnum((string)($designData['card_icon_layout'] ?? 'top'), self::ALLOWED_ICON_LAYOUTS, 'top');
-        $designData['card_shadow'] = $this->sanitizer->sanitizeEnum((string)($designData['card_shadow'] ?? 'sm'), self::ALLOWED_SHADOWS, 'sm');
-        $designData['feature_columns'] = $this->sanitizer->sanitizeEnum((string)($designData['feature_columns'] ?? 'auto'), self::ALLOWED_COLUMNS, 'auto');
-        $designData['hero_padding'] = $this->sanitizer->sanitizeEnum((string)($designData['hero_padding'] ?? 'md'), self::ALLOWED_PADDINGS, 'md');
-        $designData['feature_padding'] = $this->sanitizer->sanitizeEnum((string)($designData['feature_padding'] ?? 'md'), self::ALLOWED_PADDINGS, 'md');
-        $designData['card_border_width'] = $this->sanitizer->sanitizeEnum((string)($designData['card_border_width'] ?? '1px'), self::ALLOWED_BORDER_WIDTHS, '1px');
-        $designData['card_border_color'] = $this->sanitizer->sanitizeColor((string)($designData['card_border_color'] ?? '#e2e8f0'), '#e2e8f0');
-        $designData['footer_bg'] = $this->sanitizer->sanitizeColor((string)($designData['footer_bg'] ?? '#1e293b'), '#1e293b');
-        $designData['footer_text_color'] = $this->sanitizer->sanitizeColor((string)($designData['footer_text_color'] ?? '#94a3b8'), '#94a3b8');
-        $designData['content_section_bg'] = $this->sanitizer->sanitizeColor((string)($designData['content_section_bg'] ?? '#ffffff'), '#ffffff');
 
         try {
             return $this->repository->upsertSection('design', $designData, 90);
@@ -236,25 +237,5 @@ final class LandingSectionProfileService
             ]);
             return false;
         }
-    }
-
-    public function upgradeLegacyFooterDefaults(): void
-    {
-        $footer = $this->getFooter();
-        $legacyContent = '<p>Kontaktieren Sie uns für weitere Informationen.</p>';
-        $currentContent = trim((string)($footer['content'] ?? ''));
-
-        if ($currentContent !== $legacyContent) {
-            return;
-        }
-
-        $defaultFooter = $this->defaults->getDefaultFooter();
-        $this->updateFooter([
-            'footer_content' => $defaultFooter['content'],
-            'footer_button_text' => $defaultFooter['button_text'],
-            'footer_button_url' => $defaultFooter['button_url'],
-            'footer_copyright' => $defaultFooter['copyright'],
-            'show_footer' => true,
-        ]);
     }
 }

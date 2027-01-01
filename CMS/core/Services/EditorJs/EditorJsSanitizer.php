@@ -78,6 +78,7 @@ final class EditorJsSanitizer
         }
 
         $cleaned = $this->sanitizePayload($data);
+        $cleaned['blocks'] = EditorJsBlockIdentity::ensureUnique($cleaned['blocks'], false);
         return (string) json_encode($cleaned, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
@@ -143,7 +144,10 @@ final class EditorJsSanitizer
         $same = array_filter($this->kept, static fn (array $other): bool => $other['type'] === $block['type'] && $other['data'] == ($block['data'] ?? []));
 
         // Zwei Blöcke können dieselben Daten haben: Dann zählt der mit den eingereichten Zusatzangaben.
-        return array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? [])) ?? ($same !== [] ? reset($same) : null);
+        $kept = array_find($same, static fn (array $other): bool => ($other['tunes'] ?? []) == ($block['tunes'] ?? [])) ?? ($same !== [] ? reset($same) : null);
+
+        // Die Kennung kommt immer aus der Eingabe (4.5.1).
+        return $kept === null ? null : array_intersect_key($block, ['id' => 1]) + array_diff_key($kept, ['id' => 1]);
     }
 
     private function sanitizePayload(array $payload): array
@@ -178,7 +182,7 @@ final class EditorJsSanitizer
         }
 
         $data = $this->sanitizeBlockData($type, $rawData);
-        $cleanBlock = [
+        $cleanBlock = (is_string($block['id'] ?? null) ? ['id' => $block['id']] : []) + [
             'type' => $type,
             'data' => $data,
         ];

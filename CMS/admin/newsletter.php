@@ -10,9 +10,10 @@ if (!defined('ABSPATH')) {
  * Route: /admin/newsletter
  *
  * Bereiche (?section=…): dashboard, subscribers (Liste, Import, DSGVO-Exporte), subscriber (&id=…),
- * campaigns (&status=…), campaign (&id=… – Bearbeiten, Vorschau, Test, Senden, Planen), templates, template (&id=…),
- * settings (&tab=general|content|delivery).
+ * campaigns (&status=…), campaign (&id=… – Bearbeiten, Vorschau, Test, Senden, Planen), digest (&template=… – Kampagne aus Beiträgen), templates, template (&id=…),
+ * settings (&tab=general|content|appearance|delivery).
  * ?preview=<id> liefert die Mail-Vorschau einer Kampagne (für das iframe der Kampagnenseite),
+ * ?sample=<layout> eine Beispielmail in diesem Layout (Reiter „Aussehen“),
  * ?export=csv[&q=…&status=…&segment=…] liefert die Abonnenten als CSV, ?privacy_export=<datei> eine DSGVO-Auskunft.
  */
 
@@ -39,6 +40,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     if (is_string($_GET['preview'] ?? null) && ctype_digit($_GET['preview'])) {
         (new NewsletterModule())->streamPreview((int) $_GET['preview']);
     }
+    if (is_string($_GET['sample'] ?? null)) {
+        (new NewsletterModule())->streamSample($_GET['sample']);
+    }
     if (is_string($_GET['privacy_export'] ?? null) && !(new NewsletterModule())->streamExport($_GET['privacy_export'])) {
         $_SESSION['admin_alert'] = ['type' => 'danger', 'message' => __('newsletter.error.not_found')];
         header('Location: ' . NewsletterModule::url(['section' => 'subscribers']), true, 303);
@@ -52,7 +56,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
 function cms_admin_newsletter_request_context(NewsletterModule $module): array
 {
     $section = is_string($_GET['section'] ?? null) && in_array($_GET['section'], NewsletterModule::SECTIONS, true) ? (string) $_GET['section'] : 'dashboard';
-    $assets = ['css' => [cms_asset_url('css/admin-newsletter.css')], 'js' => [cms_asset_url('js/admin-newsletter.js')]];
+    $assets = ['css' => [cms_asset_url('css/admin-newsletter.css')], 'js' => [cms_asset_url('js/admin-newsletter.js'), cms_asset_url('js/admin-bulk.js')]];
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         return ['section' => $section, 'data' => []];
     }
@@ -68,6 +72,7 @@ function cms_admin_newsletter_request_context(NewsletterModule $module): array
         'subscriber' => $module->getSubscriberData($id) ?? $notFound('subscribers'),
         'campaigns' => $module->getCampaignsData(is_string($_GET['status'] ?? null) ? $_GET['status'] : ''),
         'campaign' => $module->getCampaignData($id) ?? $notFound('campaigns'),
+        'digest' => NewsletterDigestForm::data($_GET) ?? $notFound('campaigns'),
         'templates' => $module->getTemplatesData(),
         'template' => $module->getTemplateData($id) ?? $notFound('templates'),
         'settings' => $module->getSettingsData(is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'general'),
@@ -83,6 +88,7 @@ $sectionPageConfig = [
     'view_file' => __DIR__ . '/views/newsletter/index.php',
     'page_title' => __('newsletter.admin.page_title'),
     'active_page' => 'newsletter',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'csrf_action' => 'admin_newsletter',
     'module_factory' => static fn (): NewsletterModule => new NewsletterModule(),
     'access_checker' => static fn (): bool => cms_admin_newsletter_can_access(),

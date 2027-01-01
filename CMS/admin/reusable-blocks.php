@@ -10,7 +10,8 @@ if (!defined('ABSPATH')) {
  * Route: /admin/reusable-blocks
  *
  * Ansichten: Liste (?q=…) und Bearbeiten (?action=edit[&id=…], ohne ID neue Vorlage).
- * POST-Aktionen (Feld `action`): save, duplicate, delete (confirmed=1 bei verwendeten Vorlagen), restore_revision.
+ * POST-Aktionen (Feld `action`): save, duplicate, delete (confirmed=1 bei verwendeten Vorlagen), restore_revision,
+ * bulk (Mehrfachauswahl der Liste, 4.5.1).
  * Capability `blocks.reusable`.
  */
 
@@ -55,7 +56,7 @@ function cms_admin_reusable_blocks_request_context(ReusableBlocksModule $module)
 
     $search = is_string($_GET['q'] ?? null) ? mb_substr(trim((string) $_GET['q']), 0, 100) : '';
 
-    return ['section' => 'list', 'data' => $module->getListData($search)];
+    return ['section' => 'list', 'data' => $module->getListData($search), 'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]]];
 }
 
 $sectionPageConfig = [

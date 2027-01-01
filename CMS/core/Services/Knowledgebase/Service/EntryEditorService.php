@@ -117,6 +117,10 @@ final class EntryEditorService
     {
         $id = (int) ($post['entry_id'] ?? 0);
         $stored = $id > 0 ? $this->repository->getEntry($id) : null;
+        // Ohne Zeile träfe das Schreiben nichts und meldete trotzdem Erfolg (4.5.1).
+        if ($id > 0 && $stored === null) {
+            return ['error' => (string) __('knowledgebase.admin.error_not_found')];
+        }
         if ($fieldsOnly) {
             $post['is_active'] = (string) (int) ($stored['is_active'] ?? 0);
         }
@@ -173,6 +177,7 @@ final class EntryEditorService
         if ($change['dates'] === null || $change['id'] <= 0) {
             return $change;
         }
+        $inTransaction = Database::instance()->getPdo()->inTransaction();
         $expiry = ContentExpiryService::instance();
         try {
             $expiry->saveDates('kb', $change['id'], $change['dates']['expires_at'], $change['dates']['review_due_at']);
@@ -181,7 +186,7 @@ final class EntryEditorService
             }
         } catch (\Throwable $e) {
             // In einer Transaktion entscheidet der Aufrufer; sonst bleibt der Eintrag gespeichert, auch wenn die Termine fehlen.
-            if (Database::instance()->getPdo()->inTransaction()) {
+            if ($inTransaction) {
                 throw $e;
             }
             Logger::instance()->withChannel('content.expiry')->warning('Ablauf-/Prüfdaten: Aktion fehlgeschlagen.', ['exception' => $e->getMessage()]);

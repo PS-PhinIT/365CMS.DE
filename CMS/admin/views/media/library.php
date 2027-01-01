@@ -489,6 +489,40 @@ if ($modifiedFilter !== 'all') {
         <?php if (!empty($alert)): ?>
             <?php $alertData = $alert; $alertMarginClass = 'mb-3'; require __DIR__ . '/../partials/flash-alert.php'; ?>
         <?php endif; ?>
+        <?php $deleteConfirmation = (array) ($data['delete_confirmation'] ?? []); ?>
+        <?php if ($deleteConfirmation !== []): ?>
+            <?php $deleteText = static fn (string $key, mixed ...$args): string => htmlspecialchars(\CMS\Services\Trash\TrashSupport::t($key, ...$args), ENT_QUOTES); ?>
+            <div class="card border-warning mb-3" id="mediaDeleteConfirmation" role="alert">
+                <div class="card-header bg-warning-lt"><h2 class="card-title"><?php echo $deleteText('trash.media.confirm.title'); ?></h2></div>
+                <div class="card-body">
+                    <p class="text-secondary mb-2"><?php echo $deleteText('trash.media.confirm.intro'); ?></p>
+                    <ul class="mb-3">
+                        <?php foreach ($deleteConfirmation as $deletePath => $deleteUsage): ?>
+                            <li>
+                                <strong><?php echo htmlspecialchars((string) $deletePath, ENT_QUOTES); ?></strong>
+                                <ul class="small text-secondary mb-1">
+                                    <?php foreach ($deleteUsage['usages'] as $usageText): ?>
+                                        <li><?php echo htmlspecialchars((string) $usageText, ENT_QUOTES); ?></li>
+                                    <?php endforeach; ?>
+                                    <?php if ($deleteUsage['count'] > count($deleteUsage['usages'])): ?>
+                                        <li><?php echo $deleteText('trash.media.confirm.more', $deleteUsage['count'] - count($deleteUsage['usages'])); ?></li>
+                                    <?php endif; ?>
+                                </ul>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <form method="post" class="d-flex flex-wrap align-items-center gap-2 m-0">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES); ?>">
+                        <input type="hidden" name="action" value="bulk_items">
+                        <input type="hidden" name="bulk_action" value="delete">
+                        <input type="hidden" name="confirmed" value="1">
+                        <input type="hidden" name="item_paths_json" value="<?php echo htmlspecialchars((string) json_encode(array_map(strval(...), array_keys($deleteConfirmation)), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES); ?>">
+                        <button type="submit" class="btn btn-danger btn-sm"><?php echo $deleteText('trash.media.confirm.submit'); ?></button>
+                        <a href="<?php echo htmlspecialchars((string) ($data['current_filter_permalink'] ?? $baseUrl), ENT_QUOTES); ?>" class="btn btn-link btn-sm"><?php echo $deleteText('trash.confirmation.dismiss'); ?></a>
+                    </form>
+                </div>
+            </div>
+        <?php endif; ?>
         <?php if (!$usageIndexBuilt && $usageFilter !== 'all'): ?>
             <div class="alert alert-info mb-3" role="status">Die Verwendung wird nur in Beiträgen und Seiten gesucht. Für Hub-Sites, Downloads, Formulare und Design unter <a href="/admin/media-tools#usage-index">Medien-Werkzeuge</a> einmal „Verwendungsindex neu aufbauen“ ausführen.</div>
         <?php endif; ?>

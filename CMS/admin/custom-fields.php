@@ -10,7 +10,7 @@ if (!defined('ABSPATH')) {
  * Route: /admin/custom-fields
  *
  * Ansichten: Liste, Feldgruppe (?action=group[&id=…]) und Feld (?action=field&id=… oder &group=… für ein neues Feld).
- * POST-Aktionen (Feld `action`): save_group, delete_group, save_field, delete_field. Nur für Admins mit `manage_settings`.
+ * POST-Aktionen (Feld `action`): save_group, delete_group, save_field, delete_field, bulk_groups, bulk_fields. Nur für Admins mit `manage_settings`.
  */
 
 use CMS\Auth;
@@ -50,7 +50,7 @@ function cms_admin_custom_fields_request_context(CustomFieldsModule $module): ar
         exit;
     }
 
-    return ['section' => $data['view'], 'data' => $data, 'page_assets' => ['js' => [cms_asset_url('js/admin-custom-fields.js')]]];
+    return ['section' => $data['view'], 'data' => $data, 'page_assets' => ['js' => [cms_asset_url('js/admin-custom-fields.js'), cms_asset_url('js/admin-bulk.js')]]];
 }
 
 $sectionPageConfig = [

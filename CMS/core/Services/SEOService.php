@@ -15,9 +15,11 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\VendorRegistry;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\ContentEditPermission;
 use CMS\Services\SEO\SearchEngineVerification;
 use CMS\Services\SEO\SeoAuditService;
 use CMS\Services\SEO\SeoMetaService;
@@ -90,10 +92,13 @@ class SEOService
      */
     public function saveContentMeta(string $contentType, int $contentId, array $data): void
     {
-        if (PublishGate::instance()->heldIds($contentType, [$contentId], true) !== []) {
-            throw new \RuntimeException(ContentDraftService::text('held_refused'));
-        }
-        $this->metaService->saveContentMeta($contentType, $contentId, $data);
+        ApprovalRunService::exclusive([['type' => $contentType, 'id' => $contentId]], function () use ($contentType, $contentId, $data): void {
+            if (PublishGate::instance()->heldIds($contentType, [$contentId], true) !== []) {
+                throw new \RuntimeException(ContentDraftService::text('held_refused'));
+            }
+            $this->metaService->saveContentMeta($contentType, $contentId, $data);
+            ApprovalRunService::getInstance()->afterEdit($contentType, $contentId, ContentEditPermission::currentUserId());
+        }, static fn () => throw new \RuntimeException('Der Inhalt wird gerade von einer anderen Anfrage gespeichert.'));
     }
 
     /** @return array<string, mixed> geprüfte Werte, ohne zu schreiben (4.5.0) */

@@ -231,7 +231,7 @@ foreach ($db->get_results('SELECT id, username FROM cms_users') as $konto) {
     Vertrag::$konten[$konto->username] = (int) $konto->id;
 }
 $kategorie = static fn (string $slug): int => (int) $db->get_var('SELECT id FROM cms_post_categories WHERE slug = ?', [$slug]);
-$text = static fn (string $inhalt, string $id = 'b1', int $zeit = 1700000000000): string => (string) json_encode(
+$text = static fn (string $inhalt, string $id = 'block-01', int $zeit = 1700000000000): string => (string) json_encode(
     ['time' => $zeit, 'blocks' => [['id' => $id, 'type' => 'paragraph', 'data' => ['text' => $inhalt]]], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE
 );
 $beschreibung = str_repeat('Beschreibung für Suchmaschinen. ', 4) . 'Ende.';

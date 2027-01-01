@@ -439,7 +439,7 @@ final class NewsletterMemberService
 
     private function defaultSegment(): string
     {
-        return NewsletterSettings::slug(NewsletterSettings::get('default_segment')) ?: 'general';
+        return NewsletterSettings::defaultSegment();
     }
 
     private static function truthy(mixed $value): bool

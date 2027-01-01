@@ -11,6 +11,8 @@
 
 declare(strict_types=1);
 
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 
@@ -29,7 +31,10 @@ $wfEditorFormId = (string) ($workflowPanel['editor_form_id'] ?? '');
 $wfVariant = (string) ($workflowPanel['variant'] ?? 'panel');
 $wfService = ContentWorkflow::instance();
 $wfUserId = \CMS\Services\ContentEditPermission::currentUserId();
-$wfCanReview = $wfStatus === ContentStatus::PENDING && $wfService->canReview($wfType, $wfId, $wfUserId);
+// Freigabestufen (4.5.1): Den Fortschritt zeigt content-approval-progress.php, dazu den Stand für das Formular der Schaltflächen.
+$approvalState = $wfStatus === ContentStatus::PENDING ? ApprovalRunService::getInstance()->state($wfType, $wfId, $wfUserId) : null;
+$workflowApprovalVersion = (string) ($approvalState['version'] ?? '');
+$wfCanReview = $approvalState === null && $wfStatus === ContentStatus::PENDING && $wfService->canReview($wfType, $wfId, $wfUserId);
 $wfCanPublish = $wfService->canPublish($wfType, $wfUserId, (int) ($workflowPanel['author_id'] ?? 0));
 $wfHistory = $wfService->history($wfType, $wfId, 20);
 $wfPreviewLinks = $wfStatus !== ContentStatus::TRASH ? $wfService->activePreviewLinks($wfType, $wfId) : [];
@@ -57,13 +62,20 @@ $wfCommentId = 'workflowComment' . ucfirst($wfType);
 <?php endif; ?>
         <p class="mb-2">
             <span class="badge <?php echo $wfEsc(ContentStatus::badgeClass($wfStatus)); ?>"><?php echo $wfEsc(ContentStatus::label($wfStatus)); ?></span>
-            <?php if ($wfStatus === ContentStatus::PENDING && !$wfCanReview): ?>
+            <?php if ($approvalState !== null): ?>
+            <?php elseif (!$wfCanPublish && $wfStatus === ContentStatus::DRAFT && ApprovalStages::isActive($wfType)): ?>
+                <span class="form-hint d-block mt-1"><?php echo $wfEsc(ApprovalStages::text('panel_draft')); ?></span>
+            <?php elseif ($wfStatus === ContentStatus::PENDING && !$wfCanReview): ?>
                 <span class="form-hint d-block mt-1">Wartet auf die Freigabe durch <?php echo $wfSecondPerson ? 'eine zweite Person' : 'ein Konto mit Veröffentlichungsrecht'; ?>.</span>
             <?php elseif (!$wfCanPublish && $wfStatus === ContentStatus::DRAFT): ?>
                 <span class="form-hint d-block mt-1"><?php echo $wfSecondPerson ? 'Eigene Inhalte gibt eine zweite Person frei.' : 'Für die Veröffentlichung ist eine Freigabe nötig.'; ?></span>
             <?php endif; ?>
         </p>
 
+        <?php $releaseContent = ['type' => $wfType, 'id' => $wfId, 'locale' => '', 'offer' => $wfStatus !== ContentStatus::TRASH]; require __DIR__ . '/content-release-hint.php'; ?>
+        <?php if ($approvalState !== null): ?>
+            <?php $approvalControls = ['name' => 'workflow_action', 'form' => $wfFormId]; require __DIR__ . '/content-approval-progress.php'; ?>
+        <?php endif; ?>
         <div class="mb-2">
             <label class="form-label" for="<?php echo $wfEsc($wfCommentId); ?>">Kommentar</label>
             <textarea class="form-control" id="<?php echo $wfEsc($wfCommentId); ?>" name="workflow_comment" form="<?php echo $wfEsc($wfFormId); ?>" rows="2" maxlength="<?php echo ContentWorkflow::COMMENT_MAX; ?>" aria-describedby="<?php echo $wfEsc($wfCommentId); ?>Hint"></textarea>

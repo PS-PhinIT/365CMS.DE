@@ -25,9 +25,13 @@ namespace CMS\Services\ReusableBlocks;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\ContentEditPermission;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\EditorJs\EditorJsSanitizer;
 use CMS\Services\FeatureHooks\ReusableBlockHooks;
 
 if (!defined('ABSPATH')) {
@@ -50,6 +54,7 @@ final class ReusableBlockService
         'post' => ['table' => 'posts', 'edit' => '/admin/posts?action=edit&id=', 'label' => 'Beitrag'],
         'page' => ['table' => 'pages', 'edit' => '/admin/pages?action=edit&id=', 'label' => 'Seite'],
         'content_entry' => ['table' => 'content_entries', 'edit' => '/admin/content-entries?action=edit&id=', 'label' => 'Eintrag'],
+        'download' => ['table' => 'downloads_items', 'edit' => '/admin/downloads?action=edit&id=', 'label' => 'Download'],
         self::CONTENT_TYPE => ['table' => 'reusable_blocks', 'edit' => '/admin/reusable-blocks?action=edit&id=', 'label' => 'Vorlage'],
     ];
 
@@ -69,7 +74,7 @@ final class ReusableBlockService
     private string $prefix;
     /** @var \Closure(): int */
     private \Closure $clock;
-    /** @var \Closure(string): string Editor.js-JSON bereinigen */
+    /** @var \Closure(string, list<string>=): string Editor.js-JSON bereinigen, dazu die bisherigen Texte */
     private \Closure $sanitizer;
     /** @var \Closure(string): string Editor.js-JSON → HTML */
     private \Closure $renderer;
@@ -86,7 +91,7 @@ final class ReusableBlockService
         $this->db = $db ?? Database::instance();
         $this->prefix = $this->db->getPrefix();
         $this->clock = $clock ?? static fn (): int => time();
-        $this->sanitizer = $sanitizer ?? static fn (string $json): string => \CMS\Services\EditorJsService::getInstance()->sanitize($json);
+        $this->sanitizer = $sanitizer ?? static fn (string $json, array $known = []): string => EditorJsBlockIdentity::stripJson((new EditorJsSanitizer())->sanitizeKeeping($json, $known));
         $this->renderer = $renderer ?? static fn (string $json): string => \CMS\Services\EditorService::getInstance()->renderContent($json);
         $this->onChanged = $onChanged ?? \Closure::fromCallable([self::class, 'refreshLinkedContent']);
     }
@@ -448,6 +453,12 @@ final class ReusableBlockService
         if ($blockId <= 0) {
             return [];
         }
+        // Nach dem Update fehlen ältere Fundorte, bis der Index einmal neu aufgebaut ist (4.5.1).
+        try {
+            ReusableBlockHooks::ensureIndexed();
+        } catch (\Throwable $e) {
+            $this->logWarning('Nutzungsindex konnte nicht neu aufgebaut werden.', ['block_id' => $blockId, 'exception' => $e->getMessage()]);
+        }
         try {
             $rows = $this->db->get_results(
                 "SELECT content_type, content_id FROM {$this->prefix}reusable_block_usage WHERE block_id = ? ORDER BY content_type, content_id",
@@ -512,25 +523,47 @@ final class ReusableBlockService
     // ── Schreiben ───────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
+     * Texte beider Sprachen einer Vorlage oder Fassung (4.5.1).
+     *
+     * @param array<string,mixed> $block
+     * @return array{string, string}
+     */
+    public static function texts(array $block): array
+    {
+        return [(string) ($block['content'] ?? ''), (string) ($block['content_en'] ?? '')];
+    }
+
+    /**
      * Anlegen ($id = 0) oder Ändern. Vor einer Änderung wird der bisherige Stand als Revision gesichert.
      *
+     * @param list<string> $known weitere Texte, deren Blöcke ohne Plugin bleiben, etwa die einer Fassung (4.5.1); der bisherige Stand zählt immer
      * @return array{success: bool, id?: int, error?: string, message?: string}
      */
-    public function save(int $id, string $title, string $content, ?string $contentEn, int $userId): array
+    public function save(int $id, string $title, string $content, ?string $contentEn, int $userId, array $known = []): array
+    {
+        return ApprovalRunService::exclusiveTemplate(
+            fn (): array => $id > 0 ? $this->linkedContent($id) : [],
+            fn (): array => $this->write($id, $title, $content, $contentEn, $userId, $known)
+        );
+    }
+
+    /** @param list<string|null> $known @return array{success: bool, id?: int, error?: string, message?: string} */
+    private function write(int $id, string $title, string $content, ?string $contentEn, int $userId, array $known): array
     {
         $title = self::cleanTitle($title);
         if ($title === '') {
             return ['success' => false, 'error' => 'Bitte einen Titel angeben.'];
         }
-        $content = ($this->sanitizer)($content !== '' ? $content : '{"blocks":[]}');
-        $contentEn = $contentEn !== null && trim($contentEn) !== '' ? ($this->sanitizer)($contentEn) : null;
-        if ($contentEn !== null && !self::hasBlocks($contentEn)) {
-            $contentEn = null;
-        }
-
         $existing = $id > 0 ? $this->find($id) : null;
         if ($id > 0 && $existing === null) {
             return ['success' => false, 'error' => 'Die Vorlage existiert nicht mehr.'];
+        }
+        // Blöcke, deren Plugin gerade fehlt, bleiben wie bei Einträgen und Sprachfassungen (4.5.1).
+        $known = [...$known, ...self::texts($existing ?? [])];
+        $content = ($this->sanitizer)($content !== '' ? $content : '{"blocks":[]}', $known);
+        $contentEn = $contentEn !== null && trim($contentEn) !== '' ? ($this->sanitizer)($contentEn, $known) : null;
+        if ($contentEn !== null && !self::hasBlocks($contentEn)) {
+            $contentEn = null;
         }
 
         $included = array_values(array_unique(array_merge(self::extractBlockIds($content), self::extractBlockIds((string) $contentEn))));
@@ -575,6 +608,9 @@ final class ReusableBlockService
             return ['success' => false, 'error' => 'Die Vorlage konnte nicht gespeichert werden.'];
         }
 
+        if (!$sameText) {
+            ApprovalRunService::templateChanged($this->linkedContent($id), $userId);
+        }
         $this->fireHook('cms_reusable_block_saved', $id);
         $this->notifyChanged($id);
 
@@ -591,7 +627,7 @@ final class ReusableBlockService
             return ['success' => false, 'error' => 'Die Vorlage existiert nicht mehr.'];
         }
         $title = self::cleanTitle($block['title'] . ' (Kopie)');
-        $result = $this->save(0, $title, $block['content'], $block['content_en'], $userId);
+        $result = $this->save(0, $title, $block['content'], $block['content_en'], $userId, self::texts($block));
         if (!empty($result['success'])) {
             $result['message'] = 'Kopie angelegt.';
         }
@@ -606,6 +642,12 @@ final class ReusableBlockService
      * @return array{success: bool, error?: string, message?: string, needs_confirmation?: bool, usages?: list<array<string, mixed>>}
      */
     public function delete(int $id, bool $confirmed): array
+    {
+        return ApprovalRunService::exclusiveTemplate(fn (): array => $this->linkedContent($id), fn (): array => $this->remove($id, $confirmed));
+    }
+
+    /** @return array{success: bool, error?: string, message?: string, needs_confirmation?: bool, usages?: list<array<string, mixed>>} */
+    private function remove(int $id, bool $confirmed): array
     {
         if ($this->find($id) === null) {
             return ['success' => false, 'error' => 'Die Vorlage existiert nicht mehr.'];
@@ -635,6 +677,7 @@ final class ReusableBlockService
 
             return ['success' => false, 'error' => 'Die Vorlage konnte nicht gelöscht werden.'];
         }
+        ApprovalRunService::templateChanged($linked, ContentEditPermission::currentUserId());
         $this->fireHook('cms_reusable_block_deleted', $id);
         try {
             ($this->onChanged)($id, $linked);
@@ -698,7 +741,7 @@ final class ReusableBlockService
         if ($current === null) {
             return ['success' => false, 'error' => 'Die Vorlage existiert nicht mehr.'];
         }
-        $result = $this->save($blockId, (string) ($row->title ?: $current['title']), (string) $row->content, isset($row->content_en) ? (string) $row->content_en : null, $userId);
+        $result = $this->save($blockId, (string) ($row->title ?: $current['title']), (string) $row->content, isset($row->content_en) ? (string) $row->content_en : null, $userId, self::texts((array) $row));
         if (!empty($result['success'])) {
             $result['message'] = 'Fassung wiederhergestellt.';
         }
@@ -1068,7 +1111,7 @@ final class ReusableBlockService
     private static function bothLanguages(array $block): string
     {
         // Als Zeichenketten: Neu verschachtelt läge ein sehr tiefer Inhalt jenseits dessen, was sich wieder lesen lässt.
-        return (string) json_encode([$block['content'], (string) ($block['content_en'] ?? '')], JSON_INVALID_UTF8_SUBSTITUTE);
+        return (string) json_encode(self::texts($block), JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     public static function cleanTitle(string $title): string

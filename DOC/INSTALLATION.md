@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | INSTALLATION
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable | **Update:** 2026-12-14
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable | **Update:** 2026-12-14
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -417,10 +417,19 @@ ServerTokens Prod
 ServerSignature Off
 ```
 
-- The CMS sets the security headers per route (for example `X-Frame-Options: SAMEORIGIN` for the newsletter preview and the feed embed page, `Referrer-Policy: no-referrer` on pages with a token in the URL, a report-only CSP in debug mode). `.htaccess` only fills in missing values (`setifempty`). Do not add `Header always set` for `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` or `Cross-Origin-Resource-Policy` in the virtual host; it would replace these exceptions.
+- The CMS sets the security headers per route (for example `X-Frame-Options: SAMEORIGIN` for the newsletter preview and the feed embed page, `Referrer-Policy: no-referrer` on pages with a token in the URL, a report-only CSP in debug mode). `.htaccess` only fills in missing values (`setifempty` on Apache, a separate section for static files on LiteSpeed). Do not add `Header always set` for `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` or `Cross-Origin-Resource-Policy` in the virtual host; it would replace these exceptions.
 - Apache does not pass the `Authorization` header to PHP-FPM. The shipped `.htaccess` forwards it, so Bearer tokens of the REST API work; if `.htaccess` is not evaluated, use `CGIPassAuth On` in the `<Directory>` block.
 - If PHP-FPM runs as a different user than Apache, Apache must still be able to read the files the CMS writes into `uploads/`. The CMS writes `uploads/.htaccess` and public media with mode `644`; with `640` Apache answers every upload with 403.
 - `Header unset Server` in `.htaccess` cannot remove the server banner; `ServerTokens Prod` belongs in the server configuration.
+
+### LiteSpeed and OpenLiteSpeed
+
+LiteSpeed Enterprise (also used by hosters such as Hostinger) evaluates `.htaccess`, but not `Header setifempty`: up to 4.5.0 it sent a header named `setifempty` instead, and static files lacked `X-Frame-Options`, `Referrer-Policy`, CSP, HSTS and, outside `uploads/`, `Cross-Origin-Resource-Policy`. Since 4.5.1 `.htaccess` has separate sections for both servers.
+
+- The core update replaces `.htaccess` in the CMS root. If your file differs from the new one, the old one stays as `.htaccess.bak-<version>` next to it; copy your own rules (for example `RewriteBase` or redirects) into the new file, do not put the old file back.
+- If you deploy the files yourself and keep your own `.htaccess`, replace the section `# Security Headers` with the new one, or use *Website-Zustand → Webserver & .htaccess*: "Zurücksetzen" installs the shipped file, "Automatisch beheben" only removes the faulty header.
+- Then clear the server and CDN cache; cached answers keep the old headers. Check with `curl -I https://example.com/assets/css/admin.css`: no `setifempty`, one `X-Frame-Options`. A second `Content-Security-Policy: upgrade-insecure-requests` is not from the CMS; the hoster or CDN adds it.
+- OpenLiteSpeed only reads rewrite rules from `.htaccess`. Set the headers for static files in the WebAdmin (virtual host → *Context* → static context for `/assets/`, `/themes/`, `/plugins/`, `/uploads/` → *Header Operations*) with `set`, never for `/`, otherwise they replace the values of the CMS. The access rules for files that `.htaccess` blocks with `Require` or `FilesMatch` do not apply there either; use the live check under *Webserver & .htaccess*.
 
 ### Nginx
 
@@ -565,10 +574,19 @@ ServerTokens Prod
 ServerSignature Off
 ```
 
-- Das CMS setzt die Sicherheits-Header je Route (zum Beispiel `X-Frame-Options: SAMEORIGIN` für die Newsletter-Vorschau und die Einbettungsseite des Feed-Aggregators, `Referrer-Policy: no-referrer` auf Seiten mit Token in der URL, im Debug-Modus eine CSP nur als Report-Only). Die `.htaccess` ergänzt nur fehlende Werte (`setifempty`). Im VirtualHost deshalb kein `Header always set` für `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` oder `Cross-Origin-Resource-Policy` ergänzen, weil es diese Ausnahmen ersetzt.
+- Das CMS setzt die Sicherheits-Header je Route (zum Beispiel `X-Frame-Options: SAMEORIGIN` für die Newsletter-Vorschau und die Einbettungsseite des Feed-Aggregators, `Referrer-Policy: no-referrer` auf Seiten mit Token in der URL, im Debug-Modus eine CSP nur als Report-Only). Die `.htaccess` ergänzt nur fehlende Werte (unter Apache mit `setifempty`, unter LiteSpeed in einem eigenen Abschnitt für statische Dateien). Im VirtualHost deshalb kein `Header always set` für `X-Frame-Options`, `Content-Security-Policy`, `Referrer-Policy` oder `Cross-Origin-Resource-Policy` ergänzen, weil es diese Ausnahmen ersetzt.
 - Apache reicht den `Authorization`-Kopf nicht an PHP-FPM weiter. Die ausgelieferte `.htaccess` übernimmt das, damit Bearer-Token der REST-API ankommen; wird die `.htaccess` nicht ausgewertet, `CGIPassAuth On` im `<Directory>`-Block setzen.
 - Läuft PHP-FPM unter einem anderen Benutzer als Apache, muss Apache die Dateien lesen können, die das CMS in `uploads/` schreibt. Das CMS schreibt `uploads/.htaccess` und öffentliche Medien mit `644`; bei `640` beantwortet Apache jeden Upload mit 403.
 - `Header unset Server` in der `.htaccess` entfernt die Serverkennung nicht; `ServerTokens Prod` gehört in die Serverkonfiguration.
+
+### LiteSpeed und OpenLiteSpeed
+
+LiteSpeed Enterprise (auch bei Hostern wie Hostinger) wertet die `.htaccess` aus, kennt aber `Header setifempty` nicht: Bis 4.5.0 sendete der Server stattdessen eine Kopfzeile namens `setifempty`, und statischen Dateien fehlten `X-Frame-Options`, `Referrer-Policy`, CSP, HSTS und außerhalb von `uploads/` auch `Cross-Origin-Resource-Policy`. Seit 4.5.1 hat die `.htaccess` getrennte Abschnitte für beide Server.
+
+- Das Core-Update ersetzt die `.htaccess` im CMS-Hauptordner. Weicht deine Datei von der neuen ab, bleibt die alte als `.htaccess.bak-<Version>` daneben liegen; übernimm eigene Regeln (etwa `RewriteBase` oder Weiterleitungen) in die neue Datei und spiele die alte nicht zurück.
+- Spielst du die Dateien selbst ein und behältst deine `.htaccess`, ersetze den Abschnitt `# Security Headers` durch den neuen oder nutze *Website-Zustand → Webserver & .htaccess*: „Zurücksetzen“ spielt die mitgelieferte Datei ein, „Automatisch beheben“ entfernt nur die falsche Kopfzeile.
+- Danach den Cache von Server und CDN leeren; zwischengespeicherte Antworten behalten die alten Kopfzeilen. Prüfen mit `curl -I https://example.com/assets/css/admin.css`: kein `setifempty`, ein `X-Frame-Options`. Eine zweite Zeile `Content-Security-Policy: upgrade-insecure-requests` stammt nicht vom CMS, sondern von Hoster oder CDN.
+- OpenLiteSpeed liest aus der `.htaccess` nur Rewrite-Regeln. Kopfzeilen für statische Dateien gehören dort in den WebAdmin (virtueller Host → *Context* → statischer Kontext für `/assets/`, `/themes/`, `/plugins/`, `/uploads/` → *Header Operations*), jeweils mit `set` und nie für `/`, sonst ersetzen sie die Werte des CMS. Auch Sperren mit `Require` oder `FilesMatch` gelten dort nicht; die Live-Prüfung unter *Webserver & .htaccess* zeigt offene Ordner.
 
 ### Nginx
 
@@ -693,7 +711,7 @@ After configuration:
 2. 365CMS loads `CMS/config.php`
 3. The stub loads `CMS/config/app.php`
 4. `CMS\Bootstrap` detects mode (`web` / `admin` / `api` / `cli`) and initializes services and routing
-5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v31` since 4.5.0) if needed
+5. `CMS\Database` and `CMS\SchemaManager` create the base schema (`v32` since 4.5.1) if needed
 6. If you used the installer, the first admin account is created in the installer (step 5 of 6)
 
 Change the first admin password immediately after install.
@@ -710,7 +728,7 @@ Nach korrekter Konfiguration:
 2. 365CMS lädt `CMS/config.php`
 3. Der Stub lädt `CMS/config/app.php`
 4. `CMS\Bootstrap` erkennt den Modus (`web` / `admin` / `api` / `cli`) und initialisiert Services und Routing
-5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v31` seit 4.5.0) an
+5. `CMS\Database` und `CMS\SchemaManager` legen bei Bedarf das Basisschema (`v32` seit 4.5.1) an
 6. Beim Installer wird das erste Admin-Konto im Installer angelegt (Schritt 5 von 6)
 
 Das erste Admin-Passwort nach der Installation sofort ändern.
@@ -831,7 +849,7 @@ Check Apache rewrite or Nginx `try_files`, the web root, and `SITE_URL` (no typo
 
 ### Admin loads but features are missing
 
-Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v31` since 4.5.0).
+Typical causes: missing PHP extensions (`curl`, `zip`, `gd`), directories that are not writable (`cache`, `logs`, `backups`, `uploads`), or a schema that was not migrated to the current version (`v32` since 4.5.1).
 
 Further reading:
 
@@ -855,7 +873,7 @@ Apache-Rewrite bzw. Nginx-`try_files`, korrektes Webroot und `SITE_URL` prüfen 
 
 ### Admin lädt, aber Teilfunktionen fehlen
 
-Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v31` seit 4.5.0).
+Typische Ursachen: fehlende PHP-Erweiterungen (`curl`, `zip`, `gd`), nicht beschreibbare Verzeichnisse (`cache`, `logs`, `backups`, `uploads`) oder ein nicht auf den aktuellen Stand migriertes Schema (`v32` seit 4.5.1).
 
 Weiterführend:
 

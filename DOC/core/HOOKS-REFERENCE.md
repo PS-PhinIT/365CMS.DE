@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -209,6 +209,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | Datei im Theme | Ersetzt | Variablen |
 |---|---|---|
 | `member/widgets/newsletter.php` | `views/member/widgets/newsletter.php` | `$status` (aus `NewsletterMemberService::statusFor()`), `$csrfField`, `$actionUrl`, `$segments`, `$locales`, `$consentText`, `$notice`, `$returnTo` |
+| `newsletter/page.php`, `newsletter/action.php`, `newsletter/issue.php` | `views/newsletter/…` | `$newsletter` mit `locale`, `title` und den Werten der Seite; seit 4.5.1 auch `layout`, `structure`, `class` |
 | `member/partials/plugin-not-found.php` | `member/partials/plugin-not-found.php` | `$pluginErrorStatus` (403/404) |
 | `auth/showcase.php` | `views/auth/partials/showcase.php` | `$showcase` (aus `CmsAuthPageService::getShowcase()`, Rohwerte), `$pageType` (`login`/`register`), `$showcaseMode` (`cms`/`legacy`); im Modus `cms` lädt die Loginseite kein Theme-CSS, Stile daher als `<style nonce>` mitliefern |
 | `login.php`, `register.php` (Modus `legacy`) | – | zusätzlich `$showcase` |
@@ -235,6 +236,9 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_newsletter_subscriber_deleted` | Action | `int $subscriberId` | Abonnent endgültig gelöscht |
 | `cms_newsletter_campaign_started` | Action | `int $campaignId` | Kampagnenversand gestartet |
 | `cms_newsletter_campaign_sent` | Action | `int $campaignId` | alle Mails einer Kampagne verarbeitet |
+| `cms_newsletter_digest_posts` | Filter | `array $posts`, `array $config` | Seit 4.5.1: Beiträge einer Kampagne aus Beiträgen, in der Vorschau, beim Anlegen und beim Aktualisieren. Je Beitrag u. a. `id`, `title`, `url`, `excerpt`, `image`, `image_alt`, `date`, `category`, `views`, `locale`; ohne Titel oder Webadresse fällt ein Eintrag weg. Die Sichtbarkeit ist schon geprüft; wer Beiträge hinzufügt, prüft sie selbst |
+| `cms_newsletter_digest_html` | Filter | `string $html`, `array $posts`, `array $config` | Seit 4.5.1: HTML der Beitragsliste vor der Bereinigung (Profil `default`, keine Stile); die Textfassung ändert er nicht |
+| `cms_newsletter_layouts` | Filter | `array $layouts` | Seit 4.5.1: Layouts für Seiten und Mails des Newsletters, Schlüssel => `label`, `description`, `structure` (`klar`, `magazin`, `kompakt`, `brief`, `kontrast`), `css` (lokaler Pfad), `mail` (Breite, Schriften, Farben). Ungültige Angaben fallen weg, „Klar“ bleibt immer |
 | `cms_member_export_data` | Filter | `array $export`, `int $userId`, `string $email` | Selbstauskunft im Mitgliederbereich ergänzen (Formulare: `form_submissions`, Newsletter: `newsletter`) |
 | `cms_register_media_reference_extractors` | Action | `MediaUsageIndex $index` → `$index->register(MediaReferenceExtractor)`; weitere Inhaltsarten für den Verwendungsnachweis | Verwendungsindex |
 | `cms_after_form_save` | Action | `int $formId`; nach Anlegen oder Ändern eines Formulars, seit 4.5.1 auch nach Papierkorb und Wiederherstellen | Formulare |
@@ -320,6 +324,15 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_content_draft_approved` | Action | `string $type, int $id, string $locale, array $info`; seit 4.5.0: Arbeitsfassung freigegeben; läuft nach dem Veröffentlichen. `$info` enthält `user_id`, `version` und `submitted_by`, keinen Kommentar |
 | `cms_content_draft_returned` | Action | `string $type, int $id, string $locale, array $info`; seit 4.5.0: Arbeitsfassung zurückgegeben. `$info` enthält `user_id`, `version` und `submitted_by`, keinen Kommentar |
 | `cms_content_draft_withdrawn` | Action | `string $type, int $id, string $locale, array $info`; seit 4.5.0: Einreichung zurückgezogen, auch durch erneutes Speichern ohne Freigaberecht. `$info` enthält `user_id`, `version` und `submitted_by`, keinen Kommentar |
+| `cms_content_stage_approved` | Action | `string $type, int $id, string $locale, array $info`; seit 4.5.1: eine Freigabe in einer Freigabestufe zählt. `$type` ist `post`, `page` oder der Schlüssel des eigenen Inhaltstyps, `$locale` ist leer für Deutsch und Englisch. `$info` enthält `run_id`, `position`, `stage`, `approvals`, `min_approvals`, `completed` (Stufe damit abgeschlossen) und `user_id`, keinen Kommentar. Veröffentlicht die letzte Freigabe, laufen danach die Hooks des Veröffentlichens |
+| `cms_content_approval_restarted` | Action | `string $type, int $id, string $locale, array $info`; seit 4.5.1: Nach einer Änderung beginnt die Freigabe wieder bei Stufe 1. `$info` enthält `run_id`, `previous_run_id` und `user_id` (0 = das CMS selbst) |
+| `cms_content_note_created` | Action | `int $noteId, string $type, int $contentId, string $locale, int $parentId`; seit 4.5.1: Notiz oder Antwort im Editor angelegt (`$parentId` 0 = Notiz). `$locale` ist `de`, `en` oder eine weitere Sprache. Der Text ist intern und wird nicht übergeben |
+| `cms_content_note_resolved` | Action | `int $noteId, string $type, int $contentId, string $locale, int $userId`; seit 4.5.1: Notiz erledigt, `$userId` hat sie abgehakt. Wieder öffnen löst keinen Hook aus |
+| `cms_release_published` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist erschienen, einmal je Paket nach dem Commit. `$info` enthält `user_id`, `published_at` und `items` (Anzahl). Die Hooks der einzelnen Inhalte folgen danach |
+| `cms_release_failed` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist fehlgeschlagen, nichts ist erschienen. `$info` enthält `user_id`, `reasons` (Texte) und `scheduled_at` (leer, wenn jemand von Hand veröffentlicht hat) |
+| `cms_release_scheduled` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket hat einen Termin bekommen oder einen neuen. `$info` enthält `user_id`, `scheduled_at` und `previous` (bisheriger Termin oder leer), beide in der Zeitzone der Website |
+| `cms_release_reverted` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist zurückgenommen, einmal je Paket nach dem Commit. `$info` enthält `user_id`, `reverted_at` und `items` (Anzahl). Die Hooks der einzelnen Inhalte folgen danach |
+| `cms_release_preflight` | Filter | `array $reasons` (leer), `array $contents, int $releaseId, int $userId`; seit 4.5.1: Gründe gegen ein Release-Paket, bei jeder Prüfung und vor dem Schreiben. `$contents` ist eine Liste aus `item`, `type`, `id`, `locale` und `action` (`publish`, `unpublish`). Ergänze Einträge `['item' => $item, 'text' => '…']`, mit `item` 0 für das ganze Paket. Eine Ausnahme sperrt das Paket |
 | `cms_webhook_event` | Filter | `array<string,string> $events`; weitere Webhook-Ereignisse `bereich.aktion => Bezeichnung` |
 | `cms_payment_succeeded` | Action | `int $orderId, string $provider, array $event`; Bestellung per Anbieter-Webhook bezahlt; `$event['test_mode']` ist `true`, wenn der Testmodus der Zahlungen aktiv ist |
 | `cms_payment_failed` | Action | `int $orderId` (bei fehlgeschlagener Abo-Verlängerung seit 4.1.9 die letzte Bestellung des Abos, nur ohne Vorlage 0), `string $provider, array $event` (bei Verlängerungen mit `renewal => true`, `subscription_row_id`) |

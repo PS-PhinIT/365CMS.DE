@@ -12,6 +12,7 @@ namespace CMS\Services\Trash;
 
 use CMS\Database;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Types\ContentEntryService;
 use CMS\Services\Content\Types\ContentTypeDefinition;
@@ -94,6 +95,8 @@ final class EntryTrashProvider extends AbstractContentTrashProvider
             'content_workflow_events' => $this->deleteFrom('content_workflow_events', 'content_type = ? AND content_id = ?', [$this->type->key, $id]),
             'content_drafts' => ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->deleteEntity('content_entry', $id) : 0,
             'content_preview_links' => $this->deleteFrom('content_preview_links', 'content_type = ? AND content_id = ?', [$this->type->key, $id]),
+            // 4.5.1: Notizen, Freigabedurchläufe und Einträge in noch offenen Paketen
+            ...CollaborationData::deleteContent($this->db, $this->type->key, $id),
         ];
     }
 }

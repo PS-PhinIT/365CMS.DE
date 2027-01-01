@@ -25,10 +25,18 @@ $fdSourceNames = $feedsData['source_names'] ?? [];
     <?php if (($feedsData['subscriptions'] ?? []) === []) : ?>
         <div class="card-body text-secondary"><?= $feedsT('subscriptions.empty') ?></div>
     <?php else : ?>
+        <?php
+        $bulkBar = FeedAggregatorModule::subscriptionBulk();
+        $bulkUrl = FeedAggregatorModule::url(['section' => 'subscriptions']);
+        $bulkAction = 'bulk_subscriptions';
+        $csrfToken = $feedsCsrfToken;
+        require __DIR__ . '/../../partials/bulk-bar.php';
+        ?>
         <div class="table-responsive">
             <table class="table table-vcenter card-table">
                 <thead>
                     <tr>
+                        <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                         <th><?= $feedsT('subscriptions.member') ?></th>
                         <th><?= $feedsT('nav.sources') ?></th>
                         <th><?= $feedsT('subscriptions.plan') ?></th>
@@ -40,8 +48,9 @@ $fdSourceNames = $feedsData['source_names'] ?? [];
                     <?php foreach ($feedsData['subscriptions'] as $fdRow) :
                         $fdIds = LegacyNormalizer::idList($fdRow['source_ids'] ?? '[]');
                         $fdNames = array_map(static fn (int $id): string => (string) ($fdSourceNames[$id] ?? '#' . $id), $fdIds);
-                        $fdMember = trim((string) ($fdRow['display_name'] ?? '')) !== '' ? (string) $fdRow['display_name'] : (string) ($fdRow['username'] ?? ('#' . (int) $fdRow['user_id'])); ?>
+                        $fdMember = FeedAggregatorModule::memberName($fdRow); ?>
                         <tr>
+                            <td><?= $bulkBar->checkbox((string) (int) $fdRow['user_id'], $fdMember) ?></td>
                             <td>
                                 <?= $feedsEscape($fdMember) ?>
                                 <?php if ((int) $fdRow['is_active'] !== 1) : ?><span class="badge bg-secondary-lt ms-1"><?= $feedsT('digests.paused') ?></span><?php endif; ?>

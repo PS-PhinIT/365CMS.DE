@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Tabellen (Site Tables)
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/site-tables` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_tables`
 
 ## English (summary)
@@ -46,6 +46,8 @@ Reusable data tables are managed at `/admin/site-tables` (`CMS/admin/site-tables
 | Zeilen | 250 |
 | Zelle | 5000 Zeichen, eingeschränktes HTML (Links, Hervorhebungen) |
 | JSON-Payload | 100 000 Byte Spalten, 500 000 Byte Zeilen |
+
+**Spalten ohne Überschrift (seit 4.5.1):** Leere Spaltennamen speichert der Editor als Platzhalter „Spalte 1“, „Spalte 2“ und so weiter. Die Website, die Kartenansicht auf schmalen Bildschirmen und der öffentliche CSV-Export zeigen diese Platzhalter nicht. Hat keine Spalte eine eigene Überschrift, entfällt die Kopfzeile. Bei eingeschalteter Sortierung bleiben dort nur die Pfeile. Im JSON-Export stehen die Namen weiter, weil sie dort die Werte benennen.
 
 Eine zu lange Zelle lehnt das Speichern mit Zeile und Spalte ab; gekürzt wird nichts. Zur Prüfung auf fremde Änderungen siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten).
 

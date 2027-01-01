@@ -2,7 +2,7 @@
  * Browser-Test (Playwright/Chromium, ohne Datenbank): Core-Blöcke „Download“ und „Formular“ im Beitrags- und
  * Seiteneditor – Blockauswahl, Einfügen, Auswahl-Tab mit Filtern, Upload-Tab mit Kategorie und Eigenschaften,
  * vier Templates; Link-Eigenschaften (4.3.5): Hover, Tastatur, Touch, Auswahl-Leiste, KB-Editor, rel in allen
- * Textblöcken nach Speichern und Neuladen, Linkbeziehung für Button und Link-Karte.
+ * Textblöcken nach Speichern und Neuladen, Linkbeziehung für Button und Link-Karte; Kennungen der Blöcke und Spalten ohne Werkzeug (4.5.1).
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis:
  *   node TESTS/editorjs-blocks/browser/run.js [Verzeichnis für Screenshots]
@@ -932,6 +932,108 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         check(await page.locator('#editorjs [data-cms-block-rel="nofollow"]').count() === 0, 'neue Link-Karte: ohne nofollow');
         check(page.errors.length === 0, 'keine JavaScript-Fehler (Blöcke)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
         await page.close();
+
+        {
+            console.log('\n== Kennungen der Blöcke (4.5.1)');
+            const paragraph = (text, id) => Object.assign(id === undefined ? {} : { id: id }, { type: 'paragraph', data: { text: text } });
+            const foreign = (place, id) => Object.assign(id === undefined ? {} : { id: id }, { type: 'wetterPlugin', data: { ort: place } });
+            const columns = (id, ...cols) => ({ id: id, type: 'columns', data: { cols: cols.map((blocks) => ({ blocks: blocks })) } });
+            const url = (blocks, more) => '/editor?type=post' + (more || '') + '&content=' + encodeURIComponent(JSON.stringify({ time: 1, blocks: blocks }));
+            const kbUrl = (blocks, known) => '/kb?content=' + encodeURIComponent(JSON.stringify({ time: 1, blocks: blocks })) + (known ? '&known=' + encodeURIComponent(JSON.stringify(known)) : '');
+            const typeInto = async (target, index, text) => {
+                await target.locator('.ce-block [contenteditable="true"]').nth(index).click();
+                await target.keyboard.press('End');
+                await target.keyboard.type(text);
+                await target.waitForTimeout(500);
+            };
+            const fieldBlocks = (target, selector) => target.evaluate((name) => (JSON.parse(document.querySelector(name).value || '{}').blocks || []), selector);
+            const valid = /^[A-Za-z0-9_-]{6,32}$/;
+            const mixed = [
+                paragraph('Erster', 'kennung-01'), paragraph('Doppelt', 'kennung-01'), paragraph('Ungültig', '<b>'), paragraph('Ohne'),
+                { id: 'kennung-05', type: 'checklist', data: { items: [{ text: 'Punkt', checked: true }] } }, foreign('Köln', 'kennung-06'), columns('kennung-07', [paragraph('links', 'kennung-08')])
+            ];
+            page = await openLinkEditor(browser, base, url(mixed));
+            await typeInto(page, 0, ' Absatz');
+            let blocks = await fieldBlocks(page, '#contentInput');
+            const firstIds = blocks.map((block) => block.id);
+            check(blocks[0].data.text === 'Erster Absatz' && firstIds[0] === 'kennung-01' && firstIds[4] === 'kennung-05' && firstIds[5] === 'kennung-06' && firstIds[6] === 'kennung-07', 'vorhandene Kennungen bleiben, auch bei geändertem Text, umgewandelter Liste und fehlendem Plugin: ' + firstIds.join(', '));
+            check(blocks[6].data.cols[0].blocks[0].id === 'kennung-08', 'Kennung in einer Spalte bleibt');
+            check(new Set(firstIds).size === firstIds.length && firstIds.every((id) => valid.test(id)), 'doppelte, ungültige und fehlende Kennungen ersetzt');
+            check(JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('#editorjs .ce-block')).map((block) => block.dataset.id))) === JSON.stringify(firstIds), 'Editor und Formular nennen dieselben Kennungen');
+            // Blöcke teilen: Der erste Teil behält die Kennung.
+            await page.locator('#editorjs .ce-block [contenteditable="true"]').nth(0).click();
+            await page.keyboard.press('Home');
+            await page.keyboard.press('ArrowRight');
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(600);
+            blocks = await fieldBlocks(page, '#contentInput');
+            check(blocks.length === mixed.length + 1 && blocks[0].id === 'kennung-01' && blocks[0].data.text === 'E' && !firstIds.includes(blocks[1].id) && valid.test(blocks[1].id), 'geteilter Block: Kennung bleibt am ersten Teil');
+            check(page.errors.length === 0, 'keine JavaScript-Fehler (Kennungen)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+            await page.close();
+
+            page = await openLinkEditor(browser, base, url(mixed));
+            await typeInto(page, 0, ' anders');
+            check(JSON.stringify((await fieldBlocks(page, '#contentInput')).map((block) => block.id)) === JSON.stringify(firstIds), 'erneutes Öffnen desselben Textes ergibt dieselben Kennungen');
+            // Kopieren und Einfügen: neue Kennungen, auch in Spalten und bei einem fehlenden Plugin.
+            const pasteBlocks = (target, holder, list) => target.evaluate(([selector, payload]) => {
+                const data = new DataTransfer();
+                data.setData('text/plain', 'CMS_EDITORJS_BLOCKS_V1:' + JSON.stringify({ format: '365cms-editorjs-blocks', version: 1, blocks: payload }));
+                document.querySelector(selector + ' .ce-block [contenteditable="true"]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+            }, [holder, list]);
+            const notice = (target) => target.evaluate(() => Array.from(document.querySelectorAll('.cdx-notify')).map((entry) => entry.textContent).pop() || '');
+            await pasteBlocks(page, '#editorjs', [mixed[0], mixed[5], mixed[6]]);
+            await page.waitForTimeout(700);
+            blocks = await fieldBlocks(page, '#contentInput');
+            const pasted = blocks.slice(1, 4);
+            check(pasted.map((block) => block.type).join() === 'paragraph,wetterPlugin,columns' && pasted.every((block) => valid.test(block.id) && !firstIds.includes(block.id)), 'eingefügte Blöcke haben neue Kennungen');
+            check(pasted[2].data.cols[0].blocks[0].id === undefined, 'auch die in einer Spalte');
+            check(JSON.stringify(await page.evaluate(() => Array.from(document.querySelectorAll('#editorjs .ce-block')).map((block) => block.dataset.id))) === JSON.stringify(blocks.map((block) => block.id)), 'eingefügter Platzhalter trägt im Editor dieselbe Kennung wie im Formular');
+            await page.close();
+
+            page = await openLinkEditor(browser, base, url([paragraph('Deutsch', 'kennung-01'), columns('kennung-02', [paragraph('links', 'kennung-03')]), paragraph('Zwei')], '&en=1'));
+            await page.waitForSelector('#editorjsEn .codex-editor');
+            await page.click('#copyToEnglish');
+            await page.waitForFunction(() => document.querySelectorAll('#editorjsEn .ce-block').length === 3);
+            await page.waitForTimeout(400);
+            await typeInto(page.locator('#editorjs').page(), 0, ' eins');
+            await page.locator('#editorjsEn .ce-block [contenteditable="true"]').first().click();
+            await page.keyboard.press('End');
+            await page.keyboard.type(' copy');
+            await page.waitForTimeout(500);
+            const german = await fieldBlocks(page, '#contentInput');
+            const english = await fieldBlocks(page, '#contentInputEn');
+            check(english.length === 3 && english[0].data.text === 'Deutsch copy' && german[0].id === 'kennung-01', 'Englisch aus Deutsch kopiert');
+            check(english.every((block) => valid.test(block.id) && !german.some((other) => other.id === block.id)) && !JSON.stringify(english).includes('kennung-'), 'die Kopie hat eigene Kennungen');
+            check(page.errors.length === 0, 'keine JavaScript-Fehler (Kopie)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+            await page.close();
+
+            console.log('\n== Spalten ohne Werkzeug (A45-0-Z2-01, A45-0-Z2-02)');
+            page = await openLinkEditor(browser, base, kbUrl([paragraph('Anfang', 'kennung-01'), columns('kennung-02', [paragraph('links'), foreign('Köln')], [{ type: 'wetterPlugin', data: { text: 'Regen' } }]), foreign('Bonn', 'kennung-03')]), '#kbEditor');
+            await typeInto(page, 0, '!');
+            blocks = await fieldBlocks(page, '#kbContent');
+            check(blocks[1].type === 'columns' && blocks[1].id === 'kennung-02' && blocks[1].data.cols[0].blocks[0].data.text === 'links', 'Editor ohne unbekannte Blöcke: Spalten bleiben Spalten');
+            check(blocks[1].data.cols[0].blocks.length === 1 && blocks[1].data.cols[1].blocks[0].type === 'paragraph' && blocks[1].data.cols[1].blocks[0].data.text === 'Regen', 'vom Block eines fehlenden Plugins darin bleibt der Text, wie auf der obersten Ebene');
+            check(blocks[2].type === 'paragraph', 'auf der obersten Ebene wie bisher');
+            await pasteBlocks(page, '#kbEditor', [columns('kennung-09', [foreign('Ulm'), foreign('Jena'), paragraph('bleibt')])]);
+            await page.waitForTimeout(700);
+            blocks = await fieldBlocks(page, '#kbContent');
+            check(blocks[1].type === 'columns' && blocks[1].data.cols[0].blocks.length === 1, 'Spalte eingefügt, ohne die beiden Blöcke');
+            check(/2 Blöcke fehlen/.test(await notice(page)), 'die Meldung zählt beide: ' + await notice(page));
+            await page.close();
+
+            // Wie Einträge und Sprachfassungen: Bekannte Blöcke nimmt das Speichern an, andere nicht.
+            page = await openLinkEditor(browser, base, kbUrl([paragraph('Anfang', 'kennung-01'), foreign('Köln', 'kennung-02')], [foreign('Köln', 'kennung-02')]), '#kbEditor');
+            await pasteBlocks(page, '#kbEditor', [foreign('Ulm'), columns('kennung-09', [foreign('Köln'), foreign('Ulm'), columns('kennung-10', [{ type: 'wetterPlugin', data: { text: 'Schnee' } }])])]);
+            await page.waitForTimeout(700);
+            blocks = await fieldBlocks(page, '#kbContent');
+            const inside = blocks[1].data.cols[0].blocks;
+            check(blocks[1].type === 'columns' && inside.length === 2 && inside[0].type === 'wetterPlugin' && inside[0].data.ort === 'Köln', 'Spalte: der bekannte Block bleibt, der fremde entfällt');
+            check(inside[1].type === 'columns' && inside[1].data.cols[0].blocks[0].type === 'paragraph' && inside[1].data.cols[0].blocks[0].data.text === 'Schnee', 'in der tieferen Ebene bleibt der Text');
+            check(/3 Blöcke fehlen/.test(await notice(page)), 'die Meldung zählt alle Ebenen: ' + await notice(page));
+            check(blocks.some((block) => block.id === 'kennung-02' && block.type === 'wetterPlugin'), 'der vorhandene Block bleibt samt Kennung');
+            check(page.errors.length === 0, 'keine JavaScript-Fehler (Spalten)' + (page.errors.length ? ': ' + page.errors.join(' | ') : ''));
+            await page.close();
+        }
 
         console.log('\n== Layouts');
         page = await browser.newPage({ viewport: { width: 900, height: 1200 }, deviceScaleFactor: 2 });

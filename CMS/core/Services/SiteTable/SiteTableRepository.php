@@ -131,18 +131,33 @@ final class SiteTableRepository
      */
     public function getHubTableIdByDomain(string $domain): ?int
     {
-        $domain = $this->normalizeDomainHost($domain);
-        if ($domain === '') {
-            return null;
-        }
+        $domain = $this->assignedHubDomain($domain);
 
-        return $this->hubDomainMap()[$domain] ?? null;
+        return $domain === null ? null : $this->hubDomainMap()[$domain];
+    }
+
+    /**
+     * Eingetragene Hub-Domain zu einem Aufruf (4.5.1): zuerst genau dieser Name, sonst derselbe mit oder ohne `www.`. Wer nur
+     * `beispiel.de` einträgt, erreicht die Hub-Site damit auch unter `www.beispiel.de`. Für die Hauptdomain gilt das nicht: Ein
+     * eigens als Hub-Domain eingetragenes `www.haupt.de` macht `haupt.de` nicht zur Hub-Site.
+     */
+    private function assignedHubDomain(string $domain): ?string
+    {
+        $domain = $this->normalizeDomainHost($domain);
+        $map = $domain === '' ? [] : $this->hubDomainMap();
+        if (isset($map[$domain])) {
+            return $domain;
+        }
+        $variant = str_starts_with($domain, 'www.') ? substr($domain, 4) : 'www.' . $domain;
+        $mainHost = defined('SITE_URL') ? $this->normalizeDomainHost((string) SITE_URL) : '';
+
+        return isset($map[$variant]) && $domain !== $mainHost && $variant !== $mainHost ? $variant : null;
     }
 
     public function getHubTableByDomain(string $domain): ?array
     {
-        $domain = $this->normalizeDomainHost($domain);
-        $tableId = $domain !== '' ? ($this->hubDomainMap()[$domain] ?? null) : null;
+        $domain = $this->assignedHubDomain($domain);
+        $tableId = $domain !== null ? $this->hubDomainMap()[$domain] : null;
         if ($tableId === null) {
             return null;
         }

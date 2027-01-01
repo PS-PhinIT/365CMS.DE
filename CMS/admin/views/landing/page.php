@@ -6,483 +6,353 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * View: Landing Page – Tab-basierte Verwaltung
+ * Landingpage: Kopf, Inhalt mit Karten, Fuß, Gestaltung, Plugins und „Leeren“.
  *
- * @var array  $data
+ * Felder zeigen nur gespeicherte Werte. Was bei leerem Feld gilt, steht als Hinweis darunter, nie im Feld.
+ *
+ * @var array<string, mixed> $data
  * @var string $csrfToken
  * @var array|null $alert
  */
 
-$activeTab = (string) ($data['activeTab'] ?? 'header');
-$tabs = is_array($data['tabs'] ?? null) ? $data['tabs'] : [];
-$fieldValue = static fn (array $source, string $key, string $default = ''): string => htmlspecialchars((string) ($source[$key] ?? $default), ENT_QUOTES, 'UTF-8');
-$escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+$lpE = static fn (mixed $value): string => htmlspecialchars(is_scalar($value) ? (string) $value : '', ENT_QUOTES, 'UTF-8');
+$lpTab = (string) ($data['activeTab'] ?? 'header');
+$lpTabs = (array) ($data['tabs'] ?? []);
+$lpHome = (array) ($data['homepage'] ?? []) + ['theme' => '', 'state' => 'none', 'settings_url' => ''];
+$lpHidden = static fn (string $action, array $more = []): string => implode('', array_map(
+    static fn (string $name, mixed $value): string => '<input type="hidden" name="' . $lpE($name) . '" value="' . $lpE($value) . '">',
+    array_keys($fields = ['csrf_token' => $csrfToken, 'action' => $action, 'active_tab' => $lpTab] + $more),
+    $fields
+));
+/** Beschriftung, Feld und Hinweis; `$attributes` sind feste Attribute aus dieser Ansicht. */
+$lpInput = static function (string $name, string $label, mixed $value, string $hint = '', string $attributes = '', string $type = 'text') use ($lpE): string {
+    $id = 'landing-' . trim((string) preg_replace('/[^a-z0-9]+/i', '-', $name), '-');
+
+    return '<label class="form-label" for="' . $id . '">' . $lpE($label) . '</label>'
+        . '<input class="form-control" type="' . $type . '" id="' . $id . '" name="' . $lpE($name) . '" value="' . $lpE($value) . '"' . ($hint !== '' ? ' aria-describedby="' . $id . '-hint"' : '') . ($attributes !== '' ? ' ' . $attributes : '') . '>'
+        . ($hint !== '' ? '<div class="form-hint" id="' . $id . '-hint">' . $lpE($hint) . '</div>' : '');
+};
+$lpTextarea = static function (string $name, string $label, mixed $value, int $rows, string $hint = '') use ($lpE): string {
+    $id = 'landing-' . str_replace('_', '-', $name);
+
+    return '<label class="form-label" for="' . $id . '">' . $lpE($label) . '</label>'
+        . '<textarea class="form-control" id="' . $id . '" name="' . $lpE($name) . '" rows="' . $rows . '"' . ($hint !== '' ? ' aria-describedby="' . $id . '-hint"' : '') . '>' . $lpE($value) . '</textarea>'
+        . ($hint !== '' ? '<div class="form-hint" id="' . $id . '-hint">' . $lpE($hint) . '</div>' : '');
+};
 ?>
 
-<div class="container-xl">
-    <!-- Header -->
-    <div class="page-header d-flex align-items-center mb-4">
-        <div>
-            <h1 class="page-title">Landing Page</h1>
-            <div class="text-muted mt-1">Startseite konfigurieren</div>
+<div class="page-header d-print-none admin-redesign-header">
+    <div class="container-xl">
+        <div class="row g-2 align-items-center">
+            <div class="col">
+                <div class="page-pretitle">Design</div>
+                <h1 class="page-title">Landingpage</h1>
+            </div>
+            <?php if ($lpHome['state'] !== 'none'): ?>
+                <div class="col-auto ms-auto">
+                    <a class="btn" href="/" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i>Startseite ansehen</a>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
+</div>
 
-    <?php if (!empty($alert)): ?>
-        <?php $alertData = $alert; $alertMarginClass = 'mb-3'; require __DIR__ . '/../partials/flash-alert.php'; ?>
-    <?php endif; ?>
+<div class="page-body admin-redesign-page">
+    <div class="container-xl admin-redesign-shell">
+        <?php if (!empty($alert)): ?>
+            <?php $alertData = $alert; $alertMarginClass = 'mb-4'; require __DIR__ . '/../partials/flash-alert.php'; ?>
+        <?php endif; ?>
 
-    <!-- Tabs -->
-    <div class="card">
-        <div class="card-header">
-            <ul class="nav nav-tabs card-header-tabs">
-                <?php foreach ($tabs as $tabInfo): ?>
-                    <?php
-                    $tabKey = (string) ($tabInfo['key'] ?? 'header');
-                    $tabLabel = (string) ($tabInfo['label'] ?? ucfirst($tabKey));
-                    $tabUrl = (string) ($tabInfo['url'] ?? '/admin/landing-page');
-                    ?>
-                    <li class="nav-item">
-                        <a class="nav-link<?php echo $activeTab === $tabKey ? ' active' : ''; ?>"
-                           href="<?php echo htmlspecialchars($tabUrl, ENT_QUOTES, 'UTF-8'); ?>">
-                            <?php echo htmlspecialchars($tabLabel); ?>
-                        </a>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
+        <div class="alert <?= $lpHome['state'] === 'shown' ? 'alert-success' : 'alert-info' ?> mb-4" role="status">
+            <div>
+                <?php if ($lpHome['state'] === 'shown'): ?>
+                    Die Landingpage ist deine Startseite. Das Theme „<?= $lpE($lpHome['theme']) ?>“ gibt sie aus.
+                <?php elseif ($lpHome['state'] === 'off'): ?>
+                    Deine Startseite zeigt gerade Beiträge, nicht die Landingpage. Das änderst du in den
+                    <a href="<?= $lpE($lpHome['settings_url']) ?>">Einstellungen des Themes „<?= $lpE($lpHome['theme']) ?>“</a> unter „Startseiten-Modus“.
+                <?php elseif ($lpHome['state'] === 'theme'): ?>
+                    Das Theme „<?= $lpE($lpHome['theme']) ?>“ übernimmt Inhalte der Landingpage auf die Startseite. Welche Angaben es zeigt, legt das Theme fest.
+                <?php else: ?>
+                    Das Theme „<?= $lpE($lpHome['theme']) ?>“ gibt die Landingpage nicht aus. Was du hier einträgst, bleibt für einen Theme-Wechsel gespeichert.
+                <?php endif; ?>
+            </div>
         </div>
-        <div class="card-body">
-            <?php if ($activeTab === 'header'): ?>
+
+        <div class="card">
+            <div class="card-header">
+                <ul class="nav nav-tabs card-header-tabs flex-nowrap overflow-x-auto overflow-y-hidden">
+                    <?php foreach ($lpTabs as $lpKey => $lpLabel): ?>
+                        <li class="nav-item">
+                            <a class="nav-link<?= $lpTab === $lpKey ? ' active' : '' ?>"<?= $lpTab === $lpKey ? ' aria-current="page"' : '' ?> href="/admin/landing-page?tab=<?= $lpE($lpKey) ?>"><?= $lpE($lpLabel) ?></a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+
+            <?php if ($lpTab === 'header'): ?>
+                <?php $lpHeader = (array) ($data['header'] ?? []); ?>
+                <form method="post">
+                    <div class="card-body">
+                        <?= $lpHidden('save_header') ?>
+                        <div class="row g-3">
+                            <div class="col-md-8"><?= $lpInput('title', 'Titel', $lpHeader['title'], 'Leer: Name der Website.', 'maxlength="150"') ?></div>
+                            <div class="col-md-4"><?= $lpInput('badge_text', 'Abzeichen', $lpHeader['badge_text'], 'Kurzer Text am Titel. Leer: kein Abzeichen.', 'maxlength="60"') ?></div>
+                            <div class="col-12"><?= $lpInput('subtitle', 'Untertitel', $lpHeader['subtitle'], '', 'maxlength="200"') ?></div>
+                            <div class="col-12"><?= $lpTextarea('description', 'Beschreibung', $lpHeader['description'], 4, 'Einfaches HTML ist erlaubt, etwa für Absätze und Links.') ?></div>
+                            <div class="col-12"><?= $lpInput('bg_image', 'Hintergrundbild', $lpHeader['bg_image'], 'Adresse oder Pfad eines Bildes aus der Mediathek. Leer: nur der Farbverlauf.') ?></div>
+                        </div>
+
+                        <fieldset class="mt-4">
+                            <legend class="h3 mb-1">Schaltflächen</legend>
+                            <p class="text-secondary">Eine Schaltfläche erscheint, wenn Text und Adresse ausgefüllt sind. Interne Ziele beginnen mit „/“.</p>
+                            <?php foreach ($lpHeader['buttons'] as $lpIndex => $lpButton): ?>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-sm-5"><?= $lpInput("buttons[$lpIndex][text]", 'Text ' . ($lpIndex + 1), $lpButton['text'] ?? '', '', 'maxlength="40"') ?></div>
+                                    <div class="col-sm-7"><?= $lpInput("buttons[$lpIndex][url]", 'Adresse ' . ($lpIndex + 1), $lpButton['url'] ?? '', !empty($lpButton['moved']) ? 'Aus dem früheren Feld für GitHub oder GitLab. Nach dem Speichern steht die Schaltfläche auf der Startseite.' : '') ?></div>
+                                </div>
+                            <?php endforeach; ?>
+                        </fieldset>
+                    </div>
+                    <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+                </form>
+
+            <?php elseif ($lpTab === 'content'): ?>
+                <?php $lpContent = (array) ($data['content'] ?? []); $lpCards = (array) ($data['cards'] ?? []); ?>
+                <form method="post">
+                    <div class="card-body">
+                        <?= $lpHidden('save_content') ?>
+                        <div class="row g-3">
+                            <div class="col-md-8">
+                                <label class="form-label" for="landing-content-type">Was unter dem Kopf steht</label>
+                                <select class="form-select" id="landing-content-type" name="content_type" aria-describedby="landing-content-type-hint">
+                                    <?php foreach (['' => 'Standard', 'text' => 'Text', 'posts' => 'Neueste Beiträge'] as $lpValue => $lpLabel): ?>
+                                        <option value="<?= $lpE($lpValue) ?>"<?= $lpContent['content_type'] === $lpValue ? ' selected' : '' ?>><?= $lpE($lpLabel) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div class="form-hint" id="landing-content-type-hint">Standard: deine Karten. Ohne Karten oder Text stehen hier die neuesten Beiträge.</div>
+                            </div>
+                            <div class="col-md-4"><?= $lpInput('posts_count', 'Anzahl der Beiträge', $lpContent['posts_count'], 'Leer: 5.', 'min="1" max="50"', 'number') ?></div>
+                            <div class="col-12"><?= $lpTextarea('content_text', 'Text', $lpContent['content_text'], 6, 'Erscheint nur mit der Auswahl „Text“. Einfaches HTML ist erlaubt.') ?></div>
+                        </div>
+                    </div>
+                    <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+                </form>
+
+            <?php elseif ($lpTab === 'footer'): ?>
+                <?php $lpFooter = (array) ($data['footer'] ?? []); ?>
+                <form method="post">
+                    <div class="card-body">
+                        <?= $lpHidden('save_footer') ?>
+                        <label class="form-check form-switch mb-3">
+                            <input type="checkbox" name="show_footer" class="form-check-input" value="1" aria-describedby="landing-show-footer-hint"<?= $lpFooter['show_footer'] ? ' checked' : '' ?>>
+                            <span class="form-check-label">Fuß der Landingpage anzeigen</span>
+                            <span class="form-hint d-block" id="landing-show-footer-hint">Der Bereich steht über dem Fuß der Website. Ohne Inhalt erscheint er nicht.</span>
+                        </label>
+                        <div class="row g-3">
+                            <div class="col-12"><?= $lpTextarea('footer_content', 'Text', $lpFooter['content'], 5, 'Einfaches HTML ist erlaubt.') ?></div>
+                            <div class="col-sm-5"><?= $lpInput('footer_button_text', 'Text der Schaltfläche', $lpFooter['button_text'], '', 'maxlength="60"') ?></div>
+                            <div class="col-sm-7"><?= $lpInput('footer_button_url', 'Adresse der Schaltfläche', $lpFooter['button_url'], 'Die Schaltfläche erscheint nur mit Text und Adresse.') ?></div>
+                            <div class="col-12"><?= $lpInput('footer_copyright', 'Copyright', $lpFooter['copyright'], 'Aus {year} wird das laufende Jahr. Leer: keine Zeile.', 'maxlength="255"') ?></div>
+                        </div>
+                    </div>
+                    <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+                </form>
+
+            <?php elseif ($lpTab === 'design'): ?>
                 <?php
-                $header = $data['header'] ?? [];
+                $lpDesign = (array) ($data['design'] ?? []);
+                $lpGroups = [];
+                foreach (LandingPageModule::designFields() as $lpName => $lpField) {
+                    $lpGroups[$lpField['group']][$lpName] = $lpField;
+                }
                 ?>
                 <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                    <input type="hidden" name="action" value="save_header">
-                    <input type="hidden" name="active_tab" value="header">
-
-                    <div class="mb-3">
-                        <label for="fld-title" class="form-label">Titel</label>
-                        <input id="fld-title" type="text" name="title" class="form-control" value="<?php echo $fieldValue($header, 'title'); ?>">
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-subtitle" class="form-label">Untertitel</label>
-                        <input id="fld-subtitle" type="text" name="subtitle" class="form-control" value="<?php echo $fieldValue($header, 'subtitle'); ?>">
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-badge_text" class="form-label">Badge-Text</label>
-                        <input id="fld-badge_text" type="text" name="badge_text" class="form-control" value="<?php echo $fieldValue($header, 'badge_text'); ?>" maxlength="60">
-                        <div class="form-hint">Freier Text für das Hero-Badge, z. B. „Beta“, „Neu“ oder „v2.7“. Wenn das Feld leer bleibt, wird das Badge im Frontend ausgeblendet.</div>
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-description" class="form-label">Beschreibung</label>
-                        <textarea id="fld-description" name="description" class="form-control" rows="3"><?php echo $fieldValue($header, 'description'); ?></textarea>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <label for="fld-cta_text" class="form-label">CTA Button Text</label>
-                            <input id="fld-cta_text" type="text" name="cta_text" class="form-control" maxlength="40" value="<?php echo $fieldValue($header, 'cta_text'); ?>">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="fld-cta_url" class="form-label">CTA Button URL</label>
-                            <input id="fld-cta_url" type="text" name="cta_url" class="form-control" value="<?php echo $fieldValue($header, 'cta_url'); ?>">
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-bg_image" class="form-label">Hintergrundbild URL</label>
-                        <input id="fld-bg_image" type="text" name="bg_image" class="form-control" value="<?php echo $fieldValue($header, 'bg_image'); ?>">
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">Speichern</button>
-                </form>
-
-            <?php elseif ($activeTab === 'content'): ?>
-                <?php
-                $content  = $data['content'] ?? [];
-                $contentTypeOptions = is_array($data['contentTypeOptions'] ?? null) ? $data['contentTypeOptions'] : [];
-                $featureCards = is_array($data['featureCards'] ?? null) ? $data['featureCards'] : [];
-                ?>
-                <form method="post" class="mb-4">
-                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                    <input type="hidden" name="action" value="save_content">
-                    <input type="hidden" name="active_tab" value="content">
-
-                    <div class="mb-3">
-                        <label for="fld-content_type" class="form-label">Inhaltstyp</label>
-                        <select id="fld-content_type" name="content_type" class="form-select">
-                            <?php foreach ($contentTypeOptions as $option): ?>
-                                <option value="<?php echo $escape($option['value'] ?? ''); ?>" <?php echo !empty($option['selected']) ? 'selected' : ''; ?>><?php echo $escape($option['label'] ?? ''); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-content_text" class="form-label">Freitext-Inhalt</label>
-                        <textarea id="fld-content_text" name="content_text" class="form-control" rows="5" placeholder="Wird nur verwendet, wenn ‚Freitext-Bereich‘ ausgewählt ist."><?php echo htmlspecialchars($content['content_text'] ?? ''); ?></textarea>
-                    </div>
-                    <div class="mb-3">
-                        <label for="fld-posts_count" class="form-label">Anzahl Beiträge</label>
-                        <input id="fld-posts_count" type="number" name="posts_count" required min="1" max="50" class="form-control" value="<?php echo (int)($content['posts_count'] ?? 5); ?>">
-                        <div class="form-hint">Wird nur verwendet, wenn „Aktuelle Beiträge“ aktiv ist.</div>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">Content-Einstellungen speichern</button>
-                </form>
-
-                <hr class="my-4">
-                <h2 class="h3 mb-3">Features / Kacheln</h2>
-
-                <?php if (!empty($featureCards)): ?>
-                    <div class="row row-cards mb-3">
-                        <?php foreach ($featureCards as $feature): ?>
-                            <div class="col-md-4 mb-3">
-                                <div class="card">
-                                    <div class="card-body">
-                                        <div class="d-flex align-items-start gap-3">
-                                            <div class="fs-1 lh-1"><?php echo $escape($feature['icon'] ?? '🧩'); ?></div>
-                                            <div>
-                                                <h3 class="h4 mb-1"><?php echo $escape($feature['title'] ?? ''); ?></h3>
-                                                <p class="text-muted small mb-2"><?php echo $escape($feature['description'] ?? ''); ?></p>
-                                                <span class="badge bg-azure-lt">Reihenfolge <?php echo (int)($feature['sort_order'] ?? 0); ?></span>
-                                            </div>
+                    <div class="card-body">
+                        <?= $lpHidden('save_design') ?>
+                        <p class="text-secondary">Ein leeres Feld heißt: Es gilt der Standard. Farben schreibst du als # mit sechs Stellen.</p>
+                        <?php foreach ($lpGroups as $lpGroup => $lpFields): ?>
+                            <fieldset class="mb-4">
+                                <legend class="h3"><?= $lpE($lpGroup) ?></legend>
+                                <div class="row g-3">
+                                    <?php foreach ($lpFields as $lpName => $lpField): $lpId = 'landing-' . str_replace('_', '-', $lpName); ?>
+                                        <div class="col-sm-6 col-lg-4">
+                                            <?php if (isset($lpField['options'])): ?>
+                                                <label class="form-label" for="<?= $lpId ?>"><?= $lpE($lpField['label']) ?></label>
+                                                <select class="form-select" id="<?= $lpId ?>" name="<?= $lpE($lpName) ?>" aria-describedby="<?= $lpId ?>-hint">
+                                                    <option value="">Standard</option>
+                                                    <?php foreach ($lpField['options'] as $lpValue => $lpLabel): ?>
+                                                        <option value="<?= $lpE($lpValue) ?>"<?= $lpDesign[$lpName] === (string) $lpValue ? ' selected' : '' ?>><?= $lpE($lpLabel) ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                                <div class="form-hint" id="<?= $lpId ?>-hint">Standard: <?= $lpE($lpField['default']) ?>.</div>
+                                            <?php elseif (isset($lpField['max'])): ?>
+                                                <?= $lpInput($lpName, $lpField['label'], $lpDesign[$lpName], 'Leer: ' . $lpField['default'] . '. Höchstens ' . $lpField['max'] . '.', 'min="0" max="' . $lpField['max'] . '"', 'number') ?>
+                                            <?php else: ?>
+                                                <label class="form-label" for="<?= $lpId ?>"><?= $lpE($lpField['label']) ?></label>
+                                                <div class="d-flex gap-2">
+                                                    <input class="form-control" type="text" id="<?= $lpId ?>" name="<?= $lpE($lpName) ?>" value="<?= $lpE($lpDesign[$lpName]) ?>" maxlength="7" pattern="#[0-9a-fA-F]{6}" title="# und sechs Stellen aus 0 bis 9 und a bis f" spellcheck="false" autocomplete="off" data-color-field="<?= $lpE($lpField['label']) ?>" aria-describedby="<?= $lpId ?>-hint">
+                                                </div>
+                                                <div class="form-hint" id="<?= $lpId ?>-hint">Leer: <?= $lpE($lpField['default']) ?>.</div>
+                                            <?php endif; ?>
                                         </div>
-                                    </div>
-                                    <?php $featureId = (int) ($feature['id'] ?? 0); if ($featureId > 0): ?>
-                                    <details class="card-body border-top">
-                                        <summary>Bearbeiten</summary>
-                                        <form method="post" class="mt-3">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                                            <input type="hidden" name="action" value="save_feature">
-                                            <input type="hidden" name="active_tab" value="content">
-                                            <input type="hidden" name="feature_id" value="<?php echo $featureId; ?>">
-                                            <div class="mb-2">
-                                                <label class="form-label" for="featureTitle<?php echo $featureId; ?>">Titel</label>
-                                                <input id="featureTitle<?php echo $featureId; ?>" type="text" name="title" class="form-control" required maxlength="80" value="<?php echo $escape($feature['title'] ?? ''); ?>">
-                                            </div>
-                                            <div class="row g-2 mb-2">
-                                                <div class="col-6">
-                                                    <label class="form-label" for="featureIcon<?php echo $featureId; ?>">Icon</label>
-                                                    <input id="featureIcon<?php echo $featureId; ?>" type="text" name="icon" class="form-control" maxlength="16" value="<?php echo $escape($feature['icon'] ?? ''); ?>">
-                                                </div>
-                                                <div class="col-6">
-                                                    <label class="form-label" for="featureOrder<?php echo $featureId; ?>">Reihenfolge</label>
-                                                    <input id="featureOrder<?php echo $featureId; ?>" type="number" name="sort_order" class="form-control" required min="1" max="999" value="<?php echo (int) ($feature['sort_order'] ?? 1); ?>">
-                                                </div>
-                                            </div>
-                                            <div class="mb-3">
-                                                <label class="form-label" for="featureText<?php echo $featureId; ?>">Beschreibung</label>
-                                                <textarea id="featureText<?php echo $featureId; ?>" name="description" class="form-control" rows="3"><?php echo $escape($feature['description'] ?? ''); ?></textarea>
-                                            </div>
-                                            <button type="submit" class="btn btn-primary btn-sm">Feature speichern</button>
-                                        </form>
-                                    </details>
-                                    <?php endif; ?>
-                                    <div class="card-footer d-flex gap-2">
-                                            <form method="post" class="d-inline"
-                                                data-confirm-message="Feature wirklich löschen?"
-                                                data-confirm-title="Feature löschen"
-                                                data-confirm-confirm="Löschen"
-                                                data-confirm-cancel="Abbrechen">
-                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                                            <input type="hidden" name="action" value="delete_feature">
-                                            <input type="hidden" name="active_tab" value="content">
-                                            <input type="hidden" name="feature_id" value="<?php echo (int)($feature['id'] ?? 0); ?>">
-                                            <button type="submit" class="btn btn-outline-danger btn-sm" <?php echo !empty($feature['delete_disabled']) ? 'disabled' : ''; ?>>Löschen</button>
-                                        </form>
+                                    <?php endforeach; ?>
+                                </div>
+                            </fieldset>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="card-footer"><button type="submit" class="btn btn-primary">Speichern</button></div>
+                </form>
+
+            <?php elseif ($lpTab === 'plugins'): ?>
+                <div class="card-body border-bottom">
+                    <p class="mb-0">Ein Plugin kann einen Bereich der Landingpage ersetzen. Je Bereich gilt ein Plugin; eine neue Zuordnung löst die bisherige ab.</p>
+                </div>
+                <?php foreach ((array) ($data['pluginCards'] ?? []) as $lpPlugin): ?>
+                    <form method="post" class="card-body border-bottom">
+                        <?= $lpHidden('save_plugin', ['plugin_id' => $lpPlugin['id']]) ?>
+                        <h2 class="h3 mb-1"><?= $lpE($lpPlugin['title']) ?></h2>
+                        <?php if ($lpPlugin['description'] !== ''): ?><p class="text-secondary"><?= $lpE($lpPlugin['description']) ?></p><?php endif; ?>
+                        <?php if (!$lpPlugin['ready']): ?>
+                            <p class="mb-0">Das Plugin ist angemeldet, liefert aber keinen Inhalt für die Landingpage.</p>
+                        <?php else: ?>
+                            <fieldset class="mb-3">
+                                <legend class="form-label">Ersetzt</legend>
+                                <?php foreach ($lpPlugin['targets'] as $lpTarget): ?>
+                                    <label class="form-check">
+                                        <input type="checkbox" name="areas[]" class="form-check-input" value="<?= $lpE($lpTarget['slug']) ?>"<?= $lpTarget['assigned'] ? ' checked' : '' ?>>
+                                        <span class="form-check-label"><?= $lpE($lpTarget['label']) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </fieldset>
+                            <button type="submit" class="btn btn-primary">Speichern</button>
+                        <?php endif; ?>
+                    </form>
+                <?php endforeach; ?>
+
+            <?php elseif ($lpTab === 'reset'): ?>
+                <?php
+                $lpBackup = is_array($data['backup'] ?? null) ? $data['backup'] : null;
+                $lpPreview = (array) ($data['preview'] ?? []);
+                $lpDesignCount = (int) ($lpPreview['design'] ?? 0);
+                $lpContentCount = array_sum($lpPreview) - $lpDesignCount;
+                $lpParts = [];
+                foreach (['header' => ['ein Feld im Kopf', '%d Felder im Kopf'], 'cards' => ['eine Karte', '%d Karten'], 'content' => ['ein Feld im Inhalt', '%d Felder im Inhalt'], 'footer' => ['ein Feld im Fuß', '%d Felder im Fuß']] as $lpKey => [$lpOne, $lpMany]) {
+                    if (($lpPreview[$lpKey] ?? 0) > 0) {
+                        $lpParts[] = $lpPreview[$lpKey] === 1 ? $lpOne : sprintf($lpMany, $lpPreview[$lpKey]);
+                    }
+                }
+                ?>
+                <?php if ($lpBackup !== null): ?>
+                    <div class="card-body border-bottom">
+                        <h2 class="h3">Entferntes zurückholen</h2>
+                        <p><?= $lpBackup['reason'] === 'update'
+                            ? 'Das Datenbank-Update hat mitgelieferte Texte, Karten und Gestaltungswerte früherer Versionen entfernt, die du nie geändert hattest.'
+                            : 'Der letzte entfernte Inhalt ist noch gesichert.' ?>
+                            Stand <?= $lpE(date('d.m.Y, H:i', (int) strtotime($lpBackup['created_at']))) ?> Uhr, <?= $lpBackup['count'] === 1 ? 'eine Angabe' : (int) $lpBackup['count'] . ' Angaben' ?>.
+                            Felder, die du inzwischen neu ausgefüllt hast, bleiben. Das geht einmal.</p>
+                        <div class="d-flex flex-wrap gap-2">
+                            <form method="post"><?= $lpHidden('restore') ?><button type="submit" class="btn">Zurückholen</button></form>
+                            <form method="post"><?= $lpHidden('discard_backup') ?><button type="submit" class="btn btn-outline-danger">Sicherung löschen</button></form>
+                        </div>
+                    </div>
+                <?php endif; ?>
+                <form method="post" class="card-body">
+                    <?= $lpHidden('clear') ?>
+                    <?php if ($lpContentCount + $lpDesignCount === 0): ?>
+                        <p class="mb-0">Die Landingpage ist leer. Es gibt nichts zu entfernen.</p>
+                    <?php else: ?>
+                        <h2 class="h3">Landingpage leeren?</h2>
+                        <p><?= $lpParts === [] ? 'Inhalte sind keine gespeichert.' : 'Entfernt ' . ($lpContentCount === 1 ? 'wird ' : 'werden ') . $lpE(implode(', ', $lpParts)) . ', auch deine eigenen Eingaben.' ?>
+                            Vorher wird alles gesichert und lässt sich hier einmal zurückholen.<?= $lpBackup !== null ? ' Die vorhandene Sicherung wird dabei ersetzt.' : '' ?></p>
+                        <?php if ($lpDesignCount > 0): ?>
+                            <label class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" name="with_design" value="1"<?= $lpContentCount === 0 ? ' required' : '' ?>>
+                                <span class="form-check-label">Auch die Gestaltung entfernen (<?= $lpDesignCount === 1 ? 'eine Angabe' : $lpDesignCount . ' Angaben' ?>)</span>
+                            </label>
+                        <?php endif; ?>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" class="btn btn-danger">Landingpage leeren</button>
+                            <a class="btn" href="/admin/landing-page">Abbrechen</a>
+                        </div>
+                    <?php endif; ?>
+                </form>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($lpTab === 'content'): ?>
+            <?php
+            // Dasselbe Formular für neue und vorhandene Karten.
+            $lpCardForm = static function (array $card) use ($lpE, $lpHidden): void {
+                $id = (int) ($card['id'] ?? 0);
+                $field = 'landing-card-' . $id;
+                ?>
+                <form method="post" class="mt-3">
+                    <?= $lpHidden('save_feature', $id > 0 ? ['feature_id' => $id] : []) ?>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label required" for="<?= $field ?>-title">Titel</label>
+                            <input class="form-control" type="text" id="<?= $field ?>-title" name="title" required maxlength="80" value="<?= $lpE($card['title'] ?? '') ?>">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label" for="<?= $field ?>-icon">Symbol</label>
+                            <input class="form-control" type="text" id="<?= $field ?>-icon" name="icon" maxlength="16" value="<?= $lpE($card['icon'] ?? '') ?>" aria-describedby="<?= $field ?>-icon-hint">
+                            <div class="form-hint" id="<?= $field ?>-icon-hint">Ein Zeichen. Leer: keins.</div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label" for="<?= $field ?>-order">Reihenfolge</label>
+                            <input class="form-control" type="number" id="<?= $field ?>-order" name="sort_order" min="1" max="999" value="<?= $lpE($card['sort_order'] ?? '') ?>" aria-describedby="<?= $field ?>-order-hint">
+                            <div class="form-hint" id="<?= $field ?>-order-hint"><?= $id > 0 ? 'Leer: bleibt.' : 'Leer: ans Ende.' ?></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="<?= $field ?>-text">Beschreibung</label>
+                            <textarea class="form-control" id="<?= $field ?>-text" name="description" rows="3" maxlength="500"><?= $lpE($card['description'] ?? '') ?></textarea>
+                        </div>
+                        <div class="col-12"><button type="submit" class="btn btn-primary"><?= $id > 0 ? 'Karte speichern' : 'Karte anlegen' ?></button></div>
+                    </div>
+                </form>
+                <?php
+            };
+            ?>
+            <div class="card mt-4">
+                <div class="card-header"><h2 class="card-title">Karten</h2></div>
+                <?php if ($lpCards === []): ?>
+                    <div class="card-body"><p class="text-secondary mb-0">Noch keine Karten.</p></div>
+                <?php else: ?>
+                    <?php
+                    $bulkBar = $data['bulk'];
+                    $bulkUrl = '/admin/landing-page';
+                    $bulkAll = '';
+                    require __DIR__ . '/../partials/bulk-bar.php';
+                    ?>
+                    <div class="list-group list-group-flush">
+                        <?php foreach ($lpCards as $lpCard): $lpCardId = (int) $lpCard['id']; $lpCardName = $lpCard['title'] !== '' ? $lpCard['title'] : 'Karte ohne Titel'; ?>
+                            <div class="list-group-item">
+                                <div class="d-flex gap-3">
+                                    <div><?= $bulkBar->checkbox((string) $lpCardId, $lpCardName) ?></div>
+                                    <div class="flex-fill text-break">
+                                        <h3 class="h4 mb-1"><?= $lpE(trim($lpCard['icon'] . ' ' . $lpCardName)) ?></h3>
+                                        <?php if (trim(strip_tags($lpCard['description'])) !== ''): ?><p class="text-secondary mb-2"><?= $lpE(strip_tags($lpCard['description'])) ?></p><?php endif; ?>
+                                        <details>
+                                            <summary>Bearbeiten</summary>
+                                            <?php $lpCardForm($lpCard); ?>
+                                            <form method="post" class="mt-3" data-confirm-title="Karte löschen?" data-confirm-message="<?= $lpE('„' . $lpCardName . '“ wird gelöscht. Das lässt sich nicht rückgängig machen.') ?>" data-confirm-text="Löschen" data-confirm-class="btn-danger">
+                                                <?= $lpHidden('delete_feature', ['feature_id' => $lpCardId]) ?>
+                                                <button type="submit" class="btn btn-outline-danger btn-sm">Karte löschen</button>
+                                            </form>
+                                        </details>
                                     </div>
                                 </div>
                             </div>
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
-
-                <div class="card bg-light">
-                    <div class="card-header"><h3 class="card-title">Neues Feature hinzufügen</h3></div>
-                    <div class="card-body">
-                        <form method="post">
-                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                            <input type="hidden" name="action" value="save_feature">
-                            <input type="hidden" name="active_tab" value="content">
-                            <div class="row">
-                                <div class="col-md-4 mb-3">
-                                    <label for="landing-feature-title" class="form-label">Titel</label>
-                                    <input id="landing-feature-title" type="text" name="title" class="form-control" required>
-                                </div>
-                                <div class="col-md-4 mb-3">
-                                    <label for="fld-icon" class="form-label">Icon (CSS-Klasse)</label>
-                                    <input id="fld-icon" type="text" name="icon" class="form-control" placeholder="z.B. icon-star">
-                                </div>
-                                <div class="col-md-4 mb-3">
-                                    <label for="fld-sort_order" class="form-label">Reihenfolge</label>
-                                    <input id="fld-sort_order" type="number" name="sort_order" class="form-control" required value="0">
-                                </div>
-                            </div>
-                            <div class="mb-3">
-                                <label for="landing-feature-description" class="form-label">Beschreibung</label>
-                                <textarea id="landing-feature-description" name="description" class="form-control" rows="2"></textarea>
-                            </div>
-                            <button type="submit" class="btn btn-primary btn-sm">Feature hinzufügen</button>
-                        </form>
-                    </div>
+                <div class="card-body<?= $lpCards === [] ? '' : ' border-top' ?>">
+                    <details>
+                        <summary class="btn"><?= $lpCards === [] ? 'Erste Karte anlegen' : 'Karte hinzufügen' ?></summary>
+                        <?php $lpCardForm([]); ?>
+                    </details>
                 </div>
-
-            <?php elseif ($activeTab === 'footer'): ?>
-                <?php
-                $footer = $data['footer'] ?? [];
-                ?>
-                <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                    <input type="hidden" name="action" value="save_footer">
-                    <input type="hidden" name="active_tab" value="footer">
-
-                    <div class="mb-3">
-                        <label class="form-check form-switch">
-                            <input type="checkbox" name="show_footer" class="form-check-input" value="1" <?php echo !empty($footer['show_footer']) ? 'checked' : ''; ?>>
-                            <span class="form-check-label">Landing-Footer anzeigen</span>
-                        </label>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="fld-footer_content" class="form-label">Footer-Inhalt</label>
-                        <textarea id="fld-footer_content" name="footer_content" class="form-control" rows="5"><?php echo htmlspecialchars($footer['content'] ?? ''); ?></textarea>
-                        <div class="form-hint">Kurzer CTA oder Zusammenfassung der wichtigsten 365CMS-Features.</div>
-                    </div>
-
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <label for="fld-footer_button_text" class="form-label">Button-Text</label>
-                            <input id="fld-footer_button_text" type="text" name="footer_button_text" class="form-control" value="<?php echo $fieldValue($footer, 'button_text'); ?>">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="fld-footer_button_url" class="form-label">Button-URL</label>
-                            <input id="fld-footer_button_url" type="text" name="footer_button_url" class="form-control" value="<?php echo $fieldValue($footer, 'button_url'); ?>">
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="fld-footer_copyright" class="form-label">Copyright-Text</label>
-                        <input id="fld-footer_copyright" type="text" name="footer_copyright" class="form-control" value="<?php echo $fieldValue($footer, 'copyright'); ?>">
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">Speichern</button>
-                </form>
-
-            <?php elseif ($activeTab === 'design'): ?>
-                <?php
-                $design = $data['design'] ?? [];
-                $colors = $data['colors'] ?? [];
-                ?>
-                <form method="post">
-                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                    <input type="hidden" name="action" value="save_design">
-                    <input type="hidden" name="active_tab" value="design">
-
-                    <h2 class="h4 mb-3">Landing-Farben</h2>
-                    <div class="row mb-4">
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-hero_gradient_start" class="form-label">Hero-Verlauf Start</label>
-                            <input id="fld-hero_gradient_start" type="color" name="hero_gradient_start" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['hero_gradient_start'] ?? '#1e293b'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-hero_gradient_end" class="form-label">Hero-Verlauf Ende</label>
-                            <input id="fld-hero_gradient_end" type="color" name="hero_gradient_end" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['hero_gradient_end'] ?? '#0f172a'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-hero_border" class="form-label">Hero-Rand</label>
-                            <input id="fld-hero_border" type="color" name="hero_border" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['hero_border'] ?? '#3b82f6'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-hero_text" class="form-label">Hero-Text</label>
-                            <input id="fld-hero_text" type="color" name="hero_text" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['hero_text'] ?? '#ffffff'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-features_bg" class="form-label">Kachel-Bereich</label>
-                            <input id="fld-features_bg" type="color" name="features_bg" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['features_bg'] ?? '#f8fafc'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-feature_card_bg" class="form-label">Kachel-Hintergrund</label>
-                            <input id="fld-feature_card_bg" type="color" name="feature_card_bg" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['feature_card_bg'] ?? '#ffffff'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-feature_card_hover" class="form-label">Kachel-Hover</label>
-                            <input id="fld-feature_card_hover" type="color" name="feature_card_hover" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['feature_card_hover'] ?? '#3b82f6'); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-primary_button" class="form-label">Primärer Button</label>
-                            <input id="fld-primary_button" type="color" name="primary_button" class="form-control form-control-color" value="<?php echo htmlspecialchars($colors['primary_button'] ?? '#3b82f6'); ?>">
-                        </div>
-                    </div>
-
-                    <h2 class="h4 mb-3">Layout & Karten</h2>
-                    <div class="row mb-4">
-                        <div class="col-md-6">
-                            <label for="fld-card_icon_layout" class="form-label">Icon-Ausrichtung</label>
-                            <select id="fld-card_icon_layout" name="card_icon_layout" class="form-select">
-                                <option value="top" <?php echo ($design['card_icon_layout'] ?? 'top') === 'top' ? 'selected' : ''; ?>>Oben</option>
-                                <option value="left" <?php echo ($design['card_icon_layout'] ?? '') === 'left' ? 'selected' : ''; ?>>Links</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="fld-feature_columns" class="form-label">Feature-Spalten</label>
-                            <select id="fld-feature_columns" name="feature_columns" class="form-select">
-                                <option value="auto" <?php echo ($design['feature_columns'] ?? 'auto') === 'auto' ? 'selected' : ''; ?>>Automatisch responsiv</option>
-                                <option value="2" <?php echo ($design['feature_columns'] ?? '') === '2' ? 'selected' : ''; ?>>2 Spalten</option>
-                                <option value="3" <?php echo ($design['feature_columns'] ?? '') === '3' ? 'selected' : ''; ?>>3 Spalten</option>
-                                <option value="4" <?php echo ($design['feature_columns'] ?? '') === '4' ? 'selected' : ''; ?>>4 Spalten</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="row mb-4">
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-card_border_radius" class="form-label">Kartenradius</label>
-                            <input id="fld-card_border_radius" type="number" name="card_border_radius" required min="0" max="48" class="form-control" value="<?php echo (int)($design['card_border_radius'] ?? 18); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-button_border_radius" class="form-label">Button-Radius</label>
-                            <input id="fld-button_border_radius" type="number" name="button_border_radius" required min="0" max="50" class="form-control" value="<?php echo (int)($design['button_border_radius'] ?? 12); ?>">
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-card_border_width" class="form-label">Kartenrand</label>
-                            <select id="fld-card_border_width" name="card_border_width" class="form-select">
-                                <option value="0" <?php echo ($design['card_border_width'] ?? '1px') === '0' ? 'selected' : ''; ?>>Kein Rand</option>
-                                <option value="1px" <?php echo ($design['card_border_width'] ?? '1px') === '1px' ? 'selected' : ''; ?>>1px</option>
-                                <option value="2px" <?php echo ($design['card_border_width'] ?? '') === '2px' ? 'selected' : ''; ?>>2px</option>
-                                <option value="3px" <?php echo ($design['card_border_width'] ?? '') === '3px' ? 'selected' : ''; ?>>3px</option>
-                            </select>
-                        </div>
-                        <div class="col-md-3 mb-3">
-                            <label for="fld-card_shadow" class="form-label">Karten-Schatten</label>
-                            <select id="fld-card_shadow" name="card_shadow" class="form-select">
-                                <option value="none" <?php echo ($design['card_shadow'] ?? 'md') === 'none' ? 'selected' : ''; ?>>Keiner</option>
-                                <option value="sm" <?php echo ($design['card_shadow'] ?? '') === 'sm' ? 'selected' : ''; ?>>Klein</option>
-                                <option value="md" <?php echo ($design['card_shadow'] ?? 'md') === 'md' ? 'selected' : ''; ?>>Mittel</option>
-                                <option value="lg" <?php echo ($design['card_shadow'] ?? '') === 'lg' ? 'selected' : ''; ?>>Groß</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="row mb-4">
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-card_border_color" class="form-label">Karten-Randfarbe</label>
-                            <input id="fld-card_border_color" type="color" name="card_border_color" class="form-control form-control-color" value="<?php echo htmlspecialchars($design['card_border_color'] ?? '#e2e8f0'); ?>">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-footer_bg" class="form-label">Footer-Hintergrund</label>
-                            <input id="fld-footer_bg" type="color" name="footer_bg" class="form-control form-control-color" value="<?php echo htmlspecialchars($design['footer_bg'] ?? '#0f172a'); ?>">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-footer_text_color" class="form-label">Footer-Textfarbe</label>
-                            <input id="fld-footer_text_color" type="color" name="footer_text_color" class="form-control form-control-color" value="<?php echo htmlspecialchars($design['footer_text_color'] ?? '#cbd5e1'); ?>">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-content_section_bg" class="form-label">Content-Hintergrund</label>
-                            <input id="fld-content_section_bg" type="color" name="content_section_bg" class="form-control form-control-color" value="<?php echo htmlspecialchars($design['content_section_bg'] ?? '#ffffff'); ?>">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-hero_padding" class="form-label">Hero-Padding</label>
-                            <select id="fld-hero_padding" name="hero_padding" class="form-select">
-                                <option value="sm" <?php echo ($design['hero_padding'] ?? 'md') === 'sm' ? 'selected' : ''; ?>>Klein</option>
-                                <option value="md" <?php echo ($design['hero_padding'] ?? 'md') === 'md' ? 'selected' : ''; ?>>Mittel</option>
-                                <option value="lg" <?php echo ($design['hero_padding'] ?? '') === 'lg' ? 'selected' : ''; ?>>Groß</option>
-                                <option value="xl" <?php echo ($design['hero_padding'] ?? '') === 'xl' ? 'selected' : ''; ?>>XL</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label for="fld-feature_padding" class="form-label">Feature-Padding</label>
-                            <select id="fld-feature_padding" name="feature_padding" class="form-select">
-                                <option value="sm" <?php echo ($design['feature_padding'] ?? 'md') === 'sm' ? 'selected' : ''; ?>>Klein</option>
-                                <option value="md" <?php echo ($design['feature_padding'] ?? 'md') === 'md' ? 'selected' : ''; ?>>Mittel</option>
-                                <option value="lg" <?php echo ($design['feature_padding'] ?? '') === 'lg' ? 'selected' : ''; ?>>Groß</option>
-                                <option value="xl" <?php echo ($design['feature_padding'] ?? '') === 'xl' ? 'selected' : ''; ?>>XL</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">Speichern</button>
-                </form>
-
-            <?php elseif ($activeTab === 'plugins'): ?>
-                <?php
-                $pluginCards = is_array($data['pluginCards'] ?? null) ? $data['pluginCards'] : [];
-                ?>
-
-                <?php if (empty($pluginCards)): ?>
-                    <div class="text-center py-5 text-muted">
-                        <p>Keine Plugins haben Landing-Page-Bereiche registriert.</p>
-                    </div>
-                <?php else: ?>
-                    <?php foreach ($pluginCards as $plugin): ?>
-                        <div class="card mb-3">
-                            <div class="card-header">
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <h2 class="card-title mb-0"><?php echo $escape($plugin['title'] ?? $plugin['id'] ?? ''); ?></h2>
-                                    <?php if (!empty($plugin['version'])): ?>
-                                        <span class="badge bg-azure-lt">v<?php echo $escape($plugin['version']); ?></span>
-                                    <?php endif; ?>
-                                    <?php if (!empty($plugin['author'])): ?>
-                                        <span class="text-muted small">von <?php echo $escape($plugin['author']); ?></span>
-                                    <?php endif; ?>
-                                </div>
-                            </div>
-                            <div class="card-body">
-                                <?php if (!empty($plugin['description'])): ?>
-                                    <p class="text-muted mb-3"><?php echo $escape($plugin['description']); ?></p>
-                                <?php endif; ?>
-                                <?php if (!empty($plugin['targets'])): ?>
-                                    <div class="mb-3 d-flex flex-wrap gap-2">
-                                        <?php foreach ((array)($plugin['targets'] ?? []) as $target): ?>
-                                            <span class="badge <?php echo !empty($target['assigned']) ? 'bg-primary-lt text-primary' : 'bg-secondary-lt'; ?>">
-                                                <?php echo $escape($target['label'] ?? ''); ?>
-                                            </span>
-                                        <?php endforeach; ?>
-                                    </div>
-                                <?php endif; ?>
-                                <div class="mb-3 small text-muted">
-                                    <?php if (!empty($plugin['assigned_labels'])): ?>
-                                        Aktiv in: <?php echo $escape(implode(', ', (array)($plugin['assigned_labels'] ?? []))); ?>
-                                    <?php else: ?>
-                                        Aktuell ist dieses Plugin keinem Landing-Bereich zugewiesen.
-                                    <?php endif; ?>
-                                </div>
-                                <?php if (empty($plugin['has_render_callback'])): ?>
-                                    <div class="alert alert-warning" role="alert">
-                                        Dieses Plugin ist zwar registriert, liefert aber noch keinen renderbaren Landing-Block. Eine Bereichs-Zuweisung bleibt deshalb deaktiviert, bis ein `render_callback` vorhanden ist.
-                                    </div>
-                                <?php endif; ?>
-                                <form method="post">
-                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
-                                    <input type="hidden" name="action" value="save_plugin">
-                                    <input type="hidden" name="active_tab" value="plugins">
-                                    <input type="hidden" name="plugin_id" value="<?php echo $escape($plugin['id'] ?? ''); ?>">
-
-                                    <div class="mb-3">
-                                        <label class="form-label">Landing-Bereiche</label>
-                                        <div class="d-flex flex-column gap-2">
-                                            <?php foreach ((array)($plugin['targets'] ?? []) as $target): ?>
-                                                <label class="form-check">
-                                                    <input type="checkbox"
-                                                           name="areas[]"
-                                                           class="form-check-input"
-                                                           value="<?php echo $escape($target['slug'] ?? ''); ?>"
-                                                           <?php echo !empty($target['assigned']) ? 'checked' : ''; ?>
-                                                           <?php echo empty($plugin['has_render_callback']) ? 'disabled' : ''; ?>>
-                                                    <span class="form-check-label">
-                                                        <?php echo $escape($target['label'] ?? ''); ?>
-                                                    </span>
-                                                </label>
-                                            <?php endforeach; ?>
-                                        </div>
-                                        <div class="form-hint mt-2">Pro Landing-Bereich ist genau ein aktives Plugin möglich. Eine neue Zuweisung ersetzt die bisherige Belegung dieses Bereichs.</div>
-                                    </div>
-
-                                    <button type="submit" class="btn btn-primary btn-sm" <?php echo empty($plugin['has_render_callback']) ? 'disabled' : ''; ?>>Zuweisung speichern</button>
-                                </form>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
-
-            <?php endif; ?>
-        </div>
+            </div>
+        <?php endif; ?>
     </div>
 </div>

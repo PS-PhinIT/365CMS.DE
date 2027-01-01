@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\ThemeManager;
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Http\Client as HttpClient;
 use CMS\Logger;
 use CMS\Services\ErrorReportService;
@@ -239,6 +240,7 @@ class FontManagerModule
             'fontStacks'    => $allStacks,
             'customFonts'   => $customFonts,
             'customFontRows' => $customFontRows,
+            'bulk'          => self::bulkAction(),
             'headingFont'   => $settings['font_heading'] ?? 'system-ui',
             'bodyFont'      => $settings['font_body'] ?? 'system-ui',
             'useLocalFonts' => $useLocalFonts,
@@ -771,6 +773,35 @@ class FontManagerModule
         )));
 
         return $result;
+    }
+
+    /** 4.5.1: Mehrfachauswahl der aktiven Schriften. Neu laden holt die Dateien bei Google, deshalb wenige je Aufruf. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('fontsBulk', [
+            'refresh' => ['label' => 'Neu laden', 'done' => ['Eine Schrift neu geladen.', '%d Schriften neu geladen.'], 'max' => 10, 'seconds' => 25.0],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Schrift gelöscht.', '%d Schriften gelöscht.'], 'max' => 10, 'danger' => true, 'report' => true,
+                'question' => ['Eine Schrift löschen?', '%d Schriften löschen?'],
+                'warning' => 'Die Schriftdateien werden entfernt. Wo eine davon zugeordnet ist, gilt danach die Standardschrift.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $names = [];
+        foreach ($this->getCustomFonts() as $font) {
+            $names[(string) ($font->id ?? '')] = (string) ($font->name ?? '');
+        }
+
+        return self::bulkAction()->handle($post, function (string $id, string $action): array {
+            $result = $action === 'delete' ? $this->deleteCustomFont((int) $id) : $this->refreshCustomFont((int) $id);
+
+            // In der Meldung stehen nur Besonderheiten, etwa eine zurückgesetzte Zuordnung oder eine nicht gelöschte Datei.
+            return ['message' => trim((string) preg_replace('/^Schriftart gelöscht\.\s*/u', '', (string) ($result['message'] ?? '')))] + $result;
+        }, ['name' => static fn (string $id): string => $names[$id] ?? '']);
     }
 
     /**

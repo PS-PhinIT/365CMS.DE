@@ -64,7 +64,7 @@ function cms_admin_downloads_request_context(DownloadsModule $module): array
         // Nur Statistik: Liste, Kategorien und Einstellungen sind nicht erreichbar.
         $tab = 'stats';
     }
-    $assets = ['css' => [cms_asset_url('css/admin-downloads.css')], 'js' => [cms_asset_url('js/admin-downloads.js')]];
+    $assets = ['css' => [cms_asset_url('css/admin-downloads.css')], 'js' => [cms_asset_url('js/admin-downloads.js'), ...($tab === 'categories' ? [cms_asset_url('js/admin-bulk.js')] : [])]];
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         return ['section' => $tab, 'data' => []];
     }
@@ -105,6 +105,7 @@ $sectionPageConfig = [
     'view_file' => __DIR__ . '/views/downloads/index.php',
     'page_title' => __('downloads.admin.page_title'),
     'active_page' => 'downloads',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'csrf_action' => 'admin_downloads',
     'module_factory' => static fn (): DownloadsModule => new DownloadsModule(cms_admin_downloads_can_manage(), cms_admin_downloads_can_view_stats()),
     'access_checker' => static fn (): bool => cms_admin_downloads_can_access(),

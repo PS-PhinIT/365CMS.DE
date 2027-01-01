@@ -13,6 +13,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\Releases\ReleaseRunner;
 use CMS\Services\CronRunnerService;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Retention\RetentionRule;
@@ -41,7 +42,9 @@ final class WebhookHooks
         // Übergang in „veröffentlicht“ (Speichern, Freigabe, Sammelaktion); bei Datum in der Zukunft mit published_at.
         Hooks::addAction('cms_content_status_changed', static function (mixed $type = '', mixed $id = 0, mixed $from = '', mixed $to = ''): void {
             if ((string) $to === ContentStatus::PUBLISHED && !ContentStatus::isPublishing((string) $from)) {
-                self::dispatch('content.published', ['type' => (string) $type, 'id' => (int) $id]);
+                // Aus einem Release-Paket mit Kennung: Holt ein Lauf die Folgeaktionen nach, erkennt der Empfänger die Wiederholung (4.5.1).
+                $operation = ReleaseRunner::operation();
+                self::dispatch('content.published', ['type' => (string) $type, 'id' => (int) $id] + ($operation !== '' ? ['operation' => $operation] : []));
             }
         });
         // 4.1.0 (5a): Zahlungen – nur IDs und Anbieter, keine Kundendaten.

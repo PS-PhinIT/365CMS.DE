@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Allgemeine Einstellungen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/settings` (Tabs `general`, `content`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_settings`
 
 ## English (summary)
@@ -64,7 +64,9 @@ Die angezeigte „aktive Runtime-URL“ ist der tatsächlich verwendete Wert aus
 | Git | `.git` im Repository-Root, `git` und `exec()` verfügbar | `CMS_DOCS_SYNC_REMOTE` (Standard `origin`), `CMS_DOCS_SYNC_BRANCH` (Standard `main`) |
 | GitHub | PHP-Erweiterung cURL, ausgehend HTTPS zu `api.github.com` und `raw.githubusercontent.com` | optional `CMS_DOCS_SYNC_ZIP_URL` (bestimmt auch das Ziel der Links aus `DOC/` hinaus, siehe oben): Repository und Branch, Standard `https://codeload.github.com/PS-PhinIT/365CMS.DE/zip/refs/heads/main` |
 
-`DocumentationGithubSync` fragt den Commit des Branches und die Dateiliste von `DOC/` ab und lädt die Dateien genau dieses Commits. Jede Datei muss zur Prüfsumme (Git-Blob) aus der Liste passen; unveränderte lokale Dateien werden übernommen. Geladen werden nur `.md` und `.csv`. Der Ordner wird erst ersetzt, wenn alles geprüft ist; bei einem Fehler bleibt der bisherige Stand, und die Meldung nennt den Grund. Reichen 40 Sekunden nicht, bleibt der erreichte Stand erhalten und der nächste Klick holt den Rest. GitHub erlaubt ohne Anmeldung 60 Abfragen je Stunde und Adresse, ein Lauf braucht drei. Eigene Dateien in `DOC/` gehen verloren. Core-Updates lassen den Ordner seit 4.3.11 stehen.
+`DocumentationGithubSync` fragt den Commit des Branches und die Dateiliste von `DOC/` ab und lädt die Dateien genau dieses Commits. Jede Datei muss zur Prüfsumme (Git-Blob) aus der Liste passen; unveränderte lokale Dateien werden übernommen. Geladen werden nur `.md` und `.csv`. Eingesetzt wird erst, wenn alles geprüft ist; bei einem Fehler bleibt der bisherige Stand, und die Meldung nennt den Grund. Reichen 40 Sekunden nicht, bleibt der erreichte Stand erhalten und der nächste Klick holt den Rest. GitHub erlaubt ohne Anmeldung 60 Abfragen je Stunde und Adresse, ein Lauf braucht drei. Core-Updates lassen den Ordner seit 4.3.11 stehen (siehe [UPDATES.md](UPDATES.md#eigene-dateien)).
+
+Seit 4.5.1 bleiben eigene Dateien in `DOC/` beim Laden von GitHub stehen; bis 4.5.0 ersetzte der Abruf den ganzen Ordner, auch einen selbst angelegten `DOC/` neben dem CMS-Verzeichnis. `DOC/.sync.json` führt die geladenen Dateien mit ihrer Prüfsumme. Ein auf GitHub entferntes Dokument löscht der Abruf nur, wenn es aus einem früheren Abruf stammt und unverändert ist. Ersetzt er eine Datei, die Du angelegt oder geändert hast, liegt Deine Fassung vorher in `CMS/backups/update-dateien/<Zeit>_Dokumentation_<Zufall>/geaendert/DOC/`; die Meldung nennt den Ordner. Für Stände bis 4.5.0 holt der erste Abruf die Dateiliste des alten Commits nach (bis zu zwei weitere Abfragen); gelingt das nicht, bleibt alles stehen. Heißt ein eigener Ordner wie ein Dokument, bricht der Abruf ab, bevor er etwas ändert. Der Weg über Git bricht wie bisher ab, wenn in `DOC/` eigene Änderungen liegen.
 
 Bis 4.3.10 lud der Weg ohne Git das Archiv des ganzen Repositorys und verlangte `CMS_DOCS_SYNC_BUNDLE_SHA256` und `CMS_DOCS_SYNC_BUNDLE_FILES`; beide Konstanten haben keine Wirkung mehr.
 

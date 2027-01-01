@@ -75,7 +75,7 @@ function cms_admin_forms_request_context(FormsModule $module): array
 
     return [
         'section' => 'forms',
-        'page_assets' => ['css' => [cms_asset_url('css/admin-forms.css')], 'js' => []],
+        'page_assets' => ['css' => [cms_asset_url('css/admin-forms.css')], 'js' => [cms_asset_url('js/admin-bulk.js')]],
         'data' => $module->getListData($_GET),
     ];
 }
@@ -86,6 +86,7 @@ $sectionPageConfig = [
     'view_file' => __DIR__ . '/views/forms/index.php',
     'page_title' => __('forms.admin.page_title'),
     'active_page' => 'forms',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'csrf_action' => 'admin_forms',
     'module_factory' => static fn (): FormsModule => new FormsModule(),
     'access_checker' => static fn (): bool => cms_admin_forms_can_access(),

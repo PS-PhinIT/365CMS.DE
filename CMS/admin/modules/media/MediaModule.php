@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Http\ListPagination;
 use CMS\Logger;
 use CMS\Services\MediaDeliveryService;
@@ -1080,8 +1081,10 @@ class MediaModule
 
     /**
      * Datei/Ordner löschen
+     *
+     * @param bool $confirmed false: Verwendete Dateien bleiben liegen, die Antwort nennt in `needs_confirmation` die Fundorte (4.5.1)
      */
-    public function deleteItem(string $path): array
+    public function deleteItem(string $path, bool $confirmed = true): array
     {
         $normalizedPath = $this->normalizeRelativePath($path);
         if ($normalizedPath === '') {
@@ -1099,6 +1102,12 @@ class MediaModule
         // Papierkorb: Datei bzw. Ordner samt Derivaten wandern in den geschützten Papierkorb und lassen sich
         // wiederherstellen. Nur ohne Papierkorb-Tabelle (Migration ausstehend) wird sofort gelöscht.
         $trash = \CMS\Services\ContentTypes\ContentTypeRegistry::getInstance()->trashProvider(\CMS\Services\Trash\MediaTrashProvider::TYPE);
+        if (!$confirmed) {
+            $warnings = ($trash instanceof \CMS\Services\Trash\MediaTrashProvider ? $trash : new \CMS\Services\Trash\MediaTrashProvider())->trashWarnings($normalizedPath);
+            if ($warnings !== []) {
+                return ['success' => false, 'type' => 'warning', 'needs_confirmation' => [$normalizedPath => $warnings], 'error' => \CMS\Services\Trash\TrashSupport::t('trash.media.msg.in_use', 1)];
+            }
+        }
         if ($trash instanceof \CMS\Services\Trash\MediaTrashProvider && $trash->isAvailable()) {
             $trashResult = $trash->trashPath($normalizedPath, (int) (Auth::instance()->currentUser()->id ?? 0));
             if (!$trashResult->ok) {
@@ -1285,7 +1294,7 @@ class MediaModule
     /**
      * @param array<int, string> $paths
      */
-    public function bulkItems(array $paths, string $bulkAction, string $targetParentPath = '', string $categorySlug = '', mixed $tagList = '', mixed $altTextMap = []): array
+    public function bulkItems(array $paths, string $bulkAction, string $targetParentPath = '', string $categorySlug = '', mixed $tagList = '', mixed $altTextMap = [], bool $confirmed = true): array
     {
         $normalizedBulkAction = strtolower(trim($bulkAction));
         if (!in_array($normalizedBulkAction, ['delete', 'move', 'assign_category', 'tag_add', 'tag_replace', 'tag_remove', 'tag_clear', 'alt_text_update'], true)) {
@@ -1354,6 +1363,7 @@ class MediaModule
         $details = [];
         $errorDetails = [];
         $reportPayload = [];
+        $inUse = [];
 
         foreach ($selectedPaths as $selectedPath) {
             $actionResult = null;
@@ -1361,7 +1371,11 @@ class MediaModule
             if ($normalizedBulkAction === 'move') {
                 $actionResult = $this->executeBulkMove($selectedPath, $normalizedTargetParentPath);
             } elseif ($normalizedBulkAction === 'delete') {
-                $deleteResult = $this->deleteItem($selectedPath);
+                $deleteResult = $this->deleteItem($selectedPath, $confirmed);
+                if (isset($deleteResult['needs_confirmation'])) {
+                    $inUse += $deleteResult['needs_confirmation'];
+                    continue;
+                }
                 $actionResult = !empty($deleteResult['success'])
                     ? ['status' => 'success', 'detail' => (string) ($deleteResult['message'] ?? 'Gelöscht') . ' (' . $selectedPath . ')']
                     : [
@@ -1428,6 +1442,18 @@ class MediaModule
         }
         if ($errorDetails !== []) {
             $summaryParts[] = count($errorDetails) . ' fehlgeschlagen';
+        }
+
+        if ($inUse !== []) {
+            return [
+                'success' => false,
+                'type' => 'warning',
+                'needs_confirmation' => $inUse,
+                'error' => implode(', ', $summaryParts) . ($summaryParts !== [] ? '. ' : '') . \CMS\Services\Trash\TrashSupport::t('trash.media.msg.in_use', count($inUse)),
+                'details' => array_slice($details, 0, 8),
+                'error_details' => array_slice($errorDetails, 0, 8),
+                'report_payload' => $reportPayload,
+            ];
         }
 
         if ($summaryParts === []) {
@@ -1608,6 +1634,7 @@ class MediaModule
         return [
             'categories' => $this->getCategories(),
             'system_slugs' => self::SYSTEM_CATEGORY_SLUGS,
+            'bulk' => self::categoryBulk(),
             'constraints' => [
                 'category_name_max_length' => self::CATEGORY_NAME_MAX_LENGTH,
                 'category_slug_max_length' => self::CATEGORY_SLUG_MAX_LENGTH,
@@ -1682,6 +1709,29 @@ class MediaModule
             'message' => 'Kategorie gelöscht.',
             'details' => ['Slug: ' . $normalizedSlug],
         ];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Kategorien. */
+    public static function categoryBulk(): BulkAction
+    {
+        return new BulkAction('mediaCategoriesBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Kategorie gelöscht.', '%d Kategorien gelöscht.'], 'max' => 50, 'danger' => true,
+                'question' => ['Eine Kategorie löschen?', '%d Kategorien löschen?'],
+                'warning' => 'Die zugeordneten Dateien bleiben erhalten.',
+            ],
+        ], BulkAction::SLUGS);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulkCategories(array $post): array
+    {
+        $names = array_column($this->getCategories(), 'name', 'slug');
+
+        return self::categoryBulk()->handle($post, fn (string $slug, string $action): array => $this->deleteCategory($slug), [
+            'name' => static fn (string $slug): string => (string) ($names[$slug] ?? ''),
+            'back' => '/admin/media?tab=categories',
+        ]);
     }
 
     // ─── Einstellungen ───────────────────────────────────

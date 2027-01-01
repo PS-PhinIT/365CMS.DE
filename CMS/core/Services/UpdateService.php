@@ -21,6 +21,7 @@ use CMS\Ops\JobLockException;
 use CMS\Ops\Preflight;
 use CMS\PluginManager;
 use CMS\Services\Security\UpdateSignatureVerifier;
+use CMS\Services\Update\OwnFileKeeper;
 use CMS\ThemeManager;
 use CMS\Version;
 
@@ -72,20 +73,21 @@ class UpdateService
     /**
      * Audit 4.3.6 UPD-01: Manifest der Einträge im CMS-Root, die vom Core stammen (relativ zum CMS-Root). Ein Core-Update
      * entfernt nur Einträge aus dem Manifest der installierten Version, aus dem Manifest des neuen Pakets, aus
-     * CORE_ROOT_ENTRIES_FALLBACK und Einträge, die das neue Paket selbst mitbringt. Alles andere im CMS-Root (`.well-known/`,
+     * CORE_ROOT_ENTRIES_FALLBACK und Einträge, die das neue Paket selbst mitbringt; früher ausgelieferte (`obsolete`) seit 4.5.1 nur mit Beleg. Alles andere im CMS-Root (`.well-known/`,
      * `.user.ini`, `robots.txt`, `favicon.ico`, Verifizierungsdateien, eigene Ordner) bleibt stehen.
      */
     public const CORE_ROOT_MANIFEST = 'core/core-root-entries.json';
     /**
      * Rückfall, wenn das Manifest der Installation fehlt (Installationen bis 4.3.5, Git-Checkouts): Einträge des
-     * Update-Pakets 4.3.6 und früher ausgelieferte Einträge laut Git-Historie (`entries` und `obsolete` des Manifests). DOC fehlt seit 4.3.11: Dort liegt die im Admin geladene Dokumentation.
+     * Update-Pakets und früher ausgelieferte Einträge (`entries` und `obsolete` des Manifests). DOC fehlt seit 4.3.11, seit
+     * 4.5.1 auch `data`, `README.md`, `CHANGELOG.md` und weitere Namen: Kein Paket seit 4.2.0 enthielt sie, im CMS-Root
+     * gehören sie dem Betreiber.
      */
     private const CORE_ROOT_ENTRIES_FALLBACK = [
         '.htaccess', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'admin', 'assets', 'cli.php', 'core', 'cron.php', 'includes', 'index.php',
         'install', 'install.php', 'lang', 'licenses', 'member', 'orders.php', 'plugins', 'themes', 'update-recover.php',
         'update.php', 'views',
-        'CHANGELOG.md', 'README.md', 'data', 'default.php', 'media-proxy.php', 'tmp-hub-config-check.php',
-        'tmp-hub-db-check.php', 'tmp-hub-template-dump.php', 'update.json', 'vendor',
+        ...OwnFileKeeper::LEGACY_ENTRIES,
     ];
     /** Audit 4.3.6 UPD-01: Präfix der Sicherung einer angepassten .htaccess im CMS-Root (`.htaccess.bak-<Version>`). */
     public const HTACCESS_BACKUP_PREFIX = '.htaccess.bak-';
@@ -142,6 +144,8 @@ class UpdateService
     private bool $remoteFetchFailed = false;
     /** @var array{from_version: string, to_version: string, stage: string}|null Angaben für das Tauschjournal des laufenden Core-Updates */
     private ?array $pendingSwapJournal = null;
+    /** @var array{stays: list<string>, folder: array<string, mixed>|null, kept: string} Ergebnis von keepOwnFiles(): stehen gebliebene Root-Einträge, Ablage, behaltener Rollback-Container */
+    private array $ownFiles = ['stays' => [], 'folder' => null, 'kept' => ''];
     
     /**
      * Singleton instance
@@ -1355,7 +1359,7 @@ class UpdateService
      * @param  string $version      Neue Versionsnummer (Core: Teil der signierten Nachricht)
      * @param  list<array{scheme?: string, key_id?: string, signature?: string}> $signatures Signaturen aus dem Core-Manifest
      *         (UpdateSignatureVerifier::extractSignatures()); nur für `core` ausgewertet
-     * @return array{success: bool, message: string, sha256_verified: bool, signature_verified?: bool}
+     * @return array{success: bool, message: string, sha256_verified: bool, signature_verified?: bool, own_files?: array<string, mixed>}
      */
     public function downloadAndInstallUpdate(
         string $downloadUrl,
@@ -1439,6 +1443,7 @@ class UpdateService
         $backupPath = '';
         $installationCompleted = false;
         $maintenanceLockFile = '';
+        $this->ownFiles = ['stays' => [], 'folder' => null, 'kept' => ''];
 
         try {
             $lockHandle = $this->acquireInstallLock();
@@ -1541,7 +1546,7 @@ class UpdateService
             }
 
             if ($this->canUseAtomicDirectorySwap($type, $targetDir)) {
-                $this->swapDirectoryAtomically($installSource, $targetDir, $backupPath);
+                $this->swapDirectoryAtomically($installSource, $targetDir, $backupPath, $type);
             } else {
                 $this->swapDirectoryContentsWithRollback($installSource, $targetDir, $backupPath, $type);
             }
@@ -1562,12 +1567,14 @@ class UpdateService
                 $this->clearCacheEntry('core_update_check');
             }
             $this->notify('cms_update_installed', $type, $name, $version);
+            $ownFilesMessage = $this->reportOwnFiles($type, $name, $version);
 
             return [
                 'success' => true,
-                'message' => "Update {$name} v{$version} erfolgreich installiert.",
+                'message' => "Update {$name} v{$version} erfolgreich installiert." . ($ownFilesMessage !== '' ? ' ' . $ownFilesMessage : ''),
                 'sha256_verified' => $sha256Verified,
                 'signature_verified' => $packageCheck['signature_verified'],
+                'own_files' => $this->ownFiles,
             ];
 
         } catch (\Throwable $e) {
@@ -1602,7 +1609,7 @@ class UpdateService
                 $this->removeDirectory($stagingRoot);
             }
 
-            if ($installationCompleted && $backupPath !== '' && is_dir($backupPath)) {
+            if ($installationCompleted && $this->ownFiles['kept'] === '' && $backupPath !== '' && is_dir($backupPath)) {
                 $this->removeDirectory($backupPath);
             }
 
@@ -2439,7 +2446,7 @@ class UpdateService
      * rename() hinterlässt so einen Ordner, der nicht als Plugin oder Theme erscheint und dessen Unterordner den Slug
      * nennt; cleanupUpdateWorkdirs() schiebt ihn beim nächsten Update zurück.
      */
-    private function swapDirectoryAtomically(string $sourceDir, string $targetDir, string $backupPath): void
+    private function swapDirectoryAtomically(string $sourceDir, string $targetDir, string $backupPath, string $type = 'plugin'): void
     {
         $targetExists = is_dir($targetDir);
         $backupCreated = false;
@@ -2471,8 +2478,85 @@ class UpdateService
         }
 
         if ($backupCreated && is_dir($backupPath)) {
-            $this->removeDirectory($backupPath);
+            $slug = basename($backupTarget);
+            if ($this->keepOwnFiles($backupTarget, $targetDir, (string) ABSPATH, ($type === 'theme' ? 'themes/' : 'plugins/') . $slug . '/', $backupPath)) {
+                $this->removeDirectory($backupPath);
+            } else {
+                // Der Name passt so nicht mehr auf restoreComponentFromBackup(): Der alte Stand soll nicht von selbst zurückkommen.
+                @rename($backupTarget, $backupTarget . '.alt');
+            }
         }
+    }
+
+    /**
+     * 4.5.1: Vor dem Löschen des alten Stands eigene und geänderte Dateien daraus sichern (OwnFileKeeper). `false`, wenn das
+     * nicht vollständig gelang; dann bleibt der Rollback-Container liegen.
+     */
+    private function keepOwnFiles(string $oldRoot, string $newRoot, string $cmsRoot, string $prefix, string $container): bool
+    {
+        try {
+            $list = OwnFileKeeper::readList($prefix === '' ? $oldRoot : $cmsRoot);
+            if ($prefix !== '') {
+                $list = array_filter($list, static fn (string $path): bool => str_starts_with($path, $prefix), ARRAY_FILTER_USE_KEY);
+            }
+            $from = (string) ($this->pendingSwapJournal['from_version'] ?? '');
+            $this->ownFiles['folder'] = OwnFileKeeper::store($cmsRoot, $oldRoot, OwnFileKeeper::collect($oldRoot, $newRoot, $list, $prefix), $prefix, [
+                'label' => $prefix === '' ? '365CMS-' . $from : str_replace('/', '-', rtrim($prefix, '/')),
+                'from_version' => $from,
+                'to_version' => (string) ($this->pendingSwapJournal['to_version'] ?? ''),
+                'list' => $list !== [],
+            ]);
+
+            return true;
+        } catch (\Throwable $e) {
+            $this->ownFiles['kept'] = basename($container);
+            Logger::instance()->withChannel('updates.service')->error('Eigene Dateien konnten nicht gesichert werden; der alte Stand bleibt im Rollback-Verzeichnis.', [
+                'directory' => basename($container),
+                'exception' => $e,
+            ]);
+
+            return false;
+        }
+    }
+
+    /** Meldung und Protokolleintrag: Was blieb stehen, was liegt wo? Leer, wenn es nichts zu melden gibt. */
+    private function reportOwnFiles(string $type, string $name, string $version): string
+    {
+        ['stays' => $stays, 'folder' => $folder, 'kept' => $kept] = $this->ownFiles;
+        $sentences = [];
+        if ($stays !== []) {
+            $sentences[] = 'Deine eigenen Einträge im CMS-Verzeichnis sind geblieben: ' . implode(', ', array_slice($stays, 0, 10)) . (count($stays) > 10 ? ' und ' . (count($stays) - 10) . ' weitere' : '') . '.';
+        }
+        if ($folder !== null) {
+            $sentences[] = OwnFileKeeper::describe($folder);
+        }
+        if ($kept !== '') {
+            $sentences[] = 'Eigene Dateien ließen sich nicht sichern. Der alte Stand liegt deshalb noch in ' . $kept . ($type === 'core' ? ' neben dem CMS-Verzeichnis.' : ' in ' . ($type === 'theme' ? 'themes/.' : 'plugins/.'));
+        }
+        if ($sentences === []) {
+            return '';
+        }
+        $message = implode(' ', $sentences);
+        \CMS\AuditLogger::instance()->log(
+            \CMS\AuditLogger::CAT_SYSTEM,
+            'updates.install.own_files',
+            $message,
+            'updates',
+            null,
+            [
+                'type' => $type,
+                'name' => $name,
+                'version' => $version,
+                'stays' => array_slice($stays, 0, 50),
+                'folder' => (string) ($folder['path'] ?? ''),
+                'own' => array_slice($folder['own'] ?? [], 0, 50),
+                'changed' => array_slice($folder['changed'] ?? [], 0, 50),
+                'kept' => $kept,
+            ],
+            $folder !== null || $kept !== '' ? 'warning' : 'info'
+        );
+
+        return $message;
     }
 
     private function swapDirectoryContentsWithRollback(string $sourceDir, string $targetDir, string $backupPath, string $type = ''): void
@@ -2487,6 +2571,11 @@ class UpdateService
 
         // 4.3.4 (INFO-4): Plan vor dem ersten rename() aus den beiden Verzeichnislisten; er steht im Tauschjournal.
         $plan = $this->buildContentSwapPlan($sourceDir, $targetDir, $type);
+        if ($type === 'core') {
+            $this->ownFiles['stays'] = array_values(array_diff(self::findOwnRootEntries($targetDir), $plan['backup'], $plan['copied']));
+            // Vor dem Tausch laden: Danach liegt an dieser Stelle schon die Klasse der neuen Version.
+            class_exists(OwnFileKeeper::class);
+        }
 
         // Audit 4.3.6 FILES-08: Der Container `$backupPath` bekommt immer die Sperre; die alten Einträge liegen eine Ebene
         // tiefer in `root/` (UPDATE_ROLLBACK_ROOT_DIR). So bleibt eine gesicherte `.htaccess` des CMS-Root unverändert, und
@@ -2618,7 +2707,10 @@ class UpdateService
                 $this->clearSwapJournal($journal);
             }
         }
-        if (is_dir($containerPath)) {
+        // 4.5.1: Bricht der Prozess beim Sichern ab, steht das Journal auf „swapped“ und update-recover.php --forward sichert weiter.
+        if (is_dir($containerPath) && ($type !== 'core' || $this->keepOwnFiles($backupPath, $targetDir, $targetDir, '', $containerPath))) {
+            // Umbenennen: Nach einem Abbruch beim Löschen soll --forward den halb gelöschten Rest nicht noch einmal als eigene Dateien sichern.
+            @rename($backupPath, $containerPath . DIRECTORY_SEPARATOR . 'gesichert');
             $this->removeDirectory($containerPath);
         }
         $this->clearSwapJournal($journal);
@@ -2690,15 +2782,16 @@ class UpdateService
 
     /**
      * Audit 4.3.6 UPD-01: Einträge der obersten Ebene, die ein Core-Update entfernen bzw. ersetzen darf: Manifest der
-     * installierten Version und des Pakets, eingebauter Rückfall, Einträge des Pakets. Laufzeitpfade nie.
+     * installierten Version, eingebauter Rückfall, Einträge des Pakets. Laufzeitpfade nie. Seit 4.5.1 zählen früher
+     * ausgelieferte Namen (`obsolete`) nur, wenn ihr Inhalt nachweislich vom Core stammt; sonst bleiben sie stehen.
      *
      * @return array<string, true>
      */
     private function coreOwnedRootEntries(string $sourceDir, string $targetDir): array
     {
-        $owned = array_fill_keys(self::CORE_ROOT_ENTRIES_FALLBACK, true);
-        foreach ([$targetDir, $sourceDir] as $root) {
-            foreach (self::readCoreRootManifest($root) as $entry) {
+        $owned = self::installedCoreEntries($targetDir);
+        foreach (array_diff(self::readCoreRootManifest($sourceDir, ['obsolete']), array_keys($owned)) as $entry) {
+            if (OwnFileKeeper::isLegacyEntry($targetDir . DIRECTORY_SEPARATOR . $entry)) {
                 $owned[$entry] = true;
             }
         }
@@ -2710,12 +2803,54 @@ class UpdateService
     }
 
     /**
-     * Liest `core/core-root-entries.json` unter `$root` (`entries` und `obsolete`). Ungültige Namen (Pfadtrenner, `..`)
-     * werden übergangen; fehlt die Datei oder ist sie unlesbar, ist das Ergebnis leer.
+     * Einträge der obersten Ebene, die der Core der Installation unter `$root` mitgebracht hat.
+     *
+     * @return array<string, true>
+     */
+    private static function installedCoreEntries(string $root): array
+    {
+        $owned = array_fill_keys(array_merge(
+            array_diff(self::CORE_ROOT_ENTRIES_FALLBACK, OwnFileKeeper::LEGACY_ENTRIES),
+            self::readCoreRootManifest($root, ['entries'])
+        ), true);
+        foreach (array_merge(OwnFileKeeper::LEGACY_ENTRIES, self::readCoreRootManifest($root, ['obsolete'])) as $entry) {
+            if (!isset($owned[$entry]) && OwnFileKeeper::isLegacyEntry(rtrim($root, '/\\') . DIRECTORY_SEPARATOR . $entry)) {
+                $owned[$entry] = true;
+            }
+        }
+
+        return $owned;
+    }
+
+    /**
+     * 4.5.1: Eigene Einträge des Betreibers direkt im CMS-Verzeichnis. Ein Core-Update lässt sie stehen. Ohne Laufzeitordner,
+     * Arbeitsverzeichnisse, die `.htaccess.bak-*` des Updaters und die Sitemaps, die das CMS dort selbst schreibt.
      *
      * @return list<string>
      */
-    public static function readCoreRootManifest(string $root): array
+    public static function findOwnRootEntries(?string $root = null): array
+    {
+        $root = rtrim($root ?? (string) ABSPATH, '/\\');
+        $core = self::installedCoreEntries($root) + array_fill_keys(self::RUNTIME_CORE_ENTRIES, true);
+        $own = [];
+        foreach (is_dir($root) ? (scandir($root) ?: []) : [] as $entry) {
+            if ($entry !== '.' && $entry !== '..' && !isset($core[$entry]) && !str_starts_with($entry, self::HTACCESS_BACKUP_PREFIX)
+                && preg_match('/^\.?365cms_(?:upd|restore)_/', $entry) !== 1 && $entry !== '.sitemap.lock' && !SitemapService::isBundleFileName($entry)) {
+                $own[] = $entry;
+            }
+        }
+
+        return $own;
+    }
+
+    /**
+     * Liest `core/core-root-entries.json` unter `$root` (`entries` und `obsolete`). Ungültige Namen (Pfadtrenner, `..`)
+     * werden übergangen; fehlt die Datei oder ist sie unlesbar, ist das Ergebnis leer.
+     *
+     * @param list<'entries'|'obsolete'> $keys
+     * @return list<string>
+     */
+    public static function readCoreRootManifest(string $root, array $keys = ['entries', 'obsolete']): array
     {
         $file = rtrim($root, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, self::CORE_ROOT_MANIFEST);
         if (!is_file($file) || is_link($file)) {
@@ -2726,7 +2861,7 @@ class UpdateService
             return [];
         }
         $entries = [];
-        foreach (['entries', 'obsolete'] as $key) {
+        foreach ($keys as $key) {
             foreach (is_array($data[$key] ?? null) ? $data[$key] : [] as $entry) {
                 if (is_string($entry) && $entry !== '.' && $entry !== '..' && preg_match('/^[A-Za-z0-9._-]{1,120}\z/', $entry) === 1) {
                     $entries[] = $entry;

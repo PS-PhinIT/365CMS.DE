@@ -1,10 +1,10 @@
 # 365CMS Projektdokumentation | Workflow: Update und Deployment
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/updates.php`, `CMS/admin/modules/system/UpdatesModule.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/BackupService.php`, `CMS/core/Services/OpcacheWarmupService.php`, `CMS/core/SchemaManager.php`, `CMS/install.php`, `CMS/install/`, `CMS/update.json`
 
 ## English (summary)
 
-Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; since 4.2.21 the release packages are unsigned, so host, checksum and version are what the updater verifies. Archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v31` (since 4.5.0; on large sites on the console with `php cli.php schema:update --backup`). For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/`, `private/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
+Recommended order for every release: **backup → check → core → database → plugins/theme → verify**. The admin page `/admin/updates` reads the core source (`core_update_url`, default `https://365cms.de/marketplace/core/365cms/update.json`, GitHub fallback), plugin registry and theme marketplace (results cached one hour). Installation is refused without a valid SHA-256 checksum; since 4.2.21 the release packages are unsigned, so host, checksum and version are what the updater verifies. Archives are extracted with limits (5,000 entries, 256 MB per file, 512 MB total). Core swaps preserve `backups/`, `cache/`, `config/`, `config.php`, `logs/`, `marketplace/`, `private/`, `uploads/` and, since 4.0.0, plugins and themes that are not part of the package (only the bundled `cms-importer` and `cms-default` are replaced; an update from 3.x still runs the old updater, which replaces `plugins/` and `themes/` completely, so back up extra plugins and themes first). Since 4.5.1 updates keep all own files: entries in the CMS directory stay, own files inside core folders are moved to `backups/update-dateien/`. This applies to updates started from 4.5.1 on; older versions still run their own updater, so back up own files first (table in section A). Keep a separate copy of `config/app.php`; it holds `CMS_ENCRYPTION_KEY`, without which encrypted settings, TOTP secrets and encrypted backups cannot be read. Afterwards run the database update to the current schema `v31` (since 4.5.0; on large sites on the console with `php cli.php schema:update --backup`). For manual deployments (Git/SFTP) the same rules apply: never overwrite `config/`, `private/` and `uploads/`, then open `/admin/updates` and run the database update. During the file swap, `index.php`, `cron.php` and `orders.php` answer with 503 + `Retry-After` while `CMS/cache/.update.lock` exists.
 
 ## Deutsch
 
@@ -23,6 +23,19 @@ Recommended order for every release: **backup → check → core → database �
 4. **Datenbank aktualisieren** (`run_database_update`): `DatabaseUpdateRunner` führt die Migrationen erneut aus und schreibt `installed_cms_version`, `installed_cms_schema_version`, `db_schema_version`. Ein Downgrade (Datenbank neuer als Code) wird nicht automatisch durchgeführt. Seit 4.3.3 wartet der Schritt nicht auf eine laufende Wiederherstellung, sondern meldet „Eine Wiederherstellung läuft bereits seit …“; danach erneut ausführen. Die automatische Migration beim ersten Aufruf nach dem Austausch läuft unter derselben Sperre `schema`. Auch ohne Schemaänderung (4.2.21 bis 4.2.24) `/admin/updates` einmal öffnen: Die Schema-Prüfung legt fehlende Indizes an. 4.3.0 hebt das Schema auf `v28` an (Tabelle `alert_state`, Recht `manage_alerts`); 4.3.1 bis 4.3.3 ändern das Schema nicht.
 5. **Plugins/Theme** (`install_plugin`, `install_theme`) in dieser Reihenfolge aktualisieren.
 6. **Nacharbeiten:** Cache leeren (`/admin/performance-cache`), Sicherheits-Audit (`/admin/security-audit`), Systemprüfung (`/admin/info`, `/admin/diagnose`), Stichprobe im Frontend. Der Bootstrap erkennt geänderte Dateien und wärmt den OPcache vor (`OpcacheWarmupService::maybeWarmAfterDeploy()`).
+
+**Eigene Dateien:** Am sichersten liegen sie in `uploads/`, in einem eigenen Ordner direkt im CMS-Verzeichnis oder daneben im FTP-Root. Dort lässt sie jedes Update ab 4.5.1 stehen. Was Du in Ordnern des CMS ablegst (`assets/`, `core/`, mitgelieferte Themes), verschiebt das Update nach `backups/update-dateien/`; Anpassungen am Aussehen gehören in ein eigenes Theme.
+
+Den Austausch führt immer der Updater der **installierten** Version aus. Der Schutz gilt deshalb erst für Updates, die Du aus 4.5.1 heraus startest. Vor dem Update aus einer älteren Version sichern und danach zurückkopieren:
+
+| Installierte Version | Was das Update noch löscht |
+|---|---|
+| bis 4.3.5 | alles Eigene direkt im CMS-Verzeichnis, auch `DOC/` |
+| 4.3.6 bis 4.3.10, 4.3.11 (erste Ausgabe) | `DOC/` im CMS-Verzeichnis und alles aus der nächsten Zeile |
+| 4.3.11 (zweite Ausgabe) bis 4.5.0 | `data/`, `vendor/`, `README.md`, `CHANGELOG.md`, `default.php`, `media-proxy.php`, `update.json` im CMS-Verzeichnis |
+| alle bis 4.5.0 | eigene und geänderte Dateien in Ordnern des CMS und in mitgelieferten Plugins und Themes |
+
+`uploads/` und Ordner neben dem CMS-Verzeichnis löscht keine dieser Versionen. Nur „Dokumentation von GitHub laden“ ersetzte bis 4.5.0 einen vorhandenen `DOC/` vollständig, auch neben dem CMS-Verzeichnis. Einzelheiten, Ablage und Aufbewahrung: [admin/system-settings/UPDATES.md](../admin/system-settings/UPDATES.md#eigene-dateien).
 
 **Update-Sperre:** Während des Dateitauschs setzt der Updater `CMS/cache/.update.lock` (Inhalt: Ablaufzeit, 5 Minuten) und entfernt sie danach in jedem Fall; anschließend leert er OPcache und Stat-Cache. Solange die Datei existiert, antworten `index.php` (Frontend, `/admin`, `/member`, `/api`), `cron.php` und `orders.php` noch vor dem Bootstrap mit **503** und `Retry-After` (API und Cron als JSON `{"success":false,"error":"maintenance"}`, CLI-Cron mit Exit-Code 75). Eine Sperre gilt höchstens 60 Minuten ab Änderungszeit; hängen gebliebene Sperren laufen dadurch von selbst ab.
 
@@ -75,7 +88,8 @@ Die Pakete unter `RELEASE/` baut seit 4.3.0 `php RELEASE/tools/build-release.php
 
 - [ ] Backup erstellt und validiert, `config/app.php` separat gesichert
 - [ ] Release-Notizen gelesen, PHP-Version passt
-- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v31`
+- [ ] Bei Updates aus 4.5.0 und älter: eigene Dateien laut Abschnitt A gesichert
+- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v32`
 - [ ] Plugins/Theme aktualisiert
 - [ ] Cache geleert, Audit ohne kritische Befunde
 - [ ] Login, Admin, Member-Bereich, Kontaktformular, Mailversand getestet

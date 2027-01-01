@@ -18,8 +18,9 @@ $miss = static function (Closure $anfrage) use ($zaehler): int {
 
 // Stand bei der Auslieferung. Wer mehr braucht, hat wahrscheinlich eine schon gelesene Zeile noch einmal gelesen.
 $grenzen = [
-    'post' => [47, 105, 66], 'page' => [39, 88, 55], 'content_entry' => [32, 68, 42], 'kb_entry' => [22, 29, 30],
-    'post/fr' => [23, 44, 37], 'content_entry/fr' => [29, 51, 47],
+    // Seit 4.5.1 liest jede Ansicht eines Editors mit Notizkarte einmal die Notizen des Inhalts.
+    'post' => [47, 105, 66], 'page' => [40, 88, 56], 'content_entry' => [32, 68, 42], 'kb_entry' => [22, 29, 30],
+    'post/fr' => [24, 44, 38], 'content_entry/fr' => [30, 51, 48],
 ];
 foreach ($grenzen as $art => [$offen, $gespeichert, $abgelehnt]) {
     T::run("Abfragen: {$art}", static function () use ($neu, $anna, $oeffne, $miss, $art, $offen, $gespeichert, $abgelehnt, $knopfOhne, $frei, $zeile): void {

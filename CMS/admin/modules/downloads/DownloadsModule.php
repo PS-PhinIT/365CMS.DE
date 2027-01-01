@@ -17,6 +17,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Downloads\DownloadRenderer;
@@ -248,7 +249,7 @@ class DownloadsModule
             }
         }
 
-        return ['list' => $categories, 'edit' => $edit] + $base;
+        return ['list' => $categories, 'edit' => $edit, 'bulk' => self::categoryBulkAction()] + $base;
     }
 
     /**
@@ -351,6 +352,7 @@ class DownloadsModule
             'bulk' => $this->bulk($post, $userId),
             'save_category' => $this->saveCategory($post),
             'delete_category' => $this->deleteCategory($post),
+            'bulk_categories' => $this->bulkCategories($post),
             'save_settings' => $this->saveSettings($post),
             'rebuild_usage' => $this->rebuildUsage(),
             default => ['success' => false, 'error' => __('downloads.admin.error_unknown_action')],
@@ -705,6 +707,31 @@ class DownloadsModule
         return $this->service->deleteCategory((int) ($post['category_id'] ?? 0))
             ? ['success' => true, 'message' => __('downloads.admin.category_deleted'), '__redirect' => $back]
             : ['success' => false, 'error' => __('downloads.error.category_not_found'), '__redirect' => $back];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Kategorien. */
+    public static function categoryBulkAction(): BulkAction
+    {
+        return new BulkAction('downloadCategoriesBulk', ['delete' => [
+            'label' => (string) __('downloads.admin.action_delete'), 'danger' => true,
+            'done' => [(string) __('downloads.admin.bulk_categories_deleted_one'), (string) __('downloads.admin.bulk_categories_deleted_many')],
+            'question' => [(string) __('downloads.admin.bulk_categories_question_one'), (string) __('downloads.admin.bulk_categories_question_many')],
+            'warning' => (string) __('downloads.admin.bulk_categories_warning'),
+        ]]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkCategories(array $post): array
+    {
+        $names = array_column($this->service->categories(), 'name', 'id');
+
+        return self::categoryBulkAction()->handle($post, fn (string $id): array => $this->deleteCategory(['category_id' => $id]), [
+            'name' => static fn (string $id): string => (string) ($names[(int) $id] ?? ''),
+            'back' => self::url(['tab' => 'categories']),
+        ]);
     }
 
     /**

@@ -20,6 +20,8 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
@@ -138,6 +140,7 @@ final class LinkReplacer
                     $changes = $this->changes($type, $id, $targetId, $newUrl);
                     if ($changes !== []) {
                         $this->store($type, $id, $changes, $userId);
+                        $this->restartApproval($type, $id, $changes, $userId);
                     }
 
                     return array_sum(array_column($changes, 'count'));
@@ -315,6 +318,18 @@ final class LinkReplacer
         return [$changed, $failed];
     }
 
+    /** Ein eingereichter Inhalt mit neuem Link ist nicht mehr der geprüfte Stand (4.5.1). @param array<string, mixed> $changes */
+    private function restartApproval(string $type, int $id, array $changes, int $userId): void
+    {
+        if ($type === 'reusable_block' || ApprovalStages::types() === []) {
+            return;
+        }
+        $workflowType = TranslationEditorService::workflowType($type, $id);
+        foreach (array_unique(array_map(static fn (int|string $locale): string => in_array($locale, ['de', 'en'], true) ? '' : (string) $locale, array_keys($changes))) as $locale) {
+            ApprovalRunService::getInstance()->afterEdit($workflowType, $id, $userId, $locale);
+        }
+    }
+
     /** @param array<string, array{count: int, fields: array<string, string>}> $changes */
     private function store(string $type, int $id, array $changes, int $userId): void
     {
@@ -368,7 +383,8 @@ final class LinkReplacer
     /** @param array<string, string> $values */
     private function storePage(int $id, array $values): void
     {
-        if (!PageManager::instance()->updatePage($id, $values)) {
+        // Mit Freigabestufen lässt updatePage() niemanden durch; das Recht für diesen Vorgang hat apply() geprüft (4.5.1).
+        if (!PublishGate::instance()->exempt(static fn (): bool => PageManager::instance()->updatePage($id, $values))) {
             throw new \RuntimeException('Seite wurde nicht gespeichert.');
         }
         Hooks::doAction('cms_after_page_save', $id, $values, []);

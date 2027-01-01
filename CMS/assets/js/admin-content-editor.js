@@ -2269,6 +2269,13 @@
             return data || { blocks: [] };
         }
 
+        /** Inhalt für die andere Sprache: Kopien bekommen im Editor neue Block-Kennungen (4.5.1). */
+        function copyForOtherLanguage(data) {
+            return data && Array.isArray(data.blocks) && typeof window.cmsEditorJsCopyBlocks === 'function'
+                ? Object.assign({}, data, { blocks: window.cmsEditorJsCopyBlocks(data.blocks) })
+                : data;
+        }
+
         function getDefinition(key) {
             return key && editorDefinitions[key] ? editorDefinitions[key] : null;
         }
@@ -4271,7 +4278,7 @@
                             return activateTargetPane(copyAction.targetPaneButtonId, copyAction.targetEditorKey, {
                                 suppressInitialCopy: true
                             }).then(function () {
-                                return applyEditorData(copyAction.targetEditorKey, sourceData, {
+                                return applyEditorData(copyAction.targetEditorKey, copyForOtherLanguage(sourceData), {
                                     recreateEditor: recreateTargetEditor
                                 });
                             });
@@ -5162,7 +5169,7 @@
                             && targetInput
                             && isEditorInputEmpty(targetInput)) {
                             lazyBindingPromise = ensureEditorSaved(initialCopy.sourceKey).then(function (sourceData) {
-                                targetInput.value = JSON.stringify(normalizeEditorData(sourceData));
+                                targetInput.value = JSON.stringify(copyForOtherLanguage(normalizeEditorData(sourceData)));
                                 emitChangeEvents(targetInput);
                                 bindEditor(definition);
                                 return ensureEditorReady(definition.key);

@@ -42,15 +42,18 @@ $draftLast = $draftLast !== null && $draftLast['action'] === $draftLastAction ? 
         <?php foreach (array_filter([
             'review_expired_pending' => $draftReview['expired'],
             'review.changed' => $draftReview['can_submit'],
-            'review.involved' => !$draftReview['expired'] && $draftReview['right'] && $draftReview['involved'] && !$draftReview['alone'],
-            'review.alone' => !$draftReview['expired'] && $draftReview['alone'],
-            'review.waiting' => !$draftReview['expired'] && !$draftReview['right'],
+            'review.involved' => $draftReview['stages'] === null && !$draftReview['expired'] && $draftReview['right'] && $draftReview['involved'] && !$draftReview['alone'],
+            'review.alone' => $draftReview['stages'] === null && !$draftReview['expired'] && $draftReview['alone'],
+            'review.waiting' => $draftReview['stages'] === null && !$draftReview['expired'] && !$draftReview['right'],
             'review.save_withdraws' => !$draftReview['right'],
         ]) as $draftHint => $draftApplies): ?>
             <p class="cms-edit-guard__text"><?php echo $draftEscape($draftText($draftHint)); ?></p>
         <?php endforeach; ?>
     <?php endif; ?>
-    <?php if ($draftReview['can_return'] || $draftReview['can_submit']): ?>
+    <?php if ($draftReview['stages'] !== null): ?>
+        <?php $approvalState = $draftReview['stages']; $approvalControls = ['name' => DraftEditor::FIELD_WORKFLOW, 'form' => '']; require __DIR__ . '/content-approval-progress.php'; ?>
+    <?php endif; ?>
+    <?php if ($draftReview['can_return'] || $draftReview['can_submit'] || ($draftReview['stages']['can_emergency'] ?? false)): ?>
         <div class="mb-2">
             <label class="form-label" for="draftReviewComment"><?php echo $draftEscape($draftText('review.comment')); ?></label>
             <textarea class="form-control" id="draftReviewComment" name="<?php echo DraftEditor::FIELD_COMMENT; ?>" rows="2" maxlength="<?php echo ContentWorkflow::COMMENT_MAX; ?>" aria-describedby="draftReviewCommentHint"><?php echo $draftEscape($draftState['comment'] ?? ''); ?></textarea>
@@ -58,10 +61,10 @@ $draftLast = $draftLast !== null && $draftLast['action'] === $draftLastAction ? 
         </div>
     <?php endif; ?>
     <div class="cms-edit-guard__actions mb-3">
-        <?php if ($draftReview['can_review']): ?>
+        <?php if ($draftReview['can_review'] && $draftReview['stages'] === null): ?>
             <button type="submit" class="btn btn-sm btn-success" name="<?php echo DraftEditor::FIELD_WORKFLOW; ?>" value="approve" formnovalidate><i class="ti ti-check me-1" aria-hidden="true"></i><?php echo $draftEscape($draftText($draftState['live'] ? 'review.approve_publish' : 'review.approve')); ?></button>
         <?php endif; ?>
-        <?php if ($draftReview['can_return']): ?>
+        <?php if ($draftReview['can_return'] && $draftReview['stages'] === null): ?>
             <button type="submit" class="btn btn-sm btn-outline-warning" name="<?php echo DraftEditor::FIELD_WORKFLOW; ?>" value="return" formnovalidate><i class="ti ti-arrow-back-up me-1" aria-hidden="true"></i><?php echo $draftEscape($draftText('review.return')); ?></button>
         <?php elseif ($draftReview['can_submit']): ?>
             <button type="submit" class="btn btn-sm btn-outline-primary" name="<?php echo DraftEditor::FIELD_WORKFLOW; ?>" value="submit"><i class="ti ti-send me-1" aria-hidden="true"></i><?php echo $draftEscape($draftText($draftReview['pending'] ? 'review.resubmit' : 'review.submit')); ?></button>

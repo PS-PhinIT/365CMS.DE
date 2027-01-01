@@ -226,6 +226,27 @@ abstract class AbstractDraftProvider implements DraftProvider
         return $this->rowVersion($key);
     }
 
+    /**
+     * Wie `formVersion()`, aber aus einer eben mit `row()` gelesenen Zeile, wo sie dafür reicht.
+     *
+     * @param array<string, mixed> $row
+     */
+    public function versionOf(DraftKey $key, array $row): string
+    {
+        return $this->formVersion($key);
+    }
+
+    /**
+     * `rowVersion()` und `currentFields()` zusammen. Der Stand ist nie neuer als die Felder, sonst fiele eine Änderung dazwischen beim
+     * Schreiben nicht auf.
+     *
+     * @return array{string, array<string, mixed>}
+     */
+    public function snapshot(DraftKey $key): array
+    {
+        return [$this->rowVersion($key), $this->currentFields($key) ?? []];
+    }
+
     public function currentVersion(DraftKey $key): string
     {
         $fields = $this->currentFields($key);

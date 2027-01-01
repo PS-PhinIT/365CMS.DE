@@ -10,6 +10,7 @@ require_once __DIR__ . '/HubTemplateProfileManager.php';
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Hooks;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\SiteTable\SiteTableSql;
@@ -141,6 +142,7 @@ class HubSitesModule
             'pagination' => $paging,
             'search' => $search,
             'templateOptions' => $this->templateProfileManager->getChoices(),
+            'bulk' => self::bulkAction(),
         ];
     }
 
@@ -192,7 +194,7 @@ class HubSitesModule
 
     public function getTemplateListData(): array
     {
-        return $this->templateProfileManager->getTemplateListData();
+        return $this->templateProfileManager->getTemplateListData() + ['bulk' => self::templateBulkAction()];
     }
 
     public function getTemplateEditData(?string $key): array
@@ -552,6 +554,66 @@ class HubSitesModule
         return $this->templateProfileManager->deleteTemplate($key);
     }
 
+    /** 4.5.1: Mehrfachauswahl der Hub-Sites. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('hubSitesBulk', [
+            'duplicate' => ['label' => 'Duplizieren', 'done' => ['Eine Hub-Site dupliziert.', '%d Hub-Sites dupliziert.'], 'max' => 20],
+            'trash' => [
+                'label' => 'In den Papierkorb', 'done' => ['Eine Hub-Site in den Papierkorb gelegt.', '%d Hub-Sites in den Papierkorb gelegt.'], 'danger' => true,
+                'question' => ['Eine Hub-Site in den Papierkorb legen?', '%d Hub-Sites in den Papierkorb legen?'],
+                'warning' => 'Die Hub-Sites sind danach nicht mehr erreichbar. Unter „Papierkorb“ lassen sie sich wiederherstellen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => match ($action) {
+            'duplicate' => $this->duplicate((int) $id),
+            'trash' => $this->delete((int) $id),
+        }, ['name' => fn (string $id): string => (string) $this->db->get_var("SELECT table_name FROM {$this->prefix}site_tables WHERE id = ? AND " . SiteTableSql::IS_HUB, [(int) $id])]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Templates. */
+    public static function templateBulkAction(): BulkAction
+    {
+        return new BulkAction('hubTemplatesBulk', [
+            'duplicate' => ['label' => 'Kopieren', 'done' => ['Ein Template kopiert.', '%d Templates kopiert.'], 'max' => 20],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Template gelöscht.', '%d Templates gelöscht.'], 'danger' => true,
+                'question' => ['Ein Template löschen?', '%d Templates löschen?'],
+                'warning' => 'Das lässt sich nicht rückgängig machen.',
+            ],
+        ], BulkAction::SLUGS);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulkTemplates(array $post): array
+    {
+        $templates = array_column($this->templateProfileManager->getTemplateListData()['templates'], null, 'key');
+
+        return self::templateBulkAction()->handle($post, fn (string $key, string $action): array => match ($action) {
+            'duplicate' => $this->duplicateTemplate($key),
+            'delete' => $this->deleteTemplate($key),
+        }, [
+            'name' => static fn (string $key): string => (string) ($templates[$key]['label'] ?? ''),
+            // Was sich nicht löschen lässt, steht schon in der Rückfrage; beim Löschen prüft deleteTemplate() selbst.
+            'preview' => static fn (array $keys): array => ['columns' => [], 'rows' => array_map(static fn (string $key): array => [
+                'id' => $key,
+                'cells' => [(string) ($templates[$key]['label'] ?? $key)],
+                'skip' => match (true) {
+                    !isset($templates[$key]) => 'nicht mehr vorhanden.',
+                    isset(HubTemplateProfileCatalog::getTemplatePresets()[$key]) => 'Standard-Template und nicht löschbar.',
+                    $templates[$key]['usage_count'] > 0 => 'noch von Hub-Sites verwendet.',
+                    default => '',
+                },
+            ], $keys)],
+            'back' => '/admin/hub-sites?action=templates',
+        ]);
+    }
+
     private function buildUniqueHubSlug(string $title, ?int $excludeId = null): string
     {
         $baseSlug = $this->sanitizeSlug($title);
@@ -900,7 +962,7 @@ class HubSitesModule
 
         $payload = json_decode($value, true);
         if (is_array($payload) && isset($payload['blocks']) && is_array($payload['blocks'])) {
-            return \CMS\Services\EditorJsService::getInstance()->sanitize($value);
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::stripJson(\CMS\Services\EditorJsService::getInstance()->sanitize($value));
         }
 
         $sanitized = \CMS\Services\PurifierService::getInstance()->purify($value, 'table');

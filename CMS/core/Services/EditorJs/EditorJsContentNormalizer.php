@@ -137,6 +137,10 @@ final class EditorJsContentNormalizer
         }
 
         $cleanBlock = ['type' => $type, 'data' => self::normalizeBlockData($type, $data)];
+        // Die Kennung bleibt am Block (4.5.1); ungültige und doppelte berichtigt das Speichern.
+        if (is_string($block['id'] ?? null) && $block['id'] !== '') {
+            $cleanBlock = ['id' => $block['id']] + $cleanBlock;
+        }
         if (isset($block['tunes']) && is_array($block['tunes'])) {
             $cleanBlock['tunes'] = $block['tunes'];
         }

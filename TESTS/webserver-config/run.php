@@ -99,6 +99,18 @@ T::run('Prüfer: Umgebung und Inhalt', static function () use ($inspector, $erro
     T::same([], $codes($php, ['sapi' => 'apache2handler', 'server' => 'apache']), 'php_value mit mod_php erlaubt');
     T::same([], $codes($php, ['sapi' => 'litespeed', 'server' => 'litespeed']), 'php_value unter LiteSpeed erlaubt');
     T::same(['rewrite_engine_missing'], $codes("RewriteRule ^a$ - [F]\n", []), 'Regeln ohne RewriteEngine On');
+    // 4.5.1: LiteSpeed kennt `setifempty` nicht; OpenLiteSpeed wertet `Header` in .htaccess nicht aus.
+    $header = "<IfModule mod_headers.c>\n    Header always setifempty X-Frame-Options \"DENY\"\n</IfModule>\n";
+    T::same(['header_setifempty'], $codes($header, ['server' => 'litespeed']), 'setifempty unter LiteSpeed gemeldet');
+    T::same(['header_setifempty'], $codes("Header setifempty X-A \"1\"\n", ['server' => 'litespeed']), 'setifempty ohne always gemeldet');
+    foreach (['apache', 'openlitespeed', 'nginx_apache', ''] as $server) {
+        T::same([], $codes($header, ['server' => $server]), 'setifempty ohne Meldung: ' . ($server ?: 'nicht erkannt'));
+    }
+    $scoped = $inspector->repair($header, ['server' => 'litespeed'])['content'];
+    T::check(str_contains($scoped, "    <IfModule !LiteSpeed>\n        Header always setifempty X-Frame-Options \"DENY\"\n    </IfModule>\n"), 'Korrektur lässt die Zeile nur für Apache gelten', $scoped);
+    T::same([], $codes($scoped, ['server' => 'litespeed']), 'nach der Korrektur keine Meldung');
+    T::same([[2], []], [$inspector->unscopedSetIfEmpty($header), $inspector->unscopedSetIfEmpty($scoped)], 'Zeilennummern für das Sicherheits-Audit');
+    T::same([], array_values(array_filter($codes((string) file_get_contents(ABSPATH . '.htaccess'), ['area' => 'root', 'server' => 'litespeed']), static fn (string $code): bool => $code === 'header_setifempty')), 'mitgelieferte .htaccess passt zu LiteSpeed');
     T::same("RewriteEngine On\nRewriteRule ^a$ - [F]\n", $inspector->repair("RewriteRule ^a$ - [F]\n")['content'], 'RewriteEngine On ergänzt');
     T::same(['rewrite_base'], $codes("RewriteEngine On\nRewriteBase /alt/\n", ['area' => 'root', 'base' => '/']), 'falsche RewriteBase');
     $fixed = $inspector->repair("Order deny,allow\nDeny from all\n")['content'];
@@ -141,6 +153,74 @@ if ($apache === '') {
             }
         } finally {
             ($server ?? null)?->stop();
+            ServerProcess::removeTree($dir);
+        }
+    });
+
+    T::run('4.5.1: Sicherheits-Header der mitgelieferten .htaccess unter Apache', static function () use ($shipped): void {
+        $dir = sys_get_temp_dir() . '/cms-htaccess-header-' . bin2hex(random_bytes(4));
+        $fpmBinary = ServerProcess::fpmBinary();
+        $fpmServer = null;
+        $server = null;
+        try {
+            foreach (['', '/assets', '/uploads'] as $folder) {
+                mkdir($dir . $folder, 0755);
+            }
+            file_put_contents($dir . '/.htaccess', $shipped);
+            foreach (['/assets/a.css', '/assets/a.png', '/uploads/a.png', '/uploads/a.html'] as $file) {
+                file_put_contents($dir . $file, 'x');
+            }
+            file_put_contents($dir . '/core.php', "<?php\nheader('X-Frame-Options: SAMEORIGIN');\nheader('Referrer-Policy: no-referrer');\nheader('Cross-Origin-Resource-Policy: cross-origin');\nheader('Cross-Origin-Opener-Policy: same-origin');\n"
+                . "if (isset(\$_GET['code'])) {\n    http_response_code((int) \$_GET['code']);\n}\nif (!isset(\$_GET['ohne'])) {\n    header(\"Content-Security-Policy\" . (isset(\$_GET['debug']) ? '-Report-Only' : '') . \": default-src 'none'\");\n}\n");
+            $fpmServer = $fpmBinary !== '' ? ServerProcess::fpm($fpmBinary) : null;
+            $server = ServerProcess::apache($dir, $fpmServer?->port ?? 0);
+            $headers = static function (string $path, array $request = []) use ($server): array {
+                $found = [];
+                $curl = curl_init($server->base . $path);
+                curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_PROXY => '', CURLOPT_HTTPHEADER => $request, CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$found): int {
+                    if (str_contains($line, ':')) {
+                        [$name, $value] = explode(':', $line, 2);
+                        $found[strtolower($name)][] = trim($value);
+                    }
+
+                    return strlen($line);
+                }]);
+                curl_exec($curl);
+
+                return ['status' => (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE)] + $found;
+            };
+            $variable = ['x-frame-options' => 'DENY', 'referrer-policy' => 'strict-origin-when-cross-origin'];
+            $fixed = ['x-content-type-options' => 'nosniff', 'x-xss-protection' => '0', 'cross-origin-opener-policy' => 'same-origin', 'permissions-policy' => 'camera=(), microphone=(), geolocation=(), payment=()'];
+            foreach (['/assets/a.css' => ["script-src 'self'", 'same-site'], '/assets/a.png' => ["script-src 'self'", 'same-site'], '/uploads/a.png' => ["script-src 'none'", 'cross-origin'], '/uploads/a.html' => ["script-src 'none'", 'same-site']] as $path => [$csp, $corp]) {
+                $first = $headers($path);
+                T::same(200, $first['status'], $path . ': Status');
+                foreach ([$path => $first, $path . ' (304)' => $headers($path, ['If-None-Match: ' . ($first['etag'][0] ?? '')])] as $label => $got) {
+                    foreach ($variable + $fixed + ['cross-origin-resource-policy' => $corp] as $name => $value) {
+                        T::same([$value], $got[$name] ?? [], $label . ': ' . $name);
+                    }
+                    T::check(count($got['content-security-policy'] ?? []) === 1 && str_contains($got['content-security-policy'][0], $csp), $label . ': eine CSP mit ' . $csp);
+                    T::check(!isset($got['setifempty']) && !isset($got['strict-transport-security']), $label . ': kein „setifempty“, kein HSTS ohne HTTPS');
+                }
+            }
+            T::same(['max-age=31536000; includeSubDomains; preload'], $headers('/assets/a.css', ['X-Forwarded-Proto: https'])['strict-transport-security'] ?? [], 'HSTS über HTTPS');
+            if ($fpmServer === null) {
+                T::info('Header von PHP übersprungen: php-fpm nicht gefunden');
+
+                return;
+            }
+            foreach (['/core.php', '/core.php?code=404', '/core.php?code=500', '/core.php?debug=1', '/core.php?code=304&ohne=1', '/core.php?ohne=1'] as $path) {
+                $got = $headers($path);
+                T::same([['SAMEORIGIN'], ['no-referrer'], ['cross-origin'], ['same-origin'], ['nosniff']],
+                    [$got['x-frame-options'] ?? [], $got['referrer-policy'] ?? [], $got['cross-origin-resource-policy'] ?? [], $got['cross-origin-opener-policy'] ?? [], $got['x-content-type-options'] ?? []], $path . ': Werte der Anwendung bleiben, jeder Header einmal');
+                $expected = match (true) {
+                    str_contains($path, 'debug'), str_contains($path, '304') => 0,
+                    default => 1,
+                };
+                T::same($expected, count($got['content-security-policy'] ?? []), $path . ': Anzahl erzwungener CSP');
+            }
+        } finally {
+            $server?->stop();
+            $fpmServer?->stop();
             ServerProcess::removeTree($dir);
         }
     });

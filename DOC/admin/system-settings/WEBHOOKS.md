@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Webhooks
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** veröffentlicht
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** veröffentlicht
 > **Route:** `/admin/webhooks` | **Capability:** `webhooks.manage` | **CSRF-Aktion:** `admin_webhooks`
 
 ## English (summary)
@@ -18,18 +18,22 @@ Menü *Einstellungen → Webhooks* (Kacheln) bzw. `/admin/webhooks`:
 - **Schlüsselwechsel (seit 4.3.4):** Nach einem Wechsel von `CMS_ENCRYPTION_KEY` bringt der erste Request die Geheimnisse der Empfänger wie Einstellungen und TOTP auf den neuen Schlüssel; Empfänger müssen kein neues Geheimnis hinterlegen, sofern der alte Schlüssel bis dahin in `CMS_ENCRYPTION_KEYS_PREVIOUS` stand. Vorher blieben sie auf dem alten Schlüssel, und nach dem Leeren von PREVIOUS wurden Zustellungen mit „Geheimnis nicht lesbar – bitte neu erzeugen.“ aufgegeben. Ablauf: [../../core/SECURITY.md](../../core/SECURITY.md).
 - **Zustellprotokoll:** die letzten 50 Zustellungen mit Ereignis, Status (ausstehend, zugestellt, aufgegeben), HTTP-Status, Versuchen und Fehlergrund, ohne Antwortinhalt und ohne Geheimnis. Seit 4.3.4 ist der Fehlergrund maskiert (`Ops\Redactor::foreignText()`, höchstens 300 Zeichen): Zugangsdaten, Token, E-Mail- und IP-Adressen aus der Fehlermeldung des Transports erscheinen als `[entfernt]`.
 
+Seit 4.5.1 kannst Du mehrere Empfänger auswählen und testen, aktivieren, deaktivieren oder löschen ([Mehrfachauswahl](../BULK-ACTIONS.md)). Ein neues Geheimnis gibt es nur einzeln.
+
 ### Ereignisse
 
 | Ereignis | Auslöser | Daten |
 |---|---|---|
 | `backup.offsite_uploaded` | Offsite-Kopie erfolgreich | `backup`, `bytes` |
 | `backup.offsite_failed` | Offsite-Kopie fehlgeschlagen | `backup`, `error` |
-| `content.published` | Beitrag/Seite wechselt nach „veröffentlicht“ (Speichern, Freigabe, Sammelaktion; bei Datum in der Zukunft schon beim Planen) | `type`, `id` |
+| `content.published` | Beitrag/Seite wechselt nach „veröffentlicht“ (Speichern, Freigabe, Sammelaktion; bei Datum in der Zukunft schon beim Planen) | `type`, `id`; aus einem Release-Paket zusätzlich `operation` (`release:<Paket>:<Eintrag>`, seit 4.5.1) |
 | `content.submitted` | Beitrag/Seite zur Prüfung eingereicht | `type`, `id`, `user_id` |
 | `user.registered` | Registrierung | `user_id` |
 | `invoice.created` | Rechnung oder Storno-Rechnung erstellt (Bereich 5b) | `invoice_id`, `type`, `order_id` |
 | `order.paid`, `order.failed`, `subscription.renewed` | Zahlung bestätigt, fehlgeschlagen, Abo verlängert (Bereich 5a) | `order_id`, `provider` bzw. `subscription_id`, `order_id`, `period_end` |
 | `alert.raised` | Alarm zugestellt (seit 4.3.0, ab `alerts.webhook_min_severity`; nicht für Alarme der Quelle `webhook`) | `alert` (`key`, `source`, `severity`, `title`, `message`, `first_raised_at`, `occurrences`, `suppressed_since_last`, `context`), `site` (`url`, `cms_version`); Texte und Kontext redigiert |
+
+Holt das CMS die Folgeaktionen eines abgebrochenen Release-Pakets nach, kann ein `content.published` doppelt ankommen. Beide tragen dieselbe `operation` ([RELEASES.md](../pages-posts/RELEASES.md)).
 
 `alert.raised` meldet die Alarmierung ([MONITORING.md](MONITORING.md#alarmierung-seit-430)); ein `critical`-Alarm im Cron oder auf der Konsole wird direkt nach dem Alarm zugestellt, sonst im nächsten Cron-Lauf. Ein Test-Ereignis `webhook.test` sendet der Knopf „Test senden“.
 

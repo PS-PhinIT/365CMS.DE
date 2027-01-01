@@ -12,6 +12,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\ErrorReportService;
 use CMS\Services\UserService;
@@ -1133,6 +1134,55 @@ class UsersModule
     }
 
     /**
+     * 4.5.1: Je Person derselbe Weg wie der Knopf auf der Bearbeitungsseite. Ein Fehler hält die übrigen nicht auf.
+     *
+     * @param array<int,int> $ids
+     */
+    private function bulkRevokeSessions(array $ids): array
+    {
+        $failed = [];
+        foreach ($ids as $id) {
+            $result = $this->revokeSessions($id);
+            if (empty($result['success'])) {
+                $user = $this->userService->getUserById($id);
+                $failed[] = ($user->username ?? '#' . $id) . ': ' . ($result['error'] ?? 'Unbekannter Fehler.');
+            }
+        }
+
+        $done = count($ids) - count($failed);
+        $message = $done === 1 ? 'Sitzungen und API-Tokens einer Person beendet.' : "Sitzungen und API-Tokens von {$done} Personen beendet.";
+
+        return ['success' => $failed === [], 'message' => $message . ($failed !== [] ? ' ' . count($failed) . ' fehlgeschlagen.' : ''), 'error_details' => $failed];
+    }
+
+    /**
+     * 4.5.1: Rückfrage vor dem endgültigen Löschen einer Auswahl. Mit JavaScript fragt js/admin-users.js, ohne kommt die Zwischenseite.
+     *
+     * @param array<int,int> $ids
+     * @param array<string,mixed> $post
+     * @return array<string,mixed>|null null = Aktion ohne Rückfrage oder schon bestätigt
+     */
+    public function askBulk(string $action, array $ids, array $post): ?array
+    {
+        return (new BulkAction('bulkFormUsers', ['hard_delete' => [
+            'label' => 'Dauerhaft löschen', 'done' => ['', ''], 'danger' => true,
+            'question' => ['Ein Benutzerkonto dauerhaft löschen?', '%d Benutzerkonten dauerhaft löschen?'],
+            'warning' => 'Die Konten und ihre persönlichen Daten werden gelöscht. Das lässt sich nicht rückgängig machen.',
+        ]]))->ask($action, $post, function () use ($ids): array {
+            $own = (int) ($_SESSION['user_id'] ?? 0);
+            $rows = [];
+            foreach ($ids as $id) {
+                $user = $this->userService->getUserById($id);
+                $rows[] = $user === null
+                    ? ['id' => (string) $id, 'cells' => ['#' . $id, '–'], 'skip' => 'Dieses Konto gibt es nicht mehr.']
+                    : ['id' => (string) $id, 'cells' => [(string) $user->username, (string) $user->email], 'skip' => $id === $own ? 'Das ist Dein eigenes Konto.' : ''];
+            }
+
+            return ['columns' => ['Benutzer', 'E-Mail'], 'rows' => $rows];
+        });
+    }
+
+    /**
      * Bulk-Aktionen
      */
     public function bulkAction(string $action, array $ids): array
@@ -1155,7 +1205,9 @@ class UsersModule
             return ['success' => false, 'message' => 'Die ausgewählten Benutzer existieren nicht mehr.'];
         }
 
-        if (count($existingIds) !== count($normalizedIds)) {
+        // 4.5.1: Beim Löschen ist ein inzwischen verschwundenes Konto kein Grund, die übrigen stehen zu lassen.
+        $gone = count($normalizedIds) - count($existingIds);
+        if ($gone > 0 && $action !== 'hard_delete') {
             return [
                 'success' => false,
                 'message' => 'Mindestens ein ausgewählter Benutzer existiert nicht mehr.',
@@ -1170,10 +1222,19 @@ class UsersModule
             ];
         }
 
+        if ($action === 'revoke_sessions') {
+            return $this->bulkRevokeSessions($existingIds);
+        }
+
         $result = $this->userService->bulkAction($action, $existingIds);
         $successCount = (int) ($result['success'] ?? 0);
         $failedCount = (int) ($result['failed'] ?? 0);
         $message = $successCount . ' Benutzer verarbeitet.' . ($failedCount > 0 ? ' ' . $failedCount . ' fehlgeschlagen.' : '')
+            . match (true) {
+                $gone === 0 => '',
+                $gone === 1 => ' Ein Konto gab es nicht mehr.',
+                default => ' ' . $gone . ' Konten gab es nicht mehr.',
+            }
             . \CMS\Services\Payments\PaymentService::getInstance()->openRecurringNotice(...$existingIds);
 
         return [

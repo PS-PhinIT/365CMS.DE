@@ -38,10 +38,10 @@ final class EnglishSeo
         return self::encode(TranslationRepository::getInstance()->find($type, $id, 'en')['meta'] ?? []);
     }
 
-    /** Die Angaben stehen nicht in der Zeile des Inhalts; ihre Änderung soll das Veröffentlichen trotzdem bemerken. */
-    public static function withVersion(string $rowVersion, string $type, int $id): string
+    /** Die Angaben stehen nicht in der Zeile des Inhalts; ihre Änderung soll das Veröffentlichen trotzdem bemerken. @param string|null $current aus `current()`, wenn schon gelesen */
+    public static function withVersion(string $rowVersion, string $type, int $id, ?string $current = null): string
     {
-        return $rowVersion !== '' ? $rowVersion . '.' . hash('crc32b', self::current($type, $id)) : '';
+        return $rowVersion !== '' ? $rowVersion . '.' . hash('crc32b', $current ?? self::current($type, $id)) : '';
     }
 
     /** @param array<string, mixed> $meta */
@@ -68,11 +68,13 @@ final class EnglishSeo
     /**
      * Unveränderte Angaben gelten ohne Prüfung: Im Editor des Inhalts sieht sie niemand, dort ließe sich ein alter Fehler nicht beheben.
      *
+     * @param string|null $current aus `current()`, wenn schon gelesen
      * @return array{value: string, error?: string}
      */
-    public static function clean(string $type, int $id, mixed $value): array
+    public static function clean(string $type, int $id, mixed $value, ?string $current = null): array
     {
-        if ($value === ($current = self::current($type, $id))) {
+        $current ??= self::current($type, $id);
+        if ($value === $current) {
             return ['value' => $current];
         }
         $result = TranslationEditorService::getInstance()->cleanMeta($type, self::decode($value));

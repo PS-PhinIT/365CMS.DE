@@ -131,9 +131,9 @@ final class Schreibwege
 const BEHANDLUNG = [
     // Ohne Freigaberecht kommt die Änderung in die Arbeitsfassung.
     'Arbeitsfassung' => [
-        'admin/modules/posts/PostsModule.php' => ['persist', 'restorePostRevision', 'writeEnglish'],
+        'admin/modules/posts/PostsModule.php' => ['persist', 'writeRevision', 'writeEnglish'],
         'admin/modules/pages/PagesModule.php' => ['persist', 'writeEnglish'],
-        'core/Services/Content/Types/ContentEntryService.php' => ['restoreRevision'],
+        'core/Services/Content/Types/ContentEntryService.php' => ['writeRevision'],
     ],
     // Innere Phasen der Wege darüber und des Veröffentlichens einer Arbeitsfassung; gefragt wird vorher.
     'Phase' => [
@@ -145,7 +145,10 @@ const BEHANDLUNG = [
         'core/Services/Content/Drafts/PageDraftProvider.php' => ['write'],
         'core/Services/Content/Drafts/EnglishSeo.php' => ['apply'],
         'core/Services/Content/Translation/TranslationMirror.php' => ['sync', 'releaseSlug'],
-        'core/Services/Content/Translation/TranslationRepository.php' => ['save', 'saveMeta', 'delete', 'addRevision'],
+        'core/Services/Content/Translation/TranslationRepository.php' => ['save', 'saveMeta', 'delete', 'addRevision', 'setStatus'],
+        // Release-Pakete (4.5.1): Die Prüfung des Pakets verlangt Freigabe und Recht an jedem Inhalt.
+        'core/Services/Content/Releases/ReleasableEntity.php' => ['setStatus', 'stamp'],
+        'core/Services/Content/Releases/ReleasableTranslation.php' => ['restoreOrigin', 'stamp'],
         'core/Services/SEO/SeoMetaRepository.php' => ['write'],
         'core/Services/SEO/SeoMetaService.php' => ['saveContentMeta'],
         'core/Services/Links/LinkReplacer.php' => ['storePage', 'update'],
@@ -153,35 +156,35 @@ const BEHANDLUNG = [
     ],
     // Ohne Freigaberecht bleibt der Inhalt, die Meldung nennt den Editor.
     'Ablehnung' => [
-        'admin/modules/posts/PostsModule.php' => ['bulkAction'],
-        'admin/modules/pages/PagesModule.php' => ['bulkAction'],
+        'admin/modules/posts/PostsModule.php' => ['runBulkAction'],
+        'admin/modules/pages/PagesModule.php' => ['runBulkAction'],
         'admin/modules/seo/SeoSuiteModule.php' => ['saveAuditItem'],
         'admin/modules/seo/SeoDashboardModule.php' => ['saveAuditItem'],
         'core/Services/SEO/PostSeoMetaCsvService.php' => ['importRecords'],
         'core/Services/SEOService.php' => ['saveContentMeta'],
-        'core/PageManager.php' => ['updatePage'],
-        'core/Services/Content/Translation/EnglishTextWriter.php' => ['update'],
-        'core/Services/Exchange/ContentRowExchangeProvider.php' => ['import'],
-        'core/Services/Exchange/ContentEntryExchangeProvider.php' => ['import'],
+        'core/PageManager.php' => ['writePage'],
+        'core/Services/Content/Translation/EnglishTextWriter.php' => ['write'],
+        'core/Services/Exchange/ContentRowExchangeProvider.php' => ['write'],
+        'core/Services/Exchange/ContentEntryExchangeProvider.php' => ['write'],
         'core/Services/Exchange/TranslationExchange.php' => ['import'],
         'plugins/cms-importer/includes/class-importer.php' => ['save_seo_meta', 'sync_post_tags'],
     ],
     // Verlangt das Freigaberecht schon seit 4.4, mit und ohne Pflicht.
     'Freigaberecht' => [
         'core/Services/EditorialCalendarService.php' => ['move'],
-        'core/Services/Content/ContentWorkflow.php' => ['approve', 'returnToAuthor', 'submit'],
+        'core/Services/Content/ContentWorkflow.php' => ['publishPending', 'endReview', 'submit'],
         'core/Services/Content/Translation/TranslationEditorService.php' => ['delete'],
     ],
     // Vorgänge der Verwaltung, die alle Inhalte betreffen; nur Admins oder Konten mit dem Recht für diesen Bereich.
     'Ausnahme' => [
         'core/Services/Links/LinkReplacer.php' => ['store', 'replaceInDrafts'],
-        'admin/modules/legal/LegalSitesModule.php' => ['cleanupLegacyNotices', 'publishArea', 'syncAssignedPageContent'],
+        'admin/modules/legal/LegalSitesModule.php' => ['cleanupLegacyNotices', 'publishArea', 'syncAssignedPageContent', 'updatePage'],
         'admin/modules/settings/SettingsModule.php' => ['migrateSiteUrls', 'migrateDraftUrls', 'repairImportedSlugs'],
         'admin/modules/posts/PostsModule.php' => ['deleteCategoryResolved', 'reassignPostsFromDeletedCategory', 'deleteTagInternal', 'reassignPostsFromDeletedTag'],
-        'core/Services/Media/MediaReferenceRewriter.php' => ['rewrite'],
+        'core/Services/Media/MediaReferenceRewriter.php' => ['rewriteRows'],
         'core/Services/Content/Types/ContentTypeRepository.php' => ['delete'],
         'core/Services/Content/CustomFields/CustomFieldDefinitionRepository.php' => ['deleteField', 'deleteGroup', 'write'],
-        'core/Services/UserDataEraser.php' => ['erase'],
+        'core/Services/UserDataEraser.php' => ['deleteRows', 'eraseEditor', 'erase', 'nullify'],
         'plugins/cms-importer/includes/class-importer.php' => ['clear_source_canonicals'],
         'plugins/cms-importer/includes/trait-admin-cleanup.php' => ['cleanup_content_dependents', 'cleanup_content_entries', 'cleanup_pages_entries', 'cleanup_posts_entries', 'cleanup_seo_entries', 'delete_rows_by_content_ids', 'delete_rows_by_ids', 'delete_rows_by_target_ids', 'delete_stale_import_mappings'],
     ],
@@ -211,11 +214,19 @@ const BEHANDLUNG = [
         'core/Services/Content/ContentExpiryService.php' => ['markReviewed'],
         'core/Services/Content/Translation/TranslationRepository.php' => ['markSource'],
         'core/Services/Content/Types/ContentEntryRevisions.php' => ['record'],
+        'core/Services/Content/CollaborationData.php' => ['deleteChildren', 'remove'],
         'core/Services/Content/Drafts/ContentDraftRepository.php' => ['delete', 'deleteEntity', 'deleteLocale', 'deleteOrphans', 'deleteType', 'insert', 'rewriteTexts', 'update'],
-        'core/Services/Content/Drafts/ContentDraftService.php' => ['closeSubmission', 'deleteDraft', 'loadActive', 'markPublished', 'store', 'storeMovedMedia', 'submit'],
+        'core/Services/Content/Drafts/ContentDraftService.php' => ['closeSubmission', 'deleteDraft', 'loadActive', 'markPublished', 'store', 'storeMovedMedia', 'submit', 'writeRevert'],
     ],
     // Schreibt in eine andere Tabelle; die Suche sieht nur eine Variable.
     'andere Tabelle' => [
+        // Notizen der Redaktion (4.5.1); am Inhalt ändern sie nichts.
+        'core/Services/Content/Notes/ContentNoteRepository.php' => ['claim', 'delete', 'insert', 'setMentions', 'update'],
+        // Release-Pakete und ihre Einträge (4.5.1).
+        'core/Services/Content/Releases/ReleaseRepository.php' => ['add', 'announced', 'claimKeys', 'countAnnouncement', 'countAttempt', 'create', 'delete', 'forgetBefore', 'keepDuring', 'planned', 'releaseKeys', 'remove', 'unplan', 'update', 'written'],
+        // Durchläufe, Entscheidungen und Stufen (4.5.1); den Inhalt selbst schreiben ContentWorkflow, die Arbeitsfassung und der Übersetzungseditor.
+        'core/Services/Content/Approval/ApprovalRunService.php' => ['approve', 'begin', 'closeType', 'decide', 'emergency', 'finish', 'keep'],
+        'core/Services/Content/Approval/ApprovalStages.php' => ['save', 'writeTypes'],
         'admin/admin-ui.php' => ['-'],
         'admin/modules/translations/TranslationsModule.php' => ['restore', 'deleteGlossaryTerm'],
         'core/Services/BackupService.php' => ['foreignTablesOfStatement', 'logBackup', 'probeBackupTables', 'writeDatabaseDumpBody'],

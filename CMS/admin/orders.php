@@ -28,6 +28,7 @@ function cms_admin_orders_allowed_actions(): array
         'assign_subscription' => 'assign_subscription',
         'end_subscription' => 'end_subscription',
         'update_status' => 'update_status',
+        'bulk' => 'bulk',
         'delete' => 'delete',
     ];
 }
@@ -185,6 +186,7 @@ $sectionPageConfig = [
     'page_title' => 'Bestellungen & Zuweisung',
     'active_page' => 'orders',
     'csrf_action' => 'admin_orders',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'module_file' => __DIR__ . '/modules/subscriptions/OrdersModule.php',
     'module_factory' => static fn (): OrdersModule => new OrdersModule(),
     'access_checker' => static fn (): bool => Auth::instance()->isAdmin()
@@ -213,6 +215,10 @@ $sectionPageConfig = [
         $action = cms_admin_orders_normalize_action($post['action'] ?? '');
         if ($action === '') {
             return ['success' => false, 'error' => 'Unbekannte Aktion.'];
+        }
+
+        if ($action === 'bulk') {
+            return $module->bulk($post);
         }
 
         $result = cms_admin_orders_handle_action($module, $action, $post);

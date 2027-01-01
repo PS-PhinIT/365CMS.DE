@@ -17,6 +17,7 @@ use CMS\CacheManager;
 use CMS\AuditLogger;
 use CMS\Logger;
 use CMS\PageManager;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Slug;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentSave;
@@ -29,6 +30,8 @@ use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
@@ -50,6 +53,9 @@ use CMS\Services\Trash\TrashSupport;
 
 class PagesModule
 {
+    /** Schritte, die veröffentlichen können (4.5.1: Notfallfreigabe und „Jetzt veröffentlichen“) */
+    private const APPROVING_ACTIONS = ['approve', 'emergency', 'publish'];
+
     /**
      * Felder des Editors, die zum Inhalt gehören (4.5.0). Ein neues Formularfeld muss hier oder in den Steuerfeldern
      * (`ContentFormFields::CONTROL`) stehen, sonst fehlte es in Arbeitsfassungen.
@@ -1061,9 +1067,10 @@ class PagesModule
             null,
             $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_PAGE, $save->id) : 0
         );
-        $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish);
+        $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish, ContentWorkflow::TYPE_PAGE);
         $save->payload['status'] = $statusDecision['status'];
         $save->submittedForReview = $statusDecision['downgraded'];
+        $save->privateHeld = isset($statusDecision['private_held']);
         $save->workflowComment = ContentWorkflow::cleanComment(is_scalar($save->post['workflow_comment'] ?? null) ? (string) $save->post['workflow_comment'] : '');
     }
 
@@ -1075,6 +1082,12 @@ class PagesModule
      */
     public function checkPublish(ContentSave $save, bool $customFields = false): ?array
     {
+        // Release-Paket (4.5.1): Solange der Inhalt dort steht, erscheint er mit dem Paket.
+        $publishedAt = $save->existing->published_at ?? null;
+        $held = $save->isAutosave() ? null : ReleaseService::getInstance()->saveRefusal(ContentWorkflow::TYPE_PAGE, $save->id, $save->currentStatus(), $publishedAt, (string) $save->payload['status'], $publishedAt);
+        if ($held !== null) {
+            return $this->rejected($held);
+        }
         $error = $save->isAutosave() ? null : ContentExpiryService::instance()->publishError((string) $save->payload['status'], $save->expiresAt);
         if ($error === null && $customFields && $save->payload['status'] !== ContentStatus::DRAFT) {
             $error = $this->applyCustomFields($save, true)['error'];
@@ -1149,10 +1162,11 @@ class PagesModule
         }
         // Auch ein Filter darf das Freigaberecht nicht umgehen.
         $filteredStatus = (string) ($savePayload['status'] ?? $status);
-        $filteredDecision = ContentWorkflow::resolveSaveStatus(ContentStatus::isEditable($filteredStatus) ? $filteredStatus : $status, $save->currentStatus(), $save->canPublish);
+        $filteredDecision = ContentWorkflow::resolveSaveStatus(ContentStatus::isEditable($filteredStatus) ? $filteredStatus : $status, $save->currentStatus(), $save->canPublish, ContentWorkflow::TYPE_PAGE);
         $savePayload['status'] = $filteredDecision['status'];
         $save->payload = $savePayload;
         $save->submittedForReview = $save->submittedForReview || $filteredDecision['downgraded'];
+        $save->privateHeld = $save->privateHeld || isset($filteredDecision['private_held']);
     }
 
     /**
@@ -1219,9 +1233,10 @@ class PagesModule
             $this->createSlugRedirectIfNeeded((string) ($save->existing->slug ?? ''), $save->slug, (string) ($save->existing->slug_en ?? ''), (string) ($save->payload['slug_en'] ?? ''));
         }
         $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
+        ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_PAGE, $id, $save->userId);
         $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_PAGE, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
         $this->clearContentCacheIfEnabled($save->isNew() ? 'page_create' : 'page_update', $id);
-        $message = $this->appendWorkflowNotice($save->savedMessage ?: ($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.'), $save->submittedForReview, $workflowAction);
+        $message = $this->appendWorkflowNotice($save->savedMessage ?: ($save->isNew() ? 'Seite erstellt.' : 'Seite aktualisiert.'), $save->submittedForReview, $workflowAction, $save->privateHeld);
 
         return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message . $hookNotice . ($save->keepSeo ? SEOService::KEPT_NOTICE : '')];
     }
@@ -1528,8 +1543,22 @@ class PagesModule
         return $notice;
     }
 
-    private function appendWorkflowNotice(string $message, bool $submittedForReview, ?string $workflowAction): string
+    /** Eingereichte Inhalte, die eine Sammelaktion geändert hat, beginnen mit der Freigabe neu (4.5.1). @param list<int> $ids */
+    private function afterBulkEdit(array $ids): void
     {
+        foreach (ApprovalStages::isActive(ContentWorkflow::TYPE_PAGE) ? $ids : [] as $id) {
+            ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_PAGE, (int) $id, $this->currentUserId());
+        }
+    }
+
+    private function appendWorkflowNotice(string $message, bool $submittedForReview, ?string $workflowAction, bool $privateHeld = false): string
+    {
+        if ($privateHeld) {
+            return $message . ' ' . ApprovalStages::text('private_held');
+        }
+        if ($submittedForReview && ApprovalStages::isActive(ContentWorkflow::TYPE_PAGE)) {
+            return $message . ' ' . ApprovalStages::text('submitted');
+        }
         if ($submittedForReview) {
             return $message . ' ' . (ContentWorkflow::instance()->isSecondPersonRequired()
                 ? 'Zur Prüfung eingereicht – eine zweite Person muss die Seite freigeben.'
@@ -1548,35 +1577,38 @@ class PagesModule
      * Freigeben/Zurückgeben/Kommentieren/Vorschau-Link aus Editor oder Liste.
      *
      * @param string $baseVersion Stand, den die prüfende Person geöffnet hat (4.4.6); leer = ohne Prüfung
+     * @param string $approvalVersion dasselbe für Freigabestufen (4.5.1), dort Pflicht
      * @return array<string, mixed>
      */
-    public function workflowAction(string $action, int $id, string $comment, string $baseVersion = ''): array
+    public function workflowAction(string $action, int $id, string $comment, string $baseVersion = '', string $approvalVersion = ''): array
     {
         if ($id <= 0 || !ContentEditPermission::currentUserCanEdit(ContentEditPermission::TYPE_PAGE, 0)) {
             return ['success' => false, 'error' => 'Sie dürfen diese Seite nicht bearbeiten.'];
         }
 
-        return $action !== 'approve' ? $this->runWorkflowAction($action, $id, $comment) : EditVersionGuard::ifUnchanged(
+        return !in_array($action, self::APPROVING_ACTIONS, true) ? $this->runWorkflowAction($action, $id, $comment) : EditVersionGuard::ifUnchanged(
             ContentWorkflow::TYPE_PAGE . $id,
             $baseVersion,
             // Wartet die Seite nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_PAGE, [$id])[$id] ?? '') === ContentStatus::PENDING
                 ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_PAGE, $id), 'page', $id) : '',
-            fn (): array => $this->runWorkflowAction($action, $id, $comment)
+            fn (): array => $this->runWorkflowAction($action, $id, $comment, $approvalVersion)
         );
     }
 
     /** @return array<string, mixed> */
-    private function runWorkflowAction(string $action, int $id, string $comment): array
+    private function runWorkflowAction(string $action, int $id, string $comment, string $approvalVersion = ''): array
     {
         $workflow = ContentWorkflow::instance();
         $userId = $this->currentUserId();
         // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
-        if ($action === 'approve' && ContentDraftService::getInstance()->find(new DraftKey('page', $id)) !== null) {
+        if (in_array($action, self::APPROVING_ACTIONS, true) && ContentDraftService::getInstance()->find(new DraftKey('page', $id)) !== null) {
             return ['success' => false, 'error' => ContentDraftService::text('approve_blocked')];
         }
         $result = match ($action) {
-            'approve' => $workflow->approve(ContentWorkflow::TYPE_PAGE, $id, $userId, $comment),
+            'approve' => $workflow->approve(ContentWorkflow::TYPE_PAGE, $id, $userId, $comment, null, $approvalVersion),
+            'emergency' => ApprovalRunService::getInstance()->emergency(ContentWorkflow::TYPE_PAGE, $id, $userId, $approvalVersion, $comment),
+            'publish' => ApprovalRunService::getInstance()->publishApproved(ContentWorkflow::TYPE_PAGE, $id, $userId, $approvalVersion),
             'return' => $workflow->returnToAuthor(ContentWorkflow::TYPE_PAGE, $id, $userId, $comment),
             'submit' => $workflow->submit(ContentWorkflow::TYPE_PAGE, $id, $userId, $comment),
             'comment' => $workflow->addComment(ContentWorkflow::TYPE_PAGE, $id, $userId, $comment),
@@ -1584,13 +1616,14 @@ class PagesModule
             'preview_revoke' => ['success' => true, 'message' => $workflow->revokePreviewLinks(ContentWorkflow::TYPE_PAGE, $id, $userId) . ' Vorschau-Link(s) widerrufen.'],
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
         };
-        if (!empty($result['success']) && in_array($action, ['approve', 'return', 'submit'], true)) {
+        if (!empty($result['success']) && ($result['published'] ?? true) && in_array($action, [...self::APPROVING_ACTIONS, 'return', 'submit'], true)) {
             $this->clearContentCacheIfEnabled('page_workflow_' . $action, $id);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
                 'page.workflow.' . $action,
                 sprintf('Seite #%d: %s', $id, ContentWorkflow::actionLabel(match ($action) {
-                    'approve' => ContentWorkflow::ACTION_APPROVED,
+                    'approve', 'publish' => ContentWorkflow::ACTION_APPROVED,
+                    'emergency' => ContentWorkflow::ACTION_EMERGENCY,
                     'return' => ContentWorkflow::ACTION_RETURNED,
                     default => ContentWorkflow::ACTION_SUBMITTED,
                 })),
@@ -1647,6 +1680,19 @@ class PagesModule
 
         $ids = $existingIds;
 
+        return ApprovalRunService::exclusive(
+            array_map(static fn (int $id): array => ['type' => 'page', 'id' => $id], $ids),
+            fn (): array => $this->runBulkAction($action, $ids, $payload)
+        );
+    }
+
+    /**
+     * @param list<int> $ids vorhandene Inhalte, die das Konto bearbeiten darf
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function runBulkAction(string $action, array $ids, array $payload): array
+    {
         if (in_array($action, self::TRASH_BULK_ACTIONS, true)) {
             $userId = $this->currentUserId();
 
@@ -1669,6 +1715,11 @@ class PagesModule
             return $this->bulkWithout($held, $action, $ids, $payload, ContentDraftService::heldNote(count($held)));
         }
 
+        $inRelease = $action === 'publish' ? array_keys(ReleaseService::getInstance()->holdingMany(ContentWorkflow::TYPE_PAGE, $ids)) : [];
+        if ($inRelease !== []) {
+            return $this->bulkWithout($inRelease, $action, $ids, $payload, ReleaseService::heldNote(count($inRelease)));
+        }
+
         $changed = $action === 'publish' ? ContentWorkflow::instance()->withChangedTemplates(ContentWorkflow::TYPE_PAGE, $ids, $this->currentUserId()) : [];
         if ($changed !== []) {
             return $this->bulkWithout($changed, $action, $ids, $payload, ContentDraftService::text(count($changed) === 1 ? 'bulk_template_one' : 'bulk_template_many', count($changed)));
@@ -1685,6 +1736,11 @@ class PagesModule
                     [$ids, $submitIds] = $workflow->partitionByPublishRight(ContentWorkflow::TYPE_PAGE, $ids, $workflowUserId);
                     $submittedCount = $workflow->submitMany(ContentWorkflow::TYPE_PAGE, $submitIds, $workflowUserId, $notSubmitted);
                     $submitNote = ContentWorkflow::incompleteNote($notSubmitted);
+                    if ($ids === [] && ApprovalStages::isActive(ContentWorkflow::TYPE_PAGE)) {
+                        return $submittedCount > 0
+                            ? ['success' => true, 'message' => ApprovalStages::text('bulk_submitted', $submittedCount) . $submitNote]
+                            : ['success' => false, 'error' => ApprovalStages::text('bulk_none') . $submitNote];
+                    }
                     if ($ids === []) {
                         return $submittedCount > 0
                             ? ['success' => true, 'message' => $submittedCount . ' Seite(n) zur Prüfung eingereicht – eine zweite Person muss freigeben.' . $submitNote]
@@ -1748,6 +1804,7 @@ class PagesModule
                         array_merge([$params[0]], $params)
                     );
 
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('page_bulk_set_category', (int) $ids[0]);
 
                     return ['success' => true, 'message' => count($ids) . ' Seite(n) einer Kategorie zugewiesen.'];
@@ -1757,6 +1814,7 @@ class PagesModule
                         "UPDATE {$this->prefix}pages SET updated_at = IF(category_id IS NULL, updated_at, NOW()), category_id = NULL WHERE id IN ({$placeholders})",
                         $ids
                     );
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('page_bulk_clear_category', (int) $ids[0]);
                     return ['success' => true, 'message' => count($ids) . ' Seite(n) aus der Kategorie entfernt.'];
 
@@ -1851,7 +1909,7 @@ class PagesModule
         $original = (string) $originalValue;
 
         if ($original === '') {
-            return $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         if ($submitted === $original) {
@@ -1864,19 +1922,19 @@ class PagesModule
 
         if ($submittedIsEditorPayload && !$submittedIsFallbackPayload) {
             // Neue Kennungen oder ein neuer Zeitstempel allein sind keine Änderung (4.5.0).
-            return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $original) ? $original : $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $original) ? $original : \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         $decodedOriginal = json_decode(trim($original), true);
         if (!is_array($decodedOriginal) || !isset($decodedOriginal['blocks']) || !is_array($decodedOriginal['blocks'])) {
-            return $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         if ($this->extractPlainTextFromContentPayload($submitted) === $this->extractPlainTextFromContentPayload($original)) {
             return $original;
         }
 
-        return $submitted;
+        return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
     }
 
     private function extractPlainTextFromContentPayload(string $rawContent): string

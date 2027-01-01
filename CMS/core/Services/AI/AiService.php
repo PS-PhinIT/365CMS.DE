@@ -7,6 +7,7 @@ use CMS\Json;
 use CMS\Logger;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationGlossary;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 
 if (!defined('ABSPATH')) {
@@ -141,7 +142,8 @@ final class AiService
         $contentType = $this->normalizeContentType((string) ($request['content_type'] ?? 'editorjs'));
 
         $sourceJson = (string) ($request['editor_data'] ?? '');
-        $sanitizedJson = $this->editorJsSanitizer->sanitize($sourceJson);
+        // Die Übersetzung ist eine Kopie: ohne die Block-Kennungen der Vorlage (4.5.1).
+        $sanitizedJson = EditorJsBlockIdentity::stripJson($this->editorJsSanitizer->sanitize($sourceJson));
         $editorData = Json::decodeArray($sanitizedJson, ['blocks' => []]);
         $blocks = is_array($editorData['blocks'] ?? null) ? $editorData['blocks'] : [];
 
@@ -563,7 +565,7 @@ final class AiService
             throw new \RuntimeException('Die übersetzte Editor.js-Struktur konnte nicht serialisiert werden.');
         }
 
-        $sanitized = $this->editorJsSanitizer->sanitize($encoded);
+        $sanitized = EditorJsBlockIdentity::stripJson($this->editorJsSanitizer->sanitize($encoded));
         $sanitizedData = Json::decodeArray($sanitized, ['blocks' => []]);
         if (!is_array($sanitizedData['blocks'] ?? null)) {
             throw new \RuntimeException('Die übersetzte Editor.js-Struktur ist ungültig.');

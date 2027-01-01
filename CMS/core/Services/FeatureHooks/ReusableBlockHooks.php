@@ -28,10 +28,15 @@ if (!defined('ABSPATH')) {
 
 final class ReusableBlockHooks
 {
-    private const TABLES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', ReusableBlockService::CONTENT_TYPE => 'reusable_blocks'];
-    /** Bis 4.4 fehlten im Nutzungsindex Vorlagen, die ein Inhalt in alter Schreibweise einbindet. */
+    private const TABLES = ['post' => 'posts', 'page' => 'pages', 'content_entry' => 'content_entries', ReusableBlockService::CONTENT_TYPE => 'reusable_blocks', 'download' => 'downloads_items'];
+    /** Spalten mit Blöcken, wo sie nicht wie bei den übrigen Arten heißen */
+    private const COLUMNS = ['download' => ['description']];
+    private const DEFAULT_COLUMNS = ['content', 'content_en'];
+    /** Bis 4.4 fehlten im Nutzungsindex Vorlagen, die ein Inhalt in alter Schreibweise einbindet, bis 4.5.0 die in Downloads. */
     private const INDEX_OPTION = 'reusable_block_usage_rebuilt';
-    private const INDEX_REVISION = '4.5.0';
+    private const INDEX_REVISION = '4.5.1';
+    /** Stand eines Index, dem nur noch die Arten ab der genannten fehlen */
+    private const INDEX_UPGRADES = ['4.5.0' => 'download'];
     /** Inhalte je Schritt: Ihre Texte liegen gleichzeitig im Speicher. */
     private const INDEX_PORTION = 100;
 
@@ -85,6 +90,16 @@ final class ReusableBlockHooks
             self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('content_entry', (int) $id));
         });
 
+        // 4.5.1: Downloads, deren Sprachfassungen und Arbeitsfassungen.
+        foreach (['cms_after_download_save', 'cms_download_trashed'] as $hook) {
+            Hooks::addAction($hook, static function (mixed $id = 0): void {
+                self::sync('download', (int) $id);
+            }, 30);
+        }
+        Hooks::addAction('download_deleted', static function (mixed $id = 0): void {
+            self::guard(static fn () => ReusableBlockService::getInstance()->removeUsage('download', (int) $id));
+        });
+
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard(self::ensureIndexed(...));
         });
@@ -97,8 +112,8 @@ final class ReusableBlockHooks
     }
 
     /**
-     * Baut den Nutzungsindex nach dem Update einmal neu auf (4.5.0): im täglichen Lauf, spätestens bevor die Freigabepflicht sich auf ihn
-     * verlässt. Die Option merkt sich nach jeder Portion Art und letzte Nummer; ein abgebrochener Lauf macht dort weiter.
+     * Baut den Nutzungsindex nach dem Update einmal neu auf (4.5.0): im täglichen Lauf, spätestens bevor die Freigabepflicht oder „Verwendet
+     * in“ sich auf ihn verlässt. Die Option merkt sich nach jeder Portion Art und letzte Nummer; ein abgebrochener Lauf macht dort weiter.
      */
     public static function ensureIndexed(): void
     {
@@ -106,7 +121,7 @@ final class ReusableBlockHooks
         if ($state === self::INDEX_REVISION) {
             return;
         }
-        [$current, $last] = explode(':', $state) + ['', '0'];
+        [$current, $last] = explode(':', self::INDEX_UPGRADES[$state] ?? $state) + ['', '0'];
         $types = array_keys(self::TABLES);
         foreach (array_slice($types, (int) array_search($current, $types, true)) as $type) {
             $last = $type === $current ? (int) $last : 0;
@@ -130,7 +145,13 @@ final class ReusableBlockHooks
         $db = Database::instance();
         $uses = '%' . ReusableBlockService::BLOCK_TYPE . '%';
         $limit = self::INDEX_PORTION;
-        $ids = $db->get_col('SELECT id FROM ' . $db->getPrefix() . self::TABLES[$type] . " WHERE id > ? AND (content LIKE ? OR content_en LIKE ?) ORDER BY id LIMIT {$limit}", [$after, $uses, $uses]) ?: [];
+        $columns = self::COLUMNS[$type] ?? self::DEFAULT_COLUMNS;
+        $table = $db->getPrefix() . self::TABLES[$type];
+        // Fehlt die Tabelle eines Moduls, gibt es dort nichts zu suchen.
+        if (isset(self::COLUMNS[$type]) && !$db->tableExists($table)) {
+            return [];
+        }
+        $ids = $db->get_col("SELECT id FROM {$table} WHERE id > ? AND (" . implode(' OR ', array_map(static fn (string $column): string => $column . ' LIKE ?', $columns)) . ") ORDER BY id LIMIT {$limit}", [$after, ...array_fill(0, count($columns), $uses)]) ?: [];
         foreach ($type !== ReusableBlockService::CONTENT_TYPE ? ['content_translations' => 'content_json', 'content_drafts' => 'fields_json'] : [] as $side => $column) {
             if ($db->tableExists($db->getPrefix() . $side)) {
                 array_push($ids, ...$db->get_col("SELECT DISTINCT entity_id FROM {$db->getPrefix()}{$side} WHERE entity_type = ? AND entity_id > ? AND {$column} LIKE ? ORDER BY entity_id LIMIT {$limit}", [$type, $after, $uses]) ?: []);
@@ -153,7 +174,7 @@ final class ReusableBlockHooks
         $db = Database::instance();
         $service = ReusableBlockService::getInstance();
         $texts = [];
-        foreach ($db->get_results('SELECT id, content, content_en FROM ' . $db->getPrefix() . self::TABLES[$type] . ' WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')', $ids) ?: [] as $row) {
+        foreach ($db->get_results('SELECT id, ' . implode(', ', self::COLUMNS[$type] ?? self::DEFAULT_COLUMNS) . ' FROM ' . $db->getPrefix() . self::TABLES[$type] . ' WHERE id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')', $ids) ?: [] as $row) {
             $texts[(int) $row->id] = array_map(strval(...), array_slice(array_values((array) $row), 1));
         }
         foreach (array_diff($ids, array_keys($texts)) as $gone) {

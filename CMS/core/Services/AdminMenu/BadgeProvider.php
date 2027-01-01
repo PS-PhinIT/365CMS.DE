@@ -39,6 +39,8 @@ final class BadgeProvider
     /** Zur Prüfung eingereichte Beiträge/Seiten, die das Konto freigeben dürfte (Vier-Augen-Prinzip, 4.1.0). */
     public const CONTENT_PENDING_POSTS = 'content_pending_posts';
     public const CONTENT_PENDING_PAGES = 'content_pending_pages';
+    /** „Freigaben und Aufgaben“ (4.5.1): alles, was auf das Konto wartet; enthält die beiden Zähler davor. */
+    public const CONTENT_REVIEWS = 'content_reviews';
     /** Community (4.2.0): wartende Beiträge und offene Meldungen im Moderationsbereich des Kontos. */
     public const COMMUNITY_QUEUE = 'community_queue';
     public const COMMUNITY_REPORTS = 'community_reports';
@@ -46,7 +48,7 @@ final class BadgeProvider
     /** Badge-Schlüssel, die Katalogeinträge tragen dürfen. */
     public const KEYS = [
         self::UPDATES, self::COMMENTS, self::FORM_SUBMISSIONS, self::PRIVACY_REQUESTS, self::LOGS,
-        self::CONTENT_PENDING_POSTS, self::CONTENT_PENDING_PAGES, self::COMMUNITY_QUEUE, self::COMMUNITY_REPORTS,
+        self::CONTENT_PENDING_POSTS, self::CONTENT_PENDING_PAGES, self::CONTENT_REVIEWS, self::COMMUNITY_QUEUE, self::COMMUNITY_REPORTS,
     ];
 
     /** Schlüssel mit eingebauter Quelle; register() kann sie nicht überschreiben. */
@@ -64,6 +66,7 @@ final class BadgeProvider
         self::LOGS => ['1 ungelesener Hinweis', '%d ungelesene Hinweise'],
         self::CONTENT_PENDING_POSTS => ['1 Beitrag wartet auf Prüfung', '%d Beiträge warten auf Prüfung'],
         self::CONTENT_PENDING_PAGES => ['1 Seite wartet auf Prüfung', '%d Seiten warten auf Prüfung'],
+        self::CONTENT_REVIEWS => ['1 Freigabe oder Aufgabe wartet auf dich', '%d Freigaben und Aufgaben warten auf dich'],
         self::COMMUNITY_QUEUE => ['1 Beitrag wartet auf Freigabe', '%d Beiträge warten auf Freigabe'],
         self::COMMUNITY_REPORTS => ['1 offene Meldung', '%d offene Meldungen'],
     ];
@@ -131,6 +134,10 @@ final class BadgeProvider
      */
     public static function format(array $counts): ?array
     {
+        // „Freigaben und Aufgaben“ zählt wartende Beiträge und Seiten schon mit; in einer Gruppe stünden sie sonst doppelt.
+        if (($counts[self::CONTENT_REVIEWS] ?? 0) > 0) {
+            unset($counts[self::CONTENT_PENDING_POSTS], $counts[self::CONTENT_PENDING_PAGES]);
+        }
         $total = 0;
         $parts = [];
         foreach ($counts as $key => $count) {

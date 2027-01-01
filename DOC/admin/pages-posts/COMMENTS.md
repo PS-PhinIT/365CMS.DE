@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Kommentare
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/comments` | **Capabilities:** `comments.view`, `comments.moderate`, `comments.delete` | **CSRF-Aktion:** `admin_comments`
 
 ## English (summary)
@@ -10,7 +10,7 @@ Comment moderation lives at `/admin/comments` (`CMS/admin/comments.php` → `CMS
 - Status tabs: `all`, `pending`, `approved`, `spam`, `trash`.
 - Since 4.3.6 the list is paginated on the server: 50 per page (`per_page=100|200`), `page=<n>`, total from the tab counters or `CommentService::countComments()`.
 - Filters: free text `q`, `author_scope` (`all|registered|guest|anonymous`), `link_scope` (`all|linked|orphaned`), `content_view` (`excerpt|full`).
-- POST actions: `status`, `edit` (author name + content, requires `comments.moderate`; the frontend then shows “Bearbeitet vom Administrator”), `delete`, `bulk` (`approve|spam|trash|delete`, max. 100 IDs), `empty_trash`.
+- POST actions: `status`, `edit` (author name + content, requires `comments.moderate`; the frontend then shows “Bearbeitet vom Administrator”), `delete`, `bulk` (`approve|pending|spam|trash|delete`, max. 200 IDs), `empty_trash`. Since 4.5.1, `bulk` with `delete` and `empty_trash` only run with `bulk_confirmed=1`; without it the server shows a confirmation page first (the admin script asks in a dialog and sends the field).
 - Frontend submissions go to `POST /comments/post` with a per-post CSRF token (`comment_<postId>`), are rate-limited and always start as `pending`; administrators receive an e-mail notification.
 
 ## Deutsch
@@ -65,8 +65,12 @@ Comment moderation lives at `/admin/comments` (`CMS/admin/comments.php` → `CMS
 | `status` | `id`, `status` (`pending`, `approved`, `spam`, `trash`) | Status eines Kommentars ändern |
 | `edit` | `id`, `author`, `content` | Autorname und Inhalt bearbeiten, Kennzeichnung „Bearbeitet vom Administrator“ |
 | `delete` | `id` | Kommentar endgültig löschen |
-| `bulk` | `bulk_action` (`approve`, `spam`, `trash`, `delete`), `ids[]` | Sammelaktion, höchstens **100** IDs |
+| `bulk` | `bulk_action` (`approve`, `pending`, `spam`, `trash`, `delete`), `ids[]` | Sammelaktion, höchstens **200** IDs |
 | `empty_trash` | – | Alle Kommentare im Papierkorb löschen |
+
+Endgültiges Löschen per Sammelaktion und *Papierkorb leeren* fragen immer einmal nach: mit JavaScript in einem Fenster, ohne JavaScript seit
+4.5.1 auf einer Zwischenseite mit Anzahl, Autor, Textanfang und Beitrag ([Mehrfachauswahl](../BULK-ACTIONS.md)). Der Papierkorb nennt dort die ersten
+50 Kommentare. Filter, Seite und Anzahl je Seite bleiben erhalten. Ist ein Kommentar inzwischen verschwunden, löscht die Aktion die übrigen und sagt das.
 
 Alle Aktionen werden mit Ergebnis (verarbeitet/fehlgeschlagen) im Audit-Log protokolliert (`comments.*`).
 

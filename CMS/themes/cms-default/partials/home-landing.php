@@ -16,7 +16,6 @@ $lpPluginHtml  = ['header' => '', 'content' => '', 'footer' => ''];
 
 try {
     $landingSvc    = \CMS\Services\LandingPageService::getInstance();
-    $landingSvc->ensureDefaults();
     $lpHeader      = $landingSvc->getHeader();
     $lpFeatures    = $landingSvc->getFeatures();
     $lpFooter      = $landingSvc->getFooter();
@@ -32,7 +31,7 @@ try {
 // ── Titel: Customizer-Override → LP-Titel → SITE_NAME ────
 $runtimeSiteName = function_exists('cms_get_site_name') ? cms_get_site_name() : (defined('SITE_NAME') ? SITE_NAME : '');
 $lpTitle    = $heroTitleOverride
-            ?: ($lpHeader['title'] ?? $runtimeSiteName);
+            ?: (($lpHeader['title'] ?? '') ?: $runtimeSiteName);
 $lpSubtitle = $lpHeader['subtitle']    ?? '';
 $lpDesc     = $lpHeader['description'] ?? '';
 $lpLogo     = $lpHeader['logo']        ?? '';
@@ -109,7 +108,6 @@ $dBorderCol  = meridian_css_color((string) ($lpDesign['card_border_color'] ?? ''
 $dBorderW    = meridian_css_length((string) ($lpDesign['card_border_width'] ?? '1px'), '1px');
 $dShadow     = $lpDesign['card_shadow']       ?? 'sm';   // none|sm|md|lg
 $dColumns    = $lpDesign['feature_columns']   ?? 'auto'; // auto|2|3|4
-$dContentBg  = meridian_css_color((string) ($lpDesign['content_section_bg'] ?? ''), '#ffffff');
 $dFooterBg   = meridian_css_color((string) ($lpDesign['footer_bg'] ?? ''), '#0f172a');
 $dFooterText = meridian_css_color((string) ($lpDesign['footer_text_color'] ?? ''), '#cbd5e1');
 
@@ -132,7 +130,9 @@ $dColumnsVal = $columnMap[$dColumns] ?? $columnMap['auto'];
 $lpFooterContent    = (string)($lpFooter['content'] ?? '');
 $lpFooterButtonText = (string)($lpFooter['button_text'] ?? '');
 $lpFooterButtonUrl  = (string)($lpFooter['button_url'] ?? '');
-$lpFooterCopyright  = (string)($lpFooter['copyright'] ?? '');
+// Reiner Text; ältere Werte enthalten Entitäten wie „&copy;“.
+$lpFooterCopyright  = trim(str_replace('{year}', date('Y'), html_entity_decode((string)($lpFooter['copyright'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+$lpHasFooterButton  = $lpFooterButtonText !== '' && $lpFooterButtonUrl !== '';
 $showLandingFooter  = !empty($lpSettings['show_footer_section']) && !empty($lpFooter['show_footer']);
 $lpDescHtml         = $renderLandingHtml((string)$lpDesc);
 $lpFooterContentHtml = $renderLandingHtml($lpFooterContent);
@@ -170,8 +170,8 @@ footer, .site-footer { margin-top: 0 !important; }
 main.site-main       { padding: 0 !important; margin: 0 !important; }
 #lp-content          { margin: 0; }
 
-/* Farb-Custom-Properties aus LP-Admin */
-.lp-hero {
+/* Farb-Custom-Properties aus LP-Admin; die Schaltfläche im Fuß nutzt sie auch */
+.landing-page {
     --lp-grad-start: <?php echo $heroGradStart; ?>;
     --lp-grad-end:   <?php echo $heroGradEnd; ?>;
     --lp-border:     <?php echo $heroBorderCol; ?>;
@@ -186,7 +186,6 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
     --lp-card-border:  <?php echo $dBorderW; ?> solid <?php echo $dBorderCol; ?>;
     --lp-card-shadow:  <?php echo $dShadowVal; ?>;
     --lp-columns:      <?php echo $dColumnsVal; ?>;
-    --lp-content-bg:   <?php echo $dContentBg; ?>;
 }
 .lp-features .lp-card-grid {
     display: grid;
@@ -379,6 +378,15 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
         $lpContentType = 'features';
     }
     $lpPostsCount  = max(1, min(50, (int)($lpContentSets['posts_count'] ?? 5)));
+    $lpFeatures    = array_values(array_filter($lpFeatures, static fn (array $feat): bool => trim((string)($feat['title'] ?? '')) !== '' || trim((string)($feat['description'] ?? '')) !== ''));
+    $lpContentHtml = $lpContentType === 'text' ? $renderLandingHtml((string)($lpContentSets['content_text'] ?? '')) : '';
+    // 4.5.1: Ohne Karten oder Text stehen hier die neuesten Beiträge. Den Hinweis auf die Einrichtung sieht nur, wer sie ändern kann.
+    $lpIsEmpty = match ($lpContentType) {
+        'features' => $lpFeatures === [],
+        'text' => $lpContentHtml === '',
+        'posts' => false,
+    };
+    $lpCanEdit = \CMS\Auth::instance()->isAdmin() && \CMS\Auth::instance()->hasCapability('manage_settings');
     ?>
 
     <?php if ($lpPluginHtml['content'] !== ''): ?>
@@ -386,7 +394,7 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
         <?php echo $lpPluginHtml['content']; ?>
     </div>
 
-    <?php elseif ($lpContentType === 'features' && !empty($lpFeatures)): ?>
+    <?php elseif ($lpContentType === 'features' && !$lpIsEmpty): ?>
     <!-- Feature-Karten aus dem Landing-Page-Admin -->
     <section class="lp-features" style="padding:3rem 0;background:var(--lp-features-bg);">
         <div style="max-width:1140px;margin:0 auto;padding:0 1.5rem;">
@@ -395,7 +403,6 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
                     $fTitle = $feat['title']       ?? '';
                     $fText  = $feat['description'] ?? '';
                     $fIcon  = $feat['icon']        ?? '';
-                    if (empty($fTitle) && empty($fText)) continue;
                     $isIconLeft = ($dIconLayout === 'left');
                 ?>
                 <div class="lp-feat-card<?php echo $isIconLeft ? ' lp-feat-card--icon-left' : ''; ?>">
@@ -416,7 +423,15 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
         </div>
     </section>
 
-    <?php elseif ($lpContentType === 'posts'): ?>
+    <?php elseif ($lpContentType === 'text' && !$lpIsEmpty): ?>
+    <!-- Freitext aus der Landing Page -->
+    <section style="max-width:860px;margin:3rem auto;padding:0 1.5rem;background:#fff;">
+        <div style="font-size:1.05rem;line-height:1.75;color:#1e293b;">
+            <?php echo $lpContentHtml; ?>
+        </div>
+    </section>
+
+    <?php else: ?>
     <!-- Neueste Artikel (Anzahl aus Landing-Page-Admin) -->
     <?php
     $lpPosts = [];
@@ -491,56 +506,42 @@ main.site-main       { padding: 0 !important; margin: 0 !important; }
             <?php endforeach; ?>
         </div>
     </div>
-    <?php else: ?>
-    <div class="empty-state" style="padding:3rem 0;">
-        <p style="font-size:3rem;margin:0">📰</p>
-        <p><strong><?php echo esc_html(meridian_t('theme.list.none_published')); ?></strong></p>
+    <?php endif; ?>
+    <?php if ($lpCanEdit && ($lpIsEmpty || $lpPosts === [])):
+        [$lpHintTitle, $lpHint, $lpHintLink] = match (true) {
+            !$lpIsEmpty => ['theme.list.none_published', '', ''],
+            $lpContentType === 'text' => ['theme.landing.text_empty_title', 'theme.landing.text_empty_hint', 'theme.landing.text_empty_link'],
+            default => ['theme.landing.not_configured_title', 'theme.landing.not_configured_hint', 'theme.landing.not_configured_link'],
+        };
+    ?>
+    <div class="empty-state">
+        <p><strong><?php echo esc_html(meridian_t($lpHintTitle)); ?></strong></p>
+        <?php if ($lpHint !== ''): ?>
+        <p class="text-muted"><?php echo str_replace('{link}', '<a href="/admin/landing-page?tab=content">' . esc_html(meridian_t($lpHintLink)) . '</a>', esc_html(meridian_t($lpHint))); ?></p>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
-
-    <?php elseif ($lpContentType === 'text'): ?>
-    <!-- Freitext aus der Landing Page -->
-    <?php $lpContentText = $lpContentSets['content_text'] ?? ''; ?>
-    <?php if ($lpContentText): ?>
-    <section style="max-width:860px;margin:3rem auto;padding:0 1.5rem;background:var(--lp-content-bg,#fff);">
-        <div style="font-size:1.05rem;line-height:1.75;color:#1e293b;">
-            <?php echo $renderLandingHtml((string)$lpContentText); ?>
-        </div>
-    </section>
-    <?php else: ?>
-    <div class="empty-state" style="padding:3rem 0;">
-        <p style="font-size:3rem;margin:0">📝</p>
-        <p><strong><?php echo esc_html(meridian_t('theme.landing.text_empty_title')); ?></strong></p>
-        <p class="text-muted"><?php echo str_replace('{link}', '<a href="/admin/landing-page?tab=content">' . esc_html(meridian_t('theme.landing.text_empty_link')) . '</a>', esc_html(meridian_t('theme.landing.text_empty_hint'))); ?></p>
-    </div>
-    <?php endif; ?>
-
-    <?php elseif (empty($lpFeatures)): ?>
-    <!-- Fallback: Keine LP-Inhalte konfiguriert -->
-    <div class="empty-state" style="padding:3rem 0;">
-        <p style="font-size:3rem;margin:0">🏗️</p>
-        <p><strong><?php echo esc_html(meridian_t('theme.landing.not_configured_title')); ?></strong></p>
-        <p class="text-muted"><?php echo str_replace('{link}', '<a href="/admin/landing-page">' . esc_html(meridian_t('theme.landing.not_configured_link')) . '</a>', esc_html(meridian_t('theme.landing.not_configured_hint'))); ?></p>
-    </div>
     <?php endif; ?>
 
     <?php if ($lpPluginHtml['footer'] !== ''): ?>
     <div class="lp-plugin-area lp-plugin-area--footer">
         <?php echo $lpPluginHtml['footer']; ?>
     </div>
-    <?php elseif ($showLandingFooter && ($lpFooterContent !== '' || $lpFooterButtonText !== '' || $lpFooterCopyright !== '')): ?>
+    <?php elseif ($showLandingFooter && ($lpFooterContentHtml !== '' || $lpHasFooterButton || $lpFooterCopyright !== '')): ?>
     <section class="lp-footer-callout">
         <div class="lp-footer-callout__inner">
+            <?php if ($lpFooterContentHtml !== '' || $lpFooterCopyright !== ''): ?>
             <div>
-                <?php if ($lpFooterContent !== ''): ?>
+                <?php if ($lpFooterContentHtml !== ''): ?>
                 <div class="lp-footer-callout__content"><?php echo $lpFooterContentHtml; ?></div>
                 <?php endif; ?>
                 <?php if ($lpFooterCopyright !== ''): ?>
-                <div class="lp-footer-callout__copyright"><?php echo $lpFooterCopyright; ?></div>
+                <div class="lp-footer-callout__copyright"><?php echo $safe($lpFooterCopyright); ?></div>
                 <?php endif; ?>
             </div>
+            <?php endif; ?>
 
-            <?php if ($lpFooterButtonText !== '' && $lpFooterButtonUrl !== ''): ?>
+            <?php if ($lpHasFooterButton): ?>
             <div>
                 <a href="<?php echo $safe($lpFooterButtonUrl); ?>"
                    class="btn-hero"

@@ -117,7 +117,8 @@ $cmsEditorThemeTypographyConfig = static function (): array {
         $themeManager = \CMS\ThemeManager::instance();
         $activeThemeSlug = $themeManager->getActiveThemeSlug();
         $themeStylesheetPath = rtrim($themeManager->getThemePath(), '/\\') . DIRECTORY_SEPARATOR . 'style.css';
-        $themeStylesheetUrl = rtrim($themeManager->getThemeUrl(), '/') . '/style.css';
+        // Ohne Domain: Der Editor lädt die Datei per fetch(), und über eine Zusatzdomain sperrt die CSP die Hauptdomain.
+        $themeStylesheetUrl = rtrim((string) parse_url($themeManager->getThemeUrl(), PHP_URL_PATH), '/') . '/style.css';
         if (is_file($themeStylesheetPath)) {
             $themeStylesheetUrl .= '?v=' . filemtime($themeStylesheetPath);
         }
@@ -1237,6 +1238,12 @@ $postEditorPostId = $isNew ? 0 : (int) ($post['id'] ?? 0);
         </div>
         <?php $workflowPanel = $postWorkflowPanel; $workflowFormAction = '/admin/posts'; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
+        <?php
+        $contentNotes = ['type' => 'post', 'id' => $isNew ? 0 : (int) ($post['id'] ?? 0), 'author_id' => (int) ($post['author_id'] ?? 0), 'locales' => [
+            $isEnglishEditorView ? 'en' : 'de' => ['content' => $isEnglishEditorView ? $postContentEnValue : $postContentValue, 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'],
+        ]];
+        require __DIR__ . '/../partials/content-notes.php';
+        ?>
 
         <dialog class="cms-editor-dialog" id="postChecklistDialog" aria-labelledby="postChecklistDialogTitle" aria-describedby="postChecklistDialogText">
             <div class="cms-editor-dialog__header">

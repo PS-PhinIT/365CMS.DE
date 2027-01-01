@@ -43,6 +43,8 @@ final class Registry
         ContentTypeHooks::class,
         ContentWorkflowHooks::class,
         ContentDraftHooks::class,
+        ContentNoteHooks::class,
+        ContentReleaseHooks::class,
         SponsoredContentHooks::class,
         ReusableBlockHooks::class,
         ContentExpiryHooks::class,

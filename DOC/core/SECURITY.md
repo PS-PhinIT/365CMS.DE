@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Sicherheitsmodell
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -23,7 +23,9 @@ Runtime-URLs (`cms_runtime_base_url()`, Asset-, Theme- und Script-URLs) nutzen n
 
 ### 2. Sicherheitsheader (`Security::setSecurityHeaders()`)
 
-`X-Content-Type-Options: nosniff`, `X-Frame-Options` (Standard `DENY`), `X-XSS-Protection: 0`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-site`, `Strict-Transport-Security` (bei HTTPS). Admin und API zusätzlich `Cache-Control: no-store`, `Pragma: no-cache`, `X-Robots-Tag: noindex, nofollow`. Unter Apache ergänzt `CMS/.htaccess` dieselben Header nur dort, wo der Core keinen gesendet hat (`setifempty`); Routen mit abweichendem Wert, etwa `X-Frame-Options: SAMEORIGIN` für die Newsletter-Vorschau, behalten ihren Wert.
+`X-Content-Type-Options: nosniff`, `X-Frame-Options` (Standard `DENY`), `X-XSS-Protection: 0`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-site`, `Strict-Transport-Security` (bei HTTPS). Admin und API zusätzlich `Cache-Control: no-store`, `Pragma: no-cache`, `X-Robots-Tag: noindex, nofollow`. Unter Apache ergänzt `CMS/.htaccess` dieselben Header nur dort, wo der Core keinen gesendet hat (`setifempty` mit der Bedingung `-z resp('…')`, damit auch mit mod_php nichts doppelt steht); Routen mit abweichendem Wert, etwa `X-Frame-Options: SAMEORIGIN` für die Newsletter-Vorschau, behalten ihren Wert. Eine 304-Antwort des Core bekommt keine Fallback-CSP, weil der Browser sie sonst in die gespeicherte Seite übernimmt und deren Nonce nicht mehr gilt.
+
+LiteSpeed kennt `setifempty` nicht. Die `.htaccess` hat deshalb seit 4.5.1 zwei Abschnitte mit denselben Werten: `<IfModule !LiteSpeed>` für Apache und `<IfModule LiteSpeed>`. Im zweiten setzt `Header always set` die je Route abweichenden Header (`X-Frame-Options`, `Referrer-Policy`, CSP, CORP, HSTS) nur über `<FilesMatch>` für statische Dateien. Antworten des Core laufen über `index.php` und bleiben unberührt. Wer einen Wert ändert, ändert ihn in beiden Abschnitten. OpenLiteSpeed wertet `Header` in `.htaccess` nicht aus.
 
 ### 3. Content-Security-Policy
 
@@ -90,6 +92,7 @@ Rollen- und Rechtemodell: [../admin/users-groups/RBAC.md](../admin/users-groups/
 - `Security::generateToken($aktion)` erzeugt 64 Hex-Zeichen; je Aktion werden bis zu **20** Tokens für **1 Stunde** in der Session gehalten (mehrere Tabs möglich).
 - `verifyToken()` prüft zeitkonstant (`hash_equals`) und **entwertet** das Token (Einmalverwendung).
 - Verwaltungsseiten prüfen seit 4.4.6 mit `Security\AdminFormGuard::verify($aktion)`. Ist das Token abgelaufen, zeigt der Core eine Zwischenseite mit allen gesendeten Feldern und neuem Token; ausgeführt wird erst nach dem Klick auf „Erneut absenden“. Sie erscheint nur für Seitenwechsel aus derselben Website (`Sec-Fetch-Site: same-origin` oder passender `Origin`), sonst gilt die bisherige Ablehnung. War das Token schon eingelöst (Doppelklick, Zurück-Taste; `Security::wasTokenUsed()`, die letzten 30 je Sitzung), sagt die Seite, dass die Aktion bereits lief. Offene Verwaltungsseiten verlängern ihre noch gültigen Tokens alle zehn Minuten (`Security::renewTokens()`, Aktion `renew_tokens` von `/admin/admin-ui`, auch für delegierte Rollen). Über `post_max_size` antwortet die Verwaltung mit 413 und nennt Größe und Grenze.
+- `reopenToken()` lässt ein eben eingelöstes Token derselben Sitzung noch einmal gelten (4.5.1). Nur für `Http\BulkAction`, wenn PHP mitten in einer Sammelaktion abbricht.
 - `verifyPersistentToken()` prüft ohne Entwertung (Editor-Uploads `editorjs_media`, KI-Endpunkte, Favoriten).
 - Jede Admin-Seite hat eine eigene Aktion (z. B. `admin_pages`); öffentliche Formulare nutzen `form_guard` (globale Prüfung im Router), Kommentare `comment_<postId>`, Checkout `checkout_process`.
 - Plugin-Bereiche im Member-Dashboard (seit 3.4.13): Jeder POST muss eine passende Herkunft haben (`Origin`/`Referer`, falls gesendet). Mit `'csrf' => 'core'` bei der Registrierung erzwingt der Core zusätzlich das Token `member_plugin_<slug>` (`PluginDashboardRegistry::csrfField()`).

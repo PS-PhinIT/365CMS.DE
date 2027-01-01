@@ -17,6 +17,7 @@
  *  - AJS-01  wirft normalize() eines Blocks, bleibt der Inhalt als Text-Absatz erhalten (Warnung in der Konsole)
  *  - AJS-09  Rückfall-Bereinigung im Link-Panel (ohne editor-init.js) gleich sanitizeEditableUrl()
  *  - PERF-15 Icon-Teilmenge: vollständige Datei nur bei Symbolen außerhalb der Teilmenge (Seitenleiste, später eingefügt)
+ *  - 4.5.1   Mehrfachauswahl: „Alle auf dieser Seite“ mit Zwischenzustand, Zahl, Obergrenze, schmaler Bildschirm, ohne JavaScript
  *  - PERF-15 mit `--min` (oder CMS_TEST_MIN=1) laufen alle Prüfungen gegen die minifizierten Fassungen
  *
  * Aufruf aus dem Repository-Wurzelverzeichnis:
@@ -679,6 +680,87 @@ async function main() {
         check((await glyphs(page, '#nav .ti')).every(Boolean), 'Seitenleiste: alle Symbole mit Glyphe');
         check(page.iconRequests.filter((u) => /tabler-icons\.min\.css$/.test(u)).length === 1, 'vollständige Datei nur einmal abgerufen');
         await page.close();
+
+        // ── 4.5.1: Mehrfachauswahl ────────────────────────────────────────────────────────────────────────────────────────
+        console.log('\n== 4.5.1: Mehrfachauswahl in Listen');
+        page = await newPage(browser);
+        await page.goto(base + '/bulk?' + query({}));
+        const bulkState = (p) => p.evaluate(() => {
+            const shown = (node) => !!node && node.getClientRects().length > 0;
+            const head = document.querySelector('th input[data-bulk-all]');
+            const bar = document.querySelector('form input[data-bulk-all]');
+            return {
+                head: shown(head), bar: shown(bar), all: head.checked, mixed: head.indeterminate, barMixed: !!bar && bar.indeterminate,
+                checked: Array.from(document.querySelectorAll('td input:checked')).map((box) => box.value).join(','),
+                count: document.querySelector('[data-bulk-count]').textContent, disabled: document.querySelector('form button').disabled,
+                wide: document.documentElement.scrollWidth <= window.innerWidth
+            };
+        });
+        let bulk = await bulkState(page);
+        check(bulk.head && !bulk.bar && bulk.count === 'Nichts ausgewählt' && bulk.disabled, 'Kästchen im Kopf, noch nichts ausgewählt, „Anwenden“ gesperrt');
+        await page.getByRole('checkbox', { name: 'Eintrag 1 auswählen' }).focus();
+        await page.keyboard.press('Space');
+        bulk = await bulkState(page);
+        check(bulk.mixed && bulk.barMixed && !bulk.all && bulk.count === '1 ausgewählt' && !bulk.disabled, 'mit der Leertaste ausgewählt: Zwischenzustand und Zahl');
+        await page.locator('th input').check();
+        bulk = await bulkState(page);
+        check(bulk.checked === '1,2,3' && bulk.all && !bulk.mixed && bulk.count === '3 ausgewählt', 'alle auf dieser Seite, ohne die gesperrte Zeile');
+        await page.selectOption('select', 'delete');
+        bulk = await bulkState(page);
+        check(bulk.disabled && bulk.count === '3 ausgewählt, auf einmal gehen höchstens 2', 'über der Obergrenze der Aktion: Grund statt Absenden');
+        await page.selectOption('select', 'on');
+        await shot(page, 'bulk-desktop');
+        await page.setViewportSize({ width: 375, height: 800 });
+        bulk = await bulkState(page);
+        check(!bulk.head && bulk.bar && bulk.wide, 'schmal: „Alle auf dieser Seite auswählen“ in der Leiste, kein Querscrollen');
+        await shot(page, 'bulk-mobile');
+        await page.goto(base + '/bulk?' + query({ liste: 'breit' }));
+        bulk = await bulkState(page);
+        check(bulk.head && !bulk.bar && bulk.wide, 'schmal rollende Liste: Kästchen bleibt im Kopf, die Seite rollt nicht seitlich');
+        await page.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).check();
+        check((await bulkState(page)).count === '3 ausgewählt', 'auch dort alle auswählen');
+        await page.goto(base + '/bulk?' + query({}));
+        await page.selectOption('select', 'on');
+        await page.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).check();
+        await page.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).uncheck();
+        check((await bulkState(page)).count === 'Nichts ausgewählt', 'alle abwählen');
+        await page.evaluate(() => { document.querySelector('td input[value="1"]').closest('tr').hidden = true; });
+        await page.getByRole('checkbox', { name: 'Alle auf dieser Seite auswählen' }).check();
+        bulk = await bulkState(page);
+        check(bulk.checked === '2,3' && bulk.count === '2 ausgewählt', 'per Suche ausgeblendete Zeilen bleiben unberührt');
+        await page.evaluate(() => {
+            const search = document.createElement('input');
+            search.id = 'probe-search';
+            search.addEventListener('input', () => { document.querySelector('td input[value="2"]').closest('tr').hidden = search.value !== ''; });
+            document.body.append(search);
+        });
+        await page.fill('#probe-search', 'Eintrag 3');
+        bulk = await bulkState(page);
+        check(bulk.checked === '3' && bulk.count === '1 ausgewählt', 'Suche nach dem Ankreuzen: ausgeblendete Zeilen verlieren ihr Häkchen');
+        await page.fill('#probe-search', '');
+        bulk = await bulkState(page);
+        check(bulk.checked === '3' && bulk.count === '1 ausgewählt', 'Suche geleert: die sichtbare Auswahl bleibt, die ausgeblendete kommt nicht zurück');
+        await page.getByRole('checkbox', { name: 'Eintrag 3 auswählen' }).uncheck();
+        await page.evaluate(() => { document.querySelector('td input[value="1"]').closest('tr').hidden = false; });
+        await page.getByRole('checkbox', { name: 'Eintrag 2 auswählen' }).check();
+        await page.selectOption('select', 'on');
+        await Promise.all([page.waitForURL('**/bulk-submit'), page.getByRole('button', { name: 'Anwenden' }).click()]);
+        const sent = JSON.parse(await page.evaluate(() => document.body.textContent));
+        check(JSON.stringify(sent) === JSON.stringify([['csrf_token', 'test-token'], ['action', 'bulk'], ['list_query', 'status=broken&page=2'], ['bulk_action', 'on'], ['ids[]', '2']]), 'gesendet: ' + JSON.stringify(sent));
+        await page.goBack();
+        bulk = await bulkState(page);
+        check(bulk.disabled === (bulk.checked === ''), 'Zurück-Taste: „Anwenden“ passt zur Auswahl');
+        check(page.errors.length === 0, 'keine Skriptfehler');
+        await page.close();
+        const plain = await browser.newContext({ javaScriptEnabled: false });
+        page = await plain.newPage();
+        await page.goto(base + '/bulk');
+        check(await page.locator('input[data-bulk-all]:visible').count() === 0, 'ohne JavaScript kein wirkungsloses „Alle auswählen“');
+        await page.getByRole('checkbox', { name: 'Eintrag 3 auswählen' }).check();
+        await page.selectOption('select', 'on');
+        await Promise.all([page.waitForURL('**/bulk-submit'), page.getByRole('button', { name: 'Anwenden' }).click()]);
+        check((await page.content()).includes('["ids[]","3"]'), 'ohne JavaScript absenden');
+        await plain.close();
 
         // Seiten mit Symbolauswahl ($pageAssets['icons_full']): nur die vollständige Datei, kein Rückfall-Skript
         page = await iconPage({ full: true, nav: ['dashboard', OUTSIDE] });

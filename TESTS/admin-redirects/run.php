@@ -59,6 +59,7 @@ function render(array $rows, array $pagination): string
         'pagination' => $pagination,
         'targets' => ['pages' => [], 'posts' => [], 'hubs' => []],
         'sites' => [['value' => '', 'label' => 'Global / alle Sites']],
+        'bulk' => new \CMS\Http\BulkAction('redirectsBulk', ['delete' => ['label' => 'Löschen', 'done' => ['', '']]]),
     ];
     $alert = null;
     $csrfToken = 'testtoken';

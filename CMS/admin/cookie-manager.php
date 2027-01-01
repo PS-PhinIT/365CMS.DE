@@ -81,6 +81,8 @@ function cms_admin_cookie_manager_handle_action(CookieManagerModule $module, arr
         'delete_category' => $module->deleteCategory($payload['id']),
         'save_service' => $module->saveService($payload['post']),
         'delete_service' => $module->deleteService($payload['id']),
+        'bulk_categories' => $module->bulkCategories($payload['post']),
+        'bulk_services' => $module->bulkServices($payload['post']),
         'import_curated_service' => $module->importCuratedService(
             $payload['service_slug'],
             $payload['self_hosted'],
@@ -100,6 +102,8 @@ function cms_admin_cookie_manager_allowed_actions(): array
         'delete_category' => true,
         'save_service' => true,
         'delete_service' => true,
+        'bulk_categories' => true,
+        'bulk_services' => true,
         'import_curated_service' => true,
         'run_scan' => true,
     ];
@@ -119,6 +123,7 @@ $sectionPageConfig = [
     'page_assets' => [
         'js' => [
             cms_asset_url('js/admin-cookie-manager.js'),
+            cms_asset_url('js/admin-bulk.js'),
         ],
     ],
     'csrf_action' => 'admin_cookies',

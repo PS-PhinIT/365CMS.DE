@@ -180,10 +180,18 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                             <div class="card-title-meta">Alle lokalen Sperrlisten-Einträge mit schneller Entfernung pro Zeile.</div>
                         </div>
                     </div>
+                    <?php
+                    $bulkBar = $data['bulk'];
+                    $bulkUrl = '/admin/antispam';
+                    if (!empty($blacklist)) {
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                    }
+                    ?>
                     <div class="table-responsive security-table-wrap is-scrollable">
                         <table class="table table-vcenter card-table table-striped security-table-modern">
                             <thead>
                                 <tr>
+                                    <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                                     <th>Typ</th>
                                     <th>Wert</th>
                                     <th>Erstellt</th>
@@ -193,7 +201,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                             <tbody>
                                 <?php if (empty($blacklist)): ?>
                                 <?php
-                                $emptyStateColspan = 4;
+                                $emptyStateColspan = 5;
                                 $emptyStateMessage = 'Keine Einträge vorhanden.';
                                 $emptyStateSubtitle = 'Fügen Sie Wörter, Domains, E-Mails oder IP-Adressen zur Blacklist hinzu.';
                                 $emptyStateIcon = 'shield';
@@ -202,6 +210,7 @@ $typeLabels = ['word' => 'Wort', 'email' => 'E-Mail', 'ip' => 'IP-Adresse', 'dom
                                 <?php else: ?>
                                 <?php foreach ($blacklist as $item): ?>
                                 <tr>
+                                    <td><?php echo $bulkBar->checkbox((string)(int)$item['id'], (string)$item['value']); ?></td>
                                     <td><span class="badge bg-secondary"><?php echo htmlspecialchars($typeLabels[$item['type']] ?? $item['type']); ?></span></td>
                                     <td><code><?php echo htmlspecialchars($item['value']); ?></code></td>
                                     <td class="text-secondary"><?php echo htmlspecialchars($item['created_at'] ?? ''); ?></td>

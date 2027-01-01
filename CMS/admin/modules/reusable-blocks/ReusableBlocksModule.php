@@ -15,7 +15,9 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Auth;
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -25,7 +27,7 @@ use CMS\Services\ReusableBlocks\ReusableBlockService;
 final class ReusableBlocksModule
 {
     public const ROUTE = '/admin/reusable-blocks';
-    public const ACTIONS = ['save', 'duplicate', 'delete', 'restore_revision'];
+    public const ACTIONS = ['save', 'duplicate', 'delete', 'restore_revision', 'bulk'];
 
     private ReusableBlockService $service;
 
@@ -53,6 +55,7 @@ final class ReusableBlocksModule
             'view' => 'list',
             'search' => $search,
             'blocks' => $this->service->all($search),
+            'bulk' => self::bulkAction(),
         ];
     }
 
@@ -95,6 +98,9 @@ final class ReusableBlocksModule
         $action = is_string($post['action'] ?? null) ? (string) $post['action'] : '';
         if (!in_array($action, self::ACTIONS, true)) {
             return ['success' => false, 'error' => 'Unbekannte Aktion.'];
+        }
+        if ($action === 'bulk') {
+            return $this->bulk($post, $userId);
         }
         $id = ReusableBlockService::normalizeId($post['block_id'] ?? 0);
         $text = static fn (string $key): string => is_string($post[$key] ?? null) ? (string) $post[$key] : '';
@@ -162,6 +168,59 @@ final class ReusableBlocksModule
         return ['success' => false, 'error' => 'Unbekannte Aktion.'];
     }
 
+    /** 4.5.1: Mehrfachauswahl der Liste. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('blocksBulk', [
+            'duplicate' => ['label' => 'Duplizieren', 'done' => ['Eine Vorlage dupliziert.', '%d Vorlagen dupliziert.'], 'max' => 20],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Vorlage gelöscht.', '%d Vorlagen gelöscht.'], 'max' => 50, 'danger' => true,
+                'question' => ['Eine Vorlage löschen?', '%d Vorlagen löschen?'],
+                'warning' => 'Wo eine Vorlage verwendet wird, erscheint danach nichts mehr. Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /**
+     * Die Rückfrage nennt die Verwendungen und schickt ihre Zahl mit. Kommt danach eine dazu, lehnt das Löschen diese Vorlage ab.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulk(array $post, int $userId): array
+    {
+        $seen = is_array($post['usages'] ?? null) ? $post['usages'] : [];
+
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => $this->handlePost([
+            'action' => $action,
+            'block_id' => $id,
+            // Weniger als gezeigt ist in Ordnung: Eine Vorlage aus derselben Auswahl kann die Verwendung gewesen sein.
+            'confirmed' => $action === 'delete' && is_string($seen[$id] ?? null) && ctype_digit($seen[$id]) && count($this->service->usages((int) $id)) <= (int) $seen[$id] ? '1' : '',
+        ], $userId), [
+            'name' => fn (string $id): string => (string) ($this->service->find((int) $id)['title'] ?? ''),
+            'preview' => fn (array $ids): array => ['columns' => [], 'rows' => array_map(function (string $id): array {
+                $block = $this->service->find((int) $id);
+                $usages = $this->service->usages((int) $id);
+                $visible = $this->visibleUsages($usages);
+                $notes = array_map(static fn (array $usage): string => $usage['label'] . ': ' . $usage['title'], array_slice($visible['usages'], 0, 5));
+                $more = count($visible['usages']) - count($notes);
+
+                return [
+                    'id' => $id,
+                    'cells' => [(string) ($block['title'] ?? $id)],
+                    'skip' => $block === null ? 'nicht mehr vorhanden.' : '',
+                    'notes' => [
+                        $usages === [] ? 'Nicht verwendet.' : (count($usages) === 1 ? 'An einer Stelle verwendet.' : 'An ' . count($usages) . ' Stellen verwendet.'),
+                        ...$notes,
+                        ...($more > 0 ? ['und ' . $more . ' weitere'] : []),
+                        ...($visible['foreign_usages'] > 0 ? [self::foreignNote($visible['foreign_usages'])] : []),
+                    ],
+                    'fields' => ['usages[' . $id . ']' => (string) count($usages)],
+                ];
+            }, $ids)],
+        ]);
+    }
+
     /**
      * Titel und Link nur bei Inhalten, die das Konto bearbeiten darf; von den übrigen nur die Anzahl (4.5.0). Sie können unveröffentlicht
      * sein. Vorlagen selbst sieht jedes Konto mit Zugang zu dieser Seite.
@@ -180,6 +239,9 @@ final class ReusableBlocksModule
                 $entry = $type !== null ? ContentEntryRepository::getInstance()->find($type, $usage['id']) : null;
 
                 return $type !== null && $entry !== null && ContentEntryService::canEdit($type, $entry, ContentEditPermission::currentUserId());
+            }
+            if ($usage['type'] === 'download') {
+                return Auth::instance()->isAdmin() && Auth::instance()->hasCapability('manage_downloads');
             }
             $db = Database::instance();
             $table = ['post' => 'posts', 'page' => 'pages'][$usage['type']] ?? '';

@@ -21,6 +21,7 @@ const CMS_ADMIN_REDIRECT_MANAGER_ALLOWED_ACTIONS = [
     'toggle_redirect',
     'clear_logs',
     'import_redirects',
+    'bulk',
 ];
 
 const CMS_ADMIN_REDIRECT_MANAGER_ACTION_CAPABILITIES = [
@@ -30,6 +31,7 @@ const CMS_ADMIN_REDIRECT_MANAGER_ACTION_CAPABILITIES = [
     'toggle_redirect' => 'manage_settings',
     'clear_logs' => 'manage_settings',
     'import_redirects' => 'manage_settings',
+    'bulk' => 'manage_settings',
 ];
 
 function cms_admin_redirect_manager_can_access(): bool
@@ -149,6 +151,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['export'] ?? null) === 'csv')
     }
 }
 
+// Mehrfachauswahl (4.5.1): Token, Rückfrage und Rücksprung übernimmt die gemeinsame Seitenhülle.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'bulk') {
+    // Nur die Seite der Liste behalten; eine Vorbelegung aus dem 404-Monitor öffnete sonst wieder das Fenster.
+    parse_str(is_string($_POST['list_query'] ?? null) ? $_POST['list_query'] : '', $listQuery);
+    $_POST['list_query'] = http_build_query(array_intersect_key($listQuery, ['seite' => 1]));
+    $sectionPageConfig = [
+        'route_path' => cms_admin_redirect_manager_target_url(),
+        'view_file' => __DIR__ . '/views/seo/redirects.php',
+        'page_title' => 'Weiterleitungen',
+        'active_page' => 'redirect-manager',
+        'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
+        'csrf_action' => 'admin_redirect_manager',
+        'module_factory' => static fn (): RedirectManagerModule => $module,
+        'access_checker' => static fn (): bool => cms_admin_redirect_manager_can_access(),
+        'post_handler' => static fn (RedirectManagerModule $module, string $section, array $post): array => cms_admin_redirect_manager_can_run_action('bulk')
+            ? $module->bulk($post)
+            : ['success' => false, 'error' => 'Keine Berechtigung für diese Aktion.'],
+    ];
+    require __DIR__ . '/partials/section-page-shell.php';
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!\CMS\Services\Security\AdminFormGuard::verify('admin_redirect_manager')) {
         cms_admin_redirect_manager_flash(['type' => 'danger', 'message' => 'Sicherheitstoken ungültig.']);
@@ -196,6 +220,7 @@ $activePage = 'redirect-manager';
 $pageAssets = [
     'js' => [
         cms_asset_url('js/admin-seo-redirects.js'),
+        cms_asset_url('js/admin-bulk.js'),
     ],
 ];
 $data = $module->getRedirectManagerData(cms_admin_redirect_manager_normalize_page($_GET['seite'] ?? 1));

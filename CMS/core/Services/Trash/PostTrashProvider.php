@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Trash;
 
+use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 
 if (!defined('ABSPATH')) {
@@ -92,6 +93,8 @@ final class PostTrashProvider extends AbstractContentTrashProvider
             // 4.5.0: Arbeitsfassungen aller Sprachen
             'content_drafts' => ContentDraftRepository::available($this->db) ? (new ContentDraftRepository($this->db))->deleteEntity('post', $id) : 0,
             'favorites' => $this->deleteFrom('favorites', 'post_id = ?', [$id]),
+            // 4.5.1: Notizen, Freigabedurchläufe und Einträge in noch offenen Paketen
+            ...CollaborationData::deleteContent($this->db, 'post', $id),
         ];
     }
 }

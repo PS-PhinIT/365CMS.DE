@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Auth;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 
 class PackagesModule
@@ -347,6 +348,32 @@ class PackagesModule
         } catch (\Throwable $e) {
             return $this->failResult('subscriptions.packages.toggle_failed', 'Paketstatus konnte nicht geändert werden.', $e);
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Paketkarten, nur Aktivieren und Deaktivieren. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('packagesBulk', [
+            'activate' => ['label' => 'Aktivieren', 'done' => ['Ein Paket aktiviert.', '%d Pakete aktiviert.']],
+            'deactivate' => ['label' => 'Deaktivieren', 'done' => ['Ein Paket deaktiviert.', '%d Pakete deaktiviert.']],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $plans = [];
+        foreach ($this->canAccess() ? ($this->db->get_results("SELECT id, name, is_active FROM {$this->prefix}subscription_plans") ?: []) : [] as $row) {
+            $plans[(string) $row->id] = $row;
+        }
+
+        return self::bulkAction()->handle($post, function (string $id, string $action) use ($plans): array {
+            if (isset($plans[$id]) && ((int) $plans[$id]->is_active === 1) === ($action === 'activate')) {
+                return ['success' => false, 'error' => $action === 'activate' ? 'Paket ist schon aktiv.' : 'Paket ist nicht aktiv.'];
+            }
+
+            return $this->toggleStatus((int) $id);
+        }, ['name' => static fn (string $id): string => (string) ($plans[$id]->name ?? '')]);
     }
 
     private function canAccess(): bool

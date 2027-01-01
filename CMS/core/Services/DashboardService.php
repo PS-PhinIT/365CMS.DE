@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 use CMS\Database;
 use CMS\Json;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Version;
 
 /**
@@ -717,14 +718,18 @@ class DashboardService {
      * Redaktions-Widgets „Meine Entwürfe“ (zuletzt bearbeitete eigene Entwürfe) und „Demnächst geplant“
      * (geplante Inhalte der nächsten 7 Tage; ohne Kalenderrecht nur eigene Inhalte).
      *
-     * @return array{drafts:list<array<string,mixed>>,upcoming:list<array<string,mixed>>,pending_reviews:list<array<string,mixed>>,calendar_url:string}
+     * @return array{drafts:list<array<string,mixed>>,upcoming:list<array<string,mixed>>,pending_reviews:list<array<string,mixed>>,pending_total:int,tasks:list<array<string,mixed>>,tasks_total:int,reviews_url:string,calendar_url:string}
      */
     public function getEditorialWidgets(int $userId, bool $canViewCalendar): array {
         $widgets = [
             'drafts' => [],
             'upcoming' => [],
             'pending_reviews' => [],
+            'pending_total' => 0,
             'due_reviews' => [],
+            'tasks' => [],
+            'tasks_total' => 0,
+            'reviews_url' => \CMS\Auth::instance()->hasCapability(ContentReviews::CAPABILITY) ? ContentReviews::ROUTE : '',
             'calendar_url' => $canViewCalendar ? '/admin/editorial-calendar' : '',
         ];
 
@@ -740,13 +745,28 @@ class DashboardService {
 
         // Vier-Augen-Prinzip (4.1.0, 3a): „Ausstehende Prüfungen“ – nur Inhalte, die dieses Konto freigeben dürfte.
         try {
-            $widgets['pending_reviews'] = \CMS\Services\Content\ContentWorkflow::instance()->pendingItems(8, $userId);
+            $pending = \CMS\Services\Content\ContentWorkflow::instance()->pendingItems(PHP_INT_MAX, $userId);
+            $widgets['pending_reviews'] = array_slice($pending, 0, 8);
+            $widgets['pending_total'] = count($pending);
             // Ablauf- und Prüfdaten (4.1.0, 3c): fällige Wiedervorlagen.
             $widgets['due_reviews'] = \CMS\Services\Content\ContentExpiryService::instance()->dueReviews(8);
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('dashboard')->warning('Pending reviews could not be loaded.', [
                 'exception' => $e,
             ]);
+        }
+
+        // Eigene Aufgaben (4.5.1), nur wenn es auf der Website schon Notizen gab.
+        if (ContentReviews::usesNotes()) {
+            try {
+                $tasks = \CMS\Services\Content\Notes\ContentNoteService::getInstance()->tasksFor($userId, 1, 5);
+                $widgets['tasks'] = $tasks['items'];
+                $widgets['tasks_total'] = $tasks['total'];
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('dashboard')->warning('Note tasks could not be loaded.', [
+                    'exception' => $e,
+                ]);
+            }
         }
 
         return $widgets;

@@ -91,10 +91,18 @@ endif;
     <?php if (($feedsData['digests'] ?? []) === []) : ?>
         <div class="card-body text-secondary"><?= $feedsT('digests.empty') ?></div>
     <?php else : ?>
+        <?php
+        $bulkBar = FeedAggregatorModule::digestBulk();
+        $bulkUrl = FeedAggregatorModule::url(['section' => 'digests']);
+        $bulkAction = 'bulk_digests';
+        $csrfToken = $feedsCsrfToken;
+        require __DIR__ . '/../../partials/bulk-bar.php';
+        ?>
         <div class="table-responsive">
             <table class="table table-vcenter card-table">
                 <thead>
                     <tr>
+                        <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                         <th><?= $feedsT('digests.name') ?></th>
                         <th><?= $feedsT('digests.email') ?></th>
                         <th><?= $feedsT('digests.categories') ?></th>
@@ -107,6 +115,7 @@ endif;
                     <?php foreach ($feedsData['digests'] as $fdRow) :
                         $fdNames = array_map(static fn (int $id): string => $fdCategoryNames[$id] ?? '#' . $id, LegacyNormalizer::idList($fdRow['category_ids'] ?? '[]')); ?>
                         <tr>
+                            <td><?= $bulkBar->checkbox((string) (int) $fdRow['id'], (string) $fdRow['name']) ?></td>
                             <td>
                                 <a class="fw-bold" href="<?= $feedsUrl(['section' => 'digests', 'edit' => (int) $fdRow['id']]) ?>"><?= $feedsEscape((string) $fdRow['name']) ?></a>
                                 <?php if ((int) $fdRow['is_active'] !== 1) : ?><span class="badge bg-secondary-lt ms-1"><?= $feedsT('digests.paused') ?></span><?php endif; ?>

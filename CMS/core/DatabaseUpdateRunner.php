@@ -207,6 +207,16 @@ final class DatabaseUpdateRunner
             } catch (\Throwable $e) {
                 error_log('DatabaseUpdateRunner::run robots.txt: ' . $e::class);
             }
+            // 4.5.1: unveränderte frühere Vorgaben der Landingpage entfernen, einmal je Website. Die Sicherung liegt unter Design → Landingpage.
+            try {
+                $removed = (int) (new Services\Landing\LandingContentReset(new Services\Landing\LandingRepository($this->db)))->removeLegacyDefaults();
+                if ($removed > 0) {
+                    $this->audit('landing.legacy.removed', $removed === 1 ? 'Eine alte Vorgabe der Landingpage entfernt.' : $removed . ' alte Vorgaben der Landingpage entfernt.', ['removed' => (string) $removed], 'info');
+                }
+            } catch (\Throwable $e) {
+                // Ohne Marke versucht es das nächste Datenbank-Update erneut; geändert ist bis dahin nichts.
+                error_log('DatabaseUpdateRunner::run landing: ' . $this->sanitizeDiagnosticText($e->getMessage()));
+            }
             // 4.3.0 (W1.5): Audit für jeden Weg (Admin, update.php, Konsole).
             $this->audit('system.schema.updated', 'Datenbank-Update ausgeführt.', [
                 'from_schema' => (string) ($before['installed_schema_version'] ?? ''),
@@ -365,7 +375,7 @@ final class DatabaseUpdateRunner
 
         $known = array_flip($tables);
         $missing = [];
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, array_keys(SchemaManager::REQUIRED_COLUMNS)) as $table) {
             if (!isset($known[$prefix . $table])) {
                 $missing[] = 'table:' . $table;
             }

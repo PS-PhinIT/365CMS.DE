@@ -5,13 +5,57 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
-## 4.5.1 (in Arbeit)
+## 4.5.1 (01.01.2027)
 
-Beispieldaten. Der Broken Link Checker nennt zu fehlerhaften Adressen einen Vorschlag und zeigt, wie weit der Durchgang ist.
+Beispieldaten. Mit Release-Paketen erscheinen mehrere Inhalte zum selben Zeitpunkt. Notizen, Freigabestufen und die Seite „Freigaben und Aufgaben“ helfen Teams bei der Abstimmung.
+
+| Release-Pakete | Paket mit Termin | Was noch fehlt |
+|:---:|:---:|:---:|
+| ![Liste der Release-Pakete mit Zustand und Termin](365CMS-Release-Paket_1.png) | ![Geplantes Paket mit drei Seiten, die bereit sind](365CMS-Release-Paket_2.png) | ![Paket, dessen Beiträge noch nicht freigegeben sind](365CMS-Release-Paket_3.png) |
+
+| Paket zurücknehmen | Inhalt aufnehmen | Paket im Redaktionskalender |
+|:---:|:---:|:---:|
+| ![Veröffentlichtes Paket mit der Möglichkeit zur Rücknahme](365CMS-Release-Paket_4.png) | ![Beitrag in ein Paket aufnehmen](365CMS-Release-Paket_5.png) | ![Redaktionskalender mit einem geplanten Paket](365CMS-Release-Paket_6.png) |
+
+| Freigaben und Aufgaben | Inhalt prüfen | Meine Aufgaben |
+|:---:|:---:|:---:|
+| ![Liste der Inhalte, die auf eine Prüfung warten](365CMS-Aufgaben_1.png) | ![Vorschau, Freigabestufen und Entscheidung auf einer Seite](365CMS-Aufgaben_2.png) | ![Zugewiesene Notizen mit Frist](365CMS-Aufgaben_3.png) |
+
+| Notizen im Editor | Freigabestufen einstellen |
+|:---:|:---:|
+| ![Notizen zu einem Beitrag mit Antwort, zuständiger Person und Frist](365CMS-Notizen_1.png) | ![Einstellungen mit zwei Freigabestufen für Beiträge](365CMS-Freigabestufen_1.png) |
+
+| Mehrere Beiträge auswählen | Mehrere Plugins auswählen | Landingpage ohne Vorgaben |
+|:---:|:---:|:---:|
+| ![Beitragsliste mit vier ausgewählten Beiträgen](365CMS-Mehrfachauswahl_1.png) | ![Plugin-Verwaltung mit Aktion für ausgewählte Plugins](365CMS-Mehrfachauswahl_2.png) | ![Leere Felder der Landingpage](365CMS-Landingpage_1.png) |
+
+| Vorlagen für Newsletter | Beiträge auswählen |
+|:---:|:---:|
+| ![Vorlagen wie Beiträge der letzten 24 Stunden oder Rückblick auf den Monat](365CMS-Newsletter-Vorlagen_1.png) | ![Gefundene Beiträge der letzten Woche für eine Kampagne](365CMS-Newsletter-Vorlagen_2.png) |
+
+Der Broken Link Checker nennt zu fehlerhaften Adressen einen Vorschlag und zeigt, wie weit der Durchgang ist.
 
 | Defekte Links mit Vorschlag | Vorschlag ansehen und ersetzen | Abweichende Adressen | Stand des Durchgangs |
 |:---:|:---:|:---:|:---:|
 | ![Liste defekter Links mit Befund, Vorschlag und Fundstelle](365CMS-Broken-Link-Checker_1.png) | ![Link ändern mit eingetragenem Vorschlag](365CMS-Broken-Link-Checker_2.png) | ![Link mit früherem Archivpfad und richtiger Adresse](365CMS-Broken-Link-Checker_3.png) | ![Letzter Durchgang mit geprüften Inhalten je Quelle](365CMS-Broken-Link-Checker_4.png) |
+
+Der Newsletter hat fünf Layouts für Anmeldeseite, Archiv und Mails.
+
+| Seite „Klar“ | Seite „Magazin“ | Seite „Kompakt“ |
+|:---:|:---:|:---:|
+| ![Newsletter-Seite im Layout Klar](365CMS-Newsletter-Layout_1.png) | ![Newsletter-Seite im Layout Magazin](365CMS-Newsletter-Layout_2.png) | ![Newsletter-Seite im Layout Kompakt](365CMS-Newsletter-Layout_3.png) |
+
+| Seite „Brief“ | Seite „Kontrast“ | Layout auswählen |
+|:---:|:---:|:---:|
+| ![Newsletter-Seite im Layout Brief](365CMS-Newsletter-Layout_4.png) | ![Newsletter-Seite im Layout Kontrast](365CMS-Newsletter-Layout_5.png) | ![Einstellungen mit Vorschau aller Layouts und Akzentfarbe](365CMS-Newsletter-Layout_11.png) |
+
+| Mail „Klar“ | Mail „Magazin“ | Mail „Kompakt“ |
+|:---:|:---:|:---:|
+| ![Mail im Layout Klar](365CMS-Newsletter-Layout_6.png) | ![Mail im Layout Magazin](365CMS-Newsletter-Layout_7.png) | ![Mail im Layout Kompakt](365CMS-Newsletter-Layout_8.png) |
+
+| Mail „Brief“ | Mail „Kontrast“ |
+|:---:|:---:|
+| ![Mail im Layout Brief](365CMS-Newsletter-Layout_9.png) | ![Mail im Layout Kontrast](365CMS-Newsletter-Layout_10.png) |
 
 ## 4.5.0 (31.12.2026)
 

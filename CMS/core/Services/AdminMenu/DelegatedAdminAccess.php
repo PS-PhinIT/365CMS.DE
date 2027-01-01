@@ -28,6 +28,10 @@ final class DelegatedAdminAccess
         'reusable-blocks' => 'blocks.reusable',
         'webhooks' => 'webhooks.manage',
         'api-integrations' => 'api.manage',
+        // 4.5.1: „Freigaben und Aufgaben“; welche Inhalte offenstehen, prüft die Seite selbst.
+        'content-reviews' => 'content.review',
+        // 4.5.1: Release-Pakete; das Recht am einzelnen Inhalt gilt zusätzlich.
+        'content-releases' => 'content.releases',
     ];
 
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
@@ -36,6 +40,8 @@ final class DelegatedAdminAccess
     /** 4.5.0: Editor-Schnittstelle; delegierte Rollen öffnen damit nur die Vorschau einer Arbeitsfassung. */
     public const EDITOR_API_PAGE = 'post-editor-api';
     public const ADMIN_UI_PAGE = 'admin-ui';
+    /** 4.5.1: Notizen im Editor eigener Inhaltstypen und auf der Arbeitsseite; das Recht am Inhalt prüft der Endpunkt. */
+    public const NOTES_API_PAGE = 'content-notes-api';
     /** Lesende Aktionen der Befehlspalette (4.5.0); sie liefern nur, was das Konto selbst öffnen darf. */
     public const COMMAND_ACTIONS = ['commands', 'command_search'];
 
@@ -76,6 +82,10 @@ final class DelegatedAdminAccess
 
         if ($page === self::EDITOR_API_PAGE) {
             return self::opensDraftPreview() && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        }
+
+        if ($page === self::NOTES_API_PAGE) {
+            return self::routerAllows('content-reviews') || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
         // 4.4.6: Auch Seiten delegierter Rollen verlängern ihre Formular-Tokens, seit 4.5.0 laden sie die Befehlspalette; alles andere an

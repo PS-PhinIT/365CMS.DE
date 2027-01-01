@@ -424,9 +424,12 @@
         return node;
     }
 
+    const typeIcons = { post: 'ti-article', page: 'ti-file', release: 'ti-packages' };
+    const typeLabels = { post: t.typePost, page: t.typePage, release: t.typeRelease };
+
     function renderEvent(event, withMeta) {
         const kind = ['scheduled', 'planned', 'published', 'review'].indexOf(event.kind) !== -1 ? event.kind : 'published';
-        const type = event.type === 'page' ? 'page' : 'post';
+        const type = ['page', 'release'].indexOf(event.type) !== -1 ? event.type : 'post';
         const item = element('li', 'cms-ecal__event cms-ecal__event--' + kind + ' cms-ecal__event--' + type);
         item.dataset.uid = event.uid;
         if (event.movable) {
@@ -434,7 +437,7 @@
             item.classList.add('is-movable');
         }
 
-        const icon = element('i', 'ti ' + (type === 'page' ? 'ti-file' : 'ti-article') + ' cms-ecal__event-icon');
+        const icon = element('i', 'ti ' + typeIcons[type] + ' cms-ecal__event-icon');
         icon.setAttribute('aria-hidden', 'true');
         item.appendChild(icon);
 
@@ -448,7 +451,7 @@
         const link = element('a', 'cms-ecal__event-link', event.title);
         link.href = String(event.edit_url || '#');
         link.draggable = false;
-        const details = [kindLabel(kind), type === 'page' ? t.typePage : t.typePost];
+        const details = [kindLabel(kind), typeLabels[type]];
         if (event.in_review) {
             details.push(t.inReview);
         }

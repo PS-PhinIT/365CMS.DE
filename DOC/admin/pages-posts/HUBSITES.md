@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Hub-Sites
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/hub-sites` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_hub_sites`
 
 ## English (summary)
@@ -57,7 +57,9 @@ Leere Design-Felder übernehmen die Werte des gewählten Template-Profils. Mit �
 1. **Slug:** `Router`/`ThemeRouter` lösen `/<hub_slug>` über `SiteTableService::getHubPageBySlug()` auf (DE und EN).
 2. **Eigene Domain:** Ist der aufgerufene Host in `hub_domains` eingetragen, leitet `Router` die Startseite `/` dieser Domain mit 302 auf `/<hub_slug>` (unter `/en/` auf den EN-Pfad) weiter (`getHubPageByDomain()`). Die Domain muss per DNS/Vhost auf die 365CMS-Installation zeigen. Seit 4.3.6 liegt die Zuordnung Domain → Hub-Site als Autoload-Option `site_table_hub_domain_map` vor: Anfragen mit fremdem Host (Bots, Scanner) und die Erkennung der Hub-Domain fragen `site_tables` nicht mehr ab, eine Hub-Seite lädt nur ihre eigene Zeile. Die Zuordnung wird nach dem Speichern, Löschen, Verschieben in den Papierkorb, Wiederherstellen und Importieren von Hub-Sites sowie nach jeder schreibenden Admin-Anfrage (seitenweite Inhaltsversion) neu aufgebaut, spätestens nach 5 Minuten.
    - **Konto und Administration nur auf der Hauptdomain (seit 4.3.6):** Login (`/cms-login…`, `/login`), Registrierung, Passwort vergessen, E-Mail-Bestätigung, Logout, MFA (`/mfa-…`), `/admin…`, `/member…` und `/dashboard…` (Alias des Mitgliederbereichs) leiten unter einer Hub-Domain dauerhaft auf denselben Pfad samt Query unter `SITE_URL` weiter: 301 für GET und HEAD, 308 für andere Methoden (die Methode bleibt). Sitzung und Cookies entstehen so nur auf der Hauptdomain; ein Login auf der Hub-Domain würde dort sonst eine zweite, getrennte Sitzung anlegen. Das gilt auch mit `/en/`-Präfix. Liegt die Installation in einem Unterordner, steht dessen Pfad nur einmal im Ziel (`https://haupt.example/cms/admin`, nicht `…/cms/cms/admin`); dasselbe gilt für die Weiterleitung vom `www`-Alias.
-   - Alle übrigen Pfade der Hub-Domain (Seiten, Beiträge, Medien, Feeds) werden wie bisher unverändert ausgeliefert.
+   - **Mit und ohne `www.` (seit 4.5.1):** Ein Eintrag `beispiel.de` gilt auch für `www.beispiel.de` und umgekehrt. Ist die andere Form eigens bei einer weiteren Hub-Site eingetragen, gilt dieser Eintrag. Beide Namen brauchen DNS und ein Zertifikat.
+   - **Styles, Skripte, Bilder und Formulare (seit 4.5.1):** Auf jeder anderen Domain als `SITE_URL`, auch ohne Hub-Site, lädt die Seite ihre Dateien von der aufgerufenen Domain (`Http\AliasHostRewriter`). Canonical, Sprachverweise und gewöhnliche Links zeigen weiter auf die Hauptdomain.
+   - Alle übrigen Pfade der Hub-Domain (Seiten, Beiträge, Medien, Feeds) werden ausgeliefert wie auf der Hauptdomain.
 3. **Shortcode:** `[hub-site id="12"]` in Seiten- oder Beitragsinhalt.
 
 ### Hinweise

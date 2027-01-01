@@ -54,6 +54,15 @@ $capLabels = [
     'settings'  => 'Einstellungen',
     'system'    => 'System',
     'roles'     => 'Rollen',
+    'content.review' => 'Freigaben und Aufgaben öffnen',
+    'content.releases' => 'Release-Pakete verwalten',
+    'content.approve_emergency' => 'Notfallfreigabe',
+];
+// 4.5.1: Erläuterung unter dem Recht.
+$capHints = [
+    'content.review' => 'Öffnet die Arbeitsseite. Zu sehen sind nur Inhalte, die das Konto auch bearbeiten oder freigeben darf.',
+    'content.releases' => 'Pakete anlegen, planen, veröffentlichen und zurücknehmen. Das Recht am einzelnen Inhalt gilt zusätzlich.',
+    'content.approve_emergency' => 'Überspringt offene Freigabestufen mit Begründung. Autor, einreichende Person und Admins erhalten eine Meldung.',
 ];
 foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $contentType) {
     $capLabels[$contentType->editCapability()] = $contentType->label . ': eigene Einträge bearbeiten';
@@ -356,18 +365,19 @@ $renderCapabilityDiffList = static function (array $groupedCapabilities) use ($g
                                     <tr>
                                         <td>
                                             <span class="text-muted me-1"><?php echo htmlspecialchars($groupLabels[$group] ?? $formatLabel($group)); ?> →</span>
-                                            <?php echo htmlspecialchars($capLabels[$shortCap] ?? $formatLabel($shortCap)); ?>
+                                            <?php echo htmlspecialchars($capLabels[$cap] ?? $capLabels[$shortCap] ?? $formatLabel($shortCap)); ?>
                                             <?php if (isset($adminOnlyCapabilities[$cap])): ?>
                                                 <span class="badge bg-yellow-lt text-yellow ms-1" title="Diese KI-Funktion steht nur in Editoren bereit, die Administratoren öffnen können; das Recht wirkt für andere Rollen noch nicht.">derzeit nur Admin</span>
                                             <?php elseif (isset($quotaCapabilities[$cap])): ?>
                                                 <span class="badge bg-blue-lt text-blue ms-1" title="Wirkt, sobald die Rolle in den KI-Einstellungen ein Kontingent hat.">braucht KI-Kontingent</span>
                                             <?php endif; ?>
                                             <div class="small text-muted"><?php echo htmlspecialchars($cap); ?></div>
+                                            <?php if (isset($capHints[$cap])): ?><div class="small text-secondary"><?php echo htmlspecialchars($capHints[$cap]); ?></div><?php endif; ?>
                                         </td>
                                         <?php foreach ($roles as $role): ?>
                                             <td class="text-center">
                                                 <?php if ($role === 'admin'): ?>
-                                                    <input type="checkbox" class="form-check-input" checked disabled aria-disabled="true" title="Admin hat immer alle Rechte" aria-label="<?php echo htmlspecialchars('Admin: ' . ($capLabels[$shortCap] ?? $formatLabel($shortCap)) . ' (immer erlaubt)', ENT_QUOTES, 'UTF-8'); ?>">
+                                                    <input type="checkbox" class="form-check-input" checked disabled aria-disabled="true" title="Admin hat immer alle Rechte" aria-label="<?php echo htmlspecialchars('Admin: ' . ($capLabels[$cap] ?? $capLabels[$shortCap] ?? $formatLabel($shortCap)) . ' (immer erlaubt)', ENT_QUOTES, 'UTF-8'); ?>">
                                                 <?php else: ?>
                                                     <?php $isGranted = !empty($permissions[$role][$cap]); ?>
                                                     <label class="roles-permission-toggle"

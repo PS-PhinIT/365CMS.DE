@@ -7,6 +7,10 @@
  * ein; fehlt der Wert wie nach jedem Update, ist sie aus. Wissensdatenbank und Downloads kennen keine Freigabe: Wer sie verwaltet,
  * veröffentlicht auch.
  *
+ * Mehrstufige Freigabe (4.5.1): Hat ein Typ Freigabestufen ({@see ApprovalStages}), gilt die Pflicht für jedes Konto, auch für Admins.
+ * Änderungen laufen dann über {@see ApprovalRunService}. `exempt()` nimmt das Schreiben einer freigegebenen Fassung und die in der
+ * Architektur genannten Verwaltungsvorgänge davon aus.
+ *
  * @package CMSv2\Core\Services\Content\Approval
  */
 
@@ -39,10 +43,18 @@ final class PublishGate
 
     /** @var \Closure(string): bool */
     private readonly \Closure $required;
+    /** @var \Closure(string): bool */
+    private readonly \Closure $staged;
+    /** Tiefe der laufenden `exempt()`-Aufrufe */
+    private int $exempt = 0;
 
-    /** @param (\Closure(string): bool)|null $required Freigabepflicht je Workflow-Typ, für Tests austauschbar */
-    public function __construct(?\Closure $required = null)
+    /**
+     * @param (\Closure(string): bool)|null $required Freigabepflicht je Workflow-Typ, für Tests austauschbar
+     * @param (\Closure(string): bool)|null $staged Hat der Workflow-Typ Freigabestufen? (4.5.1)
+     */
+    public function __construct(?\Closure $required = null, ?\Closure $staged = null)
     {
+        $this->staged = $staged ?? ApprovalStages::isActive(...);
         $this->required = $required ?? static fn (string $workflowType): bool => function_exists('get_option') && (string) get_option(self::SETTING_DRAFT_REQUIRED, '0') === '1'
             && $workflowType !== '' && in_array(ContentWorkflow::draftEntity($workflowType), self::ENFORCED_TYPES, true);
     }
@@ -55,7 +67,50 @@ final class PublishGate
     /** Brauchen Änderungen an veröffentlichten Inhalten dieses Typs eine Freigabe? */
     public function isApprovalRequired(string $workflowType): bool
     {
-        return ($this->required)($workflowType);
+        return ($this->required)($workflowType) || $this->hasStages($workflowType);
+    }
+
+    /** Durchlaufen Inhalte dieses Typs Freigabestufen (4.5.1)? Innerhalb von `exempt()` nein. */
+    public function hasStages(string $workflowType): bool
+    {
+        return $this->exempt === 0 && ($this->staged)($workflowType);
+    }
+
+    /**
+     * Vorgang ohne Freigabestufen ausführen (4.5.1): das Veröffentlichen einer freigegebenen Fassung und Verwaltungsvorgänge, die alle
+     * Inhalte betreffen. Rechte und die Freigabepflicht aus 4.5.0 gelten weiter.
+     *
+     * @internal Der Aufrufer hat die Freigabe geprüft oder protokolliert die Ausnahme.
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public function exempt(\Closure $work): mixed
+    {
+        $this->exempt++;
+        try {
+            return $work();
+        } finally {
+            $this->exempt--;
+        }
+    }
+
+    /**
+     * Folgeaktionen innerhalb von `exempt()`: Hooks von Plugins bekommen keine Ausnahme.
+     *
+     * @internal
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public function enforced(\Closure $work): mixed
+    {
+        [$depth, $this->exempt] = [$this->exempt, 0];
+        try {
+            return $work();
+        } finally {
+            $this->exempt = $depth;
+        }
     }
 
     /**
@@ -80,7 +135,7 @@ final class PublishGate
      */
     public function mayChangePublished(string $workflowType, int $userId, int $authorId, ?\Closure $can = null, string $capability = ''): bool
     {
-        return $userId > 0 && (!$this->isApprovalRequired($workflowType) || $this->hasRight($workflowType, $userId, $authorId, $can, $capability));
+        return $userId > 0 && !$this->hasStages($workflowType) && (!$this->isApprovalRequired($workflowType) || $this->hasRight($workflowType, $userId, $authorId, $can, $capability));
     }
 
     /**
@@ -92,13 +147,13 @@ final class PublishGate
     public function holdsBack(string $workflowType, string $status, int $userId, int $authorId = 0, ?\Closure $can = null): bool
     {
         return ContentStatus::isPublishing($status) && $this->isApprovalRequired($workflowType)
-            && ($userId > 0 || Auth::isLoggedIn()) && !$this->hasRight($workflowType, $userId, $authorId, $can);
+            && ($userId > 0 || Auth::isLoggedIn()) && ($this->hasStages($workflowType) || !$this->hasRight($workflowType, $userId, $authorId, $can));
     }
 
-    /** Gilt die Freigabepflicht überhaupt? */
+    /** Gilt die Freigabepflicht überhaupt? Auch innerhalb von `exempt()`: Davon hängt der Stand ab, den Editoren von Vorlagen nennen. */
     public function isActive(): bool
     {
-        return array_any(self::ENFORCED_TYPES, $this->isApprovalRequired(...));
+        return array_any(self::ENFORCED_TYPES, $this->required) || array_any([...ApprovalStages::types(), ...self::ENFORCED_TYPES], $this->staged);
     }
 
     /**
@@ -123,7 +178,7 @@ final class PublishGate
             return [];
         }
 
-        // Mit Freigaberecht keine Abfrage; es hängt nicht vom Inhalt ab.
+        // Mit Freigaberecht und ohne Stufen keine Abfrage; es hängt nicht vom Inhalt ab.
         return $this->holdsNew($workflowType) ? array_keys(array_filter(ContentWorkflow::instance()->statusMap($workflowType, $ids, $withTrash), ContentStatus::isPublishing(...))) : [];
     }
 

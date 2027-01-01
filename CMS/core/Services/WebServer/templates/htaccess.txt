@@ -119,50 +119,86 @@ ErrorDocument 429 /index.php
 </IfModule>
 
 # Security Headers
+# Anwendung zuerst: Der Core setzt diese Header je Route (z. B. SAMEORIGIN für die Newsletter-Vorschau im Admin,
+# `Referrer-Policy: no-referrer` auf Seiten mit Token in der URL). Der Webserver ergänzt nur Antworten, die der Core
+# nicht erzeugt (statische Dateien, Fehlerseiten). Werte in beiden Abschnitten gleich halten.
 <IfModule mod_headers.c>
-    # Anwendung zuerst: Der Core setzt diese Header je Route (z. B. SAMEORIGIN für die Newsletter-Vorschau im Admin,
-    # `Referrer-Policy: no-referrer` auf Seiten mit Token in der URL). `Header always set` würde diese Werte auf
-    # Apache überschreiben; `setifempty` ergänzt nur Antworten, die der Core nicht erzeugt (statische Dateien, Fehlerseiten).
-    # Prevent clickjacking
-    Header always setifempty X-Frame-Options "DENY"
+    # ── Apache ───────────────────────────────────────────────────────────────
+    # LiteSpeed kennt `setifempty` nicht und sendet daraus eine Kopfzeile mit dem Namen „setifempty“; der Abschnitt für
+    # LiteSpeed steht darunter. `-z resp('…')` sieht auch Werte, die PHP als Apache-Modul (mod_php) gesetzt hat; ohne die
+    # Bedingung sendete Apache dort jeden Header doppelt (behoben in 4.5.1).
+    <IfModule !LiteSpeed>
+        # Prevent clickjacking
+        Header always setifempty X-Frame-Options "DENY" "expr=-z resp('X-Frame-Options')"
 
-    # XSS Protection ist in modernen Browsern veraltet; CSP übernimmt den Schutz.
-    Header always set X-XSS-Protection "0"
+        # XSS Protection ist in modernen Browsern veraltet; CSP übernimmt den Schutz.
+        Header always setifempty X-XSS-Protection "0" "expr=-z resp('X-XSS-Protection')"
 
-    # Prevent MIME sniffing
-    Header always set X-Content-Type-Options "nosniff"
+        # Prevent MIME sniffing
+        Header always setifempty X-Content-Type-Options "nosniff" "expr=-z resp('X-Content-Type-Options')"
 
-    # Referrer Policy
-    Header always setifempty Referrer-Policy "strict-origin-when-cross-origin"
+        # Referrer Policy
+        Header always setifempty Referrer-Policy "strict-origin-when-cross-origin" "expr=-z resp('Referrer-Policy')"
 
-    # ── Content Security Policy (Fallback) ───────────────────────────────────
-    # PHP setzt primär eine nonce-basierte CSP. Dieser Apache-Header dient nur
-    # als Fallback, falls die PHP-Header nicht gesendet werden konnten. Im
-    # Debug-Modus sendet der Core die CSP bewusst nur als Report-Only; dann
-    # darf der Fallback keine zweite, erzwungene CSP ohne Nonce ergänzen.
-    # Audit 4.3.6 FILES-09: Statische Dateien unter uploads/ bekommen wie im nginx-Beispiel eine CSP ohne Skripte.
-    # Die Regel steht vor dem allgemeinen Fallback, damit dieser für Uploads nicht mehr greift. Antworten des Core mit
-    # eigener CSP bleiben unverändert; sendet der Core (Debug-Modus) nur Report-Only, etwa die 404-Seite für eine fehlende
-    # Datei unter uploads/, kommt wie beim allgemeinen Fallback keine erzwungene CSP hinzu.
-    Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" "expr=reqenv('CMS_UPLOAD_REQUEST') == '1' && -z resp('Content-Security-Policy-Report-Only')"
-    Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 'script'" "expr=-z resp('Content-Security-Policy-Report-Only')"
+        # ── Content Security Policy (Fallback) ───────────────────────────────
+        # PHP setzt primär eine nonce-basierte CSP. Dieser Apache-Header dient nur
+        # als Fallback, falls die PHP-Header nicht gesendet werden konnten. Im
+        # Debug-Modus sendet der Core die CSP bewusst nur als Report-Only; dann
+        # darf der Fallback keine zweite, erzwungene CSP ohne Nonce ergänzen.
+        # Audit 4.3.6 FILES-09: Statische Dateien unter uploads/ bekommen wie im nginx-Beispiel eine CSP ohne Skripte.
+        # Die Regel steht vor dem allgemeinen Fallback, damit dieser für Uploads nicht mehr greift. Antworten des Core mit
+        # eigener CSP bleiben unverändert; sendet der Core (Debug-Modus) nur Report-Only, etwa die 404-Seite für eine fehlende
+        # Datei unter uploads/, kommt wie beim allgemeinen Fallback keine erzwungene CSP hinzu.
+        # Antworten des Core mit 304 (erkennbar an seiner Cross-Origin-Opener-Policy, die hier erst weiter unten ergänzt wird)
+        # bekommen keine CSP: Der Browser übernimmt Header einer 304 in die gespeicherte Seite, und die CSP ohne Nonce sperrte
+        # nach dem Neuladen deren Skripte (behoben in 4.5.1).
+        Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" "expr=reqenv('CMS_UPLOAD_REQUEST') == '1' && -z resp('Content-Security-Policy') && -z resp('Content-Security-Policy-Report-Only')"
+        Header always setifempty Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 'script'" "expr=(%{REQUEST_STATUS} -ne 304 || -z resp('Cross-Origin-Opener-Policy')) && -z resp('Content-Security-Policy') && -z resp('Content-Security-Policy-Report-Only')"
 
-    # ── HSTS – nur über HTTPS aktiv ──────────────────────────────────────────
-    # Der Core setzt HSTS primär selbst, sobald HTTPS oder Proxy-HTTPS erkannt
-    # wurde. Apache liefert nur den Fallback für exakt denselben Fall.
-    Header always setifempty Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" env=HTTPS
+        # ── HSTS – nur über HTTPS aktiv ──────────────────────────────────────
+        # Der Core setzt HSTS primär selbst, sobald HTTPS oder Proxy-HTTPS erkannt
+        # wurde. Apache liefert nur den Fallback für exakt denselben Fall.
+        Header always setifempty Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" "expr=-n reqenv('HTTPS') && -z resp('Strict-Transport-Security')"
 
-    # ── Cross-Origin-Opener-Policy (COOP) ────────────────────────────────────
-    # Isoliert das Browser-Fenster von fremden Origins.
-    Header always set Cross-Origin-Opener-Policy "same-origin"
+        # ── Cross-Origin-Opener-Policy (COOP) ────────────────────────────────
+        # Isoliert das Browser-Fenster von fremden Origins.
+        Header always setifempty Cross-Origin-Opener-Policy "same-origin" "expr=-z resp('Cross-Origin-Opener-Policy')"
 
-    # ── Cross-Origin-Resource-Policy (CORP) ──────────────────────────────────
-    # Standard `same-site`; der Core darf je Antwort abweichen (öffentliche Bilder über /media-file).
-    # Öffentliche Bilder unter uploads/ setzen weiter unten `cross-origin` (Newsletter, Webmail).
-    Header always setifempty Cross-Origin-Resource-Policy "same-site"
+        # ── Cross-Origin-Resource-Policy (CORP) ──────────────────────────────
+        # Standard `same-site`; der Core darf je Antwort abweichen (öffentliche Bilder über /media-file).
+        # Öffentliche Bilder unter uploads/ setzen weiter unten `cross-origin` (Newsletter, Webmail).
+        Header always setifempty Cross-Origin-Resource-Policy "same-site" "expr=-z resp('Cross-Origin-Resource-Policy')"
 
-    # ── Permissions Policy ────────────────────────────────────────────────────
-    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+        # ── Permissions Policy ────────────────────────────────────────────────
+        Header always setifempty Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" "expr=-z resp('Permissions-Policy')"
+    </IfModule>
+
+    # ── LiteSpeed (seit 4.5.1) ───────────────────────────────────────────────
+    # LiteSpeed kennt bei `Header` nur set, append, merge, add und unset. `set` überschriebe die Werte des Core, deshalb
+    # gelten die Vorgaben, von denen der Core je Route abweicht, hier nur für Dateien, die der Webserver selbst ausliefert
+    # (Endungen unten; Antworten des Core laufen über index.php). OpenLiteSpeed wertet `Header` in .htaccess nicht aus.
+    <IfModule LiteSpeed>
+        # Feste Werte, die der Core immer gleich sendet.
+        Header always set X-XSS-Protection "0"
+        Header always set X-Content-Type-Options "nosniff"
+        Header always set Cross-Origin-Opener-Policy "same-origin"
+        Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+
+        # Sicherheitsnetz, falls eine Version den Abschnitt für Apache trotz `!LiteSpeed` auswertet.
+        Header always unset setifempty
+
+        <FilesMatch "(?i)\.(?:css|js|mjs|map|json|webmanifest|xml|xsl|txt|csv|vtt|md|html?|png|jpe?g|gif|webp|avif|svg|ico|bmp|woff2?|ttf|otf|eot|mp4|m4v|mov|webm|avi|mkv|mp3|m4a|aac|flac|ogg|wav|pdf|zip|rar|7z|tar|gz|rtf|docx?|xlsx?|pptx?)$">
+            Header always set X-Frame-Options "DENY"
+            Header always set Referrer-Policy "strict-origin-when-cross-origin"
+            # Der letzte passende Wert gilt: erst allgemein, dann Uploads ohne Skripte.
+            Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; trusted-types cms365 default sanitize-html dompurify; require-trusted-types-for 'script'"
+            Header always set Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" env=CMS_UPLOAD_REQUEST
+            Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" env=HTTPS
+            Header always set Cross-Origin-Resource-Policy "same-site"
+            Header always set Cross-Origin-Resource-Policy "cross-origin" env=CMS_FONT_REQUEST
+            Header always set Cross-Origin-Resource-Policy "cross-origin" env=CMS_PUBLIC_IMAGE_REQUEST
+        </FilesMatch>
+    </IfModule>
 
     # Remove server signature
     Header unset Server

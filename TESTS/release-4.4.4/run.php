@@ -286,7 +286,7 @@ T::run('Abo beenden, Kacheln bearbeiten, Plugin-Kachel ausblenden', static funct
     T::same('cancelled', $value('SELECT status FROM cms_user_subscriptions WHERE id = ?', [$abo]), 'Abo beendet');
     T::check(str_contains($body, 'Das Abo ist beendet'), 'Meldung');
 
-    $site->request('/admin/landing-page?tab=content', $jar);
+    $act('/admin/landing-page?tab=content', ['action' => 'save_feature', 'active_tab' => 'content', 'title' => 'Kachel 444']);
     $feature = (int) $value("SELECT MIN(id) FROM cms_landing_sections WHERE type = 'feature'");
     $count = (int) $value("SELECT COUNT(*) FROM cms_landing_sections WHERE type = 'feature'");
     $act('/admin/landing-page?tab=content', ['action' => 'save_feature', 'active_tab' => 'content', 'feature_id' => $feature, 'title' => 'Geändert 444', 'icon' => 'X', 'sort_order' => 3, 'description' => 'Neu']);

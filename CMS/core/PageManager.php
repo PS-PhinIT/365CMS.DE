@@ -11,7 +11,9 @@ declare(strict_types=1);
 
 namespace CMS;
 
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ContentStatus;
 use CMS\Services\ContentEditPermission;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
 
@@ -146,6 +148,11 @@ class PageManager
      */
     public function createPage(string $title, string $content, string $status, int $authorId, int $hideTitle = 0): int
     {
+        // Mit Freigabestufen entsteht auch aus einem Plugin nur ein Entwurf (4.5.1).
+        if ($this->needsStages($status)) {
+            Logger::instance()->withChannel('pages')->warning('Seite als Entwurf angelegt: Veröffentlichen braucht die Freigabestufen.', ['title' => $title, 'user_id' => ContentEditPermission::currentUserId()]);
+            $status = ContentStatus::DRAFT;
+        }
         $slug = $this->generateSlug($title);
         // Ensure unique slug
         $originalSlug = $slug;
@@ -168,6 +175,12 @@ class PageManager
      */
     public function updatePage(int $id, array $data): bool
     {
+        return ApprovalRunService::exclusive([['type' => 'page', 'id' => $id]], fn (): bool => $this->writePage($id, $data), static fn (): bool => false);
+    }
+
+    /** @param array<string, mixed> $data */
+    private function writePage(int $id, array $data): bool
+    {
         $currentPage = $this->getPage($id);
         if ($currentPage === null) {
             return false;
@@ -177,6 +190,13 @@ class PageManager
         $status = (string) (($currentPage['status'] ?? '') === 'trash' ? $currentPage['previous_status'] ?? '' : $currentPage['status'] ?? '');
         if (PublishGate::instance()->holdsBack('page', $status, $userId, (int) ($currentPage['author_id'] ?? 0))) {
             Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Das Konto darf veröffentlichte Seiten nur über die Arbeitsfassung ändern.', ['page_id' => $id, 'user_id' => $userId]);
+
+            return false;
+        }
+
+        // Veröffentlichen ist mit Freigabestufen Sache der letzten Freigabe (4.5.1).
+        if ($this->needsStages((string) ($data['status'] ?? ''))) {
+            Logger::instance()->withChannel('pages')->warning('Seite nicht geändert: Veröffentlichen braucht die Freigabestufen.', ['page_id' => $id, 'user_id' => $userId]);
 
             return false;
         }
@@ -213,8 +233,17 @@ class PageManager
         if ($stmt->rowCount() > 0 && !EditorJsBlockIdentity::onlyIdsDiffer($currentPage, array_intersect_key($data, $currentPage), ['content', 'content_en'])) {
             $this->db->execute("UPDATE {$this->prefix}pages SET updated_at = NOW() WHERE id = ?", [$id]);
         }
+        ApprovalRunService::getInstance()->afterEdit('page', $id, $userId);
 
         return true;
+    }
+
+    /** Macht dieser Status eine Seite sichtbar, obwohl das Konto dafür die Freigabestufen braucht? Ohne Stufen nein. */
+    private function needsStages(string $status): bool
+    {
+        $gate = PublishGate::instance();
+
+        return ContentStatus::isPublishing($status) && $gate->hasStages('page') && $gate->holdsBack('page', $status, ContentEditPermission::currentUserId());
     }
 
     /**

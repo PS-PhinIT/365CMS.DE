@@ -74,7 +74,7 @@ final class DraftEditor
 
     /** Eintrag neben den Prüfsummen der Einheiten in `draft_read`: Stand der eingebundenen Vorlagen */
     private const READ_TEMPLATES = 'reusable-blocks';
-    private const WORKFLOW_STEPS = ['submit', 'approve', 'return', 'withdraw', 'preview_link', 'preview_revoke'];
+    private const WORKFLOW_STEPS = ['submit', 'approve', 'return', 'withdraw', 'emergency', 'publish', 'preview_link', 'preview_revoke'];
     /** So lange gilt der Link hinter „Vorschau“ im Editor; er ist nur für das neue Fenster gedacht */
     private const OWN_PREVIEW_SECONDS = 900;
 
@@ -89,6 +89,9 @@ final class DraftEditor
     private static ?string $shownTemplates = null;
     /** @var array<string, DraftProvider|null> Bei Einträgen und Sprachfassungen legt jede Anfrage beim Dienst einen neuen an */
     private array $providers = [];
+
+    /** Entscheidet {@see decide()} ohne Editorformular? */
+    private bool $formless = false;
 
     public function __construct(?ContentDraftService $drafts = null)
     {
@@ -120,12 +123,13 @@ final class DraftEditor
      * @param array<string, mixed>|null $result abgelehntes Ergebnis von `save()`; mit `draft_stored` zeigt der Editor die Fassung statt der Eingaben
      * @param bool $localeSwitch Das Formular zeigt jetzt die andere Sprache, frisch aus dem gespeicherten Stand
      * @param string $locale Sprache, die der Editor zeigt; der Hinweis nennt die Änderungen an der anderen
+     * @param array<string, mixed>|null $row Zeile des Inhalts wie aus `DraftProvider::row()`, wenn die Ansicht sie eben gelesen hat
      * @return array{exists: bool, readable: bool, version: string, read: string, controls: string, fields: array<string, mixed>, changes: array<string, string>, can_publish: bool, held: bool, live: bool, scheduled: bool, expired: bool, info: string, updated_at: string, comparison: array<string, mixed>, compare_open: bool, compared: string, conflicts: array<string, array<string, mixed>>, shown: string, notes: list<string>, input_conflicts: array<string, array<string, mixed>>, confirm: string, input_shown: string, settings_confirm: string, answer_target: string, pending: string, review: array<string, mixed>|null, preview: bool, comment: string}|null
      */
-    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false, string $locale = 'de'): ?array
+    public function state(DraftKey $key, int $userId, ?array $post = null, ?array $result = null, bool $localeSwitch = false, string $locale = 'de', ?array $row = null): ?array
     {
         $provider = $this->drafts->available() ? $this->provider($key) : null;
-        $row = $provider?->row($key);
+        $row ??= $provider?->row($key);
         if ($provider === null || $row === null || !$provider->canEdit($row, $userId)) {
             return null;
         }
@@ -271,6 +275,37 @@ final class DraftEditor
             : ['success' => false, 'code' => $result['code'] ?? '', 'error' => (string) ($result['error'] ?? '')];
     }
 
+    /**
+     * Alle ausgefüllten Felder eines Stands zum Lesen (4.5.1), für Inhalte, zu denen es noch keine veröffentlichte Fassung gibt.
+     *
+     * @param array<string, mixed> $fields wie aus `DraftProvider::currentFields()`; das Recht am Inhalt hat der Aufrufer geprüft
+     * @return array{fields: list<array{field: string, label: string, text: string}>, content: list<array{field: string, label: string, blocks: list<array{type: string, text: string}>}>}
+     */
+    public static function overview(DraftProvider $provider, string $type, array $fields): array
+    {
+        $overview = ['fields' => [], 'content' => []];
+        $documents = $provider->documents();
+        foreach (DraftFields::units($provider) as $name => $unit) {
+            $label = ContentDraftService::unitLabel($name, $type);
+            if (!in_array($name, $documents, true)) {
+                $text = trim($provider->describe($name, DraftFields::pick($unit['fields'], $fields, [])));
+                if ($text !== '') {
+                    $overview['fields'][] = ['field' => $name, 'label' => $label, 'text' => $text];
+                }
+                continue;
+            }
+            $blocks = [];
+            foreach (PostRevisionService::getInstance()->diffEditorContent('', (string) ($fields[$name] ?? ''))['blocks'] as $block) {
+                $blocks[] = ['type' => (string) ($block['type_label'] ?? $block['type'] ?? ''), 'text' => implode('', array_column((array) ($block['segments'] ?? []), 'text'))];
+            }
+            if ($blocks !== []) {
+                $overview['content'][] = ['field' => $name, 'label' => $label, 'blocks' => $blocks];
+            }
+        }
+
+        return $overview;
+    }
+
     // ── Speichern ───────────────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -283,7 +318,7 @@ final class DraftEditor
     {
         $provider = $this->provider($key);
         $row = $provider?->row($key);
-        $refused = $this->forbidden($key, $userId, $row) ?? $this->closed($post) ?? $this->conflict($key, $post, $userId);
+        $refused = $this->forbidden($key, $userId, $row) ?? $this->closed($post) ?? $this->conflict($key, $post, $userId, row: $row);
         if ($refused !== null) {
             return $refused;
         }
@@ -350,7 +385,7 @@ final class DraftEditor
         // Ohne Freigaberecht wird der Inhalt nur eingereicht.
         $workflow = ContentWorkflow::instance();
         $type = $provider->workflowType($row);
-        if ($type === '' || !($status === ContentStatus::PENDING ? $workflow->canReview($type, $key->id, $userId) : $workflow->canPublish($type, $userId, (int) ($entity['author_id'] ?? 0)))) {
+        if ($type === '' || PublishGate::instance()->hasStages($type) || !($status === ContentStatus::PENDING ? $workflow->canReview($type, $key->id, $userId) : $workflow->canPublish($type, $userId, (int) ($entity['author_id'] ?? 0)))) {
             return null;
         }
         $published = $public ? self::documents(self::published($provider, $key, $row), $provider->documents()) : null;
@@ -454,8 +489,13 @@ final class DraftEditor
         // Freigabepflicht: Auch „Aktualisieren“ aus einem älteren Fenster landet dann in der Arbeitsfassung.
         $held = !$toDraft && $provider !== null && $row !== null && $this->drafts->isHeld($key, $userId, $provider, $row);
         $toDraft = $toDraft || $held;
+        // Zeile und veröffentlichter Stand werden hier einmal gelesen und danach nur noch unter der Sperre.
+        $published = null;
+        $read = static function () use ($provider, $key, $row, &$published): ?array {
+            return $published ??= $provider !== null && $row !== null ? self::published($provider, $key, $row) : null;
+        };
         if (!$toDraft) {
-            $draft = $this->drafts->find($key, $provider);
+            $draft = $this->drafts->find($key, $provider, $row !== null ? $read : null);
             if ($draft !== null && !$draft->readable) {
                 return $direct($form);
             }
@@ -469,11 +509,11 @@ final class DraftEditor
         }
 
         $controls = $this->changedControls($key, $post, $row ?? []);
-        $refused = $this->conflict($key, $post, $userId, $toDraft ? [] : $controls['conflicts']);
+        $refused = $this->conflict($key, $post, $userId, $toDraft ? [] : $controls['conflicts'], row: $row);
         if ($refused !== null) {
             return $provider !== null && $row !== null ? $this->withFieldQuestions($provider, $key, $refused, $post, $userId) : $refused;
         }
-        $result = $this->store($key, $post, $userId, false);
+        $result = $this->store($key, $post, $userId, false, published: $read());
         if (!$result['success']) {
             return $result;
         }
@@ -563,11 +603,12 @@ final class DraftEditor
      *
      * @param list<array{label: string, stored: string, mine: string}> $controls
      * @param bool $saving false beim Verwerfen und Ersetzen: Dort wollte niemand die Eingaben speichern
+     * @param array<string, mixed>|null $row aus `DraftProvider::row()`, wenn sie eben gelesen ist
      * @return array<string, mixed>|null
      */
-    private function conflict(DraftKey $key, array $post, int $userId, array $controls = [], bool $saving = true): ?array
+    private function conflict(DraftKey $key, array $post, int $userId, array $controls = [], bool $saving = true, ?array $row = null): ?array
     {
-        $version = self::locks($key) ? null : self::formVersion($this->provider($key), $key);
+        $version = self::locks($key) ? null : self::formVersion($this->provider($key), $key, $row);
 
         return EditLockService::getInstance()->draftConflict($key->locale === '' ? $key->type : EditLockService::TYPE_TRANSLATION, $key->id, $post, $userId, $controls, $saving, $version);
     }
@@ -579,9 +620,9 @@ final class DraftEditor
     }
 
     /** Stand des Inhalts, wie ihn ein eben geöffnetes Formular ohne Bearbeitungssperre nennt. */
-    private static function formVersion(?DraftProvider $provider, DraftKey $key): string
+    private static function formVersion(?DraftProvider $provider, DraftKey $key, ?array $row = null): string
     {
-        return (string) ($provider instanceof AbstractDraftProvider ? $provider->formVersion($key) : $provider?->rowVersion($key));
+        return (string) ($provider instanceof AbstractDraftProvider ? ($row !== null ? $provider->versionOf($key, $row) : $provider->formVersion($key)) : $provider?->rowVersion($key));
     }
 
     /** Sprache, zu der die Texte des Formulars zählen; leer, wenn die Fassung selbst nur eine hat. */
@@ -968,7 +1009,8 @@ final class DraftEditor
         };
         $result = $refused !== '' ? ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text($refused)] : $this->forbidden($key, $userId, $row) ?? match ($step) {
             'submit' => $this->submit($provider, $key, $row, $post, $userId),
-            'approve' => $this->approve($provider, $key, $row, $post, $userId),
+            // „Jetzt veröffentlichen“ und die Notfallfreigabe (4.5.1) verlangen dieselben Prüfungen wie eine Freigabe.
+            'approve', 'emergency', 'publish' => $this->approve($provider, $key, $row, $post, $userId, $step),
             'return' => $this->typed($provider, $key, $row, $post, $userId)
                 ? ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('review_typed')]
                 : $this->drafts->returnToAuthor($key, $userId, self::text($post, self::FIELD_COMMENT)),
@@ -977,10 +1019,32 @@ final class DraftEditor
         };
         // Beim Widerrufen und nach unveränderten Fenstern lädt der Editor neu wie nach jedem Speichern.
         if ($result['success']) {
-            $this->close($post, $step === 'approve' ? ContentDraftService::CODE_MISSING : ContentDraftService::CODE_CHANGED);
+            // Gibt es nach einer Freigabestufe noch weitere, bleibt die Fassung.
+            $gone = in_array($step, ['approve', 'emergency', 'publish'], true) && ($result['published'] ?? true);
+            $this->close($post, $gone ? ContentDraftService::CODE_MISSING : ContentDraftService::CODE_CHANGED);
         }
 
         return ['draft_step' => $step] + $result;
+    }
+
+    /**
+     * Freigeben, zurückgeben oder veröffentlichen von einer Ansicht aus, die keine Eingabefelder für den Inhalt hat (4.5.1, Arbeitsseite).
+     * Es zählen dieselben Prüfungen wie im Editor; offene Rückfragen zu Feldern lassen sich nur dort beantworten.
+     *
+     * @param array<string, mixed> $post FIELD_VERSION, FIELD_READ, FIELD_CONTROLS und FIELD_COMMENT
+     * @return array<string, mixed>
+     */
+    public function decide(DraftKey $key, string $step, array $post, int $userId): array
+    {
+        if (!in_array($step, ['approve', 'return', 'emergency', 'publish'], true)) {
+            return ['success' => false, 'code' => ContentDraftService::CODE_UNAVAILABLE, 'error' => ContentDraftService::text('failed')];
+        }
+        $this->formless = true;
+        try {
+            return $this->workflow($key, [self::FIELD_WORKFLOW => $step] + array_intersect_key($post, array_flip([self::FIELD_VERSION, self::FIELD_READ, self::FIELD_CONTROLS, self::FIELD_COMMENT])), $userId);
+        } finally {
+            $this->formless = false;
+        }
     }
 
     /**
@@ -991,6 +1055,9 @@ final class DraftEditor
      */
     private function typed(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): bool
     {
+        if ($this->formless) {
+            return false;
+        }
         [$current] = $this->currentFields($provider, $key, $userId);
         $input = $provider->completeInput($provider->formFields(array_diff_key($post, array_flip(self::FORM_FIELDS))), $current);
         $read = $this->lastRead($key, $post)[1];
@@ -1055,9 +1122,10 @@ final class DraftEditor
      *
      * @param array<string, mixed> $row
      * @param array<string, mixed> $post
+     * @param string $step `approve`, `emergency` oder `publish`
      * @return array<string, mixed>
      */
-    private function approve(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId): array
+    private function approve(DraftProvider $provider, DraftKey $key, array $row, array $post, int $userId, string $step = 'approve'): array
     {
         $compared = $this->drafts->compare($key, $userId);
         if (!$compared['success']) {
@@ -1082,7 +1150,12 @@ final class DraftEditor
             return ['success' => false, 'code' => ContentDraftService::CODE_REVIEW, 'type' => 'warning', 'error' => ContentDraftService::text('review_choice')];
         }
         $refused = $choices === [] ? null : $this->store($key, $post, $userId, false, true);
-        $result = $refused !== null && !$refused['success'] ? $refused : $this->drafts->approve($key, $userId, $compared['version'], self::text($post, self::FIELD_COMMENT));
+        $comment = self::text($post, self::FIELD_COMMENT);
+        $result = $refused !== null && !$refused['success'] ? $refused : match ($step) {
+            'emergency' => $this->drafts->approveEmergency($key, $userId, $compared['version'], $comment),
+            'publish' => $this->drafts->publishNow($key, $userId, $compared['version']),
+            default => $this->drafts->approve($key, $userId, $compared['version'], $comment),
+        };
 
         return $result['success'] ? $result : $result + ['draft_stored' => true];
     }

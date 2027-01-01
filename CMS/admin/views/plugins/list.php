@@ -83,10 +83,18 @@ require __DIR__ . '/../partials/flash-alert.php';
             <div class="card-header">
                 <h2 class="card-title">Installierte Plugins</h2>
             </div>
+            <?php
+            $bulkBar = $d['bulk'];
+            $bulkUrl = '/admin/plugins';
+            if ($plugins !== []) {
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $plugins !== [] ? $bulkBar->headCheckbox() : ''; ?></th>
                             <th>Plugin</th>
                             <th>Version</th>
                             <th>Autor</th>
@@ -97,7 +105,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                     <tbody>
                         <?php if (empty($plugins)): ?>
                         <?php
-                        $emptyStateColspan = 5;
+                        $emptyStateColspan = 6;
                         $emptyStateMessage = 'Keine Plugins installiert.';
                         $emptyStateSubtitle = 'Installieren Sie Plugins über den Marktplatz oder laden Sie Pakete manuell nach.';
                         $emptyStateIcon = 'plugin';
@@ -114,6 +122,7 @@ require __DIR__ . '/../partials/flash-alert.php';
                         $deleteConfirmMessage = 'Plugin [' . $pluginName . '] und alle zugehörigen Daten werden entfernt. Diese Aktion kann nicht rückgängig gemacht werden.';
                         ?>
                         <tr class="admin-plugin-row">
+                            <td><?php echo $bulkBar->checkbox((string)$p['slug'], $pluginName !== '' ? $pluginName : (string)$p['slug']); ?></td>
                             <td>
                                 <div class="fw-bold"><?php echo htmlspecialchars($p['name']); ?></div>
                                 <?php if (!empty($p['description'])): ?>

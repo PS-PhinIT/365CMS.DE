@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -55,6 +55,9 @@ CMS/admin/
 | `content-entries.php` | Einträge eines Inhaltstyps (`/admin/content-entries?type=<schlüssel>`, Rechte `edit_content_<schlüssel>`/`manage_content_<schlüssel>`), Modul `modules/content-types/ContentEntriesModule.php`, Views `views/content-entries/{index,list,edit}.php` |
 | `translation-service.php` | JSON-Endpunkt: deutsche Editor-Inhalte mit dem Übersetzungsdienst nach Englisch |
 | `link-suggestions.php` | JSON-Endpunkt: Vorschläge für interne Links zum Text im Editor (4.4.2) |
+| `content-notes-api.php` | Endpunkt: Notizen und Aufgaben im Editor (4.5.1), Karte `views/partials/content-notes.php` ([pages-posts/NOTES.md](pages-posts/NOTES.md)) |
+| `content-reviews.php` | Freigaben und Aufgaben (4.5.1, `content.review`), Modul `modules/content/ContentReviewsModule.php`, Views `views/content/reviews.php` und `review.php` ([pages-posts/REVIEWS.md](pages-posts/REVIEWS.md)) |
+| `content-releases.php` | Release-Pakete (4.5.1, `content.releases`), Modul `modules/content/ContentReleasesModule.php`, Views `views/content/{releases,release,release-add}.php` ([pages-posts/RELEASES.md](pages-posts/RELEASES.md)) |
 | `ai-assist.php` | JSON-Endpunkt: Kurztext vorschlagen, überarbeiten und übersetzen im Editor eigener Inhaltstypen (4.4.3) |
 | `translations.php` | *Übersetzungen* (`/admin/translations`, Recht `manage_translations`), Modul `modules/translations/TranslationsModule.php`, Views `views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service,translation-exchange,translation-glossary}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |

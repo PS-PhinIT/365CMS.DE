@@ -14,8 +14,10 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Database;
 use CMS\DatabaseUpdateRunner;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Ops\Preflight;
+use CMS\Services\Update\OwnFileKeeper;
 use CMS\Services\UpdateService;
 
 class UpdatesModule
@@ -52,6 +54,8 @@ class UpdatesModule
             'requirements' => $this->getRequirementsData(),
             'preflight' => $this->getPreflightData(),
             'database_status' => $databaseStatus,
+            'own_entries' => UpdateService::findOwnRootEntries(),
+            'own_folders' => OwnFileKeeper::folders((string) ABSPATH),
             'has_updates'  => ($core['update_available'] ?? false)
                 || !empty(array_filter($plugins, fn($p) => !empty($p['new_version'])))
                 || ($theme['update_available'] ?? false)
@@ -219,6 +223,59 @@ class UpdatesModule
                 ['component' => 'plugin', 'slug' => $slug]
             );
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Plugin-Updates. */
+    public static function pluginBulk(): BulkAction
+    {
+        return new BulkAction('updatesPluginsBulk', [
+            'install' => [
+                'label' => 'Aktualisieren', 'done' => ['Ein Plugin aktualisiert.', '%d Plugins aktualisiert.'], 'max' => 10, 'seconds' => 30.0,
+                'question' => ['Ein Plugin aktualisieren?', '%d Plugins aktualisieren?'],
+                'warning' => 'Die Updates laufen nacheinander. Lass die Seite offen, bis die Meldung erscheint. Für alle Fälle sollte ein Backup bereitliegen.',
+            ],
+        ], BulkAction::SLUGS);
+    }
+
+    /**
+     * Plugins streng nacheinander über installPluginUpdate(): dieselbe Vorabprüfung, Sperre, Sicherung und dasselbe Protokoll.
+     *
+     * @param array<string, mixed> $post
+     */
+    public function bulkPluginUpdates(array $post): array
+    {
+        $plugin = fn (string $slug): array => is_array($this->getPluginData()[$slug] ?? null) ? $this->getPluginData()[$slug] : [];
+
+        return self::pluginBulk()->handle($post, function (string $slug, string $action): array {
+            // Das vorige Update hat Platz belegt; die Vorabprüfung gilt deshalb für jedes neu.
+            $this->preflightData = null;
+
+            return $this->installPluginUpdate($slug);
+        }, [
+            'name' => static fn (string $slug): string => (string) ($plugin($slug)['name'] ?? ''),
+            'preview' => fn (array $slugs): array => [
+                'columns' => ['Plugin', 'Installiert', 'Neu'],
+                'rows' => array_map(fn (string $slug): array => [
+                    'id' => $slug,
+                    'cells' => [(string) ($plugin($slug)['name'] ?? $slug), (string) ($plugin($slug)['current_version'] ?? '–'), (string) ($plugin($slug)['new_version'] ?? '–')],
+                    'skip' => $this->pluginUpdateLock($slug, $plugin($slug)),
+                ], $slugs),
+            ],
+        ]);
+    }
+
+    /**
+     * Warum sich ein Plugin hier nicht aktualisieren lässt.
+     *
+     * @param array<string, mixed> $plugin Zeile aus der Updateprüfung
+     */
+    public function pluginUpdateLock(string $slug, array $plugin): string
+    {
+        return match (true) {
+            empty($plugin['new_version']) => 'Kein Update für dieses Plugin verfügbar.',
+            empty($plugin['install_supported']) => 'Für dieses Plugin ist nur ein manueller Update-Prozess verfügbar.',
+            default => (string) $this->getPreflightBlockMessage('plugin', $slug),
+        };
     }
 
     /**

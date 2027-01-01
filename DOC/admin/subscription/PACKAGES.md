@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Abo-Pakete
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/packages` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_packages`
 
 ## English (summary)
@@ -20,6 +20,8 @@ Die Seite zeigt alle Pakete mit Preisen, Limits, Status (aktiv/inaktiv), Hervorh
 | `delete` | Paket löschen: **abgelehnt**, solange aktive Benutzer zugewiesen sind, Probe- oder pausierte Abos bestehen, Gruppen das Paket nutzen (beides seit 4.4.6, die Meldung nennt die Gruppen), es als Standardpaket für neue Mitglieder eingestellt ist (seit 4.4.6) oder Bestellungen dazu bestehen (seit 4.4.4; Paket dann deaktivieren) |
 | `seed_defaults` | Legt die sechs Standardpakete an bzw. ergänzt fehlende; „Professional“ wird als empfohlen markiert |
 | `save_package_settings` | Abrechnungseinstellungen speichern (siehe unten) |
+
+Seit 4.5.1 kannst Du mehrere Pakete auswählen und aktivieren oder deaktivieren ([Mehrfachauswahl](../BULK-ACTIONS.md)). Löschen geht nur einzeln.
 
 ### Standardpakete (`SubscriptionManager::seedDefaultPlans()`)
 

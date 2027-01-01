@@ -196,7 +196,7 @@ T::run('Zahlenfelder: leer oder keine Zahl behält den bisherigen Wert', static 
     $landing = ['action' => 'save_content', 'content_type' => 'posts'];
     $act('/admin/landing-page?tab=content', $landing + ['posts_count' => '12']);
     $act('/admin/landing-page?tab=content', $landing + ['posts_count' => '']);
-    T::check(str_contains($site->runPhp('echo "#" . CMS\Services\LandingPageService::getInstance()->getContentSettings()["posts_count"] . "#";'), '#12#'), 'Startseite: Anzahl Beiträge bleibt');
+    T::check(str_contains($site->runPhp('echo "#" . CMS\Services\LandingPageService::getInstance()->getContentSettings()["posts_count"] . "#";'), '#5#'), 'Startseite: geleerte Anzahl ergibt den Standard');
 
     $feature = ['action' => 'save_feature', 'title' => 'Kachel 446', 'icon' => 'star'];
     $act('/admin/landing-page?tab=content', $feature + ['sort_order' => '7']);

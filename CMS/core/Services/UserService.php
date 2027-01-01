@@ -81,6 +81,10 @@ class UserService {
         'view_analytics',
         'comments.moderate',
         'comments.delete',
+        // 4.5.1: Freigaben, Release-Pakete und Notfallfreigabe.
+        'content.review',
+        'content.releases',
+        'content.approve_emergency',
         // 4.2.0: Community-Moderation darf nie über die Registrierung vergeben werden (CommunityCapabilities::ELEVATED).
         'community.moderate',
         'community.ban',
@@ -427,16 +431,18 @@ class UserService {
                     $this->db->getPdo(),
                     $this->prefix,
                     $user_id,
-                    UserDataEraser::accountIdentifiers($user_id, (string) ($user->email ?? ''), (string) ($user->username ?? ''))
+                    UserDataEraser::accountIdentifiers($user_id, (string) ($user->email ?? ''), (string) ($user->username ?? '')),
+                    fn (array $release): int => Content\CollaborationData::notifyUnscheduled($this->db, $release)
                 );
                 UserDataEraser::anonymizeComments($this->db->getPdo(), $this->prefix, $user_id);
             } catch (\Throwable) {
                 // Die Konto-Löschung selbst ist erfolgt; Reste bereinigt der nächste Aufruf bzw. die Datenaufbewahrung.
             }
             // 4.4.6: Wartende Forenbenachrichtigungen an das gelöschte Konto (Newsletter und Feeds verwerfen ihre Mails selbst).
+            // 4.5.1: ebenso Mails mit dem Text interner Notizen.
             try {
                 if ((string) ($user->email ?? '') !== '') {
-                    MailQueueService::getInstance()->discardPending(['community'], (string) $user->email);
+                    MailQueueService::getInstance()->discardPending(['community', 'content_notes'], (string) $user->email);
                 }
             } catch (\Throwable) {
                 // Ohne Warteschlange gibt es nichts zu verwerfen.

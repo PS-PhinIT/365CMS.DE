@@ -16,11 +16,13 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
+use CMS\Services\Content\Drafts\KbEntryDraftProvider;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
 use CMS\Logger;
@@ -105,6 +107,7 @@ final class KnowledgebaseModule
             'page' => $page,
             'pages' => $pages,
             'categories' => $this->repository->getCategories(),
+            'bulk' => self::entryBulkAction(),
         ];
     }
 
@@ -126,7 +129,7 @@ final class KnowledgebaseModule
         $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
         unset($_SESSION[self::DRAFT_SESSION_KEY]);
         $userId = \CMS\Services\ContentEditPermission::currentUserId();
-        $state = $entry !== null && empty($entry['trashed_at']) ? (new DraftEditor())->state(new DraftKey('kb_entry', $id), $userId, $post, $result) : null;
+        $state = $entry !== null && empty($entry['trashed_at']) ? (new DraftEditor())->state(new DraftKey('kb_entry', $id), $userId, $post, $result, row: KbEntryDraftProvider::withStatus($entry)) : null;
         $values = ContentFormFields::draftRow($entry ?? [], $state['fields'] ?? []);
         $form = [];
         if ($state !== null && $post !== null) {
@@ -198,6 +201,7 @@ final class KnowledgebaseModule
             'view' => 'categories',
             'categories' => $this->repository->getCategories(),
             'edit' => $editId > 0 ? $this->repository->getCategory($editId) : null,
+            'bulk' => self::categoryBulkAction(),
         ];
     }
 
@@ -243,6 +247,8 @@ final class KnowledgebaseModule
                     + ['__redirect' => self::url(['section' => 'categories'])],
                 'delete_category' => $this->repository->deleteCategory((int) ($post['category_id'] ?? 0))
                     + ['__redirect' => self::url(['section' => 'categories'])],
+                'bulk_entries' => $this->bulkEntries($post, $userId),
+                'bulk_categories' => $this->bulkCategories($post, $userId),
                 'save_settings' => $this->saveSettings($post),
                 'import_package' => $this->withIndexRefresh(static fn (): array => StandardPackages::instance()->importPackage((string) ($post['package_key'] ?? '')))
                     + ['__redirect' => self::url(['section' => 'settings', 'tab' => 'import'])],
@@ -263,6 +269,52 @@ final class KnowledgebaseModule
         }
 
         return $result;
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Einträge. */
+    public static function entryBulkAction(): BulkAction
+    {
+        return new BulkAction('kbEntriesBulk', ['trash' => [
+            'label' => (string) __('knowledgebase.admin.action_trash'), 'danger' => true,
+            'done' => [(string) __('knowledgebase.admin.bulk_trashed_one'), (string) __('knowledgebase.admin.bulk_trashed_many')],
+            'question' => [(string) __('knowledgebase.admin.bulk_trash_question_one'), (string) __('knowledgebase.admin.bulk_trash_question_many')],
+            'warning' => (string) __('knowledgebase.admin.bulk_trash_warning'),
+        ]]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Kategorien. */
+    public static function categoryBulkAction(): BulkAction
+    {
+        return new BulkAction('kbCategoriesBulk', ['delete' => [
+            'label' => (string) __('knowledgebase.admin.action_delete'), 'danger' => true,
+            'done' => [(string) __('knowledgebase.admin.bulk_categories_deleted_one'), (string) __('knowledgebase.admin.bulk_categories_deleted_many')],
+            'question' => [(string) __('knowledgebase.admin.bulk_categories_question_one'), (string) __('knowledgebase.admin.bulk_categories_question_many')],
+            'warning' => (string) __('knowledgebase.admin.bulk_categories_warning'),
+        ]]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkEntries(array $post, int $userId): array
+    {
+        return self::entryBulkAction()->handle($post, fn (string $id): array => $this->handlePost(['action' => 'trash_entry', 'entry_id' => $id], $userId), [
+            'name' => fn (string $id): string => (string) ($this->repository->getEntry((int) $id)['title'] ?? ''),
+            'back' => self::url(['section' => 'entries']),
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkCategories(array $post, int $userId): array
+    {
+        return self::categoryBulkAction()->handle($post, fn (string $id): array => $this->handlePost(['action' => 'delete_category', 'category_id' => $id], $userId), [
+            'name' => fn (string $id): string => (string) ($this->repository->getCategory((int) $id)['category'] ?? ''),
+            'back' => self::url(['section' => 'categories']),
+        ]);
     }
 
     /** Liefert die Beispiel-CSV aus; false, wenn sie fehlt. */
@@ -300,6 +352,10 @@ final class KnowledgebaseModule
             ? $this->persistEntry(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS)))
             : (new DraftEditor())->save(new DraftKey('kb_entry', $id), $post, $userId, fn (array $form): array => EditVersionGuard::guardedSave('kb:' . $id, $form, $version, fn (): array => $this->persistEntry($form), static fn (): string => $version(true)));
         if (empty($result['success'])) {
+            $missing = $this->missing($id, $post);
+            if ($missing !== null) {
+                return $missing;
+            }
             $data = $id > 0 ? $this->getEditData($id, $post, $result) : null;
             if (($data['draft_state'] ?? null) !== null) {
                 return $result + ['render_inline' => true, 'runtime_context' => self::editContext($data)];
@@ -325,11 +381,31 @@ final class KnowledgebaseModule
             return ['success' => false, 'error' => (string) __('knowledgebase.admin.error_not_found')];
         }
         $result = (new DraftEditor())->discard(new DraftKey('kb_entry', $id), $post, $userId);
+        $missing = !$result['success'] && isset($post['title']) ? $this->missing($id, $post) : null;
+        if ($missing !== null) {
+            return $missing;
+        }
         $data = $result['success'] ? null : $this->getEditData($id, $post, !empty($result['draft_compare']) ? $result : null);
 
         return $result + (($data['draft_state'] ?? null) !== null
             ? ['render_inline' => true, 'runtime_context' => self::editContext($data)]
             : ['__redirect' => self::url(['section' => 'edit', 'id' => $id])]);
+    }
+
+    /**
+     * Endgültig gelöscht, während das Fenster offen war: Das Formular kommt mit allen Eingaben als neuer, nicht aktiver Eintrag zurück.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null: den Eintrag gibt es noch
+     */
+    private function missing(int $id, array $post): ?array
+    {
+        if ($id <= 0 || $this->repository->getEntry($id) !== null) {
+            return null;
+        }
+        $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => 0, 'is_active' => '0'] + self::formValues(array_diff_key($post, array_flip(DraftEditor::FORM_FIELDS), ['entry_id' => 1]));
+
+        return ['success' => false, 'error' => ContentDraftService::text('kb_entry_deleted'), 'render_inline' => true, 'runtime_context' => self::editContext((array) $this->getEditData(0))];
     }
 
     /**

@@ -572,6 +572,38 @@ class PluginManager
     }
 
     /**
+     * Reihenfolge für mehrere Plugins auf einmal (4.5.1): Basis-Plugins vor denen, die sie unter „Requires Plugins“ nennen. Zum
+     * Deaktivieren, Pausieren und Löschen umdrehen. Genannte Plugins außerhalb der Liste kommen nicht dazu.
+     *
+     * @param list<string> $plugins
+     * @return list<string>
+     */
+    public function sortByDependencies(array $plugins): array
+    {
+        $sorted = [];
+        $seen = [];
+        $add = function (string $slug) use (&$add, &$sorted, &$seen, $plugins): void {
+            if (isset($seen[$slug])) {
+                return;
+            }
+            $seen[$slug] = true;
+            $file = $this->resolvePluginBootstrapFile($slug);
+            $data = $file !== '' && is_file($file) ? $this->getPluginData($file) : false;
+            foreach ($data !== false ? $this->resolvePluginDependencies($data) : [] as $dependency) {
+                $add($dependency);
+            }
+            if (in_array($slug, $plugins, true)) {
+                $sorted[] = $slug;
+            }
+        };
+        foreach ($plugins as $plugin) {
+            $add($plugin);
+        }
+
+        return $sorted;
+    }
+
+    /**
      * Aktive, nicht pausierte Plugins, die `$plugin` unter „Requires Plugins“ nennen.
      *
      * @return list<string>

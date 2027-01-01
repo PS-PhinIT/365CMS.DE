@@ -271,7 +271,7 @@ if (!function_exists('cms_admin_documentation_view_render_sync_card')) {
                     <p class="text-secondary small mb-3">Zuletzt geladen am <?= $escape(date('d.m.Y, H:i', $state['synced_at'])) ?> Uhr, Stand <code><?= $escape(substr($state['commit'], 0, 7)) ?></code><?php if ($state['open'] > 0): ?>. <?= (int) $state['open'] ?> Dokumente fehlen noch oder sind veraltet<?php endif; ?>.</p>
                 <?php endif; ?>
                 <?php if ($canSync): ?>
-                    <form method="post"<?php if ($installed): ?> data-confirm-title="<?= $escape($title) ?>" data-confirm-message="Der Ordner /DOC wird durch den Stand aus dem Repository ersetzt. Eigene Änderungen und Dateien darin gehen verloren. Fortfahren?" data-confirm-text="Aktualisieren" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary"<?php endif; ?>>
+                    <form method="post"<?php if ($installed): ?> data-confirm-title="<?= $escape($title) ?>" data-confirm-message="Die Dokumente in /DOC werden auf den Stand aus dem Repository gebracht. Eigene Dateien bleiben, von Dir geänderte Dokumente werden vorher gesichert. Fortfahren?" data-confirm-text="Aktualisieren" data-confirm-class="btn-primary" data-confirm-status-class="bg-primary"<?php endif; ?>>
                         <input type="hidden" name="csrf_token" value="<?= $escape($csrfToken) ?>">
                         <input type="hidden" name="action" value="sync_docs">
                         <button type="submit" class="btn <?= $installed ? 'btn-outline-primary' : 'btn-primary' ?> w-100"><?= $escape($button) ?></button>

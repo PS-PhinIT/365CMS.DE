@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhaltstypen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Routen:** `/admin/content-types` (Recht `manage_settings`, nur Administratoren), `/admin/content-entries?type=<schlüssel>` (Rechte je Typ) | **CSRF-Aktionen:** `admin_content_types`, `admin_content_entries`
 
 ## English (summary)
@@ -42,6 +42,7 @@ Beide stehen unter *Benutzer → Rollen & Rechte*. Administratoren haben sie imm
 - **Editor** mit deutscher und englischer Fassung, Block-Editor, Beitragsbild, Status und Datum, Karte *Eigene Felder*, Freigabe mit Kommentar und Vorschau-Link ([REVIEW.md](REVIEW.md)). Vorschau-Links gelten bis zum Ablauf oder Widerruf, auch wenn der Typ abgeschaltet oder dem Ersteller das Recht entzogen wird.
 - **Fassungen:** Jedes Speichern mit Änderungen legt den vorherigen Stand ab, höchstens 50 je Eintrag. Wiederherstellen setzt Texte, Slugs, Bild und eigene Felder zurück; Status und Datum bleiben.
 - **Arbeitsfassung (4.5.0):** Änderungen an veröffentlichten, geplanten und privaten Einträgen kannst du mit **Als Arbeitsfassung speichern** ablegen, ohne dass Besucher sie sehen; **Änderungen veröffentlichen** übernimmt sie. Schaltflächen, Rückfragen und Vergleich arbeiten wie bei Beiträgen, siehe [POSTS.md](POSTS.md#arbeitsfassung). Zur Arbeitsfassung gehören die Texte beider Sprachen, Slugs, Beitragsbild, eigene Felder und die englischen SEO-Angaben, nicht aber Status und Datum. Automatisch gespeichert wird nicht. Statt **Wiederherstellen** steht bei früheren Fassungen **In die Arbeitsfassung laden**; Slug, Status und Datum bleiben dabei. Die Liste zeigt das Kennzeichen „Arbeitsfassung“. Bearbeiten darf sie, wer den Eintrag bearbeiten darf; an freigegebenen, noch nicht erschienenen Einträgen veröffentlicht sie nur, wer das Freigaberecht hat. Vorschau und Freigabe der Arbeitsfassung beschreibt [REVIEW.md](REVIEW.md#änderungen-prüfen-lassen).
+- **Notizen und Aufgaben (4.5.1):** Je Sprache steht eine Karte **Notizen** unter dem Formular, siehe [NOTES.md](NOTES.md).
 - **Fremde Änderungen:** Hat jemand den Eintrag inzwischen gespeichert, fragt der Editor nach, siehe [POSTS.md](POSTS.md#gleichzeitiges-bearbeiten). Mehrfachaktionen nennen, wie viele Einträge mangels Berechtigung übergangen wurden.
 - **Slugwechsel** eines veröffentlichten Eintrags legt eine Weiterleitung an. Ein geänderter *Adressanfang* des Typs leitet alte Adressen nicht weiter. Wird eine frühere Adresse neu vergeben, schaltet das CMS die automatische Weiterleitung ab, sobald der neue Eintrag veröffentlicht ist. Eine von Hand eingerichtete Weiterleitung bleibt: Der Editor lehnt den Slug dann ab.
 - **Slugs** gelten für beide Sprachen zusammen; der deutsche Slug eines Eintrags kann nicht der englische eines anderen sein.

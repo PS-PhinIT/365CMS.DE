@@ -29,10 +29,13 @@ T::$verbose = in_array('-v', $argv ?? [], true);
 $queries = SchemaManager::getSchemaQueries('cms_', 'utf8mb4');
 
 T::run('Definitionen', static function () use ($queries): void {
-    T::same(['v31', 'v31'], [SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION], 'Marke v31 in SchemaManager und MigrationManager');
+    T::check(version_compare(substr(SchemaManager::SCHEMA_VERSION, 1), '31', '>='), 'Marke ist mindestens v31');
+    T::same(SchemaManager::SCHEMA_VERSION, \CMS\MigrationManager::SCHEMA_VERSION, 'MigrationManager nennt dieselbe Marke');
+    // Seit 4.5.1 (v32) folgen sieben Tabellen (Suite schema-v32).
+    $after = count(SchemaManager::FEATURE_TABLES_V32);
     T::same(['content_drafts'], SchemaManager::FEATURE_TABLES_V31, 'eine neue Tabelle');
-    T::same(134, count($queries), '134 Tabellendefinitionen (133 bis v30 + 1)');
-    T::same('content_drafts', array_key_last($queries), 'Definition steht am Ende');
+    T::same(134 + $after, count($queries), '134 Tabellendefinitionen bis v31 (133 bis v30 + 1), dazu die späterer Versionen');
+    T::same('content_drafts', array_keys($queries)[133], 'Definition steht hinter v30 und vor v32');
     foreach (SchemaV31::COLUMNS as $table => $columns) {
         foreach ($columns as $column => $definition) {
             T::check(str_contains($queries[$table], "{$column} {$definition},"), "{$table}.{$column}: Neuinstallation und Update mit derselben Definition");
@@ -102,7 +105,7 @@ $fresh = [];
 T::run('Neuinstallation und Update von v30', static function () use ($site, $pdo, $structure, $version, $backToV30, $clearCache, $fill, &$fresh): void {
     $site->request('/');
     $fresh = $structure();
-    T::same('v31', $version(), 'Neuinstallation: Marke v31');
+    T::same(SchemaManager::SCHEMA_VERSION, $version(), 'Neuinstallation: aktuelle Marke');
     T::check(isset($fresh[0]['cms_content_drafts.editors_json'], $fresh[0]['cms_post_revisions.source'], $fresh[0]['cms_content_preview_links.locale']), 'Neuinstallation: Tabelle und Spalten vorhanden');
 
     $backToV30();
@@ -111,7 +114,7 @@ T::run('Neuinstallation und Update von v30', static function () use ($site, $pdo
     $clearCache();
     T::same(200, $site->request('/')['status'], 'erster Aufruf nach dem Update lädt');
     T::same($fresh, $structure(), 'Struktur nach dem Update wie bei der Neuinstallation, auch Reihenfolge und Schlüssel');
-    T::same('v31', $version(), 'Marke auf v31 gehoben');
+    T::same(SchemaManager::SCHEMA_VERSION, $version(), 'Marke auf den aktuellen Stand gehoben');
     $after = $pdo->query('SELECT * FROM cms_post_revisions ORDER BY id')->fetchAll();
     T::same([null, null, null], array_column($after, 'source'), 'alte Versionen ohne Quelle');
     T::same($before, array_map(static fn (array $row): array => array_diff_key($row, ['source' => 1]), $after), 'alte Versionen sonst unverändert');

@@ -12,6 +12,7 @@ if (!defined('CMS_ADMIN_SYSTEM_VIEW')) {
 /**
  * @var array $data Update-Daten
  * @var string $csrfToken CSRF-Token
+ * @var UpdatesModule $module
  */
 
 $core     = $data['core'];
@@ -257,6 +258,62 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
         </div>
     </div>
 
+    <!-- Eigene Dateien (4.5.1) -->
+    <?php $ownEntries = array_values(array_filter((array) ($data['own_entries'] ?? []), 'is_string')); ?>
+    <?php $ownFolders = array_values(array_filter((array) ($data['own_folders'] ?? []), 'is_array')); ?>
+    <div class="card mb-4">
+        <div class="card-header">
+            <h2 class="card-title">Eigene Dateien</h2>
+        </div>
+        <div class="card-body">
+            <?php if ($ownEntries !== []): ?>
+                <p class="mb-2">Diese Einträge im CMS-Verzeichnis gehören nicht zu 365CMS. Ein Update lässt sie stehen:</p>
+                <p class="mb-2"><?php foreach ($ownEntries as $ownEntry): ?><code class="me-2"><?php echo htmlspecialchars($ownEntry, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></code> <?php endforeach; ?></p>
+            <?php else: ?>
+                <p class="mb-2">Im CMS-Verzeichnis liegen keine eigenen Ordner oder Dateien.</p>
+            <?php endif; ?>
+            <p class="text-secondary small mb-0">Auch <code>uploads/</code> bleibt unverändert. Eigene oder geänderte Dateien in Ordnern des CMS (z.&nbsp;B. <code>assets/</code> oder ein mitgeliefertes Theme) legt das Update unter <code><?php echo htmlspecialchars(\CMS\Services\Update\OwnFileKeeper::DIRECTORY, ENT_QUOTES, 'UTF-8'); ?>/</code> ab.</p>
+        </div>
+        <?php if ($ownFolders !== []): ?>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th>Gesichert am</th>
+                            <th>Von</th>
+                            <th>Dateien</th>
+                            <th>Größe</th>
+                            <th>Ordner</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($ownFolders as $ownFolder): ?>
+                            <?php $ownPaths = array_merge($ownFolder['own'], $ownFolder['changed']); ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars(date('d.m.Y H:i', (int) $ownFolder['created_at'])); ?></td>
+                                <td><?php echo htmlspecialchars($ownFolder['label'] !== '' ? $ownFolder['label'] : '–', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></td>
+                                <td>
+                                    <?php echo count($ownPaths); ?>
+                                    <?php if ($ownPaths !== []): ?>
+                                        <div class="text-secondary small"><?php echo htmlspecialchars(implode(', ', array_slice($ownPaths, 0, 5)) . (count($ownPaths) > 5 ? ' …' : ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td><?php echo htmlspecialchars(number_format($ownFolder['bytes'] / 1048576, 1, ',', '.')); ?> MB</td>
+                                <td>
+                                    <code class="text-break"><?php echo htmlspecialchars((string) $ownFolder['path'], ENT_QUOTES, 'UTF-8'); ?></code>
+                                    <?php if ($ownFolder['review']): ?>
+                                        <div class="text-secondary small">Älter als <?php echo \CMS\Services\Update\OwnFileKeeper::REVIEW_DAYS; ?> Tage. Brauchst Du ihn nicht mehr, lösche ihn per FTP.</div>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer text-secondary small">Das CMS löscht diese Ordner nicht von selbst. Prüfe Dateien, bevor Du sie zurückkopierst: Auch eingeschleuster Code landet dort.</div>
+        <?php endif; ?>
+    </div>
+
     <!-- Plugin-Updates -->
     <div class="card mb-4">
         <div class="card-header">
@@ -266,10 +323,23 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
             </div>
         </div>
         <?php if (!empty($plugins)): ?>
+            <?php
+            $bulkBar = UpdatesModule::pluginBulk();
+            $pluginLocks = [];
+            foreach ($plugins as $slug => $plugin) {
+                $pluginLocks[$slug] = $module->pluginUpdateLock((string) $slug, $plugin);
+            }
+            if (in_array('', $pluginLocks, true)) {
+                $bulkUrl = '/admin/updates';
+                $bulkAction = 'bulk_plugins';
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                             <th>Plugin</th>
                             <th>Aktuelle Version</th>
                             <th>Neue Version</th>
@@ -282,6 +352,7 @@ if (!function_exists('cms_admin_updates_render_preflight_badge')) {
                         <?php foreach ($plugins as $slug => $plugin): ?>
                             <?php $pluginPreflight = is_array($preflight['plugins'][$slug] ?? null) ? $preflight['plugins'][$slug] : ['ready' => true, 'blocking_messages' => []]; ?>
                             <tr>
+                                <td><?php echo $bulkBar->checkbox((string) $slug, (string) ($plugin['name'] ?? $slug), $pluginLocks[$slug]); ?></td>
                                 <td><strong><?php echo htmlspecialchars($plugin['name'] ?? $slug); ?></strong></td>
                                 <td><?php echo htmlspecialchars($plugin['current_version'] ?? '-'); ?></td>
                                 <td>

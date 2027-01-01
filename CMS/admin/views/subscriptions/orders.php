@@ -453,10 +453,18 @@ $assignCycleOptions = array_map(
         <div class="card mb-4">
             <?php // Audit 4.3.6 (PERF-13): Zeilensymbol aus dem Sprite statt je Zeile als Inline-SVG. ?>
             <?= \CMS\Services\AdminListIcons::sprite(['dots']) ?>
+            <?php
+            $bulkBar = OrdersModule::bulkAction();
+            $bulkUrl = '/admin/orders';
+            if (array_diff(array_column($orders, 'status'), ['paid', 'refunded', 'cancelled']) !== []) {
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                             <th>Bestellung</th>
                             <th>Kunde</th>
                             <th>Betrag</th>
@@ -468,7 +476,7 @@ $assignCycleOptions = array_map(
                     </thead>
                     <tbody>
                         <?php if (empty($orders)): ?>
-                            <?php $renderEmptyTableRow(7, 'Keine Bestellungen gefunden.'); ?>
+                            <?php $renderEmptyTableRow(8, 'Keine Bestellungen gefunden.'); ?>
                         <?php else: ?>
                             <?php foreach ($orders as $order): ?>
                                 <?php
@@ -477,6 +485,11 @@ $assignCycleOptions = array_map(
                                 $deleteFormId = 'delOrder-' . (int) ($order['id'] ?? 0);
                                 ?>
                                 <tr data-order-id="<?= (int) ($order['id'] ?? 0) ?>">
+                                    <td><?= $bulkBar->checkbox((string) (int) ($order['id'] ?? 0), $orderNumberLabel($order), match ((string) ($order['status'] ?? '')) {
+                                        'paid' => 'Bezahlte Bestellungen änderst du einzeln.',
+                                        'refunded', 'cancelled' => 'Für diesen Status gibt es hier keine Aktion.',
+                                        default => '',
+                                    }) ?></td>
                                     <td>
                                         <?php if (!empty($order['plan_name'])): ?>
                                             <div><?= htmlspecialchars((string) $order['plan_name'], ENT_QUOTES, 'UTF-8') ?></div>

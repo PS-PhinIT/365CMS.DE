@@ -44,6 +44,7 @@ function cms_admin_font_manager_allowed_actions(): array
         'scan_theme_fonts',
         'delete_font',
         'refresh_font',
+        'bulk',
         'download_google_font',
         'download_detected_fonts',
     ];
@@ -223,6 +224,7 @@ $sectionPageConfig = [
     'page_assets' => [
         'js' => [
             cms_asset_url('js/admin-font-manager.js'),
+            cms_asset_url('js/admin-bulk.js'),
         ],
     ],
     'csrf_action' => 'admin_font_manager',
@@ -239,6 +241,10 @@ $sectionPageConfig = [
                 'font_manager_permission_denied',
                 ['Capability: ' . CMS_ADMIN_FONT_MANAGER_WRITE_CAPABILITY]
             );
+        }
+
+        if (cms_admin_font_manager_normalize_action(is_string($post['action'] ?? null) ? $post['action'] : '') === 'bulk') {
+            return $module->bulk($post);
         }
 
         $normalizedPost = cms_admin_font_manager_normalize_payload($post);

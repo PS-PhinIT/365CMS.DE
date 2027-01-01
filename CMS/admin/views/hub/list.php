@@ -67,10 +67,18 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                     </div>
                 </div>
             </div>
+            <?php
+            $bulkBar = $data['bulk'];
+            $bulkUrl = $hubBaseUrl;
+            if ($sites !== []) {
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table content-listing-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                             <th>ID</th>
                             <th>Name</th>
                             <th>Template</th>
@@ -82,7 +90,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                     <tbody>
                     <?php if ($sites === []): ?>
                         <?php
-                        $emptyStateColspan = 6;
+                        $emptyStateColspan = 7;
                         $emptyStateMessage = 'Noch keine Hub-Sites vorhanden.';
                         $emptyStateSubtitle = 'Erstellen Sie eine Hub-Site, um Sammelseiten mit eigenem Slug bereitzustellen.';
                         $emptyStateIcon = 'hub';
@@ -92,6 +100,7 @@ $buildHubPublicPath = static fn (string $slug): string => '/' . ltrim($slug, '/'
                         <?php foreach ($sites as $site): ?>
                             <?php $publicPath = !empty($site['hub_slug']) ? $buildHubPublicPath((string)$site['hub_slug']) : ''; ?>
                             <tr class="content-listing-table__row" data-site-table-id="<?php echo (int)$site['id']; ?>">
+                                <td><?php echo $bulkBar->checkbox((string) (int) $site['id'], (string) $site['table_name']); ?></td>
                                 <td class="text-secondary"><?php echo (int)$site['id']; ?></td>
                                 <td>
                                     <a href="<?php echo htmlspecialchars($buildHubEditUrl((int)$site['id'])); ?>" class="text-reset fw-medium">

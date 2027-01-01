@@ -16,7 +16,11 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\ContentTypes\ImportContext;
+use CMS\Services\ContentTypes\ImportResult;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationEditorService;
@@ -119,6 +123,8 @@ final class TranslationExchange
                     // Die ersetzte Fassung bleibt als Version, wie beim Speichern im Editor (4.5.0).
                     $repository->addRevision($type, $id, $locale, TranslationEditorService::snapshot($existing), max(0, $context->userId));
                 }
+                // Release-Paket (4.5.1): Solange die Fassung dort steht, erscheint sie mit dem Paket.
+                $held = ($existing['status'] ?? '') === TranslationRepository::DRAFT && ReleaseService::getInstance()->holding($workflowType, $id, $locale) !== null;
                 $repository->save($type, $id, $locale, [
                     'scope_id' => $scopeId,
                     // Belegte Adresse: Die Fassung nutzt dann den deutschen Slug.
@@ -127,17 +133,38 @@ final class TranslationExchange
                     'title' => $title,
                     'content' => (string) $content,
                     'excerpt' => ExchangeSupport::text($record['excerpt'] ?? '', 5000, true),
-                    'status' => !$draftsOnly && ($record['status'] ?? '') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT,
+                    'status' => !$draftsOnly && !$held && ($record['status'] ?? '') === TranslationRepository::PUBLISHED ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT,
                     'meta' => $meta,
                     'source_locale' => LocaleRegistry::SOURCE,
                     'source_version' => empty($record['outdated']) ? TranslationStatusService::sourceHash($entity) : null,
                     'method' => 'import',
                     'updated_by' => max(0, $context->userId),
                 ]);
+                ApprovalRunService::getInstance()->afterImport($workflowType, $id, max(0, $context->userId), $locale);
                 Hooks::doAction(TranslationEditorService::SAVE_HOOK, $type, $id, $locale);
             } catch (\Throwable $e) {
                 Logger::instance()->withChannel('exchange')->warning('Import einer Sprachfassung fehlgeschlagen.', ['type' => $type, 'locale' => $locale, 'exception' => $e->getMessage()]);
             }
         }
+    }
+
+    /**
+     * Überschreibt ein Import einen Inhalt, läuft er unter dessen Sperre und der seiner Sprachfassungen (4.5.1, `ApprovalRunService::exclusive()`).
+     *
+     * @param \Closure(): ?int $target vorhandener Inhalt zur Adresse
+     * @param \Closure(): ImportResult $work
+     */
+    public static function exclusive(string $type, \Closure $target, mixed $records, ImportContext $context, \Closure $work): ImportResult
+    {
+        $id = $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE && ApprovalStages::types() !== [] ? (int) $target() : 0;
+        $contents = [['type' => $type, 'id' => $id]];
+        foreach (is_array($records) ? array_slice($records, 0, count(LocaleRegistry::KNOWN)) : [] as $record) {
+            $locale = is_array($record) && is_string($record['locale'] ?? null) ? $record['locale'] : '';
+            if (TranslationRepository::storesLocale($type, $locale)) {
+                $contents[] = ['type' => $type, 'id' => $id, 'locale' => $locale];
+            }
+        }
+
+        return ApprovalRunService::exclusive($contents, $work, static fn (): ImportResult => new ImportResult(ImportResult::FAILED, $id, (string) __('exchange.error.save')));
     }
 }

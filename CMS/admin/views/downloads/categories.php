@@ -24,11 +24,18 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
             <?php if ($dlList === []): ?>
                 <div class="card-body text-secondary"><?= $dlT('downloads.admin.categories_empty') ?></div>
             <?php else: ?>
-                <table class="table table-vcenter card-table">
-                    <thead><tr><th><?= $dlT('downloads.admin.field_name') ?></th><th class="text-end"><?= $dlT('downloads.admin.col_downloads') ?></th><th><?= $dlT('downloads.admin.col_status') ?></th><th class="w-1"><span class="visually-hidden">Aktionen</span></th></tr></thead>
+                <?php
+                $bulkBar = $dlData['bulk'];
+                $bulkUrl = '/admin/downloads';
+                $bulkAction = 'bulk_categories';
+                require __DIR__ . '/../partials/bulk-bar.php';
+                ?>
+                <div class="table-responsive"><table class="table table-vcenter card-table">
+                    <thead><tr><th class="w-1"><?= $bulkBar->headCheckbox() ?></th><th><?= $dlT('downloads.admin.field_name') ?></th><th class="text-end"><?= $dlT('downloads.admin.col_downloads') ?></th><th><?= $dlT('downloads.admin.col_status') ?></th><th class="w-1"><span class="visually-hidden">Aktionen</span></th></tr></thead>
                     <tbody>
                     <?php foreach ($dlList as $dlCategory): ?>
                         <tr>
+                            <td><?= $bulkBar->checkbox((string) (int) $dlCategory['id'], (string) $dlCategory['name']) ?></td>
                             <td><?= $dlE(($dlCategory['icon'] ?? '') !== '' ? $dlCategory['icon'] . ' ' : '') ?><a href="<?= $dlE(DownloadsModule::url(['tab' => 'categories', 'edit' => (int) $dlCategory['id']])) ?>"><?= $dlE($dlCategory['name']) ?></a><div class="small text-secondary"><code><?= $dlE($dlCategory['slug']) ?></code></div></td>
                             <td class="text-end"><a href="<?= $dlE(DownloadsModule::url(['category' => (int) $dlCategory['id']])) ?>"><?= (int) ($dlCategory['item_count'] ?? 0) ?></a></td>
                             <td><?= $dlT(($dlCategory['status'] ?? 'active') === 'active' ? 'downloads.admin.category_active' : 'downloads.admin.category_inactive') ?></td>
@@ -45,7 +52,7 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
                         </tr>
                     <?php endforeach; ?>
                     </tbody>
-                </table>
+                </table></div>
             <?php endif; ?>
         </div>
     </div>

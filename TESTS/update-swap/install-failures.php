@@ -228,14 +228,14 @@ function ifTree(string $root, array $files): void
     }
 }
 
-/** @return array<string, string> relativer Pfad => SHA-256 */
+/** @return array<string, string> relativer Pfad => SHA-256 (ohne cache/ und die Ablage eigener Dateien, siehe TESTS/update-own-files) */
 function ifRead(string $root): array
 {
     $result = [];
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
     foreach ($iterator as $file) {
         $relative = substr($file->getPathname(), strlen($root) + 1);
-        if (!str_starts_with($relative, 'cache/')) {
+        if (!str_starts_with($relative, 'cache/') && !str_starts_with($relative, 'backups/update-dateien/')) {
             $result[$relative] = (string) hash_file('sha256', $file->getPathname());
         }
     }
@@ -531,6 +531,8 @@ $coreInstalled = [
     'config/app.php' => 'zugangsdaten',
 ];
 $corePackage = [
+    // update-recover.php --forward sichert damit eigene Dateien aus dem alten Stand (4.5.1).
+    'core/Services/Update/OwnFileKeeper.php' => (string) file_get_contents(dirname(__DIR__, 2) . '/CMS/core/Services/Update/OwnFileKeeper.php'),
     'update.php' => 'neu-update',
     'admin/a.php' => 'neu',
     'core/Version.php' => '4.2.1',

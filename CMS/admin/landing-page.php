@@ -6,144 +6,56 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Landing Page – Entry Point
+ * Landingpage – Entry Point
  * Route: /admin/landing-page
- * Tabs: header, content, footer, design, plugins
+ * Reiter: header, content, footer, design, plugins (nur mit passenden Plugins); reset = „Landingpage leeren“ mit Rückfrage
  */
 
 use CMS\Auth;
 
-const CMS_ADMIN_LANDING_PAGE_ALLOWED_TABS = ['header', 'content', 'footer', 'design', 'plugins'];
+const CMS_ADMIN_LANDING_PAGE_TABS = ['header' => 'Kopf', 'content' => 'Inhalt', 'footer' => 'Fuß', 'design' => 'Gestaltung', 'plugins' => 'Plugins', 'reset' => 'Leeren'];
 
-const CMS_ADMIN_LANDING_PAGE_ALLOWED_ACTIONS = [
-    'save_header',
-    'save_content',
-    'save_footer',
-    'save_design',
-    'save_feature',
-    'delete_feature',
-    'save_plugin',
+/** Aktion => Reiter, zu dem es danach geht */
+const CMS_ADMIN_LANDING_PAGE_ACTIONS = [
+    'save_header' => 'header',
+    'save_content' => 'content',
+    'save_feature' => 'content',
+    'delete_feature' => 'content',
+    'bulk' => 'content',
+    'save_footer' => 'footer',
+    'save_design' => 'design',
+    'save_plugin' => 'plugins',
+    'clear' => 'header',
+    'restore' => 'header',
+    'discard_backup' => 'reset',
 ];
 
 const CMS_ADMIN_LANDING_PAGE_WRITE_CAPABILITY = 'manage_settings';
-
-/** @return array<string,string> */
-function cms_admin_landing_page_action_tab_map(): array
-{
-    return [
-        'save_header' => 'header',
-        'save_content' => 'content',
-        'save_feature' => 'content',
-        'delete_feature' => 'content',
-        'save_footer' => 'footer',
-        'save_design' => 'design',
-        'save_plugin' => 'plugins',
-    ];
-}
 
 function cms_admin_landing_page_can_access(): bool
 {
     return Auth::instance()->isAdmin() && Auth::instance()->hasCapability(CMS_ADMIN_LANDING_PAGE_WRITE_CAPABILITY);
 }
 
-function cms_admin_landing_page_allowed_tabs(): array
+function cms_admin_landing_page_tab(mixed $tab): string
 {
-    return CMS_ADMIN_LANDING_PAGE_ALLOWED_TABS;
+    return is_string($tab) && isset(CMS_ADMIN_LANDING_PAGE_TABS[$tab]) ? $tab : 'header';
 }
 
-/**
- * @return array<int, array{key:string,label:string,url:string}>
- */
-function cms_admin_landing_page_tab_config(): array
+function cms_admin_landing_page_handle(LandingPageModule $module, string $action, array $post): array
 {
-    return array_map(
-        static fn (string $tab): array => [
-            'key' => $tab,
-            'label' => match ($tab) {
-                'header' => 'Header',
-                'content' => 'Content',
-                'footer' => 'Footer',
-                'design' => 'Design',
-                'plugins' => 'Plugins',
-                default => ucfirst($tab),
-            },
-            'url' => cms_admin_landing_page_tab_url($tab),
-        ],
-        cms_admin_landing_page_allowed_tabs()
-    );
-}
-
-function cms_admin_landing_page_normalize_tab(string $tab): string
-{
-    $normalizedTab = preg_replace('/[^a-z]/', '', $tab);
-
-    return in_array($normalizedTab, cms_admin_landing_page_allowed_tabs(), true) ? $normalizedTab : 'header';
-}
-
-function cms_admin_landing_page_resolve_active_tab(array $source, string $fallback = 'header'): string
-{
-    $candidate = (string) ($source['active_tab'] ?? $source['tab'] ?? $fallback);
-
-    return cms_admin_landing_page_normalize_tab($candidate);
-}
-
-function cms_admin_landing_page_normalize_action(mixed $action): string
-{
-    $normalizedAction = strtolower(trim((string) $action));
-
-    return in_array($normalizedAction, CMS_ADMIN_LANDING_PAGE_ALLOWED_ACTIONS, true) ? $normalizedAction : '';
-}
-
-function cms_admin_landing_page_normalize_positive_id(mixed $id): int
-{
-    $normalizedId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-
-    return $normalizedId === false ? 0 : (int) $normalizedId;
-}
-
-function cms_admin_landing_page_tab_url(string $tab): string
-{
-    return '/admin/landing-page?tab=' . rawurlencode($tab);
-}
-
-/**
- * @return array{action:string,feature_id:int,active_tab:string,error:string,post:array<string,mixed>}
- */
-function cms_admin_landing_page_normalize_payload(array $post): array
-{
-    $action = cms_admin_landing_page_normalize_action($post['action'] ?? '');
-    $activeTab = cms_admin_landing_page_resolve_active_tab($post, 'header');
-    $featureId = cms_admin_landing_page_normalize_positive_id($post['feature_id'] ?? 0);
-    $pluginId = trim((string) ($post['plugin_id'] ?? ''));
-    $error = '';
-
-    if ($action === '') {
-        $error = 'Unbekannte Aktion.';
-    } elseif ($action === 'delete_feature' && $featureId < 1) {
-        $error = 'Ungültige Feature-ID.';
-    } elseif ($action === 'save_plugin' && $pluginId === '') {
-        $error = 'Plugin-ID fehlt.';
-    }
-
-    return [
-        'action' => $action,
-        'feature_id' => $featureId,
-        'active_tab' => $activeTab,
-        'error' => $error,
-        'post' => $post,
-    ];
-}
-
-function cms_admin_landing_page_handle_action(LandingPageModule $module, array $payload): array
-{
-    return match ($payload['action']) {
-        'save_header' => $module->saveHeader($payload['post']),
-        'save_content' => $module->saveContent($payload['post']),
-        'save_footer' => $module->saveFooter($payload['post']),
-        'save_design' => $module->saveDesign($payload['post']),
-        'save_feature' => $module->saveFeature($payload['post']),
-        'delete_feature' => $module->deleteFeature($payload['feature_id']),
-        'save_plugin' => $module->savePlugin($payload['post']),
+    return match ($action) {
+        'save_header' => $module->saveHeader($post),
+        'save_content' => $module->saveContent($post),
+        'save_footer' => $module->saveFooter($post),
+        'save_design' => $module->saveDesign($post),
+        'save_feature' => $module->saveFeature($post),
+        'delete_feature' => $module->deleteFeature(is_scalar($post['feature_id'] ?? null) ? (int) $post['feature_id'] : 0),
+        'bulk' => $module->bulk($post),
+        'save_plugin' => $module->savePlugin($post),
+        'clear' => $module->clear($post),
+        'restore' => $module->restore(),
+        'discard_backup' => $module->discardBackup(),
         default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
     };
 }
@@ -151,45 +63,39 @@ function cms_admin_landing_page_handle_action(LandingPageModule $module, array $
 $sectionPageConfig = [
     'route_path' => '/admin/landing-page',
     'view_file' => __DIR__ . '/views/landing/page.php',
-    'page_title' => 'Landing Page',
+    'page_title' => 'Landingpage',
     'active_page' => 'landing-page',
     'csrf_action' => 'admin_landing_page',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-landing-page.js'), cms_asset_url('js/admin-bulk.js')]],
     'module_file' => __DIR__ . '/modules/landing/LandingPageModule.php',
     'module_factory' => static fn (): LandingPageModule => new LandingPageModule(),
     'data_loader' => static function (LandingPageModule $module): array {
-        $tab = cms_admin_landing_page_resolve_active_tab($_GET, 'header');
+        $tab = cms_admin_landing_page_tab($_GET['tab'] ?? '');
+        $tabs = CMS_ADMIN_LANDING_PAGE_TABS;
+        if (!$module->hasPlugins()) {
+            unset($tabs['plugins']);
+            $tab = $tab === 'plugins' ? 'header' : $tab;
+        }
 
-        return array_merge($module->getData($tab), [
-            'activeTab' => $tab,
-            'tabs' => cms_admin_landing_page_tab_config(),
-        ]);
+        return $module->getData($tab) + ['activeTab' => $tab, 'tabs' => $tabs];
     },
     'access_checker' => static fn (): bool => cms_admin_landing_page_can_access(),
     'access_denied_route' => '/',
     'redirect_path_resolver' => static function (LandingPageModule $module, string $section, mixed $result): string {
-        $tab = cms_admin_landing_page_resolve_active_tab($_GET, 'header');
-        if (is_array($result) && !empty($result['redirect_tab'])) {
-            $tab = cms_admin_landing_page_normalize_tab((string) $result['redirect_tab']);
+        if (is_array($result) && is_string($result['__redirect'] ?? null)) {
+            return $result['__redirect'];
         }
 
-        return cms_admin_landing_page_tab_url($tab);
+        return '/admin/landing-page?tab=' . cms_admin_landing_page_tab($result['redirect_tab'] ?? $_GET['tab'] ?? '');
     },
     'unknown_action_message' => 'Unbekannte Aktion.',
     'post_handler' => static function (LandingPageModule $module, string $section, array $post): array {
         if (!cms_admin_landing_page_can_access()) {
-            return ['success' => false, 'error' => 'Keine Berechtigung für diese Aktion.'];
+            return ['success' => false, 'error' => 'Dafür fehlt dir die Berechtigung.'];
         }
+        $action = is_string($post['action'] ?? null) ? $post['action'] : '';
 
-        $payload = cms_admin_landing_page_normalize_payload($post);
-
-        if ($payload['error'] !== '') {
-            return ['success' => false, 'error' => $payload['error'], 'redirect_tab' => $payload['active_tab']];
-        }
-
-        $result = cms_admin_landing_page_handle_action($module, $payload);
-        $result['redirect_tab'] = cms_admin_landing_page_action_tab_map()[$payload['action']] ?? $payload['active_tab'];
-
-        return $result;
+        return cms_admin_landing_page_handle($module, $action, $post) + ['redirect_tab' => CMS_ADMIN_LANDING_PAGE_ACTIONS[$action] ?? $post['active_tab'] ?? ''];
     },
 ];
 

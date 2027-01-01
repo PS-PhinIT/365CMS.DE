@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Auth;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\BackupService;
@@ -262,6 +263,24 @@ class BackupsModule
         } catch (\Throwable $e) {
             return $this->failResult('backup.delete_failed', 'Backup konnte nicht gelöscht werden.', $e);
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Liste. Kennungen sind Ordner- und Dateinamen, wie sie auch der einzelne Knopf sendet. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('backupsBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Backup gelöscht.', '%d Backups gelöscht.'], 'max' => 10, 'danger' => true,
+                'question' => ['Ein Backup löschen?', '%d Backups löschen?'],
+                'warning' => 'Die Sicherungen werden endgültig entfernt. Behalte mindestens eine geprüfte.',
+            ],
+        ], '/^[a-z0-9][a-z0-9._-]{2,120}$/iD');
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        return self::bulkAction()->handle($post, fn (string $name, string $action): array => $this->deleteBackup($name));
     }
 
     /**

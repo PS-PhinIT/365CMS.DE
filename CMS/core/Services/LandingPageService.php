@@ -13,6 +13,7 @@ namespace CMS\Services;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Landing\LandingContentReset;
 use CMS\Services\Landing\LandingPluginService;
 use CMS\Services\Landing\LandingRepository;
 use CMS\Services\Landing\LandingSanitizer;
@@ -27,6 +28,7 @@ class LandingPageService
     private static ?self $instance = null;
     private readonly LandingSectionService $sectionService;
     private readonly LandingPluginService $pluginService;
+    private readonly LandingContentReset $contentReset;
     private readonly Logger $logger;
     
     public static function getInstance(): self
@@ -44,18 +46,27 @@ class LandingPageService
 
         $this->sectionService = new LandingSectionService($repository, $sanitizer);
         $this->pluginService = new LandingPluginService($repository, $sanitizer);
+        $this->contentReset = new LandingContentReset($repository);
         $this->logger = Logger::instance()->withChannel('service.landing-page');
     }
 
     /**
-     * Stellt sicher, dass alle Basis-Sektionen der Landing Page vorhanden sind
-     * und aktualisiert ältere Standard-Inhalte auf die aktuellen 365CMS-Features.
+     * Legt fehlende Abschnitte leer an.
      */
     public function ensureDefaults(): void
     {
         $this->sectionService->ensureDefaults();
     }
     
+    /**
+     * 4.5.1: gespeicherte Werte eines Abschnitts (`header`, `content`, `footer`, `design`, `settings`) ohne Vorgaben. Für Formulare;
+     * die Ausgabe nutzt getHeader(), getContentSettings(), getFooter() und getDesign().
+     */
+    public function getStoredData(string $type): array
+    {
+        return $this->sectionService->getStoredData($type);
+    }
+
     /**
      * Get Landing Page Header
      */
@@ -73,7 +84,7 @@ class LandingPageService
     }
     
     /**
-     * Get all Feature Cards (4x3 Grid)
+     * Get all Feature Cards
      */
     public function getFeatures(): array
     {
@@ -187,10 +198,11 @@ class LandingPageService
     }
 
 
-
-
-
-
+    /** 4.5.1: Inhalte entfernen und einmal zurückholen. */
+    public function contentReset(): LandingContentReset
+    {
+        return $this->contentReset;
+    }
 
     // ── Plugin Override System ────────────────────────────────────────────────
 

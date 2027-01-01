@@ -3,7 +3,7 @@
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
  * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
- * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Downloads (seit 4.5.0), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
+ * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Downloads (seit 4.5.0), Notizen, Freigaben und Release-Pakete (seit 4.5.1), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
  * KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
@@ -25,6 +25,9 @@ if (!defined('ABSPATH')) {
 final class UserDataExporter
 {
     public const MAX_ROWS = 5000;
+
+    /** Steht die Nummer in `editors_json` („[3,7]“)? */
+    private const IS_EDITOR = "INSTR(REPLACE(REPLACE(REPLACE(REPLACE(editors_json, ' ', ''), '\"', ''), '[', ','), ']', ','), REPLACE(',#,', '#', ?)) > 0";
 
     /**
      * Abschnitt => [Tabelle ohne Präfix, Spalten, Bedingung für das Konto, Bedingung zusätzlich über die bestätigte
@@ -50,12 +53,26 @@ final class UserDataExporter
         'security_log' => ['security_log', ['action', 'request_uri', 'ip_address', 'user_agent', 'created_at'], 'user_id = ?', null, 'id'],
         // 4.4.0 (V44-04): Integrationen der API, die das Konto angelegt hat, ohne Geheimnis.
         'api_integrations' => ['api_clients', ['name', 'description', 'kind', 'status', 'created_at'], 'created_by = ?', null, 'id'],
-        // 4.5.0: Arbeitsfassungen, an denen das Konto beteiligt war, ohne Inhalt. Die Nummer steht auch in `editors_json` („[3,7]“).
+        // 4.5.0: Arbeitsfassungen, an denen das Konto beteiligt war, ohne Inhalt.
         'content_drafts' => ['content_drafts', ['entity_type', 'entity_id', 'locale', 'status', 'created_at', 'updated_at', 'submitted_at'],
-            "(created_by = ? OR updated_by = ? OR submitted_by = ? OR INSTR(REPLACE(REPLACE(REPLACE(REPLACE(editors_json, ' ', ''), '\"', ''), '[', ','), ']', ','), REPLACE(',#,', '#', ?)) > 0)", null, 'id'],
+            '(created_by = ? OR updated_by = ? OR submitted_by = ? OR ' . self::IS_EDITOR . ')', null, 'id'],
         // 4.5.0: Downloads und Versionen, die das Konto angelegt, geändert oder in den Papierkorb gelegt hat.
         'downloads' => ['downloads_items', ['id', 'title', 'status', 'created_at', 'updated_at', 'trashed_at'], '(created_by = ? OR updated_by = ? OR trashed_by = ?)', null, 'id'],
         'download_versions' => ['downloads_versions', ['download_id', 'version', 'file_name', 'created_at'], 'created_by = ?', null, 'id'],
+        // 4.5.1: eigene Notizen mit Text; der Auszug aus dem Inhalt ist fremder Text und fehlt.
+        'content_notes' => ['content_notes', ['content_type', 'content_id', 'locale', 'body', 'due_on', 'status', 'created_at', 'edited_at'], 'author_id = ?', null, 'id'],
+        // Zugewiesene Aufgaben ohne Text, den hat jemand anders geschrieben.
+        'content_tasks' => ['content_notes', ['content_type', 'content_id', 'locale', 'due_on', 'status', 'created_at', 'resolved_at'], 'assignee_id = ?', null, 'id'],
+        'content_approval_runs' => ['content_approval_runs', ['content_type', 'content_id', 'locale', 'status', 'submitted_at', 'finished_at'],
+            '(author_id = ? OR submitted_by = ? OR ' . self::IS_EDITOR . ')', null, 'id'],
+        'content_releases' => ['content_releases', ['title', 'status', 'scheduled_at', 'published_at', 'reverted_at', 'created_at'],
+            '(created_by = ? OR scheduled_by = ? OR published_by = ? OR reverted_by = ?)', null, 'id'],
+    ];
+
+    /** Abschnitte, deren Angaben zum Inhalt in einer zweiten Tabelle stehen (4.5.1): Abschnitt => [Tabelle, Spalten, zweite Tabelle, Verweis darauf]. */
+    public const JOINED_SECTIONS = [
+        'content_mentions' => ['content_note_mentions', ['p.content_type', 'p.content_id', 'p.locale', 'p.created_at'], 'content_notes', 'note_id'],
+        'content_approvals' => ['content_approvals', ['p.content_type', 'p.content_id', 'p.locale', 't.position', 't.stage_name', 't.decision', 't.comment', 't.created_at'], 'content_approval_runs', 'run_id'],
     ];
 
     /**
@@ -112,6 +129,24 @@ final class UserDataExporter
             if ($section === 'api_integrations') {
                 // Die Tabelle speichert Unix-Zeiten; in der Auskunft steht ein lesbares Datum.
                 $rows = array_map(static fn (array $row): array => ctype_digit((string) $row['created_at']) ? ['created_at' => date('Y-m-d H:i:s', (int) $row['created_at'])] + $row : $row, $rows);
+            }
+            $export[$section] = $rows;
+        }
+
+        foreach ($userId > 0 ? self::JOINED_SECTIONS : [] as $section => [$table, $columns, $parent, $reference]) {
+            try {
+                $statement = $pdo->prepare(
+                    'SELECT ' . implode(', ', $columns) . ' FROM ' . $prefix . $table . ' t INNER JOIN ' . $prefix . $parent . ' p ON p.id = t.' . $reference
+                    . ' WHERE t.user_id = ? ORDER BY t.id DESC LIMIT ' . ($maxRows + 1)
+                );
+                $statement->execute([$userId]);
+                $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+            } catch (\PDOException) {
+                continue;
+            }
+            if (count($rows) > $maxRows) {
+                $rows = array_slice($rows, 0, $maxRows);
+                $truncated[] = $section;
             }
             $export[$section] = $rows;
         }

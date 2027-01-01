@@ -30,6 +30,9 @@ final class ContentSave
     public bool $canPublish = false;
     /** Aus „Veröffentlichen“ wurde mangels Recht eine Einreichung */
     public bool $submittedForReview = false;
+
+    /** „Privat“ gewünscht, wegen der Freigabestufen als Entwurf gespeichert (4.5.1). */
+    public bool $privateHeld = false;
     public string $publishIntent = '';
     public string $workflowComment = '';
     /** Meldung statt „… aktualisiert“ (4.5.0), etwa nach der Freigabe einer Arbeitsfassung */

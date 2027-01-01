@@ -19,12 +19,14 @@ const CMS_ADMIN_ANTISPAM_ALLOWED_ACTIONS = [
     'save_settings',
     'add_blacklist',
     'delete_blacklist',
+    'bulk',
 ];
 
 const CMS_ADMIN_ANTISPAM_ACTION_CAPABILITIES = [
     'save_settings' => 'manage_settings',
     'add_blacklist' => 'manage_settings',
     'delete_blacklist' => 'manage_settings',
+    'bulk' => 'manage_settings',
 ];
 
 function cms_admin_antispam_normalize_action(mixed $action): string
@@ -62,6 +64,9 @@ function cms_admin_antispam_handle_action(AntispamModule $module, string $action
 
         case 'delete_blacklist':
             return $module->deleteBlacklist(cms_admin_antispam_normalize_positive_id($post['id'] ?? 0));
+
+        case 'bulk':
+            return $module->bulk($post);
     }
 
     return ['success' => false, 'error' => 'Unbekannte oder nicht erlaubte Aktion.'];
@@ -75,7 +80,7 @@ $sectionPageConfig = [
     'active_page' => 'antispam',
     'page_assets' => [
         'css' => [],
-        'js' => [],
+        'js' => [cms_asset_url('js/admin-bulk.js')],
     ],
     'csrf_action' => 'admin_antispam',
     'module_factory' => static function (): AntispamModule {

@@ -16,6 +16,7 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Services\Content\ChangeSource;
+use CMS\Services\Content\CollaborationData;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Types\ContentEntryRepository;
@@ -409,6 +410,16 @@ final class TranslationRepository
         $this->forget($type, $id);
     }
 
+    /** Status ohne Textänderung setzen, zu einem vorgegebenen Zeitpunkt (Release-Pakete, 4.5.1). */
+    public function setStatus(string $type, int $id, string $locale, string $status, string $moment): void
+    {
+        $this->db->execute(
+            "UPDATE {$this->table} SET status = ?, published_at = ?, updated_at = ? WHERE site_id = ? AND entity_type = ? AND entity_id = ? AND locale = ?",
+            [$status, $status === self::PUBLISHED ? $moment : null, $moment, self::SITE_ID, $type, $id, $locale]
+        );
+        $this->forget($type, $id);
+    }
+
     /**
      * Nur die SEO-Angaben einer vorhandenen Fassung ändern (Englisch: Titel und Text stehen in den Inhaltsspalten).
      *
@@ -469,6 +480,11 @@ final class TranslationRepository
             $workflowType = $type === 'content_entry' ? ContentEntryRepository::getInstance()->typeOf($id)->key ?? '' : $type;
             if (ContentWorkflow::isSupportedType($workflowType)) {
                 ContentWorkflow::instance()->deleteDraftLinks($workflowType, $id, $locale);
+                // 4.5.1: Notizen, Durchläufe und offene Paketeinträge. Deutsch und Englisch löscht hier auch der Spiegel, wenn ein Text leer ist;
+                // ihre Notizen gehören zum Inhalt.
+                if (!in_array($locale, LocaleRegistry::COLUMN_LOCALES, true)) {
+                    CollaborationData::deleteLocale($this->db, $workflowType, $id, $locale);
+                }
             }
         }
         $this->forget($type, $id);

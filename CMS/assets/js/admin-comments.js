@@ -122,12 +122,27 @@
             });
         }
 
+        var emptyTrashForm = document.getElementById('emptyTrashForm');
+        if (emptyTrashForm) {
+            // Die Rückfrage stellt js/admin.js; es setzt das Merkmal beim bestätigten Absenden auf 0. Ohne „bulk_confirmed“ fragt der Server nach.
+            emptyTrashForm.addEventListener('formdata', function (event) {
+                if (emptyTrashForm.dataset.confirmAccepted === '0') {
+                    event.formData.set('bulk_confirmed', '1');
+                }
+            });
+        }
+
         if (bulkForm) {
+            var bulkConfirmed = bulkForm.querySelector('input[name="bulk_confirmed"]');
             bulkForm.addEventListener('submit', function (event) {
                 var selectedAction = bulkAction ? String(bulkAction.value || '').trim() : '';
                 var checkedCount = rowChecks.filter(function (checkbox) {
                     return checkbox.checked;
                 }).length;
+
+                if (bulkConfirmed) {
+                    bulkConfirmed.value = '';
+                }
 
                 if (selectedAction === '' || checkedCount === 0) {
                     event.preventDefault();
@@ -140,6 +155,9 @@
 
                 if (bulkForm.dataset.confirmAccepted === '1') {
                     bulkForm.dataset.confirmAccepted = '0';
+                    if (bulkConfirmed) {
+                        bulkConfirmed.value = '1';
+                    }
                     return;
                 }
 

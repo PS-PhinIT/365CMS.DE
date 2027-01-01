@@ -23,6 +23,8 @@ use CMS\Services\EditorJsService;
 const CMS_ADMIN_POSTS_ALLOWED_ACTIONS = ['save', 'delete', 'trash', 'restore', 'delete_permanently', 'empty_trash', 'bulk', 'save_category', 'delete_category', 'switch_locale', 'copy_de_to_en', 'draft_discard', 'draft_revision', 'draft_workflow', 'edit_takeover', 'workflow'];
 const CMS_ADMIN_POSTS_LIST_STATUSES = ['published', 'scheduled', 'pending', 'draft', 'private', 'trash'];
 const CMS_ADMIN_POSTS_WORKFLOW_ACTIONS = ['approve', 'return', 'submit', 'comment', 'preview_link', 'preview_revoke'];
+/** Dazu mit Freigabestufen: Notfallfreigabe und „Jetzt veröffentlichen“ (4.5.1). */
+const CMS_ADMIN_POSTS_APPROVAL_ACTIONS = ['emergency', 'publish'];
 const CMS_ADMIN_POSTS_ALLOWED_VIEWS = ['list', 'edit'];
 const CMS_ADMIN_POSTS_ALLOWED_BULK_ACTIONS = [
     'delete',
@@ -35,6 +37,7 @@ const CMS_ADMIN_POSTS_ALLOWED_BULK_ACTIONS = [
     'clear_category',
     'set_author_display_name',
     'clear_author_display_name',
+    'add_to_release',
 ];
 const CMS_ADMIN_POSTS_WRITE_CAPABILITY = 'edit_all_posts';
 
@@ -451,6 +454,8 @@ function cms_admin_posts_view_config(object $module, string $view, ?array $overr
         // Editor-Layout, Veröffentlichungs-Checkliste, Fokusmodus, Autosave und Revisionen (ES-Module, 4.0.0).
         $pageAssets['css'][] = cms_asset_url('css/admin-post-editor.css');
         $pageAssets['css'][] = cms_asset_url('css/admin-editor-tools.css');
+        $pageAssets['css'][] = cms_asset_url('css/admin-content-notes.css');
+        $pageAssets['js'][] = cms_asset_url('js/admin-content-notes.js');
         $pageAssets['modules'][] = cms_asset_url('js/post-editor/editor.js');
 
         // Erst jetzt belegen: Fehlt der Inhalt oder das Recht daran, ist oben schon umgeleitet worden.
@@ -773,6 +778,11 @@ $sectionPageConfig = [
                     return ['success' => false, 'error' => 'Bitte mindestens einen gültigen Beitrag auswählen.'];
                 }
 
+                // Release-Paket (4.5.1): Aufgenommen wird auf der Seite der Pakete, mit dem Recht an jedem Inhalt.
+                if ($bulkAction === 'add_to_release') {
+                    return \CMS\Services\Content\Releases\ReleaseService::choose('post', array_values($ids));
+                }
+
                 $post['confirmed'] = cms_admin_posts_scalar_string($post['confirmed'] ?? '') === '1';
                 $result = $module->bulkAction($bulkAction, $ids, $post);
                 if (!empty($result['success']) || in_array($bulkAction, ['delete', 'trash', 'restore', 'delete_permanently'], true)) {
@@ -785,10 +795,10 @@ $sectionPageConfig = [
                 // Vier-Augen-Prinzip (4.1.0, 3a): Freigeben, Zurückgeben, Einreichen, Kommentar, Vorschau-Link.
                 $id = cms_admin_posts_normalize_positive_id($post['id'] ?? 0);
                 $workflowAction = cms_admin_posts_scalar_string($post['workflow_action'] ?? '');
-                if ($id < 1 || !in_array($workflowAction, CMS_ADMIN_POSTS_WORKFLOW_ACTIONS, true)) {
+                if ($id < 1 || !in_array($workflowAction, [...CMS_ADMIN_POSTS_WORKFLOW_ACTIONS, ...CMS_ADMIN_POSTS_APPROVAL_ACTIONS], true)) {
                     return ['success' => false, 'error' => 'Ungültige Freigabe-Aktion.'];
                 }
-                $result = $module->workflowAction($workflowAction, $id, cms_admin_posts_scalar_string($post['workflow_comment'] ?? ''), cms_admin_posts_scalar_string($post[EditLockService::FIELD_VERSION] ?? ''));
+                $result = $module->workflowAction($workflowAction, $id, cms_admin_posts_scalar_string($post['workflow_comment'] ?? ''), cms_admin_posts_scalar_string($post[EditLockService::FIELD_VERSION] ?? ''), cms_admin_posts_scalar_string($post['approval_version'] ?? ''));
                 if (!empty($result['success']) && $workflowAction === 'preview_link') {
                     $result['message'] = 'Vorschau-Link (gültig bis ' . (string) ($result['expires_at'] ?? '') . ', wird nur jetzt angezeigt): ' . (string) ($result['url'] ?? '');
                 }

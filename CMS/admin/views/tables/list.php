@@ -78,10 +78,18 @@ $buildSiteTablesEditUrl = static fn (int $id): string => $siteTablesBaseUrl . '?
                 </div>
             </div>
 
+            <?php
+            $bulkBar = $data['bulk'];
+            $bulkUrl = $siteTablesBaseUrl;
+            if (!empty($tables)) {
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table content-listing-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                             <th>ID</th>
                             <th>Name</th>
                             <th>Beschreibung</th>
@@ -94,7 +102,7 @@ $buildSiteTablesEditUrl = static fn (int $id): string => $siteTablesBaseUrl . '?
                     <tbody>
                     <?php if (empty($tables)): ?>
                         <?php
-                        $emptyStateColspan = 7;
+                        $emptyStateColspan = 8;
                         $emptyStateMessage = 'Keine Tabellen vorhanden.';
                         $emptyStateSubtitle = 'Legen Sie Ihre erste Tabelle an oder passen Sie die Suche an.';
                         $emptyStateIcon = 'table';
@@ -103,6 +111,7 @@ $buildSiteTablesEditUrl = static fn (int $id): string => $siteTablesBaseUrl . '?
                     <?php else: ?>
                         <?php foreach ($tables as $t): ?>
                             <tr class="content-listing-table__row" data-site-table-id="<?php echo (int)$t['id']; ?>">
+                                <td><?php echo $bulkBar->checkbox((string) (int) $t['id'], (string) $t['table_name']); ?></td>
                                 <td class="text-secondary"><?php echo (int)$t['id']; ?></td>
                                 <td>
                                     <a href="<?php echo htmlspecialchars($buildSiteTablesEditUrl((int)$t['id'])); ?>" class="text-reset fw-medium">

@@ -21,6 +21,7 @@ namespace CMS\Services\Content;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftFields;
@@ -342,7 +343,7 @@ final class EditLockService
         $id = (int) (is_scalar($post['id'] ?? null) ? $post['id'] : 0);
         $base = self::text($post, self::FIELD_VERSION);
         if ($id <= 0 || $base === '' || !self::supports($type)) {
-            return $save();
+            return ApprovalRunService::exclusive([['type' => $type, 'id' => $id]], $save);
         }
 
         return ContentLock::run($type . $id, function () use ($type, $id, $post, $userId, $base, $save, $beforeOverwrite): array {
