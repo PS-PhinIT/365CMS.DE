@@ -182,6 +182,7 @@ class MenuEditorModule
             $this->db->execute("DELETE FROM {$this->prefix}menu_items WHERE menu_id = ?", [$menuId]);
             $this->db->execute("DELETE FROM {$this->prefix}menus WHERE id = ?", [$menuId]);
             $pdo->commit();
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_menu_items_changed', $menuId);
 
             return ['success' => true, 'message' => 'Menü gelöscht.'];
         } catch (\Throwable $e) {
@@ -288,6 +289,7 @@ class MenuEditorModule
             }
 
             $pdo->commit();
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_menu_items_changed', $menuId);
 
             return ['success' => true, 'message' => 'Menü-Items gespeichert.'];
         } catch (\Throwable $e) {
@@ -627,6 +629,8 @@ class MenuEditorModule
             if ($ownTransaction) {
                 $pdo->commit();
             }
+            // Auch der Neuaufbau vergibt neue Zeilen-IDs.
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_menu_items_changed', $menuId);
         } catch (\Throwable $e) {
             if ($ownTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();

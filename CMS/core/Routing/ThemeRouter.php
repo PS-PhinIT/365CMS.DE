@@ -68,6 +68,10 @@ final class ThemeRouter
     /** Höchstzahl an Plugin-Treffern pro Suche. */
     private const MAX_PLUGIN_SEARCH_RESULTS = 50;
 
+    /** Einträge je Seite in den Übersichten aller Kategorien und Schlagwörter. */
+    public const CATEGORY_INDEX_PER_PAGE = 18;
+    public const TAG_INDEX_PER_PAGE = 24;
+
     private ThemeArchiveRepository $archiveRepository;
 
     public function __construct(private readonly Router $router, ?ThemeArchiveRepository $archiveRepository = null)
@@ -1207,7 +1211,7 @@ final class ThemeRouter
         $locale = $this->getResolvedContentLocale();
         $query = trim(Request::stringFromGet('q'));
         $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
-        $perPage = 18;
+        $perPage = self::CATEGORY_INDEX_PER_PAGE;
         $overview = $this->buildArchiveOverviewPage(
             $this->archiveRepository->getPublishedCategoryOverview($locale, $this->buildPostLocaleAvailabilityExpression('p', $locale)),
             $query,
@@ -1487,7 +1491,7 @@ final class ThemeRouter
         $locale = $this->getResolvedContentLocale();
         $query = trim(Request::stringFromGet('q'));
         $page = max(1, (int) ($_GET['page'] ?? $_GET['p'] ?? 1));
-        $perPage = 24;
+        $perPage = self::TAG_INDEX_PER_PAGE;
         $overview = $this->buildArchiveOverviewPage(
             $this->archiveRepository->getPublishedTagOverview($locale, $this->buildPostLocaleAvailabilityExpression('p', $locale)),
             $query,
@@ -1608,9 +1612,11 @@ final class ThemeRouter
     }
 
     /**
+     * Profil einer Autorenseite oder null = 404. Öffentlich für die Link-Prüfung (4.5.1), damit beide dieselbe Regel nutzen.
+     *
      * @return array<string,mixed>|null
      */
-    private function resolveAuthorPageProfile(string $identifier, bool $viewerIsLoggedIn): ?array
+    public function resolveAuthorPageProfile(string $identifier, bool $viewerIsLoggedIn): ?array
     {
         // Benutzernamen löst die Adresse nur für angemeldete Konten auf, sonst ließen sich Anmeldenamen durchprobieren.
         // Verlinkt wird überall /author/user-<id>.
@@ -2226,9 +2232,9 @@ final class ThemeRouter
      */
     /**
      * „Beiträge pro Seite“ aus den allgemeinen Einstellungen (Blog, Kategorie-, Tag- und Autorenarchiv).
-     * Ohne gespeicherten Wert bleibt die bisherige Vorgabe der jeweiligen Ansicht.
+     * Ohne gespeicherten Wert bleibt die bisherige Vorgabe der jeweiligen Ansicht. Öffentlich für die Link-Prüfung (4.5.1).
      */
-    private function configuredPostsPerPage(int $fallback): int
+    public function configuredPostsPerPage(int $fallback): int
     {
         $value = function_exists('get_option') ? trim((string) get_option('posts_per_page', '')) : '';
         if ($value === '' || !ctype_digit($value)) {

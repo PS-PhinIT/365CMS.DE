@@ -176,6 +176,7 @@ class MemberService
                 $this->setUserMeta($userId, $field, (string)($data[$field] ?? ''));
             }
         }
+        FeatureHooks\SaveHooks::fire('cms_after_profile_save', $userId);
 
         return true;
     }
@@ -474,6 +475,8 @@ class MemberService
         ];
 
         $this->setUserMeta($userId, 'privacy_settings', json_encode($clean));
+        FeatureHooks\SaveHooks::fire('cms_after_profile_save', $userId);
+
         return true;
     }
 

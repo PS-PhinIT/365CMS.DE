@@ -11,6 +11,7 @@ use CMS\AuditLogger;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\SiteTable\SiteTableSql;
 
 final class HubTemplateProfileManager
 {
@@ -478,6 +479,7 @@ final class HubTemplateProfileManager
         }
 
         $this->templateProfilesCache = $payload;
+        \CMS\Services\FeatureHooks\SaveHooks::fire('cms_hub_templates_saved');
     }
 
     private function buildDefaultTemplateProfiles(): array
@@ -598,11 +600,11 @@ final class HubTemplateProfileManager
         }
 
         $rows = $this->db->get_results(
-            "SELECT JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_template')) AS template_key,
+            "SELECT " . SiteTableSql::setting('hub_template') . " AS template_key,
                     COUNT(*) AS usage_count
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
-             GROUP BY JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_template'))",
+             WHERE " . SiteTableSql::IS_HUB . "
+             GROUP BY " . SiteTableSql::setting('hub_template'),
             []
         ) ?: [];
 
@@ -710,8 +712,8 @@ final class HubTemplateProfileManager
         $sites = $this->db->get_results(
             "SELECT id, rows_json, settings_json
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
-               AND JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_template')) = ?",
+             WHERE " . SiteTableSql::IS_HUB . "
+               AND " . SiteTableSql::setting('hub_template') . " = ?",
             [$templateKey]
         ) ?: [];
 

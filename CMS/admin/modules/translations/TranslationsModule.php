@@ -479,7 +479,7 @@ final class TranslationsModule
         }
         $db = Database::instance();
 
-        return $db->get_results("SELECT id, table_name FROM {$db->getPrefix()}site_tables WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL ORDER BY table_name ASC LIMIT 200") ?: [];
+        return $db->get_results("SELECT id, table_name FROM {$db->getPrefix()}site_tables WHERE " . \CMS\Services\SiteTable\SiteTableSql::IS_HUB . " AND trashed_at IS NULL ORDER BY table_name ASC LIMIT 200") ?: [];
     }
 
     /** @param list<int> $ids angezeigte Begriffe: Änderungen an anderen stören nicht */

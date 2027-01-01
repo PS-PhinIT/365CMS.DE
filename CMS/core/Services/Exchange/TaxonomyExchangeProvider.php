@@ -158,6 +158,7 @@ final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatc
             if ($existing !== null && $context->conflictStrategy === ImportContext::STRATEGY_OVERWRITE) {
                 $this->db->update($this->shortTable(), $values, ['id' => (int) $existing['id']]);
                 TermTranslationService::getInstance()->import($this->type, (int) $existing['id'], $record['translations'] ?? null, $context->userId);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', $this->type, (int) $existing['id']);
                 $context->map($this->type, $oldId, (int) $existing['id']);
                 $this->rememberPendingParent($context, (int) $existing['id'], $pendingParent ?? 0);
                 $this->applyPendingParents($context, $oldId, (int) $existing['id']);
@@ -174,6 +175,7 @@ final class TaxonomyExchangeProvider implements ExchangeProvider, PreviewsInBatc
             return new ImportResult(ImportResult::FAILED, null, (string) __('exchange.error.save'));
         }
         TermTranslationService::getInstance()->import($this->type, $newId, $record['translations'] ?? null, $context->userId);
+        \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', $this->type, $newId);
         $context->map($this->type, $oldId, $newId);
         $this->rememberPendingParent($context, $newId, $pendingParent ?? 0);
         $this->applyPendingParents($context, $oldId, $newId);

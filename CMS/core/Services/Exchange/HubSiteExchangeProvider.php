@@ -177,6 +177,11 @@ final class HubSiteExchangeProvider implements ExchangeProvider, PreviewsInBatch
         $context->map(self::TYPE, $oldId, $newId);
         TableReferences::defer($record, $newId, $context);
         \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
+        if (($settings['content_mode'] ?? '') === 'hub') {
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_hub_save', $newId, $settings, Json::decodeArray($values['rows_json'], []), []);
+        } else {
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_site_table_save', $newId);
+        }
 
         $messages = [];
         if ($status === ImportResult::RENAMED) {

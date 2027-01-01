@@ -57,6 +57,8 @@ final class RedirectService
     private ?bool $hasSiteTableSlugColumn = null;
     /** @var array<int, array<string, string>>|null */
     private ?array $availableSiteScopes = null;
+    /** @var list<int>|null Regeln, die der laufende CSV-Import geschrieben hat (gemeldet erst nach dem Commit) */
+    private ?array $importedIds = null;
 
     public static function getInstance(): self
     {
@@ -429,6 +431,8 @@ final class RedirectService
                     ];
                 }
 
+                $this->changed([$id]);
+
                 return [
                     'success' => true,
                     'message' => 'Weiterleitung aktualisiert.' . $queryNote,
@@ -444,6 +448,8 @@ final class RedirectService
                     'details' => $this->buildRedirectDetails($source, $target, $siteScope, $type, $notes),
                 ];
             }
+
+            $this->changed([(int) $insertId]);
 
             return [
                 'success' => true,
@@ -473,6 +479,8 @@ final class RedirectService
             return ['success' => false, 'error' => 'Ungültige ID.'];
         }
         $this->db->delete('redirect_rules', ['id' => $id]);
+        $this->changed([$id]);
+
         return ['success' => true, 'message' => 'Weiterleitung gelöscht.'];
     }
 
@@ -514,6 +522,7 @@ final class RedirectService
             "DELETE FROM {$this->prefix}redirect_rules WHERE id IN ({$placeholders})",
             $matchingIds
         );
+        $this->changed($matchingIds);
 
         return [
             'success' => true,
@@ -541,6 +550,7 @@ final class RedirectService
         }
 
         $this->db->update('redirect_rules', ['is_active' => $newStatus], ['id' => $id]);
+        $this->changed([$id]);
 
         return ['success' => true, 'message' => $newStatus === 1 ? 'Weiterleitung aktiviert.' : 'Weiterleitung deaktiviert.'];
     }
@@ -605,13 +615,15 @@ final class RedirectService
             }
         };
 
+        $changed = [];
         try {
             if ($targetPath !== '') {
                 // Der Inhalt lebt wieder unter dem Ziel: dortige Regeln (globaler Geltungsbereich) abschalten.
-                $this->db->execute(
+                $released = $this->db->execute(
                     "UPDATE {$this->prefix}redirect_rules SET is_active = 0 WHERE source_path = ? AND site_scope = '' AND is_active = 1",
                     [$targetPath]
-                );
+                )->rowCount();
+                $changed = $released > 0 ? $this->ruleIds($targetPath) : [];
             }
 
             // Ketten auflösen: Regeln, die auf die alte Adresse zeigen, direkt auf das neue Ziel richten.
@@ -625,6 +637,7 @@ final class RedirectService
                 if (!$this->db->update('redirect_rules', ['target_url' => $target], ['id' => (int) $pointing->id])) {
                     throw new \RuntimeException($this->db->last_error !== '' ? $this->db->last_error : 'Kette nicht aufgelöst.');
                 }
+                $changed[] = (int) $pointing->id;
             }
 
             if ($this->wouldCreateLoop($source, $target, '')) {
@@ -658,6 +671,7 @@ final class RedirectService
             if ($ownsTransaction) {
                 $pdo->commit();
             }
+            $this->changed([...$changed, ...$this->ruleIds($source)]);
 
             return ['success' => true, 'message' => $existing ? 'Automatische Weiterleitung aktualisiert.' : 'Automatische Weiterleitung angelegt.'];
         } catch (\Throwable $e) {
@@ -688,11 +702,30 @@ final class RedirectService
             if ($path === '' || $path === '/') {
                 continue;
             }
-            $this->db->execute(
+            $released = $this->db->execute(
                 "UPDATE {$this->prefix}redirect_rules SET is_active = 0
                  WHERE source_path = ? AND site_scope = '' AND is_active = 1 AND (notes LIKE ? OR notes LIKE ?)",
                 [$path, self::AUTOMATIC_NOTES[0] . '%', self::AUTOMATIC_NOTES[1] . '%']
-            );
+            )->rowCount();
+            if ($released > 0) {
+                $this->changed($this->ruleIds($path));
+            }
+        }
+    }
+
+    /** @return list<int> Regeln dieser Quelle für alle Websites */
+    private function ruleIds(string $source): array
+    {
+        return array_map('intval', $this->db->get_col("SELECT id FROM {$this->prefix}redirect_rules WHERE source_path = ? AND site_scope = ''", [$source]) ?: []);
+    }
+
+    /** @param list<int> $ids angelegte, geänderte oder gelöschte Regeln */
+    private function changed(array $ids): void
+    {
+        if ($this->importedIds !== null) {
+            array_push($this->importedIds, ...$ids);
+        } elseif ($ids !== []) {
+            FeatureHooks\SaveHooks::fire('cms_redirects_changed', array_values(array_unique($ids)));
         }
     }
 
@@ -946,6 +979,7 @@ final class RedirectService
         // Eine Transaktion statt Autocommit je Zeile beschleunigt große Importe deutlich.
         $pdo = $this->db->getPdo();
         $ownsTransaction = !$pdo->inTransaction() && $pdo->beginTransaction();
+        $this->importedIds = [];
 
         try {
             foreach ($records as $line => $record) {
@@ -1059,6 +1093,7 @@ final class RedirectService
                 $summary[$existing !== null ? 'updated' : 'created']++;
             }
         } catch (\Throwable $e) {
+            $this->importedIds = null;
             if ($ownsTransaction && $pdo->inTransaction()) {
                 $pdo->rollBack();
             }
@@ -1068,6 +1103,8 @@ final class RedirectService
         if ($ownsTransaction && $pdo->inTransaction()) {
             $pdo->commit();
         }
+        [$ids, $this->importedIds] = [$this->importedIds, null];
+        $this->changed($ids);
 
         $summaryText = sprintf(
             '%d angelegt, %d aktualisiert, %d unverändert, %d ohne Ziel übersprungen, %d fehlerhaft.',
@@ -1519,9 +1556,9 @@ final class RedirectService
         $selectSlug = $this->hasSiteTableSlugColumn() ? 'table_slug,' : "'' AS table_slug,";
         $rows = $this->db->get_results(
             "SELECT table_name, {$selectSlug} settings_json,
-                    JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug
+                    " . SiteTable\SiteTableSql::setting('hub_slug') . " AS hub_slug
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+             WHERE " . SiteTable\SiteTableSql::IS_HUB . "
                AND trashed_at IS NULL
              ORDER BY table_name ASC"
         ) ?: [];
@@ -1756,9 +1793,9 @@ final class RedirectService
 
         $rows = $this->db->get_results(
             "SELECT id, table_name, {$selectSlug}
-                    JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug
+                    " . SiteTable\SiteTableSql::setting('hub_slug') . " AS hub_slug
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+             WHERE " . SiteTable\SiteTableSql::IS_HUB . "
                AND trashed_at IS NULL
              ORDER BY table_name ASC
              LIMIT 300"
@@ -1829,10 +1866,10 @@ final class RedirectService
         $selectSlug = $this->hasSiteTableSlugColumn() ? 'table_slug,' : "'' AS table_slug,";
         $row = $this->db->get_row(
             "SELECT {$selectSlug}
-                    JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug
+                    " . SiteTable\SiteTableSql::setting('hub_slug') . " AS hub_slug
              FROM {$this->prefix}site_tables
              WHERE id = ?
-               AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+               AND " . SiteTable\SiteTableSql::IS_HUB . "
              LIMIT 1",
             [$id]
         );

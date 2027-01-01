@@ -47,6 +47,7 @@ class Router
     private bool $notFoundLogged = false;
     /** Routing-Pfad ohne Sprachpräfix des aktuellen dispatch() (für JSON-Fehler unter /api). */
     private string $routingUri = '/';
+    private bool $lookupFailed = false;
 
     public static function instance(): self
     {
@@ -60,13 +61,24 @@ class Router
     /**
      * Eigener Router mit den öffentlichen Routen, nur zum Nachschlagen (4.4.0, Link-Prüfung): im Adminbereich und im Cron lädt
      * die laufende Anfrage sie nicht. Er nimmt keine Anfrage an.
+     *
+     * 4.5.1: Ein Plugin, das dabei scheitert, nimmt den übrigen ihre Routen nicht; `lookupFailed()` sagt, dass welche fehlen können.
      */
     public static function forLookup(): self
     {
         $router = new self('/');
-        Hooks::doAction('register_routes', $router);
+        Hooks::doActionIsolated('register_routes', static function (\Throwable $e) use ($router): void {
+            $router->lookupFailed = true;
+            Logger::instance()->withChannel('router')->warning('Ein Plugin ist beim Nachschlagen der Routen ausgefallen.', ['exception' => $e]);
+        }, $router);
 
         return $router;
+    }
+
+    /** Ist beim Aufbau über `forLookup()` ein Plugin ausgefallen? */
+    public function lookupFailed(): bool
+    {
+        return $this->lookupFailed;
     }
 
     /**

@@ -74,7 +74,7 @@ final class SiteTableRepository
             "SELECT id, table_name, description, columns_json, rows_json, settings_json, updated_at, table_slug
              FROM {$this->prefix}site_tables
              WHERE table_slug = ?
-               AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+               AND " . SiteTableSql::IS_HUB . "
                AND trashed_at IS NULL
              LIMIT 1",
             [$slug]
@@ -99,7 +99,7 @@ final class SiteTableRepository
                 "SELECT id, table_name, description, columns_json, rows_json, settings_json, updated_at, table_slug
                  FROM {$this->prefix}site_tables
                  WHERE table_slug IN (" . implode(',', array_fill(0, count($open), '?')) . ")
-                   AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+                   AND " . SiteTableSql::IS_HUB . "
                    AND trashed_at IS NULL",
                 $open
             ) as $row) {
@@ -152,7 +152,7 @@ final class SiteTableRepository
                 "SELECT id, table_name, description, columns_json, rows_json, settings_json, updated_at, table_slug
                  FROM {$this->prefix}site_tables
                  WHERE id = ?
-                   AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
+                   AND " . SiteTableSql::IS_HUB . "
                    AND trashed_at IS NULL
                  LIMIT 1",
                 [$tableId]
@@ -223,7 +223,7 @@ final class SiteTableRepository
         $rows = $this->db->execute(
             "SELECT id, settings_json
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL
+             WHERE " . SiteTableSql::IS_HUB . " AND trashed_at IS NULL
              ORDER BY id ASC"
         )->fetchAll(\PDO::FETCH_ASSOC);
 

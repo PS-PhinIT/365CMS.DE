@@ -289,7 +289,7 @@ final class CustomFieldReferences
             'table' => [
                 'table' => $prefix . 'site_tables', 'title' => 'table_name', 'slug' => 'table_slug', 'select' => 'id, table_name AS title, trashed_at', 'scope' => '',
                 // Hub-Sites liegen in derselben Tabelle, sind aber ganze Seiten.
-                'hide' => "AND trashed_at IS NULL AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') <> 'hub'",
+                'hide' => 'AND trashed_at IS NULL AND ' . \CMS\Services\SiteTable\SiteTableSql::IS_TABLE,
             ],
             'user' => ['table' => $prefix . 'users', 'title' => 'display_name', 'slug' => '', 'select' => 'id, display_name AS title', 'scope' => '', 'hide' => "AND status = 'active'"],
             default => ($type = ContentTypeRepository::getInstance()->byKey($kind)) !== null

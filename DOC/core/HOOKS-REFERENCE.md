@@ -77,8 +77,17 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `post_deleted` | Action | `$id` |
 | `cms_prepare_hub_settings_payload` | Filter | `$settings, $post, $id` |
 | `cms_prepare_hub_cards_payload` | Filter | `$cards, $post, $id` |
-| `cms_after_hub_save` | Action | `$id, $settings, $cards, $post` |
+| `cms_after_hub_save` | Action | `$id, $settings, $cards, $post`; seit 4.5.1 auch nach Duplizieren und Import (dann `$post` leer) |
 | `hub_deleted` | Action | `int $id`; seit 4.0.0: nach dem endgültigen Löschen einer Hub-Site aus dem Papierkorb (`HubSiteTrashProvider::DELETED_HOOK`); seit 4.1.3 entfernt der Core damit ihre Medienverwendungen (`MediaFeatureHooks`) |
+| `cms_hub_templates_saved` | Action | –; seit 4.5.1: Vorlagen der Hub-Sites gespeichert oder gelöscht |
+| `cms_after_site_table_save` | Action | `int $id`; seit 4.5.1: Tabelle angelegt, geändert, dupliziert oder importiert |
+| `cms_site_table_deleted` | Action | `int $id`; seit 4.5.1: Tabelle gelöscht |
+| `cms_menu_items_changed` | Action | `int $menuId`; seit 4.5.1: Punkte eines Menüs neu geschrieben oder mit dem Menü gelöscht. Ihre Zeilen haben danach neue IDs |
+| `cms_landing_changed` | Action | –; seit 4.5.1: ein Baustein der Startseite angelegt, geändert oder gelöscht; je Schreibvorgang einmal |
+| `cms_redirects_changed` | Action | `list<int> $ids`; seit 4.5.1: Weiterleitungen angelegt, geändert, umgeschaltet oder gelöscht, auch automatisch nach einer Slug-Änderung. Der CSV-Import meldet alle Regeln einmal am Ende. Nach einer Slug-Änderung kann die Aktion vor dem Commit feuern; wer die Regeln liest, tut das am Ende der Anfrage |
+| `cms_after_term_save` | Action | `string $type` (`category`, `tag`), `int $id`; seit 4.5.1: Kategorie oder Schlagwort gespeichert, übersetzt oder importiert |
+| `cms_term_deleted` | Action | `string $type` (`category`, `tag`), `int $id`; seit 4.5.1: Kategorie oder Schlagwort gelöscht |
+| `cms_after_profile_save` | Action | `int $userId`; seit 4.5.1: Profil oder Sichtbarkeit des Profils gespeichert, Konto im Adminbereich geändert oder deaktiviert |
 | `cms_content_submitted` | Action | `string $type, int $id, int $userId, string $comment`; Beitrag/Seite zur Prüfung eingereicht ([REVIEW.md](../admin/pages-posts/REVIEW.md)) |
 | `cms_content_approved` | Action | `string $type, int $id, int $userId, string $comment`; eingereichter Inhalt freigegeben |
 | `cms_reusable_block_saved` | Action | `int $blockId`; EditorJS Block Vorlage angelegt oder geändert ([BLOCK-TEMPLATES.md](../admin/pages-posts/BLOCK-TEMPLATES.md)) |
@@ -129,7 +138,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_translation_providers` | Filter | `list<TranslationProviderInterface> $providers` | Übersetzungsdienste; eigene Anbieter anhängen. Schlüssel, Zustimmung und Monatslimit verwaltet das CMS |
 | `cms_translation_block_fields` | Filter | `array<string, list<string>> $fields` | übersetzbare Felder je Editor-Block, z. B. `'meinBlock' => ['title=', 'items.*.text']`; `=` am Ende steht für reinen Text |
 | `cms_entry_schema` (`SEO\EntrySchema::FILTER`) | Filter | `array $data, string $typeKey, array $entry, string $locale` | 4.4.2: strukturierte Daten eines Eintrags aus eigenen Feldern, vor der Ausgabe als JSON-LD |
-| `cms_link_is_reachable` (`Links\InternalLinkResolver::FILTER`) | Filter | `bool $reachable (false), string $path, string $locale` | 4.4.0: `true` = ein Plugin liefert diese eigene Adresse aus, der Broken Link Checker meldet sie nicht. Wird mit dem vollen Pfad (Sprache leer) und danach mit dem Pfad ohne Sprachkürzel aufgerufen |
+| `cms_link_is_reachable` (`Links\InternalLinkResolver::FILTER`) | Filter | `bool\|string $reachable (false), string $path, string $locale` | 4.4.0: `true` = ein Plugin liefert diese eigene Adresse aus, der Broken Link Checker meldet sie nicht. Seit 4.5.1 auch ein Text: Das Plugin kennt die Adresse und liefert sie nicht aus; der Text steht als Grund beim defekten Link. Wird mit dem vollen Pfad (Sprache leer) und danach mit dem Pfad ohne Sprachkürzel aufgerufen |
 | `cms_menu_localized_target` | Filter | `string $target, string $path, string $locale` | Ziel eines internen Menülinks in einer anderen Sprache als Deutsch; `''` = keine Fassung, das deutsche Ziel bleibt. Plugins geben hier den Pfad ihrer eigenen Seite in der Sprache zurück |
 
 ### Plugins, Admin, Benutzer, Abos
@@ -228,7 +237,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_newsletter_campaign_sent` | Action | `int $campaignId` | alle Mails einer Kampagne verarbeitet |
 | `cms_member_export_data` | Filter | `array $export`, `int $userId`, `string $email` | Selbstauskunft im Mitgliederbereich ergänzen (Formulare: `form_submissions`, Newsletter: `newsletter`) |
 | `cms_register_media_reference_extractors` | Action | `MediaUsageIndex $index` → `$index->register(MediaReferenceExtractor)`; weitere Inhaltsarten für den Verwendungsnachweis | Verwendungsindex |
-| `cms_after_form_save` | Action | `int $formId`; nach Anlegen oder Ändern eines Formulars | Formulare |
+| `cms_after_form_save` | Action | `int $formId`; nach Anlegen oder Ändern eines Formulars, seit 4.5.1 auch nach Papierkorb und Wiederherstellen | Formulare |
 | `cms_form_deleted` | Action | `int $formId`; nach endgültigem Löschen | Formulare |
 | `cms_theme_customizer_saved` | Action | `string $theme, string $category, string $key`; nach jedem gespeicherten Theme-Wert | Theme |
 | `cms_media_derivative_created` | Action | `string $path` (absolut), `string $format` (`'avif'`), `int $bytes`; nach jeder behaltenen AVIF-Fassung | Erzeugte Bildfassung |
