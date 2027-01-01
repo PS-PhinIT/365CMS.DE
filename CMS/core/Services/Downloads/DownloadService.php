@@ -9,7 +9,11 @@
  * in den privaten Speicher verschoben, sobald der Download nicht mehr öffentlich ist.
  *
  * Hooks: `cms_after_download_save` ($id, $item), `download_deleted` ($id),
+ *        `cms_download_category_saved` ($id), `cms_download_category_deleted` ($id),
  *        Filter `cms_download_access` ($state, $item, $user).
+ *
+ * Downloads aus einer GitHub-Verbindung (4.5.3) liest und schreibt save() unter derselben Sperre wie der Abgleich und prüft die Felder über
+ * {@see SourceFields::edited()}. Alle anderen Downloads speichert es wie in 4.5.2.
  *
  * @package CMSv2\Core\Services
  */
@@ -22,9 +26,13 @@ use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Community\Support\Transaction;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Downloads\Github\SourceFields;
+use CMS\Services\Downloads\Github\SourceRepository;
+use CMS\Services\Downloads\Github\SourceService;
 use CMS\Services\Media\LocalUploadSource;
 use CMS\Services\MediaService;
 use CMS\Services\PrivateStorageService;
@@ -48,9 +56,15 @@ final class DownloadService
     public const ACCESS_ROLE = 'role';
     public const ACCESS_MEMBERSHIP = 'membership';
 
+    /** Eingabe von save() und updateVersion(): Feld => Prüfsumme beim Öffnen ({@see syncState()}), nur bei verbundenen Downloads beachtet */
+    public const OPENED = 'opened_hashes';
+
     private static ?self $instance = null;
 
     private DownloadRepository $repo;
+
+    /** @var array<int, array{action: string, user: int, audit: list<array{0: string, 1: int}>}>|null Nacharbeit laufender Transaktionen, null = keine */
+    private ?array $pending = null;
 
     /** @var array<int,list<int>> */
     private array $planCache = [];
@@ -204,12 +218,32 @@ final class DownloadService
         if ($version === '' || $version === 'latest') {
             $row = $this->repo->currentVersion($downloadId);
         } elseif (DownloadSecurity::isValidVersion($version)) {
-            $row = $this->repo->findVersionByNumber($downloadId, $version);
+            $row = $this->repo->findVersionByNumber($downloadId, $version) ?? $this->earlierStand($downloadId, $version);
         } else {
             $row = null;
         }
 
         return $row !== null ? self::hydrateVersion($row) : null;
+    }
+
+    /**
+     * 4.5.3: Der Abgleich mit GitHub schreibt eine Version fort und benennt sie nach ihrem Stand. Frühere Nummern wie `2026-12-31` führen
+     * zu dieser Version, damit feste Versionen in Blöcken und alte Links weiter funktionieren.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function earlierStand(int $downloadId, string $version): ?array
+    {
+        if (!SourceRepository::isUsed() || preg_match('/^\d{4}-\d{2}-\d{2}(?:-\d{1,3})?\z/', $version) !== 1) {
+            return null;
+        }
+        try {
+            $row = $this->repo->findVersion((new SourceRepository($this->repo->db()))->movingVersion($downloadId) ?? 0);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $row !== null && (int) $row['download_id'] === $downloadId ? $row : null;
     }
 
     /**
@@ -233,8 +267,11 @@ final class DownloadService
     /**
      * Legt einen Download an oder aktualisiert ihn (gleiche Validierung für Admin, Block-Upload und Import).
      *
+     * Bei Downloads aus einer GitHub-Verbindung nimmt `$input` unter {@see OPENED} die Prüfsummen vom Öffnen des Editors. Felder, die seitdem nur
+     * der Abgleich geändert hat, schreibt save() nicht. Haben beide dasselbe Feld geändert, speichert es nichts und nennt beide Werte in `conflicts`.
+     *
      * @param array<string,mixed> $input
-     * @return array{success:bool,id?:int,error?:string,errors?:array<string,string>}
+     * @return array{success:bool,id?:int,error?:string,errors?:array<string,string>,conflicts?:array<string,array{yours:mixed,current:mixed,current_hash:string}>}
      */
     public function save(array $input, int $id = 0, int $userId = 0): array
     {
@@ -242,6 +279,17 @@ final class DownloadService
             return ['success' => false, 'error' => __('downloads.error.unavailable')];
         }
 
+        return $this->isConnected($id)
+            ? $this->underLock($id, fn (): array => $this->saveItem($input, $id, $userId, true))
+            : $this->saveItem($input, $id, $userId, false);
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     * @return array{success:bool,id?:int,error?:string,errors?:array<string,string>,conflicts?:array<string,array{yours:mixed,current:mixed,current_hash:string}>}
+     */
+    private function saveItem(array $input, int $id, int $userId, bool $connected): array
+    {
         $existing = null;
         if ($id > 0) {
             $existing = $this->repo->findItem($id);
@@ -262,6 +310,26 @@ final class DownloadService
         $properties = array_key_exists('properties', $input) ? $this->validateProperties(is_array($input['properties']) ? $input['properties'] : []) : null;
         if (is_array($properties) && isset($properties['__error'])) {
             return ['success' => false, 'error' => $properties['__error'], 'errors' => ['properties' => $properties['__error']]];
+        }
+        if ($connected && $existing !== null && is_array($input[self::OPENED] ?? null)) {
+            $current = SourceFields::ofItem($existing, array_column($this->repo->tagsForItems([$id])[$id] ?? [], 'slug'));
+            $entered = array_intersect_key(SourceFields::ofItem($data, $tagIds !== null ? $this->tagSlugs($tagIds) : []), $input);
+            $check = SourceFields::edited($input[self::OPENED], $current, $entered);
+            if ($check['conflicts'] !== []) {
+                return self::conflict($check['conflicts']);
+            }
+            foreach ($check['unchanged'] as $field) {
+                if ($field === 'tags') {
+                    $tagIds = null;
+                } else {
+                    $data[$field] = $existing[$field];
+                }
+            }
+        }
+
+        // Ein anderes Download-Bild hat andere Texte und eine andere Herkunft (4.5.3, DownloadImageService).
+        if ($existing !== null && $data['cover_media'] !== (string) ($existing['cover_media'] ?? '')) {
+            $data += array_intersect_key(['cover_texts_json' => null, 'cover_source_url' => ''], array_filter($existing, static fn (mixed $value): bool => $value !== null && $value !== ''));
         }
 
         $now = date('Y-m-d H:i:s');
@@ -434,10 +502,25 @@ final class DownloadService
     /**
      * Metadaten einer Version ändern (Datei bleibt; für neue Dateien eine neue Version anlegen).
      *
+     * Bei Downloads aus einer GitHub-Verbindung gilt dieselbe Feldprüfung wie in save(), auch über {@see OPENED}.
+     *
      * @param array<string,mixed> $input
-     * @return array{success:bool,error?:string}
+     * @return array{success:bool,error?:string,conflicts?:array<string,array{yours:mixed,current:mixed,current_hash:string}>}
      */
     public function updateVersion(int $versionId, array $input, int $userId): array
+    {
+        $downloadId = (int) (($this->isAvailable() ? $this->repo->findVersion($versionId) : null)['download_id'] ?? 0);
+
+        return $this->isConnected($downloadId)
+            ? $this->underLock($downloadId, fn (): array => $this->saveVersion($versionId, $input, $userId, true))
+            : $this->saveVersion($versionId, $input, $userId, false);
+    }
+
+    /**
+     * @param array<string,mixed> $input
+     * @return array{success:bool,error?:string,conflicts?:array<string,array{yours:mixed,current:mixed,current_hash:string}>}
+     */
+    private function saveVersion(int $versionId, array $input, int $userId, bool $connected): array
     {
         $version = $this->isAvailable() ? $this->repo->findVersion($versionId) : null;
         if ($version === null) {
@@ -466,6 +549,13 @@ final class DownloadService
             }
             $data['external_url'] = $url;
         }
+        if ($connected && is_array($input[self::OPENED] ?? null)) {
+            $check = SourceFields::edited($input[self::OPENED], SourceFields::ofVersion($version), array_intersect_key($data, $input));
+            if ($check['conflicts'] !== []) {
+                return self::conflict($check['conflicts']);
+            }
+            $data = array_diff_key($data, array_flip($check['unchanged']));
+        }
 
         if (!$this->repo->updateVersion($versionId, $data)) {
             return ['success' => false, 'error' => __('downloads.error.save_failed')];
@@ -479,6 +569,16 @@ final class DownloadService
      * @return array{success:bool,error?:string}
      */
     public function setCurrentVersion(int $downloadId, int $versionId, int $userId): array
+    {
+        return $this->isConnected($downloadId)
+            ? $this->underLock($downloadId, fn (): array => $this->chooseVersion($downloadId, $versionId, $userId))
+            : $this->chooseVersion($downloadId, $versionId, $userId);
+    }
+
+    /**
+     * @return array{success:bool,error?:string}
+     */
+    private function chooseVersion(int $downloadId, int $versionId, int $userId): array
     {
         $version = $this->isAvailable() ? $this->repo->findVersion($versionId) : null;
         if ($version === null || (int) $version['download_id'] !== $downloadId) {
@@ -755,8 +855,15 @@ final class DownloadService
                 return ['success' => false, 'error' => __('downloads.error.save_failed')];
             }
         }
+        $this->afterCategorySave($id);
 
         return ['success' => true, 'id' => $id];
+    }
+
+    /** Nach jeder Änderung an einer Kategorie, auch an ihrem Bild (4.5.3). */
+    public function afterCategorySave(int $id): void
+    {
+        Hooks::doAction('cms_download_category_saved', $id);
     }
 
     public function deleteCategory(int $id): bool
@@ -764,9 +871,12 @@ final class DownloadService
         if (!$this->isAvailable() || $this->repo->findTerm($id) === null) {
             return false;
         }
+        // 4.5.3: Verbindungen zu GitHub bleiben ohne Kategorie stehen und pausieren.
+        SourceService::categoryDeleting($id);
         $ok = $this->repo->deleteTerm($id);
         if ($ok) {
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.category.delete', 'Download-Kategorie gelöscht', 'download_category', $id, [], 'warning');
+            Hooks::doAction('cms_download_category_deleted', $id);
         }
 
         return $ok;
@@ -1369,12 +1479,160 @@ final class DownloadService
         $this->repo->updateItem($downloadId, ['file_type' => substr($type, 0, 20)]);
     }
 
+    /** Nach einer Änderung an Download-Bild oder Screenshots: dieselben Folgen wie nach jedem Speichern (4.5.3). */
+    public function afterImageChange(int $id, int $userId): void
+    {
+        $this->afterSave($id, 'update', $userId);
+    }
+
+    // ── Verbundene Downloads (4.5.3) ─────────────────────────────────────────
+
+    /**
+     * Prüfsummen der abgeglichenen Felder für den Editor: Sie gehören als verstecktes Feld ins Formular und kommen beim Speichern unter
+     * {@see OPENED} zurück.
+     *
+     * @param array<string,mixed> $item Download aus getFull()
+     * @return array{item:array<string,string>,versions:array<int,array<string,string>>}|null null = nicht verbunden
+     */
+    public function syncState(array $item): ?array
+    {
+        if (!$this->isConnected((int) ($item['id'] ?? 0))) {
+            return null;
+        }
+        $versions = [];
+        foreach ($item['versions'] ?? [] as $version) {
+            $versions[(int) $version['id']] = SourceFields::hashes(SourceFields::ofVersion($version));
+        }
+
+        return ['item' => SourceFields::hashes(SourceFields::ofItem($item, array_column($item['tags'] ?? [], 'slug'))), 'versions' => $versions];
+    }
+
+    /**
+     * Mehrere Schreibvorgänge als Einheit. Die Nacharbeit aus save() und addVersion(), vor allem der Hook `cms_after_download_save`, läuft erst
+     * nach dem Abschluss; nach einem Fehler entfällt sie. Ein Ergebnis ohne Erfolg muss der Aufrufer selbst zur Ausnahme machen.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public function transactional(\Closure $work): mixed
+    {
+        if ($this->pending !== null) {
+            return Transaction::run($this->repo->db(), $work);
+        }
+        try {
+            $result = Transaction::run($this->repo->db(), function () use ($work): mixed {
+                $this->pending = [];
+
+                return $work();
+            });
+            $pending = $this->pending ?? [];
+        } finally {
+            $this->pending = null;
+        }
+        foreach ($pending as $id => $entry) {
+            foreach ($entry['audit'] as [$action, $userId]) {
+                $this->auditSave($id, $action, $userId);
+            }
+            $this->afterSave($id, $entry['action'], $entry['user'], false);
+        }
+
+        return $result;
+    }
+
+    /** Nacharbeit für eine Änderung, die nicht über save() lief (Abgleich mit GitHub). */
+    public function changed(int $id, string $action, int $userId = 0): void
+    {
+        $this->afterSave($id, $action, $userId, false);
+    }
+
+    private function isConnected(int $id): bool
+    {
+        if ($id <= 0) {
+            return false;
+        }
+        try {
+            $sources = new SourceRepository($this->repo->db());
+            $item = $sources->isAvailable() ? $sources->itemByDownload($id) : null;
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $item !== null && $item['source_id'] !== null && $item['state'] !== SourceRepository::DETACHED;
+    }
+
+    /**
+     * Lesen, Vergleichen und Schreiben unter derselben Sperre wie der Abgleich. Ein Ergebnis ohne Erfolg hinterlässt nichts.
+     *
+     * @param \Closure(): array<string,mixed> $work
+     * @return array<string,mixed>
+     */
+    private function underLock(int $id, \Closure $work): array
+    {
+        $refused = null;
+        try {
+            return $this->transactional(function () use ($id, $work, &$refused): array {
+                $refused = null;
+                (new SourceRepository($this->repo->db()))->lockEntry($id);
+                $result = $work();
+                if (empty($result['success'])) {
+                    $refused = $result;
+                    throw new \RuntimeException('Nicht gespeichert.');
+                }
+
+                return $result;
+            });
+        } catch (\Throwable $e) {
+            if ($refused !== null) {
+                return $refused;
+            }
+            Logger::instance()->withChannel('downloads')->error('Download konnte nicht gespeichert werden.', ['id' => $id, 'exception' => $e::class, 'message' => $e->getMessage()]);
+
+            return ['success' => false, 'error' => __('downloads.error.save_failed')];
+        }
+    }
+
+    /**
+     * @param array<string,array{yours:mixed,current:mixed,current_hash:string}> $conflicts
+     * @return array{success:bool,error:string,errors:array<string,string>,conflicts:array<string,array{yours:mixed,current:mixed,current_hash:string}>}
+     */
+    private static function conflict(array $conflicts): array
+    {
+        $message = (string) __('downloads.source.error.conflict');
+
+        return ['success' => false, 'error' => $message, 'errors' => array_fill_keys(array_keys($conflicts), $message), 'conflicts' => $conflicts];
+    }
+
+    /**
+     * @param list<int> $tagIds
+     * @return list<string>
+     */
+    private function tagSlugs(array $tagIds): array
+    {
+        return $tagIds === [] ? [] : array_map(static fn (array $row): string => (string) $row['slug'], $this->repo->fetchAll(
+            'SELECT slug FROM ' . $this->repo->table('downloads_terms') . ' WHERE id IN (' . implode(',', array_map('intval', $tagIds)) . ')'
+        ));
+    }
+
+    private function auditSave(int $id, string $action, int $userId): void
+    {
+        AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.' . $action, $action === 'create' ? 'Download angelegt' : 'Download aktualisiert', 'download', $id, [
+            'user_id' => $userId,
+        ]);
+    }
+
     private function afterSave(int $id, string $action, int $userId, bool $audit = true): void
     {
+        if ($this->pending !== null) {
+            $this->pending[$id] ??= ['action' => $action, 'user' => $userId, 'audit' => []];
+            if ($audit) {
+                $this->pending[$id]['audit'][] = [$action, $userId];
+            }
+
+            return;
+        }
         if ($audit) {
-            AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.' . $action, $action === 'create' ? 'Download angelegt' : 'Download aktualisiert', 'download', $id, [
-                'user_id' => $userId,
-            ]);
+            $this->auditSave($id, $action, $userId);
         }
         $item = $this->get($id);
         if ($item !== null) {
@@ -1567,9 +1825,11 @@ final class DownloadService
     }
 
     /**
+     * Nummern der Schlagwörter; fehlende legt die Methode an. Höchstens 30.
+     *
      * @return list<int>
      */
-    private function resolveTagIds(mixed $tags): array
+    public function resolveTagIds(mixed $tags): array
     {
         $names = [];
         foreach (self::listInput($tags) as $name) {

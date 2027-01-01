@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -91,13 +91,13 @@ Bilder werden im Arbeitsspeicher bereinigt. Reicht `memory_limit` dafür nicht, 
 Spalte „Verwendet in“, Filter `usage_filter` und die Löschwarnung im Papierkorb lesen aus dem dauerhaften
 Verwendungsindex (Tabelle `media_usage`), sobald er einmal vollständig aufgebaut ist (*Medien-Werkzeuge →
 Verwendungsindex neu aufbauen*). Erfasst werden Beiträge und Seiten (Beitragsbild, Inhalt DE/EN, Auszug; bei Editor.js
-getrennt nach Galerie- und Anhang-Blöcken), Hub-Sites (Einstellungen, Karten), Downloads (Titelbild, Beschreibungen),
+getrennt nach Galerie- und Anhang-Blöcken), Hub-Sites (Einstellungen, Karten), Downloads (Download-Bild, Beschreibungen, seit 4.5.3 Screenshots und Kategoriebilder),
 Formulare (Felder, Einstellungen) und die Einstellungen des aktiven Themes („Design“). Seit 4.4.6 kommen dazu: Social-Bilder
 (Open Graph, X) von Beiträgen und Seiten, die Landing Page, Logo und Favicon, Organisationslogo, Standard-Social-Bild und das
 Logo des Mitgliederbereichs. Einen Index aus einer früheren Version ergänzt das CMS beim ersten Zugriff um diese Fundorte. Erzeugte Größen und WebP/AVIF-
 Fassungen zählen für ihr Original. Bis zum ersten Aufbau sucht die Mediathek wie bisher nur in Beiträgen und Seiten und
 weist beim Filtern darauf hin; eigene Einträge, Wissensdatenbank, Downloads und deren Arbeitsfassungen zählen seit 4.5.1 mit, sobald sie einmal
-gespeichert wurden. Danach hält jedes Speichern den Index aktuell. Die Extraktion übernimmt `Media\MediaUsageIndex` mit `Media\MediaPathNormalizer` (erkannt werden `/uploads/…`, absolute URLs der eigenen Domain, `/media-file?path=…`, `srcset` und CSS-`url()`; fremde Domains zählen nie) und je Inhaltsart einem `Media\MediaReferenceExtractor` (`Usage/ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`). Kontexte der Tabelle `media_usage`: `content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`. Weitere Inhaltsarten melden Plugins über
+gespeichert wurden. Danach hält jedes Speichern den Index aktuell. Die Extraktion übernimmt `Media\MediaUsageIndex` mit `Media\MediaPathNormalizer` (erkannt werden `/uploads/…`, absolute URLs der eigenen Domain, `/media-file?path=…`, `srcset` und CSS-`url()`; fremde Domains zählen nie) und je Inhaltsart einem `Media\MediaReferenceExtractor` (`Usage/ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `DownloadCategoryReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`). Kontexte der Tabelle `media_usage`: `content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`. Weitere Inhaltsarten melden Plugins über
 die Action `cms_register_media_reference_extractors` an (`$index->register(new MeinExtractor())`).
 
 #### Bilder in Inhalten: AVIF, WebP und `<picture>`

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Webserver & .htaccess
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 >
 > **Route:** `/admin/webserver` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_webserver`
 

@@ -18,6 +18,11 @@ $pickerToken = (string)($editorMediaToken ?? '');
 $pickerIsNew = isset($pickerIsNew) ? (bool)$pickerIsNew : true;
 $pickerContentType = (string)($pickerContentType ?? 'post'); // 'post' | 'page'
 $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
+// 4.5.3: eigene Adresse der Bilderliste, Hochladen im Dialog ja/nein und Ziel der Auswahl: `url` (Adresse in das Feld), `path`
+// (`/uploads/…` in das Feld) oder `list` (Pfad als weitere Zeile, Vorschau dahinter).
+$pickerListUrl = (string)($pickerListUrl ?? '/api/media?action=list_images');
+$pickerAllowUpload = (bool)($pickerAllowUpload ?? true);
+$pickerTarget = in_array($pickerTarget ?? '', ['path', 'list'], true) ? $pickerTarget : 'url';
 ?>
 
 <div class="modal modal-blur fade" id="<?= htmlspecialchars($pickerModalId) ?>" tabindex="-1" role="dialog" aria-labelledby="<?= htmlspecialchars($pickerModalId) ?>Title" aria-hidden="true">
@@ -29,10 +34,11 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
             </div>
             <div class="modal-body">
                 <div class="featured-picker__toolbar mb-3">
-                    <div class="featured-picker__upload">
+                    <?php if ($pickerAllowUpload): ?><div class="featured-picker__upload">
                         <button type="button" class="btn btn-outline-primary btn-sm" data-role="featured-picker-upload-button">Bild hochladen</button>
                         <input type="file" class="d-none" aria-label="Bild hochladen" tabindex="-1" accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.ico,image/jpeg,image/png,image/gif,image/webp,image/bmp,image/x-bmp,image/x-icon,image/vnd.microsoft.icon" data-role="featured-picker-upload">
-                    </div>
+                    </div><?php endif; ?>
+
                     <div class="featured-picker__search">
                         <input type="search" class="form-control form-control-sm" aria-label="Bilder filtern" placeholder="Bilder filtern …" data-role="featured-picker-search">
                     </div>
@@ -63,6 +69,8 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
     var slugInput = document.getElementById(<?= json_encode($pickerSlugInputId) ?>);
     var token = <?= json_encode($pickerToken) ?>;
     var apiUrl = <?= json_encode('/api/media') ?>;
+    var pickerListUrl = <?= json_encode($pickerListUrl) ?>;
+    var pickerTarget = <?= json_encode($pickerTarget) ?>;
     var pickerIsNew = <?= $pickerIsNew ? 'true' : 'false' ?>;
     var pickerContentType = <?= json_encode($pickerContentType) ?>;
     var pickerFilenamePrefix = <?= json_encode($pickerFilenamePrefix) ?>;
@@ -117,6 +125,7 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
         button.type = 'button';
         button.className = 'featured-picker__item';
         button.dataset.url = String(item && item.url ? item.url : '');
+        button.dataset.path = String(item && item.path ? item.path : '');
 
         var thumb = document.createElement('span');
         thumb.className = 'featured-picker__thumb';
@@ -182,6 +191,17 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
         }
     }
 
+    // 4.5.3: weiteres Bild an eine Liste anfügen, ein Pfad je Zeile.
+    function appendToList(url, path) {
+        var lines = inputEl.value.split(/\r?\n/).filter(function(line) { return line.trim() !== ''; });
+        if (lines.indexOf(path) === -1) {
+            lines.push(path);
+            previewEl.appendChild(createPreviewImage(url));
+            previewEl.classList.remove('d-none');
+        }
+        inputEl.value = lines.join('\n') + '\n';
+    }
+
     function renderItems(items) {
         if (!gridEl || !statusEl) {
             return;
@@ -221,7 +241,7 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
         }
 
         statusEl.textContent = 'Lade Bilder …';
-        var listUrl = apiUrl + '?action=list_images';
+        var listUrl = pickerListUrl;
         if (pickerFilenamePrefix) {
             listUrl += '&filename_prefix=' + encodeURIComponent(pickerFilenamePrefix);
         }
@@ -306,7 +326,14 @@ $pickerFilenamePrefix = (string)($pickerFilenamePrefix ?? 'ArtikelRahmen');
             return;
         }
 
-        updatePreview(url, '');
+        if (pickerTarget === 'url') {
+            updatePreview(url, '');
+        } else if (pickerTarget === 'list') {
+            appendToList(url, '/uploads/' + (button.getAttribute('data-path') || ''));
+        } else {
+            updatePreview(url, '');
+            inputEl.value = '/uploads/' + (button.getAttribute('data-path') || '');
+        }
         hideModal();
     });
 

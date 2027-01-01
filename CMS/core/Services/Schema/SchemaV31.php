@@ -38,13 +38,24 @@ final class SchemaV31
      */
     public static function migrate(Database $db, bool $explicit): array
     {
+        return self::addColumns($db, self::COLUMNS, $explicit);
+    }
+
+    /**
+     * Auch für spätere Stufen, die vorhandenen Tabellen Spalten anhängen (SchemaV34).
+     *
+     * @param array<string, array<string, string>> $tables Tabelle => Spalte => Definition
+     * @return array<string, string> wie migrate()
+     */
+    public static function addColumns(Database $db, array $tables, bool $explicit): array
+    {
         $prefix = $db->getPrefix();
         // Direkt aus information_schema: Der Existenz-Cache kann kurz nach einem Update noch Fehlanzeigen enthalten.
         $existing = [];
         foreach ($db->get_results(
             'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
-            . implode(', ', array_fill(0, count(self::COLUMNS), '?')) . ')',
-            array_map(static fn (string $table): string => $prefix . $table, array_keys(self::COLUMNS))
+            . implode(', ', array_fill(0, count($tables), '?')) . ')',
+            array_map(static fn (string $table): string => $prefix . $table, array_keys($tables))
         ) as $row) {
             $existing[strtolower((string) $row->table_name)][strtolower((string) $row->column_name)] = true;
         }
@@ -53,7 +64,7 @@ final class SchemaV31
         }
 
         $result = [];
-        foreach (self::COLUMNS as $table => $columns) {
+        foreach ($tables as $table => $columns) {
             $known = $existing[strtolower($prefix . $table)] ?? null;
             $missing = $known === null ? [] : array_diff_key($columns, $known);
             if ($missing === []) {

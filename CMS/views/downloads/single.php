@@ -1,11 +1,11 @@
 <?php
 /**
- * Downloads – Einzelseite (/downloads/<slug>): Release-Box, Beschreibung, alle Versionen mit Changelog,
+ * Downloads – Einzelseite (/downloads/<slug>): Release-Box, Screenshots, Beschreibung, alle Versionen mit Changelog,
  * Eigenschaften und Schema.org-Auszeichnung.
  *
  * Theme-Override: themes/<slug>/downloads/single.php
  *
- * @var array<string,mixed> $data item, download (View-Modell oder null), versions, tags, description_html,
+ * @var array<string,mixed> $data item, download (View-Modell oder null), versions, screenshots, tags, description_html,
  *                                archive_url, schema, is_draft, lang
  */
 
@@ -43,6 +43,8 @@ try {
     <?php else : ?>
         <p class="cms-dl-notice cms-dl-notice--info" role="note"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.single.no_version')); ?></p>
     <?php endif; ?>
+
+    <?php echo DownloadRenderer::gallery(is_array($data['screenshots'] ?? null) ? $data['screenshots'] : []); // Screenshots, escaped ?>
 
     <?php if (trim((string) ($data['description_html'] ?? '')) !== '') : ?>
         <section class="cms-dl-single__description" aria-label="<?php echo esc_attr(\CMS\Services\TranslationService::forRequest('downloads.single.description')); ?>">

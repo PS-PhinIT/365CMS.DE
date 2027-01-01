@@ -283,7 +283,7 @@ final class Client
         }
 
         if ($response === false && $maxBytes > 0 && strlen($body) > $maxBytes) {
-            return $this->failure('HTTP-Response überschreitet die erlaubte Maximalgröße.', $status, $responseHeaders, '', $contentType);
+            return $this->failure('HTTP-Response überschreitet die erlaubte Maximalgröße.', $status, $responseHeaders, '', $contentType) + ['tooLarge' => true];
         }
 
         if ($response === false) {
@@ -295,7 +295,7 @@ final class Client
         }
 
         if ($maxBytes > 0 && strlen($body) > $maxBytes) {
-            return $this->failure('HTTP-Response überschreitet die erlaubte Maximalgröße.', $status, $responseHeaders, '', $contentType);
+            return $this->failure('HTTP-Response überschreitet die erlaubte Maximalgröße.', $status, $responseHeaders, '', $contentType) + ['tooLarge' => true];
         }
 
         if (!$this->matchesAllowedContentType($contentType, (array) ($options['allowedContentTypes'] ?? []))) {

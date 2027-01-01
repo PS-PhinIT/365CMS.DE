@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medien
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -23,6 +23,6 @@ Weitere medienbezogene Seiten:
 - `/admin/monitor-disk-usage`: Speichernutzung ([../diagnose/DIAGNOSE.md](../diagnose/DIAGNOSE.md))
 - Mitglieder-Medien unter `/member/media` ([../../member/MEMBER-ROUTES.md](../../member/MEMBER-ROUTES.md))
 
-Downloads (eigene Route `/admin/downloads`): [DOWNLOADS.md](DOWNLOADS.md). Upload-Seite mit Zugängen und Einladungen (eigene Route `/admin/upload-page`, seit 4.5.2): [UPLOAD-PAGE.md](UPLOAD-PAGE.md). Dateien von der Upload-Seite (eigene Route `/admin/upload-inbox`, seit 4.5.2): [UPLOAD-INBOX.md](UPLOAD-INBOX.md). Ausführliche Beschreibung des Upload- und Bildpfads: [MEDIA.md](MEDIA.md).
+Downloads (eigene Route `/admin/downloads`): [DOWNLOADS.md](DOWNLOADS.md), Abgleich mit GitHub (seit 4.5.3): [DOWNLOADS-GITHUB.md](DOWNLOADS-GITHUB.md). Upload-Seite mit Zugängen und Einladungen (eigene Route `/admin/upload-page`, seit 4.5.2): [UPLOAD-PAGE.md](UPLOAD-PAGE.md). Dateien von der Upload-Seite (eigene Route `/admin/upload-inbox`, seit 4.5.2): [UPLOAD-INBOX.md](UPLOAD-INBOX.md). Ausführliche Beschreibung des Upload- und Bildpfads: [MEDIA.md](MEDIA.md).
 
 Der 4.2.0-Vertrag ist: erhaltene Originale verlieren Metadaten ohne Bild-Neukodierung (`ImageMetadataStripper`), neu kodierte JPEG-Fassungen wenden alle acht EXIF-Ausrichtungen an (`ImageOrientation`) und GD-Speicherpfade erhalten Alpha über `imagesavealpha(true)`. Der Vertrag ist durch automatische Tests abgesichert.

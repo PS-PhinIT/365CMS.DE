@@ -60,8 +60,11 @@ class SchemaManager
      * Spalte `newsletter_campaigns.digest_json` (Kampagnen aus Beiträgen). Es werden keine Daten übernommen.
      *
      * v33 (Release 4.5.2, nur hinzufügend): Tabellen FEATURE_TABLES_V33 (öffentliche Upload-Seite). Es werden keine Daten übernommen.
+     *
+     * v34 (Release 4.5.3, nur hinzufügend): Tabellen FEATURE_TABLES_V34 (Screenshots der Downloads, Verbindungen zu GitHub) und die Spalten
+     * aus Services\Schema\SchemaV34::COLUMNS. Es werden keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v33';
+    public const SCHEMA_VERSION = 'v34';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -173,6 +176,14 @@ class SchemaManager
      */
     public const FEATURE_TABLES_V33 = ['upload_invitations', 'upload_submissions', 'upload_files'];
 
+    /**
+     * v34 (Release 4.5.3): Screenshots der Downloads, Verbindungen zu GitHub mit ihren Zielen, Releases und Berichten, in
+     * Abhängigkeitsreihenfolge. Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V34 = ['downloads_images', 'downloads_sources', 'downloads_source_items', 'downloads_source_releases', 'downloads_source_runs'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -192,7 +203,8 @@ class SchemaManager
         'posts' => ['title_en', 'content_updated_at', 'author_display_url', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'has_locale_de', 'has_locale_en', 'custom_fields_json'],
         'pages' => ['content_updated_at', 'previous_status', 'trash_slug', 'trashed_at', 'planned_at', 'expires_at', 'review_due_at', 'expiry_notified_at', 'review_notified_at', 'custom_fields_json'],
         'kb_entries' => ['expires_at', 'review_due_at', 'custom_fields_json'],
-        'downloads_items' => ['custom_fields_json'],
+        'downloads_items' => ['custom_fields_json', 'cover_texts_json', 'cover_source_url'],
+        'downloads_terms' => ['image_media'],
         'orders' => ['provider', 'provider_checkout_id', 'paid_at'],
         'user_subscriptions' => ['provider', 'provider_subscription_id', 'current_period_end'],
         'login_attempts' => ['action'],
@@ -233,6 +245,11 @@ class SchemaManager
         'upload_invitations' => ['id', 'site_id', 'label', 'token_hash', 'email', 'max_submissions', 'used_submissions', 'limits_json', 'expires_at', 'revoked_at', 'created_by', 'created_at', 'updated_at'],
         'upload_submissions' => ['id', 'site_id', 'reference', 'access_mode', 'invitation_id', 'user_id', 'sender_name', 'sender_email', 'message', 'consent_text_hash', 'status', 'handled_by', 'handled_at', 'created_at', 'updated_at'],
         'upload_files' => ['id', 'submission_id', 'original_name', 'stored_name', 'extension', 'mime', 'size_bytes', 'sha256', 'scan_result', 'target_type', 'target_ref'],
+        'downloads_images' => ['id', 'download_id', 'path', 'width', 'height', 'is_decorative', 'texts_json', 'source_url', 'sort_order', 'created_by', 'created_at'],
+        'downloads_sources' => ['id', 'site_id', 'category_id', 'provider', 'repo_id', 'owner', 'repo', 'ref_name', 'follow_default', 'sub_path', 'target_hash', 'kind', 'settings_json', 'sync_interval', 'status', 'status_reason', 'commit_sha', 'tree_sha', 'commit_date', 'repo_json', 'next_run_at', 'last_run_at', 'last_success_at', 'error_count', 'created_by', 'publish_confirmed_by', 'created_at', 'updated_at'],
+        'downloads_source_items' => ['id', 'source_id', 'download_id', 'version_id', 'repo_id', 'repo_name', 'kind', 'path', 'target_hash', 'object_sha', 'readme_sha', 'state', 'previous_status', 'written_json', 'missing_since', 'created_at', 'updated_at'],
+        'downloads_source_releases' => ['id', 'item_id', 'release_id', 'tag', 'version_id', 'state', 'written_json', 'published_at', 'created_at'],
+        'downloads_source_runs' => ['id', 'source_id', 'mode', 'user_id', 'result', 'commit_sha', 'requests', 'counts_json', 'details_json', 'started_at', 'finished_at'],
     ];
 
     /**
@@ -334,6 +351,18 @@ class SchemaManager
             'idx_upload_submission_email' => ['sender_email'],
         ],
         'upload_files' => ['idx_upload_file_submission' => ['submission_id']],
+        // v34 (4.5.3): ebenso.
+        'downloads_images' => ['idx_downloads_image_item' => ['download_id', 'sort_order']],
+        'downloads_sources' => [
+            'idx_downloads_source_due' => ['status', 'next_run_at'],
+            'idx_downloads_source_category' => ['category_id'],
+        ],
+        'downloads_source_items' => [
+            'idx_downloads_source_item_target' => ['target_hash'],
+            'idx_downloads_source_item_version' => ['version_id'],
+        ],
+        'downloads_source_releases' => ['idx_downloads_source_release_version' => ['version_id']],
+        'downloads_source_runs' => ['idx_downloads_source_run_source' => ['source_id', 'started_at']],
     ];
 
     /**
@@ -375,6 +404,10 @@ class SchemaManager
         // Feste Kollation statt Server-Standard (MySQL 8: utf8mb4_0900_ai_ci, MariaDB: utf8mb4_general_ci),
         // wie die übrigen Tabellen; greift nur beim Anlegen, bestehende Tabellen bleiben unverändert.
         $c = strtolower($charset) === 'utf8mb4' ? $charset . ' COLLATE=' . self::DEFAULT_COLLATION : $charset;
+
+        // Namen von Fremdschlüsseln gelten je Datenbank. Nur das Standard-Präfix behält die festen; bei einem anderen vergibt der Server eigene,
+        // sonst fehlten einer zweiten Installation in derselben Datenbank diese Tabellen. Vorhandene Tabellen bleiben, wie sie sind.
+        $fk = static fn (string $name): string => $p === 'cms_' ? "CONSTRAINT {$name} " : '';
 
         return [
             'users' => "CREATE TABLE IF NOT EXISTS {$p}users (
@@ -1251,7 +1284,7 @@ class SchemaManager
                 INDEX idx_form_submissions_user (user_id),
                 INDEX idx_form_submissions_trashed (trashed_at),
                 INDEX idx_form_submissions_created (created_at),
-                CONSTRAINT fk_form_submissions_form FOREIGN KEY (form_id) REFERENCES {$p}form_forms(id) ON DELETE CASCADE
+                {$fk('fk_form_submissions_form')}FOREIGN KEY (form_id) REFERENCES {$p}form_forms(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Formulareingänge (FormSubmissionService)'",
 
             // v25: hochgeladene Dateien eines Eingangs; die Dateien liegen im privaten Speicher (forms/uploads).
@@ -1265,7 +1298,7 @@ class SchemaManager
                 size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_form_submission_files_submission (submission_id),
-                CONSTRAINT fk_form_submission_files_submission FOREIGN KEY (submission_id) REFERENCES {$p}form_submissions(id) ON DELETE CASCADE
+                {$fk('fk_form_submission_files_submission')}FOREIGN KEY (submission_id) REFERENCES {$p}form_submissions(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Datei-Uploads der Formulareingänge'",
 
             // v25: Downloads (DownloadService). Kategorien und Schlagwörter in einer Tabelle (term_type).
@@ -1280,6 +1313,7 @@ class SchemaManager
                 sort_order INT NOT NULL DEFAULT 0,
                 legacy_id INT UNSIGNED NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                image_media VARCHAR(500) NOT NULL DEFAULT '',
                 UNIQUE KEY uniq_downloads_terms_slug (term_type, slug),
                 INDEX idx_downloads_terms_sort (term_type, sort_order),
                 INDEX idx_downloads_terms_legacy (term_type, legacy_id)
@@ -1322,6 +1356,8 @@ class SchemaManager
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 custom_fields_json LONGTEXT DEFAULT NULL,
+                cover_texts_json TEXT DEFAULT NULL,
+                cover_source_url VARCHAR(500) NOT NULL DEFAULT '',
                 UNIQUE KEY uniq_downloads_items_slug (slug),
                 UNIQUE KEY uniq_downloads_items_legacy (legacy_id),
                 INDEX idx_downloads_items_status (status, updated_at),
@@ -1329,7 +1365,7 @@ class SchemaManager
                 INDEX idx_downloads_items_access (access_level),
                 INDEX idx_downloads_items_type (file_type),
                 INDEX idx_downloads_items_trashed (trashed_at),
-                CONSTRAINT fk_downloads_items_category FOREIGN KEY (category_id) REFERENCES {$p}downloads_terms(id) ON DELETE SET NULL
+                {$fk('fk_downloads_items_category')}FOREIGN KEY (category_id) REFERENCES {$p}downloads_terms(id) ON DELETE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Downloads (DownloadService)'",
 
             // v25: Versionen eines Downloads. current_flag ist 1 oder NULL; der eindeutige Index lässt je Download
@@ -1359,7 +1395,7 @@ class SchemaManager
                 UNIQUE KEY uniq_downloads_versions_current (download_id, current_flag),
                 INDEX idx_downloads_versions_legacy (legacy_id),
                 INDEX idx_downloads_versions_legacy_path (legacy_path(191)),
-                CONSTRAINT fk_downloads_versions_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_versions_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Download-Versionen'",
 
             'downloads_item_terms' => "CREATE TABLE IF NOT EXISTS {$p}downloads_item_terms (
@@ -1367,8 +1403,8 @@ class SchemaManager
                 term_id INT UNSIGNED NOT NULL,
                 PRIMARY KEY (download_id, term_id),
                 INDEX idx_downloads_item_terms_term (term_id),
-                CONSTRAINT fk_downloads_item_terms_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE,
-                CONSTRAINT fk_downloads_item_terms_term FOREIGN KEY (term_id) REFERENCES {$p}downloads_terms(id) ON DELETE CASCADE
+                {$fk('fk_downloads_item_terms_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE,
+                {$fk('fk_downloads_item_terms_term')}FOREIGN KEY (term_id) REFERENCES {$p}downloads_terms(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Schlagwörter je Download'",
 
             // v25: Werte der frei definierbaren Eigenschaftsfelder (Definition in den Download-Einstellungen).
@@ -1377,7 +1413,7 @@ class SchemaManager
                 field_key VARCHAR(40) NOT NULL,
                 value TEXT NULL,
                 PRIMARY KEY (download_id, field_key),
-                CONSTRAINT fk_downloads_property_values_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_property_values_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigenschaftswerte der Downloads'",
 
             // v25: „Verwendet in“-Index (Beiträge/Seiten mit Download-Block).
@@ -1387,7 +1423,7 @@ class SchemaManager
                 content_id INT UNSIGNED NOT NULL,
                 PRIMARY KEY (download_id, content_type, content_id),
                 INDEX idx_downloads_usage_content (content_type, content_id),
-                CONSTRAINT fk_downloads_usage_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_usage_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Verwendungen der Downloads in Inhalten'",
 
             // v25: Rohzeilen der Download-Zählung ohne Personendaten (kein IP, kein User-Agent). dedupe_hash ist ein
@@ -1470,7 +1506,7 @@ class SchemaManager
                 INDEX idx_feeds_sources_category (category_id),
                 INDEX idx_feeds_sources_due (is_active, last_fetched_at),
                 INDEX idx_feeds_sources_url (feed_url(191)),
-                CONSTRAINT fk_feeds_sources_category FOREIGN KEY (category_id) REFERENCES {$p}feeds_categories(id) ON DELETE CASCADE
+                {$fk('fk_feeds_sources_category')}FOREIGN KEY (category_id) REFERENCES {$p}feeds_categories(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Quellen (RSS/Atom)'",
 
             'feeds_items' => "CREATE TABLE IF NOT EXISTS {$p}feeds_items (
@@ -1494,7 +1530,7 @@ class SchemaManager
                 INDEX idx_feeds_items_pub_date (pub_date),
                 INDEX idx_feeds_items_featured (is_featured),
                 INDEX idx_feeds_items_legacy (legacy_id),
-                CONSTRAINT fk_feeds_items_source FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
+                {$fk('fk_feeds_items_source')}FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Artikel'",
 
             'feeds_digests' => "CREATE TABLE IF NOT EXISTS {$p}feeds_digests (
@@ -1547,7 +1583,7 @@ class SchemaManager
                 INDEX idx_feeds_fetch_queue_status (status, id),
                 INDEX idx_feeds_fetch_queue_source (source_id, status),
                 INDEX idx_feeds_fetch_queue_claim (claim_token),
-                CONSTRAINT fk_feeds_fetch_queue_source FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
+                {$fk('fk_feeds_fetch_queue_source')}FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Abruf-Queue und Protokoll'",
 
             // v25: Übersetzungsstatus (TranslationStatusService) – Fingerabdruck der deutschen Quelle und der Übersetzung
@@ -2969,6 +3005,123 @@ class SchemaManager
                 target_ref VARCHAR(500) DEFAULT NULL,
                 KEY idx_upload_file_submission (submission_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Dateien einer Einsendung'",
+
+            // ── v34 (Release 4.5.3): Bilder der Downloads und Verbindungen zu GitHub (Services\Downloads). Die Fremdschlüssel haben keinen
+            // Namen, damit zwei Installationen mit eigenem Präfix in eine Datenbank passen. `path` steht wie `cover_media` als `/uploads/…`.
+            'downloads_images' => "CREATE TABLE IF NOT EXISTS {$p}downloads_images (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                download_id INT UNSIGNED NOT NULL,
+                path VARCHAR(500) NOT NULL,
+                width INT UNSIGNED NOT NULL DEFAULT 0,
+                height INT UNSIGNED NOT NULL DEFAULT 0,
+                is_decorative TINYINT(1) NOT NULL DEFAULT 0,
+                texts_json TEXT DEFAULT NULL,
+                source_url VARCHAR(500) NOT NULL DEFAULT '',
+                sort_order INT NOT NULL DEFAULT 0,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                KEY idx_downloads_image_item (download_id, sort_order),
+                FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Screenshots der Downloads'",
+
+            // `commit_sha` und `tree_sha` nennen den zuletzt vollständig verarbeiteten Stand; ein leeres `tree_sha` heißt: neu einlesen.
+            // Ohne `publish_confirmed_by` entstehen neue Einträge nur als Entwurf.
+            'downloads_sources' => "CREATE TABLE IF NOT EXISTS {$p}downloads_sources (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                category_id INT UNSIGNED DEFAULT NULL,
+                provider VARCHAR(20) NOT NULL DEFAULT 'github',
+                repo_id BIGINT UNSIGNED NOT NULL,
+                owner VARCHAR(100) NOT NULL,
+                repo VARCHAR(100) NOT NULL,
+                ref_name VARCHAR(255) NOT NULL DEFAULT '',
+                follow_default TINYINT(1) NOT NULL DEFAULT 1,
+                sub_path VARCHAR(1000) NOT NULL DEFAULT '',
+                target_hash CHAR(64) NOT NULL,
+                kind VARCHAR(20) NOT NULL DEFAULT 'collection',
+                settings_json TEXT DEFAULT NULL,
+                sync_interval VARCHAR(20) NOT NULL DEFAULT 'off',
+                status VARCHAR(20) NOT NULL DEFAULT 'active',
+                status_reason VARCHAR(60) NOT NULL DEFAULT '',
+                commit_sha CHAR(40) NOT NULL DEFAULT '',
+                tree_sha CHAR(40) NOT NULL DEFAULT '',
+                commit_date DATETIME DEFAULT NULL,
+                repo_json TEXT DEFAULT NULL,
+                next_run_at DATETIME DEFAULT NULL,
+                last_run_at DATETIME DEFAULT NULL,
+                last_success_at DATETIME DEFAULT NULL,
+                error_count INT UNSIGNED NOT NULL DEFAULT 0,
+                created_by INT UNSIGNED DEFAULT NULL,
+                publish_confirmed_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_downloads_source_target (site_id, category_id, target_hash),
+                KEY idx_downloads_source_due (status, next_run_at),
+                KEY idx_downloads_source_category (category_id),
+                FOREIGN KEY (category_id) REFERENCES {$p}downloads_terms(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Verbindungen der Downloads zu GitHub'",
+
+            // Ein Ziel (Ordner, Datei oder Projekt) und sein Download. `target_hash` unterscheidet Groß- und Kleinschreibung, `path` nicht.
+            // `written_json` enthält je abgeglichenem Feld den SHA-256 des zuletzt geschriebenen Werts.
+            'downloads_source_items' => "CREATE TABLE IF NOT EXISTS {$p}downloads_source_items (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                source_id INT UNSIGNED DEFAULT NULL,
+                download_id INT UNSIGNED DEFAULT NULL,
+                version_id INT UNSIGNED DEFAULT NULL,
+                repo_id BIGINT UNSIGNED NOT NULL,
+                repo_name VARCHAR(201) NOT NULL DEFAULT '',
+                kind VARCHAR(20) NOT NULL DEFAULT 'folder',
+                path VARCHAR(1000) NOT NULL DEFAULT '',
+                target_hash CHAR(64) NOT NULL,
+                object_sha CHAR(40) NOT NULL DEFAULT '',
+                readme_sha CHAR(40) NOT NULL DEFAULT '',
+                state VARCHAR(20) NOT NULL DEFAULT 'seen',
+                previous_status VARCHAR(20) DEFAULT NULL,
+                written_json TEXT DEFAULT NULL,
+                missing_since DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_downloads_source_item (source_id, target_hash),
+                UNIQUE KEY uq_downloads_source_item_download (download_id),
+                KEY idx_downloads_source_item_target (target_hash),
+                KEY idx_downloads_source_item_version (version_id),
+                FOREIGN KEY (source_id) REFERENCES {$p}downloads_sources(id) ON DELETE SET NULL,
+                FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE SET NULL,
+                FOREIGN KEY (version_id) REFERENCES {$p}downloads_versions(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Ziele einer Verbindung und ihre Downloads'",
+
+            // `linked` ohne `version_id` heißt: Die Version wurde von Hand gelöscht und kommt nicht wieder.
+            'downloads_source_releases' => "CREATE TABLE IF NOT EXISTS {$p}downloads_source_releases (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                item_id INT UNSIGNED NOT NULL,
+                release_id BIGINT UNSIGNED NOT NULL,
+                tag VARCHAR(255) NOT NULL DEFAULT '',
+                version_id INT UNSIGNED DEFAULT NULL,
+                state VARCHAR(20) NOT NULL DEFAULT 'linked',
+                written_json TEXT DEFAULT NULL,
+                published_at DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_downloads_source_release (item_id, release_id),
+                KEY idx_downloads_source_release_version (version_id),
+                FOREIGN KEY (item_id) REFERENCES {$p}downloads_source_items(id) ON DELETE CASCADE,
+                FOREIGN KEY (version_id) REFERENCES {$p}downloads_versions(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Releases und ihre Versionen'",
+
+            'downloads_source_runs' => "CREATE TABLE IF NOT EXISTS {$p}downloads_source_runs (
+                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                source_id INT UNSIGNED NOT NULL,
+                mode VARCHAR(20) NOT NULL DEFAULT 'manual',
+                user_id INT UNSIGNED DEFAULT NULL,
+                result VARCHAR(40) NOT NULL DEFAULT '',
+                commit_sha CHAR(40) NOT NULL DEFAULT '',
+                requests INT UNSIGNED NOT NULL DEFAULT 0,
+                counts_json TEXT DEFAULT NULL,
+                details_json MEDIUMTEXT DEFAULT NULL,
+                started_at DATETIME NOT NULL,
+                finished_at DATETIME DEFAULT NULL,
+                KEY idx_downloads_source_run_source (source_id, started_at),
+                FOREIGN KEY (source_id) REFERENCES {$p}downloads_sources(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Berichte der Abgleiche mit GitHub'",
         ];
     }
 
@@ -3869,7 +4022,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33, self::FEATURE_TABLES_V34) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3996,6 +4149,16 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v33) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // v34 (4.5.3): Bildtexte und Bildquelle am Download, Bild einer Kategorie; dazu wie v33.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV34::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v34) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {

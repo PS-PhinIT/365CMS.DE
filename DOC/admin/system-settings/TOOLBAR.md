@@ -1,6 +1,6 @@
 # 365CMS: Admin: Toolbar „Cache & Wartung“
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 

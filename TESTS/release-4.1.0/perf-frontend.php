@@ -55,7 +55,9 @@ T::run('PERF cwv:2: PhotoSwipe lädt nur bei passenden Bildern und den Kern erst
     $query = strpos($js, "document.querySelectorAll('.post-content, .page-content, [data-photoswipe]')");
     $firstImport = strpos($js, 'await import(');
     T::check($query !== false && $firstImport !== false && $query < $firstImport, 'Container werden vor dem ersten Import gesucht');
-    T::check(str_contains($js, 'if (galleries.length === 0) return;'), 'ohne Bilder kein Modul-Import');
+    // Seit 4.5.3 gibt es auch eigene Galerien (Screenshots eines Downloads); ohne beides endet das Skript vor dem ersten Import.
+    $leave = strpos($js, 'if (galleries.length === 0 && groups.length === 0) return;');
+    T::check($leave !== false && $leave < $firstImport, 'ohne Bilder kein Modul-Import');
     T::check(!str_contains($js, 'Promise.all(['), 'Kern wird nicht mehr zusammen mit der Lightbox geladen');
     T::check(str_contains($js, "const loadPhotoSwipeCore = () => import(libraryUrl('photoswipe.esm.min.js'));") && str_contains($js, 'pswpModule: loadPhotoSwipeCore,'), 'Kern als Lazy-Import (pswpModule-Funktion)');
     T::check(str_contains($js, "!img.closest('a') || img.closest('a[data-pswp-src]') !== null"), 'verlinkte Bilder bleiben Links');

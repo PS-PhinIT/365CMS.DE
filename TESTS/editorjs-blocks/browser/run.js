@@ -244,6 +244,17 @@ async function openLinkEditor(browser, base, url, holder, initScript) {
         check(!(await page.locator('.cms-editorjs-tool--download button', { hasText: 'Neue Eigenschaft' }).isVisible()), 'ohne „Downloads verwalten“ kein Anlegen neuer Eigenschaften');
         await page.close();
 
+        // 4.5.3: Ein früher gewählter Stand eines Downloads aus GitHub folgt dem heutigen; ein Release bleibt fest.
+        const standBlock = (id, ids, version) => ({ id: id, type: 'download', data: { downloadIds: ids, version: version, template: 'card', options: {} } });
+        page = await openEditor(browser, base, 'type=post&content=' + encodeURIComponent(JSON.stringify({ blocks: [standBlock('st1', [21], '2027-01-01'), standBlock('st2', [21], '1.0'), standBlock('st3', [11], '2026-01-01')] })));
+        const standLabels = () => Array.from(document.querySelectorAll('.cms-editorjs-tool--download select[aria-label="Version"]')).map((select) => select.selectedOptions[0].textContent);
+        await page.waitForFunction(() => /Folgt dem Stand/.test((document.querySelector('.cms-editorjs-tool--download select[aria-label="Version"]') || { textContent: '' }).textContent), null, { timeout: 5000 }).catch(() => {});
+        const shown = (await page.evaluate(standLabels)).join('|');
+        check(shown === 'Folgt dem Stand bei GitHub, gewählt war 2027-01-01|Fest: Version 1.0|Fest: Version 2026-01-01', 'Version im Block: früherer Stand folgt GitHub, Release und eigene Version bleiben fest (' + shown + ')');
+        const standVersions = (await savedBlocks(page)).map((b) => b.data.version).join('|');
+        check(standVersions === '2027-01-01|1.0|2026-01-01', 'die gespeicherte Auswahl bleibt unverändert');
+        await page.close();
+
         page = await openEditor(browser, base, 'type=post&blocks=0');
         const without = await blockChoices(page);
         check(!without.panel.includes('download') && !without.panel.includes('form'), 'ohne Tool-Skripte bietet die Blockauswahl Download/Formular nicht an');

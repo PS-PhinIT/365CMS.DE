@@ -32,6 +32,7 @@ if (!defined('ABSPATH')) {
                 <?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?>
                     <span class="cms-dl__size"><?php echo esc_html((string) $dl['size_label']); ?></span>
                 <?php endif; ?>
+                <?php echo DownloadRenderer::sourceLine($dl, 'span'); // Quelle bei GitHub, escaped ?>
             </span>
         </span>
         <?php if ($dl['locked']) : ?>

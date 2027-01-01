@@ -68,6 +68,9 @@ final class DownloadSettings
         'count_staff' => false,
         'bot_filter' => true,
         'stats_retention_days' => 90,
+        // 4.5.3: Bilder in Listen und Blöcken; Berichte der GitHub-Abgleiche (0 = unbegrenzt)
+        'show_card_images' => false,
+        'source_run_retention_days' => 90,
         'property_fields' => [],
     ];
 
@@ -78,12 +81,14 @@ final class DownloadSettings
         'max_size_mb' => [1, 4096],
         'dedupe_window_minutes' => [0, 1440],
         'stats_retention_days' => [7, 3650],
+        'source_run_retention_days' => [0, 3650],
     ];
 
     private const BOOL_KEYS = [
         'page_enabled',
         'show_search', 'show_category_overview', 'show_external_notice', 'show_nav_link',
         'rate_limit_enabled', 'count_staff', 'bot_filter',
+        'show_card_images',
     ];
 
     private const TEXT_LIMITS = [

@@ -624,7 +624,9 @@
                 });
                 versionSelect.value = this.data.version;
                 if (versionSelect.value !== this.data.version) {
-                    versionSelect.appendChild(new Option('Fest: Version ' + this.data.version, this.data.version));
+                    // Ein Stand aus GitHub ist nicht fest: Der Abgleich schreibt die Version fort, der Block folgt ihr.
+                    var follows = single && single.moving && /^\d{4}-\d{2}-\d{2}(?:-\d{1,3})?$/.test(this.data.version);
+                    versionSelect.appendChild(new Option((follows ? 'Folgt dem Stand bei GitHub, gewählt war ' : 'Fest: Version ') + this.data.version, this.data.version));
                     versionSelect.value = this.data.version;
                 }
                 versionSelect.disabled = this.data.downloadIds.length !== 1;

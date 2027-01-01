@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -28,6 +28,7 @@ where the data lives; comment IP retention is configured on this page.
 | Abgelaufene E-Mail-Bestätigungen (offene E-Mail-Änderungen `pending_email*` und Bestätigungs-Links `email_verification_token`/`_expires` im Benutzerkonto; seit 4.3.6) | `email_tokens` | 1 Tag nach Ablauf des Links | Löschen; der Bestätigungsstatus `email_verified_at` bleibt | Filter (mindestens 1 Tag) |
 | Suchbegriff-Statistik | `search_terms` | 365 Tage | Löschen | Suchindex → Einstellungen |
 | Download-Abrufe (Rohdaten) | `downloads.events` | 90 Tage | Löschen | Downloads → Einstellungen |
+| Berichte der GitHub-Abgleiche (4.5.3) | `downloads.source_runs` | 90 Tage (0 = nie) | Löschen; Verbindungen und Downloads bleiben | Downloads → Einstellungen |
 | Formulareingänge | `forms.submissions` | 365 Tage (je Formular änderbar) | Löschen samt Dateien | Formulare → Einstellungen |
 | Papierkorb | `trash` | 30 Tage | Endgültig löschen (verwendete Medien bleiben) | Papierkorb |
 | Kommentar-IP-Adressen | `comment_ips` | nie | Kürzen (letzter Block 0) oder entfernen | diese Seite |

@@ -20,6 +20,9 @@ namespace CMS\Services\Downloads;
 use CMS\Logger;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
+use CMS\Services\Downloads\Github\GithubTree;
+use CMS\Services\Downloads\Github\SourceRepository;
+use CMS\Services\Downloads\Github\TargetReader;
 use CMS\ThemeManager;
 
 if (!defined('ABSPATH')) {
@@ -52,6 +55,7 @@ final class DownloadRenderer
     private bool $assetsNeeded = false;
     private bool $stylesPrinted = false;
     private bool $scriptPrinted = false;
+    private bool $galleryShown = false;
 
     public static function getInstance(): self
     {
@@ -196,7 +200,7 @@ final class DownloadRenderer
             return $mode === 'preview' ? $this->notice(\CMS\Services\TranslationService::forRequest('downloads.block.service_unavailable'), 'warning') : '';
         }
 
-        $items = FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $service->getMany($block['downloadIds']), self::contentLocale());
+        $items = self::withOrigins(FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $service->getMany($block['downloadIds']), self::contentLocale()));
         $properties = $items !== [] ? $service->repository()->propertyValuesForItems(array_keys($items)) : [];
         $models = [];
         $warnings = [];
@@ -340,6 +344,82 @@ final class DownloadRenderer
     }
 
     /**
+     * Herkunft verbundener Downloads (4.5.3) in einer Abfrage für alle; ohne Verbindung auf der Website entfällt sie.
+     *
+     * @param array<int,array<string,mixed>> $items Downloads nach Nummer
+     * @return array<int,array<string,mixed>> mit `github_origin`, siehe SourceRepository::origins()
+     */
+    public static function withOrigins(array $items): array
+    {
+        if ($items === [] || !SourceRepository::isUsed()) {
+            return $items;
+        }
+        try {
+            $origins = (new SourceRepository())->origins(array_keys($items));
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('downloads')->error('Herkunft der Downloads konnte nicht gelesen werden.', ['exception' => $e::class, 'message' => $e->getMessage()]);
+
+            return $items;
+        }
+        foreach ($origins as $id => $origin) {
+            $items[$id]['github_origin'] = $origin;
+        }
+
+        return $items;
+    }
+
+    /**
+     * Änderungen einer Version als Text. Ohne Zugriff verschwinden daraus Adressen bei GitHub und der Name des verbundenen Repositorys:
+     * Release-Texte nennen dort meist das Ziel des geschützten Downloads (S454-18).
+     *
+     * @param array<string,mixed> $item aus withOrigins()
+     */
+    public static function changelogText(array $item, string $changelog, bool $locked): string
+    {
+        $text = trim(\CMS\PlainText::stripTags($changelog));
+        $name = (string) ($item['github_origin']['name'] ?? '');
+        if (!$locked || $name === '') {
+            return $text;
+        }
+
+        return (string) preg_replace(['~(?:https?://)?(?:[a-z0-9-]+\.)*github(?:usercontent)?\.com/[^\s)>\]]*~i', '~(?<![\w.-])' . preg_quote($name, '~') . '(?![\w-])~i'], '…', $text);
+    }
+
+    /**
+     * Art eines Downloads aus GitHub: Ordner, Projekt oder die Endung der Datei.
+     *
+     * @param array{kind:string,path:string} $origin
+     * @return array{label:string,group:string}
+     */
+    private static function originType(array $origin): array
+    {
+        $text = static fn (string $key): string => \CMS\Services\TranslationService::forRequest('downloads.type.' . $key);
+        if ($origin['kind'] !== GithubTree::FILE) {
+            return $origin['kind'] === TargetReader::REPOSITORY ? ['label' => $text('project'), 'group' => 'project'] : ['label' => $text('folder'), 'group' => 'folder'];
+        }
+        $ext = strtolower(pathinfo($origin['path'], PATHINFO_EXTENSION));
+
+        return preg_match('/^[a-z0-9]{1,10}$/', $ext) === 1 ? ['label' => strtoupper($ext), 'group' => DownloadSettings::fileTypeGroup($ext)] : ['label' => $text('file'), 'group' => 'file'];
+    }
+
+    /**
+     * Zeile „Quelle: GitHub, besitzer/repository“ mit normalem Link (D45-79); leer ohne Quelle oder ohne Zugriff.
+     *
+     * @param array<string,mixed> $dl View-Modell
+     */
+    public static function sourceLine(array $dl, string $tag = 'p'): string
+    {
+        $source = is_array($dl['source'] ?? null) ? $dl['source'] : [];
+        if (($source['url'] ?? '') === '') {
+            return '';
+        }
+        $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        $link = '<a class="cms-dl__link" href="' . $e((string) $source['url']) . '">' . $e((string) $source['name']) . '</a>';
+
+        return "<{$tag} class=\"cms-dl__source\">" . str_replace('%s', $link, $e(\CMS\Services\TranslationService::forRequest('downloads.meta.source'))) . "</{$tag}>";
+    }
+
+    /**
      * View-Modell für Partials und Frontend-Seiten (alle Werte roh; Escaping im Template).
      *
      * @param array<string,mixed> $item
@@ -368,6 +448,10 @@ final class DownloadRenderer
         $releaseDate = (string) ($version['release_date'] ?? '');
         $createdAt = strtotime((string) ($item['created_at'] ?? '')) ?: 0;
         $isNew = $createdAt > 0 && $createdAt >= time() - self::NEW_DAYS * 86400;
+        // Herkunft nur, solange die gezeigte Version in das verbundene Repository führt (4.5.3).
+        $origin = is_array($item['github_origin'] ?? null) && $isExternal && SourceRepository::leadsTo((string) $version['external_url'], (string) $item['github_origin']['name']) ? $item['github_origin'] : null;
+        $originType = $origin !== null ? self::originType($origin) : null;
+        $isNew = $isNew && $origin === null;
         $updatedLabel = self::formatDate($releaseDate !== '' ? $releaseDate : (string) ($item['updated_at'] ?? ''), $lang);
 
         $properties = [];
@@ -389,9 +473,15 @@ final class DownloadRenderer
             ];
         }
 
+        // Download-Bild, sonst Kategoriebild; ohne beides zeigen die Vorlagen das Symbol des Dateityps (4.5.3).
+        $coverUrl = self::coverUrl((string) ($item['cover_media'] ?? ''));
+        $imageUrl = $coverUrl !== '' ? $coverUrl : self::coverUrl((string) ($item['category_image'] ?? ''));
+        $coverTexts = $coverUrl !== '' ? DownloadImageService::coverTexts($item) : ['alt' => [], 'decorative' => true];
+        $imageAlt = DownloadImageService::localizedText($coverTexts['decorative'] ? [] : $coverTexts['alt'], $locale);
+
         $hasPage = DownloadPage::isEnabled();
         $fileUrl = $locked ? '' : self::fileUrl($slug, $pinned ? $versionNumber : '');
-        $changelog = trim(\CMS\PlainText::stripTags((string) ($version['changelog'] ?? '')));
+        $changelog = self::changelogText($item, (string) ($version['changelog'] ?? ''), $locked);
         $buttonLabel = (string) ($options['buttonLabel'] ?? '') !== ''
             ? (string) $options['buttonLabel']
             : ($isExternal ? \CMS\Services\TranslationService::forRequest('downloads.button.external') : \CMS\Services\TranslationService::forRequest('downloads.button.download'));
@@ -411,14 +501,18 @@ final class DownloadRenderer
             'category' => (string) ($item['category_name'] ?? ''),
             'category_url' => $hasPage && (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $locale) : '',
             'ext' => $ext,
-            'ext_label' => $isExternal ? \CMS\Services\TranslationService::forRequest('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file'),
-            'file_group' => DownloadSettings::fileTypeGroup($ext),
+            'ext_label' => $originType !== null ? $originType['label'] : ($isExternal ? \CMS\Services\TranslationService::forRequest('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file')),
+            'file_group' => $originType !== null ? $originType['group'] : DownloadSettings::fileTypeGroup($ext),
             'file_name' => $fileName,
             'is_external' => $isExternal,
             'version' => $versionNumber,
             'version_pinned' => $pinned,
             'release_date' => $releaseDate,
             'release_date_label' => self::formatDate($releaseDate, $lang),
+            // 4.5.3: Datum für die Meta-Zeile; Downloads aus GitHub sagen „Aktualisiert am“.
+            'date_text' => $origin !== null && $releaseDate !== '' ? sprintf(\CMS\Services\TranslationService::forRequest('downloads.badge.updated'), $updatedLabel) : self::formatDate($releaseDate, $lang),
+            // 4.5.3: Name und Link der Quelle nur mit Zugriff (S454-18), sonst null.
+            'source' => $origin !== null && !$locked ? ['name' => (string) $origin['name'], 'url' => (string) $origin['url']] : null,
             'size' => $size,
             'size_label' => $sizeLabel,
             'count' => (int) ($item['download_count'] ?? 0),
@@ -431,7 +525,13 @@ final class DownloadRenderer
             'author' => (string) ($item['author_name'] ?? ''),
             'is_signed' => !empty($item['is_signed']),
             'signature_info' => (string) ($item['signature_info'] ?? ''),
-            'cover_url' => self::coverUrl((string) ($item['cover_media'] ?? '')),
+            'cover_url' => $coverUrl,
+            // 4.5.3: Bild nach der Rangfolge; `show_image` gilt für Karten und die Übersicht („Bilder auf Karten“).
+            'image_url' => $imageUrl,
+            'image_alt' => $imageAlt['text'],
+            'image_alt_lang' => $imageAlt['lang'],
+            'show_image' => $imageUrl !== '' && DownloadSettings::getInstance()->bool('show_card_images'),
+            'screenshots' => self::screenshotModels((array) ($item['screenshots'] ?? []), $locale),
             'external_links' => (array) ($item['external_links'] ?? []),
             'properties' => $properties,
             'url' => $fileUrl,
@@ -490,6 +590,97 @@ final class DownloadRenderer
         return rtrim($cut) . '…';
     }
 
+    /**
+     * Screenshots für die Galerie. Die Einzelseite gibt sie als `$item['screenshots']` mit; Karten und Blöcke haben keine.
+     *
+     * @param array<int,array<string,mixed>> $screenshots aus DownloadImageService::screenshots()
+     * @return list<array{url:string,width:int,height:int,alt:string,alt_lang:string,caption:string,caption_lang:string,decorative:bool}>
+     */
+    public static function screenshotModels(array $screenshots, string $locale): array
+    {
+        $models = [];
+        foreach ($screenshots as $shot) {
+            $url = self::coverUrl((string) ($shot['path'] ?? ''));
+            if ($url === '') {
+                continue;
+            }
+            $decorative = !empty($shot['is_decorative']);
+            $alt = DownloadImageService::localizedText($decorative ? [] : (array) ($shot['texts']['alt'] ?? []), $locale);
+            $caption = DownloadImageService::localizedText((array) ($shot['texts']['caption'] ?? []), $locale);
+            $models[] = [
+                'url' => $url,
+                'width' => (int) ($shot['width'] ?? 0),
+                'height' => (int) ($shot['height'] ?? 0),
+                'alt' => $alt['text'],
+                'alt_lang' => $alt['lang'],
+                'caption' => $caption['text'],
+                'caption_lang' => $caption['lang'],
+                'decorative' => $decorative,
+            ];
+        }
+
+        return $models;
+    }
+
+    /**
+     * Galerie der Screenshots. Ohne JavaScript führt jede Vorschau zum großen Bild; mit JavaScript öffnet sie
+     * `photoswipe-init.js`. Eigene Seitenvorlagen können sie mit `DownloadRenderer::gallery($download['screenshots'])` ausgeben.
+     *
+     * @param list<array<string,mixed>> $screenshots `screenshots` des View-Modells
+     */
+    public static function gallery(array $screenshots): string
+    {
+        if ($screenshots === []) {
+            return '';
+        }
+        self::getInstance()->galleryShown = true;
+        $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        $text = static fn (string $key): string => \CMS\Services\TranslationService::forRequest('downloads.gallery.' . $key);
+        $total = count($screenshots);
+        // `no-lightbox`: Die Galerie des Seiteninhalts übernimmt diese Bilder nicht ein zweites Mal.
+        $html = '<section class="cms-dl-single__screenshots" aria-labelledby="cms-dl-screenshots-title">'
+            . '<h2 id="cms-dl-screenshots-title">' . $e($text('title')) . '</h2>'
+            . '<ul class="cms-dl-gallery no-lightbox" role="list" data-photoswipe-group data-pswp-label="' . $e($text('title')) . '">';
+        foreach ($screenshots as $index => $shot) {
+            $size = (int) $shot['width'] > 0 && (int) $shot['height'] > 0;
+            $alt = (string) $shot['alt'];
+            $caption = (string) $shot['caption'];
+            $html .= '<li><figure class="cms-dl-gallery__item"><a class="cms-dl-gallery__link" href="' . $e((string) $shot['url']) . '"'
+                . ($size ? ' data-pswp-width="' . (int) $shot['width'] . '" data-pswp-height="' . (int) $shot['height'] . '"' : '')
+                // Ohne Alternativtext hätte der Link keinen Namen.
+                . ($alt === '' ? ' aria-label="' . $e(sprintf($text('enlarge'), $index + 1, $total)) . '"' : '') . '>'
+                . '<img src="' . $e((string) $shot['url']) . '" alt="' . $e($alt) . '"' . ((string) $shot['alt_lang'] !== '' ? ' lang="' . $e((string) $shot['alt_lang']) . '"' : '')
+                . ($size ? ' width="' . (int) $shot['width'] . '" height="' . (int) $shot['height'] . '"' : '') . ' loading="lazy" decoding="async"></a>'
+                . ($caption !== '' ? '<figcaption' . ((string) $shot['caption_lang'] !== '' ? ' lang="' . $e((string) $shot['caption_lang']) . '"' : '') . '>' . $e($caption) . '</figcaption>' : '')
+                . '</figure></li>';
+        }
+
+        return $html . '</ul></section>';
+    }
+
+    /** Steht auf dieser Seite eine Galerie? Danach lädt der Bootstrap PhotoSwipe auch auf der Einzelseite. */
+    public static function hasGallery(): bool
+    {
+        return self::$instance !== null && self::$instance->galleryShown;
+    }
+
+    /**
+     * Bild einer Karte oder Übersichtszeile, sonst das Symbol des Dateityps.
+     *
+     * @param array<string,mixed> $dl View-Modell
+     */
+    public static function thumbnail(array $dl): string
+    {
+        $e = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+        if (!empty($dl['show_image']) && (string) ($dl['image_url'] ?? '') !== '') {
+            return '<img class="cms-dl__thumb no-lightbox" src="' . $e((string) $dl['image_url']) . '" alt="' . $e((string) ($dl['image_alt'] ?? '')) . '"'
+                . ((string) ($dl['image_alt_lang'] ?? '') !== '' ? ' lang="' . $e((string) $dl['image_alt_lang']) . '"' : '') . ' loading="lazy" decoding="async">';
+        }
+
+        return '<span class="cms-dl__icon cms-dl__icon--' . $e((string) $dl['file_group']) . '">' . self::iconSvg((string) $dl['file_group'])
+            . '<span class="cms-dl__type">' . $e((string) $dl['ext_label']) . '</span></span>';
+    }
+
     public static function coverUrl(string $cover): string
     {
         if ($cover === '') {
@@ -509,6 +700,8 @@ final class DownloadRenderer
         $path = match ($group) {
             'archive' => '<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/><path d="M10 5h1M10 8h1M10 11h1M10 14h1v2h-1z"/>',
             'link' => '<path d="M9 15l6 -6"/><path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464"/><path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463"/>',
+            'folder' => '<path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2"/>',
+            'project' => '<path d="M7 8l-4 4l4 4"/><path d="M17 8l4 4l-4 4"/><path d="M14 4l-4 16"/>',
             'image' => '<path d="M15 8h.01"/><path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"/><path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/>',
             'download' => '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>',
             'audio' => '<path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/><path d="M9 17v-13h10v13"/><path d="M9 8h10"/>',

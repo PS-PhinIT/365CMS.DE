@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: DSGVO-Anfragen (Auskunft & Löschung)
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 > **Route:** `/admin/data-requests` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_data_requests` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -18,7 +18,7 @@ Both use a 30-day deadline with a warning 7 days before it expires. Members can 
 
 | Weg | Ergebnis |
 |---|---|
-| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte), Sitzungen (IP, Browser, Zeitpunkte), Arbeitsfassungen (seit 4.5.0: Typ und Nummer des Inhalts, Sprache, Status und Zeitpunkte, ohne den Text), angelegte oder geänderte Downloads und ihre Versionen (seit 4.5.0), Notizen, Aufgaben, Erwähnungen, Freigabe-Entscheidungen und Release-Pakete (seit 4.5.1, von fremden Notizen nur die Angaben, nicht der Text) und KI-Nutzung (Kontingent-Zähler je Zeitraum), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
+| Mitglied → `/member/privacy` → „Daten exportieren“ (`privacy_export`) | Sofortiger JSON-Download (`member-export-<id>.json`) über `MemberService::exportUserData()`: keine Admin-Bearbeitung nötig. Enthält Konto, Profilfelder und Einstellungen, über `UserDataExporter` Kommentare, Favoriten, Benachrichtigungen, Nachrichten, Bestellungen, Abos, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys (Name, Zeitpunkte), Sitzungen (IP, Browser, Zeitpunkte), Arbeitsfassungen (seit 4.5.0: Typ und Nummer des Inhalts, Sprache, Status und Zeitpunkte, ohne den Text), angelegte oder geänderte Downloads und ihre Versionen (seit 4.5.0), hinzugefügte Screenshots, eigene Verbindungen zu GitHub und gestartete Abgleiche (seit 4.5.3), Notizen, Aufgaben, Erwähnungen, Freigabe-Entscheidungen und Release-Pakete (seit 4.5.1, von fremden Notizen nur die Angaben, nicht der Text) und KI-Nutzung (Kontingent-Zähler je Zeitraum), dazu die Bereiche, die sich über `cms_member_export_data` anmelden (Rechnungen, Newsletter, Formulare, Community) |
 | Mitglied → `/member/privacy` → „Konto löschen“ (`privacy_delete_request`) | Datensatz in `cms_privacy_requests` (`type = deletion`, `execute_after = jetzt + 30 Tage`) |
 | Anfrage per E-Mail, Post oder Telefon | *Anfrage erfassen* (seit 4.4.4): Art, E-Mail-Adresse, Name und Eingangsdatum. Die Frist zählt ab dem Eingang. Gehört die Adresse zu einem Konto, wird der Antrag damit verknüpft |
 

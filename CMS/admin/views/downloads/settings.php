@@ -70,6 +70,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
             </div>
             <div class="col-md-4"><?= $dlNum('per_page', 'downloads.admin.set_per_page', 6, 120) ?></div>
             <div class="col-md-4 pt-md-4"><?= $dlSwitch('show_search', 'downloads.admin.set_show_search') ?><?= $dlSwitch('show_category_overview', 'downloads.admin.set_show_categories') ?></div>
+            <div class="col-12"><label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="settings[show_card_images]" value="1"<?= $dlC('show_card_images') ?> aria-describedby="dlSetCardImagesHint"><span class="form-check-label"><?= $dlT('downloads.admin.set_card_images') ?></span></label><div class="form-hint" id="dlSetCardImagesHint"><?= $dlT('downloads.admin.set_card_images_hint') ?></div></div>
             <div class="col-md-6"><?= $dlText('archive_title', 'downloads.admin.set_archive_title') ?></div>
             <div class="col-md-6"><?= $dlText('archive_title_en', 'downloads.admin.set_archive_title_en') ?></div>
             <div class="col-md-6"><label class="form-label" for="dlSetDesc"><?= $dlT('downloads.admin.set_archive_description') ?></label><textarea class="form-control" id="dlSetDesc" name="settings[archive_description]" rows="2" maxlength="2000"><?= $dlE($dlV('archive_description')) ?></textarea></div>
@@ -139,6 +140,7 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
         <div class="card-body row g-3">
             <div class="col-md-4"><?= $dlNum('dedupe_window_minutes', 'downloads.admin.set_dedupe', 0, 1440, 'downloads.admin.unit_minutes') ?></div>
             <div class="col-md-4"><?= $dlNum('stats_retention_days', 'downloads.admin.set_retention', 7, 3650, 'downloads.admin.unit_days') ?></div>
+            <div class="col-md-4"><?= $dlNum('source_run_retention_days', 'downloads.admin.set_source_runs', 0, 3650, 'downloads.admin.unit_days') ?><div class="form-hint"><?= $dlT('downloads.admin.set_source_runs_hint') ?></div></div>
             <div class="col-md-4 pt-md-4"><?= $dlSwitch('bot_filter', 'downloads.admin.set_bot_filter') ?><?= $dlSwitch('count_staff', 'downloads.admin.set_count_staff') ?></div>
             <div class="col-12"><div class="form-hint"><?= $dlT('downloads.admin.set_counting_hint') ?></div></div>
         </div>

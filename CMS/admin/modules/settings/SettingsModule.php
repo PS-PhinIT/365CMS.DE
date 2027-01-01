@@ -66,6 +66,8 @@ class SettingsModule
         ['table' => 'downloads_items', 'column' => 'summary'],
         ['table' => 'downloads_items', 'column' => 'description'],
         ['table' => 'downloads_items', 'column' => 'cover_media'],
+        ['table' => 'downloads_images', 'column' => 'path'],
+        ['table' => 'downloads_terms', 'column' => 'image_media'],
         ['table' => 'downloads_items', 'column' => 'external_links'],
         ['table' => 'kb_entries', 'column' => 'excerpt'],
         ['table' => 'kb_entries', 'column' => 'content'],

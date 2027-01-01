@@ -4,6 +4,9 @@
  * Scannt alle Bilder in .post-content, .page-content und [data-photoswipe]
  * und aktiviert die PhotoSwipe-Lightbox für Klick-Events.
  *
+ * Seit 4.5.3 ist jedes Element mit `data-photoswipe-group` eine eigene Galerie aus Links auf große Bilder, mit sichtbarer
+ * Bildunterschrift (`figcaption`). Der Container trägt zusätzlich `no-lightbox`, damit der Seiteninhalt die Bilder nicht doppelt zeigt.
+ *
  * Einbindung (im Theme-Footer):
  *   <link rel="stylesheet" href="/assets/photoswipe/photoswipe.css">
  *   <script type="module" src="/assets/js/photoswipe-init.js"></script>
@@ -28,7 +31,10 @@
         .filter(container => !container.parentElement || !container.parentElement.closest('.post-content, .page-content, [data-photoswipe]'));
     const isLightboxImage = img => !img.closest('.no-lightbox') && (!img.closest('a') || img.closest('a[data-pswp-src]') !== null);
     const galleries = containers.filter(container => Array.from(container.querySelectorAll('img')).some(isLightboxImage));
-    if (galleries.length === 0) return;
+    // PhotoSwipe zeichnet den rechten Pfeil mit <use>; das entfernt die Prüfung des HTML (Trusted Types), der Knopf blieb ohne Zeichen.
+    const arrowNext = '<svg aria-hidden="true" class="pswp__icn" viewBox="0 0 60 60" width="60" height="60"><path d="M29 43l-3 3-16-16 16-16 3 3-13 13 13 13z"></path></svg>';
+    const groups = Array.from(document.querySelectorAll('[data-photoswipe-group]')).filter(group => group.querySelector('a[href] img'));
+    if (galleries.length === 0 && groups.length === 0) return;
 
     // Release-Prüfung 4.1.0 (PERF, cwv:2): Stylesheet nur bei Bedarf nachladen, falls der Server es nicht schon ausgibt.
     if (!document.querySelector('link[rel="stylesheet"][href*="photoswipe.css"]')) {
@@ -82,9 +88,86 @@
             gallery: container,
             children: 'a[data-pswp-src]',
             pswpModule: loadPhotoSwipeCore,
+            arrowNextSVG: arrowNext,
             bgOpacity: 0.9,
             padding: { top: 20, bottom: 20, left: 20, right: 20 },
             showHideAnimationType: 'zoom'
+        });
+
+        lightbox.init();
+    });
+
+    // 4.5.3: eigene Galerien (Screenshots auf der Einzelseite eines Downloads).
+    const english = (document.documentElement.lang || '').toLowerCase().startsWith('en');
+    const words = english
+        ? { close: 'Close (Esc)', zoom: 'Zoom (z)', previous: 'Previous image', next: 'Next image', error: 'The image cannot be loaded.', position: 'Image %1 of %2', gallery: 'Images' }
+        : { close: 'Schließen (Esc)', zoom: 'Vergrößern (z)', previous: 'Vorheriges Bild', next: 'Nächstes Bild', error: 'Das Bild lässt sich nicht laden.', position: 'Bild %1 von %2', gallery: 'Bilder' };
+
+    groups.forEach(group => {
+        const lightbox = new PhotoSwipeLightbox({
+            gallery: group,
+            children: 'a[href]',
+            pswpModule: loadPhotoSwipeCore,
+            arrowNextSVG: arrowNext,
+            bgOpacity: 0.9,
+            // Unten bleibt Platz für die Bildunterschrift.
+            padding: { top: 56, bottom: 96, left: 20, right: 20 },
+            closeTitle: words.close,
+            zoomTitle: words.zoom,
+            arrowPrevTitle: words.previous,
+            arrowNextTitle: words.next,
+            errorMsg: words.error,
+            // Den Fokus setzt `destroy` unten: auf die Vorschau des zuletzt gezeigten Bildes.
+            returnFocus: false,
+            showHideAnimationType: 'zoom'
+        });
+
+        // Nach „Bild ersetzen“ in der Medienverwaltung stimmen die gespeicherten Maße nicht mehr; das geladene Bild kennt die echten.
+        lightbox.addFilter('domItemData', (itemData, element, link) => {
+            const image = link.querySelector('img');
+            itemData.w = (image && image.naturalWidth) || Number(link.dataset.pswpWidth) || 1200;
+            itemData.h = (image && image.naturalHeight) || Number(link.dataset.pswpHeight) || 800;
+            itemData.width = itemData.w;
+            itemData.height = itemData.h;
+            return itemData;
+        });
+
+        lightbox.on('uiRegister', () => {
+            const pswp = lightbox.pswp;
+            pswp.element.setAttribute('aria-label', group.dataset.pswpLabel || words.gallery);
+            pswp.ui.registerElement({
+                name: 'cms-caption',
+                order: 9,
+                isButton: false,
+                appendTo: 'root',
+                onInit: element => {
+                    element.setAttribute('aria-live', 'polite');
+                    const spoken = document.createElement('span');
+                    spoken.className = 'pswp__cms-caption-position';
+                    const visible = document.createElement('span');
+                    visible.className = 'pswp__cms-caption-text';
+                    element.append(spoken, visible);
+                    const update = () => {
+                        const link = pswp.currSlide && pswp.currSlide.data.element;
+                        const figure = link ? link.closest('figure') : null;
+                        const source = figure ? figure.querySelector('figcaption') : null;
+                        const image = link ? link.querySelector('img') : null;
+                        const alt = image ? (image.getAttribute('alt') || '').trim() : '';
+                        spoken.textContent = words.position.replace('%1', String(pswp.currIndex + 1)).replace('%2', String(pswp.getNumItems())) + (alt !== '' ? ': ' + alt : '') + '. ';
+                        visible.textContent = source ? source.textContent : '';
+                        visible.lang = source ? source.lang : '';
+                        visible.hidden = visible.textContent === '';
+                    };
+                    pswp.on('change', update);
+                    update();
+                }
+            });
+            pswp.on('destroy', () => {
+                const link = pswp.currSlide && pswp.currSlide.data.element;
+                if (link) {
+                    link.focus();
+                }
+            });
         });
 
         lightbox.init();

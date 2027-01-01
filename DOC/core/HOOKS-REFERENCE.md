@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -227,6 +227,13 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_after_download_save` | Action | `int $id`, `array $item` | nach dem Speichern eines Downloads |
 | `cms_download_trashed` | Action | `int $id` | Download in den Papierkorb verschoben |
 | `download_deleted` | Action | `int $id` | Download endgültig gelöscht (Name wie im früheren Plugin) |
+| `cms_download_category_saved` | Action | `int $id` | nach dem Speichern einer Download-Kategorie, auch wenn sich nur ihr Bild geändert hat. Seit 4.5.3 |
+| `cms_download_category_deleted` | Action | `int $id` | Download-Kategorie gelöscht. Seit 4.5.3 |
+| `cms_download_source_connected` | Action | `int $sourceId`, `array $source` | Kategorie oder Projekt mit GitHub verbunden. `$source` ist die gespeicherte Verbindung (`id`, `category_id`, `name` als `besitzer/repository`, `branch`, `kind`, `sub_path`, `settings`, …). Seit 4.5.3 |
+| `cms_download_source_synced` | Action | `int $sourceId`, `array $report` | nach jedem Lauf des Abgleichs, auch nach einem fehlgeschlagenen. `$report`: `run_id`, `result` (`success`, `partial`, `question` oder der Grund des Fehlers), `counts`, `details` (je Zeile `type` und die betroffene Datei). Seit 4.5.3 |
+| `cms_download_source_entry_created` | Action | `int $downloadId`, `int $sourceId`, `array $context` (wie beim Filter `cms_download_source_entry_input`) | ein Eintrag ist aus GitHub entstanden, nach dem Commit und nach `cms_after_download_save`. Seit 4.5.3 |
+| `cms_download_source_entry_archived` | Action | `int $downloadId`, `int $sourceId` | der Abgleich hat einen Download archiviert, weil sein Ziel bei GitHub fehlt. Seit 4.5.3 |
+| `cms_download_source_entry_input` | Filter | `array $input`, `array $context` (`source_id`, `repository`, `branch`, `kind`, `path`, `url`, `version`) | Felder eines neuen Downloads aus GitHub vor der üblichen Prüfung: `title`, `slug`, `summary`, `license`, `tags`, `category_id`, je nach Verbindung der Zugriff. Kategorie und Status legt immer die Verbindung fest. Geänderte Werte zählen als eigene Änderung, der Abgleich überschreibt sie nicht. Seit 4.5.3 |
 | `cms_download_page_changed` | Action | `bool $enabled`, `string $visibility` (`public`, `members`) | Schalter oder Sichtbarkeit der öffentlichen Download-Seite geändert. Der Core leert darauf Seiten-Cache, Feeds und Sitemaps und prüft eigene Links neu. Seit 4.5.2 |
 | `cms_download_access` | Filter | `string $state`, `array $item`, `?object $user` | Zugriffsentscheidung; erlaubt sind nur `granted`, `login`, `role`, `membership` (sonst gilt der ursprüngliche Wert) |
 | `cms_knowledgebase_entry_saved` | Action | `int $id` | Knowledgebase-Eintrag angelegt, gespeichert oder aus dem Papierkorb geholt |

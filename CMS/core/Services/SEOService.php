@@ -144,6 +144,12 @@ class SEOService
         $this->registerRequestMetaHooks();
     }
 
+    /** Bild für die Teilen-Vorschau, wenn der Inhalt selbst keines nennt; Titel, Beschreibung und Schema bleiben (4.5.3). */
+    public function setRequestImage(string $url): void
+    {
+        $this->metaService->setRequestImage($url);
+    }
+
     public function setTitle(string $title): void
     {
         $this->setRequestMeta(['title' => $title]);

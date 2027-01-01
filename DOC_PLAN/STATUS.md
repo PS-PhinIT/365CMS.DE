@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.1 | **Paket:** 4.5.2 (Schema v33) | **Als Nächstes:** 4.5.3 (Bilder für Downloads, Abgleich mit GitHub)
+> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.2 (Schema v33) | **Paket:** 4.5.3 (Schema v34) | **Als Nächstes:** 4.5.4 (Listenansichten, Barrierefreiheit, fremde Ansicht)
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -26,6 +26,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 4.5.0 | ✅ in 4.5.0 ausgeliefert (31.12.2026), Schema v31: Arbeitsfassung für Beiträge, Seiten, eigene Einträge, Wissensdatenbank und Sprachfassungen mit Vorschau und Freigabe, Freigabepflicht, Befehlspalette, Warnung bei `*_en`; dazu Voreinstellungen für den Block-Editor ([v4/4.5-README.md](v4/4.5-README.md)) | Kleine Funde aus dem Audit in 4.5.1 behoben |
 | Release 4.5.1 | ✅ in 4.5.1 ausgeliefert (01.01.2027), Schema v32: Notizen und Aufgaben, mehrstufige Freigabe, Arbeitsseite, Release-Pakete; dazu Broken Link Checker, Mehrfachauswahl, Newsletter aus Beiträgen, Schutz eigener Dateien beim Update ([v4/4.5-README.md](v4/4.5-README.md)) | 4.5.2 |
 | Release 4.5.2 | ✅ in 4.5.2 ausgeliefert (01.01.2027), Schema v33: Download-Seite schaltbar, Upload-Seite mit Eingang, Seite „Cookies und Dienste“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-452)) | 4.5.3 |
+| Release 4.5.3 | ✅ in 4.5.3 ausgeliefert (01.01.2027), Schema v34: Bilder für Downloads, Abgleich mit öffentlichen Repositorys auf GitHub ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453)) | 4.5.4 |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
@@ -175,13 +176,21 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] 4.5.1: Rückfrage vor dem Löschen auch ohne JavaScript bei Feed-Quellen, Feed-Artikeln, Benutzern und Kommentaren (ältere Sammelaktionen).
 - [ ] Broken Link Checker: Forum als Quelle und Ziel aufnehmen (später).
 - [x] Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Seite für Menülinks auf englischen Übersichtsseiten: Der Kern ist seit 4.5.0 korrigiert. Nachmessung am 01.01.2027 mit eigenem Theme und Plugins auf Blog, Startseite, Schlagwort, Seite, Suche und Downloads: keine Abfrage je Menülink. Auch mit 4.4.6 ließ es sich dort nicht nachstellen.
-- [ ] Vor dem Bau von 4.5.3 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
+- [x] Vor dem Bau von 4.5.3 das Verhalten von GitHub messen; was offenblieb, steht dabei ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen), 01.01.2027).
 - [x] 4.5.2: Öffentliche Download-Seite ausschaltbar oder nur für Angemeldete (V45-DL, ausgeliefert 01.01.2027).
 - [x] 4.5.2: Öffentliche Upload-Seite mit vier Zugängen, Einladungen und Seite „Eingegangene Dateien“ (V45-UP, ausgeliefert 01.01.2027).
 - [x] 4.5.2: Seite „Cookies und Dienste“ unter `/cookies` statt `/cookie-einstellungen`, auch ohne Banner mit Angaben (V45-COOKIE, ausgeliefert 01.01.2027).
 - [x] 4.5.2: Abnahme Z10 und Auslieferung (01.01.2027).
 - [ ] `Router::redirect()` lässt bei einer Installation im Unterordner den Ordner weg (A45-2-05; der Aufbau ist laut Dokumentation nicht unterstützt).
-- [ ] 4.5.3 und 4.5.4: Bilder und Abgleich mit GitHub, danach Listenansichten, Barrierefreiheit und fremde Ansicht.
+- [x] 4.5.3: Bilder für Downloads, Kategorien und Karten (V45-BILD), gebaut und gegengeprüft (01.01.2027).
+- [x] 4.5.3: Abgleich mit öffentlichen Repositorys auf GitHub (V45-GH), gebaut und gegengeprüft (01.01.2027).
+- [x] 4.5.3: Audit-Läufe Z1 bis Z8 ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453), 01.01.2027).
+- [x] 4.5.3: Läufe Z9 und Z10, Auslieferung (01.01.2027).
+- [x] 4.5.3: Abruf gegen das echte GitHub geprüft (01.01.2027). Umbenennung, erreichte Grenzen und ein eigener Zugangsschlüssel sind dort nicht geprüft.
+- [x] 4.5.3: Zwei Installationen mit verschiedenem Präfix in einer Datenbank; feste Namen von Fremdschlüsseln verhinderten dort einzelne Tabellen (01.01.2027).
+- [x] 4.5.3: Das Datenbank-Update ergänzt auch fehlende Spalten mit Ziffern im Namen, zum Beispiel `upload_files.sha256` (01.01.2027).
+- [ ] Ist die einzige Rolle eines Downloads gelöscht, lehnt der Editor das Speichern ab (Fund vom 01.01.2027).
+- [ ] 4.5.4: Listenansichten, Barrierefreiheit und fremde Ansicht.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.

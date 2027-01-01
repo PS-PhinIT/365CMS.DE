@@ -23,8 +23,8 @@ $meta = [];
 if (!empty($options['showVersion']) && $dl['version'] !== '') {
     $meta[] = ['version', sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version'), (string) $dl['version'])];
 }
-if (!empty($options['showDate']) && $dl['release_date_label'] !== '') {
-    $meta[] = ['date', (string) $dl['release_date_label']];
+if (!empty($options['showDate']) && ($dl['date_text'] ?? $dl['release_date_label']) !== '') {
+    $meta[] = ['date', (string) ($dl['date_text'] ?? $dl['release_date_label'])];
 }
 if (!empty($options['showSize']) && $dl['size_label'] !== '') {
     $meta[] = ['size', (string) $dl['size_label']];
@@ -35,7 +35,8 @@ if (!empty($options['showCount'])) {
 ?>
 <article class="cms-dl cms-dl--card<?php echo $dl['locked'] ? ' is-locked' : ''; ?>">
     <div class="cms-dl-card__head">
-        <span class="cms-dl__icon cms-dl__icon--<?php echo esc_attr((string) $dl['file_group']); ?>"><?php echo DownloadRenderer::iconSvg((string) $dl['file_group']); ?><span class="cms-dl__type"><?php echo esc_html((string) $dl['ext_label']); ?></span></span>
+        <?php echo DownloadRenderer::thumbnail($dl); // Dateityp-Symbol oder Bild („Bilder auf Karten“) ?>
+
         <h3 class="cms-dl__title"><?php echo esc_html((string) $dl['title']); ?></h3>
     </div>
     <?php if (!empty($options['showDescription']) && $dl['summary'] !== '') : ?>
@@ -48,6 +49,7 @@ if (!empty($options['showCount'])) {
             <?php endforeach; ?>
         </ul>
     <?php endif; ?>
+    <?php echo DownloadRenderer::sourceLine($dl); // Quelle bei GitHub, escaped ?>
     <?php if (!empty($options['showHash']) && !$dl['locked']) : ?>
         <?php echo DownloadRenderer::hashBox($dl); ?>
     <?php endif; ?>

@@ -3,7 +3,7 @@
  * Sammelt für die Selbstauskunft (`MemberService::exportUserData()`, `/member/privacy`) die Personendaten des Kontos
  * aus Kern-Tabellen, die kein Funktionsbereich über `cms_member_export_data` beisteuert: Kommentare, Favoriten,
  * Benachrichtigungen, Nachrichten, Bestellungen, Abos samt Nutzung, Feed-Abos, Gruppen, SSO-Verknüpfungen, Passkeys,
- * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Downloads (seit 4.5.0), Notizen, Freigaben und Release-Pakete (seit 4.5.1), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
+ * Sitzungen, Arbeitsfassungen (seit 4.5.0, ohne Inhalt), Downloads (seit 4.5.0, seit 4.5.3 mit Screenshots und Verbindungen zu GitHub), Notizen, Freigaben und Release-Pakete (seit 4.5.1), Einträge im Audit- und Sicherheitsprotokoll (seit 4.4.6) und
  * KI-Nutzung (Zähler je Zeitraum und Anbieter, keine Eingaben).
  *
  * Ausgegeben werden nur benannte Spalten. Geheimnisse und technische Schlüssel bleiben draußen (Sitzungs-ID und
@@ -59,6 +59,10 @@ final class UserDataExporter
         // 4.5.0: Downloads und Versionen, die das Konto angelegt, geändert oder in den Papierkorb gelegt hat.
         'downloads' => ['downloads_items', ['id', 'title', 'status', 'created_at', 'updated_at', 'trashed_at'], '(created_by = ? OR updated_by = ? OR trashed_by = ?)', null, 'id'],
         'download_versions' => ['downloads_versions', ['download_id', 'version', 'file_name', 'created_at'], 'created_by = ?', null, 'id'],
+        // 4.5.3: hinzugefügte Screenshots, angelegte oder zum Veröffentlichen freigegebene Verbindungen zu GitHub und gestartete Abgleiche.
+        'download_images' => ['downloads_images', ['download_id', 'created_at'], 'created_by = ?', null, 'id'],
+        'download_sources' => ['downloads_sources', ['provider', 'owner', 'repo', 'ref_name', 'sub_path', 'created_at'], '(created_by = ? OR publish_confirmed_by = ?)', null, 'id'],
+        'download_source_runs' => ['downloads_source_runs', ['source_id', 'mode', 'result', 'started_at', 'finished_at'], 'user_id = ?', null, 'id'],
         // 4.5.1: eigene Notizen mit Text; der Auszug aus dem Inhalt ist fremder Text und fehlt.
         'content_notes' => ['content_notes', ['content_type', 'content_id', 'locale', 'body', 'due_on', 'status', 'created_at', 'edited_at'], 'author_id = ?', null, 'id'],
         // Zugewiesene Aufgaben ohne Text, den hat jemand anders geschrieben.

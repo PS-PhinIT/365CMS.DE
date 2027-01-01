@@ -260,8 +260,10 @@ final class DownloadSecurity
 
     /**
      * Versionsnummer bereinigen: erlaubt Ziffern, Buchstaben, Punkt, Unterstrich, Bindestrich (max. 50 Zeichen).
+     *
+     * @param int $max größere Länge nur, um zu lange Tags zu erkennen ({@see Github\ReleaseMapper::number()})
      */
-    public static function normalizeVersion(string $version): string
+    public static function normalizeVersion(string $version, int $max = 50): string
     {
         $version = trim($version);
         $version = (string) preg_replace('/^v(?=\d)/i', '', $version);
@@ -269,7 +271,7 @@ final class DownloadSecurity
         $version = (string) preg_replace('/[^0-9A-Za-z._-]+/', '', $version);
         $version = ltrim($version, '._-');
 
-        return substr($version, 0, 50);
+        return substr($version, 0, $max);
     }
 
     public static function isValidVersion(string $version): bool

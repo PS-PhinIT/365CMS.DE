@@ -136,6 +136,10 @@ const ITEMS = [
     { id: 12, title: 'Installationspaket', status: 'published', access: 'public', type: 'zip', version: '4.0.0', size: '18,2 MB', count: 947, versions: ['4.0.0'], category: 5, edit_url: '/admin/downloads?action=edit&id=12' },
     { id: 13, title: 'Preisliste', status: 'draft', access: 'logged_in', type: 'pdf', version: '', size: '', count: 0, versions: [], category: 0, edit_url: '/admin/downloads?action=edit&id=13' }
 ];
+// Nur über die Nummer zu finden: ein Download aus GitHub, dessen Version der Abgleich fortschreibt.
+const LINKED_ITEMS = [
+    { id: 21, title: 'Aus GitHub', status: 'published', access: 'public', type: 'link', version: '2027-03-02', size: '', count: 0, versions: ['1.0'], moving: true, category: 0, edit_url: '/admin/downloads?action=edit&id=21' }
+];
 
 function renderPreview(data) {
     try {
@@ -252,7 +256,7 @@ function create(state) {
                 const category = Number(url.searchParams.get('category') || 0);
                 const type = url.searchParams.get('type') || '';
                 const ids = url.searchParams.get('ids');
-                const all = ITEMS.concat(state.uploads);
+                const all = ITEMS.concat(state.uploads, ids ? LINKED_ITEMS : []);
                 const items = all.filter((item) => (ids ? ids.split(',').map(Number).includes(item.id)
                     : (!q || item.title.toLowerCase().includes(q)) && (!category || item.category === category) && (!type || item.type === type)));
                 return json(200, { success: true, items: items, total: items.length, categories: CATEGORIES, file_types: ['pdf', 'zip'], can_manage: state.manage, property_fields: state.fields, allowed_types: ['pdf', 'zip'], max_size: '64 MB' });

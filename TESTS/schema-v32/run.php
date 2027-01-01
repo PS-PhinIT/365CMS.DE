@@ -159,6 +159,11 @@ T::run('Neuinstallation und Update von v31', static function () use ($site, $pdo
     T::same(4, count($missing), 'dazu der fehlende Index, sonst nichts', implode(', ', $missing));
     T::same(true, $run('echo json_encode((new CMS\DatabaseUpdateRunner(CMS\Database::instance()))->run()["success"]);'), 'Datenbank-Update ohne Fehler');
     T::same($fresh, $structure(), 'danach vollständig, Spalten an ihrer Stelle');
+
+    // Spaltennamen mit Ziffern, hier an einer Tabelle von v33
+    $pdo->exec('ALTER TABLE cms_upload_files DROP COLUMN sha256');
+    T::same([['upload_files.sha256' => 'done'], [], []], $run('$db = CMS\Database::instance(); $add = static fn (): array => CMS\Services\Schema\SchemaV32::addMissingColumns($db, ["upload_files"], true); echo json_encode([$add(), $add(), (new CMS\DatabaseUpdateRunner($db))->missingSchemaElements()]);'), 'auch eine Spalte mit Ziffern im Namen wird ergänzt');
+    T::same($fresh, $structure(), 'an ihrer Stelle');
 });
 
 T::run('Update von v25: alle Tabellen in einem Lauf', static function () use ($site, $pdo, $structure, $clearCache, $marker, $stored): void {

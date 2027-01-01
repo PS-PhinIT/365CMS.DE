@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Update und Deployment
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/updates.php`, `CMS/admin/modules/system/UpdatesModule.php`, `CMS/core/Services/UpdateService.php`, `CMS/core/Services/BackupService.php`, `CMS/core/Services/OpcacheWarmupService.php`, `CMS/core/SchemaManager.php`, `CMS/install.php`, `CMS/install/`, `CMS/update.json`
 
 ## English (summary)
@@ -89,7 +89,7 @@ Die Pakete unter `RELEASE/` baut seit 4.3.0 `php RELEASE/tools/build-release.php
 - [ ] Backup erstellt und validiert, `config/app.php` separat gesichert
 - [ ] Release-Notizen gelesen, PHP-Version passt
 - [ ] Bei Updates aus 4.5.0 und älter: eigene Dateien laut Abschnitt A gesichert
-- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v33`
+- [ ] Core aktualisiert, Datenbank-Update ausgeführt, Schema = `v34`
 - [ ] Plugins/Theme aktualisiert
 - [ ] Cache geleert, Audit ohne kritische Befunde
 - [ ] Login, Admin, Member-Bereich, Kontaktformular, Mailversand getestet

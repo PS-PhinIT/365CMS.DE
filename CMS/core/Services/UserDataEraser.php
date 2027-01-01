@@ -68,13 +68,21 @@ final class UserDataEraser
         // 4.5.0: Downloads und ihre Versionen bleiben, wer sie angelegt, geändert oder gelöscht hat, steht nicht mehr dabei.
         'downloads_items' => ['created_by', 'updated_by', 'trashed_by'],
         'downloads_versions' => 'created_by',
+        // 4.5.3: Ohne das bestätigende Konto legt der Abgleich mit GitHub neue Einträge nur noch als Entwurf an.
+        'downloads_images' => 'created_by',
+        'downloads_sources' => ['created_by', 'publish_confirmed_by'],
+        'downloads_source_runs' => 'user_id',
         // 4.5.2: Einsendungen der Person selbst samt Dateien löscht FeatureHooks\PublicUploadHooks.
         'upload_invitations' => 'created_by',
         'upload_submissions' => 'handled_by',
     ];
 
-    /** 4.5.1: Tabellen der Zusammenarbeit, die auch der Tageslauf bereinigt (eraseRemovedAccounts()); Erwähnungen werden gelöscht. */
-    private const COLLABORATION_TABLES = ['content_drafts', 'content_notes', 'content_note_mentions', 'content_approval_runs', 'content_approvals', 'content_releases'];
+    /**
+     * 4.5.1: Tabellen der Zusammenarbeit, die auch der Tageslauf bereinigt (eraseRemovedAccounts()); Erwähnungen werden gelöscht. Seit 4.5.3
+     * auch Bilder der Downloads, Verbindungen zu GitHub und ihre Berichte.
+     */
+    private const COLLABORATION_TABLES = ['content_drafts', 'content_notes', 'content_note_mentions', 'content_approval_runs', 'content_approvals', 'content_releases',
+        'downloads_images', 'downloads_sources', 'downloads_source_runs'];
 
     /** Tabellen mit der Liste der Bearbeiter in `editors_json`. */
     private const EDITOR_TABLES = ['content_drafts', 'content_approval_runs'];
@@ -238,7 +246,7 @@ final class UserDataEraser
     }
 
     /**
-     * Tageslauf (4.5.1): Nummern gelöschter Konten in Arbeitsfassungen, Notizen, Freigaben und Paketen, falls das Löschen abgebrochen ist.
+     * Tageslauf (4.5.1): Nummern gelöschter Konten in den Tabellen aus COLLABORATION_TABLES, falls das Löschen abgebrochen ist.
      *
      * @param (\Closure(array{id: int, title: string, scheduled_at: string, created_by: int}): mixed)|null $announceRelease
      * @return list<int> bereinigte Kontonummern
@@ -289,7 +297,7 @@ final class UserDataEraser
     }
 
     /**
-     * Kontobezug in Arbeitsfassungen, Notizen, Freigaben und Paketen entfernen.
+     * Kontobezug in den Tabellen aus COLLABORATION_TABLES entfernen.
      *
      * @return array<string, int> Tabelle => gelöschte Zeilen bzw. geleerte Felder
      */
