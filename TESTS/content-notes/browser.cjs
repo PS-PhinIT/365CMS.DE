@@ -186,6 +186,8 @@ function axeSource() {
     await page.waitForTimeout(150);
     await page.keyboard.type('Der ');
     await page.waitForFunction(() => document.querySelector('#contentNotes-de [data-notes-group="open"] [data-f="jump"]')?.textContent.startsWith('3.'));
+    // Die Fundstelle folgt dem Tippen mit Verzögerung: den Stand nach dem letzten Zeichen abwarten.
+    await page.waitForFunction(() => document.querySelector('#contentNotes-de [data-notes-group="open"] [data-f="jump"]')?.textContent.includes('Der Zweiter'), null, { timeout: 5000 }).catch(() => {});
     same('3. Absatz: Der Zweiter Absatz, geändert', await jump(), 'leerer Absatz davor: Notiz und Cursor bleiben beim Text');
     await submit();
 
