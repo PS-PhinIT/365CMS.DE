@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Seiten
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 > **Route:** `/admin/pages` | **Capability:** `manage_pages` | **CSRF-Aktion:** `admin_pages`
 
 ## English (summary)

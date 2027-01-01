@@ -405,6 +405,10 @@ class SchemaManager
         // wie die übrigen Tabellen; greift nur beim Anlegen, bestehende Tabellen bleiben unverändert.
         $c = strtolower($charset) === 'utf8mb4' ? $charset . ' COLLATE=' . self::DEFAULT_COLLATION : $charset;
 
+        // Namen von Fremdschlüsseln gelten je Datenbank. Nur das Standard-Präfix behält die festen; bei einem anderen vergibt der Server eigene,
+        // sonst fehlten einer zweiten Installation in derselben Datenbank diese Tabellen. Vorhandene Tabellen bleiben, wie sie sind.
+        $fk = static fn (string $name): string => $p === 'cms_' ? "CONSTRAINT {$name} " : '';
+
         return [
             'users' => "CREATE TABLE IF NOT EXISTS {$p}users (
                 id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -1280,7 +1284,7 @@ class SchemaManager
                 INDEX idx_form_submissions_user (user_id),
                 INDEX idx_form_submissions_trashed (trashed_at),
                 INDEX idx_form_submissions_created (created_at),
-                CONSTRAINT fk_form_submissions_form FOREIGN KEY (form_id) REFERENCES {$p}form_forms(id) ON DELETE CASCADE
+                {$fk('fk_form_submissions_form')}FOREIGN KEY (form_id) REFERENCES {$p}form_forms(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Formulareingänge (FormSubmissionService)'",
 
             // v25: hochgeladene Dateien eines Eingangs; die Dateien liegen im privaten Speicher (forms/uploads).
@@ -1294,7 +1298,7 @@ class SchemaManager
                 size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_form_submission_files_submission (submission_id),
-                CONSTRAINT fk_form_submission_files_submission FOREIGN KEY (submission_id) REFERENCES {$p}form_submissions(id) ON DELETE CASCADE
+                {$fk('fk_form_submission_files_submission')}FOREIGN KEY (submission_id) REFERENCES {$p}form_submissions(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Datei-Uploads der Formulareingänge'",
 
             // v25: Downloads (DownloadService). Kategorien und Schlagwörter in einer Tabelle (term_type).
@@ -1361,7 +1365,7 @@ class SchemaManager
                 INDEX idx_downloads_items_access (access_level),
                 INDEX idx_downloads_items_type (file_type),
                 INDEX idx_downloads_items_trashed (trashed_at),
-                CONSTRAINT fk_downloads_items_category FOREIGN KEY (category_id) REFERENCES {$p}downloads_terms(id) ON DELETE SET NULL
+                {$fk('fk_downloads_items_category')}FOREIGN KEY (category_id) REFERENCES {$p}downloads_terms(id) ON DELETE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Downloads (DownloadService)'",
 
             // v25: Versionen eines Downloads. current_flag ist 1 oder NULL; der eindeutige Index lässt je Download
@@ -1391,7 +1395,7 @@ class SchemaManager
                 UNIQUE KEY uniq_downloads_versions_current (download_id, current_flag),
                 INDEX idx_downloads_versions_legacy (legacy_id),
                 INDEX idx_downloads_versions_legacy_path (legacy_path(191)),
-                CONSTRAINT fk_downloads_versions_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_versions_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Download-Versionen'",
 
             'downloads_item_terms' => "CREATE TABLE IF NOT EXISTS {$p}downloads_item_terms (
@@ -1399,8 +1403,8 @@ class SchemaManager
                 term_id INT UNSIGNED NOT NULL,
                 PRIMARY KEY (download_id, term_id),
                 INDEX idx_downloads_item_terms_term (term_id),
-                CONSTRAINT fk_downloads_item_terms_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE,
-                CONSTRAINT fk_downloads_item_terms_term FOREIGN KEY (term_id) REFERENCES {$p}downloads_terms(id) ON DELETE CASCADE
+                {$fk('fk_downloads_item_terms_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE,
+                {$fk('fk_downloads_item_terms_term')}FOREIGN KEY (term_id) REFERENCES {$p}downloads_terms(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Schlagwörter je Download'",
 
             // v25: Werte der frei definierbaren Eigenschaftsfelder (Definition in den Download-Einstellungen).
@@ -1409,7 +1413,7 @@ class SchemaManager
                 field_key VARCHAR(40) NOT NULL,
                 value TEXT NULL,
                 PRIMARY KEY (download_id, field_key),
-                CONSTRAINT fk_downloads_property_values_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_property_values_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Eigenschaftswerte der Downloads'",
 
             // v25: „Verwendet in“-Index (Beiträge/Seiten mit Download-Block).
@@ -1419,7 +1423,7 @@ class SchemaManager
                 content_id INT UNSIGNED NOT NULL,
                 PRIMARY KEY (download_id, content_type, content_id),
                 INDEX idx_downloads_usage_content (content_type, content_id),
-                CONSTRAINT fk_downloads_usage_item FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
+                {$fk('fk_downloads_usage_item')}FOREIGN KEY (download_id) REFERENCES {$p}downloads_items(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Verwendungen der Downloads in Inhalten'",
 
             // v25: Rohzeilen der Download-Zählung ohne Personendaten (kein IP, kein User-Agent). dedupe_hash ist ein
@@ -1502,7 +1506,7 @@ class SchemaManager
                 INDEX idx_feeds_sources_category (category_id),
                 INDEX idx_feeds_sources_due (is_active, last_fetched_at),
                 INDEX idx_feeds_sources_url (feed_url(191)),
-                CONSTRAINT fk_feeds_sources_category FOREIGN KEY (category_id) REFERENCES {$p}feeds_categories(id) ON DELETE CASCADE
+                {$fk('fk_feeds_sources_category')}FOREIGN KEY (category_id) REFERENCES {$p}feeds_categories(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Quellen (RSS/Atom)'",
 
             'feeds_items' => "CREATE TABLE IF NOT EXISTS {$p}feeds_items (
@@ -1526,7 +1530,7 @@ class SchemaManager
                 INDEX idx_feeds_items_pub_date (pub_date),
                 INDEX idx_feeds_items_featured (is_featured),
                 INDEX idx_feeds_items_legacy (legacy_id),
-                CONSTRAINT fk_feeds_items_source FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
+                {$fk('fk_feeds_items_source')}FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Artikel'",
 
             'feeds_digests' => "CREATE TABLE IF NOT EXISTS {$p}feeds_digests (
@@ -1579,7 +1583,7 @@ class SchemaManager
                 INDEX idx_feeds_fetch_queue_status (status, id),
                 INDEX idx_feeds_fetch_queue_source (source_id, status),
                 INDEX idx_feeds_fetch_queue_claim (claim_token),
-                CONSTRAINT fk_feeds_fetch_queue_source FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
+                {$fk('fk_feeds_fetch_queue_source')}FOREIGN KEY (source_id) REFERENCES {$p}feeds_sources(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Feed-Aggregator: Abruf-Queue und Protokoll'",
 
             // v25: Übersetzungsstatus (TranslationStatusService) – Fingerabdruck der deutschen Quelle und der Übersetzung

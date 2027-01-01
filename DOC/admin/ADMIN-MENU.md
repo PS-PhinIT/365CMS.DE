@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Admin-Menü (Profile, Editor, Plugin-Plätze)
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 > **Verbindliche Bäume:** [ADMIN-MENU-PROFILE.md](../../DOC_PLAN/ADMIN-MENU-PROFILE.md) · **Entscheidungen:** [KLARSTELLUNGEN.md §7](../../DOC_PLAN/KLARSTELLUNGEN.md)
 
 ## English (summary)

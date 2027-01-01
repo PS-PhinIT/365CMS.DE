@@ -86,7 +86,7 @@ final class SchemaV32
     /** @return array<string, string> Spalte => Definition aus der CREATE-Anweisung, in deren Reihenfolge */
     private static function columns(string $query): array
     {
-        preg_match_all('/^\s+([a-z_]+) ([A-Z].*?),?$/m', $query, $matches, PREG_SET_ORDER);
+        preg_match_all('/^\s+([a-z][a-z0-9_]*) ([A-Z].*?),?$/m', $query, $matches, PREG_SET_ORDER);
 
         return array_column($matches, 2, 1);
     }

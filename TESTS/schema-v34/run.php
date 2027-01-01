@@ -191,6 +191,29 @@ T::run('Große Tabelle: Spalten erst im Datenbank-Update', static function () us
     $pdo->exec("DELETE FROM cms_downloads_items WHERE slug LIKE 'fuellung-%'");
 });
 
+T::run('Zweite Installation mit anderem Präfix in derselben Datenbank', static function () use ($pdo, $all): void {
+    $keys = static fn (string $prefix): array => $all("SELECT SUBSTRING(TABLE_NAME, " . (strlen($prefix) + 1) . "), COLUMN_NAME, SUBSTRING(REFERENCED_TABLE_NAME, " . (strlen($prefix) + 1) . ") FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL AND LEFT(TABLE_NAME, " . strlen($prefix) . ") = '{$prefix}' ORDER BY 1, 2");
+    $names = static fn (): array => $all("SELECT TABLE_NAME, CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND LEFT(TABLE_NAME, 4) = 'cms_' ORDER BY 1, 2");
+    $before = $names();
+    $failed = [];
+    foreach (SchemaManager::getSchemaQueries('zwei_', 'utf8mb4') as $table => $sql) {
+        try {
+            $pdo->exec($sql);
+        } catch (PDOException $e) {
+            $failed[] = $table . ': ' . $e->getMessage();
+        }
+    }
+    T::same([], $failed, 'alle Tabellen entstehen');
+    T::same($keys('cms_'), $keys('zwei_'), 'mit denselben Verweisen');
+    T::same([$before, 11], [$names(), count(array_filter($before, static fn (array $row): bool => str_starts_with($row[1], 'fk_')))], 'die erste Installation behält ihre Namen');
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach (array_keys(SchemaManager::getSchemaQueries('zwei_', 'utf8mb4')) as $table) {
+        $pdo->exec("DROP TABLE IF EXISTS zwei_{$table}");
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+});
+
 T::run('T453-02 Tabellen oder Spalten fehlen', static function () use ($site, $pdo, $run, $drop, $structure, $admin): void {
     $pages = static fn (): array => array_map(static fn (array $call): array => [$call[0], $site->request(...$call)['status']], [
         ['/'], ['/downloads'], ['/downloads/eins'], ['/en/downloads/eins'], ['/downloads?q=Titel'], ['/download/eins'], ['/sitemap.xml'],
@@ -311,6 +334,40 @@ T::run('Sicherung', static function () use ($run): void {
         echo json_encode([CMS\Services\Backup\PrivateBackupAreas::all($db), CMS\Services\Backup\PrivateBackupAreas::filter(["download-sources", "download-sources/alt", "forms/uploads", "downloads"])]);');
     T::same([true, false], [in_array('downloads', $areas[0], true), in_array('download-sources', $areas[0], true)], 'Zwischenspeicher der Verbindungen gehört nicht in die Sicherung');
     T::same(['forms/uploads', 'downloads'], $areas[1], 'auch nicht über ein Manifest; andere Unterordner wie bisher');
+});
+
+T::run('Ältere Sicherung eingespielt: nichts verweist auf fremde Downloads', static function () use ($site, $pdo, $all, $one, $insert, $source, $download, $item, $term, $clearCache, $marker): void {
+    $insert('downloads_terms', ['id' => $term, 'term_type' => 'category', 'name' => 'Skripte', 'slug' => 'skripte']);
+    $pdo->exec('DELETE FROM cms_downloads_images');
+    $pdo->exec('DELETE FROM cms_downloads_sources');
+    $category = $insert('downloads_terms', ['term_type' => 'category', 'name' => 'Später', 'slug' => 'spaeter']);
+    [$later, $laterVersion] = $download('spaeter');
+    $connection = $source('s', ['category_id' => $category, 'sync_interval' => 'daily', 'next_run_at' => '2026-12-31 10:00:00']);
+    $target = static fn (string $path, int $download, ?int $version): int => $insert('downloads_source_items', ['source_id' => $connection, 'download_id' => $download, 'version_id' => $version, 'repo_id' => 1, 'path' => $path, 'target_hash' => hash('sha256', $path), 'state' => 'linked']);
+    $gone = $target('spaeter', $later, $laterVersion);
+    $kept = $target('eins', $item, $laterVersion);
+    $insert('downloads_images', ['download_id' => $later, 'path' => '/uploads/spaeter.png']);
+    $insert('downloads_images', ['download_id' => $item, 'path' => '/uploads/eins.png']);
+    // Wie beim Einspielen: ohne Prüfung der Fremdschlüssel. Die Tabellen von v34 stehen nicht in der Sicherung und bleiben.
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    foreach (['downloads_items', 'downloads_versions', 'downloads_terms'] as $nr => $table) {
+        $pdo->exec("CREATE TABLE cms_kopie LIKE cms_{$table}");
+        $pdo->exec("INSERT INTO cms_kopie SELECT * FROM cms_{$table} WHERE " . ['id', 'download_id', 'id'][$nr] . ' <> ' . [$later, $later, $category][$nr]);
+        $create = (string) $all("SHOW CREATE TABLE cms_{$table}")[0][1];
+        $pdo->exec("DROP TABLE cms_{$table}");
+        $pdo->exec($create);
+        $pdo->exec("INSERT INTO cms_{$table} SELECT * FROM cms_kopie");
+        $pdo->exec('DROP TABLE cms_kopie');
+    }
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    $pdo->exec("DELETE FROM cms_settings WHERE option_name IN ('downloads_sources_used', 'downloads_images_used')");
+    $marker('v33');
+    $clearCache();
+    T::same(200, $site->request('/')['status'], 'die Website lädt');
+    T::same([[null, null, 'removed'], [(string) $item, null, 'linked']], array_map(static fn (array $row): array => [$row[0] === null ? null : (string) $row[0], $row[1], $row[2]], $all("SELECT download_id, version_id, state FROM cms_downloads_source_items WHERE id IN ({$gone}, {$kept}) ORDER BY id")), 'Zuordnung ohne Download ist gelöst, die andere bleibt');
+    T::same([[(string) $item, '/uploads/eins.png']], array_map(static fn (array $row): array => array_map(strval(...), $row), $all('SELECT download_id, path FROM cms_downloads_images')), 'Screenshots nur an vorhandenen Downloads');
+    T::same([null, 'paused', 'category', null], $all("SELECT category_id, status, status_reason, next_run_at FROM cms_downloads_sources WHERE id = {$connection}")[0], 'Verbindung ohne Kategorie pausiert');
+    T::same(['1', '1'], [(string) $one("SELECT option_value FROM cms_settings WHERE option_name = 'downloads_sources_used'"), (string) $one("SELECT option_value FROM cms_settings WHERE option_name = 'downloads_images_used'")], 'Merker für Bilder und Verbindungen stimmen wieder');
 });
 
 T::run('Update von v25: alle Tabellen in einem Lauf', static function () use ($site, $pdo, $structure, $clearCache, $marker, $stored, $drop): void {

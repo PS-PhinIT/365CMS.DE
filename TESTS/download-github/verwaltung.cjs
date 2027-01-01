@@ -113,7 +113,7 @@ async function look(page, name) {
     await page.keyboard.press('Enter');
     await page.waitForLoadState('load');
     await page.waitForTimeout(300);
-    same(['Aus dem Browser', '31 Einträge'], [await page.locator('input[name$="[title]"]').first().inputValue(), (await page.locator('.card-header .badge').textContent()).trim()], 'Eingabetaste im Titel behält alle Zeilen');
+    same(['Aus dem Browser', 'Einträge: 31'], [await page.locator('input[name$="[title]"]').first().inputValue(), (await page.locator('.card-header .badge').textContent()).trim()], 'Eingabetaste im Titel behält alle Zeilen');
     await page.locator('button[name="create"]').click();
     await page.waitForURL(/step=create/);
     await page.waitForSelector('text=Angelegt', { timeout: 60000 });

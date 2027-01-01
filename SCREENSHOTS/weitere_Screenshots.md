@@ -5,6 +5,26 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.5.3 (01.01.2027)
+
+Beispieldaten. Downloads haben ein eigenes Bild und eine Galerie mit Screenshots. Kategorien lassen sich mit öffentlichen Repositorys auf GitHub verbinden.
+
+| Downloads mit Bildern | Screenshots zum Download | Große Ansicht |
+|:---:|:---:|:---:|
+| ![Öffentliche Download-Seite mit Bildern und Quelle](365CMS-Download-Bilder_1.png) | ![Einzelseite mit Download-Bild und Galerie](365CMS-Download-Bilder_2.png) | ![Screenshot in der Großansicht mit Bildunterschrift](365CMS-Download-Bilder_5.png) |
+
+| Bilder im Editor | Download aus GitHub | Verbindungen zu GitHub |
+|:---:|:---:|:---:|
+| ![Abschnitt Bilder mit Vorschau und Alternativtext](365CMS-Download-Bilder_3.png) | ![Einzelseite mit Lizenz, Stand und Quelle](365CMS-Download-Bilder_4.png) | ![Liste der Verbindungen mit Kategorie und Status](365CMS-GitHub-Abgleich_1.png) |
+
+| Mit GitHub verbinden | Ordner und Dateien auswählen | Verbindung im Überblick |
+|:---:|:---:|:---:|
+| ![Formular mit Adresse, Kategorie und Art](365CMS-GitHub-Abgleich_2.png) | ![Inhalt des Repositorys mit Auswahl](365CMS-GitHub-Abgleich_3.png) | ![Verbindung mit Branch, Lizenz und nächstem Abgleich](365CMS-GitHub-Abgleich_4.png) |
+
+| Bericht eines Abgleichs | Verbundener Download im Editor |
+|:---:|:---:|
+| ![Bericht mit neuen und aktualisierten Zielen](365CMS-GitHub-Abgleich_5.png) | ![Editor mit Herkunft und Stand](365CMS-GitHub-Abgleich_6.png) |
+
 ## 4.5.2 (01.01.2027)
 
 Beispieldaten. Über die Upload-Seite senden dir Besucher Dateien, die du im Eingang prüfst und übernimmst. Die Seite „Cookies und Dienste“ nennt alle Cookies der Website.

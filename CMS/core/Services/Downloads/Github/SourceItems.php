@@ -42,22 +42,24 @@ final class SourceItems
      *
      * @param list<int> $ids
      * @return int geänderte Ziele
+     * @throws SourceException `busy`
      */
     public function ignore(int $sourceId, array $ids): int
     {
-        return $this->each($sourceId, $ids, fn (array $item): bool => $item['download_id'] === null && in_array($item['state'], [SourceRepository::FRESH, SourceRepository::SEEN], true)
-            && $this->state($item, SourceRepository::IGNORED));
+        return self::exclusive(fn (): int => $this->each($sourceId, $ids, fn (array $item): bool => $item['download_id'] === null && in_array($item['state'], [SourceRepository::FRESH, SourceRepository::SEEN], true)
+            && $this->state($item, SourceRepository::IGNORED)));
     }
 
     /**
      * Ignorierte und endgültig gelöschte Ziele wieder anbieten
      *
      * @param list<int> $ids
+     * @throws SourceException `busy`
      */
     public function offerAgain(int $sourceId, array $ids): int
     {
-        return $this->each($sourceId, $ids, fn (array $item): bool => in_array($item['state'], [SourceRepository::IGNORED, SourceRepository::REMOVED], true)
-            && $this->state($item, SourceRepository::FRESH, ['written' => [], 'object_sha' => '', 'readme_sha' => '']));
+        return self::exclusive(fn (): int => $this->each($sourceId, $ids, fn (array $item): bool => in_array($item['state'], [SourceRepository::IGNORED, SourceRepository::REMOVED], true)
+            && $this->state($item, SourceRepository::FRESH, ['written' => [], 'object_sha' => '', 'readme_sha' => '', 'missing_since' => null])));
     }
 
     // ── Einträge ───────────────────────────────────────────────────────────
@@ -128,12 +130,9 @@ final class SourceItems
      */
     public function connect(int $sourceId, string $kind, string $path, int $downloadId, int $userId): void
     {
-        $lock = JobLock::acquire(SourceSync::LOCK, ttlSeconds: 300, source: 'admin') ?? throw new SourceException('busy');
-        try {
+        self::exclusive(function () use ($sourceId, $kind, $path, $downloadId, $userId): void {
             $this->connectLocked($sourceId, $kind, $path, $downloadId, $userId);
-        } finally {
-            $lock->release();
-        }
+        });
     }
 
     /** Wie connect(), wenn der Aufrufer die Sperre `download-sources` schon hält (EntryPlanner). */
@@ -303,6 +302,24 @@ final class SourceItems
     }
 
     // ── Hilfen ─────────────────────────────────────────────────────────────
+
+    /**
+     * Nicht neben einem Lauf: Er hat den Bestand schon gelesen und schriebe über die Änderung.
+     *
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     * @throws SourceException `busy`
+     */
+    private static function exclusive(\Closure $work): mixed
+    {
+        $lock = JobLock::acquire(SourceSync::LOCK, ttlSeconds: 300, source: 'admin') ?? throw new SourceException('busy');
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
 
     /**
      * @param list<string> $names

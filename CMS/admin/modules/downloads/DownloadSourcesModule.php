@@ -855,16 +855,20 @@ final class DownloadSourcesModule
 
         return self::itemBulkAction()->handle($post, function (string $id, string $action) use ($items, $sourceId, $selected, $userId): array {
             $one = [(int) $id];
-            $changed = match ($action) {
-                'select' => isset($selected[$id]) ? 1 : 0,
-                'ignore' => $items->ignore($sourceId, $one),
-                'offer' => $items->offerAgain($sourceId, $one),
-                'archive' => $items->archiveMissing($sourceId, $one, $userId),
-                'republish' => $items->republish($sourceId, $one, $userId),
-                'detach' => $items->detach($sourceId, $one, $userId),
-                'attach' => $items->attach($sourceId, $one, $userId),
-                default => 0,
-            };
+            try {
+                $changed = match ($action) {
+                    'select' => isset($selected[$id]) ? 1 : 0,
+                    'ignore' => $items->ignore($sourceId, $one),
+                    'offer' => $items->offerAgain($sourceId, $one),
+                    'archive' => $items->archiveMissing($sourceId, $one, $userId),
+                    'republish' => $items->republish($sourceId, $one, $userId),
+                    'detach' => $items->detach($sourceId, $one, $userId),
+                    'attach' => $items->attach($sourceId, $one, $userId),
+                    default => 0,
+                };
+            } catch (SourceException $e) {
+                return ['success' => false, 'error' => $e->getMessage()];
+            }
 
             return $changed > 0 ? ['success' => true] : ['success' => false, 'error' => (string) __('downloads.connections.bulk_' . $action . '_not')];
         }, [

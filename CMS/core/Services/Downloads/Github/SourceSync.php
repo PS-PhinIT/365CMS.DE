@@ -1,6 +1,6 @@
 <?php
 /**
- * Abgleich einer Verbindung mit GitHub (4.5.3, D45-69 bis D45-76), per Knopf, Kommando oder stündlichem Cron.
+ * Abgleich einer Verbindung mit GitHub (4.5.3, D45-69 bis D45-76), per Knopf oder stündlichem Cron.
  *
  * Ein Lauf überschreibt nie eine eigene Änderung, archiviert nichts nach einem fehlerhaften oder unvollständigen Abruf und löscht nie einen Download.
  * `tree_sha` und `commit_sha` der Verbindung bezeichnen den fertig verarbeiteten Stand und wechseln erst am Ende eines vollständigen Laufs; bis dahin
@@ -60,6 +60,9 @@ final class SourceSync
     private const QUESTIONS = ['branch_missing', 'path_missing'];
     /** Gründe, aus denen der ganze Lauf aufhört; alles andere betrifft nur einen Eintrag */
     private const STOP = ['limit', 'reserve', 'requests', 'time', 'token', 'token_unreadable', 'api_version'];
+
+    /** Was der Betreiber ausgeschlossen hat: nicht mehr melden, endgültig gelöscht, Abgleich beendet */
+    private const EXCLUDED = [SourceRepository::IGNORED, SourceRepository::REMOVED, SourceRepository::DETACHED];
 
     private readonly SourceRepository $sources;
     private readonly EntryWriter $writer;
@@ -346,11 +349,11 @@ final class SourceSync
         $reader = new TargetReader($client, $source, $repository, $commit, $tree);
         $changes = ['info' => ['description' => $repository['description'], 'license' => $repository['license'], 'license_name' => $repository['license_name'], 'topics' => $repository['topics'],
             'archived' => $repository['archived'], 'default_branch' => $repository['default_branch'], 'branch_etag' => $branch['etag'] ?? (string) ($info['branch_etag'] ?? ''),
-            'releases_etag' => (string) ($info['releases_etag'] ?? ''), 'view' => ['branch' => $branchName, 'commit_sha' => $commit['commit_sha'], 'tree_sha' => $commit['tree_sha'], 'committed_at' => $commit['committed_at']]]];
+            'releases_etag' => (string) ($info['releases_etag'] ?? ''), 'latest_release' => (string) ($info['latest_release'] ?? ''), 'view' => ['branch' => $branchName, 'commit_sha' => $commit['commit_sha'], 'tree_sha' => $commit['tree_sha'], 'committed_at' => $commit['committed_at']]]];
 
         $question = '';
         if ($source['kind'] === SourceSettings::PROJECT) {
-            [$complete, $changes['info']['releases_etag']] = $this->project($source, $items, $client, $reader, $userId, $accept);
+            [$complete, $changes['info']['releases_etag'], $changes['info']['latest_release']] = $this->project($source, $items, $client, $reader, $userId, $accept);
         } else {
             [$complete, $question] = $this->collection($source, $items, $client, $reader, $tree, $previous, $userId, $accept);
         }
@@ -370,35 +373,44 @@ final class SourceSync
      * @param Source $source
      * @param list<Item> $items
      * @param array<int, string> $accept
-     * @return array{0: bool, 1: string} fertig, ETag der Releases
+     * @return array{0: bool, 1: string, 2: string} fertig, ETag der Releases, Prüfsumme des neuesten Release
      */
     private function project(array $source, array $items, GithubClient $client, TargetReader $reader, int $userId, array $accept): array
     {
         $etag = (string) ($source['info']['releases_etag'] ?? '');
+        $known = (string) ($source['info']['latest_release'] ?? '');
+        $sum = static fn (?array $release): string => hash('sha256', (string) json_encode($release, JSON_INVALID_UTF8_SUBSTITUTE));
         foreach ($items as $item) {
             if ($item['download_id'] === null || $item['state'] !== SourceRepository::LINKED) {
                 continue;
             }
             if (!TargetReader::followsReleases($source)) {
-                return [$this->entry($source, $item, $reader, $userId, $accept), ''];
+                return [$this->entry($source, $item, $reader, $userId, $accept), '', ''];
             }
             $basis = $reader->basis($item['kind'], $item['path']);
             $settled = ($item['written']['basis'] ?? '') === $basis;
             $waiting = array_filter($this->sources->releases($item['id']), static fn (array $release): bool => $release['state'] === ReleaseMapper::WAITING) !== [];
             $list = $client->releases($source['name'], $settled && !$waiting ? $etag : '');
+            $latest = null;
             if ($list === null) {
-                return [true, $etag];
+                // Die Liste sagt nicht, welches Release das neueste ist. Mit Vorabversionen zählt ohnehin das Datum.
+                if ($source['settings']['prereleases'] === true || $sum($latest = $client->latestRelease($source['name'])) === $known) {
+                    return [true, $etag, $known];
+                }
+                $list = $client->releases($source['name']) ?? throw new GithubException('invalid_response');
+            } else {
+                $latest = $client->latestRelease($source['name']);
             }
             if ($list['size'] !== 30) {
                 $this->note('releases_short', ['text' => (string) $list['size']]);
             }
-            $releases = ['name' => $source['name'], 'settings' => $source['settings'], 'list' => $list, 'latest' => $client->latestRelease($source['name'])];
+            $releases = ['name' => $source['name'], 'settings' => $source['settings'], 'list' => $list, 'latest' => $latest];
             $result = $this->write($source, $item, $reader, $releases, $userId, $accept);
 
-            return [true, in_array($result, [EntryWriter::UPDATED, EntryWriter::SAME], true) ? $list['etag'] : ''];
+            return in_array($result, [EntryWriter::UPDATED, EntryWriter::SAME], true) ? [true, $list['etag'], $sum($latest)] : [true, '', ''];
         }
 
-        return [true, $etag];
+        return [true, $etag, $known];
     }
 
     /**
@@ -414,7 +426,17 @@ final class SourceSync
         $byHash = array_column($items, null, 'target_hash');
         $active = [];
         $missing = [];
+        $excluded = [];
         foreach ($items as $item) {
+            if (in_array($item['state'], self::EXCLUDED, true) && self::inside($tree->subPath, $item['path'])) {
+                $gone = $reader->sha($item['kind'], $item['path']) === '';
+                if ($gone && $item['missing_since'] === '') {
+                    $excluded[$item['id']] = $item;
+                } elseif (!$gone && $item['missing_since'] !== '') {
+                    $this->sources->updateItem($item['id'], ['missing_since' => null]);
+                }
+                continue;
+            }
             if ($item['download_id'] === null || !in_array($item['state'], [SourceRepository::LINKED, SourceRepository::ARCHIVED], true) || !self::inside($tree->subPath, $item['path'])) {
                 continue;
             }
@@ -426,17 +448,21 @@ final class SourceSync
         $status = $this->sources->statuses(array_values(array_column($active, 'download_id')));
 
         // 1. Umbenannt: gleiche Art, gleicher Inhalt, auf beiden Seiten genau ein Treffer
-        foreach ($missing !== [] ? $this->moves($source, $missing, $byHash, $tree, $previous) : [] as $itemId => $path) {
-            $item = $missing[$itemId];
+        foreach ($missing + $excluded !== [] ? $this->moves($source, $missing, $excluded, $byHash, $tree, $previous) : [] as $itemId => $path) {
+            $item = $missing[$itemId] ?? $excluded[$itemId];
             $hash = SourceRepository::targetHash($source['repo_id'], $source['branch'], $item['kind'], $path);
             if (isset($byHash[$hash])) {
                 $this->sources->deleteItems([$byHash[$hash]['id']]);
             }
-            $this->sources->updateItem($itemId, ['path' => $path, 'target_hash' => $hash, 'missing_since' => null]);
+            // Was du ausgeschlossen hast, bleibt es unter dem neuen Namen. Ein beendeter Abgleich behält seinen letzten Stand.
+            $this->sources->updateItem($itemId, ['path' => $path, 'target_hash' => $hash, 'missing_since' => null] + ($item['download_id'] === null ? ['object_sha' => $reader->sha($item['kind'], $path)] : []));
             $this->note('moved', ['item' => $itemId, 'download' => $item['download_id'], 'path' => $path, 'from' => $item['path']]);
-            unset($byHash[$item['target_hash']], $missing[$itemId]);
-            $active[$itemId] = ['path' => $path, 'target_hash' => $hash, 'missing_since' => ''] + $item;
-            $byHash[$hash] = $active[$itemId];
+            $moved = ['path' => $path, 'target_hash' => $hash, 'missing_since' => ''] + $item;
+            if (isset($missing[$itemId])) {
+                $active[$itemId] = $moved;
+            }
+            unset($byHash[$item['target_hash']], $missing[$itemId], $excluded[$itemId]);
+            $byHash[$hash] = $moved;
         }
 
         // 2. Vorhandene Einträge
@@ -464,7 +490,8 @@ final class SourceSync
         }
 
         // 3. Neue Ordner und Dateien
-        $lacking = [];
+        // Ein gerade verschwundener Ausschluss kann umbenannt und geändert sein: Neues dieser Art wird in diesem Lauf nur gemeldet.
+        $lacking = array_fill_keys(array_column($excluded, 'kind'), true);
         foreach ($missing as $id => $item) {
             if (($status[$item['download_id']] ?? '') !== 'trash' && $item['state'] === SourceRepository::LINKED) {
                 $lacking[$item['kind']] = true;
@@ -472,6 +499,9 @@ final class SourceSync
         }
         if (!$this->discover($source, $byHash, $reader, $tree, $baseline, $lacking)) {
             return [false, ''];
+        }
+        foreach ($excluded as $id => $item) {
+            $this->sources->updateItem($id, ['missing_since' => $this->time()]);
         }
 
         // 4. Was es bei GitHub nicht mehr gibt
@@ -614,25 +644,31 @@ final class SourceSync
     /**
      * @param Source $source
      * @param array<int, Item> $missing
+     * @param array<int, Item> $excluded Ausschlüsse, die gerade verschwunden sind
      * @param array<string, Item> $byHash
      * @return array<int, string> Zuordnung => neuer Pfad
      */
-    private function moves(array $source, array $missing, array $byHash, GithubTree $tree, ?GithubTree $previous): array
+    private function moves(array $source, array $missing, array $excluded, array $byHash, GithubTree $tree, ?GithubTree $previous): array
     {
         $lost = [];
         foreach ($missing as $item) {
             $lost[$item['kind'] . ' ' . ($item['written']['open']['sha'] ?? $item['object_sha'])][] = $item['id'];
         }
+        foreach ($excluded as $item) {
+            // Den Inhalt eines Ausschlusses schreibt kein Lauf fort; der alte Baum kennt ihn.
+            $before = $previous?->entry($item['path']);
+            $lost[$item['kind'] . ' ' . ($before !== null && $before['kind'] === $item['kind'] ? $before['sha'] : $item['object_sha'])][] = $item['id'];
+        }
         $found = [];
         $direct = $previous === null ? array_flip(array_column($tree->children($source['sub_path']), 'path')) : [];
         foreach ($tree->raw() as $path => [$kind, , $sha]) {
             $path = (string) $path;
-            if (!isset($lost[$kind . ' ' . $sha]) || ($previous !== null ? $previous->entry($path) !== null : !isset($direct[$path]))) {
+            if (!isset($lost[$kind . ' ' . $sha]) || !SourceRepository::fits($path) || ($previous !== null ? $previous->entry($path) !== null : !isset($direct[$path]))) {
                 continue;
             }
             $known = $byHash[SourceRepository::targetHash($source['repo_id'], $source['branch'], $kind, $path)] ?? null;
             // Mit dem alten Baum ist das Ziel sicher neu. Ohne ihn zählt nur, was die Verbindung noch nicht kennt.
-            if ($known !== null && ($known['download_id'] !== null || in_array($known['state'], [SourceRepository::IGNORED, SourceRepository::REMOVED], true) || $previous === null)) {
+            if ($known !== null && ($known['download_id'] !== null || in_array($known['state'], self::EXCLUDED, true) || $previous === null)) {
                 continue;
             }
             $found[$kind . ' ' . $sha][] = $path;
@@ -657,14 +693,9 @@ final class SourceSync
      */
     private function discover(array $source, array $byHash, TargetReader $reader, GithubTree $tree, bool $baseline, array $lacking): bool
     {
-        $present = [];
         $unknown = [];
-        foreach ($tree->children($source['sub_path']) as $entry) {
-            if ($entry['kind'] !== GithubTree::FOLDER && ($entry['kind'] !== GithubTree::FILE || !in_array(SourceSettings::extension($entry['name']), $source['settings']['extensions'], true))) {
-                continue;
-            }
+        foreach (SourceService::offered($tree, $source['sub_path'], $source['settings']) as $entry) {
             $hash = SourceRepository::targetHash($source['repo_id'], $source['branch'], $entry['kind'], $entry['path']);
-            $present[$hash] = true;
             if (!isset($byHash[$hash])) {
                 $unknown[$hash] = $entry;
             }

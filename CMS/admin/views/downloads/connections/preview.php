@@ -47,7 +47,7 @@ $dsRestricted = $dsPreview['access_level'] !== 'public' || array_filter($dsPrevi
     <button type="submit" class="visually-hidden" name="refresh" value="1" tabindex="-1" aria-hidden="true"><?= $dlT('downloads.connections.refresh') ?></button>
     <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.connections.step_preview') ?></h2><span class="badge bg-secondary-lt ms-2"><?= $dlT('downloads.connections.entries', $dsPreview['total']) ?></span></div>
     <div class="card-body border-bottom">
-        <p><?= $dsPreview['license'] !== '' ? $dlT('downloads.connections.license', $dsPreview['license']) : '<strong>' . $dlT('downloads.connections.license_none') . '</strong> ' . $dlT('downloads.connections.license_none_hint') ?></p>
+        <p><?= $dsPreview['license'] !== '' ? $dlT('downloads.connections.license', $dsPreview['license']) : '<strong>' . $dlT('downloads.connections.license_none') . '</strong>' . ($dsProject ? '' : ' ' . $dlT('downloads.connections.license_none_hint')) ?></p>
         <p class="text-secondary mb-0"><?= $dlT('downloads.connections.license_note') ?></p>
         <div class="alert alert-<?= $dsRestricted ? 'warning' : 'info' ?> mt-3 mb-0" role="note"><?= $dlT('downloads.connections.access_note') ?></div>
     </div>

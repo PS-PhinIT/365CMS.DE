@@ -103,6 +103,7 @@ final class SourceService
         $target = $client->resolve($parsed);
         $repository = $target['repository'];
         $folder = $kind === SourceSettings::COLLECTION ? $target['folder'] : '';
+        self::assertPath($folder);
         $hash = SourceRepository::targetHash($repository['id'], $target['branch'], $kind, $folder);
         if ($this->sources->findByTarget($categoryId, $hash) !== null) {
             throw new SourceException('duplicate');
@@ -189,6 +190,7 @@ final class SourceService
             if (array_key_exists('sub_path', $input) && $source['kind'] === SourceSettings::COLLECTION) {
                 $subPath = trim((string) $input['sub_path'], "/ \t");
             }
+            self::assertPath($subPath);
             $moved = $branchName !== $source['branch'] || $subPath !== $source['sub_path'];
             if ($moved) {
                 $client = $this->open();
@@ -349,15 +351,15 @@ final class SourceService
     }
 
     /**
-     * Ziele direkt unter dem Ordner, die der Abgleich beachtet: Ordner und Dateien mit gewählten Endungen
+     * Ziele direkt unter dem Ordner, die der Abgleich beachtet: Ordner und Dateien mit gewählten Endungen, ohne zu lange Pfade
      *
      * @param array<string, mixed> $settings
      * @return list<array{path: string, name: string, kind: string, size: int, sha: string}>
      */
     public static function offered(GithubTree $tree, string $folder, array $settings): array
     {
-        return array_values(array_filter($tree->children($folder), static fn (array $entry): bool => $entry['kind'] === GithubTree::FOLDER
-            || ($entry['kind'] === GithubTree::FILE && in_array(SourceSettings::extension($entry['name']), $settings['extensions'], true))));
+        return array_values(array_filter($tree->children($folder), static fn (array $entry): bool => SourceRepository::fits($entry['path']) && ($entry['kind'] === GithubTree::FOLDER
+            || ($entry['kind'] === GithubTree::FILE && in_array(SourceSettings::extension($entry['name']), $settings['extensions'], true)))));
     }
 
     /**
@@ -415,6 +417,13 @@ final class SourceService
     {
         if ($needed && empty($input['confirmed'])) {
             throw new SourceException('confirm');
+        }
+    }
+
+    private static function assertPath(string $folder): void
+    {
+        if (!SourceRepository::fits($folder)) {
+            throw new SourceException('link_too_long');
         }
     }
 

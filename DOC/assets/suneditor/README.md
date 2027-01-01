@@ -1,6 +1,6 @@
 # SunEditor
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 > **English summary:** SunEditor is the legacy WYSIWYG editor, loaded only when `setting_editor_type = suneditor`. Details in German below.
 
 ## Kurzbeschreibung

@@ -214,6 +214,23 @@ T::run('Ein Projekt mit Releases', static function () use ($verwaltung): void {
     T::check($admin->alle('//select[@name="target"]') === [] && $admin->alle('//input[@name="pattern"]') !== [], 'Ziel danach fest, Muster änderbar');
 });
 
+T::run('Ohne erkannte Lizenz', static function () use ($verwaltung): void {
+    $admin = $verwaltung->admin;
+    $verwaltung->github('anna/frei', ['werk/README.md' => "# Werk\n\nEin Text."], felder: ['license' => null, 'description' => 'Kurz beschrieben']);
+    $kategorie = $verwaltung->kategorie('Ohne Lizenz');
+    $quelle = $verwaltung->verbinden($kategorie, 'https://github.com/anna/frei', ['kind' => 'project']);
+    $seite = $admin->text('//*[@id="cms-main"]');
+    T::check(str_contains($seite, 'Keine Lizenz erkannt.') && !str_contains($seite, 'Der Kurztext bleibt deshalb leer.') && str_contains($seite, 'Einträge: 1'), 'Projekt: kein Hinweis auf einen leeren Kurztext');
+    $admin->sende('source_preview', [], 'create');
+    T::same('Kurz beschrieben', $verwaltung->eintrag((int) ($verwaltung->eintraege($quelle)[''] ?? 0))['summary'] ?? null, 'die Beschreibung des Repositorys wird Kurztext');
+    $quelle = $verwaltung->verbinden($kategorie, 'https://github.com/anna/frei');
+    $verwaltung->auswahl($quelle);
+    $admin->sende('source_select', ['paths[]' => ['werk']], 'next');
+    T::check(str_contains($admin->text('//*[@id="cms-main"]'), 'Der Kurztext bleibt deshalb leer.'), 'Ordner: der Hinweis bleibt');
+    $admin->sende('source_preview', [], 'create');
+    T::same('', $verwaltung->eintrag((int) ($verwaltung->eintraege($quelle)['werk'] ?? 0))['summary'] ?? null, 'Ordner ohne Kurztext');
+});
+
 T::run('Zugangsschlüssel', static function () use ($verwaltung): void {
     $admin = $verwaltung->admin;
     $schluessel = 'github_pat_' . str_repeat('Xy7', 12);

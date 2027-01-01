@@ -234,7 +234,10 @@ T::run('T453-49 Fester Stand im Block und alter Versionslink', static function (
     $antwort = $web->request('/download/' . $slug['alpha'] . '/2026-12-31');
     T::check($antwort['status'] === 200 && str_contains($antwort['body'], 'cms-dl-external'), 'alter Versionslink führt über die Hinweisseite weiter');
     $admin = (string) $web->login(LiveSite::ADMIN_USER, LiveSite::ADMIN_PASSWORD);
-    $auswahl = array_column((array) (json_decode($web->request("/admin/post-editor-api?action=download_search&ids={$alpha},{$projekt}", $admin)['body'], true)['items'] ?? []), 'versions', 'id');
+    $treffer = (array) (json_decode($web->request("/admin/post-editor-api?action=download_search&ids={$alpha},{$projekt}", $admin)['body'], true)['items'] ?? []);
+    $auswahl = array_column($treffer, 'versions', 'id');
+    $folgt = array_column($treffer, 'moving', 'id');
+    T::same([true, false], [$folgt[$alpha] ?? null, $folgt[$projekt] ?? null], 'und erfährt, ob ein früherer Stand dem heutigen folgt');
     T::same([[], ['1.1', '1.0']], [$auswahl[$alpha] ?? null, $auswahl[$projekt] ?? null], 'der Block bietet Releases als feste Version an, Stände nicht');
 });
 

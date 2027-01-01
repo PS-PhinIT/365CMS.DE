@@ -20,6 +20,7 @@ function ablauf(LiveSite $site, string $name): void
 foreach ([
     'sammlung' => 'Sammlung: anlegen, abgleichen, umbenennen, Branch wechseln',
     'archiv' => 'Fehlende Einträge, Überschneidungen, gelöschte Verbindungen',
+    'ausschluss' => 'Ausgeschlossene Ziele, zu lange Pfade, Aktionen während eines Laufs',
     'releases' => 'Projekte und Releases',
     'konflikte' => 'Editor, gleichzeitige Prozesse, Abbrüche, Cron',
 ] as $name => $titel) {

@@ -29,6 +29,12 @@ T::run('T453-60 Neue Ordner und gemeldete Änderungen', static function () use (
     $verwaltung->github('anna/neues', $stand + ['auch/y' => '3'], '2027-01-01T09:00:00Z');
     $verwaltung->abgleich($quelle);
     T::same(['alt' => 'linked', 'auch' => 'ignored', 'neu' => 'new'], $verwaltung->zustaende($quelle), 'bleibt still');
+    // Ein laufender Abgleich hält die Sperre
+    $sperre = fopen($verwaltung->site->dir . '/cache/locks/download-sources.lock', 'c');
+    flock($sperre, LOCK_EX);
+    $verwaltung->sammel($quelle, 'offer', ['auch']);
+    T::same([true, 'ignored'], [str_contains($admin->html, 'Gerade läuft schon ein Abgleich'), $verwaltung->zustaende($quelle)['auch']], 'während eines Laufs: Die Meldung nennt den Grund, nichts ändert sich', $admin->meldung());
+    fclose($sperre);
     $verwaltung->sammel($quelle, 'offer', ['auch']);
     T::same('new', $verwaltung->zustaende($quelle)['auch'], '„Wieder anbieten“');
     $verwaltung->sammel($quelle, 'archive', ['neu']);
@@ -53,7 +59,7 @@ T::run('T453-60 Neue Ordner und gemeldete Änderungen', static function () use (
     }
     $verwaltung->github('anna/neues', $viele, '2027-01-01T10:00:00Z');
     $bericht = $verwaltung->abgleich($quelle);
-    T::same([23, true], [count($verwaltung->eintraege($quelle)), str_contains($bericht, '5 weitere neue Ziele')], 'höchstens 20 je Abgleich, Rest genannt');
+    T::same([23, true], [count($verwaltung->eintraege($quelle)), str_contains($bericht, 'Weitere neue Ziele für die nächsten Läufe: 5.')], 'höchstens 20 je Abgleich, Rest genannt');
     $pdo = $verwaltung->pdo;
     $pdo->exec('UPDATE cms_downloads_sources SET publish_confirmed_by = (SELECT id FROM cms_users WHERE username = \'dora\') WHERE id = ' . $quelle);
     $verwaltung->site->grant('editor', 'manage_downloads', false);

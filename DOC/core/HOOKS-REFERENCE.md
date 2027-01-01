@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -229,7 +229,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `download_deleted` | Action | `int $id` | Download endgültig gelöscht (Name wie im früheren Plugin) |
 | `cms_download_category_saved` | Action | `int $id` | nach dem Speichern einer Download-Kategorie, auch wenn sich nur ihr Bild geändert hat. Seit 4.5.3 |
 | `cms_download_category_deleted` | Action | `int $id` | Download-Kategorie gelöscht. Seit 4.5.3 |
-| `cms_download_source_connected` | Action | `int $sourceId`, `array $source` | Kategorie oder Projekt mit GitHub verbunden. `$source` ist die gespeicherte Verbindung (`id`, `category_id`, `name`, `url`, `branch`, `sub_path`, `settings`, …). Seit 4.5.3 |
+| `cms_download_source_connected` | Action | `int $sourceId`, `array $source` | Kategorie oder Projekt mit GitHub verbunden. `$source` ist die gespeicherte Verbindung (`id`, `category_id`, `name` als `besitzer/repository`, `branch`, `kind`, `sub_path`, `settings`, …). Seit 4.5.3 |
 | `cms_download_source_synced` | Action | `int $sourceId`, `array $report` | nach jedem Lauf des Abgleichs, auch nach einem fehlgeschlagenen. `$report`: `run_id`, `result` (`success`, `partial`, `question` oder der Grund des Fehlers), `counts`, `details` (je Zeile `type` und die betroffene Datei). Seit 4.5.3 |
 | `cms_download_source_entry_created` | Action | `int $downloadId`, `int $sourceId`, `array $context` (wie beim Filter `cms_download_source_entry_input`) | ein Eintrag ist aus GitHub entstanden, nach dem Commit und nach `cms_after_download_save`. Seit 4.5.3 |
 | `cms_download_source_entry_archived` | Action | `int $downloadId`, `int $sourceId` | der Abgleich hat einen Download archiviert, weil sein Ziel bei GitHub fehlt. Seit 4.5.3 |

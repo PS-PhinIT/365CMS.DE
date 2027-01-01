@@ -220,6 +220,8 @@ if ($action === 'download_search') {
             'size' => (int) ($foundItem['current_size'] ?? 0) > 0 ? \CMS\Services\Downloads\DownloadSecurity::formatBytes((int) $foundItem['current_size']) : '',
             'count' => (int) $foundItem['download_count'],
             'versions' => array_values(array_map(static fn (array $row): string => (string) $row['version'], array_filter($foundVersions[$foundId] ?? [], static fn (array $row): bool => !isset($movingVersions[(int) $row['id']])))),
+            // Ein früher gewählter Stand führt zur fortgeschriebenen Version (DownloadService::resolveVersion()).
+            'moving' => array_filter($foundVersions[$foundId] ?? [], static fn (array $row): bool => isset($movingVersions[(int) $row['id']])) !== [],
             'edit_url' => '/admin/downloads?action=edit&id=' . $foundId,
         ];
     }

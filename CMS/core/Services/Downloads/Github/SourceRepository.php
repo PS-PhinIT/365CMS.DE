@@ -32,6 +32,9 @@ final class SourceRepository
     /** Autoload-Option: Auf dieser Website gab es schon eine Verbindung. Vorher fragt die Website keine Herkunft ab. */
     public const USED_OPTION = 'downloads_sources_used';
 
+    /** Zeichen in `path` und `sub_path`. Solche Links sind längst zu lang (500 Zeichen), die Ziele also nicht wählbar. */
+    private const MAX_PATH = 1000;
+
     public const SEEN = 'seen';
     public const FRESH = 'new';
     public const LINKED = 'linked';
@@ -82,6 +85,12 @@ final class SourceRepository
     public static function targetHash(int $repoId, string $branch, string $kind, string $path): string
     {
         return hash('sha256', $repoId . "\0" . $branch . "\0" . $kind . "\0" . $path);
+    }
+
+    /** Lässt sich der Pfad ungekürzt merken? Ein gekürzter gälte im nächsten Lauf als verschwunden und neu. */
+    public static function fits(string $path): bool
+    {
+        return mb_strlen($path, 'UTF-8') <= self::MAX_PATH;
     }
 
     // ── Verbindungen ───────────────────────────────────────────────────────

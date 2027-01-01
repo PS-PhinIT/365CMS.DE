@@ -100,7 +100,7 @@
 
 .cms-dl__meta-item + .cms-dl__meta-item::before {
     content: "·";
-    margin-right: 1rem;
+    margin-right: 0.4rem;
     margin-left: -0.6rem;
 }
 
@@ -652,6 +652,32 @@
 .cms-dl-version__changelog {
     margin: 0.5rem 0 0;
     color: var(--cms-dl-muted);
+}
+
+/* Themes geben Listen und Überschriften im Inhalt eigene Abstände mit höherer Spezifität (cms-default: `.post-body ul`, `.post-body h3`).
+   In den Downloads rückten sie Liste, Angaben und Galerie ein. Hier gelten deshalb überall die Abstände von oben. */
+:is(.cms-dl, .cms-dl-archive, .cms-dl-single) :is(ul, ol):is(.cms-dl__meta, .cms-dl-archive__list, .cms-dl-gallery, .cms-dl-versions),
+ul.cms-dl.cms-dl--compact:is(ul) {
+    padding: 0;
+}
+
+:is(.cms-dl, .cms-dl-archive, .cms-dl-single) li:is(.cms-dl__meta-item, .cms-dl-version, .cms-dl-row) {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+ul.cms-dl.cms-dl--compact > li.cms-dl-row {
+    margin: 0;
+}
+
+.cms-dl-archive li.cms-dl.cms-dl--teaser {
+    margin: 0 0 0.75rem;
+}
+
+:is(.cms-dl, .cms-dl-single) :is(h2, h3):is(.cms-dl__title, .cms-dl-version__title) {
+    margin: 0;
+    letter-spacing: normal;
+    text-transform: none;
 }
 
 @media (max-width: 640px) {

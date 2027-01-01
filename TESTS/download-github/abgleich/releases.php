@@ -78,6 +78,42 @@ $lauf->hub->adressen();
 $bericht = $lauf->lauf($quelle);
 Lauf::gleich([[], '2020-01-01 00:00:00'], [$bericht['details'], $lauf->voll($id)['updated_at']], 'nächster Lauf ohne Änderung schreibt nichts');
 
+// ── Anderes Release als neuestes markiert: Die Liste ändert sich dabei nicht ──
+$wahl = new Lauf('anna/neuestes');
+$wahl->commit(['README.md' => 'x']);
+foreach (['v1.0' => '2026-01-01', 'v2.0' => '2026-02-01'] as $tag => $datum) {
+    $wahl->hub->release('anna/neuestes', $tag, ['published_at' => $datum . 'T10:00:00Z']);
+}
+$wahlQuelle = $wahl->verbinden('', ['kind' => 'project', 'target' => 'release']);
+$wahlId = $wahl->anlegen($wahlQuelle, [''])[''];
+$wahl->downloads->addVersion($wahlId, ['version' => '0.1', 'external_url' => 'https://github.com/anna/neuestes', 'make_current' => 0], null, 1);
+$wahl->lauf($wahlQuelle);
+$wahl->hub->release('anna/neuestes', 'v2.1', ['published_at' => '2026-03-01T10:00:00Z', 'make_latest' => true]);
+$wahl->lauf($wahlQuelle);
+$wahl->hub->adressen();
+$wahl->db->execute("UPDATE {$wahl->db->getPrefix()}downloads_items SET updated_at = '2020-01-01 00:00:00' WHERE id = ?", [$wahlId]);
+$bericht = $wahl->lauf($wahlQuelle);
+Lauf::gleich(['2.1', [], 4, '2020-01-01 00:00:00'], [$wahl->aktuell($wahlId), $bericht['details'], $bericht['requests'], $wahl->voll($wahlId)['updated_at']], 'unverändert: eine Abfrage für das neueste, nichts geschrieben');
+// GitHub nennt in der Liste nicht, welches Release das neueste ist.
+$neuestes = static function (string $tag) use ($wahl): void {
+    $wahl->hub->normal();
+    $wahl->hub->antworte('~/releases/latest~', ['body' => json_encode(['id' => array_column($wahl->quellen->releases($wahl->quellen->itemByDownload($GLOBALS['wahlId'])['id']), 'release_id', 'tag')[$tag], 'tag_name' => $tag, 'name' => $tag, 'body' => '', 'draft' => false, 'prerelease' => false, 'published_at' => '2026-02-01T10:00:00Z', 'html_url' => 'https://github.com/anna/neuestes/releases/tag/' . $tag, 'assets' => []])]);
+};
+$GLOBALS['wahlId'] = $wahlId;
+$neuestes('v2.0');
+$bericht = $wahl->lauf($wahlQuelle);
+Lauf::gleich(['2.0', ['updated']], [$wahl->aktuell($wahlId), Lauf::arten($bericht)], 'anderes Release als neuestes markiert: wird zur aktuellen Version');
+$wahl->db->execute("UPDATE {$wahl->db->getPrefix()}downloads_items SET updated_at = '2020-01-01 00:00:00' WHERE id = ?", [$wahlId]);
+$bericht = $wahl->lauf($wahlQuelle);
+Lauf::gleich([[], 4, '2020-01-01 00:00:00'], [$bericht['details'], $bericht['requests'], $wahl->voll($wahlId)['updated_at']], 'danach wieder ruhig');
+$wahl->downloads->setCurrentVersion($wahlId, (int) $wahl->versionen($wahlId)['0.1']['id'], 1);
+$neuestes('v2.1');
+$wahl->lauf($wahlQuelle);
+Lauf::gleich('0.1', $wahl->aktuell($wahlId), 'eine selbst gewählte aktuelle Version bleibt');
+$wahl->dienst->update($wahlQuelle, ['prereleases' => true], 1);
+$wahl->lauf($wahlQuelle);
+Lauf::gleich(3, $wahl->lauf($wahlQuelle)['requests'], 'mit Vorabversionen zählt das Datum, die weitere Abfrage entfällt');
+
 // ── T453-50: Versionsnummern ──
 $lauf->downloads->addVersion($id, ['version' => '5.0', 'external_url' => 'https://github.com/anna/releases', 'make_current' => 0], null, 1);
 $eigene = $lauf->versionen($id)['5.0'];

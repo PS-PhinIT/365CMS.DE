@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Schema:** `v34` | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Schema:** `v34` | **Status:** Stable
 
 ## English (summary)
 
@@ -250,7 +250,7 @@ Den Papierkorb von Seiten, Beiträgen und Hub-Sites beschreibt [CONTENT-TYPE-PRO
 | `downloads_rate_limits` | key_hash, request_count, window_started_at | Grenzwert für Abrufe je Schlüssel-Hash und Zeitfenster | v25 |
 | `downloads_images` | id, download_id, path, width, height, is_decorative, texts_json, source_url, sort_order, created_by, created_at | Screenshots eines Downloads (4.5.3). `path` steht wie `cover_media` als `/uploads/…`; `texts_json` enthält Alternativtext und Unterschrift je Sprache, `source_url` die Herkunft eines von GitHub übernommenen Bilds | v34 |
 | `downloads_sources` | id, site_id, category_id, provider, repo_id, owner, repo, ref_name, follow_default, sub_path, target_hash, kind, settings_json, sync_interval, status, status_reason, commit_sha, tree_sha, commit_date, repo_json, next_run_at, last_run_at, last_success_at, error_count, created_by, publish_confirmed_by, created_at, updated_at | Verbindungen zu GitHub je Kategorie (4.5.3); `site_id` + `category_id` + `target_hash` eindeutig. `kind`: `collection`, `project`; `sync_interval`: `off`, `daily`, `weekly`; `status`: `active`, `paused`, `question`, `error`. `commit_sha` und `tree_sha` nennen den zuletzt vollständig verarbeiteten Stand, ein leeres `tree_sha` heißt: neu einlesen. Ohne `publish_confirmed_by` entstehen neue Einträge nur als Entwurf | v34 |
-| `downloads_source_items` | id, source_id, download_id, version_id, repo_id, repo_name, kind, path, target_hash, object_sha, readme_sha, state, previous_status, written_json, missing_since, created_at, updated_at | Ziele einer Verbindung (`kind`: `folder`, `file`, `project`) und ihr Download; je Download höchstens eine Zeile. `target_hash` ist der SHA-256 aus Kennung des Repositorys, Branch, Art und Pfad und unterscheidet Groß- und Kleinschreibung. `state`: `seen`, `new`, `linked`, `archived`, `detached`, `ignored`, `removed`. `written_json`: SHA-256 je abgeglichenem Feld, wie zuletzt geschrieben | v34 |
+| `downloads_source_items` | id, source_id, download_id, version_id, repo_id, repo_name, kind, path, target_hash, object_sha, readme_sha, state, previous_status, written_json, missing_since, created_at, updated_at | Ziele einer Verbindung (`kind`: `folder`, `file`, `repository`) und ihr Download; je Download höchstens eine Zeile. `target_hash` ist der SHA-256 aus Kennung des Repositorys, Branch, Art und Pfad und unterscheidet Groß- und Kleinschreibung. `state`: `seen`, `new`, `linked`, `archived`, `detached`, `ignored`, `removed`. `written_json`: SHA-256 je abgeglichenem Feld, wie zuletzt geschrieben | v34 |
 | `downloads_source_releases` | id, item_id, release_id, tag, version_id, state, written_json, published_at, created_at | Releases eines Projekts und ihre Versionen (`item_id` + `release_id` eindeutig). `state`: `linked`, `waiting`, `skipped`, `withdrawn`; `linked` ohne `version_id`: Die Version wurde von Hand gelöscht | v34 |
 | `downloads_source_runs` | id, source_id, mode, user_id, result, commit_sha, requests, counts_json, details_json, started_at, finished_at | Berichte der Abgleiche; `mode`: `manual`, `cron`. `details_json` enthält höchstens 200 Zeilen. Alte Berichte löscht die Aufbewahrungsregel `downloads.source_runs` | v34 |
 
@@ -334,6 +334,8 @@ Eigenschaften aller Community-Tabellen: InnoDB, `utf8mb4_unicode_ci`, keine Frem
 **Rechte und Rolle (`capabilities_v27`).** Die Community bringt sechs Capabilities mit (`community.view`, `community.participate`, `community.moderate`, `community.ban`, `community.manage`, `community.view_private_data`) und die Systemrolle `moderator`. Den Katalog führt `RolesModule::CAPABILITIES['community']`, Namen und Standards `CMS\Services\Community\Support\CommunityCapabilities`. Der Update-Schritt trägt die Standardrechte einmalig in `role_permissions` ein (Marker: Option `capabilities_v27`). Er überschreibt nie eine vorhandene Zeile, ein ausdrücklicher Entzug bleibt also wirksam, und legt `role_permissions` bei Bedarf selbst an. Fehlt der Marker, meldet das Datenbank-Update `option:capabilities_v27` und wiederholt den Schritt.
 
 ### Fremdschlüssel
+
+Mit dem Präfix `cms_` tragen elf ältere Fremdschlüssel feste Namen (`fk_…`), alle übrigen vergibt der Server. Seit 4.5.3 gilt das bei einem anderen Präfix für alle, damit sich zwei neue Installationen eine Datenbank teilen können. Vorhandene Tabellen behalten ihre Namen.
 
 Nur die folgenden 22 Beziehungen sind als Fremdschlüssel angelegt. Alle anderen Bezüge, darunter sämtliche Tabellen aus v26 und v27, sichern die Dienste. Wer Zeilen aus solchen Tabellen löscht, entfernt abhängige Zeilen selbst; die DSGVO-Löschung (`dsgvo_delete_data`) tut das für personenbezogene Daten.
 

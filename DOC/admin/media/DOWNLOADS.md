@@ -1,6 +1,6 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.3 | **Status:** Stable
 
 ## English (summary)
 
@@ -91,7 +91,7 @@ Seit 4.4.6 stehen veröffentlichte, für alle freigegebene Downloads ohne `noind
 
 ### Editor.js-Block „Download“
 
-Im Beitrags- und Seiteneditor einfügen über **+ Block hinzufügen**, die Schnellleiste (Gruppe *Medien*), das „+“ zwischen zwei Blöcken oder das „+“-Menü von Editor.js (dort am Ende der Liste; Filter „Download“). Tab **Aus Downloads wählen** (Suche, Kategorie, Dateityp, Zugriff; Mehrfachauswahl nur im Template Kompakt) oder **Hochladen** (Recht `upload_downloads`): legt aus Datei, Titel, Kurzbeschreibung, Kategorie und Version einen vollständigen Download an und füllt die Eigenschaftsfelder aus *Downloads → Einstellungen*. Mit `manage_downloads` lassen sich dabei über **+ Neue Eigenschaft** weitere Eigenschaftsfelder anlegen (Bezeichnung, Typ, Wert; Auswahlfelder nur in den Einstellungen), sie stehen danach allen Downloads zur Verfügung. Version „immer aktuell“ oder fest, Button-Text, Template (vier Layouts), Sichtbarkeit der Angaben und der Eigenschaften (Block-Menü). Gespeichert werden nur Referenzen und Anzeigeoptionen. Die Vorschau rendert der Server mit denselben Templates wie das Frontend. Nicht verfügbare Downloads (Entwurf, archiviert, Papierkorb, ohne Version) blendet das Frontend aus; der Editor zeigt einen Hinweis, die Veröffentlichungs-Checkliste meldet sie.
+Im Beitrags- und Seiteneditor einfügen über **+ Block hinzufügen**, die Schnellleiste (Gruppe *Medien*), das „+“ zwischen zwei Blöcken oder das „+“-Menü von Editor.js (dort am Ende der Liste; Filter „Download“). Tab **Aus Downloads wählen** (Suche, Kategorie, Dateityp, Zugriff; Mehrfachauswahl nur im Template Kompakt) oder **Hochladen** (Recht `upload_downloads`): legt aus Datei, Titel, Kurzbeschreibung, Kategorie und Version einen vollständigen Download an und füllt die Eigenschaftsfelder aus *Downloads → Einstellungen*. Mit `manage_downloads` lassen sich dabei über **+ Neue Eigenschaft** weitere Eigenschaftsfelder anlegen (Bezeichnung, Typ, Wert; Auswahlfelder nur in den Einstellungen), sie stehen danach allen Downloads zur Verfügung. Version „immer aktuell“ oder fest (bei Downloads aus GitHub sind nur Releases fest; ein früher gewählter Stand folgt dem heutigen, der Editor zeigt das an), Button-Text, Template (vier Layouts), Sichtbarkeit der Angaben und der Eigenschaften (Block-Menü). Gespeichert werden nur Referenzen und Anzeigeoptionen. Die Vorschau rendert der Server mit denselben Templates wie das Frontend. Nicht verfügbare Downloads (Entwurf, archiviert, Papierkorb, ohne Version) blendet das Frontend aus; der Editor zeigt einen Hinweis, die Veröffentlichungs-Checkliste meldet sie.
 
 ### Downloads aus GitHub auf der Website (seit 4.5.3)
 

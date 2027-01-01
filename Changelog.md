@@ -4,6 +4,55 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.5.3] - 2027-01-01
+
+### Hinzugefügt
+
+- Downloads haben jetzt ein Download-Bild mit Vorschau. Du wählst es aus den Medien oder lädst es hoch, mit Alternativtext auf Deutsch und Englisch.
+- Bis zu 20 Screenshots je Download, mit Reihenfolge und Bildunterschrift. Die Einzelseite zeigt sie als Galerie, auch mit der Tastatur und ohne JavaScript.
+- Kategorien können ein Bild haben. Es gilt für ihre Downloads ohne eigenes Bild.
+- *Downloads → Einstellungen*: Mit „Bilder auf Karten“ zeigen Karten und Übersicht Bilder statt Dateisymbole. Der Schalter ist ab Werk aus.
+- Neuer Reiter *Downloads → GitHub*: Du verbindest eine Kategorie mit einem öffentlichen Repository. Aus Ordnern und Dateien werden einzelne Downloads, oder das ganze Repository wird ein Download. Die Dateien bleiben bei GitHub.
+- Bis zu 200 Ordner und Dateien wählst du auf einmal aus, mit Suche und Filter. Vor dem Anlegen prüfst du Titel, Zugriff und Link in einer Vorschau.
+- Ein Projekt kann seinen Releases folgen: Neue Releases kommen als Versionen mit Datum und Änderungen dazu.
+- „Jetzt abgleichen“ zeigt in einem Bericht, was neu, geändert, umbenannt oder verschwunden ist. Täglich oder wöchentlich läuft der Abgleich erst, wenn du ihn einschaltest und die Warnung bestätigst.
+- Was du selbst geändert hast, überschreibt der Abgleich nicht. Der Editor kennzeichnet diese Felder und gibt sie auf Wunsch wieder an GitHub zurück.
+- Fehlt ein Ordner oder eine Datei bei GitHub länger als zwölf Stunden, kommt der Download beim nächsten Abgleich ins Archiv. Gelöscht wird nichts, und fehlen viele auf einmal, fragt das CMS erst nach.
+- Bilder aus dem Repository lassen sich einzeln als Download-Bild oder Screenshot auf den eigenen Server übernehmen.
+- Downloads aus GitHub nennen auf der Website Quelle, Stand und Version.
+- Drei neue Alarme: Eine Verbindung wartet auf deine Antwort, ein Repository ist nicht erreichbar, oder GitHub lehnt den Zugangsschlüssel ab.
+- Die Auskunft nach DSGVO enthält eigene Screenshots, GitHub-Verbindungen und Abgleiche. Berichte löscht das CMS nach 90 Tagen, die Frist ist einstellbar.
+- Für Entwickler: sechs neue Hooks für Download-Kategorien und den Abgleich sowie der Filter `cms_download_source_entry_input`. Vorlagen für Downloads erhalten Bilder, Screenshots und Quelle.
+
+### Geändert
+
+- Das Bild eines Downloads steht im Editor jetzt im eigenen Abschnitt „Bilder“ und heißt „Download-Bild“ statt „Titelbild“.
+- Geteilte Links auf Downloads zeigen immer das Download-Bild oder das Kategoriebild, auch ohne englische Fassung.
+- Die Medienverwaltung nennt unter „Verwendet in“ auch Screenshots und Kategoriebilder.
+- Nimmt GitHub keine Abfragen mehr an, warten die Downloads und das Laden der Dokumentation gemeinsam. Die Meldung nennt die Uhrzeit.
+
+### Behoben
+
+- Nach der Umstellung auf WebP fehlten Bilder unter „Verwendet in“.
+- In der Großansicht von Galerien fehlte das Zeichen auf dem Knopf „Nächstes Bild“.
+- Im Standard-Theme waren Listen und Angaben der Downloads eingerückt und hatten falsche Abstände.
+- Eine zweite Installation mit anderem Präfix in derselben Datenbank legt jetzt alle Tabellen an. Bisher fehlten ihr einige, zum Beispiel für Downloads und Formulare.
+
+### Sicherheit
+
+- Private Repositorys und unveröffentlichte Releases übernimmt das CMS nie, auch nicht mit einem Zugangsschlüssel, der sie lesen darf. Wird ein Repository privat, hält die Verbindung beim nächsten Abgleich an.
+- Der freiwillige Zugangsschlüssel wird verschlüsselt gespeichert, nur an GitHub gesendet und nie wieder angezeigt.
+- Texte von GitHub kommen nur als reiner Text auf die Website. Übernommene Bilder prüft das CMS am Inhalt, SVG lehnt es ab.
+- Seitenaufrufe fragen GitHub nie ab. Bei geschützten Downloads sehen nur Besucher mit Zugriff, aus welchem Repository sie stammen.
+
+**Upgrade-Hinweise**
+- Schema v34 mit fünf neuen Tabellen und drei Spalten. Lege vorher ein Backup an und führe danach das Datenbank-Update aus; bei mehr als 5.000 Downloads gibt es die neuen Bildfunktionen erst danach.
+- Vorhandene Downloads behalten nach dem Update ihr Aussehen, bis auf die berichtigten Abstände. Alle Bilder kann jeder sehen, auch bei Downloads nur für Mitglieder.
+- Hast du Bilder schon auf WebP umgestellt, starte in den Medienwerkzeugen einmal „Verwendungsindex neu aufbauen“.
+- Eigene Vorlagen für Downloads laufen weiter. Die Galerie zeigen sie erst, wenn dein Theme sie einbaut.
+- Für den Abgleich muss dein Server `api.github.com` und `raw.githubusercontent.com` erreichen. Hast du externe Zieldomains eingeschränkt, ergänze `github.com`. Der automatische Abgleich braucht einen eingerichteten Cron.
+- Verbindest du Repositorys, nenne GitHub in deiner Datenschutzerklärung und prüfe die Lizenz. Bei Repositorys anderer ist „nur melden“ die sichere Wahl.
+
 ## [4.5.2] - 2027-01-01
 
 ### Hinzugefügt
