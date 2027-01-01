@@ -39,6 +39,25 @@ $dlText = static function (string $key, string $labelKey, int $max = 190) use ($
     <input type="hidden" name="action" value="save_settings">
 
     <div class="card mb-4">
+        <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_page') ?></h2></div>
+        <div class="card-body row g-3">
+            <div class="col-md-6">
+                <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="settings[page_enabled]" value="1"<?= $dlC('page_enabled') ?> aria-describedby="dlSetPageHint"><span class="form-check-label"><?= $dlT('downloads.admin.set_page_enabled') ?></span></label>
+                <div class="form-hint" id="dlSetPageHint"><?= $dlT('downloads.admin.set_page_enabled_hint') ?></div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label" for="dlSetVisibility"><?= $dlT('downloads.admin.set_page_visibility') ?></label>
+                <select class="form-select" id="dlSetVisibility" name="settings[page_visibility]" aria-describedby="dlSetVisibilityHint">
+                    <?php foreach (\CMS\Services\Downloads\DownloadPage::VISIBILITIES as $dlVisibility): ?>
+                        <option value="<?= $dlE($dlVisibility) ?>"<?= $dlV('page_visibility') === $dlVisibility ? ' selected' : '' ?>><?= $dlT('downloads.admin.set_page_visibility_' . $dlVisibility) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="form-hint" id="dlSetVisibilityHint"><?= $dlT('downloads.admin.set_page_visibility_hint') ?></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mb-4">
         <div class="card-header"><h2 class="card-title"><?= $dlT('downloads.admin.set_display') ?></h2></div>
         <div class="card-body row g-3">
             <div class="col-md-4">

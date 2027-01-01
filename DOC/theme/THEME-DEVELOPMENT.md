@@ -120,7 +120,8 @@ Health-Check beim Aktivieren (`ThemeManager::healthCheckTheme()`): `style.css` v
 ### 6. Datenschutz
 
 - Bei `privacy_use_local_fonts = 1` keine Google-Fonts laden; lokale Schriften kommen aus der Schriftverwaltung ([../admin/themes-design/FONTS.md](../admin/themes-design/FONTS.md)).
-- Eigene Cookie-Banner nur ausgeben, wenn `CookieConsentService::getInstance()->isManagedExternally()` **false** ist.
+- Eigene Cookie-Banner nur ausgeben, wenn `CookieConsentService::getInstance()->isManagedExternally()` **false** ist. Was er im Browser speichert, meldest du über den Filter `cms_cookie_entries`.
+- Im Seitenfuß auf „Cookies und Dienste“ verlinken: `CookieConsentService::getInstance()->pageUrl()` liefert die gültige Adresse je Sprache (4.5.2). Eine eigene Vorlage bekommt fertige Daten ([../admin/legal/COOKIES.md](../admin/legal/COOKIES.md)).
 - Externe Einbettungen (YouTube, Karten) nur nach `hasConsentForService()`. Editor.js-Einbettungen erledigt der Core seit 4.2.17 selbst: Er gibt nur einen Platzhalter mit Schaltfläche aus, `js/cms-embed-consent.js` setzt das `<iframe>` erst nach Klick oder Einwilligung in die Kategorie „Externe Medien“ (`external_media`). Erlaubt sind nur die Anbieter aus `EditorJs\EmbedProviders` (CSP `frame-src`).
 
 ### 7. Customizer, Menüs, Mitgliederbereich

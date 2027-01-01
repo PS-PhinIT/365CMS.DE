@@ -122,7 +122,7 @@ final class ProfileLayouts
                     'content.content-types', 'content.custom-fields',
                 ]),
                 self::item('content.comments'),
-                self::group('forms', 'Formulare', 'forms', ['content.forms', 'content.form-submissions', 'content.newsletter']),
+                self::group('forms', 'Formulare', 'forms', ['content.forms', 'content.form-submissions', 'media.upload-page', 'media.upload-inbox', 'content.newsletter']),
                 self::group('ai', 'KI-Dienste', 'sparkles', [
                     'ai.dashboard', 'ai.translation', 'ai.content-creator', 'ai.seo-creator',
                 ]),
@@ -195,11 +195,11 @@ final class ProfileLayouts
                     'content.forms', 'content.form-submissions', 'content.newsletter', 'content.trash',
                 ]),
                 self::group('media', 'Medien', 'photo', [
-                    'media.library', 'media.featured', 'media.categories', 'media.check', 'media.downloads', 'media.tools',
+                    'media.library', 'media.featured', 'media.categories', 'media.check', 'media.downloads', 'media.upload-page', 'media.tools',
                     'content.reusable-blocks',
                 ]),
                 self::group('editorial', 'Redaktion', 'calendar-event', [
-                    'content.reviews', 'content.releases', 'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields',
+                    'content.reviews', 'content.releases', 'media.upload-inbox', 'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields',
                 ]),
                 self::group('ai', 'KI-Dienste', 'sparkles', [
                     'ai.dashboard', 'ai.translation', 'ai.content-creator', 'ai.seo-creator',

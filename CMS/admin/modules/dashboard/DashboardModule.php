@@ -16,6 +16,8 @@ if (!defined('ABSPATH')) {
 
 use CMS\Services\CoreModuleService;
 use CMS\Services\DashboardService;
+use CMS\Services\PublicUpload\UploadInbox;
+use CMS\Services\PublicUpload\UploadText;
 use CMS\Database;
 use CMS\Auth;
 use CMS\AuditLogger;
@@ -1410,6 +1412,16 @@ class DashboardModule
                 'type'    => 'warning',
                 'message' => $pendingComments . ' Kommentar(e) warten auf Freigabe',
                 'url'     => '/admin/comments',
+            ];
+        }
+
+        // Neue Einsendungen der Upload-Seite (4.5.2); ohne offene fragt der Zähler die Datenbank nicht.
+        $uploads = Auth::instance()->hasCapability(UploadInbox::CAPABILITY) ? UploadInbox::pending() : 0;
+        if ($uploads > 0) {
+            $alerts[] = [
+                'type'    => 'warning',
+                'message' => UploadText::t($uploads === 1 ? 'public_upload.inbox.dashboard_one' : 'public_upload.inbox.dashboard_many', null, ['{count}' => (string) $uploads]),
+                'url'     => UploadInbox::ROUTE . '?status=new',
             ];
         }
 

@@ -33,7 +33,9 @@ use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentTypeDefinition;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\Cookies\CookiePage;
 use CMS\Services\CoreModuleService;
+use CMS\Services\Downloads\DownloadPage;
 use CMS\Services\Downloads\DownloadSecurity;
 use CMS\Services\Downloads\DownloadService;
 use CMS\Services\Downloads\DownloadSettings;
@@ -305,14 +307,21 @@ final class InternalLinkResolver
         $method = self::method($route['callback']);
         $slug = rawurldecode($route['params'][0] ?? '');
         if (is_array($route['callback']) && $route['callback'][0] instanceof PublicRouter) {
+            if ($route['pattern'] === CookiePage::ALIAS_PATH || ($route['pattern'] === CookiePage::OLD_PATH && CookiePage::conflict() === null)) {
+                return self::finding(self::REDIRECT, self::OLD_ADDRESS, CookiePage::path($locale));
+            }
             $modules = CoreModuleService::getInstance();
             $off = match ($route['pattern']) {
-                '/cookie-einstellungen' => !$modules->isModuleEnabled('legal'),
                 '/order' => !$modules->isModuleEnabled('subscription_ordering') || !$modules->isModuleEnabled('subscription_public_pricing'),
                 default => false,
             };
 
             return $off ? self::broken('Das Modul für diese Seite ist ausgeschaltet') : self::ok();
+        }
+        if (str_starts_with($route['pattern'], '/downloads') && $route['pattern'] !== '/downloads/file/:slug' && !DownloadPage::isEnabled()) {
+            $file = $route['pattern'] === '/downloads/:slug' ? $this->downloadFile($slug, '') : self::broken('');
+
+            return self::broken('Die öffentliche Download-Seite ist ausgeschaltet', $file['status'] === self::OK ? '/download/' . strtolower($slug) : '');
         }
         $archives = new ThemeArchiveRepository();
         $available = fn (): string => ContentLocalizationService::getInstance()->buildPostAvailabilitySql('p', $locale);

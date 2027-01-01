@@ -49,8 +49,8 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
         <span class="badge <?= $dlE($dlStatusBadge[$dlStatus] ?? 'bg-secondary-lt') ?>"><?= $dlT('downloads.status.' . $dlStatus) ?></span>
         <span class="text-secondary"><?= $dlT('downloads.admin.meta_line', $dlNumber((int) ($dlItem['download_count'] ?? 0)), (int) ($dlData['usage_count'] ?? 0)) ?></span>
         <?php if (!$dlIsTrash && $dlStatus !== 'archived'): ?>
-            <a class="ms-auto" href="<?= $dlE((string) $dlData['public_url']) ?>" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $dlT('downloads.admin.view_public') ?></a>
-            <code class="small"><?= $dlE((string) $dlData['file_url']) ?></code>
+            <?php if ((string) $dlData['public_url'] !== ''): ?><a class="ms-auto" href="<?= $dlE((string) $dlData['public_url']) ?>" target="_blank" rel="noopener"><i class="ti ti-external-link me-1" aria-hidden="true"></i><?= $dlT('downloads.admin.view_public') ?></a><?php endif; ?>
+            <code class="small<?= (string) $dlData['public_url'] === '' ? ' ms-auto' : '' ?>"><?= $dlE((string) $dlData['file_url']) ?></code>
         <?php endif; ?>
         <?php if ($dlCanManage): ?>
             <?= $dlIsTrash

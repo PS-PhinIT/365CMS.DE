@@ -69,7 +69,7 @@ final class LinkCheckHooks
     private const NO_TARGET = ['site_table', 'reusable_block', 'menu_item', 'landing_section', 'theme_setting', 'hub_template'];
 
     /** Was sonst noch ändert, welche Adressen es gibt. */
-    private const TARGET_HOOKS = ['cms_content_type_saved', 'cms_content_type_deleted', 'plugin_activated', 'plugin_deactivated'];
+    private const TARGET_HOOKS = ['cms_content_type_saved', 'cms_content_type_deleted', 'plugin_activated', 'plugin_deactivated', 'cms_download_page_changed'];
 
     /** So viele Datensätze einer Art erfasst eine Anfrage; mehr (z. B. ein CSV-Import) übernimmt der tägliche Durchgang. */
     private const MAX_PER_REQUEST = 300;

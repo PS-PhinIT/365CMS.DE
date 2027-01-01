@@ -327,10 +327,10 @@ T::run('Ausgeschaltete Module und Adminbereich je Sprache', static function () u
     $modules = static fn (string $states): string => $site->runPhp("\\CMS\\Bootstrap::instance(); \$m = \\CMS\\Services\\CoreModuleService::getInstance(); \$m->updateModuleStates({$states});");
     $modules("['seo' => 1]");
     $structure('/blog/%postname%');
-    $compare(['/cookie-einstellungen' => 'broken', '/order' => 'broken', '/admin' => 'ok', '/en/admin' => 'broken', '/en/member' => 'ok'], 'Module aus');
+    $compare(['/cookies' => 'ok', '/cookie-einstellungen' => ['redirect', '/cookies'], '/order' => 'broken', '/admin' => 'ok', '/en/admin' => 'broken', '/en/member' => 'ok'], 'Module aus');
     $modules("array_fill_keys(\$m->getKnownModuleSlugs(), 1)");
     $structure('/blog/%postname%');
-    $compare(['/cookie-einstellungen' => 'ok', '/en/cookie-einstellungen' => 'ok', '/order' => 'ok'], 'Module an');
+    $compare(['/cookies' => 'ok', '/en/cookies' => 'ok', '/cookie-einstellungen' => ['redirect', '/cookies'], '/en/cookie-einstellungen' => ['redirect', '/en/cookies'], '/en/cookie-settings' => ['redirect', '/en/cookies'], '/order' => 'ok'], 'Module an');
 });
 
 T::run('Weiterleitungstabelle nicht lesbar', static function () use ($check, $pdo): void {

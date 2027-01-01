@@ -198,6 +198,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` und `Content/Types/` (4.4.0), `Content/Translation/` (4.4.0), `Content/Drafts/` (working copies of published content) and `Content/Approval/PublishGate` (4.5.0), `Content/Approval/` (approval stages), `Content/Notes/` (notes and tasks) and `Content/Releases/` (release packages, 4.5.1), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), `Video/VideoBlock` (4.4.0), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Web server | `WebServer/WebServerConfigService`, `WebServer/WebServerDetector`, `WebServer/HtaccessInspector`, `WebServer/RewriteRuleSet`, `WebServer/HosterCatalog` (4.3.8) |
+| Public upload page | `PublicUpload/` (4.5.2): `InvitationLink`, `PublicUploadSettings`, `UploadAccess`, `UploadGrant`, `UploadInbox`, `UploadIntake`, `UploadInvitationMailer`, `UploadInvitationService`, `UploadLimits`, `UploadNotifier`, `UploadPage`, `UploadPageController`, `UploadRepository`, `UploadText`, `UploadTypePolicy` |
 | Operations | `Backup/BackupScheduleService`, `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Backup/PrivateBackupAreas`, `Backup/RestoreJournal` (4.4.6), `Webhooks/WebhookService`, `PublicApi/` (managed API, 4.4.0), `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
 | AI | `Services/AI/` (admin area only) |
@@ -217,7 +218,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 The current admin tree contains HTTP entries, modules, views, shared partials, log UI and settings tabs:
 
 - `CMS/admin/*.php`. HTTP entry points
-- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`)
+- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `uploads`, `trash`, `users`)
 - `CMS/admin/views/`, templates
 - `CMS/admin/partials/`, shared chrome (including sidebar)
 - `CMS/admin/logs/`, log UI helpers

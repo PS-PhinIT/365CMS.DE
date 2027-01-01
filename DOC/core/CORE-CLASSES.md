@@ -95,7 +95,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `ApiRouter` | `/api/v1/*`, `/api/upload`, `/api/media` |
 | `AdminRouter` | `/admin`, `/admin/:page`, `/admin/logs/:section`, `/admin/plugins/:plugin/:page` |
 | `MemberRouter` | `/member`, `/member/:page`, `/member/plugin/:slug[/:action[/:id]]`, `/dashboard` |
-| `PublicRouter` | Login/Registrierung/Passwort, Bestätigungslinks (`/cms-verify-email`, `/cms-confirm-email-change`), Logout, MFA, `/order`, `/comments/post`, `/cookie-einstellungen`, `/media-file` |
+| `PublicRouter` | Login/Registrierung/Passwort, Bestätigungslinks (`/cms-verify-email`, `/cms-confirm-email-change`), Logout, MFA, `/order`, `/comments/post`, `/cookies`, `/upload` (4.5.2, nur eingeschaltet) mit den früheren Adressen `/cookie-einstellungen` und `/cookie-settings` (4.5.2), `/media-file` |
 | `SsoRouter` | `/cms-login/sso/entra/start`, `/cms-login/sso/entra/callback` (Zwischenseite wegen `SameSite=Strict`) |
 | `PaymentRouter` | `POST /payments/webhook/{stripe\|mollie}` (ohne Sitzung und CSRF, Signatur bzw. Abruf), `GET /payments/return/{Bestellnummer}?sig=…` (signierter Rücksprung) |
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |

@@ -15,6 +15,7 @@ namespace CMS\Services\Forms;
 
 use CMS\Database;
 use CMS\Services\PrivateStorageService;
+use CMS\Services\PublicUpload\UploadTypePolicy;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -23,40 +24,6 @@ if (!defined('ABSPATH')) {
 final class FormUploadService
 {
     public const AREA = 'forms/uploads';
-
-    /** Erwartete MIME-Typen je Endung (finfo-Ergebnis). Unbekannte Endungen: nur Sperrliste. */
-    private const MIME_MAP = [
-        'pdf' => ['application/pdf'],
-        'jpg' => ['image/jpeg', 'image/pjpeg'],
-        'jpeg' => ['image/jpeg', 'image/pjpeg'],
-        'png' => ['image/png'],
-        'gif' => ['image/gif'],
-        'webp' => ['image/webp'],
-        'avif' => ['image/avif'],
-        'heic' => ['image/heic', 'image/heif'],
-        'txt' => ['text/plain'],
-        'csv' => ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'],
-        'rtf' => ['text/rtf', 'application/rtf'],
-        'doc' => ['application/msword', 'application/vnd.ms-office', 'application/cdfv2', 'application/x-ole-storage'],
-        'xls' => ['application/vnd.ms-excel', 'application/vnd.ms-office', 'application/cdfv2', 'application/x-ole-storage'],
-        'ppt' => ['application/vnd.ms-powerpoint', 'application/vnd.ms-office', 'application/cdfv2', 'application/x-ole-storage'],
-        'docx' => ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip', 'application/octet-stream'],
-        'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip', 'application/octet-stream'],
-        'pptx' => ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/zip', 'application/octet-stream'],
-        'odt' => ['application/vnd.oasis.opendocument.text', 'application/zip'],
-        'ods' => ['application/vnd.oasis.opendocument.spreadsheet', 'application/zip'],
-        'odp' => ['application/vnd.oasis.opendocument.presentation', 'application/zip'],
-        'zip' => ['application/zip', 'application/x-zip-compressed'],
-        'mp3' => ['audio/mpeg'],
-        'mp4' => ['video/mp4'],
-    ];
-
-    private const DANGEROUS_MIME = [
-        'text/html', 'application/xhtml+xml', 'image/svg+xml', 'application/javascript', 'text/javascript',
-        'application/x-php', 'text/x-php', 'application/x-httpd-php', 'application/x-msdownload',
-        'application/x-dosexec', 'application/x-executable', 'application/x-sharedlib', 'application/x-sh',
-        'text/x-shellscript', 'application/java-archive', 'application/x-mach-binary', 'text/xml', 'application/xml',
-    ];
 
     private static ?self $instance = null;
 
@@ -138,11 +105,11 @@ final class FormUploadService
             return false;
         }
         $mime = self::detectMime($path);
-        if ($mime === '' || in_array($mime, self::DANGEROUS_MIME, true)) {
+        if ($mime === '' || in_array($mime, UploadTypePolicy::DANGEROUS_MIME, true)) {
             return false;
         }
-        if (isset(self::MIME_MAP[$extension])) {
-            return in_array($mime, self::MIME_MAP[$extension], true);
+        if (isset(UploadTypePolicy::MIME_TYPES[$extension])) {
+            return in_array($mime, UploadTypePolicy::MIME_TYPES[$extension], true);
         }
 
         $head = (string) @file_get_contents($path, false, null, 0, 1024);
@@ -293,7 +260,7 @@ final class FormUploadService
         $name = self::cleanFilename((string) ($file['original_name'] ?? 'datei'));
         $ascii = (string) preg_replace('/[^A-Za-z0-9._-]+/', '_', $name);
         $mime = (string) ($file['mime_type'] ?? '');
-        if ($mime === '' || in_array($mime, self::DANGEROUS_MIME, true) || preg_match('#^[a-z0-9.+-]+/[a-z0-9.+-]+$#i', $mime) !== 1) {
+        if ($mime === '' || in_array($mime, UploadTypePolicy::DANGEROUS_MIME, true) || preg_match('#^[a-z0-9.+-]+/[a-z0-9.+-]+$#i', $mime) !== 1) {
             $mime = 'application/octet-stream';
         }
 

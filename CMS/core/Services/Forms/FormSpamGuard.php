@@ -96,6 +96,12 @@ final class FormSpamGuard
         return CaptchaService::instance()->render(self::captchaContext($formKey), $provider);
     }
 
+    /** Lassen sich Aufgaben stellen und prüfen? Ohne darf ein Zugang, der das Captcha braucht, nicht eingeschaltet werden. */
+    public static function captchaAvailable(): bool
+    {
+        return CaptchaService::instance()->available();
+    }
+
     /**
      * Prüft die Captcha-Antwort der Absendung (verbraucht die Aufgabe).
      *

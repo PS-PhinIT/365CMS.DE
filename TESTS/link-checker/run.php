@@ -214,7 +214,7 @@ file_put_contents($site->dir . '/uploads/2026/Datei eins.txt', 'x');
 $paths = [
     // Core-Seiten
     '/', '/blog', '/en', '/en/blog', '/kontakt', '/contact', '/en/contact', '/feed', '/sitemap', '/sitemap.xml', '/robots.txt', '/llms.txt', '/search', '/autoren', '/authors',
-    '/cms-login', '/cms-register', '/cms-password-forgot', '/login', '/register', '/cookie-einstellungen', '/kb', '/en/kb', '/glossar', '/downloads',
+    '/cms-login', '/cms-register', '/cms-password-forgot', '/login', '/register', '/cookies', '/en/cookies', '/cookie-einstellungen', '/en/cookie-settings', '/kb', '/en/kb', '/glossar', '/downloads',
     // Inhalte
     '/blog/beitrag-da', '/blog/beitrag-entwurf', '/blog/beitrag-geplant', '/blog/beitrag-papierkorb', '/blog/beitrag-privat', '/blog/gibt-es-nicht', '/en/blog/bilingual', '/en/blog/beitrag-da',
     '/blog/zweisprachig', '/blog/bilingual', '/seite-da', '/seite-entwurf', '/seite-privat', '/seite-fehlt', '/en/page-two', '/en/seite-da', '/seite-da/tiefer', '/umzug', '/kb/begriff', '/kb/begriff-aus', '/kb/fehlt',
@@ -242,7 +242,7 @@ T::run('Befund = Wirklichkeit', static function () use ($site, $send, $paths, $t
     foreach ($paths as $path) {
         $http = $site->request($path)['status'];
         $row = $target($path);
-        T::same(['/umzug' => 'redirect', '/category/technik' => 'mismatch', '/blog/bilingual' => 'mismatch'][$path] ?? ($http < 400 ? 'ok' : 'broken'), $row['status'] ?? 'fehlt', $path . ' (HTTP ' . $http . ')', $row['reason'] ?? null);
+        T::same(['/umzug' => 'redirect', '/cookie-einstellungen' => 'redirect', '/en/cookie-settings' => 'redirect', '/category/technik' => 'mismatch', '/blog/bilingual' => 'mismatch'][$path] ?? ($http < 400 ? 'ok' : 'broken'), $row['status'] ?? 'fehlt', $path . ' (HTTP ' . $http . ')', $row['reason'] ?? null);
     }
     T::same('Ist noch ein Entwurf', $target('/blog/beitrag-entwurf')['reason'] ?? '', 'Grund: Entwurf');
     T::same('Erst zu einem späteren Termin veröffentlicht', $target('/blog/beitrag-geplant')['reason'] ?? '', 'Grund: geplant');

@@ -67,12 +67,20 @@ final class UserDataExporter
             '(author_id = ? OR submitted_by = ? OR ' . self::IS_EDITOR . ')', null, 'id'],
         'content_releases' => ['content_releases', ['title', 'status', 'scheduled_at', 'published_at', 'reverted_at', 'created_at'],
             '(created_by = ? OR scheduled_by = ? OR published_by = ? OR reverted_by = ?)', null, 'id'],
+        // 4.5.2: Einsendungen über die Upload-Seite, auch ohne Konto über die bestätigte Adresse.
+        'upload_submissions' => ['upload_submissions', ['reference', 'sender_name', 'sender_email', 'message', 'status', 'created_at', 'handled_at'], 'user_id = ?', 'sender_email = ?', 'id'],
+        // Angelegte und über die bestätigte Adresse erhaltene Einladungen, ohne Adresse und Link: Sie können eine andere Person betreffen.
+        'upload_invitations' => ['upload_invitations', ['label', 'max_submissions', 'used_submissions', 'expires_at', 'revoked_at', 'created_at'], 'created_by = ?', 'email = ?', 'id'],
     ];
 
-    /** Abschnitte, deren Angaben zum Inhalt in einer zweiten Tabelle stehen (4.5.1): Abschnitt => [Tabelle, Spalten, zweite Tabelle, Verweis darauf]. */
+    /**
+     * Abschnitte, deren Angaben zum Inhalt in einer zweiten Tabelle stehen (4.5.1): Abschnitt => [Tabelle, Spalten, zweite Tabelle, Verweis
+     * darauf], seit 4.5.2 wahlweise dazu Bedingung für das Konto (sonst `t.user_id = ?`) und über die bestätigte Adresse.
+     */
     public const JOINED_SECTIONS = [
         'content_mentions' => ['content_note_mentions', ['p.content_type', 'p.content_id', 'p.locale', 'p.created_at'], 'content_notes', 'note_id'],
         'content_approvals' => ['content_approvals', ['p.content_type', 'p.content_id', 'p.locale', 't.position', 't.stage_name', 't.decision', 't.comment', 't.created_at'], 'content_approval_runs', 'run_id'],
+        'upload_files' => ['upload_files', ['p.reference', 't.original_name', 't.size_bytes', 'p.created_at'], 'upload_submissions', 'submission_id', 'p.user_id = ?', 'p.sender_email = ?'],
     ];
 
     /**
@@ -133,13 +141,27 @@ final class UserDataExporter
             $export[$section] = $rows;
         }
 
-        foreach ($userId > 0 ? self::JOINED_SECTIONS : [] as $section => [$table, $columns, $parent, $reference]) {
+        foreach (self::JOINED_SECTIONS as $section => $definition) {
+            [$table, $columns, $parent, $reference] = $definition;
+            $where = [];
+            $params = [];
+            if ($userId > 0) {
+                $where[] = $definition[4] ?? 't.user_id = ?';
+                $params[] = $userId;
+            }
+            if (isset($definition[5]) && $matchEmail !== '') {
+                $where[] = $definition[5];
+                $params[] = $matchEmail;
+            }
+            if ($where === []) {
+                continue;
+            }
             try {
                 $statement = $pdo->prepare(
                     'SELECT ' . implode(', ', $columns) . ' FROM ' . $prefix . $table . ' t INNER JOIN ' . $prefix . $parent . ' p ON p.id = t.' . $reference
-                    . ' WHERE t.user_id = ? ORDER BY t.id DESC LIMIT ' . ($maxRows + 1)
+                    . ' WHERE ' . implode(' OR ', $where) . ' ORDER BY t.id DESC LIMIT ' . ($maxRows + 1)
                 );
-                $statement->execute([$userId]);
+                $statement->execute($params);
                 $rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
             } catch (\PDOException) {
                 continue;

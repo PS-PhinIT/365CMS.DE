@@ -86,6 +86,10 @@ class Bootstrap
      */
     private function __construct()
     {
+        if (isset($_GET['invitation'])) {
+            require_once CORE_PATH . 'Services/PublicUpload/InvitationLink.php';
+            Services\PublicUpload\InvitationLink::capture();
+        }
         require_once CORE_PATH . 'Debug.php';
 
         $this->mode = self::detectMode();

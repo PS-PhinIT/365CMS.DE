@@ -85,6 +85,10 @@ class UserService {
         'content.review',
         'content.releases',
         'content.approve_emergency',
+        // 4.5.2: Eingang, Einladungen und Einstellungen der Upload-Seite.
+        'uploads.inbox',
+        'uploads.invite',
+        'uploads.settings',
         // 4.2.0: Community-Moderation darf nie über die Registrierung vergeben werden (CommunityCapabilities::ELEVATED).
         'community.moderate',
         'community.ban',

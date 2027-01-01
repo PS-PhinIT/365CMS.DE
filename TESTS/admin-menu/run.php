@@ -61,7 +61,7 @@ T::$verbose = in_array('-v', $argv ?? [], true);
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Badge-Schlüssel, die die Sidebar frisch (ungecacht) auswertet. */
-const KNOWN_BADGES = ['updates', 'comments', 'form_submissions', 'privacy_requests', 'logs', 'content_pending_posts', 'content_pending_pages', 'content_reviews', 'community_queue', 'community_reports'];
+const KNOWN_BADGES = ['updates', 'comments', 'form_submissions', 'privacy_requests', 'logs', 'content_pending_posts', 'content_pending_pages', 'content_reviews', 'community_queue', 'community_reports', 'public_uploads'];
 
 /**
  * Optionale Module (KLARSTELLUNGEN §7): eigene Hauptpunkte erlaubt, aber nur bei aktivem Modul sichtbar.
@@ -977,7 +977,7 @@ T::run('Teil 4: Profile', static function () use ($catalogList, $tabler, $option
     T::same('comments', am_node($structured, 'content.comments')['badge'] ?? null, 'structured: Kommentare mit Badge');
     T::same([], array_values(array_diff(['media.library', 'media.categories', 'media.check', 'media.downloads', 'media.tools'], am_group_items($structured, 'media'))),
         'structured: Medien mit Mediathek, Medienkategorien, Medien-Check, Downloads, Medien-Werkzeuge');
-    T::same(['content.reviews', 'content.releases', 'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields'], am_group_items($structured, 'editorial'), 'structured: Redaktion');
+    T::same(['content.reviews', 'content.releases', 'media.upload-inbox', 'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields'], am_group_items($structured, 'editorial'), 'structured: Redaktion');
     T::same(array_search('editorial', $structuredTop, true) + 1, array_search('ai', $structuredTop, true), 'structured: KI-Dienste direkt nach Redaktion');
     T::same(['design.menus', 'content.post-categories', 'content.post-tags', 'content.hub-sites', 'content.site-tables', 'content.toc', 'seo.redirects', 'seo.not-found'],
         am_group_items($structured, 'structure'), 'structured: Struktur');

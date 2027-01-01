@@ -177,6 +177,8 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Mail & mail queue | [admin/system-settings/MAIL.md](admin/system-settings/MAIL.md) |
 | Feeds (aggregator, RSS output) | [admin/system-settings/FEEDS.md](admin/system-settings/FEEDS.md) |
 | Downloads | [admin/media/DOWNLOADS.md](admin/media/DOWNLOADS.md) |
+| Upload page (`/upload`, access, invitations) | [admin/media/UPLOAD-PAGE.md](admin/media/UPLOAD-PAGE.md) |
+| Received files (inbox of the upload page) | [admin/media/UPLOAD-INBOX.md](admin/media/UPLOAD-INBOX.md) |
 | Newsletter (double opt-in, campaigns, RFC 8058 unsubscribe) | [admin/pages-posts/NEWSLETTER.md](admin/pages-posts/NEWSLETTER.md) |
 | Knowledge base (glossary, automatic term linking) | [admin/pages-posts/KNOWLEDGEBASE.md](admin/pages-posts/KNOWLEDGEBASE.md) |
 | Core modules | [admin/system-settings/MODULES.md](admin/system-settings/MODULES.md) |

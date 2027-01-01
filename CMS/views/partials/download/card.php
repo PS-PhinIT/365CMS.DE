@@ -67,6 +67,8 @@ if (!empty($options['showCount'])) {
         <?php else : ?>
             <a class="cms-dl__button" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr((string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?></a>
         <?php endif; ?>
-        <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.all_versions')); ?></a>
+        <?php if ($dl['has_page'] ?? true) : ?>
+            <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.all_versions')); ?></a>
+        <?php endif; ?>
     </div>
 </article>

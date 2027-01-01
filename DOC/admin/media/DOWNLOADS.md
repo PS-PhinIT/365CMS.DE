@@ -1,10 +1,18 @@
 # 365CMS: Admin: Downloads
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 
 ## English (summary)
 
 Downloads are managed under *Media → Downloads* (`/admin/downloads`, capability `manage_downloads`; `view_download_stats` alone shows the statistics). Files live in private storage and are delivered only through `/download/<slug>[/<version>]`. Posts and pages embed downloads with the Editor.js block “Download” (templates Compact, Card, Featured). Data of the former plugin cms-downloads is migrated automatically.
+
+Since 4.5.2 the public page under `/downloads` (overview, categories, single pages) has its own switch under *Settings → Public downloads page*:
+
+- **On, visible to everyone** is the default and works as before.
+- **Signed-in users only** sends guests to the login and back. The access rule of each download still applies. The sitemap lists nothing.
+- **Off** returns the same 404 for existing and missing entries. Menus, the sitemap, blocks and the Broken Link Checker no longer point to `/downloads`. Blocks in posts and pages keep working and load the file directly from `/download/<slug>`.
+
+Links typed into content, hub sites or theme settings by hand stay as they are; the Broken Link Checker reports them.
 
 ## Deutsch
 
@@ -17,7 +25,7 @@ Downloads are managed under *Media → Downloads* (`/admin/downloads`, capabilit
 | Bearbeiten | `?action=edit&id=<id>&section=…` | Abschnitte **Allgemein**, **Versionen**, **Eigenschaften**, **Zugriff**, **Statistik**, **Verwendung**, **SEO**: jeder mit eigenem Formular |
 | Statistik | `?tab=stats` | Abrufe 30/90/365 Tage als Balken, Top-Downloads, Quellseiten, CSV-Export (`?export=csv&period=…[&id=…]`, Zellen mit Formelschutz über `CsvExchange::sanitizeCell()`) |
 | Kategorien | `?tab=categories` | Anlegen, Bearbeiten, Ausblenden, Löschen |
-| Einstellungen | `?tab=settings` | Standard-Template, Archivseite, Menüpunkt, erlaubte Dateitypen, Höchstgröße, Speicherbereich, Standard-Zugriff, externe Domains, Grenzwert, Zählregeln, Aufbewahrung, Eigenschaftsfelder |
+| Einstellungen | `?tab=settings` | Öffentliche Download-Seite (Schalter, Sichtbarkeit), Standard-Template, Archivseite, Menüpunkt, erlaubte Dateitypen, Höchstgröße, Speicherbereich, Standard-Zugriff, externe Domains, Grenzwert, Zählregeln, Aufbewahrung, Eigenschaftsfelder |
 
 ### Versionen
 
@@ -30,6 +38,25 @@ Gilt eine Feldgruppe für Downloads, steht im Abschnitt *Allgemein* die Karte *E
 ### Zugriff
 
 `public`, `logged_in`, `roles` (gewählte Rollen) oder `member` (aktive Mitgliedschaft, optional bestimmte Pakete). Besucher ohne Zugriff sehen in Block und Einzelseite ein Schloss und einen Hinweis, nie eine Datei-Adresse; die Auslieferung leitet zur Anmeldung um bzw. antwortet mit 403. Wer `manage_downloads` hat, hat immer Zugriff. Wird ein Paket deaktiviert oder gelöscht, bleibt die Beschränkung bestehen; der Editor zeigt es weiter angehakt mit „(deaktiviert)“ bzw. „(nicht vorhanden)“, bis Du es selbst abwählst (seit 4.4.6). Ohne Auswahl genügt jede aktive Mitgliedschaft. Filter: `cms_download_access`.
+
+### Öffentliche Download-Seite (seit 4.5.2)
+
+Unter *Einstellungen → Öffentliche Download-Seite* schaltest Du Übersicht, Kategorien und Einzelseiten unter `/downloads` ein oder aus. `/download/<slug>` liefert in jedem Fall weiter aus, nach der Zugriffsregel des Downloads.
+
+| Einstellung | Übersicht, Kategorien, Einzelseiten | Menü, Sitemap | Block in Beiträgen und Seiten |
+|---|---|---|---|
+| an, *Alle* (Vorgabe) | für alle sichtbar | enthalten | Links „Alle Versionen“, „Änderungsprotokoll“ und „Ältere Versionen“ führen zur Einzelseite |
+| an, *Nur Angemeldete* | Gäste melden sich an und kehren zurück; danach gilt die Regel des einzelnen Downloads | im Menü ja, in der Sitemap nichts | wie oben |
+| aus | 404, gleich für vorhandene und fehlende Einträge, auch für Administratoren | nichts | lädt direkt, ohne Links zur Einzelseite |
+
+Ist die Seite ausgeschaltet, gilt außerdem:
+
+- Menüpunkte mit einem Ziel unter `/downloads` erscheinen nicht, Unterpunkte mit anderem Ziel rücken nach. Das gespeicherte Menü bleibt unverändert und ist nach dem Einschalten wieder vollständig.
+- Weiterleitungen auf eine Adresse unter `/downloads` ruhen. Die frühere Plugin-Adresse `/downloads/file/<slug>` führt weiter zur Datei.
+- Nach einer Anmeldung für einen geschützten Download geht es direkt zur Datei.
+- Von Hand eingetragene Links in Texten, Hub-Sites und Theme-Einstellungen bleiben stehen. Der Broken Link Checker meldet sie und schlägt, wenn möglich, die Datei vor.
+
+Beim Umschalten leert das CMS den Seiten- und Objektcache, die gespeicherten Feeds und die Sitemaps. Browser von Gästen können eine Seite noch zeigen, bis die eingestellte HTML-Cache-Dauer abgelaufen ist. Im Code: `Downloads\DownloadPage`, Hook `cms_download_page_changed`.
 
 ### Auslieferung und Zählung
 
@@ -53,7 +80,7 @@ Im Beitrags- und Seiteneditor einfügen über **+ Block hinzufügen**, die Schne
 | Schaltfläche (nur Button mit Dateiname und Größe, für Fließtext) | `CMS/views/partials/download/button.php` | `themes/<slug>/partials/download/button.php` |
 | Archiv, Einzelseite, Hinweisseite | `CMS/views/downloads/{archive,single,external}.php` | `themes/<slug>/downloads/<name>.php` |
 
-Partials erhalten `$downloads`, `$download` (View-Modell aus `DownloadRenderer::viewModel()`), `$options`, `$template` und `$mode`. Stile: `assets/css/downloads.css` (Design-Tokens des Themes).
+Partials erhalten `$downloads`, `$download` (View-Modell aus `DownloadRenderer::viewModel()`), `$options`, `$template` und `$mode`. Seit 4.5.2 sagt `has_page`, ob es die Einzelseite gibt; ohne sie enthält `single_url` die Adresse der Datei (bei gesperrten Downloads nichts) und `category_url` ist leer. Stile: `assets/css/downloads.css` (Design-Tokens des Themes).
 
 ### Übernahme aus cms-downloads
 

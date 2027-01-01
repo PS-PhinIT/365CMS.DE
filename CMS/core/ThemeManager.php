@@ -31,6 +31,8 @@ class ThemeManager
     private static ?self $instance = null;
     private string $activeTheme;
     private string $themePath;
+    /** Gibt diese Anfrage gerade eine Seite aus? */
+    private bool $rendering = false;
     private ?string $loadedThemeSlug = null;
     /** @var array<string,string>|null  null = noch nicht geladen (H-22 Lazy Loading) */
     private ?array $settings = null;
@@ -422,6 +424,8 @@ class ThemeManager
         // Allow plugins to modify template
         $template = Hooks::applyFilters('template_name', $template);
         $this->loadTheme();
+        // Ab hier läuft nur noch die Ausgabe (siehe getMenu()); das Theme legt seine Standardmenüs beim Laden an.
+        $this->rendering = true;
 
         // Seitenvorlagen aus theme.json (`page_templates`): gewählte Vorlage → Theme-Datei,
         // gespeicherte Zusatzfelder → `$page['meta']`.
@@ -560,6 +564,8 @@ class ThemeManager
     public function getHeader(array $data = []): void
     {
         $this->loadTheme();
+        // Knowledgebase, Community, Newsletter und Inhaltstypen geben Kopf und Fuß ohne render() aus.
+        $this->rendering = true;
         $headerFile = $this->themePath . 'header.php';
         if (file_exists($headerFile)) {
             Hooks::doAction('before_header');
@@ -574,6 +580,7 @@ class ThemeManager
     public function getFooter(array $data = []): void
     {
         $this->loadTheme();
+        $this->rendering = true;
         $footerFile = $this->themePath . 'footer.php';
         if (file_exists($footerFile)) {
             Hooks::doAction('before_footer');
@@ -1066,8 +1073,18 @@ class ThemeManager
     /**
      * Get menu items for a named location.
      * Falls back to legacy 'site_menu' for the 'primary' location.
+     *
+     * Während der Ausgabe einer Seite ohne Menüpunkte, die nirgends mehr hinführen (4.5.2, ausgeschaltete Download-Seite). Sonst kommt
+     * das gespeicherte Menü, weil Verwaltung und Themes es ändern und zurückschreiben.
      */
     public function getMenu(string $location): array
+    {
+        $items = $this->storedMenu($location);
+
+        return $this->rendering ? self::visibleMenu($items) : $items;
+    }
+
+    private function storedMenu(string $location): array
     {
         try {
             $menuJson = Services\OptionStore::getInstance()->get('menu_' . $location);
@@ -1094,7 +1111,13 @@ class ThemeManager
      */
     public function getLocalizedMenu(string $location, string $locale): array
     {
-        return Services\Content\Translation\MenuLocalizer::localize($this->getMenu($location), $locale);
+        return self::visibleMenu(Services\Content\Translation\MenuLocalizer::localize($this->storedMenu($location), $locale));
+    }
+
+    /** Menü für die Ausgabe: ohne Ziele, die es nicht mehr gibt, und mit der gültigen Adresse der Cookie-Seite (4.5.2). */
+    private static function visibleMenu(array $items): array
+    {
+        return Services\Cookies\CookiePage::updateMenu(Services\Downloads\DownloadPage::filterMenu($items));
     }
 
     /**

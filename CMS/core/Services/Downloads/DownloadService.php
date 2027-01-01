@@ -25,6 +25,7 @@ use CMS\Logger;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Media\LocalUploadSource;
 use CMS\Services\MediaService;
 use CMS\Services\PrivateStorageService;
 use CMS\Services\PurifierService;
@@ -1030,7 +1031,12 @@ final class DownloadService
             $target = $storage->path($area);
             $name = $storage->randomFilename($ext);
             $destination = $target . $name;
-            $moved = is_uploaded_file($tmp) ? move_uploaded_file($tmp, $destination) : (PHP_SAPI === 'cli' && copy($tmp, $destination));
+            // 4.5.2: Dateien aus dem Eingang der Upload-Seite liegen schon auf dem Server und sind dort angemeldet.
+            $moved = match (true) {
+                is_uploaded_file($tmp) => move_uploaded_file($tmp, $destination),
+                LocalUploadSource::isTrusted($tmp) => LocalUploadSource::move($tmp, $destination),
+                default => PHP_SAPI === 'cli' && copy($tmp, $destination),
+            };
             if (!$moved || !is_file($destination)) {
                 return ['success' => false, 'error' => __('downloads.error.storage_failed')];
             }

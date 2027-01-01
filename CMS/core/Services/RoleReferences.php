@@ -1,7 +1,7 @@
 <?php
 /**
  * Verweise auf Rollen außerhalb von `users` und `role_permissions` (4.4.6): MFA-Zwang, SSO-Zuordnung und -Standardrolle,
- * Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen und Freigabestufen (4.5.1) speichern den Rollen-Slug selbst.
+ * Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen, Freigabestufen (4.5.1) und Upload-Seite (4.5.2) speichern den Rollen-Slug selbst.
  *
  * Beim Umbenennen und Löschen einer Rolle ziehen sie in derselben Transaktion mit (`RolesModule`). Vorher blieb der alte Slug stehen:
  * Der MFA-Zwang galt für die umbenannte Rolle nicht mehr, und eine später neu angelegte Rolle mit dem alten Slug erbte Freigaben.
@@ -17,6 +17,7 @@ namespace CMS\Services;
 use CMS\Auth\SSO\EntraSettings;
 use CMS\Database;
 use CMS\Services\AI\AiSettingsService;
+use CMS\Services\PublicUpload\PublicUploadSettings;
 use CMS\Services\Security\MfaEnforcementService;
 
 if (!defined('ABSPATH')) {
@@ -29,7 +30,7 @@ final class RoleReferences
      * Einmal je Vorgang aufrufen, innerhalb der Transaktion; Fehler werfen, damit der Aufrufer alles zurücknimmt.
      *
      * @param string $to neuer Slug oder '' beim Löschen (Einträge entfallen; die Rolle neuer Konten wird `member`)
-     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields, approval_stages
+     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields, approval_stages, public_uploads
      */
     public static function replace(string $from, string $to): array
     {
@@ -109,6 +110,16 @@ final class RoleReferences
         }
         if (self::replaceInStages($db, $prefix, $from, $to)) {
             $changed[] = 'approval_stages';
+        }
+
+        $roles = self::replaceInList(self::decode($settings->get(PublicUploadSettings::GROUP, 'login_roles')), $from, $to);
+        if ($roles !== null) {
+            $set(PublicUploadSettings::GROUP, 'login_roles', $roles);
+            // Eine leere Liste hieße „jedes Konto“. War die gelöschte Rolle die einzige, schließt der Zugang stattdessen.
+            if ($roles === []) {
+                $set(PublicUploadSettings::GROUP, 'access_login', '0');
+            }
+            $changed[] = 'public_uploads';
         }
 
         return $changed;

@@ -204,6 +204,8 @@ final class CoreCatalog
             ['id' => 'media.categories', 'label' => 'Medienkategorien', 'route' => '/admin/media?tab=categories', 'icon' => 'folders', 'caps' => ['manage_media'], 'file' => 'admin/media.php', 'page' => 'media-categories'],
             ['id' => 'media.check', 'label' => 'Medien-Check', 'route' => '/admin/media?tab=check', 'icon' => 'photo-check', 'caps' => ['manage_media'], 'file' => 'admin/media.php', 'page' => 'media-check'],
             ['id' => 'media.downloads', 'label' => 'Downloads', 'route' => '/admin/downloads', 'icon' => 'download', 'caps' => ['manage_downloads', 'view_download_stats'], 'file' => 'admin/downloads.php', 'page' => 'downloads'],
+            ['id' => 'media.upload-page', 'label' => 'Upload-Seite', 'route' => '/admin/upload-page', 'icon' => 'cloud-upload', 'caps' => ['uploads.settings', 'uploads.invite'], 'file' => 'admin/upload-page.php', 'page' => 'upload-page'],
+            ['id' => 'media.upload-inbox', 'label' => 'Eingegangene Dateien', 'route' => '/admin/upload-inbox', 'icon' => 'inbox', 'caps' => ['uploads.inbox'], 'file' => 'admin/upload-inbox.php', 'page' => 'upload-inbox', 'badge' => 'public_uploads'],
             ['id' => 'media.tools', 'label' => 'Medien-Werkzeuge', 'route' => '/admin/media-tools', 'icon' => 'photo-cog', 'caps' => ['manage_media'], 'file' => 'admin/media-tools.php', 'page' => 'media-tools'],
             ['id' => 'media.settings', 'label' => 'Medien-Einstellungen', 'route' => '/admin/media?tab=settings', 'icon' => 'photo-edit', 'caps' => ['manage_media'], 'file' => 'admin/media.php', 'page' => 'media-settings', 'category' => 'media', 'desc' => 'Upload-Grenzen, Bildgrößen und erlaubte Dateitypen der Mediathek.'],
 

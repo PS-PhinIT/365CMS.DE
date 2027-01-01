@@ -44,6 +44,7 @@ class RolesModule
         'content'  => ['manage_trash', 'view_editorial_calendar', 'manage_translations', 'import_export', 'blocks.reusable', 'content.review', 'content.releases', 'content.approve_emergency'],
         'forms'    => ['manage_forms', 'view_form_submissions'],
         'downloads'=> ['manage_downloads', 'upload_downloads', 'view_download_stats'],
+        'uploads'  => ['uploads.inbox', 'uploads.invite', 'uploads.settings'],
         'knowledgebase' => ['manage_knowledgebase'],
         'newsletter' => ['manage_newsletter'],
         'system'   => ['manage_search_index', 'manage_feeds', 'manage_admin_menu'],

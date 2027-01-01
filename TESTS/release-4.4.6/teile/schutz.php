@@ -507,18 +507,18 @@ T::run('Auskunft: Protokolle, Kürzungshinweis und alle Rechnungen', static func
 T::run('Cookie-Seite: Sprache, eigene Texte und ausgeschalteter Banner', static function () use ($site, $setOption): void {
     $page = static fn (string $path): string => (string) preg_replace('~<(script|style)\b.*?</\1>~s', '', $site->request($path)['body']);
     $setOption('cookie_consent_enabled', '0');
-    $off = $page('/cookie-einstellungen');
-    T::check(!str_contains($off, 'data-cms-consent-action') && str_contains($off, 'ausgeschaltet'), 'Banner aus: Hinweis statt Knöpfe ohne Wirkung');
+    $off = $page('/cookies');
+    T::check(!str_contains($off, 'data-cms-consent-action') && str_contains($off, 'nichts auszuwählen'), 'Banner aus: Hinweis statt Knöpfe ohne Wirkung');
     T::check(!str_contains($off, 'Noch keine Auswahl') && !str_contains($off, 'Noch nicht gewählt'), 'und kein Auswahlstatus');
 
     $setOption('cookie_consent_enabled', '1');
-    T::check(str_contains($page('/cookie-einstellungen'), 'data-cms-consent-action'), 'Banner an: Knöpfe da');
-    $en = $page('/en/cookie-einstellungen');
-    T::check(str_contains($en, 'Essential services') && str_contains($en, 'Always active'), 'englische Seite ist englisch');
+    T::check(str_contains($page('/cookies'), 'data-cms-consent-action'), 'Banner an: Knöpfe da');
+    $en = $page('/en/cookies');
+    T::check(str_contains($en, 'Cookies and services') && str_contains($en, 'Change choice'), 'englische Seite ist englisch');
     foreach (['Immer aktiv', 'Notwendige', 'Auswahl speichern', 'Technisch'] as $german) {
         T::check(!str_contains($en, $german), "englische Seite ohne „{$german}“");
     }
-    T::check(str_contains($page('/cookie-einstellungen'), 'Immer aktiv'), 'deutsche Seite bleibt deutsch');
+    T::check(str_contains($page('/cookies'), 'Auswahl ändern'), 'deutsche Seite bleibt deutsch');
 
     $setOption('cookie_banner_text', 'Eigener deutscher Hinweis');
     T::check(str_contains($site->request('/')['body'], 'Eigener deutscher Hinweis'), 'eigener Text auf deutschen Seiten');

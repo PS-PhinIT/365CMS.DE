@@ -38,6 +38,8 @@ class Router
     private string $requestUri;
     private string $requestMethod;
     private array $routes = [];
+    /** @var array<string, array<string, \Closure(): bool>> Routen des Cores, die eigenen Inhalten unter derselben Adresse weichen */
+    private array $yielding = [];
     private array $requestContext = [
         'uri' => '/',
         'base_uri' => '/',
@@ -89,7 +91,7 @@ class Router
     public function matchingRoutes(string $path): array
     {
         $matches = [];
-        if (isset($this->routes['GET'][$path])) {
+        if (isset($this->routes['GET'][$path]) && !$this->routeYields('GET', $path)) {
             $matches[] = ['pattern' => $path, 'callback' => $this->routes['GET'][$path], 'params' => []];
         }
         foreach ($this->routes['GET'] ?? [] as $pattern => $callback) {
@@ -278,6 +280,35 @@ class Router
     public function addRoute(string $method, string $path, callable $callback): void
     {
         $this->routes[$method][$path] = $callback;
+        if (isset($this->yielding[$method][$path])) {
+            unset($this->yielding[$method][$path]);
+            if ($path === Services\Cookies\CookiePage::PATH) {
+                Services\Cookies\CookiePage::takenByRoute();
+            }
+        }
+    }
+
+    /**
+     * Route, die nur gilt, solange unter der Adresse nichts Eigenes liegt (4.5.2, `/cookies`). Meldet ein Plugin oder ein Inhaltstyp
+     * dieselbe Adresse an, ersetzt er sie; hasRouteSegment() zählt sie nicht als belegt.
+     *
+     * @param \Closure(): bool $yields true = die Adresse gehört einer Seite, Hub-Site oder Weiterleitung
+     */
+    public function addYieldingRoute(string $method, string $path, callable $callback, \Closure $yields): void
+    {
+        $this->routes[$method][$path] = $callback;
+        $this->yielding[$method][$path] = $yields;
+    }
+
+    /** Gehört die Route unter dieser Adresse noch dem Core? */
+    public function isYieldingRoute(string $path, string $method = 'GET'): bool
+    {
+        return isset($this->yielding[$method][$path]);
+    }
+
+    private function routeYields(string $method, string $path): bool
+    {
+        return isset($this->yielding[$method][$path]) && ($this->yielding[$method][$path])();
     }
 
     /** Gibt es für diesen Pfad eine eigene Route ohne Platzhalter? */
@@ -289,9 +320,9 @@ class Router
     /** Gibt es schon eine Route, deren erster Pfadteil `$segment` ist? Routen mit Platzhalter vorn zählen nicht. */
     public function hasRouteSegment(string $segment): bool
     {
-        foreach ($this->routes as $routes) {
+        foreach ($this->routes as $method => $routes) {
             foreach (array_keys($routes) as $path) {
-                if (explode('/', trim((string) $path, '/'), 2)[0] === $segment) {
+                if (!isset($this->yielding[$method][$path]) && explode('/', trim((string) $path, '/'), 2)[0] === $segment) {
                     return true;
                 }
             }
@@ -345,7 +376,7 @@ class Router
                 $uri,
                 (string)($_SERVER['HTTP_HOST'] ?? '')
             );
-            if (is_array($redirect) && !empty($redirect['target_url'])) {
+            if (is_array($redirect) && !empty($redirect['target_url']) && !Services\Downloads\DownloadPage::hidesRedirect($uri, (string) $redirect['target_url'])) {
                 $this->redirectToRuleTarget((string)$redirect['target_url'], (int)($redirect['redirect_type'] ?? 301));
             }
         }
@@ -382,6 +413,8 @@ class Router
             && !$this->isAdminRequest($routingUri)
             && !$this->isMemberRequest($routingUri)
             && !in_array($routingUri, $csrfBypassExact, true)
+            // `/upload` (4.5.2): UploadIntake prüft sein eigenes Token, je Teilstück ein neues. Nur solange die Seite an und die Route die des Cores ist.
+            && !($routingUri === Services\PublicUpload\UploadPage::PATH && $this->isYieldingRoute($routingUri, $method) && !$this->routeYields($method, $routingUri))
             && !array_reduce($csrfBypassPrefixes, fn(bool $carry, string $prefix): bool => $carry || str_starts_with($routingUri, $prefix), false)
         ) {
             $csrfToken = trim((string) ($_POST['csrf_token'] ?? ''));
@@ -421,14 +454,15 @@ class Router
             }
         }
 
-        if (isset($this->routes[$routeMethod][$routingUri])) {
+        if (isset($this->routes[$routeMethod][$routingUri]) && !$this->routeYields((string) $routeMethod, $routingUri)) {
             Debug::checkpoint('router.route.exact_match', ['method' => $routeMethod, 'uri' => $routingUri]);
             call_user_func($this->routes[$routeMethod][$routingUri]);
             return;
         }
 
         foreach ($this->routes[$routeMethod] ?? [] as $pattern => $callback) {
-            $params = $this->matchRoute($pattern, $routingUri);
+            // Ohne Platzhalter hätte die Route oben schon gepasst; eine, die eigenen Inhalten weicht, darf hier nicht zurückkommen.
+            $params = isset($this->yielding[$routeMethod][$pattern]) ? false : $this->matchRoute($pattern, $routingUri);
             if ($params !== false) {
                 Debug::checkpoint('router.route.pattern_match', ['method' => $routeMethod, 'pattern' => $pattern, 'uri' => $routingUri]);
                 call_user_func_array($callback, $params);
@@ -1797,10 +1831,10 @@ class Router
                 continue;
             }
 
-            $matches = isset($routes[$routingUri]);
+            $matches = isset($routes[$routingUri]) && !$this->routeYields((string) $routeMethod, $routingUri);
             if (!$matches) {
                 foreach (array_keys($routes) as $pattern) {
-                    if ($this->matchRoute((string) $pattern, $routingUri) !== false) {
+                    if (!isset($this->yielding[$routeMethod][$pattern]) && $this->matchRoute((string) $pattern, $routingUri) !== false) {
                         $matches = true;
                         break;
                     }

@@ -372,7 +372,7 @@ final class AggregatorFrontendController
         $vars = [
             'lang' => $lang,
             'title' => $title,
-            'preferences_url' => FeedI18n::path('/cookie-einstellungen', $lang),
+            'preferences_url' => FeedI18n::path(\CMS\Services\Cookies\CookiePage::basePath(), $lang),
             'home_url' => FeedI18n::path('/', $lang),
             'embed' => $embed,
         ];

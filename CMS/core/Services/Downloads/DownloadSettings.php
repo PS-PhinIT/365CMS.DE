@@ -12,6 +12,8 @@ declare(strict_types=1);
 
 namespace CMS\Services\Downloads;
 
+use CMS\Services\FeatureHooks\SaveHooks;
+use CMS\Services\PublicUpload\UploadTypePolicy;
 use CMS\Services\SettingsService;
 
 if (!defined('ABSPATH')) {
@@ -28,14 +30,8 @@ final class DownloadSettings
     public const UPLOAD_STATUSES = ['published', 'draft'];
     public const PROPERTY_TYPES = ['text', 'textarea', 'number', 'select', 'url', 'boolean', 'date'];
 
-    /** Dateitypen, die für Downloads wählbar sind (Teilmenge der MediaService-Typkarte). */
-    public const FILE_TYPE_GROUPS = [
-        'document' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv'],
-        'archive' => ['zip', 'rar', '7z', 'tar', 'gz'],
-        'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
-        'audio' => ['mp3', 'wav', 'aac', 'flac', 'm4a'],
-        'video' => ['mp4', 'webm', 'mov', 'mkv'],
-    ];
+    /** Dateitypen, die für Downloads wählbar sind (Teilmenge der MediaService-Typkarte); seit 4.5.2 gemeinsam mit der Upload-Seite. */
+    public const FILE_TYPE_GROUPS = UploadTypePolicy::GROUPS;
 
     public const DEFAULT_ALLOWED_TYPES = [
         'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'csv',
@@ -44,6 +40,9 @@ final class DownloadSettings
 
     /** Standardwerte; Schlüssel der Plugin-Version (cms-downloads 3.x) sind gleich benannt (Ausnahme: per_page). */
     public const DEFAULTS = [
+        // Öffentliche Download-Seite (4.5.2), siehe DownloadPage
+        'page_enabled' => true,
+        'page_visibility' => DownloadPage::PUBLIC,
         'archive_title' => 'Downloads',
         'archive_title_en' => 'Downloads',
         'archive_description' => '',
@@ -82,6 +81,7 @@ final class DownloadSettings
     ];
 
     private const BOOL_KEYS = [
+        'page_enabled',
         'show_search', 'show_category_overview', 'show_external_notice', 'show_nav_link',
         'rate_limit_enabled', 'count_staff', 'bot_filter',
     ];
@@ -170,8 +170,16 @@ final class DownloadSettings
             return true;
         }
 
-        $ok = SettingsService::getInstance()->setMany(self::GROUP, $stored);
+        $page = [$this->bool('page_enabled'), $this->string('page_visibility')];
+        $pageKeys = ['page_enabled' => true, 'page_visibility' => true];
+        $settings = SettingsService::getInstance();
+        // DownloadPage liest diese beiden auf vielen Seiten; sie kommen deshalb mit den übrigen Autoload-Optionen.
+        $ok = $settings->setMany(self::GROUP, array_diff_key($stored, $pageKeys)) && $settings->setMany(self::GROUP, array_intersect_key($stored, $pageKeys), [], 1);
         $this->cache = null;
+        // Auch nach einem Teilfehler: Maßgeblich ist, was jetzt gespeichert ist.
+        if ($page !== ($now = [$this->bool('page_enabled'), $this->string('page_visibility')])) {
+            SaveHooks::fire(DownloadPage::CHANGED_ACTION, ...$now);
+        }
 
         return $ok;
     }
@@ -321,6 +329,11 @@ final class DownloadSettings
 
         $template = (string) ($raw['default_template'] ?? '');
         $result['default_template'] = in_array($template, self::TEMPLATES, true) ? $template : self::DEFAULTS['default_template'];
+
+        // Ein unbekannter Wert (defekte oder fremde Zeile) schränkt ein, statt freizugeben.
+        if (array_key_exists('page_visibility', $raw)) {
+            $result['page_visibility'] = $raw['page_visibility'] === DownloadPage::PUBLIC ? DownloadPage::PUBLIC : DownloadPage::MEMBERS;
+        }
 
         $access = (string) ($raw['default_access'] ?? '');
         $result['default_access'] = in_array($access, self::ACCESS_LEVELS, true) ? $access : self::DEFAULTS['default_access'];

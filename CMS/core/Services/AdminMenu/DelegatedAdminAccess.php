@@ -32,6 +32,8 @@ final class DelegatedAdminAccess
         'content-reviews' => 'content.review',
         // 4.5.1: Release-Pakete; das Recht am einzelnen Inhalt gilt zusätzlich.
         'content-releases' => 'content.releases',
+        // 4.5.2: Eingang der Upload-Seite; zum Übernehmen gilt das Recht des Ziels zusätzlich.
+        'upload-inbox' => 'uploads.inbox',
     ];
 
     /** 4.4.0 (V44-01): Seite der eigenen Inhaltstypen; welcher Typ offensteht, prüft die Seite selbst. */
@@ -40,6 +42,9 @@ final class DelegatedAdminAccess
     /** 4.5.0: Editor-Schnittstelle; delegierte Rollen öffnen damit nur die Vorschau einer Arbeitsfassung. */
     public const EDITOR_API_PAGE = 'post-editor-api';
     public const ADMIN_UI_PAGE = 'admin-ui';
+    /** 4.5.2: Upload-Seite; Einstellungen und Einladungen haben je ein eigenes Recht, eines davon öffnet die Seite. */
+    public const UPLOAD_PAGE = 'upload-page';
+    public const UPLOAD_PAGE_CAPABILITIES = ['uploads.settings', 'uploads.invite'];
     /** 4.5.1: Notizen im Editor eigener Inhaltstypen und auf der Arbeitsseite; das Recht am Inhalt prüft der Endpunkt. */
     public const NOTES_API_PAGE = 'content-notes-api';
     /** Lesende Aktionen der Befehlspalette (4.5.0); sie liefern nur, was das Konto selbst öffnen darf. */
@@ -84,6 +89,10 @@ final class DelegatedAdminAccess
             return self::opensDraftPreview() && self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
 
+        if ($page === self::UPLOAD_PAGE) {
+            return array_any(self::UPLOAD_PAGE_CAPABILITIES, static fn (string $capability): bool => Auth::instance()->hasCapability($capability));
+        }
+
         if ($page === self::NOTES_API_PAGE) {
             return self::routerAllows('content-reviews') || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
         }
@@ -110,6 +119,6 @@ final class DelegatedAdminAccess
     /** Darf das Konto wenigstens eine delegierte Seite der Verwaltung öffnen? */
     public static function hasDelegatedPage(): bool
     {
-        return array_any(array_keys(self::PAGES), self::routerAllows(...)) || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
+        return array_any(array_keys(self::PAGES), self::routerAllows(...)) || self::routerAllows(self::UPLOAD_PAGE) || self::routerAllows(self::CONTENT_ENTRIES_PAGE);
     }
 }

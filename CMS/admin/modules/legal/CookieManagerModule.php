@@ -13,6 +13,9 @@ use CMS\Auth;
 use CMS\AuditLogger;
 use CMS\Http\BulkAction;
 use CMS\Logger;
+use CMS\Services\Cookies\CookieInventory;
+use CMS\Services\Cookies\CookiePage;
+use CMS\Services\Cookies\CookieTexts;
 use CMS\Services\EditorJs\EmbedProviders;
 
 class CookieManagerModule
@@ -262,6 +265,8 @@ class CookieManagerModule
             'cookie_matomo_disable_cookies',
             'cookie_matomo_log_retention_days',
             'cookie_matomo_dsgvo_note',
+            'cookie_matomo_hosting_region_en',
+            'cookie_matomo_dsgvo_note_en',
             'cookie_scan_results',
             'cookie_scan_last_run',
         ];
@@ -279,6 +284,12 @@ class CookieManagerModule
             'settings'   => $settings,
             'scan_results' => $scanResults,
             'curated_services' => self::CURATED_SERVICES,
+            // 4.5.2: Seite „Cookies und Dienste“ mit Adresse, Warnungen und den Angaben je Sprache.
+            'conflict' => CookiePage::refresh(true),
+            'public_path' => CookiePage::path(),
+            'public_path_en' => CookiePage::path('en'),
+            'warnings' => (new CookieInventory())->warnings(),
+            'texts' => CookieTexts::all(),
         ];
     }
 
@@ -327,6 +338,8 @@ class CookieManagerModule
             'cookie_matomo_disable_cookies' => isset($post['cookie_matomo_disable_cookies']) ? '1' : '0',
             'cookie_matomo_log_retention_days' => (string)$rejected->number('Log-Aufbewahrung', $post['cookie_matomo_log_retention_days'] ?? null, 1, 3650, (int)$current['cookie_matomo_log_retention_days']),
             'cookie_matomo_dsgvo_note' => $this->sanitizeLimitedHtml((string)($post['cookie_matomo_dsgvo_note'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br><ul><ol><li>'),
+            'cookie_matomo_hosting_region_en' => $this->sanitizeText((string)($post['cookie_matomo_hosting_region_en'] ?? ''), 120),
+            'cookie_matomo_dsgvo_note_en' => $this->sanitizeLimitedHtml((string)($post['cookie_matomo_dsgvo_note_en'] ?? ''), self::MAX_SETTING_HTML_LENGTH, '<p><a><strong><em><br><ul><ol><li>'),
         ];
 
         $keys['cookie_policy_url'] = $rejected->keep(
@@ -394,6 +407,10 @@ class CookieManagerModule
                 return ['success' => false, 'error' => 'Der Kategorie-Slug ist bereits vergeben.'];
             }
 
+            $this->saveTexts('category', $id, $slug, [
+                'name_en' => $this->sanitizeText((string)($post['category_name_en'] ?? ''), self::MAX_CATEGORY_NAME_LENGTH),
+                'description_en' => $this->sanitizeText((string)($post['category_description_en'] ?? ''), self::MAX_CATEGORY_DESCRIPTION_LENGTH),
+            ]);
             if ($id > 0) {
                 $this->db->update('cookie_categories', $data, ['id' => $id]);
                 AuditLogger::instance()->log(
@@ -423,6 +440,35 @@ class CookieManagerModule
         }
     }
 
+    /**
+     * Angaben ohne eigene Tabellenspalte (4.5.2): englische Texte, Dauer und „setzt keine Cookies“.
+     *
+     * @param string $kind `category` oder `service`
+     * @param array<string, string> $values Felder aus CookieTexts::FIELDS
+     */
+    private function saveTexts(string $kind, int $id, string $slug, array $values): void
+    {
+        $table = $kind === 'category' ? 'cookie_categories' : 'cookie_services';
+        $before = $id > 0 ? (string)$this->db->get_var("SELECT slug FROM {$this->prefix}{$table} WHERE id = ?", [$id]) : '';
+        $this->storeTexts($kind, $before, $slug, $values);
+    }
+
+    /** @param array<string, string> $values */
+    private function storeTexts(string $kind, string $before, string $slug, array $values): void
+    {
+        \CMS\Services\OptionStore::getInstance()->flush();
+        $all = $texts = CookieTexts::all();
+        unset($texts[$kind][$before]);
+        $values = array_filter($values, static fn (string $value): bool => $value !== '');
+        if ($slug !== '' && $values !== []) {
+            $texts[$kind][$slug] = $values;
+        }
+        if ($texts !== $all) {
+            $this->storeSettings([CookieTexts::OPTION => (string)json_encode($texts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            \CMS\Services\OptionStore::getInstance()->flush();
+        }
+    }
+
     public function deleteCategory(int $id): array
     {
         if (!$this->canAccess()) {
@@ -449,6 +495,7 @@ class CookieManagerModule
         }
 
         $this->db->delete('cookie_categories', ['id' => $id]);
+        $this->storeTexts('category', (string)($cat->slug ?? ''), '', []);
 
         AuditLogger::instance()->log(
             AuditLogger::CAT_SETTING,
@@ -524,6 +571,13 @@ class CookieManagerModule
                 return ['success' => false, 'error' => 'Der Service-Slug ist bereits vergeben.'];
             }
 
+            $this->saveTexts('service', $id, $slug, [
+                'name_en' => $this->sanitizeText((string)($post['service_name_en'] ?? ''), self::MAX_SERVICE_NAME_LENGTH),
+                'description_en' => $this->sanitizeText((string)($post['service_description_en'] ?? ''), self::MAX_SERVICE_DESCRIPTION_LENGTH),
+                'duration' => $this->sanitizeText((string)($post['service_duration'] ?? ''), 120),
+                'duration_en' => $this->sanitizeText((string)($post['service_duration_en'] ?? ''), 120),
+                'no_cookies' => isset($post['service_no_cookies']) ? '1' : '',
+            ]);
             if ($id > 0) {
                 $this->db->update('cookie_services', $data, ['id' => $id]);
                 AuditLogger::instance()->log(
@@ -573,6 +627,7 @@ class CookieManagerModule
         }
 
         $this->db->delete('cookie_services', ['id' => $id]);
+        $this->storeTexts('service', (string)($service->slug ?? ''), '', []);
 
         AuditLogger::instance()->log(
             AuditLogger::CAT_SETTING,
@@ -686,9 +741,9 @@ class CookieManagerModule
             $data['provider'] = 'Matomo Self-Hosted';
             $data['category_slug'] = 'necessary';
             $data['description'] = $this->sanitizeText(
-                (string)($post['service_description'] ?? 'Self-hosted Matomo-Instanz. Kann bei berechtigtem Interesse bzw. DSGVO-konformer Eigenhosting-Konfiguration als essenzieller Dienst behandelt werden.'),
+                (string)($post['service_description'] ?? 'Selbst betriebenes Matomo für die Statistik dieser Website.'),
                 self::MAX_SERVICE_DESCRIPTION_LENGTH,
-                'Self-hosted Matomo-Instanz. Kann bei berechtigtem Interesse bzw. DSGVO-konformer Eigenhosting-Konfiguration als essenzieller Dienst behandelt werden.'
+                'Selbst betriebenes Matomo für die Statistik dieser Website.'
             );
             $data['is_essential'] = 1;
             $data['is_active'] = 1;

@@ -30,19 +30,30 @@ final class SchemaV32
      */
     public static function migrate(Database $db, bool $explicit): array
     {
+        return self::addMissingColumns($db, SchemaManager::FEATURE_TABLES_V32, $explicit);
+    }
+
+    /**
+     * Auch für spätere Stufen, die nur Tabellen hinzufügen (SchemaV33).
+     *
+     * @param list<string> $tables
+     * @return array<string, string> wie migrate()
+     */
+    public static function addMissingColumns(Database $db, array $tables, bool $explicit): array
+    {
         $prefix = $db->getPrefix();
         $queries = SchemaManager::getSchemaQueries($prefix, defined('DB_CHARSET') ? (string) DB_CHARSET : 'utf8mb4');
         $existing = [];
         foreach ($db->get_results(
             'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
-            . implode(', ', array_fill(0, count(SchemaManager::FEATURE_TABLES_V32), '?')) . ')',
-            array_map(static fn (string $table): string => $prefix . $table, SchemaManager::FEATURE_TABLES_V32)
+            . implode(', ', array_fill(0, count($tables), '?')) . ')',
+            array_map(static fn (string $table): string => $prefix . $table, $tables)
         ) as $row) {
             $existing[strtolower((string) $row->table_name)][strtolower((string) $row->column_name)] = true;
         }
 
         $result = [];
-        foreach (SchemaManager::FEATURE_TABLES_V32 as $table) {
+        foreach ($tables as $table) {
             $known = $existing[strtolower($prefix . $table)] ?? null;
             $previous = '';
             foreach ($known === null ? [] : self::columns($queries[$table]) as $column => $definition) {

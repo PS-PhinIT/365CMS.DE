@@ -16,7 +16,7 @@ T::run('GET-Routen des Kerns entsprechen der gepflegten Liste', static function 
             continue;
         }
         // Weg als Ausdruck aus dem Quelltext: Konstanten und Muster der Sprachen bleiben lesbar. Eine Methode als Variable kann GET sein.
-        preg_match_all('/addRoute\(\s*(\'[A-Z]+\'|\$\w+)\s*,\s*((?:[^,()]|\([^()]*\))+),/', (string) file_get_contents($file->getPathname()), $calls, PREG_SET_ORDER);
+        preg_match_all('/add(?:Yielding)?Route\(\s*(\'[A-Z]+\'|\$\w+)\s*,\s*((?:[^,()]|\([^()]*\))+),/', (string) file_get_contents($file->getPathname()), $calls, PREG_SET_ORDER);
         foreach ($calls as [, $method, $path]) {
             if ($method === "'GET'" || $method[0] === '$') {
                 $found[] = trim($path);

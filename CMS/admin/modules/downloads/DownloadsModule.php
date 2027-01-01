@@ -20,6 +20,7 @@ use CMS\AuditLogger;
 use CMS\Http\BulkAction;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Downloads\DownloadPage;
 use CMS\Services\Downloads\DownloadRenderer;
 use CMS\Services\Downloads\DownloadSecurity;
 use CMS\Services\Downloads\DownloadService;
@@ -123,7 +124,7 @@ class DownloadsModule
             $rows[] = $item + [
                 'hits_30' => (int) ($recent[$id] ?? 0),
                 'usage_count' => (int) ($usage[$id] ?? 0),
-                'public_url' => DownloadRenderer::singleUrl((string) $item['slug']),
+                'public_url' => DownloadPage::isEnabled() ? DownloadRenderer::singleUrl((string) $item['slug']) : '',
             ];
         }
 
@@ -183,7 +184,7 @@ class DownloadsModule
             'section' => $section,
             'item' => $item,
             'is_trash' => $isTrash,
-            'public_url' => DownloadRenderer::singleUrl($publicSlug),
+            'public_url' => DownloadPage::isEnabled() ? DownloadRenderer::singleUrl($publicSlug) : '',
             'file_url' => DownloadRenderer::fileUrl($publicSlug),
             'usage_count' => count(DownloadUsageService::getInstance()->usagesFor($id)),
             'plans' => $this->service->planChoices((array) ($item['access_plans'] ?? [])),
@@ -752,6 +753,10 @@ class DownloadsModule
                 $values[$key] = (string) $raw[$key];
             }
         }
+        // Formular aus der Zeit vor dem Update: Ohne das Feld „Sichtbar für“ kennt es den Schalter nicht und schaltet nichts aus.
+        if (!array_key_exists('page_visibility', $raw)) {
+            unset($values['page_enabled']);
+        }
         $values['allowed_types'] = is_array($raw['allowed_types'] ?? null) ? array_values(array_map('strval', $raw['allowed_types'])) : [];
         $values['property_fields'] = self::textToPropertyFields(is_scalar($post['property_lines'] ?? null) ? (string) $post['property_lines'] : '');
 
@@ -777,6 +782,7 @@ class DownloadsModule
             return ['success' => false, 'error' => __('downloads.admin.settings_failed'), '__redirect' => $back];
         }
         AuditLogger::instance()->log(AuditLogger::CAT_SETTING, 'downloads.settings.save', 'Download-Einstellungen gespeichert', 'downloads', null, [
+            'page' => DownloadPage::isEnabled() ? DownloadPage::visibility() : 'off',
             'default_access' => $this->service->settings()->string('default_access'),
             'allowed_types' => $this->service->settings()->allowedExtensions(),
         ]);

@@ -389,6 +389,8 @@ final class DownloadRenderer
             ];
         }
 
+        $hasPage = DownloadPage::isEnabled();
+        $fileUrl = $locked ? '' : self::fileUrl($slug, $pinned ? $versionNumber : '');
         $changelog = trim(\CMS\PlainText::stripTags((string) ($version['changelog'] ?? '')));
         $buttonLabel = (string) ($options['buttonLabel'] ?? '') !== ''
             ? (string) $options['buttonLabel']
@@ -407,7 +409,7 @@ final class DownloadRenderer
             'slug' => $slug,
             'summary' => (string) ($item['summary'] ?? ''),
             'category' => (string) ($item['category_name'] ?? ''),
-            'category_url' => (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $locale) : '',
+            'category_url' => $hasPage && (string) ($item['category_slug'] ?? '') !== '' ? self::categoryUrl((string) $item['category_slug'], $locale) : '',
             'ext' => $ext,
             'ext_label' => $isExternal ? \CMS\Services\TranslationService::forRequest('downloads.type.link') : strtoupper($ext !== '' ? $ext : 'file'),
             'file_group' => DownloadSettings::fileTypeGroup($ext),
@@ -432,13 +434,15 @@ final class DownloadRenderer
             'cover_url' => self::coverUrl((string) ($item['cover_media'] ?? '')),
             'external_links' => (array) ($item['external_links'] ?? []),
             'properties' => $properties,
-            'url' => $locked ? '' : self::fileUrl($slug, $pinned ? $versionNumber : ''),
+            'url' => $fileUrl,
             'track_source' => $mode === 'frontend' && !$locked,
             'locked' => $locked,
             'lock_state' => $locked ? $state : '',
             'lock_message' => $lockMessage,
             'login_url' => $state === DownloadService::ACCESS_LOGIN ? self::loginUrl() : '',
-            'single_url' => self::singleUrl((string) ($item['localized_slug'] ?? $slug), $locale),
+            // 4.5.2: Ohne Download-Seite gibt es keine Einzelseite; eigene Vorlagen landen dann bei der Datei.
+            'has_page' => $hasPage,
+            'single_url' => $hasPage ? self::singleUrl((string) ($item['localized_slug'] ?? $slug), $locale) : $fileUrl,
             'button_label' => $buttonLabel,
             'aria_label' => $isExternal
                 ? sprintf(\CMS\Services\TranslationService::forRequest('downloads.aria.external'), $title, $fileName)

@@ -46,6 +46,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | System & Werkzeuge | `manage_search_index`, `manage_feeds`, `manage_admin_menu` (Sidebar-Editor, [../ADMIN-MENU.md](../ADMIN-MENU.md)) |
 | Wissensdatenbank, Newsletter | `manage_knowledgebase`, `manage_newsletter` |
 | Freigaben und Pakete (seit 4.5.1) | `content.review`: Arbeitsseite „Freigaben und Aufgaben“ öffnen, sichtbar sind nur Inhalte, die das Konto bearbeiten oder freigeben darf; `content.releases`: Release-Pakete anlegen, planen, veröffentlichen und zurücknehmen, das Recht am einzelnen Inhalt gilt zusätzlich; `content.approve_emergency`: offene Freigabestufen mit Begründung überspringen. Standard: Admin alle drei, Editor ohne Notfallfreigabe |
+| Upload-Seite (seit 4.5.2) | `uploads.inbox`: eingegangene Dateien ansehen, herunterladen und ablehnen, zum Übernehmen gilt das Recht für Medien oder Downloads zusätzlich; `uploads.invite`: Einladungslinks anlegen, erneut senden und widerrufen; `uploads.settings`: Seite einschalten, Zugänge, Dateiarten und Grenzen festlegen. Standard: nur Admin |
 | Bausteine | `blocks.reusable`: *EditorJS Block Vorlagen* verwalten (`/admin/reusable-blocks`) und im Editor einfügen; Standard: Editor (Admin immer) |
 | Identität | `security.sso`: Tab *Einstellungen → SSO* (Microsoft Entra ID, [../security/SSO-ENTRA.md](../security/SSO-ENTRA.md)); Admin über die Rolle, weitere Rollen nur per Matrix |
 | Backups | `backups.offsite`: *Backup-Einstellungen* mit S3-Offsite-Ziel ([../system-settings/BACKUP.md](../system-settings/BACKUP.md)) |

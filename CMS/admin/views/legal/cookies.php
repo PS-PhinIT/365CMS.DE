@@ -10,7 +10,11 @@ $settings        = $d['settings'] ?? [];
 $consentEnabled  = ($settings['cookie_consent_enabled'] ?? '0') === '1';
 $scanResults     = $d['scan_results'] ?? [];
 $curatedServices = $d['curated_services'] ?? [];
-$cookieSettingsPublicUrl = '/cookie-einstellungen';
+$cookieSettingsPublicUrl = (string) ($d['public_path'] ?? '/cookies');
+$cookieConflict = is_array($d['conflict'] ?? null) ? $d['conflict'] : null;
+$cookieWarnings = (array) ($d['warnings'] ?? []);
+$cookieTexts = (array) ($d['texts'] ?? []);
+$cookieConflictNames = ['page' => 'eine Seite', 'post' => 'ein Beitrag', 'hub' => 'eine Hub-Site', 'redirect' => 'eine Weiterleitung', 'landing' => 'die Startseite', 'route' => 'ein Plugin oder Inhaltstyp'];
 $cookieManagerConfig = [
     'categoryModalId' => 'categoryModal',
     'serviceModalId' => 'serviceModal',
@@ -30,7 +34,7 @@ $cookieManagerConfig = [
             </div>
             <div class="admin-section-toolbar__actions">
                 <a href="/admin/legal-sites" class="btn btn-outline-secondary btn-sm">Legal Sites</a>
-                <a href="/cookie-einstellungen" class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener noreferrer">Öffentliche Seite</a>
+                <a href="<?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener noreferrer">Öffentliche Seite</a>
             </div>
         </div>
     </div>
@@ -44,6 +48,25 @@ $cookieManagerConfig = [
         $alertMarginClass = 'mb-4';
         require __DIR__ . '/../partials/flash-alert.php';
         ?>
+
+        <?php if ($cookieConflict !== null): ?>
+            <div class="alert alert-warning mb-4" data-cookie-conflict="<?php echo htmlspecialchars((string) $cookieConflict['type'], ENT_QUOTES, 'UTF-8'); ?>">
+                <div class="fw-bold">Unter <code>/cookies</code> liegt schon <?php echo htmlspecialchars($cookieConflictNames[$cookieConflict['type']] ?? 'etwas anderes', ENT_QUOTES, 'UTF-8'); ?><?php echo $cookieConflict['title'] !== '' ? ': ' . htmlspecialchars((string) $cookieConflict['title'], ENT_QUOTES, 'UTF-8') : ''; ?>.</div>
+                <div>Das bleibt so. „Cookies und Dienste“ steht deshalb weiter unter <code><?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?></code>. Wird die Adresse frei, zieht die Seite von selbst um.
+                    <?php if ($cookieConflict['url'] !== ''): ?><a href="<?php echo htmlspecialchars((string) $cookieConflict['url'], ENT_QUOTES, 'UTF-8'); ?>">Öffnen</a><?php endif; ?>
+                </div>
+            </div>
+        <?php endif; ?>
+        <?php if ($cookieWarnings !== []): ?>
+            <div class="alert alert-warning mb-4">
+                <div class="fw-bold mb-1">Das fehlt noch</div>
+                <ul class="mb-0">
+                    <?php foreach ($cookieWarnings as $cookieWarning): ?>
+                        <li data-cookie-warning="<?php echo htmlspecialchars((string) $cookieWarning['key'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $cookieWarning['text'], ENT_QUOTES, 'UTF-8'); ?><?php echo $cookieWarning['services'] !== [] ? ' Betroffen: ' . htmlspecialchars(implode(', ', $cookieWarning['services']), ENT_QUOTES, 'UTF-8') . '.' : ''; ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        <?php endif; ?>
 
         <div class="row row-deck row-cards mb-4 admin-metric-grid">
             <div class="col-sm-6 col-lg-3">
@@ -63,7 +86,7 @@ $cookieManagerConfig = [
                             <?php echo $consentEnabled ? 'Ja' : 'Nein'; ?>
                         </div>
                         <?php if (!$consentEnabled): ?>
-                            <div class="admin-consent-kpi__subtitle">Cookie-Consent deaktiviert — DSGVO-Pflicht prüfen</div>
+                            <div class="admin-consent-kpi__subtitle">Der Cookie-Banner ist aus. Besucher können nichts auswählen.</div>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -153,18 +176,17 @@ $cookieManagerConfig = [
                                 </div>
                                 <div class="col-12">
                                     <div class="alert alert-info mb-0">
-                                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-                                            <div>
-                                                <div class="fw-bold mb-1">Öffentliche Consent-Seite</div>
-                                                <div class="small">
-                                                    Nutzer können ihre Einwilligung öffentlich unter
-                                                    <a href="<?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?></a>
-                                                    einsehen und anpassen.
-                                                </div>
-                                            </div>
-                                            <a href="<?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm">
-                                                Public Bereich öffnen
-                                            </a>
+                                        <div class="fw-bold mb-1">Seite „Cookies und Dienste“</div>
+                                        <div class="small mb-2">
+                                            Besucher sehen dort alle Cookies und Dienste und ändern ihre Auswahl:
+                                            <a href="<?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?></a>,
+                                            <a href="<?php echo htmlspecialchars((string) ($d['public_path_en'] ?? '/en/cookies'), ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars((string) ($d['public_path_en'] ?? '/en/cookies'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                        </div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2" role="group" aria-label="Vorschau der Seite">
+                                            <span class="small">Vorschau:</span>
+                                            <?php foreach (['banner' => 'Banner an', 'info' => 'Banner aus', 'basic' => 'Modul „Recht“ aus'] as $cookiePreviewState => $cookiePreviewLabel): ?>
+                                                <a class="btn btn-outline-primary btn-sm" href="<?php echo htmlspecialchars($cookieSettingsPublicUrl . '?cookie_preview=' . $cookiePreviewState, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo htmlspecialchars($cookiePreviewLabel, ENT_QUOTES, 'UTF-8'); ?></a>
+                                            <?php endforeach; ?>
                                         </div>
                                     </div>
                                 </div>
@@ -181,7 +203,7 @@ $cookieManagerConfig = [
                                     <div class="alert alert-azure mb-0">
                                         <div class="fw-bold mb-1">Mehr Kontrolle für Matomo</div>
                                         <div class="small text-secondary">
-                                            Diese Werte werden auf der öffentlichen Seite <code>/cookie-einstellungen</code> angezeigt und helfen dabei, eure Matomo-Konfiguration für Besucher nachvollziehbarer zu dokumentieren.
+                                            Diese Werte werden auf der öffentlichen Seite <code><?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?></code> angezeigt und helfen dabei, eure Matomo-Konfiguration für Besucher nachvollziehbarer zu dokumentieren.
                                         </div>
                                     </div>
                                 </div>
@@ -242,6 +264,18 @@ $cookieManagerConfig = [
                                     <textarea id="fld-cookie_matomo_dsgvo_note" name="cookie_matomo_dsgvo_note" class="form-control" rows="4" placeholder="Optionaler Hinweis für Besucher, z. B. zur Auftragsverarbeitung oder internen Richtlinien."><?php echo htmlspecialchars($settings['cookie_matomo_dsgvo_note'] ?? ''); ?></textarea>
                                 </div>
                             </div>
+
+                            <details class="mt-3"<?php echo ($settings['cookie_matomo_hosting_region_en'] ?? '') . ($settings['cookie_matomo_dsgvo_note_en'] ?? '') !== '' ? ' open' : ''; ?>>
+                                <summary>Angaben für englische Seiten</summary>
+                                <div class="mt-3">
+                                    <label for="fld-cookie_matomo_hosting_region_en" class="form-label">Hosting-Region (Englisch)</label>
+                                    <input id="fld-cookie_matomo_hosting_region_en" type="text" name="cookie_matomo_hosting_region_en" class="form-control" maxlength="120" value="<?php echo htmlspecialchars((string) ($settings['cookie_matomo_hosting_region_en'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                                </div>
+                                <div class="mt-3">
+                                    <label for="fld-cookie_matomo_dsgvo_note_en" class="form-label">Zusätzlicher Hinweis (Englisch)</label>
+                                    <textarea id="fld-cookie_matomo_dsgvo_note_en" name="cookie_matomo_dsgvo_note_en" class="form-control" rows="4"><?php echo htmlspecialchars((string) ($settings['cookie_matomo_dsgvo_note_en'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
+                                </div>
+                            </details>
 
                             <div class="mt-4">
                                 <button type="submit" class="btn btn-primary">Einstellungen speichern</button>
@@ -397,7 +431,7 @@ $cookieManagerConfig = [
                                             <div class="dropdown">
                                                 <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm" data-bs-toggle="dropdown" aria-label="Aktionen öffnen"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg></button>
                                                 <div class="dropdown-menu dropdown-menu-end">
-                                                    <button type="button" class="dropdown-item js-cookie-category-edit" data-cookie-category="<?php echo htmlspecialchars((string) json_encode($cat, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP), ENT_QUOTES); ?>">Bearbeiten</button>
+                                                    <button type="button" class="dropdown-item js-cookie-category-edit" data-cookie-category="<?php echo htmlspecialchars((string) json_encode($cat + ['texts' => $cookieTexts['category'][$cat['slug']] ?? (object) []], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP), ENT_QUOTES); ?>">Bearbeiten</button>
                                                     <?php if (!(int)$cat['is_required']): ?>
                                                         <form method="post" class="d-inline" data-confirm-message="Wirklich löschen?" data-confirm-title="Kategorie löschen" data-confirm-text="Löschen" data-confirm-class="btn-danger" data-confirm-status-class="bg-danger">
                                                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
@@ -470,7 +504,7 @@ $cookieManagerConfig = [
                                                 <div class="dropdown">
                                                     <button type="button" class="btn btn-ghost-secondary btn-icon btn-sm" data-bs-toggle="dropdown" aria-label="Aktionen öffnen"><svg xmlns="http://www.w3.org/2000/svg" class="icon" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/><path d="M12 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"/></svg></button>
                                                     <div class="dropdown-menu dropdown-menu-end">
-                                                        <button type="button" class="dropdown-item js-cookie-service-edit" data-cookie-service="<?php echo htmlspecialchars((string) json_encode($service, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP), ENT_QUOTES); ?>">Bearbeiten</button>
+                                                        <button type="button" class="dropdown-item js-cookie-service-edit" data-cookie-service="<?php echo htmlspecialchars((string) json_encode($service + ['texts' => $cookieTexts['service'][$service['slug']] ?? (object) []], JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP), ENT_QUOTES); ?>">Bearbeiten</button>
                                                         <?php if (!(int)$service['is_essential']): ?>
                                                             <form method="post" class="d-inline" data-confirm-message="Service wirklich löschen?" data-confirm-title="Service löschen" data-confirm-text="Löschen" data-confirm-class="btn-danger" data-confirm-status-class="bg-danger">
                                                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken ?? ''); ?>">
@@ -500,7 +534,7 @@ $cookieManagerConfig = [
                             Pflege Kategorien zuerst und ordne Services danach eindeutig zu. Essenzielle Services bleiben immer aktiv.
                         </div>
                         <a href="<?php echo htmlspecialchars($cookieSettingsPublicUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm w-100">
-                            Consent-Seite öffnen
+                            Öffentliche Seite öffnen
                         </a>
                     </div>
                 </div>
@@ -533,6 +567,15 @@ $cookieManagerConfig = [
                     <div class="mb-3">
                         <label for="catDesc" class="form-label">Beschreibung</label>
                         <textarea name="category_description" id="catDesc" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label for="catNameEn" class="form-label">Name (Englisch)</label>
+                        <input type="text" name="category_name_en" id="catNameEn" class="form-control" maxlength="150" aria-describedby="catEnHint">
+                    </div>
+                    <div class="mb-3">
+                        <label for="catDescEn" class="form-label">Beschreibung (Englisch)</label>
+                        <textarea name="category_description_en" id="catDescEn" class="form-control" rows="2" aria-describedby="catEnHint"></textarea>
+                        <div class="form-hint" id="catEnHint">Ohne englischen Text steht auf englischen Seiten der deutsche.</div>
                     </div>
                     <div class="mb-3">
                         <label for="catScripts" class="form-label">Scripts (werden bei Zustimmung geladen)</label>
@@ -605,7 +648,28 @@ $cookieManagerConfig = [
                         </div>
                         <div class="col-12">
                             <label for="serviceCookies" class="form-label">Cookie-Namen</label>
-                            <input type="text" name="cookie_names" id="serviceCookies" class="form-control" placeholder="_ga, _gid, li_fat_id">
+                            <input type="text" name="cookie_names" id="serviceCookies" class="form-control" placeholder="_ga, _ga_*, li_fat_id" aria-describedby="serviceCookiesHint">
+                            <div class="form-hint" id="serviceCookiesHint">Mit Komma trennen, <code>*</code> steht für beliebige Zeichen. Widerruft ein Besucher die Einwilligung, löscht die Website diese Cookies.</div>
+                            <label class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" name="service_no_cookies" id="serviceNoCookies" value="1">
+                                <span class="form-check-label">Setzt keine Cookies</span>
+                            </label>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="serviceDuration" class="form-label">Dauer der Cookies</label>
+                            <input type="text" name="service_duration" id="serviceDuration" class="form-control" maxlength="120" placeholder="z. B. 2 Jahre">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="serviceDurationEn" class="form-label">Dauer (Englisch)</label>
+                            <input type="text" name="service_duration_en" id="serviceDurationEn" class="form-control" maxlength="120" placeholder="e.g. 2 years">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="serviceNameEn" class="form-label">Name (Englisch)</label>
+                            <input type="text" name="service_name_en" id="serviceNameEn" class="form-control" maxlength="150">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="serviceDescriptionEn" class="form-label">Beschreibung (Englisch)</label>
+                            <textarea name="service_description_en" id="serviceDescriptionEn" class="form-control" rows="2"></textarea>
                         </div>
                         <div class="col-12">
                             <label for="serviceCode" class="form-label">Code-Snippet / Einbettung</label>

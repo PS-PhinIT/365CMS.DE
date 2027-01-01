@@ -24,6 +24,7 @@ use CMS\Services\ContentTypes\ContentTypeRegistry;
 use CMS\Services\DataRetentionService;
 use CMS\Services\Downloads\DownloadContentProvider;
 use CMS\Services\Downloads\DownloadFrontendController;
+use CMS\Services\Downloads\DownloadPage;
 use CMS\Services\Downloads\DownloadRenderer;
 use CMS\Services\Downloads\DownloadSettings;
 use CMS\Services\Downloads\DownloadStatsService;
@@ -107,6 +108,7 @@ final class DownloadHooks
         Hooks::addAction('head', static fn () => DownloadRenderer::getInstance()->printHeadAssets(), 45);
         Hooks::addAction('body_end', static fn () => DownloadRenderer::getInstance()->printFooterAssets(), 25);
         Hooks::addAction('main_nav', [self::class, 'renderNavItem'], 10);
+        Hooks::addAction(DownloadPage::CHANGED_ACTION, static fn () => DownloadPage::clearCaches(), 10);
 
         // Audit 4.3.6 (PERF-24): erst beim Lesen der Regeln (Übersetzungen nicht bei jeder Anfrage laden).
         Hooks::addAction(DataRetentionService::REGISTER_ACTION, [self::class, 'registerRetentionRule'], 20);
@@ -138,7 +140,7 @@ final class DownloadHooks
     {
         try {
             $settings = DownloadSettings::getInstance();
-            if (!$settings->bool('show_nav_link')) {
+            if (!$settings->bool('show_nav_link') || !DownloadPage::isEnabled()) {
                 return;
             }
             $lang = DownloadRenderer::language();
