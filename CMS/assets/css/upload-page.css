@@ -40,7 +40,7 @@
 .cms-upload__check input { width: 1.5rem; height: 1.5rem; margin: 0; }
 .cms-upload__actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .cms-upload__button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; box-sizing: border-box; padding: .6rem 1.1rem; border: 2px solid currentColor; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
-.cms-upload .cms-upload__button--primary { border-color: var(--cms-upload-accent); background: var(--cms-upload-accent); color: #fff; }
+.cms-upload .cms-upload__button--primary { border-color: var(--cms-upload-accent); background: var(--cms-upload-accent); color: #fff; text-decoration: none; }
 .cms-upload .cms-upload__button--primary:focus-visible { outline-color: var(--cms-upload-accent); }
 .cms-upload__button[aria-disabled="true"] { border-style: dashed; cursor: progress; }
 .cms-upload__message { padding: .75rem 1rem; border: 1px solid var(--cms-upload-border); border-left-width: 6px; border-radius: 8px; }
