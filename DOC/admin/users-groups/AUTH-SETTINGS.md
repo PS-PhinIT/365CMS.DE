@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer- & Auth-Einstellungen
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Route:** `/admin/user-settings` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_user_settings`
 
 ## English (summary)

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Plugin-Verwaltung
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Routen:** `/admin/plugins`, `/admin/plugin-assignment` | **Capability:** `manage_settings` | **CSRF-Aktionen:** `admin_plugins`, `admin_plugin_assignment`
 
 ## English (summary)

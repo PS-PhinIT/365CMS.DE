@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | FILELIST
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable | **Schema:** v32
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable | **Schema:** v32
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -27,13 +27,13 @@
 
 This file is the **readable structure map**. It answers: where does something live, what does the running CMS load, and which paths matter when you change code.
 
-Product version in code: `4.5.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v32`.
+Product version in code: `4.5.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v32`.
 
 **Deutsch**
 
 Diese Datei ist die **lesbare Strukturkarte**. Sie beantwortet: wo liegt etwas, was lädt das laufende CMS, und welche Pfade zählen bei Änderungen.
 
-Produktversion im Code: `4.5.1` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v32`.
+Produktversion im Code: `4.5.2` (`CMS/core/Version.php`). PHP: 8.4.1+. Schema: `v32`.
 
 ### 1.1 Workspace context | Workspace-Kontext
 
@@ -198,6 +198,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 | Editorial | `Content/ContentStatus`, `Content/ContentWorkflow`, `Content/ContentExpiryService`, `Content/CustomFields/` und `Content/Types/` (4.4.0), `Content/Translation/` (4.4.0), `Content/Drafts/` (working copies of published content) and `Content/Approval/PublishGate` (4.5.0), `Content/Approval/` (approval stages), `Content/Notes/` (notes and tasks) and `Content/Releases/` (release packages, 4.5.1), `ReusableBlocks/ReusableBlockService`, `Legal/LegalTextContent` (legal texts in Editor.js, 4.2.17) |
 | Editor.js core blocks | `EditorJs/EditorJsBlockRegistry` with `Timeline/TimelineBlock` (4.2.21), `Incident/IncidentBlock` (4.2.23), `Video/VideoBlock` (4.4.0), download, form and template blocks; tool scripts in `assets/js/editor-blocks/` |
 | Web server | `WebServer/WebServerConfigService`, `WebServer/WebServerDetector`, `WebServer/HtaccessInspector`, `WebServer/RewriteRuleSet`, `WebServer/HosterCatalog` (4.3.8) |
+| Cookies and services | `Cookies/` (4.5.2): `CookieInventory`, `CookiePage`, `CookiePageController`, `CookiePageOutput`, `CookiePageView`, `CookieTexts`, `CoreCookies` |
 | Public upload page | `PublicUpload/` (4.5.2): `InvitationLink`, `PublicUploadSettings`, `UploadAccess`, `UploadGrant`, `UploadInbox`, `UploadIntake`, `UploadInvitationMailer`, `UploadInvitationService`, `UploadLimits`, `UploadNotifier`, `UploadPage`, `UploadPageController`, `UploadRepository`, `UploadText`, `UploadTypePolicy` |
 | Operations | `Backup/BackupScheduleService`, `Backup/OffsiteBackupService` (+ `S3Client`, `SigV4Signer`), `Backup/PrivateBackupAreas`, `Backup/RestoreJournal` (4.4.6), `Webhooks/WebhookService`, `PublicApi/` (managed API, 4.4.0), `Payments/PaymentService` (Stripe, Mollie), `Routing/PaymentRouter` |
 | Landing | `LandingPageService` + `Services/Landing/` |
@@ -218,7 +219,7 @@ Root classes, Auth, Routing, and the service list are inventoried in [CMSFILESTR
 The current admin tree contains HTTP entries, modules, views, shared partials, log UI and settings tabs:
 
 - `CMS/admin/*.php`. HTTP entry points
-- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `uploads`, `trash`, `users`)
+- `CMS/admin/modules/<domain>/`, domain modules (`comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `legal`, `media`, `member`, `menus`, `newsletter`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `uploads`, `users`)
 - `CMS/admin/views/`, templates
 - `CMS/admin/partials/`, shared chrome (including sidebar)
 - `CMS/admin/logs/`, log UI helpers

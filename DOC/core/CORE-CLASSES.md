@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Schema:** v32 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Schema:** v32 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.5.1'`, `RELEASE_DATE = '2027-01-01'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.5.2'`, `RELEASE_DATE = '2027-01-01'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -95,7 +95,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `ApiRouter` | `/api/v1/*`, `/api/upload`, `/api/media` |
 | `AdminRouter` | `/admin`, `/admin/:page`, `/admin/logs/:section`, `/admin/plugins/:plugin/:page` |
 | `MemberRouter` | `/member`, `/member/:page`, `/member/plugin/:slug[/:action[/:id]]`, `/dashboard` |
-| `PublicRouter` | Login/Registrierung/Passwort, Bestätigungslinks (`/cms-verify-email`, `/cms-confirm-email-change`), Logout, MFA, `/order`, `/comments/post`, `/cookies`, `/upload` (4.5.2, nur eingeschaltet) mit den früheren Adressen `/cookie-einstellungen` und `/cookie-settings` (4.5.2), `/media-file` |
+| `PublicRouter` | Login/Registrierung/Passwort, Bestätigungslinks (`/cms-verify-email`, `/cms-confirm-email-change`), Logout, MFA, `/order`, `/comments/post`, `/cookies` mit den früheren Adressen `/cookie-einstellungen` und `/cookie-settings` (4.5.2), `/upload` (4.5.2, nur eingeschaltet), `/media-file` |
 | `SsoRouter` | `/cms-login/sso/entra/start`, `/cms-login/sso/entra/callback` (Zwischenseite wegen `SameSite=Strict`) |
 | `PaymentRouter` | `POST /payments/webhook/{stripe\|mollie}` (ohne Sitzung und CSRF, Signatur bzw. Abruf), `GET /payments/return/{Bestellnummer}?sig=…` (signierter Rücksprung) |
 | `ThemeRouter` | `/`, `/blog`, Beitrags-Permalinks, Archive, `/search`, `/sitemap`, `/sitemap.xml`, `/robots.txt`, `/feed`, `/contact`, Autoren, `/security.txt`, IndexNow-Key, Tabellen-Export |

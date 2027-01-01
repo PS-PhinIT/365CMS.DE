@@ -4,6 +4,52 @@ Alle nennenswerten Änderungen an 365CMS stehen in dieser Datei, die neueste Ver
 
 Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzugefügt, Geändert, Veraltet, Entfernt, Behoben und Sicherheit, soweit es dort etwas zu melden gibt. Die Versionsnummern orientieren sich an Semantic Versioning (Major.Minor.Patch), das Datum steht im Format JJJJ-MM-TT. Die Vorversionen 0.5 bis 0.9 stehen in einem gemeinsamen Abschnitt. Die Reihen 1.0 bis 3.5 sind je Minor-Version zusammengefasst, weil dort oft Dutzende bis mehrere hundert Patch-Versionen in kurzer Zeit erschienen. Ab 4.0 steht jede Version einzeln.
 
+## [4.5.2] - 2027-01-01
+
+### Hinzugefügt
+
+- Upload-Seite: Besucher können dir unter `/upload` und `/en/upload` Dateien schicken, mit Konto, mit Passwort, mit Einladungslink oder offen für alle. Nach dem Update ist sie aus; du schaltest sie in der Verwaltung unter „Upload-Seite“ ein.
+- Upload-Seite: Du legst Dateiarten, Größen, Anzahl, Einsendungen je Stunde und den Gesamtspeicher fest. Ab Werk sind Bilder und Dokumente erlaubt.
+- Große Dateien kommen in Teilstücken an und lassen sich nach einer Unterbrechung fortsetzen. Die Seite funktioniert auch ohne JavaScript, je nach Server dann mit kleineren Grenzen.
+- Einladungslinks haben ein Ablaufdatum, eine Höchstzahl an Einsendungen und auf Wunsch eigene Grenzen. Du kannst sie per E-Mail senden und jederzeit widerrufen.
+- Neue Seite „Eingegangene Dateien“: Du siehst Einsendungen mit Absender, Nachricht und Vorschau und übernimmst sie in die Medienverwaltung oder als Download-Entwurf. Menü und Dashboard zeigen neue Einsendungen, ausgewählte Konten bekommen höchstens alle 15 Minuten eine Meldung.
+- Die Auskunft nach DSGVO enthält eigene Einsendungen und Einladungen. Nicht bearbeitete Einsendungen löscht das CMS nach 90 Tagen, die Frist ist einstellbar.
+- Neue Seite „Cookies und Dienste“ unter `/cookies` und `/en/cookies`: Sie nennt zu jedem Cookie Zweck, Herkunft, Dauer und ob es nötig ist. Die Cookies des CMS stehen von selbst darin.
+- Cookie-Manager: Vorschau der Seite je Zustand, eigene Felder für englische Texte und für die Dauer. Er warnt bei fehlenden Angaben, bei freiwilligen Diensten ohne Banner und wenn die letzte Suche älter als 90 Tage ist.
+- *Downloads → Einstellungen*: Die öffentliche Download-Seite lässt sich ausschalten oder auf Angemeldete beschränken. Downloads in Beiträgen und Seiten funktionieren weiter.
+- Drei neue Rechte: `uploads.inbox`, `uploads.invite` und `uploads.settings`. Nach dem Update hat sie nur die Rolle Administrator.
+- Für Entwickler: Filter `cms_cookie_entries` und `cms_public_upload_scan`, Hooks `cms_public_upload_received` und `cms_download_page_changed`. Themes können die Vorlagen der Upload-Seite ersetzen.
+
+### Geändert
+
+- `/cookie-einstellungen` leitet auf `/cookies` um. Liegt dort schon eine eigene Seite oder Weiterleitung, bleibt sie, die Cookie-Seite behält ihre alte Adresse, und der Cookie-Manager sagt es dir.
+- Der Seitenfuß des Standard-Themes verlinkt „Cookies und Dienste“ immer, auch ohne Cookie-Banner.
+- „Einwilligung widerrufen“ und „Ablehnen“ löschen die eingetragenen Cookies der freiwilligen Dienste sofort, soweit der Browser das zulässt.
+- Die Nummer der Matomo-Website und interne Kürzel stehen nicht mehr auf der öffentlichen Cookie-Seite.
+- Der Broken Link Checker meldet Links auf eine ausgeschaltete Download-Seite und schlägt, wenn möglich, die Datei selbst vor.
+
+### Behoben
+
+- Die Cookie-Seite antwortete mit 404, wenn das Modul „Recht“ aus war.
+- Ohne Cookie-Banner zeigten Themes mit eigener Vorlage Knöpfe, die nichts bewirkten, und blieben bei „wird geladen“ stehen.
+- Suchmaschinen konnten für die Cookie-Seite CSS statt einer Beschreibung bekommen.
+- Die englische Cookie-Seite zeigte den Text zu Matomo auf Deutsch, und `/en/cookie-settings` führte ins Leere.
+- Die Rollenverwaltung nannte zwei Rechte auf Englisch. Sie heißen jetzt „Medien verwalten“ und „Downloads verwalten“.
+
+### Sicherheit
+
+- Eingesandte Dateien liegen im privaten Speicher und sind erst nach der Übernahme abrufbar. Aus übernommenen JPG-, PNG- und WebP-Bildern entfernt das CMS Standort und Kameradaten.
+- Programme, Skripte, HTML, SVG, XML und Office-Dateien mit Makros nimmt die Upload-Seite nie an, auch nicht über eigene Endungen.
+- Einen Virenscanner bringt das CMS nicht mit. Ein Plugin kann Dateien prüfen; ohne Plugin weist der Eingang darauf hin.
+
+**Upgrade-Hinweise**
+- Schema v33 mit drei neuen Tabellen. Lege vorher ein Backup an und führe danach das Datenbank-Update aus.
+- Von 4.5.1 aus bleiben eigene Dateien und Ordner beim Update erhalten. Kommst du von einer älteren Version, sichere sie vorher, auch `DOC` im Hauptverzeichnis.
+- Bindet dein Theme eine eigene Cookie-Vorlage ein, sieh dir die Seite nach dem Update einmal mit und ohne Banner an.
+- Trage im Cookie-Manager die Dauer deiner Dienste ein und ergänze englische Texte, falls deine Website Englisch anbietet.
+- Schaltest du die Download-Seite aus, prüfe feste Links auf `/downloads` in eigenen Themes. Das CMS entfernt sie nur aus Menüs und eigenen Ausgaben.
+- „Nur Angemeldete“ gilt für die Seiten, nicht für die Dateien. Wer die Adresse einer Datei kennt, lädt sie weiter, solange der Zugriff des Downloads das erlaubt.
+
 ## [4.5.1] - 2027-01-01
 
 ### Hinzugefügt

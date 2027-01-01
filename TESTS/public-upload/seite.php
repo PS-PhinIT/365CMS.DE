@@ -220,7 +220,7 @@ T::run('Einfacher Upload: Fehler, Angaben, Dank', static function () use ($site,
     T::check(str_contains($seite['body'], 'Zeile &lt;b&gt;eins&lt;/b&gt;<br') && str_contains($seite['body'], 'Schick uns &lt;i&gt;Fotos'), 'eigene Texte nur als Text');
     T::same([true, false, true, true], [$form->querySelector('#cms-upload-name')?->hasAttribute('required'), $form->querySelector('#cms-upload-message')?->hasAttribute('required'), $form->querySelector('#cms-upload-email') === null, $form->querySelector('#cms-upload-consent')?->hasAttribute('required')], 'Felder wie eingestellt');
     $regeln = $text($form->querySelector('#cms-upload-rules'));
-    T::check(str_contains($regeln, 'Höchstens 10 Dateien, je Datei bis 50 MB, zusammen bis 200 MB.') && str_contains($regeln, 'Bilder:') && str_contains($regeln, 'pdf') && !str_contains($regeln, 'Videos'), 'Endungen und Grenzen sichtbar', $regeln);
+    T::check(str_contains($regeln, 'Anzahl: höchstens 10. Je Datei bis 50 MB, zusammen bis 200 MB.') && str_contains($regeln, 'Bilder:') && str_contains($regeln, 'pdf') && !str_contains($regeln, 'Videos'), 'Endungen und Grenzen sichtbar', $regeln);
     $boese = '"><script>alert(1)</script> [site-table id=1]';
     $fehler = $absenden($seite, $mona, ['name' => $boese, 'message' => "Zeile 1\nZeile 2", 'consent' => '1'], [$datei('bild.png', $png), $datei('boese.php', '<?php')]);
     $neu = $dom($fehler);

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Menüs
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Route:** `/admin/menu-editor` (Alt-Route `/admin/menus` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_menu_editor`
 
 ## English (summary)

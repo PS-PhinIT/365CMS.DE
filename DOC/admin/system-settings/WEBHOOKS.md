@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Webhooks
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** veröffentlicht
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** veröffentlicht
 > **Route:** `/admin/webhooks` | **Capability:** `webhooks.manage` | **CSRF-Aktion:** `admin_webhooks`
 
 ## English (summary)

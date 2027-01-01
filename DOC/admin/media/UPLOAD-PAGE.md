@@ -57,7 +57,7 @@ Die E-Mail geht direkt an den Mailserver und nicht in die Warteschlange, weil de
 
 ## Dateiarten und Grenzen
 
-Ganze Gruppen sind schaltbar, einzelne Endungen abwählbar. Weitere Endungen trägst du mit Komma getrennt ein. Ausführbare Dateien, Skripte, HTML und SVG sind immer gesperrt. Der Inhalt muss zur Endung passen.
+Ganze Gruppen sind schaltbar, einzelne Endungen abwählbar. Weitere Endungen trägst du mit Komma getrennt ein. Programme, Skripte, HTML, SVG, XML, Serverdateien wie `.htaccess` und Office-Dateien mit Makros sind immer gesperrt; die Seite nennt den Grund. Der Inhalt muss zur Endung passen.
 
 Besucher sehen die erlaubten Endungen und Grenzen im Formular. Ohne JavaScript geht alles in einer Anfrage; dann gelten zusätzlich `upload_max_filesize`, `post_max_size` und `max_file_uploads` des Servers, und das Formular nennt die kleineren Werte.
 

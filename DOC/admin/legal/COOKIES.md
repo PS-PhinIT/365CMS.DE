@@ -69,6 +69,8 @@ Adresse: `/cookies`, englisch `/en/cookies`. Die Seite ist immer da, auch bei au
 | Modul „Recht“ aus oder Cookie-Manager nie geöffnet | Nur die Cookies des CMS und den Link zur Datenschutzerklärung, wenn eine veröffentlicht ist |
 | Ohne JavaScript | Alle Angaben; statt der Knöpfe ein Hinweis, dass die Auswahl JavaScript braucht |
 
+Zeigt das Standard-Theme ohne den Cookie-Banner des CMS seinen eigenen Hinweis, steht statt des Satzes da, dass er keine Dienste schaltet und sich nur merkt, dass er gesehen wurde.
+
 Jede Zeile nennt Name, Zweck, wer das Cookie setzt, Dauer und ob es nötig oder freiwillig ist. Leere Kategorien, Kürzel und die Nummer der Matomo-Website stehen nicht auf der Seite. Die Angaben kommen aus dem Code und aus deinen Einträgen. Sie sind keine rechtliche Zusage, und fremde Cookies erkennt das CMS nicht sicher.
 
 **Cookies des CMS** stehen in `Services\Cookies\CoreCookies`:

@@ -34,8 +34,15 @@ final class CookieHooks
 
             return $entries;
         });
+        // In der Verwaltung prüft nur das Ende der Anfrage, sonst kostet eine Sammelaktion die Abfragen je Inhalt.
+        $deferred = defined('CMS_MODE') && CMS_MODE === 'admin' && !in_array(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD', 'OPTIONS'], true);
+        $changed = false;
         foreach (self::ADDRESS_HOOKS as $hook) {
-            Hooks::addAction($hook, static function (): void {
+            Hooks::addAction($hook, static function () use ($deferred, &$changed): void {
+                if ($deferred) {
+                    $changed = true;
+                    return;
+                }
                 CookiePage::refresh();
             }, 88);
         }
@@ -45,11 +52,11 @@ final class CookieHooks
             }, 88);
         }
         // Hub-Sites, Weiterleitungen und die Startseiten-Adresse haben keinen eigenen Hook, sie ändern sich nur in der Verwaltung.
-        if (defined('CMS_MODE') && CMS_MODE === 'admin' && !in_array(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET', 'HEAD', 'OPTIONS'], true)) {
-            register_shutdown_function(static function (): void {
+        if ($deferred) {
+            register_shutdown_function(static function () use (&$changed): void {
                 try {
                     $status = http_response_code();
-                    if (($status === false || $status < 400) && Auth::isLoggedIn()) {
+                    if ($changed || (($status === false || $status < 400) && Auth::isLoggedIn())) {
                         CookiePage::refresh();
                     }
                 } catch (\Throwable) {

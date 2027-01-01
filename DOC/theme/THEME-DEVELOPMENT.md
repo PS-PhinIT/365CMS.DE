@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme-Entwicklung (Referenz)
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Referenz-Theme:** `cms-default` 1.3.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Referenz-Theme:** `cms-default` 1.3.0 | **Status:** Stable
 
 ## English (summary)
 

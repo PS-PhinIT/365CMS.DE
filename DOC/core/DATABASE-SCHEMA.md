@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Datenbank & Schema
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Schema:** `v32` | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Schema:** `v32` | **Status:** Stable
 
 ## English (summary)
 
@@ -18,7 +18,7 @@
 | Präfix | `DB_PREFIX` aus `config/app.php`, Standard `cms_`. Diese Seite nennt Tabellen ohne Präfix |
 | Engine und Zeichensatz | InnoDB, `utf8mb4` mit der festen Kollation `utf8mb4_unicode_ci` (nicht der Standard des Servers) |
 | Zeitwerte | `DATETIME` in Ortszeit der Website, `TIMESTAMP` rechnet die Datenbank um. Welche Spalten Ortszeit und welche UTC enthalten, steht in `SiteTimeZone::LOCAL_COLUMNS` und `OTHER_COLUMNS`; UTC schreiben unter anderem Community, `alert_state` und `payment_events` |
-| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v32`); Datenbank: Option `db_schema_version` |
+| Schemastand | Code: `SchemaManager::SCHEMA_VERSION` und `MigrationManager::SCHEMA_VERSION` (beide `v33`); Datenbank: Option `db_schema_version` |
 
 ### Datenbankschicht (`CMS\Database`)
 
@@ -58,8 +58,8 @@ Die Definition jeder Tabelle steht nur einmal in `SchemaManager::getSchemaQuerie
 
 | Weg | Auslöser | Ablauf |
 |---|---|---|
-| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v32.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
-| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v32_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
+| Neuinstallation und erster Request | Flag-Datei `cache/db_schema_v33.flag` fehlt | `createTables()`: alle Anweisungen aus `getSchemaQueries()`, danach `MigrationManager::run()`, Laufzeitprüfung und Standard-Admin, zuletzt die Flag-Datei |
+| Jeder weitere Request | Flag-Datei vorhanden | nur die Laufzeitprüfung, und die nur, wenn `cache/db_runtime_schema_v33_<hash>.flag` fehlt. Der Hash stammt aus `SchemaManager.php`, ein neuer Codestand löst also genau einen Lauf aus |
 | Migration | `db_schema_version` liegt unter der Zielversion | `MigrationManager::run()` führt die `ALTER`-Schritte bis zur Zielversion aus und speichert danach die Version |
 | Datenbank-Update | *Updates* oder `update.php` | Reparatur, Integritätsprüfung, Versionsstände schreiben (siehe unten) |
 

@@ -362,6 +362,28 @@ T::run('T452-86: Später angelegt, in der Verwaltung gespeichert; Inhaltstyp; Be
     T::same(301, $site->request('/cookie-einstellungen')['status'], 'ohne das Plugin gilt wieder /cookies');
     T::check(str_contains($page('/'), 'href="' . $site->base . '/cookies"'), 'auch im Seitenfuß');
 
+    // Sammelaktion in der Verwaltung: geprüft wird einmal am Ende, nicht je Inhalt.
+    $bulk = static fn (string $change, string $hook): string => explode('#', $site->runPhp(<<<PHP
+        \$_SERVER['REQUEST_METHOD'] = 'POST';
+        define('CMS_MODE', 'admin');
+        \CMS\Bootstrap::instance();
+        \$db = \CMS\Database::instance();
+        \$db->execute("{$change}");
+        \CMS\Services\OptionStore::getInstance()->get('x');
+        \$questions = static fn (): int => (int) \$db->get_row("SHOW SESSION STATUS LIKE 'Questions'")->Value;
+        \$hooks = new ReflectionProperty(\CMS\Hooks::class, 'actions');
+        \$own = array_values(array_filter(\$hooks->getValue()['{$hook}'][88] ?? [], static fn (mixed \$call): bool => \$call instanceof Closure && str_ends_with((string) (new ReflectionFunction(\$call))->getFileName(), 'CookieHooks.php')));
+        \$before = \$questions();
+        for (\$i = 1; \$i <= 20; \$i++) {
+            \$own[0](\$i);
+        }
+        echo '#', \$questions() - \$before - 1;
+        PHP))[1] ?? 'keine Ausgabe';
+    T::same('0', $bulk("INSERT INTO cms_pages (title, slug, content, status, author_id) VALUES ('Spät', 'cookies', '<p>x</p>', 'published', 1)", 'cms_after_page_save'), '20 Inhalte auf einmal: keine Abfrage je Inhalt');
+    T::same(200, $site->request('/cookie-einstellungen')['status'], 'am Ende der Anfrage ist die Belegung gespeichert');
+    T::same('0', $bulk("DELETE FROM cms_pages WHERE slug = 'cookies'", 'page_deleted'), 'Löschen ebenso');
+    T::same(301, $site->request('/cookie-einstellungen')['status'], 'danach ist die Adresse wieder frei');
+
     $option('setting_post_permalink_structure', '/%postname%');
     $id = $insert('posts', ['title' => 'Beitrag über Kekse', 'slug' => 'cookies', 'content' => '<p>Beitragstext</p>', 'status' => 'published', 'author_id' => 1, 'published_at' => date('Y-m-d H:i:s', time() - 86400)]);
     T::check(str_contains($page('/cookies'), 'Beitragstext'), 'Beitrag direkt unter /cookies bleibt');
