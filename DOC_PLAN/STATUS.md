@@ -186,7 +186,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] 4.5.3: Abgleich mit öffentlichen Repositorys auf GitHub (V45-GH), gebaut und gegengeprüft (01.01.2027).
 - [x] 4.5.3: Audit-Läufe Z1 bis Z8 ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453), 01.01.2027).
 - [x] 4.5.3: Läufe Z9 und Z10, Auslieferung (01.01.2027).
-- [ ] 4.5.3: Nach der Auslieferung eine Verbindung gegen das echte GitHub prüfen, auch ohne Zugangsschlüssel.
+- [x] 4.5.3: Abruf gegen das echte GitHub geprüft (01.01.2027). Umbenennung, erreichte Grenzen und ein eigener Zugangsschlüssel sind dort nicht geprüft.
 - [x] 4.5.3: Zwei Installationen mit verschiedenem Präfix in einer Datenbank; feste Namen von Fremdschlüsseln verhinderten dort einzelne Tabellen (01.01.2027).
 - [x] 4.5.3: Das Datenbank-Update ergänzt auch fehlende Spalten mit Ziffern im Namen, zum Beispiel `upload_files.sha256` (01.01.2027).
 - [ ] Ist die einzige Rolle eines Downloads gelöscht, lehnt der Editor das Speichern ab (Fund vom 01.01.2027).
