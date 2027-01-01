@@ -21,7 +21,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Archivlinks werden samt Sprache und Seitenzahl geprüft, zum Beispiel `/blog?page=9`. Autorenseiten, Formulare, Download-Kategorien und Download-Dateien werden nachgeschlagen, statt immer als in Ordnung zu gelten.
 - Fehlerhafte Slugs: Heißt genau ein Inhalt fast gleich, schlägt der Prüfer dessen Adresse vor. Links auf frühere Adressen erscheinen unter „Umgezogen“, Links mit falscher Sprache, falschem Archivpfad oder falschem Datum im neuen Reiter „Abweichend“. Der Vorschlag ist eingetragen, geändert wird erst nach deiner Bestätigung.
 - Die Seite zeigt Fortschritt, geprüfte Inhalte je Quelle, letzten vollständigen Durchgang, letzten Fehler und übersprungene Inhalte. Sie warnt, wenn die Prüfung ausgeschaltet ist oder nicht vorankommt.
-- Falsch geschriebene Adressen wie `www.example.com` ohne `https://` erscheinen als defekt, Adressen ohne `/` am Anfang als nicht prüfbar.
+- Falsch geschriebene Adressen wie `www.example.com` ohne Protokoll davor erscheinen als defekt, Adressen ohne `/` am Anfang als nicht prüfbar.
 - Hooks nach dem Speichern oder Löschen: `cms_after_site_table_save`, `cms_site_table_deleted`, `cms_hub_templates_saved`, `cms_menu_items_changed`, `cms_landing_changed`, `cms_redirects_changed`, `cms_after_term_save`, `cms_term_deleted` und `cms_after_profile_save`.
 - *System → Updates* zeigt unter „Eigene Dateien“, welche eigenen Ordner und Dateien im CMS-Verzeichnis ein Update stehen lässt und was frühere Updates gesichert haben.
 - Mehrfachauswahl in mehr als 30 Listen der Verwaltung: mehrere Einträge ankreuzen und gemeinsam löschen, aktivieren, deaktivieren oder duplizieren, je nach Liste. Dazu gehören Plugins, Themes, Broken Link Checker, Weiterleitungen, Tabellen, Hub-Sites, Formulare, Wissensdatenbank, Blockvorlagen, Backups, Firewall, Webhooks und Bestellungen. Vor dem Löschen nennt eine Rückfrage Anzahl und Namen. Klappt ein Eintrag nicht, laufen die übrigen weiter, und die Meldung nennt den Grund.
@@ -31,7 +31,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Newsletter: fünf Layouts für Anmeldeseite, Archiv, Webansicht und Mails: Klar, Magazin, Kompakt, Brief und Kontrast. Auswahl mit Vorschau und Akzentfarbe unter *Newsletter → Einstellungen → Aussehen*, auf Wunsch je Kampagne. Nach dem Update gilt „Klar“. Versendete Ausgaben behalten ihr Aussehen, eigene Vorlagen im Theme gehen weiter vor.
 - Die Kampagnenseite nennt die Größe der Mail und warnt, ab wann Gmail sie kürzt.
 - *Landingpage*: „Landingpage leeren“ mit Rückfrage, Sicherung und einmaligem Zurückholen. Mehrere Karten lassen sich auf einmal löschen.
-- Für Entwickler: `CMS\Http\BulkAction` als Baustein für eigene Listen (`DOC/admin/BULK-ACTIONS.md`).
+- Für Entwickler: `CMS\Http\BulkAction` als Baustein für eigene Listen, beschrieben in der Entwicklerdoku.
 - Weitere Hooks: `cms_content_note_created`, `cms_content_note_resolved`, `cms_content_stage_approved`, `cms_content_approval_restarted`, `cms_release_scheduled`, `cms_release_published`, `cms_release_reverted` und `cms_release_failed`. Filter: `cms_release_preflight`, `cms_newsletter_layouts`, `cms_newsletter_digest_posts` und `cms_newsletter_digest_html`.
 - Der Webhook `content.published` nennt bei Release-Paketen den Vorgang im Feld `operation`.
 
@@ -71,7 +71,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Auf Hub-Domains und anderen Zusatzdomains fehlten Styles, Skripte, Bilder oder die Suche: auf eingetragenen Hub-Domains bei eingeschaltetem „Stylesheets verkleinern“, auf allen übrigen Domains immer. Die Seite lädt ihre Dateien jetzt von der aufgerufenen Domain. Auch die Administration lässt sich dort bedienen; ihre Links und „Abmelden“ bleiben auf dieser Domain.
 - Eine Hub-Domain gilt mit und ohne `www.`. Bisher zeigte `www.beispiel.de` die Startseite, wenn nur `beispiel.de` eingetragen war.
 - Updates löschen keine eigenen Dateien mehr. Eigene Einträge im CMS-Verzeichnis bleiben, auch `data/`, `vendor/`, `README.md` und `CHANGELOG.md`. Eigene oder geänderte Dateien in Ordnern des CMS und in mitgelieferten Plugins und Themes liegen danach in `backups/update-dateien/`. Das gilt für Updates, die von 4.5.1 oder neuer ausgehen.
-- „Dokumentation laden“ ersetzt nicht mehr den ganzen Ordner `DOC/`. Eigene Dateien bleiben, geänderte Dokumente werden vorher gesichert.
+- „Dokumentation laden“ ersetzt nicht mehr den ganzen Ordner `DOC`. Eigene Dateien bleiben, geänderte Dokumente werden vorher gesichert.
 - `update-recover.php --forward` verwarf angepasste Einstiegsdateien wie `index.php`. Sie werden jetzt gesichert.
 - Newsletter: Das Standard-Thema stand doppelt in der öffentlichen Auswahl, wenn es nicht genau dem Schlüssel eines Themas entsprach. Es wird jetzt aus den angelegten Themen gewählt. Wer sich unter dem doppelten Eintrag angemeldet hat, wird dem richtigen Thema zugeordnet und bekommt dessen Kampagnen.
 
@@ -82,7 +82,7 @@ Der Aufbau folgt „Keep a Changelog“: Je Version gibt es die Abschnitte Hinzu
 - Schema v32: vorher ein Backup anlegen, danach das Datenbank-Update ausführen.
 - Das Update ersetzt die `.htaccess`. Weicht deine ab, bleibt sie als `.htaccess.bak-<Version>` liegen. Eigene Regeln bitte in die neue Datei übernehmen, danach Server- und CDN-Cache leeren.
 
-Dieses Update führt noch der Updater der installierten Version aus. Sichere vorher eigene `data/`, `vendor/`, `README.md`, `CHANGELOG.md`, `default.php`, `media-proxy.php` und `update.json` im CMS-Verzeichnis und eigene Dateien in Ordnern des CMS wie `assets/`. Von 4.3.11 oder älter aus sichere auch `DOC/`, bis 4.3.5 alles Eigene im CMS-Verzeichnis.
+Dieses Update führt noch der Updater der installierten Version aus. Sichere vorher eigene `data/`, `vendor/`, `README.md`, `CHANGELOG.md`, `default.php`, `media-proxy.php` und `update.json` im CMS-Verzeichnis und eigene Dateien in Ordnern des CMS wie `assets/`. Von 4.3.11 oder älter aus sichere auch den Ordner `DOC`, bis 4.3.5 alles Eigene im CMS-Verzeichnis.
 
 ## [4.5.0] - 2026-12-31
 
