@@ -1,0 +1,2205 @@
+{
+    "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+    "bomFormat": "CycloneDX",
+    "specVersion": "1.6",
+    "serialNumber": "urn:uuid:53c45664-ca3a-50b3-9476-b08a243545b2",
+    "version": 1,
+    "metadata": {
+        "timestamp": "2027-01-01T00:00:00Z",
+        "lifecycles": [
+            {
+                "phase": "build"
+            }
+        ],
+        "component": {
+            "type": "application",
+            "bom-ref": "pkg:github/ps-phinit/365cms.de@4.5.3",
+            "name": "365CMS",
+            "version": "4.5.3",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "AGPL-3.0-or-later"
+                    }
+                }
+            ],
+            "purl": "pkg:github/ps-phinit/365cms.de@4.5.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/PS-PhinIT/365CMS.DE"
+                },
+                {
+                    "type": "website",
+                    "url": "https://365cms.de"
+                },
+                {
+                    "type": "security-contact",
+                    "url": "mailto:security@365cms.de"
+                },
+                {
+                    "type": "advisories",
+                    "url": "https://github.com/PS-PhinIT/365CMS.DE/security"
+                }
+            ]
+        }
+    },
+    "components": [
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/bacon/bacon-qr-code@3.1.1",
+            "group": "bacon",
+            "name": "bacon-qr-code",
+            "version": "3.1.1",
+            "description": "QR-Codes für die Zwei-Faktor-Einrichtung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-2-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/bacon/bacon-qr-code@3.1.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/Bacon/BaconQrCode"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/dasprid/enum@1.0.7",
+            "group": "dasprid",
+            "name": "enum",
+            "version": "1.0.7",
+            "description": "Abhängigkeit von bacon-qr-code",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-2-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/dasprid/enum@1.0.7",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/DASPRiD/Enum"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/dflydev/dot-access-data@3.0.3",
+            "group": "dflydev",
+            "name": "dot-access-data",
+            "version": "3.0.3",
+            "description": "Abhängigkeit von CommonMark",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/dflydev/dot-access-data@3.0.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dflydev/dflydev-dot-access-data"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/directorytree/ldaprecord@4.1.4",
+            "group": "directorytree",
+            "name": "ldaprecord",
+            "version": "4.1.4",
+            "description": "LDAP-Anmeldung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/directorytree/ldaprecord@4.1.4",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/DirectoryTree/LdapRecord"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/doctrine/lexer@3.0.3",
+            "group": "doctrine",
+            "name": "lexer",
+            "version": "3.0.3",
+            "description": "Abhängigkeit des E-Mail-Validators",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/doctrine/lexer@3.0.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/doctrine/lexer"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/dompdf/dompdf@3.1.6",
+            "group": "dompdf",
+            "name": "dompdf",
+            "version": "3.1.6",
+            "description": "Erzeugt PDF-Dateien",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "LGPL-2.1-only"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/dompdf/dompdf@3.1.6",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dompdf/dompdf"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/dompdf/php-font-lib@1.0.2",
+            "group": "dompdf",
+            "name": "php-font-lib",
+            "version": "1.0.2",
+            "description": "Schriften für Dompdf",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "LGPL-2.1-or-later"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/dompdf/php-font-lib@1.0.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dompdf/php-font-lib"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/dompdf/php-svg-lib@1.0.2",
+            "group": "dompdf",
+            "name": "php-svg-lib",
+            "version": "1.0.2",
+            "description": "SVG für Dompdf",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "LGPL-3.0-or-later"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/dompdf/php-svg-lib@1.0.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dompdf/php-svg-lib"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/egulias/email-validator@4.0.7",
+            "group": "egulias",
+            "name": "email-validator",
+            "version": "4.0.7",
+            "description": "Prüfung von E-Mail-Adressen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/egulias/email-validator@4.0.7",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/egulias/EmailValidator"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/ezyang/htmlpurifier@4.19.1",
+            "group": "ezyang",
+            "name": "htmlpurifier",
+            "version": "4.19.1",
+            "description": "Serverseitige HTML-Bereinigung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "LGPL-2.1-or-later"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/ezyang/htmlpurifier@4.19.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/ezyang/htmlpurifier"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/firebase/php-jwt@7.3.1",
+            "group": "firebase",
+            "name": "php-jwt",
+            "version": "7.3.1",
+            "description": "JWT für die API-Anmeldung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/firebase/php-jwt@7.3.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/googleapis/php-jwt"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/lbuchs/webauthn@2.2.0",
+            "group": "lbuchs",
+            "name": "webauthn",
+            "version": "2.2.0",
+            "description": "Anmeldung mit Passkeys",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/lbuchs/webauthn@2.2.0",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: WebAuthn.php: Origin nur exakte RP-ID oder Subdomain, ohne curl_close()"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/lbuchs/WebAuthn"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/league/commonmark@2.11.5",
+            "group": "league",
+            "name": "commonmark",
+            "version": "2.11.5",
+            "description": "Markdown-Renderer der Community",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/league/commonmark@2.11.5",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Mit den vier Abhängigkeiten zu einer Datei unter CMS\\Vendor\\ gebündelt"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/thephpleague/commonmark"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/league/config@1.2.0",
+            "group": "league",
+            "name": "config",
+            "version": "1.2.0",
+            "description": "Abhängigkeit von CommonMark",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/league/config@1.2.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/thephpleague/config"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/masterminds/html5@2.15.1",
+            "group": "masterminds",
+            "name": "html5",
+            "version": "2.15.1",
+            "description": "HTML5-Parser für Dompdf",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/masterminds/html5@2.15.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/Masterminds/html5-php"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/melbahja/seo@3.1.0",
+            "group": "melbahja",
+            "name": "seo",
+            "version": "3.1.0",
+            "description": "Sitemaps, Schema.org und Indexierung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/melbahja/seo@3.1.0",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Fünf Dateien in src/ (u. a. HttpClient.php ohne curl_close())"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/melbahja/seo"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/nesbot/carbon@3.17.0",
+            "group": "nesbot",
+            "name": "carbon",
+            "version": "3.17.0",
+            "description": "Datums- und Zeitfunktionen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/nesbot/carbon@3.17.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/CarbonPHP/carbon"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/nette/schema@1.4.0",
+            "group": "nette",
+            "name": "schema",
+            "version": "1.4.0",
+            "description": "Abhängigkeit von CommonMark",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/nette/schema@1.4.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/nette/schema"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/nette/utils@4.1.7",
+            "group": "nette",
+            "name": "utils",
+            "version": "4.1.7",
+            "description": "Abhängigkeit von CommonMark",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/nette/utils@4.1.7",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/nette/utils"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/poliander/cron@3.4.0",
+            "group": "poliander",
+            "name": "cron",
+            "version": "3.4.0",
+            "description": "Auswertung von Cron-Ausdrücken",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "GPL-3.0-or-later"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/poliander/cron@3.4.0",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Nur die Herkunftsangabe im Dateikopf von CronExpression.php"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/poliander/cron"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/psr/clock@1.0.0",
+            "group": "psr",
+            "name": "clock",
+            "version": "1.0.0",
+            "description": "Uhr-Schnittstelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/psr/clock@1.0.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/php-fig/clock"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/psr/container@2.0.2",
+            "group": "psr",
+            "name": "container",
+            "version": "2.0.2",
+            "description": "Container-Schnittstelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/psr/container@2.0.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/php-fig/container"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/psr/event-dispatcher@1.0.0",
+            "group": "psr",
+            "name": "event-dispatcher",
+            "version": "1.0.0",
+            "description": "Ereignis-Schnittstelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/psr/event-dispatcher@1.0.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/php-fig/event-dispatcher"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/psr/log@3.0.2",
+            "group": "psr",
+            "name": "log",
+            "version": "3.0.2",
+            "description": "Logger-Schnittstelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/psr/log@3.0.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/php-fig/log"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/psr/simple-cache@3.0.0",
+            "group": "psr",
+            "name": "simple-cache",
+            "version": "3.0.0",
+            "description": "Cache-Schnittstelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/psr/simple-cache@3.0.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/php-fig/simple-cache"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/robthree/twofactorauth@3.0.3",
+            "group": "robthree",
+            "name": "twofactorauth",
+            "version": "3.0.3",
+            "description": "Zwei-Faktor-Codes (TOTP)",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/robthree/twofactorauth@3.0.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/RobThree/TwoFactorAuth"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/sabberworm/php-css-parser@9.5.0",
+            "group": "sabberworm",
+            "name": "php-css-parser",
+            "version": "9.5.0",
+            "description": "CSS-Parser für Dompdf",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/sabberworm/php-css-parser@9.5.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/MyIntervals/PHP-CSS-Parser"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/clock@8.2.0",
+            "group": "symfony",
+            "name": "clock",
+            "version": "8.2.0",
+            "description": "Uhr für Carbon",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/clock@8.2.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/clock"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/deprecation-contracts@3.8.1",
+            "group": "symfony",
+            "name": "deprecation-contracts",
+            "version": "3.8.1",
+            "description": "Schnittstellen der Symfony-Pakete",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/deprecation-contracts@3.8.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/contracts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/event-dispatcher-contracts@3.8.1",
+            "group": "symfony",
+            "name": "event-dispatcher-contracts",
+            "version": "3.8.1",
+            "description": "Schnittstellen der Symfony-Pakete",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/event-dispatcher-contracts@3.8.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/contracts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/event-dispatcher@8.2.1",
+            "group": "symfony",
+            "name": "event-dispatcher",
+            "version": "8.2.1",
+            "description": "Ereignisse für den Mailer",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/event-dispatcher@8.2.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/event-dispatcher"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/http-client-contracts@3.8.1",
+            "group": "symfony",
+            "name": "http-client-contracts",
+            "version": "3.8.1",
+            "description": "Schnittstellen der Symfony-Pakete",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/http-client-contracts@3.8.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/contracts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/mailer@8.2.2",
+            "group": "symfony",
+            "name": "mailer",
+            "version": "8.2.2",
+            "description": "E-Mail-Versand",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/mailer@8.2.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/mailer"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/mime@8.2.2",
+            "group": "symfony",
+            "name": "mime",
+            "version": "8.2.2",
+            "description": "E-Mail-Aufbau und Anhänge",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/mime@8.2.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/mime"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/polyfill-ctype@1.37.0",
+            "group": "symfony",
+            "name": "polyfill-ctype",
+            "version": "1.37.0",
+            "description": "Ersatz für ctype-Funktionen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/polyfill-ctype@1.37.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/polyfill-ctype"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/polyfill-intl-idn@1.43.0",
+            "group": "symfony",
+            "name": "polyfill-intl-idn",
+            "version": "1.43.0",
+            "description": "Internationale Domainnamen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/polyfill-intl-idn@1.43.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/polyfill-intl-idn"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/polyfill-intl-normalizer@1.43.0",
+            "group": "symfony",
+            "name": "polyfill-intl-normalizer",
+            "version": "1.43.0",
+            "description": "Unicode-Normalisierung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/polyfill-intl-normalizer@1.43.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/polyfill-intl-normalizer"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/polyfill-mbstring@1.44.1",
+            "group": "symfony",
+            "name": "polyfill-mbstring",
+            "version": "1.44.1",
+            "description": "Ersatz für mbstring-Funktionen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/polyfill-mbstring@1.44.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/polyfill-mbstring"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/service-contracts@3.8.1",
+            "group": "symfony",
+            "name": "service-contracts",
+            "version": "3.8.1",
+            "description": "Schnittstellen der Symfony-Pakete",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/service-contracts@3.8.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/contracts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/translation-contracts@3.8.1",
+            "group": "symfony",
+            "name": "translation-contracts",
+            "version": "3.8.1",
+            "description": "Schnittstellen der Symfony-Pakete",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/translation-contracts@3.8.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/contracts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/translation@8.2.2",
+            "group": "symfony",
+            "name": "translation",
+            "version": "8.2.2",
+            "description": "Übersetzungen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/translation@8.2.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/translation"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/symfony/yaml@8.2.2",
+            "group": "symfony",
+            "name": "yaml",
+            "version": "8.2.2",
+            "description": "Liest die Sprachkataloge",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/symfony/yaml@8.2.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/symfony/yaml"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:composer/teamtnt/tntsearch@5.4.0",
+            "group": "teamtnt",
+            "name": "tntsearch",
+            "version": "5.4.0",
+            "description": "Volltext-Suchindex",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:composer/teamtnt/tntsearch@5.4.0",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: ItalianStemmer.php: returnRV() gibt leeren Text statt null zurück"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/teamtnt/tntsearch"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:github/dejavu-fonts/dejavu-fonts@version_2_37",
+            "name": "dejavu-fonts",
+            "version": "2.37",
+            "description": "Enthalten in dompdf/dompdf",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "Bitstream-Vera"
+                    }
+                }
+            ],
+            "purl": "pkg:github/dejavu-fonts/dejavu-fonts@version_2_37",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dejavu-fonts/dejavu-fonts"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40coolbytes/editorjs-anchor@1.0.8",
+            "group": "@coolbytes",
+            "name": "editorjs-anchor",
+            "version": "1.0.8",
+            "description": "Tune: Sprungmarke",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40coolbytes/editorjs-anchor@1.0.8",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/CoolBytesIN/editorjs-anchor"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40coolbytes/editorjs-delimiter@1.0.4",
+            "group": "@coolbytes",
+            "name": "editorjs-delimiter",
+            "version": "1.0.4",
+            "description": "Block: Trennlinie",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40coolbytes/editorjs-delimiter@1.0.4",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Standard-Linienbreite 35 statt 25"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/CoolBytesIN/editorjs-delimiter"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/attaches@1.3.2",
+            "group": "@editorjs",
+            "name": "attaches",
+            "version": "1.3.2",
+            "description": "Block: Dateianhang",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/attaches@1.3.2",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Ohne new Function (CSP)"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/attaches"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/code@2.9.4",
+            "group": "@editorjs",
+            "name": "code",
+            "version": "2.9.4",
+            "description": "Block: Code",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/code@2.9.4",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/code"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/editorjs@2.31.7",
+            "group": "@editorjs",
+            "name": "editorjs",
+            "version": "2.31.7",
+            "description": "Block-Editor (Kern)",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "Apache-2.0"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/editorjs@2.31.7",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/codex-team/editor.js"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/embed@2.8.0",
+            "group": "@editorjs",
+            "name": "embed",
+            "version": "2.8.0",
+            "description": "Block: Einbettungen (Video u. a.)",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/embed@2.8.0",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/embed"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/header@2.8.9",
+            "group": "@editorjs",
+            "name": "header",
+            "version": "2.8.9",
+            "description": "Block: Überschrift",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/header@2.8.9",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/header"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/image@2.10.3",
+            "group": "@editorjs",
+            "name": "image",
+            "version": "2.10.3",
+            "description": "Block: Bild",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/image@2.10.3",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Ohne new Function (CSP)"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/image"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/inline-code@1.5.2",
+            "group": "@editorjs",
+            "name": "inline-code",
+            "version": "1.5.2",
+            "description": "Inline: Code",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/inline-code@1.5.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/inline-code"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/link@2.6.2",
+            "group": "@editorjs",
+            "name": "link",
+            "version": "2.6.2",
+            "description": "Block: Link mit Vorschau",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/link@2.6.2",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal gebaut, keinem Upstream-Build exakt zuzuordnen; ohne new Function"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/link"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/list@2.0.9",
+            "group": "@editorjs",
+            "name": "list",
+            "version": "2.0.9",
+            "description": "Block: Listen und Checklisten",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/list@2.0.9",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/list"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/paragraph@2.11.10",
+            "group": "@editorjs",
+            "name": "paragraph",
+            "version": "2.11.10",
+            "description": "Block: Absatz",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/paragraph@2.11.10",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/paragraph"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/quote@2.7.6",
+            "group": "@editorjs",
+            "name": "quote",
+            "version": "2.7.6",
+            "description": "Block: Zitat",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/quote@2.7.6",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/quote"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/raw@2.5.1",
+            "group": "@editorjs",
+            "name": "raw",
+            "version": "2.5.1",
+            "description": "Block: rohes HTML",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/raw@2.5.1",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/raw"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/table@2.4.6",
+            "group": "@editorjs",
+            "name": "table",
+            "version": "2.4.6",
+            "description": "Block: Tabelle",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/table@2.4.6",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/table"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/text-variant-tune@1.0.3",
+            "group": "@editorjs",
+            "name": "text-variant-tune",
+            "version": "1.0.3",
+            "description": "Tune: Textvariante",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/text-variant-tune@1.0.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/text-variant-tune"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/underline@1.2.1",
+            "group": "@editorjs",
+            "name": "underline",
+            "version": "1.2.1",
+            "description": "Inline: Unterstreichen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/underline@1.2.1",
+            "pedigree": {
+                "notes": "In 365CMS angepasst: Lokal geänderter Upstream-Build"
+            },
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/underline"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40editorjs/warning@1.4.1",
+            "group": "@editorjs",
+            "name": "warning",
+            "version": "1.4.1",
+            "description": "Block: Warnhinweis",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40editorjs/warning@1.4.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/editor-js/warning"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40iizotikov/editor-js-tg-spoiler@1.0.6",
+            "group": "@iizotikov",
+            "name": "editor-js-tg-spoiler",
+            "version": "1.0.6",
+            "description": "Inline: Spoiler",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40iizotikov/editor-js-tg-spoiler@1.0.6",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/izotikov/editor-js-tg-spoiler"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40popperjs/core@2.11.8",
+            "group": "@popperjs",
+            "name": "core",
+            "version": "2.11.8",
+            "description": "Enthalten in @tabler/core",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40popperjs/core@2.11.8",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/floating-ui/floating-ui"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40sotaproject/strikethrough@1.0.1",
+            "group": "@sotaproject",
+            "name": "strikethrough",
+            "version": "1.0.1",
+            "description": "Inline: Durchstreichen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40sotaproject/strikethrough@1.0.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/sotaproject/strikethrough"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40tabler/core@1.8.6",
+            "group": "@tabler",
+            "name": "core",
+            "version": "1.8.6",
+            "description": "Oberfläche (CSS/JS) des Admin- und Mitgliederbereichs",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40tabler/core@1.8.6",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/tabler/tabler"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/%40tabler/icons-webfont@3.62.0",
+            "group": "@tabler",
+            "name": "icons-webfont",
+            "version": "3.62.0",
+            "description": "Icon-Schrift im Admin",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/%40tabler/icons-webfont@3.62.0",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/tabler/tabler-icons"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/bootstrap@5.3.8",
+            "name": "bootstrap",
+            "version": "5.3.8",
+            "description": "Enthalten in @tabler/core",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/bootstrap@5.3.8",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/twbs/bootstrap"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/dompurify@3.5.2",
+            "name": "dompurify",
+            "version": "3.5.2",
+            "description": "Bereinigt HTML im Browser",
+            "scope": "required",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MPL-2.0"
+                }
+            ],
+            "purl": "pkg:npm/dompurify@3.5.2",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/cure53/DOMPurify"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-alert@1.1.4",
+            "name": "editorjs-alert",
+            "version": "1.1.4",
+            "description": "Block: Meldungsbox",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-alert@1.1.4",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/vishaltelangre/editorjs-alert"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-collapsible-block@1.0.1",
+            "name": "editorjs-collapsible-block",
+            "version": "1.0.1",
+            "description": "Block: Akkordeon",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-collapsible-block@1.0.1",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/sebmeister2077/editorjs-accordion"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-drag-drop@1.1.16",
+            "name": "editorjs-drag-drop",
+            "version": "1.1.16",
+            "description": "Blöcke per Ziehen verschieben",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-drag-drop@1.1.16",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kommitters/editorjs-drag-drop"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-indent-tune@1.4.4",
+            "name": "editorjs-indent-tune",
+            "version": "1.4.4",
+            "description": "Tune: Einrückung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-indent-tune@1.4.4",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/sebmeister2077/editorjs-indent-tune"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-text-alignment-blocktune@1.0.3",
+            "name": "editorjs-text-alignment-blocktune",
+            "version": "1.0.3",
+            "description": "Tune: Textausrichtung",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-text-alignment-blocktune@1.0.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kaaaaaaaaaaai/editorjs-alignment-blocktune"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-text-color-plugin@2.0.4",
+            "name": "editorjs-text-color-plugin",
+            "version": "2.0.4",
+            "description": "Inline: Textfarbe",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-text-color-plugin@2.0.4",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/flaming-cl/editorjs-text-color-plugin"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/editorjs-undo@2.0.28",
+            "name": "editorjs-undo",
+            "version": "2.0.28",
+            "description": "Rückgängig/Wiederholen",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/editorjs-undo@2.0.28",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kommitters/editorjs-undo"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/photoswipe@5.4.4",
+            "name": "photoswipe",
+            "version": "5.4.4",
+            "description": "Bild-Lightbox im Frontend",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/photoswipe@5.4.4",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dimsemenov/PhotoSwipe"
+                }
+            ]
+        },
+        {
+            "type": "library",
+            "bom-ref": "pkg:npm/suneditor@3.4.3",
+            "name": "suneditor",
+            "version": "3.4.3",
+            "description": "Alternativer WYSIWYG-Editor im Mitgliederprofil",
+            "scope": "required",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "purl": "pkg:npm/suneditor@3.4.3",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/JiHong88/suneditor"
+                }
+            ]
+        }
+    ],
+    "dependencies": [
+        {
+            "ref": "pkg:github/ps-phinit/365cms.de@4.5.3",
+            "dependsOn": [
+                "pkg:composer/bacon/bacon-qr-code@3.1.1",
+                "pkg:composer/dasprid/enum@1.0.7",
+                "pkg:composer/dflydev/dot-access-data@3.0.3",
+                "pkg:composer/directorytree/ldaprecord@4.1.4",
+                "pkg:composer/doctrine/lexer@3.0.3",
+                "pkg:composer/dompdf/dompdf@3.1.6",
+                "pkg:composer/dompdf/php-font-lib@1.0.2",
+                "pkg:composer/dompdf/php-svg-lib@1.0.2",
+                "pkg:composer/egulias/email-validator@4.0.7",
+                "pkg:composer/ezyang/htmlpurifier@4.19.1",
+                "pkg:composer/firebase/php-jwt@7.3.1",
+                "pkg:composer/lbuchs/webauthn@2.2.0",
+                "pkg:composer/league/commonmark@2.11.5",
+                "pkg:composer/league/config@1.2.0",
+                "pkg:composer/masterminds/html5@2.15.1",
+                "pkg:composer/melbahja/seo@3.1.0",
+                "pkg:composer/nesbot/carbon@3.17.0",
+                "pkg:composer/nette/schema@1.4.0",
+                "pkg:composer/nette/utils@4.1.7",
+                "pkg:composer/poliander/cron@3.4.0",
+                "pkg:composer/psr/clock@1.0.0",
+                "pkg:composer/psr/container@2.0.2",
+                "pkg:composer/psr/event-dispatcher@1.0.0",
+                "pkg:composer/psr/log@3.0.2",
+                "pkg:composer/psr/simple-cache@3.0.0",
+                "pkg:composer/robthree/twofactorauth@3.0.3",
+                "pkg:composer/sabberworm/php-css-parser@9.5.0",
+                "pkg:composer/symfony/clock@8.2.0",
+                "pkg:composer/symfony/deprecation-contracts@3.8.1",
+                "pkg:composer/symfony/event-dispatcher-contracts@3.8.1",
+                "pkg:composer/symfony/event-dispatcher@8.2.1",
+                "pkg:composer/symfony/http-client-contracts@3.8.1",
+                "pkg:composer/symfony/mailer@8.2.2",
+                "pkg:composer/symfony/mime@8.2.2",
+                "pkg:composer/symfony/polyfill-ctype@1.37.0",
+                "pkg:composer/symfony/polyfill-intl-idn@1.43.0",
+                "pkg:composer/symfony/polyfill-intl-normalizer@1.43.0",
+                "pkg:composer/symfony/polyfill-mbstring@1.44.1",
+                "pkg:composer/symfony/service-contracts@3.8.1",
+                "pkg:composer/symfony/translation-contracts@3.8.1",
+                "pkg:composer/symfony/translation@8.2.2",
+                "pkg:composer/symfony/yaml@8.2.2",
+                "pkg:composer/teamtnt/tntsearch@5.4.0",
+                "pkg:npm/%40coolbytes/editorjs-anchor@1.0.8",
+                "pkg:npm/%40coolbytes/editorjs-delimiter@1.0.4",
+                "pkg:npm/%40editorjs/attaches@1.3.2",
+                "pkg:npm/%40editorjs/code@2.9.4",
+                "pkg:npm/%40editorjs/editorjs@2.31.7",
+                "pkg:npm/%40editorjs/embed@2.8.0",
+                "pkg:npm/%40editorjs/header@2.8.9",
+                "pkg:npm/%40editorjs/image@2.10.3",
+                "pkg:npm/%40editorjs/inline-code@1.5.2",
+                "pkg:npm/%40editorjs/link@2.6.2",
+                "pkg:npm/%40editorjs/list@2.0.9",
+                "pkg:npm/%40editorjs/paragraph@2.11.10",
+                "pkg:npm/%40editorjs/quote@2.7.6",
+                "pkg:npm/%40editorjs/raw@2.5.1",
+                "pkg:npm/%40editorjs/table@2.4.6",
+                "pkg:npm/%40editorjs/text-variant-tune@1.0.3",
+                "pkg:npm/%40editorjs/underline@1.2.1",
+                "pkg:npm/%40editorjs/warning@1.4.1",
+                "pkg:npm/%40iizotikov/editor-js-tg-spoiler@1.0.6",
+                "pkg:npm/%40sotaproject/strikethrough@1.0.1",
+                "pkg:npm/%40tabler/core@1.8.6",
+                "pkg:npm/%40tabler/icons-webfont@3.62.0",
+                "pkg:npm/dompurify@3.5.2",
+                "pkg:npm/editorjs-alert@1.1.4",
+                "pkg:npm/editorjs-collapsible-block@1.0.1",
+                "pkg:npm/editorjs-drag-drop@1.1.16",
+                "pkg:npm/editorjs-indent-tune@1.4.4",
+                "pkg:npm/editorjs-text-alignment-blocktune@1.0.3",
+                "pkg:npm/editorjs-text-color-plugin@2.0.4",
+                "pkg:npm/editorjs-undo@2.0.28",
+                "pkg:npm/photoswipe@5.4.4",
+                "pkg:npm/suneditor@3.4.3"
+            ]
+        },
+        {
+            "ref": "pkg:composer/bacon/bacon-qr-code@3.1.1"
+        },
+        {
+            "ref": "pkg:composer/dasprid/enum@1.0.7"
+        },
+        {
+            "ref": "pkg:composer/dflydev/dot-access-data@3.0.3"
+        },
+        {
+            "ref": "pkg:composer/directorytree/ldaprecord@4.1.4"
+        },
+        {
+            "ref": "pkg:composer/doctrine/lexer@3.0.3"
+        },
+        {
+            "ref": "pkg:composer/dompdf/dompdf@3.1.6",
+            "dependsOn": [
+                "pkg:github/dejavu-fonts/dejavu-fonts@version_2_37"
+            ]
+        },
+        {
+            "ref": "pkg:composer/dompdf/php-font-lib@1.0.2"
+        },
+        {
+            "ref": "pkg:composer/dompdf/php-svg-lib@1.0.2"
+        },
+        {
+            "ref": "pkg:composer/egulias/email-validator@4.0.7"
+        },
+        {
+            "ref": "pkg:composer/ezyang/htmlpurifier@4.19.1"
+        },
+        {
+            "ref": "pkg:composer/firebase/php-jwt@7.3.1"
+        },
+        {
+            "ref": "pkg:composer/lbuchs/webauthn@2.2.0"
+        },
+        {
+            "ref": "pkg:composer/league/commonmark@2.11.5"
+        },
+        {
+            "ref": "pkg:composer/league/config@1.2.0"
+        },
+        {
+            "ref": "pkg:composer/masterminds/html5@2.15.1"
+        },
+        {
+            "ref": "pkg:composer/melbahja/seo@3.1.0"
+        },
+        {
+            "ref": "pkg:composer/nesbot/carbon@3.17.0"
+        },
+        {
+            "ref": "pkg:composer/nette/schema@1.4.0"
+        },
+        {
+            "ref": "pkg:composer/nette/utils@4.1.7"
+        },
+        {
+            "ref": "pkg:composer/poliander/cron@3.4.0"
+        },
+        {
+            "ref": "pkg:composer/psr/clock@1.0.0"
+        },
+        {
+            "ref": "pkg:composer/psr/container@2.0.2"
+        },
+        {
+            "ref": "pkg:composer/psr/event-dispatcher@1.0.0"
+        },
+        {
+            "ref": "pkg:composer/psr/log@3.0.2"
+        },
+        {
+            "ref": "pkg:composer/psr/simple-cache@3.0.0"
+        },
+        {
+            "ref": "pkg:composer/robthree/twofactorauth@3.0.3"
+        },
+        {
+            "ref": "pkg:composer/sabberworm/php-css-parser@9.5.0"
+        },
+        {
+            "ref": "pkg:composer/symfony/clock@8.2.0"
+        },
+        {
+            "ref": "pkg:composer/symfony/deprecation-contracts@3.8.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/event-dispatcher-contracts@3.8.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/event-dispatcher@8.2.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/http-client-contracts@3.8.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/mailer@8.2.2"
+        },
+        {
+            "ref": "pkg:composer/symfony/mime@8.2.2"
+        },
+        {
+            "ref": "pkg:composer/symfony/polyfill-ctype@1.37.0"
+        },
+        {
+            "ref": "pkg:composer/symfony/polyfill-intl-idn@1.43.0"
+        },
+        {
+            "ref": "pkg:composer/symfony/polyfill-intl-normalizer@1.43.0"
+        },
+        {
+            "ref": "pkg:composer/symfony/polyfill-mbstring@1.44.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/service-contracts@3.8.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/translation-contracts@3.8.1"
+        },
+        {
+            "ref": "pkg:composer/symfony/translation@8.2.2"
+        },
+        {
+            "ref": "pkg:composer/symfony/yaml@8.2.2"
+        },
+        {
+            "ref": "pkg:composer/teamtnt/tntsearch@5.4.0"
+        },
+        {
+            "ref": "pkg:github/dejavu-fonts/dejavu-fonts@version_2_37"
+        },
+        {
+            "ref": "pkg:npm/%40coolbytes/editorjs-anchor@1.0.8"
+        },
+        {
+            "ref": "pkg:npm/%40coolbytes/editorjs-delimiter@1.0.4"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/attaches@1.3.2"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/code@2.9.4"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/editorjs@2.31.7"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/embed@2.8.0"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/header@2.8.9"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/image@2.10.3"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/inline-code@1.5.2"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/link@2.6.2"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/list@2.0.9"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/paragraph@2.11.10"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/quote@2.7.6"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/raw@2.5.1"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/table@2.4.6"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/text-variant-tune@1.0.3"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/underline@1.2.1"
+        },
+        {
+            "ref": "pkg:npm/%40editorjs/warning@1.4.1"
+        },
+        {
+            "ref": "pkg:npm/%40iizotikov/editor-js-tg-spoiler@1.0.6"
+        },
+        {
+            "ref": "pkg:npm/%40popperjs/core@2.11.8"
+        },
+        {
+            "ref": "pkg:npm/%40sotaproject/strikethrough@1.0.1"
+        },
+        {
+            "ref": "pkg:npm/%40tabler/core@1.8.6",
+            "dependsOn": [
+                "pkg:npm/bootstrap@5.3.8",
+                "pkg:npm/%40popperjs/core@2.11.8"
+            ]
+        },
+        {
+            "ref": "pkg:npm/%40tabler/icons-webfont@3.62.0"
+        },
+        {
+            "ref": "pkg:npm/bootstrap@5.3.8"
+        },
+        {
+            "ref": "pkg:npm/dompurify@3.5.2"
+        },
+        {
+            "ref": "pkg:npm/editorjs-alert@1.1.4"
+        },
+        {
+            "ref": "pkg:npm/editorjs-collapsible-block@1.0.1"
+        },
+        {
+            "ref": "pkg:npm/editorjs-drag-drop@1.1.16"
+        },
+        {
+            "ref": "pkg:npm/editorjs-indent-tune@1.4.4"
+        },
+        {
+            "ref": "pkg:npm/editorjs-text-alignment-blocktune@1.0.3"
+        },
+        {
+            "ref": "pkg:npm/editorjs-text-color-plugin@2.0.4"
+        },
+        {
+            "ref": "pkg:npm/editorjs-undo@2.0.28"
+        },
+        {
+            "ref": "pkg:npm/photoswipe@5.4.4"
+        },
+        {
+            "ref": "pkg:npm/suneditor@3.4.3"
+        }
+    ],
+    "compositions": [
+        {
+            "aggregate": "incomplete_first_party_only",
+            "assemblies": [
+                "pkg:github/ps-phinit/365cms.de@4.5.3"
+            ]
+        }
+    ]
+}
