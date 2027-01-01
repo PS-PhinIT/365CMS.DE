@@ -32,6 +32,7 @@ Alles geht auch ohne JavaScript, nur die Zahl der ausgewählten und *Alle auf di
 | Formulare | Duplizieren, Endgültig löschen | 20 |
 | Knowledgebase | Einträge in den Papierkorb, Kategorien löschen | 100 |
 | Downloads: Kategorien | Löschen | 100 |
+| Downloads: GitHub, Einträge einer Verbindung | Auswählen und anlegen, Nicht mehr melden, Wieder anbieten, Jetzt archivieren (mit Rückfrage), Wieder veröffentlichen, Nicht mehr abgleichen, Wieder abgleichen (4.5.3) | 100 |
 | Eingegangene Dateien | In die Medienverwaltung, Als Download-Entwurf; jeweils nur mit dem Recht am Ziel, mit allen Dateien der Einsendung (4.5.2) | 25 |
 | Eingegangene Dateien | Ablehnen, Löschen | 100 |
 | Community | Beiträge freigeben, Sperren aufheben, Ränge löschen | 100 |

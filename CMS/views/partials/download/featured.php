@@ -1,6 +1,6 @@
 <?php
 /**
- * Download-Template „Hervorgehoben“: große Release-Box mit Titelbild oder Dateityp-Symbol, Versions-Badge
+ * Download-Template „Hervorgehoben“: große Release-Box mit Download-Bild, Kategoriebild oder Dateityp-Symbol, Versions-Badge
  * („Neu“ / „Aktualisiert am …“), Changelog-Auszug der aktuellen Version, Voraussetzungen, Lizenz,
  * Signaturhinweis, SHA-256 mit Kopier-Button, Hauptbutton und Sekundäraktionen
  * (Changelog, ältere Versionen, externe Links wie GitHub).
@@ -37,8 +37,8 @@ foreach ($dl['properties'] as $property) {
 ?>
 <section class="cms-dl cms-dl--featured<?php echo $dl['locked'] ? ' is-locked' : ''; ?>" aria-label="<?php echo esc_attr((string) $dl['title']); ?>">
     <div class="cms-dl-featured__media">
-        <?php if ($dl['cover_url'] !== '') : ?>
-            <img class="cms-dl-featured__cover" src="<?php echo esc_attr(esc_url((string) $dl['cover_url'])); ?>" alt="" loading="lazy" decoding="async">
+        <?php if ($dl['image_url'] !== '') : ?>
+            <img class="cms-dl-featured__cover<?php echo $dl['screenshots'] !== [] ? ' no-lightbox' : ''; // gehört nicht zur Galerie der Screenshots ?>" src="<?php echo esc_attr(esc_url((string) $dl['image_url'])); ?>" alt="<?php echo esc_attr((string) $dl['image_alt']); ?>"<?php echo $dl['image_alt_lang'] !== '' ? ' lang="' . esc_attr((string) $dl['image_alt_lang']) . '"' : ''; ?> loading="lazy" decoding="async">
         <?php else : ?>
             <span class="cms-dl__icon cms-dl__icon--large cms-dl__icon--<?php echo esc_attr((string) $dl['file_group']); ?>"><?php echo DownloadRenderer::iconSvg((string) $dl['file_group']); ?><span class="cms-dl__type"><?php echo esc_html((string) $dl['ext_label']); ?></span></span>
         <?php endif; ?>
@@ -69,6 +69,7 @@ foreach ($dl['properties'] as $property) {
                 <?php endforeach; ?>
             </dl>
         <?php endif; ?>
+        <?php echo DownloadRenderer::sourceLine($dl); // Quelle bei GitHub, escaped ?>
         <?php if (!empty($options['showHash']) && !$dl['locked']) : ?>
             <?php echo DownloadRenderer::hashBox($dl); ?>
         <?php endif; ?>

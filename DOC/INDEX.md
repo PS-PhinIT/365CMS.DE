@@ -95,7 +95,7 @@ Die Core-Dokumente beschreiben Bootstrap, Routing, Schema, Services, Hooks, APIs
 | [core/README.md](core/README.md) | Core documentation entry |
 | [core/ARCHITECTURE.md](core/ARCHITECTURE.md) | Bootstrap, routing, services, modules |
 | [core/CORE-CLASSES.md](core/CORE-CLASSES.md) | Central core classes |
-| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v33`; the definitions in `SchemaManager.php` are authoritative |
+| [core/DATABASE-SCHEMA.md](core/DATABASE-SCHEMA.md) | Base schema and module tables for schema `v34`; the definitions in `SchemaManager.php` are authoritative |
 | [core/HOOKS-REFERENCE.md](core/HOOKS-REFERENCE.md) | Actions, filters, integration points |
 | [core/API-REFERENCE.md](core/API-REFERENCE.md) | Technical interfaces |
 | [core/SERVICES.md](core/SERVICES.md) | Service layer |
@@ -177,6 +177,7 @@ Die Admin-Dokumente folgen `CMS/admin/` (PHP-Einstiege, `modules/`, `views/`, `p
 | Mail & mail queue | [admin/system-settings/MAIL.md](admin/system-settings/MAIL.md) |
 | Feeds (aggregator, RSS output) | [admin/system-settings/FEEDS.md](admin/system-settings/FEEDS.md) |
 | Downloads | [admin/media/DOWNLOADS.md](admin/media/DOWNLOADS.md) |
+| Downloads aus GitHub (4.5.3) | [admin/media/DOWNLOADS-GITHUB.md](admin/media/DOWNLOADS-GITHUB.md) |
 | Upload page (`/upload`, access, invitations) | [admin/media/UPLOAD-PAGE.md](admin/media/UPLOAD-PAGE.md) |
 | Received files (inbox of the upload page) | [admin/media/UPLOAD-INBOX.md](admin/media/UPLOAD-INBOX.md) |
 | Newsletter (double opt-in, campaigns, RFC 8058 unsubscribe) | [admin/pages-posts/NEWSLETTER.md](admin/pages-posts/NEWSLETTER.md) |

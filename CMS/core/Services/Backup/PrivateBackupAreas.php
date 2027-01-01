@@ -18,8 +18,9 @@ if (!defined('ABSPATH')) {
 
 /**
  * Bereiche des privaten Speichers, die eine Vollsicherung enthält (4.4.6). Positivliste: nur Nutzdaten, auf die Zeilen der
- * Datenbank verweisen. Nicht gesichert werden Import- und Exportdateien, Upload-Teile, Suchindex, htaccess-Sicherungen und die
- * Auskunftsdateien nach DSGVO (`…/privacy-exports`), die nach kurzer Frist gelöscht werden.
+ * Datenbank verweisen. Nicht gesichert werden Import- und Exportdateien, Upload-Teile, der Zwischenspeicher der GitHub-Verbindungen
+ * (`download-sources`, der nächste Abgleich lädt ihn neu), Suchindex, htaccess-Sicherungen und die Auskunftsdateien nach DSGVO
+ * (`…/privacy-exports`), die nach kurzer Frist gelöscht werden.
  */
 final class PrivateBackupAreas
 {
@@ -35,7 +36,7 @@ final class PrivateBackupAreas
         UploadRepository::AREA,
     ];
 
-    private const NEVER = ['exchange', 'upload-parts', 'community-index', 'htaccess-backups', 'privacy', 'newsletter', 'forms', 'trash'];
+    private const NEVER = ['exchange', 'upload-parts', 'download-sources', 'community-index', 'htaccess-backups', 'privacy', 'newsletter', 'forms', 'trash'];
 
     private function __construct()
     {
@@ -93,7 +94,7 @@ final class PrivateBackupAreas
         $valid = array_filter($areas, static fn (mixed $area): bool => is_string($area)
             && preg_match('/^[a-z0-9][a-z0-9_-]{0,40}(?:\/[a-z0-9][a-z0-9_-]{0,40}){0,2}\z/', $area) === 1
             && !in_array($area, self::NEVER, true)
-            && !in_array(explode('/', $area)[0], array_slice(self::NEVER, 0, 6), true)
+            && !in_array(explode('/', $area)[0], array_slice(self::NEVER, 0, 7), true)
             && !str_ends_with($area, '/privacy-exports'));
 
         // Ein Bereich unter einem anderen (`downloads/intern`) ist dort schon enthalten; doppelt gesichert wäre das Archiv ungültig.

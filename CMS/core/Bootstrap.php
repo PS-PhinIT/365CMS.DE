@@ -682,6 +682,11 @@ class Bootstrap
                     } catch (\Throwable) {
                     }
 
+                    // 4.5.3: Screenshots auf der Einzelseite eines Downloads; der Inhalt ist vor dem Kopf fertig.
+                    if (Services\Downloads\DownloadRenderer::hasGallery()) {
+                        return true;
+                    }
+
                     $requestUri = (string) (strtok($_SERVER['REQUEST_URI'] ?? '/', '?') ?: '/');
                     $path = $requestUri;
 

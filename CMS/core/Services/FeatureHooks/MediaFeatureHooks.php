@@ -102,6 +102,9 @@ final class MediaFeatureHooks
             'cms_after_download_save' => ['download', false],
             'cms_download_trashed' => ['download', false],
             'download_deleted' => ['download', true],
+            // 4.5.3: Kategoriebild
+            'cms_download_category_saved' => ['download_category', false],
+            'cms_download_category_deleted' => ['download_category', true],
             'cms_after_form_save' => ['form', false],
             'cms_form_deleted' => ['form', true],
             'cms_reusable_block_saved' => ['reusable_block', false],

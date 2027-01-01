@@ -206,6 +206,8 @@ if ($action === 'download_search') {
         $foundItems[(int) $foundItem['id']] = $foundItem;
     }
     $foundVersions = $foundItems !== [] ? $downloadService->repository()->versionsForItems(array_keys($foundItems)) : [];
+    // Versionen, die der Abgleich mit GitHub fortschreibt (4.5.3), taugen nicht als feste Version.
+    $movingVersions = $foundItems !== [] ? array_flip((new \CMS\Services\Downloads\Github\SourceRepository())->movingVersions(array_keys($foundItems))) : [];
     $payload = [];
     foreach ($foundItems as $foundId => $foundItem) {
         $payload[] = [
@@ -217,7 +219,7 @@ if ($action === 'download_search') {
             'version' => (string) ($foundItem['current_version'] ?? ''),
             'size' => (int) ($foundItem['current_size'] ?? 0) > 0 ? \CMS\Services\Downloads\DownloadSecurity::formatBytes((int) $foundItem['current_size']) : '',
             'count' => (int) $foundItem['download_count'],
-            'versions' => array_values(array_map(static fn (array $row): string => (string) $row['version'], $foundVersions[$foundId] ?? [])),
+            'versions' => array_values(array_map(static fn (array $row): string => (string) $row['version'], array_filter($foundVersions[$foundId] ?? [], static fn (array $row): bool => !isset($movingVersions[(int) $row['id']])))),
             'edit_url' => '/admin/downloads?action=edit&id=' . $foundId,
         ];
     }

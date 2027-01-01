@@ -68,6 +68,11 @@ final class SeoMetaService
         $this->headRenderer->setRequestMeta($payload);
     }
 
+    public function setRequestImage(string $url): void
+    {
+        $this->headRenderer->setRequestImage($url);
+    }
+
     /** @return array<string,mixed> */
     public function getRequestMeta(): array
     {

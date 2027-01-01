@@ -476,15 +476,19 @@ final class WebpConversionService
         $this->appendManifest($runId, true, $entry);
 
         $rewritten = $this->rewriter()->rewrite($relative, $newRelative, $index['rows'][$name] ?? []);
-        $this->reindexUsage($rewritten['changed']);
         if ($rewritten['leftover'] !== '') {
+            $this->reindexUsage($rewritten['changed']);
+
             return ['status' => 'kept', 'detail' => 'Original bleibt, ein Verweis in „' . $rewritten['leftover'] . '“ lässt sich nicht umstellen.',
                 'converted' => $converted, 'references' => $rewritten['updated'], 'saved' => $converted ? $size - $webpSize : 0];
         }
         $this->moveMediaRow($relative, $newRelative, 'image/webp', $webpSize);
         // Zeitstempel des Originals: AVIF- und Größenfassungen gelten weiter als aktuell.
         @touch($target, $mtime);
-        if (!@unlink($source)) {
+        $removed = @unlink($source);
+        // Erst jetzt: Solange das Original da ist, gilt die WebP-Datei als dessen Fassung und stünde unter dem alten Namen im Index (4.5.3).
+        $this->reindexUsage($rewritten['changed']);
+        if (!$removed) {
             return ['status' => 'failed', 'detail' => 'Das Original konnte nicht entfernt werden.', 'converted' => $converted, 'references' => $rewritten['updated']];
         }
 

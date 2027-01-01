@@ -127,6 +127,7 @@ final class MediaUsageIndex
                     Usage\ContentTableReferenceExtractor::pages(),
                     new Usage\HubSiteReferenceExtractor(),
                     new Usage\DownloadReferenceExtractor(),
+                    new Usage\DownloadCategoryReferenceExtractor(),
                     new Usage\FormReferenceExtractor(),
                     new Usage\ThemeReferenceExtractor(),
                     // Release-Prüfung 4.1.0 (FUN-410-19): Wissensdatenbank-Einträge.
@@ -438,12 +439,14 @@ final class MediaUsageIndex
             return match ($contentType) {
                 'post' => 'Beitragsbild',
                 'page' => 'Seitenbild',
-                'download' => 'Titelbild',
+                'download' => 'Download-Bild',
+                'download_category' => 'Kategoriebild',
                 default => self::FIELD_LABELS['featured'],
             };
         }
 
-        return self::FIELD_LABELS[$context] ?? 'Verwendung';
+        // Galerien eines Downloads sind immer seine Screenshots (4.5.3); Beschreibungen stehen unter „Inhalt“.
+        return $contentType === 'download' && $context === 'gallery' ? 'Screenshots' : self::FIELD_LABELS[$context] ?? 'Verwendung';
     }
 
     private function now(): string

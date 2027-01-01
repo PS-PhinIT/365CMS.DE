@@ -394,7 +394,7 @@ final class DownloadFrontendController
         $renderer = DownloadRenderer::getInstance();
         $models = [];
         if ($items !== []) {
-            $items = FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $items, $locale);
+            $items = DownloadRenderer::withOrigins(FeatureTranslation::localizeMany(FeatureTranslation::DOWNLOAD, $items, $locale));
             $versions = $service->repository()->versionsForItems(array_keys($items));
             foreach ($items as $id => $item) {
                 $current = null;
@@ -478,6 +478,9 @@ final class DownloadFrontendController
             // Eine Adresse je Sprache: Der deutsche Slug unter /en leitet auf den englischen weiter.
             self::redirectPermanently(DownloadRenderer::singleUrl($localizedSlug, $locale));
         }
+        // Nur abfragen, wenn es auf dieser Website überhaupt Screenshots gibt (4.5.3).
+        $item['screenshots'] = DownloadImageService::isUsed() ? DownloadImageService::getInstance()->screenshots((int) $item['id']) : [];
+        $item = DownloadRenderer::withOrigins([(int) $item['id'] => $item])[(int) $item['id']];
         $full = $service->withDetails([(int) $item['id'] => $item])[(int) $item['id']];
         $settings = DownloadSettings::getInstance();
         $renderer = DownloadRenderer::getInstance();
@@ -502,7 +505,7 @@ final class DownloadFrontendController
                 'release_date_label' => DownloadRenderer::formatDate((string) $version['release_date'], $lang),
                 'size_label' => (int) $version['file_size'] > 0 ? DownloadSecurity::formatBytes((int) $version['file_size']) : '',
                 'sha256' => !empty($version['is_external']) ? '' : (string) $version['sha256'],
-                'changelog' => trim(\CMS\PlainText::stripTags((string) $version['changelog'])),
+                'changelog' => DownloadRenderer::changelogText($item, (string) $version['changelog'], $locked),
                 'file_name' => (string) $version['file_name'],
                 'url' => $locked ? '' : DownloadRenderer::fileUrl((string) $item['slug'], !empty($version['is_current']) ? '' : (string) $version['version']),
             ];
@@ -517,6 +520,7 @@ final class DownloadFrontendController
             'item' => $full,
             'download' => $model,
             'versions' => $versions,
+            'screenshots' => DownloadRenderer::screenshotModels($item['screenshots'], $locale),
             'tags' => $full['tags'],
             'description_html' => isset($item['translated_locale'])
                 ? \CMS\Services\EditorService::getInstance()->renderContent((string) $item['description'])
@@ -531,17 +535,22 @@ final class DownloadFrontendController
     }
 
     /**
-     * Kopfdaten eines Downloads mit Sprachfassungen: `hreflang` und die Adresse der gezeigten Fassung als Canonical.
+     * Kopfdaten eines Downloads: das Bild für die Teilen-Vorschau, mit Sprachfassungen auch `hreflang` und die Adresse der
+     * gezeigten Fassung als Canonical.
      *
      * @param array<string, mixed> $source deutsche Zeile
      */
     private function translationMeta(array $source, string $title, string $description, string $locale, bool $translated): void
     {
+        $seo = \CMS\Services\SEOService::getInstance();
+        $image = DownloadRenderer::coverUrl((string) ($source['cover_media'] ?? '')) ?: DownloadRenderer::coverUrl((string) ($source['category_image'] ?? ''));
+        if ($image !== '') {
+            $seo->setRequestImage($image);
+        }
         $alternates = FeatureTranslation::alternates(FeatureTranslation::DOWNLOAD, $source);
         if ($alternates === []) {
             return;
         }
-        $seo = \CMS\Services\SEOService::getInstance();
         $siteTitle = defined('SITE_NAME') ? (string) SITE_NAME : '';
         $noIndex = !empty($source['seo_noindex']) || (string) $source['status'] !== 'published';
         $seo->setRequestMeta(array_filter([
@@ -551,7 +560,6 @@ final class DownloadFrontendController
             'description' => $description,
             // Ohne eigene Fassung steht unter dieser Sprache der deutsche Text.
             'canonical_url' => $alternates[$translated ? $locale : LocaleRegistry::SOURCE] ?? '',
-            'og_image' => DownloadRenderer::coverUrl((string) ($source['cover_media'] ?? '')),
         ]) + ['alternates' => $alternates] + ($noIndex ? ['robots_index' => false, 'robots_follow' => false] : []));
     }
 
@@ -572,7 +580,7 @@ final class DownloadFrontendController
     private function schema(array $item, array $model, array $version): array
     {
         $group = (string) $model['file_group'];
-        $isSoftware = in_array($group, ['archive', 'link', 'file'], true);
+        $isSoftware = in_array($group, ['archive', 'link', 'file', 'folder', 'project'], true);
         $schema = [
             '@context' => 'https://schema.org',
             '@type' => $isSoftware ? 'SoftwareApplication' : 'DigitalDocument',
@@ -591,10 +599,17 @@ final class DownloadFrontendController
         if ((string) $model['license'] !== '' && preg_match('#^https?://#i', (string) $model['license']) === 1) {
             $schema['license'] = (string) $model['license'];
         }
-        if ((string) $model['cover_url'] !== '') {
-            $schema['image'] = (string) $model['cover_url'];
+        if ($model['source'] !== null) {
+            $schema['isBasedOn'] = $model['source']['url'];
+        }
+        if ((string) $model['image_url'] !== '') {
+            $schema['image'] = (string) $model['image_url'];
         }
         if ($isSoftware) {
+            // `screenshot` kennt Schema.org nur für Programme.
+            if ($model['screenshots'] !== []) {
+                $schema['screenshot'] = array_column($model['screenshots'], 'url');
+            }
             $schema['applicationCategory'] = (string) $model['category'] !== '' ? (string) $model['category'] : 'Utility';
             if ((string) $model['version'] !== '') {
                 $schema['softwareVersion'] = (string) $model['version'];

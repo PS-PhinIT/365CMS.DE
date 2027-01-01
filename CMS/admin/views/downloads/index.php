@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Downloads – Rahmen mit Tabs (Downloads, Statistik, Kategorien, Einstellungen).
+ * Downloads – Rahmen mit Tabs (Downloads, Statistik, Kategorien, GitHub, Einstellungen).
  *
  * @var array<string, mixed> $data
  * @var string $csrfToken
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 
 $dlData = is_array($data ?? null) ? $data : [];
 $dlTab = (string) ($dlData['tab'] ?? 'list');
-$dlView = in_array($dlData['view'] ?? '', ['list', 'new', 'edit', 'stats', 'categories', 'settings'], true) ? (string) $dlData['view'] : 'list';
+$dlView = in_array($dlData['view'] ?? '', ['list', 'new', 'edit', 'stats', 'categories', 'connections', 'settings'], true) ? (string) $dlData['view'] : 'list';
 $dlCanManage = !empty($dlData['can_manage']);
 $dlE = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 $dlT = static function (string $key, mixed ...$args) use ($dlE): string {
@@ -31,7 +31,7 @@ $dlDate = static function (?string $value, bool $time = true): string {
 $dlNumber = static fn (int|float $value): string => number_format((float) $value, 0, ',', '.');
 $dlStatusBadge = ['published' => 'bg-green-lt', 'draft' => 'bg-secondary-lt', 'archived' => 'bg-yellow-lt', 'trash' => 'bg-red-lt'];
 $dlTabs = $dlCanManage
-    ? ['list' => 'downloads.admin.tab_list', 'stats' => 'downloads.admin.tab_stats', 'categories' => 'downloads.admin.tab_categories', 'settings' => 'downloads.admin.tab_settings']
+    ? ['list' => 'downloads.admin.tab_list', 'stats' => 'downloads.admin.tab_stats', 'categories' => 'downloads.admin.tab_categories', 'connections' => 'downloads.connections.title', 'settings' => 'downloads.admin.tab_settings']
     : ['stats' => 'downloads.admin.tab_stats'];
 ?>
 

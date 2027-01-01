@@ -38,7 +38,8 @@ T::run('AP-02.4: Inhaltstabellen ohne Site-Spalte (Entscheidung bleibt gültig)'
     // Ausnahmen: das Layout der Admin-Seitenleiste je Site (Darstellung) und `content_translations` (4.4.0, V44-02), deren
     // eindeutiger Slug die Site von Anfang an enthält, sowie `content_drafts` (4.5.0) mit demselben Grund für den Schlüssel;
     // geschrieben wird dort nur die eine Site des CMS. Seit 4.5.1 (v32) auch Notizen, Freigaben und Release-Pakete, weil Stufen und
-    // offene Durchläufe je Site eindeutig sind, und seit 4.5.2 (v33) Einladungen und Einsendungen der Upload-Seite.
-    T::same(['admin_menu_layouts', 'content_translations', 'content_drafts', 'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_releases', 'upload_invitations', 'upload_submissions'], $tables,
+    // offene Durchläufe je Site eindeutig sind, seit 4.5.2 (v33) Einladungen und Einsendungen der Upload-Seite und seit 4.5.3 (v34)
+    // Verbindungen zu GitHub, deren Ziel je Site und Kategorie eindeutig ist.
+    T::same(['admin_menu_layouts', 'content_translations', 'content_drafts', 'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_releases', 'upload_invitations', 'upload_submissions', 'downloads_sources'], $tables,
         'nur die genannten Tabellen tragen eine Site-Spalte');
 });

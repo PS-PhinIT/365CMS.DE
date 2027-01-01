@@ -98,6 +98,9 @@ Quellen mit Ereignis melden über Hooks an den `AlertService` (`Alerts\Sources\E
 | `payment.unexpected_renewal:<abo>` | warning | Zahlungsanbieter bucht eine Verlängerung für ein Abo ab, das hier unbekannt oder gekündigt ist (seit 4.3.1); `<abo>` ist die Abo-ID in Kleinbuchstaben | Bestätigen durch den Admin, nachdem das Abo beim Anbieter beendet und die Zahlung erstattet ist |
 | `payment.recurring_open:<abo>` | warning | seit 4.4.6: Ein hier beendetes Abo (Paketwechsel, Erstattung, Kontolöschung, Kündigung) ließ sich beim Zahlungsanbieter nicht beenden oder ist dort unter keinem Kunden des Kontos zu finden | Bestätigen durch den Admin, nachdem das Abo beim Anbieter geprüft ist |
 | `payment.refund_unmatched:<zahlung>` | warning | seit 4.4.6: vollständige Erstattung oder Rückbuchung zu einem hier geführten Abo ohne auffindbare Bestellung; `:access`, wenn der Stripe-Schlüssel die Zuordnung nicht lesen darf | Bestätigen durch den Admin, nachdem Rechnung und Abo geprüft sind |
+| `downloads.github_token` | warning | GitHub lehnt den gespeicherten Zugangsschlüssel ab oder er ist nicht lesbar (seit 4.5.3) | nächster Abruf gelingt |
+| `downloads.source_question:<id>` | warning | Abgleich mit GitHub: auffällig viele Dateien fehlen, das CMS archiviert sie erst nach einer Entscheidung (seit 4.5.3) | Lauf ohne offene Frage |
+| `downloads.source_unreachable:<id>` | warning | Repository mehrfach hintereinander nicht erreichbar (seit 4.5.3) | nächster gelungener Lauf |
 
 #### Prüfer
 

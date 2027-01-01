@@ -30,7 +30,8 @@ if (!defined('ABSPATH')) {
 final class MediaReferenceRewriter
 {
     /**
-     * Tabellen, in denen umgestellt wird: Spalten und (für den Verwendungsindex) die Inhaltsart (`@entity`: steht in der Zeile).
+     * Tabellen, in denen umgestellt wird: Spalten und (für den Verwendungsindex) die Inhaltsart (`@entity`: steht in der Zeile,
+     * `@download`: Zeile eines Downloads, dessen ID in `download_id` steht).
      *
      * @var array<string, array{columns: list<string>, type: string}>
      */
@@ -50,7 +51,10 @@ final class MediaReferenceRewriter
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],
-        'downloads_items' => ['columns' => ['cover_media', 'summary', 'description', 'custom_fields_json'], 'type' => 'download'],
+        // 4.5.3: Die Herkunft eines Bildes nennt dessen Namen bei GitHub; ohne sie hier hielte sie jedes gleichnamige Original fest.
+        'downloads_items' => ['columns' => ['cover_media', 'summary', 'description', 'custom_fields_json', 'cover_texts_json', 'cover_source_url'], 'type' => 'download'],
+        'downloads_images' => ['columns' => ['path', 'texts_json', 'source_url'], 'type' => '@download'],
+        'downloads_terms' => ['columns' => ['image_media'], 'type' => 'download_category'],
         'form_forms' => ['columns' => ['fields_json', 'settings_json'], 'type' => 'form'],
         'reusable_blocks' => ['columns' => ['content', 'content_en'], 'type' => 'reusable_block'],
         'reusable_block_revisions' => ['columns' => ['content', 'content_en'], 'type' => ''],
@@ -66,6 +70,7 @@ final class MediaReferenceRewriter
         'community_moderation_log', 'content_workflow_events', 'backup_offsite_uploads',
         'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_approvals', 'content_releases',
         'upload_invitations', 'upload_submissions', 'upload_files',
+        'downloads_sources', 'downloads_source_items', 'downloads_source_releases', 'downloads_source_runs',
     ];
 
     private const IMAGE_NAME = '/[A-Za-z0-9._\-]+\.(?:jpe?g|png|gif|webp)(?![A-Za-z0-9])/i';
@@ -149,7 +154,7 @@ final class MediaReferenceRewriter
             }
             $type = self::TARGETS[$table]['type'] ?? '';
             if ($type !== '') {
-                $contents[] = $type === '@entity' ? $this->entity($table, $id) : [$type, $id];
+                $contents[] = $type[0] === '@' ? $this->entity($table, $id) : [$type, $id];
             }
         }
 
@@ -213,7 +218,7 @@ final class MediaReferenceRewriter
             }
             $params[] = $id;
             $this->db->execute("UPDATE {$prefix}{$table} SET " . implode(', ', $set) . ' WHERE id = ?', $params);
-            if ($target['type'] === '@entity') {
+            if (str_starts_with($target['type'], '@')) {
                 $changed[] = $this->entity($table, $id);
             } elseif ($target['type'] !== '') {
                 $changed[] = [$target['type'], $target['type'] === 'theme' ? 0 : $id];
@@ -226,6 +231,9 @@ final class MediaReferenceRewriter
     /** @return array{0: string, 1: int} Inhaltsart und ID, zu denen die Zeile gehört */
     private function entity(string $table, int $id): array
     {
+        if (self::TARGETS[$table]['type'] === '@download') {
+            return ['download', (int) $this->db->get_var("SELECT download_id FROM {$this->db->getPrefix()}{$table} WHERE id = ? LIMIT 1", [$id])];
+        }
         $entity = $this->db->get_row("SELECT entity_type, entity_id FROM {$this->db->getPrefix()}{$table} WHERE id = ? LIMIT 1", [$id]);
 
         return [(string) ($entity->entity_type ?? ''), (int) ($entity->entity_id ?? 0)];

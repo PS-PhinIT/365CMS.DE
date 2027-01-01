@@ -47,6 +47,14 @@ T::run('AP-17 / 17.1: Selbstauskunft sammelt die Kern-Tabellen des Kontos ohne G
             $owner = ['created_by', 'updated_by', 'trashed_by'];
         } elseif ($table === 'downloads_versions') {
             $owner = ['created_by'];
+        } elseif ($table === 'downloads_images') {
+            $owner = ['created_by'];
+            $extra = ['path'];
+        } elseif ($table === 'downloads_sources') {
+            $owner = ['created_by', 'publish_confirmed_by'];
+            $extra = ['settings_json', 'repo_json'];
+        } elseif ($table === 'downloads_source_runs') {
+            $extra = ['details_json'];
         } elseif ($table === 'content_notes') {
             $owner = ['author_id', 'assignee_id'];
             $extra = ['excerpt'];

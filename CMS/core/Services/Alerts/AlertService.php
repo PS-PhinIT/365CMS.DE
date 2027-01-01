@@ -40,7 +40,7 @@ if (!defined('ABSPATH')) {
 final class AlertService
 {
     public const SEVERITIES = ['info', 'warning', 'error', 'critical'];
-    public const SOURCES = ['cron', 'backup', 'offsite', 'update', 'schema', 'mail_queue', 'security', 'webhook', 'system', 'payment'];
+    public const SOURCES = ['cron', 'backup', 'offsite', 'update', 'schema', 'mail_queue', 'security', 'webhook', 'system', 'payment', 'downloads'];
     /** Core: `bereich.name[:teil]`; Plugins (W3.7): `plugin:<slug>:<typ>[:teil]`, siehe {@see AlertTypes}. */
     public const KEY_PATTERN = '/^(?:[a-z][a-z0-9_]*\.[a-z0-9_]+|plugin:[a-z0-9][a-z0-9_-]{0,32}:[a-z][a-z0-9_]{0,40})(?::[a-z0-9_.-]{1,60})?\z/';
     /**

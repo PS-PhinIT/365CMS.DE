@@ -15,6 +15,7 @@ final class SeoHeadRenderer
 {
     /** @var array<string,mixed> */
     private array $requestMeta = [];
+    private string $requestImage = '';
 
     /** Automatisch gebildeter (selbstreferenzierender) Canonical der aktuellen Anfrage. */
     private string $selfCanonicalUrl = '';
@@ -128,6 +129,14 @@ final class SeoHeadRenderer
         $this->requestMeta = $this->normalizeRequestMeta($payload);
     }
 
+    /**
+     * Bild für die Teilen-Vorschau dieser Anfrage, wenn der Inhalt selbst keines nennt; alle übrigen Angaben bleiben (4.5.3).
+     */
+    public function setRequestImage(string $url): void
+    {
+        $this->requestImage = $this->sanitizeRequestUrl($url);
+    }
+
     /** @return array<string,mixed> */
     public function getRequestMeta(): array
     {
@@ -226,7 +235,7 @@ final class SeoHeadRenderer
             $meta[$templateField] = $analysis->resolveTemplateVariables((string) ($meta[$templateField] ?? ''), $resolvedContext);
         }
         $updatedAt = (string) ($this->readField($content, 'updated_at') ?? $this->readField($content, 'created_at') ?? date(DATE_W3C));
-        $resolvedOgImage = $meta['og_image'] !== '' ? $meta['og_image'] : ($featuredImage !== '' ? $featuredImage : $socialDefaults['image']);
+        $resolvedOgImage = $meta['og_image'] !== '' ? $meta['og_image'] : ($featuredImage !== '' ? $featuredImage : ($this->requestImage !== '' ? $this->requestImage : $socialDefaults['image']));
         $resolvedOgImage = $this->absolutizeUrl($resolvedOgImage);
         $isPublic = $this->isPubliclyVisibleContent($content);
 
@@ -588,7 +597,7 @@ final class SeoHeadRenderer
         $title = (string) ($this->requestMeta['title'] ?? SITE_NAME);
         $description = (string) ($this->requestMeta['description'] ?? $this->settings->getMetaDescription(''));
         $canonicalUrl = (string) ($this->requestMeta['canonical_url'] ?? $fallbackCanonicalUrl);
-        $ogImage = $this->absolutizeUrl((string) ($this->requestMeta['og_image'] ?? $socialDefaults['image']));
+        $ogImage = $this->absolutizeUrl((string) ($this->requestMeta['og_image'] ?? ($this->requestImage !== '' ? $this->requestImage : $socialDefaults['image'])));
 
         return [
             'title' => $title,

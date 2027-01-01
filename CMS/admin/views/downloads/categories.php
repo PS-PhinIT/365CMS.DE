@@ -17,6 +17,9 @@ if (!defined('ABSPATH')) {
 $dlList = (array) ($dlData['list'] ?? []);
 $dlEdit = is_array($dlData['edit'] ?? null) ? $dlData['edit'] : null;
 $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[$key] ?? null) ? (string) $dlEdit[$key] : '';
+$dlHasImages = !empty($dlData['images_available']);
+$dlMaySelect = !empty($dlData['may_select']);
+$dlImageUrl = \CMS\Services\Downloads\DownloadRenderer::coverUrl($dlV('image_media'));
 ?>
 <div class="row g-4">
     <div class="col-lg-7">
@@ -40,9 +43,15 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
                             <td class="text-end"><a href="<?= $dlE(DownloadsModule::url(['category' => (int) $dlCategory['id']])) ?>"><?= (int) ($dlCategory['item_count'] ?? 0) ?></a></td>
                             <td><?= $dlT(($dlCategory['status'] ?? 'active') === 'active' ? 'downloads.admin.category_active' : 'downloads.admin.category_inactive') ?></td>
                             <td>
-                                <form method="post" action="/admin/downloads?tab=categories" class="d-inline"
+                                <?php $dlSources = (int) ($dlData['source_counts'][(int) $dlCategory['id']] ?? 0); ?>
+                                <?php if (!empty($dlData['sources_available'])): ?>
+                                    <a class="btn btn-sm mb-1" href="<?= $dlE(DownloadSourcesModule::url(['action' => 'connect', 'category' => (int) $dlCategory['id']])) ?>"><i class="ti ti-brand-github me-1" aria-hidden="true"></i><?= $dlT('downloads.connections.connect') ?><span class="visually-hidden">: <?= $dlE($dlCategory['name']) ?></span></a>
+                                    <?php if ($dlSources > 0): ?><div class="small mb-1"><a href="<?= $dlE(DownloadSourcesModule::url(['category' => (int) $dlCategory['id']])) ?>"><?= $dlT('downloads.connections.category_count_' . ($dlSources === 1 ? 'one' : 'many'), ...($dlSources === 1 ? [] : [$dlSources])) ?></a></div><?php endif; ?>
+                                <?php endif; ?>
+                                <form method="post" action="/admin/downloads?tab=categories" class="d-inline"<?php if ($dlSources === 0): // sonst fragt der Server nach und nennt die Verbindungen ?>
+
                                       data-confirm-title="<?= $dlT('downloads.admin.category_delete_title') ?>" data-confirm-message="<?= $dlE(sprintf((string) __('downloads.admin.category_delete_confirm'), (string) $dlCategory['name'])) ?>"
-                                      data-confirm-text="<?= $dlT('downloads.admin.action_delete') ?>" data-confirm-class="btn-danger">
+                                      data-confirm-text="<?= $dlT('downloads.admin.action_delete') ?>" data-confirm-class="btn-danger"<?php endif; ?>>
                                     <input type="hidden" name="csrf_token" value="<?= $dlE($csrfToken) ?>">
                                     <input type="hidden" name="action" value="delete_category">
                                     <input type="hidden" name="category_id" value="<?= (int) $dlCategory['id'] ?>">
@@ -57,7 +66,7 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
         </div>
     </div>
     <div class="col-lg-5">
-        <form method="post" action="/admin/downloads?tab=categories" class="card">
+        <form method="post" action="/admin/downloads?tab=categories" class="card"<?= $dlHasImages ? ' enctype="multipart/form-data"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= $dlE($csrfToken) ?>">
             <input type="hidden" name="action" value="save_category">
             <input type="hidden" name="category_id" value="<?= $dlEdit !== null ? (int) $dlEdit['id'] : 0 ?>">
@@ -70,6 +79,20 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
                     <div class="col-6"><label class="form-label" for="dlCatIcon"><?= $dlT('downloads.admin.field_icon') ?></label><input type="text" class="form-control" id="dlCatIcon" name="icon" maxlength="64" value="<?= $dlE($dlV('icon')) ?>"></div>
                     <div class="col-6"><label class="form-label" for="dlCatSort"><?= $dlT('downloads.admin.field_sort') ?></label><input type="number" class="form-control" id="dlCatSort" name="sort_order" step="1" value="<?= (int) ($dlEdit['sort_order'] ?? 0) ?>"></div>
                 </div>
+                <?php if ($dlHasImages): ?>
+                    <div class="mt-3">
+                        <label class="form-label" for="dlCatImage"><?= $dlT('downloads.images.category') ?></label>
+                        <div id="dlCatPreview" class="cms-dl-preview mb-2<?= $dlImageUrl === '' ? ' d-none' : '' ?>"><?php if ($dlImageUrl !== ''): ?><img src="<?= $dlE($dlImageUrl) ?>" alt=""><?php endif; ?></div>
+                        <div class="input-group">
+                            <input type="text" class="form-control" id="dlCatImage" name="image_media" maxlength="500" placeholder="/uploads/…" value="<?= $dlE($dlV('image_media')) ?>" aria-describedby="dlCatImageHint"<?= $dlMaySelect ? '' : ' disabled' ?>>
+                            <?php if ($dlMaySelect): ?><button type="button" class="btn" id="dlCatPick" data-dl-js hidden><?= $dlT('downloads.images.pick') ?></button><?php endif; ?>
+                        </div>
+                        <div class="form-hint" id="dlCatImageHint"><?= $dlT('downloads.images.category_hint') ?></div>
+                        <label class="form-label mt-2" for="dlCatFile"><?= $dlT('downloads.images.upload') ?></label>
+                        <input type="file" class="form-control" id="dlCatFile" name="image_file" accept=".<?= $dlE(implode(',.', \CMS\Services\Downloads\DownloadImageService::EXTENSIONS)) ?>" data-dl-preview="dlCatPreview"<?= !empty($dlData['may_upload']) ? '' : ' disabled' ?>>
+                        <?php if ($dlV('image_media') !== ''): ?><label class="form-check mt-2"><input class="form-check-input" type="checkbox" name="image_remove" value="1"><span class="form-check-label"><?= $dlT('downloads.images.category_remove') ?></span></label><?php endif; ?>
+                    </div>
+                <?php endif; ?>
                 <label class="form-check mt-3"><input class="form-check-input" type="checkbox" name="inactive" value="1"<?= ($dlEdit['status'] ?? 'active') === 'inactive' ? ' checked' : '' ?>><span class="form-check-label"><?= $dlT('downloads.admin.category_hide') ?></span></label>
             </div>
             <div class="card-footer d-flex gap-2">
@@ -79,3 +102,18 @@ $dlV = static fn (string $key): string => $dlEdit !== null && is_scalar($dlEdit[
         </form>
     </div>
 </div>
+<?php
+if ($dlHasImages && $dlMaySelect) {
+    $pickerListUrl = '/admin/downloads?action=images';
+    $pickerAllowUpload = false;
+    $pickerFilenamePrefix = '';
+    $pickerTarget = 'path';
+    $pickerRemoveButtonId = '';
+    $pickerEmptyStateId = '';
+    $pickerModalId = 'dlCatModal';
+    $pickerOpenButtonId = 'dlCatPick';
+    $pickerPreviewContainerId = 'dlCatPreview';
+    $pickerInputId = 'dlCatImage';
+    $pickerDialogTitle = __('downloads.images.category') . ': ' . __('downloads.images.pick');
+    require __DIR__ . '/../partials/featured-image-picker.php';
+}

@@ -8,7 +8,8 @@
  * - „Verwendet in“-Index über die Inhalts-Hooks und Prüfpunkt der Veröffentlichungs-Checkliste,
  * - signierter Quellseiten-Parameter an Download-Links aus Blöcken (Filter `content_render`),
  * - Frontend-Assets nur auf Seiten mit Download-Markup,
- * - Statistik: tägliche Verdichtung und Aufbewahrungsregel `downloads.events`,
+ * - Statistik: tägliche Verdichtung und Aufbewahrungsregel `downloads.events`, seit 4.5.3 dazu `downloads.source_runs`,
+ * - Abgleich mit GitHub stündlich für fällige Verbindungen (4.5.3),
  * - Inhaltstyp-Provider für den Papierkorb, optionaler Menüpunkt in der Hauptnavigation.
  *
  * @package CMSv2\Core\Services
@@ -29,6 +30,9 @@ use CMS\Services\Downloads\DownloadRenderer;
 use CMS\Services\Downloads\DownloadSettings;
 use CMS\Services\Downloads\DownloadStatsService;
 use CMS\Services\Downloads\DownloadUsageService;
+use CMS\Services\Downloads\Github\SourceRepository;
+use CMS\Services\Downloads\Github\SourceRunRetention;
+use CMS\Services\Downloads\Github\SourceSync;
 use CMS\Services\EditorJs\EditorJsBlockRegistry;
 use CMS\Services\PostPublishChecklistService;
 use CMS\Services\Retention\RetentionRule;
@@ -116,7 +120,28 @@ final class DownloadHooks
         Hooks::addAction('cms_cron_daily', static function (): void {
             self::guard('Statistik-Verdichtung', static fn () => DownloadStatsService::getInstance()->aggregate());
             self::guard('Verwendungsindex-Neuaufbau', static fn () => DownloadUsageService::getInstance()->rebuild());
+            self::guard('Zwischenspeicher der GitHub-Verbindungen', static function (): void {
+                if ((new SourceRepository())->isAvailable()) {
+                    (new SourceSync())->prune();
+                }
+            });
         }, 30);
+        // Nach den übrigen Aufgaben des Stundenlaufs: Der Abgleich wartet auf GitHub.
+        Hooks::addAction('cms_cron_hourly', static function (): void {
+            self::guard('Abgleich mit GitHub', static function (): void {
+                if ((new SourceRepository())->isAvailable()) {
+                    (new SourceSync())->cron();
+                }
+            });
+        }, 50);
+        Hooks::addAction('download_deleted', static function (): void {
+            self::guard('Zuordnung zu GitHub', static function (): void {
+                $sources = new SourceRepository();
+                if ($sources->isAvailable()) {
+                    $sources->settleDeleted();
+                }
+            });
+        }, 20);
     }
 
     public static function registerRetentionRule(): void
@@ -133,6 +158,7 @@ final class DownloadHooks
             static fn (): int => $stats->prune(),
             '/admin/downloads?tab=settings',
         ));
+        DataRetentionService::registerRule(SourceRunRetention::rule());
     }
 
     /** Optionaler Menüpunkt „Downloads“ in der Hauptnavigation (Einstellung `show_nav_link`). */

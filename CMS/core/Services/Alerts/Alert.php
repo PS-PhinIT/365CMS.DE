@@ -14,7 +14,7 @@ if (!defined('ABSPATH')) {
  * - `key`: stabiler Bezeichner, `^[a-z][a-z0-9_]*\.[a-z0-9_]+(?::[a-z0-9_.-]{1,60})?$`, höchstens 120 Zeichen
  *   (z. B. `cron.failed:daily`); gleiche Ursache = gleicher Schlüssel.
  * - `source`: `cron`, `backup`, `offsite`, `update`, `schema`, `mail_queue`, `security`, `webhook`, `system`,
- *   `payment` oder `plugin:<slug>`.
+ *   `payment`, `downloads` oder `plugin:<slug>`.
  * - `severity`: `info`, `warning`, `error`, `critical`.
  * - `title`: eine Zeile, höchstens 150 Zeichen, ohne Personenbezug; `message`: Klartext, höchstens 2 000 Zeichen.
  * - `context`: Skalare und Listen davon (Tiefe 2, höchstens 20 Schlüssel); Ausnahmen nur über `exceptionContext()`.

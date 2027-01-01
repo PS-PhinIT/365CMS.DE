@@ -13,6 +13,7 @@ use CMS\Database;
 use CMS\Services\Content\CustomFields\CustomFieldValueBag;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Translation\TranslationRepository;
+use CMS\Services\Downloads\DownloadImageService;
 use CMS\Services\Media\MediaReferenceExtractor;
 
 if (!defined('ABSPATH')) {
@@ -20,7 +21,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Downloads: Titelbild und Beschreibungen (Dateiversionen liegen im privaten Speicher, nicht in der Mediathek).
+ * Downloads: Download-Bild, Screenshots und Beschreibungen (Dateiversionen liegen im privaten Speicher, nicht in der Mediathek).
  */
 final class DownloadReferenceExtractor implements MediaReferenceExtractor
 {
@@ -60,6 +61,8 @@ final class DownloadReferenceExtractor implements MediaReferenceExtractor
             'edit_url' => '/admin/downloads?action=edit&id=' . $id,
             'values' => [
                 ['context' => 'featured', 'value' => (string) ($row->cover_media ?? '')],
+                // 4.5.3: Screenshots, sobald es welche gab.
+                ...array_map(static fn (array $shot): array => ['context' => 'gallery', 'value' => $shot['path']], DownloadImageService::isUsed() ? DownloadImageService::getInstance()->screenshots($id) : []),
                 ['context' => 'content', 'value' => (string) ($row->summary ?? '')],
                 ['context' => 'content', 'value' => (string) ($row->description ?? '')],
                 // 4.4.0: eigene Felder und Sprachfassungen.

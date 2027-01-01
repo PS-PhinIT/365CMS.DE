@@ -51,6 +51,8 @@ final class DownloadRepository
         'status', 'previous_status', 'trashed_at', 'trashed_by', 'is_featured', 'sort_order', 'seo_title', 'seo_description',
         'seo_noindex', 'download_count', 'download_count_base', 'legacy_id', 'created_by', 'updated_by', 'published_at',
         'created_at', 'updated_at', 'custom_fields_json',
+        // 4.5.3; schreibt nur DownloadImageService, sobald es die Spalten gibt.
+        'cover_texts_json', 'cover_source_url',
     ];
 
     private const VERSION_COLUMNS = [
@@ -59,7 +61,7 @@ final class DownloadRepository
         'created_by', 'created_at',
     ];
 
-    private const TERM_COLUMNS = ['term_type', 'name', 'slug', 'description', 'icon', 'status', 'sort_order', 'legacy_id'];
+    private const TERM_COLUMNS = ['term_type', 'name', 'slug', 'description', 'icon', 'status', 'sort_order', 'legacy_id', 'image_media'];
 
     private static ?self $instance = null;
 
@@ -625,7 +627,8 @@ final class DownloadRepository
 
     private function itemSelect(): string
     {
-        return 'SELECT i.*, c.name AS category_name, c.slug AS category_slug, '
+        // Kategoriebild erst mitlesen, wenn es eines gibt (4.5.3); vorher fehlt die Spalte womöglich noch.
+        return 'SELECT i.*, c.name AS category_name, c.slug AS category_slug, ' . (DownloadImageService::isUsed() ? 'c.image_media AS category_image, ' : '')
             . 'v.id AS current_version_id, v.version AS current_version, v.file_size AS current_size, v.file_name AS current_file_name, '
             . 'v.file_ext AS current_ext, v.external_url AS current_external_url, v.sha256 AS current_sha256, '
             . 'v.release_date AS current_release_date, v.changelog AS current_changelog '

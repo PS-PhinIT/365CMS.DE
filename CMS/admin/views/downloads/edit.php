@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Downloads – Bearbeiten in Abschnitten: Allgemein · Versionen · Eigenschaften · Zugriff · Statistik · Verwendung · SEO.
+ * Downloads – Bearbeiten in Abschnitten: Allgemein · Bilder · Versionen · Eigenschaften · Zugriff · Statistik · Verwendung · SEO.
  * Jeder Abschnitt hat ein eigenes Formular und speichert nur seine Felder.
  *
  * @var array<string, mixed> $dlData
@@ -27,7 +27,7 @@ $dlCanManage = !empty($dlData['can_manage']);
 $dlIsTrash = !empty($dlData['is_trash']);
 $dlStatus = (string) ($dlItem['status'] ?? 'draft');
 $dlSections = $dlCanManage
-    ? ['general' => 'downloads.admin.section_general', 'versions' => 'downloads.admin.section_versions', 'properties' => 'downloads.admin.section_properties',
+    ? ['general' => 'downloads.admin.section_general', 'images' => 'downloads.images.section', 'versions' => 'downloads.admin.section_versions', 'properties' => 'downloads.admin.section_properties',
        'access' => 'downloads.admin.section_access', 'stats' => 'downloads.admin.section_stats', 'usage' => 'downloads.admin.section_usage', 'seo' => 'downloads.admin.section_seo']
     : ['stats' => 'downloads.admin.section_stats'];
 if (empty($dlData['property_fields'])) {
@@ -81,10 +81,14 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
     </ul>
 <?php endif; ?>
 
+<?php require __DIR__ . '/edit-source.php'; ?>
+
 <?php if ($dlSection === 'general'): ?>
     <?= $dlFormStart('save', ' class="card"') ?>
         <input type="hidden" name="section" value="general">
+        <?= $dlOpened($dlOpenedItem) ?>
         <div class="card-body">
+            <?= $dlCompare($dlConflicts, 'dlItem') ?>
             <div class="row g-3">
                 <div class="col-md-8">
                     <label class="form-label required" for="dlTitle"><?= $dlT('downloads.admin.field_title') ?></label>
@@ -116,20 +120,24 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
                     <label class="form-label" for="dlTags"><?= $dlT('downloads.admin.field_tags') ?></label>
                     <input type="text" class="form-control" id="dlTags" name="tags" maxlength="1000" value="<?= $dlE(is_string($dlItem['tags_text'] ?? null) ? $dlItem['tags_text'] : implode(', ', array_column((array) ($dlItem['tags'] ?? []), 'name'))) ?>" aria-describedby="dlTagsHint">
                     <div class="form-hint" id="dlTagsHint"><?= $dlT('downloads.admin.field_tags_hint') ?></div>
+                    <?= $dlOwn('tags') ?>
                 </div>
                 <div class="col-12">
                     <label class="form-label" for="dlSummary"><?= $dlT('downloads.admin.field_summary') ?></label>
                     <textarea class="form-control" id="dlSummary" name="summary" rows="2" maxlength="1000"><?= $dlE($dlValue('summary')) ?></textarea>
+                    <?= $dlOwn('summary') ?>
                 </div>
                 <div class="col-12">
                     <label class="form-label" for="dlDescription"><?= $dlT('downloads.admin.field_description') ?></label>
                     <textarea class="form-control" id="dlDescription" name="description" rows="8" aria-describedby="dlDescriptionHint"><?= $dlE($dlValue('description')) ?></textarea>
                     <div class="form-hint" id="dlDescriptionHint"><?= $dlT('downloads.admin.field_description_hint') ?></div>
                 </div>
+                <?php if (empty($dlData['images_available'])): // bis zum Datenbank-Update; danach steht das Bild im Abschnitt „Bilder“ ?>
                 <div class="col-md-6">
                     <label class="form-label" for="dlCover"><?= $dlT('downloads.admin.field_cover') ?></label>
                     <input type="text" class="form-control" id="dlCover" name="cover_media" maxlength="500" placeholder="/uploads/…" value="<?= $dlE($dlValue('cover_media')) ?>">
                 </div>
+                <?php endif; ?>
                 <div class="col-md-6">
                     <label class="form-label" for="dlAuthor"><?= $dlT('downloads.admin.field_author') ?></label>
                     <input type="text" class="form-control" id="dlAuthor" name="author_name" maxlength="190" value="<?= $dlE($dlValue('author_name')) ?>">
@@ -137,6 +145,7 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
                 <div class="col-md-6">
                     <label class="form-label" for="dlLicense"><?= $dlT('downloads.field.license') ?></label>
                     <input type="text" class="form-control" id="dlLicense" name="license" maxlength="190" value="<?= $dlE($dlValue('license')) ?>">
+                    <?= $dlOwn('license') ?>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="dlRequirements"><?= $dlT('downloads.field.requirements') ?></label>
@@ -167,6 +176,9 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
         <div class="card-footer text-end"><button type="submit" class="btn btn-primary"<?= $dlIsTrash ? ' disabled' : '' ?>><?= $dlT('downloads.admin.save') ?></button></div>
     </form>
 
+<?php elseif ($dlSection === 'images'): ?>
+    <?php require __DIR__ . '/edit-images.php'; ?>
+
 <?php elseif ($dlSection === 'versions'): ?>
     <div class="card mb-4">
         <div class="table-responsive">
@@ -183,11 +195,15 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
                     <tr><td colspan="5" class="text-secondary"><?= $dlT('downloads.admin.hint_no_version') ?></td></tr>
                 <?php endif; ?>
                 <?php foreach ((array) ($dlItem['versions'] ?? []) as $dlVersion): ?>
-                    <?php $dlVid = (int) $dlVersion['id']; ?>
+                    <?php
+                    $dlVid = (int) $dlVersion['id'];
+                    $dlVDraft = $dlVersionDraft !== null && (int) $dlVersionDraft['version_id'] === $dlVid ? $dlVersionDraft : null;
+                    $dlVValue = static fn (string $field): string => (string) ($dlVDraft['input'][$field] ?? $dlVersion[$field] ?? '');
+                    ?>
                     <tr class="<?= !empty($dlVersion['is_current']) ? 'cms-dl-version--current' : '' ?>">
                         <td class="text-nowrap">
                             <strong><?= $dlE($dlVersion['version']) ?></strong>
-                            <?php if (!empty($dlVersion['is_current'])): ?><span class="badge bg-green-lt ms-1"><?= $dlT('downloads.single.current') ?></span><?php endif; ?>
+                            <?php if (!empty($dlVersion['is_current'])): ?><span class="badge bg-green-lt ms-1"><?= $dlT('downloads.single.current') ?></span><?= $dlOwn('current') ?><?php endif; ?>
                         </td>
                         <td>
                             <?php if (!empty($dlVersion['is_external'])): ?>
@@ -201,20 +217,26 @@ $dlLinksText = is_string($dlItem['external_links_text'] ?? null) ? $dlItem['exte
                         <td class="text-end"><?= $dlNumber((int) $dlVersion['download_count']) ?></td>
                         <td class="text-nowrap">
                             <?php if (!$dlIsTrash): ?>
-                                <details class="d-inline-block">
+                                <details class="d-inline-block"<?= $dlVDraft !== null ? ' open' : '' ?>>
                                     <summary class="btn btn-sm"><?= $dlT('downloads.admin.action_edit') ?></summary>
                                     <?= $dlFormStart('update_version', ' class="card card-body mt-2"') ?>
                                         <input type="hidden" name="version_id" value="<?= $dlVid ?>">
+                                        <?= $dlOpened($dlVDraft['opened_hashes'] ?? $dlConnection['opened']['versions'][$dlVid] ?? []) ?>
+                                        <?= $dlCompare($dlVDraft['conflicts'] ?? [], 'dlV' . $dlVid) ?>
                                         <label class="form-label" for="dlV<?= $dlVid ?>Number"><?= $dlT('downloads.admin.col_version') ?></label>
-                                        <input type="text" class="form-control mb-2" id="dlV<?= $dlVid ?>Number" name="version" maxlength="50" required value="<?= $dlE($dlVersion['version']) ?>">
+                                        <input type="text" class="form-control mb-2" id="dlV<?= $dlVid ?>Number" name="version" maxlength="50" required value="<?= $dlE($dlVValue('version')) ?>">
+                                        <?= $dlOwn('version', $dlVid) ?>
                                         <label class="form-label" for="dlV<?= $dlVid ?>Date"><?= $dlT('downloads.admin.col_release') ?></label>
-                                        <input type="date" class="form-control mb-2" id="dlV<?= $dlVid ?>Date" name="release_date" value="<?= $dlE($dlVersion['release_date']) ?>">
+                                        <input type="date" class="form-control mb-2" id="dlV<?= $dlVid ?>Date" name="release_date" value="<?= $dlE($dlVValue('release_date')) ?>">
+                                        <?= $dlOwn('release_date', $dlVid) ?>
                                         <?php if (!empty($dlVersion['is_external'])): ?>
                                             <label class="form-label" for="dlV<?= $dlVid ?>Url"><?= $dlT('downloads.admin.field_external') ?></label>
-                                            <input type="url" class="form-control mb-2" id="dlV<?= $dlVid ?>Url" name="external_url" maxlength="500" value="<?= $dlE($dlVersion['external_url']) ?>">
+                                            <input type="url" class="form-control mb-2" id="dlV<?= $dlVid ?>Url" name="external_url" maxlength="500" value="<?= $dlE($dlVValue('external_url')) ?>">
+                                            <?= $dlOwn('external_url', $dlVid) ?>
                                         <?php endif; ?>
                                         <label class="form-label" for="dlV<?= $dlVid ?>Log"><?= $dlT('downloads.field.changelog') ?></label>
-                                        <textarea class="form-control mb-2" id="dlV<?= $dlVid ?>Log" name="changelog" rows="4"><?= $dlE($dlVersion['changelog']) ?></textarea>
+                                        <textarea class="form-control mb-2" id="dlV<?= $dlVid ?>Log" name="changelog" rows="4"><?= $dlE($dlVValue('changelog')) ?></textarea>
+                                        <?= $dlOwn('changelog', $dlVid) ?>
                                         <button type="submit" class="btn btn-sm btn-primary"><?= $dlT('downloads.admin.save') ?></button>
                                     </form>
                                 </details>

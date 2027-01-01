@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Downloads (Medien → Downloads) – Admin-Logik für Liste, Anlegen, Bearbeiten in Abschnitten
- * (Allgemein, Versionen, Eigenschaften, Zugriff, Statistik, Verwendung, SEO), Statistik, Kategorien
+ * (Allgemein, Bilder, Versionen, Eigenschaften, Zugriff, Statistik, Verwendung, SEO), Statistik, Kategorien
  * und Einstellungen.
  *
  * Alle Prüfungen und Normalisierungen liegen in den Services (`DownloadService`, `DownloadSettings`);
@@ -20,6 +20,7 @@ use CMS\AuditLogger;
 use CMS\Http\BulkAction;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Translation\FeatureTranslation;
+use CMS\Services\Downloads\DownloadImageService;
 use CMS\Services\Downloads\DownloadPage;
 use CMS\Services\Downloads\DownloadRenderer;
 use CMS\Services\Downloads\DownloadSecurity;
@@ -28,15 +29,21 @@ use CMS\Services\Downloads\DownloadSettings;
 use CMS\Services\Downloads\DownloadStatsService;
 use CMS\Services\Downloads\DownloadUsageService;
 
+require_once __DIR__ . '/DownloadSourcesModule.php';
+
 class DownloadsModule
 {
-    public const TABS = ['list', 'stats', 'categories', 'settings'];
-    public const SECTIONS = ['general', 'versions', 'properties', 'access', 'stats', 'usage', 'seo'];
+    public const TABS = ['list', 'stats', 'categories', DownloadSourcesModule::TAB, 'settings'];
+    public const SECTIONS = ['general', 'images', 'versions', 'properties', 'access', 'stats', 'usage', 'seo'];
     public const STATUS_FILTERS = ['all', 'published', 'draft', 'archived', 'trash'];
     public const BULK_ACTIONS = ['publish', 'draft', 'archive', 'category', 'access', 'trash', 'restore', 'delete'];
     public const PER_PAGE = 25;
     public const MAX_BULK = 200;
     private const DRAFT_SESSION_KEY = 'admin_download_draft';
+    /** Gleichzeitig geänderte Version (4.5.3) */
+    private const VERSION_DRAFT_KEY = 'admin_download_version_draft';
+    /** Eingaben im Abschnitt „Bilder“, der nicht gespeichert wurde (4.5.3) */
+    private const IMAGES_DRAFT_KEY = 'admin_download_images_draft';
     private const DRAFT_FIELDS = ['title', 'slug', 'summary', 'description', 'category_id', 'cover_media', 'author_name', 'license', 'requirements', 'is_signed', 'signature_info', 'is_featured', 'sort_order'];
 
     private DownloadService $service;
@@ -159,7 +166,7 @@ class DownloadsModule
     /**
      * @return array<string, mixed>|null
      */
-    public function getEditData(int $id, string $section, int $period): ?array
+    public function getEditData(int $id, string $section, int $period, bool $suggest = false): ?array
     {
         $item = $this->isAvailable() ? $this->service->getFull($id) : null;
         if ($item === null) {
@@ -172,8 +179,12 @@ class DownloadsModule
 
         $isTrash = (string) $item['status'] === 'trash';
         $publicSlug = (string) $item['slug'];
+        // Herkunft und „Von dir geändert“ gelten für die gespeicherten Werte, nicht für einen Entwurf.
+        $connection = $this->canManage ? (new DownloadSourcesModule())->editorData($item, $suggest && $section === 'images') : null;
         $draft = $_SESSION[self::DRAFT_SESSION_KEY] ?? null;
-        unset($_SESSION[self::DRAFT_SESSION_KEY]);
+        $versionDraft = $_SESSION[self::VERSION_DRAFT_KEY] ?? null;
+        $imagesDraft = $_SESSION[self::IMAGES_DRAFT_KEY] ?? null;
+        unset($_SESSION[self::DRAFT_SESSION_KEY], $_SESSION[self::VERSION_DRAFT_KEY], $_SESSION[self::IMAGES_DRAFT_KEY]);
         if ($section === 'general' && is_array($draft) && (int) ($draft['id'] ?? 0) === $id) {
             $item = array_replace($item, $draft);
         }
@@ -188,7 +199,17 @@ class DownloadsModule
             'file_url' => DownloadRenderer::fileUrl($publicSlug),
             'usage_count' => count(DownloadUsageService::getInstance()->usagesFor($id)),
             'plans' => $this->service->planChoices((array) ($item['access_plans'] ?? [])),
-        ] + $this->common();
+            'connection' => $connection,
+            'version_draft' => is_array($versionDraft) && (int) ($versionDraft['id'] ?? 0) === $id ? $versionDraft : null,
+        ] + $this->imageContext() + $this->common();
+
+        if ($section === 'images') {
+            $data['screenshots'] = DownloadImageService::getInstance()->screenshots($id);
+            $data['cover_texts'] = DownloadImageService::coverTexts($item);
+            if (is_array($imagesDraft) && (int) ($imagesDraft['id'] ?? 0) === $id) {
+                $data = self::withImagesDraft($data, $imagesDraft);
+            }
+        }
 
         if ($section === 'versions') {
             $settings = $this->service->settings();
@@ -250,7 +271,20 @@ class DownloadsModule
             }
         }
 
-        return ['list' => $categories, 'edit' => $edit, 'bulk' => self::categoryBulkAction()] + $base;
+        $sources = new DownloadSourcesModule();
+
+        return ['list' => $categories, 'edit' => $edit, 'bulk' => self::categoryBulkAction(), 'sources_available' => $sources->isAvailable(), 'source_counts' => $sources->countsByCategory()] + $this->imageContext() + $base;
+    }
+
+    /**
+     * Reiter „GitHub“ (4.5.3)
+     *
+     * @param array<string, mixed> $query
+     * @return array<string, mixed>
+     */
+    public function getSourcesData(array $query): array
+    {
+        return (new DownloadSourcesModule())->getData($query) + ['available' => $this->isAvailable(), 'can_manage' => $this->canManage, 'can_view_stats' => $this->canViewStats];
     }
 
     /**
@@ -269,6 +303,36 @@ class DownloadsModule
             'property_lines' => self::propertyFieldsToText($settings->propertyFields()),
             'private_outside_webroot' => \CMS\Services\PrivateStorageService::getInstance()->isOutsideWebroot(),
         ] + $this->common();
+    }
+
+    /**
+     * Was die Felder für Bilder brauchen: Tabellen vorhanden, Rechte der angemeldeten Person (4.5.3).
+     *
+     * @return array{images_available: bool, may_select: bool, may_upload: bool}
+     */
+    private function imageContext(): array
+    {
+        return [
+            'images_available' => DownloadImageService::getInstance()->isAvailable(),
+            'may_select' => DownloadImageService::maySelect(),
+            'may_upload' => DownloadImageService::mayUpload(),
+        ];
+    }
+
+    /** Bilder der Medienverwaltung für „Aus Medien wählen“; `/api/media` steht nur Administratoren offen. */
+    public static function sendImageList(bool $canManage): never
+    {
+        $allowed = $canManage && DownloadImageService::maySelect();
+        $items = [];
+        if ($allowed) {
+            $list = (new \CMS\Services\EditorJs\EditorJsImageLibraryService())->listImages();
+            $items = array_values(array_filter((array) ($list['items'] ?? []), static fn (array $item): bool => in_array(strtolower(pathinfo((string) ($item['path'] ?? ''), PATHINFO_EXTENSION)), DownloadImageService::EXTENSIONS, true)));
+        }
+        http_response_code($allowed ? 200 : 403);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: private, no-store');
+        echo json_encode($allowed ? ['success' => 1, 'items' => $items] : ['success' => 0, 'items' => [], 'message' => __('downloads.admin.error_forbidden')], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        exit;
     }
 
     /**
@@ -342,17 +406,22 @@ class DownloadsModule
             return ['success' => false, 'error' => __('downloads.error.unavailable')];
         }
 
+        if (DownloadSourcesModule::handles($action)) {
+            return (new DownloadSourcesModule())->handlePost($action, $post, $userId);
+        }
+
         return match ($action) {
             'create' => $this->create($post, $files, $userId),
             'save' => $this->save($post, $userId),
+            'save_images' => $this->saveImages($post, $files, $userId),
             'add_version' => $this->addVersion($post, $files, $userId),
             'update_version' => $this->updateVersion($post, $userId),
             'set_current' => $this->setCurrent($post, $userId),
             'delete_version' => $this->deleteVersion($post, $userId),
             'trash', 'restore', 'delete' => $this->single($action, $post, $userId),
             'bulk' => $this->bulk($post, $userId),
-            'save_category' => $this->saveCategory($post),
-            'delete_category' => $this->deleteCategory($post),
+            'save_category' => $this->saveCategory($post, $files, $userId),
+            'delete_category' => $this->askCategory($post) ?? $this->deleteCategory($post),
             'bulk_categories' => $this->bulkCategories($post),
             'save_settings' => $this->saveSettings($post),
             'rebuild_usage' => $this->rebuildUsage(),
@@ -439,13 +508,17 @@ class DownloadsModule
             return ['success' => false, 'error' => __('downloads.admin.error_unknown_action'), '__redirect' => $back];
         }
 
-        $input = $this->itemInput($post, $fields);
+        $input = self::resolve($post, $this->itemInput($post, $fields));
         if ($section === 'general' && ($item = $this->service->get($id)) !== null) {
+            // Ein anderes Bild nur mit dem Recht, die Medien zu sehen (4.5.3); der bisherige Wert bleibt immer erlaubt.
+            if (isset($input['cover_media']) && trim($input['cover_media']) !== '' && trim($input['cover_media']) !== (string) $item['cover_media'] && !DownloadImageService::maySelect()) {
+                return ['success' => false, 'error' => __('downloads.images.error.no_view_right'), '__redirect' => $back];
+            }
             $stored = is_string($item[CustomFieldService::COLUMN] ?? null) ? $item[CustomFieldService::COLUMN] : null;
             $custom = CustomFieldService::getInstance()->applyInput(FeatureTranslation::DOWNLOAD, $post, $stored, ($input['status'] ?? '') === 'published');
             if ($custom['error'] !== null) {
                 // Eingaben für das erneut angezeigte Formular aufbewahren.
-                $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id, 'custom_fields_form' => $post[CustomFieldService::FIELD_VALUES] ?? null]
+                $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id, 'opened_hashes' => $input[DownloadService::OPENED] ?? null, 'custom_fields_form' => $post[CustomFieldService::FIELD_VALUES] ?? null]
                     + ['external_links_text' => $input['external_links'] ?? '', 'tags_text' => $input['tags'] ?? '']
                     + array_intersect_key($input, array_flip(self::DRAFT_FIELDS));
 
@@ -458,6 +531,15 @@ class DownloadsModule
 
         $result = $this->service->save($input, $id, $userId);
         if (empty($result['success'])) {
+            if ($section === 'general' && isset($input[DownloadService::OPENED])) {
+                // Die Prüfsummen vom Öffnen gelten weiter, sonst überschriebe der zweite Versuch, was der Abgleich inzwischen geschrieben hat.
+                $_SESSION[self::DRAFT_SESSION_KEY] = ['id' => $id, 'opened_hashes' => $input[DownloadService::OPENED]];
+                if (!empty($result['conflicts'])) {
+                    $_SESSION[self::DRAFT_SESSION_KEY] += ['sync_conflicts' => $result['conflicts'], 'custom_fields_form' => $post[CustomFieldService::FIELD_VALUES] ?? null, 'external_links_text' => $input['external_links'] ?? '', 'tags_text' => $post['tags'] ?? '']
+                        + array_filter(array_intersect_key($post, array_flip(['summary', 'license', 'status'])), 'is_string') + array_intersect_key($input, array_flip(self::DRAFT_FIELDS));
+                }
+            }
+
             return [
                 'success' => false,
                 'error' => (string) ($result['error'] ?? __('downloads.error.save_failed')),
@@ -467,6 +549,96 @@ class DownloadsModule
         }
 
         return ['success' => true, 'message' => __('downloads.admin.saved'), '__redirect' => $back];
+    }
+
+    /**
+     * Prüfsummen vom Öffnen des Editors und die Entscheidung nach einer gleichzeitigen Änderung (4.5.3): `mine` überschreibt den Stand, den die
+     * Person gesehen hat, `github` lässt das Feld unverändert. Ohne Entscheidung fragt der Dienst wieder nach.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private static function resolve(array $post, array $input): array
+    {
+        if (!is_array($post[DownloadService::OPENED] ?? null)) {
+            return $input;
+        }
+        $opened = array_filter($post[DownloadService::OPENED], 'is_string');
+        foreach ((array) ($post['resolve'] ?? []) as $field => $choice) {
+            if ($choice === 'github') {
+                unset($input[$field]);
+            } elseif ($choice === 'mine' && is_string($post['resolve_hash'][$field] ?? null)) {
+                $opened[$field] = $post['resolve_hash'][$field];
+            }
+        }
+
+        return $input + [DownloadService::OPENED => $opened];
+    }
+
+    /**
+     * Abschnitt „Bilder“: Download-Bild und Screenshots (4.5.3). Rechte: `media.view` für die Auswahl, `media.upload` für neue Dateien.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $files
+     * @return array<string, mixed>
+     */
+    private function saveImages(array $post, array $files, int $userId): array
+    {
+        $id = (int) ($post['id'] ?? 0);
+        $back = self::url(['action' => 'edit', 'id' => $id, 'section' => 'images']);
+        $result = DownloadImageService::getInstance()->saveForm($id, $post, $files, $userId, DownloadImageService::maySelect(), DownloadImageService::mayUpload());
+        if (!$result['success']) {
+            // Texte und Reihenfolge bleiben im Formular; nur die gewählten Dateien kennt der Browser danach nicht mehr.
+            $_SESSION[self::IMAGES_DRAFT_KEY] = ['id' => $id] + array_intersect_key($post, array_flip(['cover_media', 'cover_alt', 'cover_decorative', 'cover_remove', 'shots', 'new_paths']));
+
+            return ['success' => false, 'error' => (string) ($result['error'] ?? __('downloads.error.save_failed')), '__redirect' => $back];
+        }
+        $added = (int) ($result['added'] ?? 0);
+
+        return [
+            'success' => true,
+            'message' => $added === 0 ? __('downloads.admin.saved') : sprintf(__($added === 1 ? 'downloads.images.added_one' : 'downloads.images.added_many'), $added),
+            'details' => isset($result['notice']) ? [$result['notice']] : [],
+            '__redirect' => $back,
+        ];
+    }
+
+    /**
+     * Abgewiesene Eingaben über die gespeicherten Bilder legen. Gespeichertes Bild und gespeicherte Liste bleiben die Grundlage.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, mixed> $draft
+     * @return array<string, mixed>
+     */
+    private static function withImagesDraft(array $data, array $draft): array
+    {
+        $text = static fn (mixed $values, string $key): string => is_array($values) && is_scalar($values[$key] ?? null) ? (string) $values[$key] : '';
+        if (is_string($draft['cover_media'] ?? null)) {
+            $data['cover_input'] = $draft['cover_media'];
+        }
+        $data['cover_remove'] = !empty($draft['cover_remove']);
+        $data['new_paths'] = $text($draft, 'new_paths');
+        $data['cover_texts'] = ['alt' => ['de' => $text($draft['cover_alt'] ?? null, 'de'), 'en' => $text($draft['cover_alt'] ?? null, 'en')], 'decorative' => !empty($draft['cover_decorative'])];
+        $order = [];
+        foreach ($data['screenshots'] as $index => $shot) {
+            $fields = is_array($draft['shots'] ?? null) ? ($draft['shots'][$shot['id']] ?? null) : null;
+            $sort = max(0, (int) $text($fields, 'sort')) ?: $index + 1;
+            if (is_array($fields)) {
+                foreach (['alt', 'caption'] as $kind) {
+                    foreach (DownloadImageService::LOCALES as $locale) {
+                        $data['screenshots'][$index]['texts'][$kind][$locale] = $text($fields, $kind . '_' . $locale);
+                    }
+                }
+                $data['screenshots'][$index] = ['is_decorative' => !empty($fields['decorative']), 'remove' => !empty($fields['remove']), 'sort' => $sort] + $data['screenshots'][$index];
+            }
+            // Dieselbe Regel wie beim Speichern: nach oben geschoben vor dem bisherigen Inhaber der Nummer.
+            $order[$index] = [$sort, $sort <=> $index + 1, $index];
+        }
+        asort($order);
+        $data['screenshots'] = array_map(static fn (int $index): array => $data['screenshots'][$index], array_keys($order));
+
+        return $data;
     }
 
     /**
@@ -540,7 +712,12 @@ class DownloadsModule
                 $input[$field] = (string) $post[$field];
             }
         }
+        $shown = $input;
+        $input = self::resolve($post, $input);
         $result = $this->service->updateVersion((int) $version['id'], $input, $userId);
+        if (empty($result['success']) && isset($input[DownloadService::OPENED])) {
+            $_SESSION[self::VERSION_DRAFT_KEY] = ['id' => $id, 'version_id' => (int) $version['id'], 'opened_hashes' => $input[DownloadService::OPENED], 'input' => $shown, 'conflicts' => $result['conflicts'] ?? []];
+        }
 
         return !empty($result['success'])
             ? ['success' => true, 'message' => __('downloads.admin.version_saved'), '__redirect' => $back]
@@ -674,9 +851,10 @@ class DownloadsModule
 
     /**
      * @param array<string, mixed> $post
+     * @param array<string, mixed> $files
      * @return array<string, mixed>
      */
-    private function saveCategory(array $post): array
+    private function saveCategory(array $post, array $files = [], int $userId = 0): array
     {
         $id = (int) ($post['category_id'] ?? 0);
         $result = $this->service->saveCategory([
@@ -690,6 +868,18 @@ class DownloadsModule
         $back = self::url(['tab' => 'categories', 'edit' => !empty($result['success']) ? null : ($id > 0 ? $id : null)]);
         if (!empty($result['success'])) {
             AuditLogger::instance()->log(AuditLogger::CAT_MEDIA, 'downloads.category.save', 'Download-Kategorie gespeichert', 'download_category', (int) $result['id']);
+            // Kategoriebild (4.5.3); ein Formular ohne das Feld lässt es unverändert.
+            if (is_string($post['image_media'] ?? null) || is_array($files['image_file'] ?? null)) {
+                $images = DownloadImageService::getInstance();
+                $path = is_string($post['image_media'] ?? null) ? $post['image_media'] : (string) ($this->service->repository()->findTerm((int) $result['id'])['image_media'] ?? '');
+                $image = $images->saveCategoryImage((int) $result['id'], $path, is_array($files['image_file'] ?? null) ? $files['image_file'] : null, !empty($post['image_remove']), $userId, DownloadImageService::maySelect(), DownloadImageService::mayUpload());
+                if (!$image['success']) {
+                    return [
+                        'success' => true, 'type' => 'warning', 'message' => __('downloads.images.category_without_image'), 'details' => [(string) ($image['error'] ?? '')],
+                        '__redirect' => self::url(['tab' => 'categories', 'edit' => (int) $result['id']]),
+                    ];
+                }
+            }
         }
 
         return !empty($result['success'])
@@ -710,6 +900,21 @@ class DownloadsModule
             : ['success' => false, 'error' => __('downloads.error.category_not_found'), '__redirect' => $back];
     }
 
+    /**
+     * Eine Kategorie mit Verbindungen zu GitHub löscht erst nach einer Rückfrage vom Server (4.5.3), auch ohne JavaScript.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null = keine Verbindungen
+     */
+    private function askCategory(array $post): ?array
+    {
+        $id = (string) (int) ($post['category_id'] ?? 0);
+
+        return isset((new DownloadSourcesModule())->countsByCategory()[(int) $id])
+            ? $this->bulkCategories(['action' => 'bulk_categories', 'bulk_action' => 'delete', 'ids' => [$id], 'list_query' => 'tab=categories'])
+            : null;
+    }
+
     /** 4.5.1: Mehrfachauswahl der Kategorien. */
     public static function categoryBulkAction(): BulkAction
     {
@@ -728,9 +933,17 @@ class DownloadsModule
     private function bulkCategories(array $post): array
     {
         $names = array_column($this->service->categories(), 'name', 'id');
+        $name = static fn (string $id): string => (string) ($names[(int) $id] ?? '');
+        $sources = (new DownloadSourcesModule())->countsByCategory();
 
         return self::categoryBulkAction()->handle($post, fn (string $id): array => $this->deleteCategory(['category_id' => $id]), [
-            'name' => static fn (string $id): string => (string) ($names[(int) $id] ?? ''),
+            'name' => $name,
+            'preview' => static fn (array $ids): array => ['columns' => [], 'rows' => array_map(static fn (string $id): array => ['id' => $id, 'cells' => [$name($id) !== '' ? $name($id) : $id],
+                'notes' => match ($sources[(int) $id] ?? 0) {
+                    0 => [],
+                    1 => [(string) __('downloads.connections.category_note_one')],
+                    default => [sprintf((string) __('downloads.connections.category_note_many'), $sources[(int) $id])],
+                }], $ids)],
             'back' => self::url(['tab' => 'categories']),
         ]);
     }
@@ -769,6 +982,7 @@ class DownloadsModule
             'rate_limit_window' => 'set_rate_window',
             'dedupe_window_minutes' => 'set_dedupe',
             'stats_retention_days' => 'set_retention',
+            'source_run_retention_days' => 'set_source_runs',
         ]));
         $domains = (string) ($values['external_allowed_domains'] ?? '');
         $entries = array_filter(array_map(static fn (string $d): string => trim($d, " .\t\r\n"), preg_split('/[\s,;]+/', strtolower($domains)) ?: []), static fn (string $d): bool => $d !== '');

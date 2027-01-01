@@ -49,9 +49,9 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 502 |
+| `CMS/admin/` | 517 |
 | `CMS/assets/` | 2868 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 838 |
+| `CMS/core/` | 863 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 16 |
@@ -160,7 +160,7 @@ Root-Klassen in `CMS/core/`:
 - `PlainText.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v33'` seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v34'` seit 4.5.3, v33 seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`, `FEATURE_TABLES_V34`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`
@@ -195,6 +195,7 @@ Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 - `Services/Update/`, `OwnFileKeeper.php` (own files found in replaced folders, 4.5.1 / eigene Dateien aus ersetzten Ordnern sichern)
 - `Services/Cookies/` (page “Cookies and services” / Seite „Cookies und Dienste“, 4.5.2): `CoreCookies.php`, `CookieInventory.php`, `CookiePage.php`, `CookiePageController.php`, `CookiePageView.php`, `CookiePageOutput.php`, `CookieTexts.php`
 - `Services/PublicUpload/` (upload page / Upload-Seite, 4.5.2): `InvitationLink.php`, `PublicUploadSettings.php`, `UploadAccess.php`, `UploadGrant.php`, `UploadInbox.php`, `UploadIntake.php`, `UploadInvitationMailer.php`, `UploadInvitationService.php`, `UploadLimits.php`, `UploadNotifier.php`, `UploadPage.php`, `UploadPageController.php`, `UploadRepository.php`, `UploadText.php`, `UploadTypePolicy.php`
+- `Services/Downloads/Github/` (reading GitHub / Abruf von GitHub, 4.5.3): `GithubAddress.php`, `GithubClient.php`, `GithubException.php`, `GithubRateLimit.php`, `GithubText.php`, `GithubTree.php`, `GithubTreeCache.php`; `ImageSuggestions.php` (image suggestions / Bildvorschläge); connections and sync / Verbindungen und Abgleich: `EntryPlanner.php`, `EntryWriter.php`, `ReleaseMapper.php`, `SourceAlerts.php`, `SourceException.php`, `SourceFields.php`, `SourceItems.php`, `SourceRepository.php`, `SourceService.php`, `SourceSettings.php`, `SourceSync.php`, `TargetReader.php`
 - `Services/Security/`, `AdminFormGuard.php` (expired or oversized admin forms without losing input, 4.4.6 / abgelaufene und zu große Verwaltungsformulare), `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9), `StoredSecretKeyReport.php` (key IDs of stored secrets for the security audit / Schlüssel-IDs gespeicherter Geheimnisse für das Sicherheits-Audit, 4.3.4)
 - `Services/Media/` additions, `MediaReferenceRepairService.php` (4.3.11: references to missing images / Verweise auf fehlende Bilder), `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `UploadPathRepairService.php` (4.3.6: repair of uploads misplaced in date folders / Reparatur von Uploads in Datumsordnern), `WebpConversionService.php` (4.3.7: bulk WebP conversion in batches / WebP-Massenkonvertierung in Batches), `MediaReferenceRewriter.php` (4.3.7: switches references to the WebP file / stellt Verweise um), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `EditLockService.php` (edit lock and conflict check / Bearbeitungssperre und Konfliktprüfung), `EditVersionGuard.php` (conflict check for other editors / Konfliktprüfung der übrigen Editoren), `ContentLock.php` (save lock per item / Speichersperre je Inhalt), `ChangeSource.php` (source of a change / Quelle einer Änderung), `Drafts/` (working copies of published content / Arbeitsfassungen veröffentlichter Inhalte), `Approval/PublishGate.php` (who may change the published version / wer die öffentliche Fassung ändern darf), `Approval/ApprovalStages.php`, `ApprovalRunService.php`, `ApprovalSubject.php`, `ApprovalFingerprint.php`, `ApprovalSettings.php`, `ApprovalInbox.php`, `ContentReviews.php` (approval stages and the page approvals and tasks, 4.5.1 / Freigabestufen und Arbeitsseite „Freigaben und Aufgaben“), `Notes/` (notes and tasks, 4.5.1 / Notizen und Aufgaben), `CollaborationData.php` (cleanup of notes, approval runs and releases, 4.5.1 / Aufräumen), `Releases/` (publish several items together, 4.5.1 / Release-Pakete), `PostTags.php` (tags by name / Schlagwörter nach Namen), `LivePreviewService.php` (live preview in the editor / Live-Vorschau im Editor), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage), `HtmlNestingGuard.php` (linear nesting-depth check before HTML5 parsing / lineare Prüfung der Verschachtelungstiefe vor dem HTML5-Parser)
@@ -505,7 +506,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 502 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 517 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -513,7 +514,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 502 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 517 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

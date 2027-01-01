@@ -53,7 +53,8 @@ $dlCategory = is_array($data['category'] ?? null) ? $data['category'] : null;
         <ul class="cms-dl-archive__list" role="list">
             <?php foreach ($dlDownloads as $dl) : ?>
                 <li class="cms-dl cms-dl--teaser<?php echo $dl['locked'] ? ' is-locked' : ''; ?>">
-                    <span class="cms-dl__icon cms-dl__icon--<?php echo esc_attr((string) $dl['file_group']); ?>"><?php echo DownloadRenderer::iconSvg((string) $dl['file_group']); ?><span class="cms-dl__type"><?php echo esc_html((string) $dl['ext_label']); ?></span></span>
+                    <?php echo DownloadRenderer::thumbnail($dl); // Dateityp-Symbol oder Bild („Bilder auf Karten“) ?>
+
                     <div class="cms-dl-teaser__body">
                         <h2 class="cms-dl__title"><a href="<?php echo esc_attr(esc_url((string) $dl['single_url'])); ?>"><?php echo esc_html((string) $dl['title']); ?></a></h2>
                         <?php if ($dl['summary'] !== '') : ?>
@@ -62,9 +63,10 @@ $dlCategory = is_array($data['category'] ?? null) ? $data['category'] : null;
                         <ul class="cms-dl__meta" role="list">
                             <?php if ($dl['category'] !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html((string) $dl['category']); ?></li><?php endif; ?>
                             <?php if ($dl['version'] !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html(sprintf(\CMS\Services\TranslationService::forRequest('downloads.meta.version'), (string) $dl['version'])); ?></li><?php endif; ?>
-                            <?php if ($dl['release_date_label'] !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html((string) $dl['release_date_label']); ?></li><?php endif; ?>
+                            <?php if (($dl['date_text'] ?? $dl['release_date_label']) !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html((string) ($dl['date_text'] ?? $dl['release_date_label'])); ?></li><?php endif; ?>
                             <?php if ($dl['size_label'] !== '') : ?><li class="cms-dl__meta-item"><?php echo esc_html((string) $dl['size_label']); ?></li><?php endif; ?>
                         </ul>
+                        <?php echo DownloadRenderer::sourceLine($dl); // Quelle bei GitHub, escaped ?>
                     </div>
                     <div class="cms-dl__actions">
                         <?php if ($dl['locked']) : ?>

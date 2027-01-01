@@ -5,6 +5,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Services\Downloads\Github\GithubRateLimit;
 use CMS\Services\Update\OwnFileKeeper;
 
 final class DocumentationGithubWorkspace
@@ -52,7 +53,9 @@ final class DocumentationGithubSync
         /** Ersatz für den HTTP-Client in Tests: fn(string $url, array $options): array */
         private readonly ?Closure $httpGet = null,
         /** CMS-Verzeichnis, unter dem geänderte Dateien gesichert werden; Standard ABSPATH */
-        private readonly ?string $cmsRoot = null
+        private readonly ?string $cmsRoot = null,
+        /** Sperrzeit, die auch der Abgleich der Downloads nutzt (4.5.3); Standard: gemeinsamer Stand im privaten Speicher */
+        private readonly GithubRateLimit $limit = new GithubRateLimit()
     ) {
     }
 
@@ -377,6 +380,10 @@ final class DocumentationGithubSync
      */
     private function request(string $url, int $maxBytes, array $headers = []): array
     {
+        $blocked = $this->limit->blockedUntil();
+        if ($blocked > 0) {
+            throw new RuntimeException('GitHub nimmt gerade keine Abfragen mehr an. Weiter geht es ab ' . date('H:i', $blocked) . '.');
+        }
         $options = [
             'userAgent' => '365CMS-DocumentationSync/1.0',
             'timeout' => 20,
@@ -386,7 +393,10 @@ final class DocumentationGithubSync
             'share' => $this->connections,
         ];
 
-        return $this->httpGet !== null ? ($this->httpGet)($url, $options) : \CMS\Http\Client::getInstance()->get($url, $options);
+        $response = $this->httpGet !== null ? ($this->httpGet)($url, $options) : \CMS\Http\Client::getInstance()->get($url, $options);
+        $this->limit->observe($response);
+
+        return $response;
     }
 
     /** Eine Verbindung für alle Dateien: ohne sie kostet jede Datei einen eigenen TLS-Aufbau. */
