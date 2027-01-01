@@ -159,10 +159,11 @@
             acceptType: acceptType,
             acceptedCategories: acceptedCategories,
             rejectedCategories: optionalCategories.filter(function (slug) {
-                return acceptedCategories.indexOf(slug) === -1;
+                return !isRequiredCategory(slug) && acceptedCategories.indexOf(slug) === -1;
             }),
             acceptedServices: acceptedServices,
-            rejectedServices: {}
+            rejectedServices: {},
+            savedAt: typeof decoded.savedAt === 'string' ? decoded.savedAt : ''
         };
     }
 
@@ -226,6 +227,12 @@
         return map;
     }
 
+    // Kategorien, die der Betreiber als nötig führt: Sie lassen sich nicht ablehnen (4.5.2).
+    function isRequiredCategory(slug) {
+        var category = getConfiguredCategories()[slug];
+        return slug === 'necessary' || Boolean(category && category.readOnly === true);
+    }
+
     function getOptionalCategories() {
         return Object.keys(getConfiguredCategories()).filter(function (slug) {
             return slug && slug !== 'necessary';
@@ -281,10 +288,11 @@
             acceptType: acceptType,
             acceptedCategories: acceptedCategories,
             rejectedCategories: optionalCategories.filter(function (slug) {
-                return acceptedCategories.indexOf(slug) === -1;
+                return !isRequiredCategory(slug) && acceptedCategories.indexOf(slug) === -1;
             }),
             acceptedServices: acceptedServices,
-            rejectedServices: rejectedServices
+            rejectedServices: rejectedServices,
+            savedAt: new Date().toISOString()
         };
     }
 
@@ -303,10 +311,81 @@
             categories: preferences.acceptedCategories,
             services: preferences.acceptedServices,
             acceptType: preferences.acceptType,
-            savedAt: new Date().toISOString()
+            savedAt: preferences.savedAt
         }));
+        deleteRejectedStorage(preferences);
 
         return preferences;
+    }
+
+    // `*` steht für beliebige Zeichen; die Muster prüft der Server (CookieInventory::deletable()).
+    function nameMatcher(patterns) {
+        var expressions = (Array.isArray(patterns) ? patterns : []).map(function (pattern) {
+            return new RegExp('^' + String(pattern).split('*').map(function (part) {
+                return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            }).join('.*') + '$');
+        });
+
+        return function (name) {
+            return expressions.some(function (expression) {
+                return expression.test(name);
+            });
+        };
+    }
+
+    function expireCookie(name) {
+        var parts = window.location.hostname.split('.');
+        var folders = window.location.pathname.split('/').slice(1, -1);
+        var domains = [''];
+        var paths = ['/'];
+        for (var i = 0; i < parts.length - 1; i += 1) {
+            domains.push('; domain=.' + parts.slice(i).join('.'));
+        }
+        folders.forEach(function (_folder, index) {
+            paths.push('/' + folders.slice(0, index + 1).join('/'));
+        });
+        domains.forEach(function (domain) {
+            paths.forEach(function (path) {
+                document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=' + path + domain;
+            });
+        });
+    }
+
+    // Widerruf (4.5.2): Cookies und Speichereinträge abgelehnter Kategorien löschen, soweit der Browser das Skripten erlaubt. Eigene
+    // Cookies und Namen, die auch eine erlaubte Kategorie nennt, bleiben.
+    function deleteRejectedStorage(preferences) {
+        var patterns = getConfig().cookies;
+        if (!preferences || !patterns || typeof patterns !== 'object') {
+            return;
+        }
+
+        var rejected = [];
+        var kept = ['cc_cookie', 'cms_*', 'cc-draft:*'];
+        Object.keys(patterns).forEach(function (slug) {
+            var target = preferences.rejectedCategories.indexOf(slug) !== -1 ? rejected : kept;
+            Array.prototype.push.apply(target, patterns[slug]);
+        });
+        if (!rejected.length) {
+            return;
+        }
+
+        var isRejected = nameMatcher(rejected);
+        var isKept = nameMatcher(kept);
+        var remove = function (name) {
+            return isRejected(name) && !isKept(name);
+        };
+        (document.cookie ? document.cookie.split('; ') : []).map(function (part) {
+            return part.split('=')[0];
+        }).filter(remove).forEach(expireCookie);
+        ['localStorage', 'sessionStorage'].forEach(function (area) {
+            try {
+                Object.keys(window[area]).filter(remove).forEach(function (key) {
+                    window[area].removeItem(key);
+                });
+            } catch (_error) {
+                // Der Browser sperrt den Speicher; dann liegt dort auch nichts.
+            }
+        });
     }
 
     function renderServices(services) {
@@ -781,6 +860,47 @@
         hideBannerIfNeeded();
     }
 
+    function formatDate(value) {
+        var date = new Date(value);
+        if (!value || isNaN(date.getTime())) {
+            return '';
+        }
+        return date.toLocaleDateString(document.documentElement.lang || undefined, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    // „Deine Auswahl vom 1.1.2027: Essenziell, Analytics. Nicht erlaubt: Marketing.“
+    function describeSelection(preferences) {
+        var list = function (slugs) {
+            return slugs.map(categoryLabel).join(', ');
+        };
+        var date = formatDate(preferences.savedAt);
+        var text = date
+            ? t('selection').replace('{date}', date).replace('{categories}', list(preferences.acceptedCategories))
+            : t('status_active') + ': ' + list(preferences.acceptedCategories) + '.';
+
+        return text + (preferences.rejectedCategories.length
+            ? ' ' + t('selection_rejected').replace('{categories}', list(preferences.rejectedCategories))
+            : '');
+    }
+
+    // Knöpfe der Seite: erst zeigen, wenn sie wirken; „Einwilligung widerrufen“ nur, wenn es etwas zu widerrufen gibt.
+    function updateConsentButtons(page, preferences) {
+        page.querySelectorAll('[data-cms-consent-action]').forEach(function (button) {
+            if (button.getAttribute('data-cms-consent-action') !== 'revoke') {
+                button.hidden = false;
+                return;
+            }
+            var focused = document.activeElement === button;
+            button.hidden = !preferences || preferences.acceptedCategories.length <= 1;
+            if (focused && button.hidden) {
+                var next = page.querySelector('[data-cms-consent-action="preferences"]');
+                if (next) {
+                    next.focus();
+                }
+            }
+        });
+    }
+
     function updatePublicConsentPage() {
         var page = document.querySelector('[data-cms-consent-page]');
         if (!page) {
@@ -789,7 +909,8 @@
 
         var statusText = page.querySelector('[data-cms-consent-status-text]');
         var statusDetail = page.querySelector('[data-cms-consent-status-detail]');
-        var preferences = getConsentPreferences();
+        var preferences = parseStoredPreferences();
+        updateConsentButtons(page, preferences);
         var acceptedCategories = preferences && Array.isArray(preferences.acceptedCategories)
             ? preferences.acceptedCategories
             : [];
@@ -822,8 +943,7 @@
             if (!preferences) {
                 statusDetail.textContent = t('status_none_detail');
             } else {
-                statusDetail.textContent = t('status_active') + ': ' + acceptedCategories.map(categoryLabel).join(', ')
-                    + (rejectedCategories.length ? ' · ' + t('status_rejected') + ': ' + rejectedCategories.map(categoryLabel).join(', ') : '');
+                statusDetail.textContent = describeSelection(preferences);
             }
         }
 
@@ -834,7 +954,8 @@
                 return;
             }
 
-            if (slug === 'necessary') {
+            element.hidden = false;
+            if (isRequiredCategory(slug)) {
                 element.textContent = t('always_active');
                 if (card) {
                     card.setAttribute('data-cms-consent-category-state', 'always');
@@ -994,7 +1115,7 @@
             cc.showPreferences();
         } else if (action === 'accept-all' && typeof cc.acceptCategory === 'function') {
             cc.acceptCategory('all');
-        } else if ((action === 'essential' || action === 'reject') && typeof cc.acceptCategory === 'function') {
+        } else if ((action === 'essential' || action === 'reject' || action === 'revoke') && typeof cc.acceptCategory === 'function') {
             cc.acceptCategory('necessary');
         }
     });
@@ -1002,11 +1123,13 @@
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function () {
             initConsentUi();
+            deleteRejectedStorage(parseStoredPreferences());
             updatePublicConsentPage();
             syncFeedConsentState();
         }, { once: true });
     } else {
         initConsentUi();
+        deleteRejectedStorage(parseStoredPreferences());
         updatePublicConsentPage();
         syncFeedConsentState();
     }

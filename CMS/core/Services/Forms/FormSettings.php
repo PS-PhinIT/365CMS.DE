@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace CMS\Services\Forms;
 
+use CMS\Services\PublicUpload\UploadTypePolicy;
 use CMS\Services\SettingsService;
 
 if (!defined('ABSPATH')) {
@@ -33,11 +34,7 @@ final class FormSettings
     public const DEFAULT_UPLOAD_TYPES = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'txt', 'csv', 'docx', 'xlsx', 'odt', 'ods'];
 
     /** Endungen, die nie angenommen werden, auch wenn sie eingetragen sind. */
-    public const BLOCKED_UPLOAD_TYPES = [
-        'php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'pht', 'phps', 'cgi', 'pl', 'py', 'rb', 'sh', 'bash',
-        'exe', 'com', 'bat', 'cmd', 'msi', 'dll', 'js', 'mjs', 'jsp', 'asp', 'aspx', 'html', 'htm', 'xhtml', 'shtml', 'svg',
-        'svgz', 'xml', 'htaccess', 'htpasswd', 'ini', 'jar', 'vbs', 'ps1', 'scr', 'hta', 'swf',
-    ];
+    public const BLOCKED_UPLOAD_TYPES = UploadTypePolicy::BASE_BLOCKED;
 
     public const MAIL_TEMPLATES = ['notification_subject', 'notification_body', 'confirmation_subject', 'confirmation_body'];
 

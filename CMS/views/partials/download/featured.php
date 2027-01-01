@@ -78,10 +78,12 @@ foreach ($dl['properties'] as $property) {
             <?php else : ?>
                 <a class="cms-dl__button cms-dl__button--large" href="<?php echo esc_attr(esc_url((string) $dl['url'])); ?>" rel="nofollow"<?php echo $dl['track_source'] ? ' data-cms-dl-src' : ''; ?> aria-label="<?php echo esc_attr(!empty($options['showSize']) && $dl['size_label'] !== '' && (string) ($dl['aria_label_sized'] ?? '') !== '' ? (string) $dl['aria_label_sized'] : (string) $dl['aria_label']); ?>"><?php echo esc_html((string) $dl['button_label']); ?><?php if (!empty($options['showSize']) && $dl['size_label'] !== '') : ?> <span class="cms-dl__button-meta"><?php echo esc_html((string) $dl['size_label']); ?></span><?php endif; ?></a>
             <?php endif; ?>
-            <?php if (!empty($options['showChangelog'])) : ?>
+            <?php if (!empty($options['showChangelog']) && ($dl['has_page'] ?? true)) : ?>
                 <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#changelog')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.changelog')); ?></a>
             <?php endif; ?>
-            <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.older_versions')); ?></a>
+            <?php if ($dl['has_page'] ?? true) : ?>
+                <a class="cms-dl__link" href="<?php echo esc_attr(esc_url((string) $dl['single_url'] . '#versions')); ?>"><?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.older_versions')); ?></a>
+            <?php endif; ?>
             <?php foreach ($dl['external_links'] as $link) : ?>
                 <a class="cms-dl__link cms-dl__link--external" href="<?php echo esc_attr(esc_url((string) $link['url'])); ?>" rel="noopener nofollow" target="_blank"><?php echo esc_html((string) $link['label']); ?><span class="cms-dl__sr"> <?php echo esc_html(\CMS\Services\TranslationService::forRequest('downloads.link.new_window')); ?></span></a>
             <?php endforeach; ?>

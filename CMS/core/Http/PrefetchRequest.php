@@ -21,9 +21,9 @@ final class PrefetchRequest
     private const BLOCKED_SEGMENTS = [
         'admin', 'member', 'dashboard', 'login', 'logout', 'register', 'forgot-password', 'reset-password', 'account', 'konto',
         'order', 'orders', 'bestellung', 'bestellen', 'checkout', 'cart', 'warenkorb', 'kasse', 'payment',
-        'api', 'cron', 'preview', 'vorschau', 'search', 'suche', 'feed', 'embed', 'export', 'comments', 'media-file', 'uploads',
+        'api', 'cron', 'preview', 'vorschau', 'search', 'suche', 'feed', 'embed', 'export', 'comments', 'media-file', 'uploads', 'upload',
         'download', 'file', 'attachment', 'anhang', 'unread', 'ungelesen', 'reply', 'antworten', 'edit', 'bearbeiten', 'new-topic',
-        'neues-thema', 'confirm', 'unsubscribe', 'cms-community-unsubscribe', 'cookie-einstellungen', 'delete', 'install',
+        'neues-thema', 'confirm', 'unsubscribe', 'cms-community-unsubscribe', 'cookie-einstellungen', 'cookie-settings', 'cookies', 'delete', 'install',
     ];
     private const BLOCKED_PREFIXES = ['cms-', 'mfa-'];
 

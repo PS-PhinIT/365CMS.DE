@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.1 | **Paket:** 4.5.1 (Schema v32) | **Als Nächstes:** 4.5.2
+> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.1 | **Paket:** 4.5.2 (Schema v33) | **Als Nächstes:** 4.5.3 (Bilder für Downloads, Abgleich mit GitHub)
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -25,6 +25,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Ergänzungen 4.4.0 vom 29.12.2026 | ✅ in 4.4.0: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | – |
 | Release 4.5.0 | ✅ in 4.5.0 ausgeliefert (31.12.2026), Schema v31: Arbeitsfassung für Beiträge, Seiten, eigene Einträge, Wissensdatenbank und Sprachfassungen mit Vorschau und Freigabe, Freigabepflicht, Befehlspalette, Warnung bei `*_en`; dazu Voreinstellungen für den Block-Editor ([v4/4.5-README.md](v4/4.5-README.md)) | Kleine Funde aus dem Audit in 4.5.1 behoben |
 | Release 4.5.1 | ✅ in 4.5.1 ausgeliefert (01.01.2027), Schema v32: Notizen und Aufgaben, mehrstufige Freigabe, Arbeitsseite, Release-Pakete; dazu Broken Link Checker, Mehrfachauswahl, Newsletter aus Beiträgen, Schutz eigener Dateien beim Update ([v4/4.5-README.md](v4/4.5-README.md)) | 4.5.2 |
+| Release 4.5.2 | ✅ in 4.5.2 ausgeliefert (01.01.2027), Schema v33: Download-Seite schaltbar, Upload-Seite mit Eingang, Seite „Cookies und Dienste“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-452)) | 4.5.3 |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
@@ -175,8 +176,12 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] Broken Link Checker: Forum als Quelle und Ziel aufnehmen (später).
 - [x] Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Seite für Menülinks auf englischen Übersichtsseiten: Der Kern ist seit 4.5.0 korrigiert. Nachmessung am 01.01.2027 mit eigenem Theme und Plugins auf Blog, Startseite, Schlagwort, Seite, Suche und Downloads: keine Abfrage je Menülink. Auch mit 4.4.6 ließ es sich dort nicht nachstellen.
 - [ ] Vor dem Bau von 4.5.3 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
-- [ ] 4.5: nach 4.5.1 öffentliche Download- und Upload-Seite, Bilder und Abgleich mit GitHub, danach Listenansichten, Barrierefreiheit und fremde Ansicht.
-- [ ] 4.5.2: Seite „Cookies und Dienste“ unter `/cookies` statt `/cookie-einstellungen`, auch ohne Banner mit Angaben (V45-COOKIE, Wunsch vom 01.01.2027).
+- [x] 4.5.2: Öffentliche Download-Seite ausschaltbar oder nur für Angemeldete (V45-DL, ausgeliefert 01.01.2027).
+- [x] 4.5.2: Öffentliche Upload-Seite mit vier Zugängen, Einladungen und Seite „Eingegangene Dateien“ (V45-UP, ausgeliefert 01.01.2027).
+- [x] 4.5.2: Seite „Cookies und Dienste“ unter `/cookies` statt `/cookie-einstellungen`, auch ohne Banner mit Angaben (V45-COOKIE, ausgeliefert 01.01.2027).
+- [x] 4.5.2: Abnahme Z10 und Auslieferung (01.01.2027).
+- [ ] `Router::redirect()` lässt bei einer Installation im Unterordner den Ordner weg (A45-2-05; der Aufbau ist laut Dokumentation nicht unterstützt).
+- [ ] 4.5.3 und 4.5.4: Bilder und Abgleich mit GitHub, danach Listenansichten, Barrierefreiheit und fremde Ansicht.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.

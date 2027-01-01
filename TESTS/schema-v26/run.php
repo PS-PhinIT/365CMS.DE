@@ -27,7 +27,7 @@ T::run('Versionsstand', static function () use ($migrationSource, $root): void {
     // v26 gehört zu Release 4.1.x; mit der Entwicklung von 4.2.0 steht der Arbeitsstand auf v27 (schema-v27). SchemaManager
     // und MigrationManager nennen immer dieselbe Marke.
     $version = \CMS\SchemaManager::SCHEMA_VERSION;
-    T::check(in_array($version, ['v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32'], true), 'SchemaManager::SCHEMA_VERSION ist v26 (Release 4.1.x), v27 (4.2.x), v28 (4.3.0), v29 (4.3.6), v30 (4.4.0), v31 (4.5.0) oder v32 (4.5.1)');
+    T::check(in_array($version, ['v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32', 'v33'], true), 'SchemaManager::SCHEMA_VERSION ist v26 (Release 4.1.x), v27 (4.2.x), v28 (4.3.0), v29 (4.3.6), v30 (4.4.0), v31 (4.5.0), v32 (4.5.1) oder v33 (4.5.2)');
     T::check(str_contains($migrationSource, "public const SCHEMA_VERSION = '{$version}';"), 'MigrationManager nennt dieselbe Marke');
  });
 

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Architektur
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Schema:** v32 | **PHP:** ≥ 8.4.1
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Schema:** v32 | **PHP:** ≥ 8.4.1
 
 ## English (summary)
 
@@ -63,7 +63,7 @@ Der Modus steht als `CMS_MODE` zur Verfügung; zusätzlich wird `cms_init_<modus
 ### Bootstrap im Detail (`Bootstrap::initializeCore()`)
 
 1. **Konstanten** sicherstellen (`ensureConstants()`), Plattformprüfung der gebündelten Bibliotheken (`validateBundledPhpPlatform()` liest Mindest-PHP-Versionen aus den Vendor-Manifests).
-2. **Datenbank** (`Database::instance()`), danach `MigrationManager::run()`: führt auf `SCHEMA_VERSION = v32` (4.5.1) und verwendet die dazugehörige Flag-Datei. Seit 4.0.0 folgt `migrateStoredSecrets()`: verschlüsselte Einstellungen, TOTP-Secrets und seit 4.3.4 Webhook-Geheimnisse werden einmal je Code- und Schlüsselstand auf das aktuelle Format und den aktuellen Schlüssel gebracht (`Database::runSchemaOnce()` mit der Schlüsselring-ID als Variante, seit 4.3.4 mit Endung `w`; Flag `cache/db_runtime_stored_secrets_<prefix><crc>_<keyRingId>w.flag`, das Flag des vorherigen Schlüsselstands wird entfernt). Eine Wiederherstellung löscht das Flag (`Database::forgetSchemaOnce()`), damit der nächste Request die eingespielten Geheimnisse erneut prüft.
+2. **Datenbank** (`Database::instance()`), danach `MigrationManager::run()`: führt auf `SCHEMA_VERSION = v33` (4.5.2) und verwendet die dazugehörige Flag-Datei. Seit 4.0.0 folgt `migrateStoredSecrets()`: verschlüsselte Einstellungen, TOTP-Secrets und seit 4.3.4 Webhook-Geheimnisse werden einmal je Code- und Schlüsselstand auf das aktuelle Format und den aktuellen Schlüssel gebracht (`Database::runSchemaOnce()` mit der Schlüsselring-ID als Variante, seit 4.3.4 mit Endung `w`; Flag `cache/db_runtime_stored_secrets_<prefix><crc>_<keyRingId>w.flag`, das Flag des vorherigen Schlüsselstands wird entfernt). Eine Wiederherstellung löscht das Flag (`Database::forgetSchemaOnce()`), damit der nächste Request die eingespielten Geheimnisse erneut prüft.
 3. **Security** (`Security::init()`): CSP-Nonce, Sicherheitsheader, Session-Start.
 4. **Auth** (`Auth::instance()`): Session-Benutzer laden, Rollen-Lebensdauer prüfen.
 5. **Firewall** (`SecurityRuntimeService::handleRequest()`), nicht im CLI.

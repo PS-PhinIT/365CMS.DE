@@ -1,6 +1,6 @@
 # 365CMS: Admin: Erklärung zur Barrierefreiheit
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Route:** `/admin/legal-sites` (Karte *Erklärung zur Barrierefreiheit*) | **Capability:** `manage_settings`
 
 ## English (summary)

@@ -182,6 +182,10 @@ function cms_get_default_role_definitions(): array {
                 'content.review' => true,
                 'content.releases' => true,
                 'content.approve_emergency' => true,
+                // 4.5.2: Upload-Seite: Eingang, Einladungen, Einstellungen.
+                'uploads.inbox' => true,
+                'uploads.invite' => true,
+                'uploads.settings' => true,
             ],
         ],
         'editor' => [

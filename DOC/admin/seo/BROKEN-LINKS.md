@@ -64,7 +64,7 @@ Sie werden in Routen, Datenbank und Dateisystem nachgeschlagen, ohne Abruf der W
 - defekt: Inhalt fehlt, ist Entwurf, geplant, wartet auf Freigabe oder liegt im Papierkorb; Sprachfassung fehlt; Datei fehlt in `uploads/`; Kategorie oder Schlagwort ohne veröffentlichten Beitrag;
 - defekt: Adresse unvollständig geschrieben, zum Beispiel `www.example.com` ohne `https://` oder `htp://`;
 - nicht prüfbar: Adresse ohne `/` am Anfang (`seite`, `./seite`, `../seite`). Sie führt je nach Seite woandershin;
-- defekt: Seite eines ausgeschalteten Moduls (`/order`, `/cookie-einstellungen`);
+- defekt: Seite eines ausgeschalteten Moduls (`/order`);
 - in Ordnung: private Inhalte (führen zur Anmeldung);
 - immer in Ordnung: Themen und Beiträge im Forum, Detailseiten von Plugins, `/api`, Vorschau-Links und Newsletter-Ausgaben. Ob es den Inhalt dort gibt, beurteilt
   der Prüfer nicht; Plugins können es über den Filter unten melden.

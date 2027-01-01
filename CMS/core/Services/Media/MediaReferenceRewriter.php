@@ -65,6 +65,7 @@ final class MediaReferenceRewriter
         'core_web_vitals', 'monitoring_trends', 'alert_state', 'feeds_items', 'feeds_fetch_queue', 'downloads_events',
         'community_moderation_log', 'content_workflow_events', 'backup_offsite_uploads',
         'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_approvals', 'content_releases',
+        'upload_invitations', 'upload_submissions', 'upload_files',
     ];
 
     private const IMAGE_NAME = '/[A-Za-z0-9._\-]+\.(?:jpe?g|png|gif|webp)(?![A-Za-z0-9])/i';

@@ -40,7 +40,7 @@ class MigrationManager
      * Aktuelle Schema-Version – erhöhen wenn neue Migrations hinzukommen.
      * Wird in cms_settings (option_name = 'db_schema_version') gespeichert.
      */
-    public const SCHEMA_VERSION = 'v32'; // Release 4.5.1, Notizen, Freigabestufen und Release-Pakete (siehe SchemaManager::SCHEMA_VERSION)
+    public const SCHEMA_VERSION = 'v33'; // Release 4.5.2, öffentliche Upload-Seite (siehe SchemaManager::SCHEMA_VERSION)
 
     /** Option mit den Fehlern des letzten Migrationslaufs (JSON), siehe failures(). */
     public const FAILURES_OPTION = 'db_migration_failures';
@@ -441,7 +441,7 @@ class MigrationManager
         // 4.1.0, v27 die 28 Tabellen des Community-Moduls (4.2.0), v28 die Tabelle `alert_state` (4.3.0), v29 `spam_blacklist`
         // und `monitoring_trends` (4.3.6).
         $schemaQueries = SchemaManager::getSchemaQueries($p, $charset);
-        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32) as $featureTable) {
+        foreach (array_merge(SchemaManager::FEATURE_TABLES, SchemaManager::FEATURE_TABLES_V26, SchemaManager::FEATURE_TABLES_V27, SchemaManager::FEATURE_TABLES_V28, SchemaManager::FEATURE_TABLES_V29, SchemaManager::FEATURE_TABLES_V30, SchemaManager::FEATURE_TABLES_V31, SchemaManager::FEATURE_TABLES_V32, SchemaManager::FEATURE_TABLES_V33) as $featureTable) {
             if (isset($schemaQueries[$featureTable])) {
                 $migrations[] = $schemaQueries[$featureTable];
             }
@@ -566,6 +566,19 @@ class MigrationManager
         } catch (\Throwable $e) {
             error_log('MigrationManager: schema_v32: ' . $e->getMessage());
             $this->failures[] = 'schema_v32: ' . mb_substr($e->getMessage(), 0, 300);
+        }
+
+        // v33 (4.5.2): ebenso nur Spalten, die einer vorhandenen Tabelle fehlen.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV33::migrate($this->db, $explicit) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log('MigrationManager: schema_v33 ' . $column . ': ' . substr($outcome, 8));
+                    $this->failures[] = 'schema_v33 ' . $column . ': ' . substr($outcome, 8);
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('MigrationManager: schema_v33: ' . $e->getMessage());
+            $this->failures[] = 'schema_v33: ' . mb_substr($e->getMessage(), 0, 300);
         }
 
         // Version persistieren. Sie wird auch nach einem gescheiterten Schritt geschrieben, sonst liefe der ganze Durchlauf

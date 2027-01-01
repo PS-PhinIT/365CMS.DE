@@ -68,6 +68,9 @@ final class UserDataEraser
         // 4.5.0: Downloads und ihre Versionen bleiben, wer sie angelegt, geändert oder gelöscht hat, steht nicht mehr dabei.
         'downloads_items' => ['created_by', 'updated_by', 'trashed_by'],
         'downloads_versions' => 'created_by',
+        // 4.5.2: Einsendungen der Person selbst samt Dateien löscht FeatureHooks\PublicUploadHooks.
+        'upload_invitations' => 'created_by',
+        'upload_submissions' => 'handled_by',
     ];
 
     /** 4.5.1: Tabellen der Zusammenarbeit, die auch der Tageslauf bereinigt (eraseRemovedAccounts()); Erwähnungen werden gelöscht. */

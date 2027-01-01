@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Meridian CMS Default Theme – Functions
  *
  * @package CMSDefault
- * @version 1.3.4
+ * @version 1.3.5
  */
 
 if (!defined('ABSPATH')) {
@@ -18,7 +18,7 @@ if (defined('MERIDIAN_THEME_FUNCTIONS_LOADED')) {
 
 define('MERIDIAN_THEME_FUNCTIONS_LOADED', true);
 
-define('MERIDIAN_THEME_VERSION', '1.3.4');
+define('MERIDIAN_THEME_VERSION', '1.3.5');
 define('MERIDIAN_THEME_DIR',     THEME_PATH . 'cms-default/');
 define('MERIDIAN_THEME_URL',     \CMS\ThemeManager::instance()->getThemeUrl());
 
@@ -88,6 +88,7 @@ class MeridianCMSDefaultTheme
         // Footer-Scripts
         \CMS\Hooks::addAction('before_footer', [$this, 'enqueueScripts'], 10);
         \CMS\Hooks::addAction('before_footer', [$this, 'outputCookieBanner'], 20);
+        \CMS\Hooks::addFilter('cms_cookie_entries', [$this, 'addCookieEntries']);
 
         // Menüpositionen
         \CMS\Hooks::addFilter('register_menu_locations', [$this, 'registerMenuLocations']);
@@ -710,16 +711,34 @@ class MeridianCMSDefaultTheme
 
     // ─── Cookie Banner ────────────────────────────────────────────────────────
 
-    public function outputCookieBanner(): void
+    /** Zeigt das Theme seinen eigenen einfachen Banner? Der des Cores (Kategorien, Widerruf) geht vor. */
+    private function hasOwnCookieBanner(): bool
     {
-        // Der Core-Consent-Manager (Kategorien, Analytics-Gating) ersetzt den Legacy-Banner.
         if (class_exists('\\CMS\\Services\\CookieConsentService')
             && \CMS\Services\CookieConsentService::getInstance()->isManagedExternally()) {
-            return;
+            return false;
         }
 
+        return meridian_option('cookie_consent_enabled', '0') === '1';
+    }
+
+    /** Nennt den Speichereintrag des eigenen Banners auf der Seite „Cookies und Dienste“. */
+    public function addCookieEntries(mixed $entries): mixed
+    {
+        if (is_array($entries) && $this->hasOwnCookieBanner()) {
+            $entries[] = [
+                'name' => 'cms_cookie_consent', 'purpose' => meridian_t('cookie.core.choice.purpose'), 'provider' => meridian_t('cookie.page.own_provider'),
+                'duration' => meridian_t('cookie.core.local.duration'), 'required' => true, 'storage' => 'local',
+            ];
+        }
+
+        return $entries;
+    }
+
+    public function outputCookieBanner(): void
+    {
         try {
-            if (meridian_option('cookie_consent_enabled', '0') !== '1') {
+            if (!$this->hasOwnCookieBanner()) {
                 return;
             }
 
@@ -2120,6 +2139,29 @@ function meridian_footer_fallback_links(): array
     }
 
     return $links;
+}
+}
+
+if (!function_exists('meridian_cookie_page_url')) {
+/**
+ * Link auf „Cookies und Dienste“ in der Sprache der Seite; '' wenn das Menü die Seite schon nennt oder der Core sie nicht kennt.
+ *
+ * @param array<int|string, mixed> $menu Menü, neben dem der Link steht
+ */
+function meridian_cookie_page_url(array $menu): string
+{
+    $service = '\\CMS\\Services\\CookieConsentService';
+    $page = '\\CMS\\Services\\Cookies\\CookiePage';
+    if (!class_exists($service) || !method_exists($service, 'pageUrl') || !class_exists($page)) {
+        return '';
+    }
+    foreach ($menu as $item) {
+        if (is_array($item) && is_string($item['url'] ?? null) && $page::isLink($item['url'])) {
+            return '';
+        }
+    }
+
+    return $service::getInstance()->pageUrl();
 }
 }
 

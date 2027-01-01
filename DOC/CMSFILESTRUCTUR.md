@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | CMSFILESTRUCTUR
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable | **Schema:** v32
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable | **Schema:** v32
 
 ## Table of contents | Inhaltsverzeichnis
 
@@ -49,9 +49,9 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 
 | Area / Bereich | Files / Dateien |
 |---|---:|
-| `CMS/admin/` | 492 |
+| `CMS/admin/` | 502 |
 | `CMS/assets/` | 2868 (mostly bundled libraries; 88 of them generated `.min` files and the admin icon subset) |
-| `CMS/core/` | 812 |
+| `CMS/core/` | 838 |
 | `CMS/themes/` | 39 |
 | `CMS/member/` | 18 |
 | `CMS/plugins/` | 16 |
@@ -61,8 +61,8 @@ Versionierte Dateien je Bereich (`git ls-files CMS/<bereich>`; erzeugte Uploads 
 | `CMS/lang/` | 2 |
 | `CMS/views/` | 33 |
 | `CMS/licenses/` | 17 |
-| `CMS/assets/css/` | 44 stylesheets |
-| `CMS/assets/js/` | 76 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
+| `CMS/assets/css/` | 46 stylesheets |
+| `CMS/assets/js/` | 77 scripts + 37 ES modules (`admin-shell/`, `captcha/`, `community/`, `editor-blocks/`, `member/`, `post-editor/`) |
 
 Minified companions / Minifizierte Begleiter (since/seit 4.3.6): next to every own admin source matching `css/admin*.css`, `css/editor-ui.css`, `js/admin*.js`, `js/editor-*.js` and `js/editor-blocks/*.js` lies a generated `*.min.css` or `*.min.js` (`CMS\Services\AdminAssetMinifier`). They are not counted or listed above; `cms_asset_url()` serves them while they match their source. / Neben jeder eigenen Admin-Quelle aus diesen Mustern liegt eine erzeugte Datei `*.min.css` bzw. `*.min.js`; sie sind oben nicht gezählt und nicht einzeln genannt. Icon subset / Icon-Teilmenge: `tabler-icons/tabler-icons.admin.css` holds only the Tabler icon classes named in the code (`CMS\Services\AdminIconSubset`); generated together with the minified files. / enthält nur die im Code genannten Tabler-Icon-Klassen und wird mit den minifizierten Dateien erzeugt.
 
@@ -160,7 +160,7 @@ Root-Klassen in `CMS/core/`:
 - `PlainText.php`
 - `PluginManager.php`
 - `Router.php`
-- `SchemaManager.php` (`SCHEMA_VERSION = 'v32'` seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`)
+- `SchemaManager.php` (`SCHEMA_VERSION = 'v33'` seit 4.5.2, v32 seit 4.5.1, v31 seit 4.5.0, v30 seit 4.4.0, v29 seit 4.3.6; `FEATURE_TABLES_V26`, `FEATURE_TABLES_V27`, `FEATURE_TABLES_V28`, `FEATURE_TABLES_V29`, `FEATURE_TABLES_V30`, `FEATURE_TABLES_V31`, `FEATURE_TABLES_V32`, `FEATURE_TABLES_V33`)
 - `Security.php`
 - `Slug.php`
 - `SubscriptionManager.php`
@@ -187,12 +187,14 @@ Subdirectories:
 
 Service PHP files currently present at `core/Services/` root include: `AccountPrivacyExport`, `AdminAssetMinifier`, `AdminIconSubset`, `AdminListIcons` (4.3.6), `AdminNavigationService`, `AdminNoticeService`, `AdminSiteContextService`, `AdminToolbarService`, `AdminUiPreferenceService`, `AnalyticsService`, `AntispamService`, `AssetOptimizerService`, `AzureMailTokenProvider`, `BackupService`, `BatchJobService`, `CmsAuthPageService`, `CommentService`, `ContentChangesService`, `ContentEditPermission`, `ContentLocalizationService`, `ContentMediaPlacementService`, `CookieConsentService`, `CoreModuleService`, `CoreWebVitalsService`, `CronExpressionAdapter`, `CronRunnerService`, `CryptoService`, `CsvExchange`, `DashboardService`, `DataRetentionService`, `EditorialCalendarService`, `EditorJsRenderer`, `EditorJsService`, `EditorService`, `EmailChangeService`, `EmailVerificationService`, `EnvironmentInfoService`, `ErrorReportService`, `FeatureUsageService`, `FeedService`, `FieldConditions` (4.4.0), `FileUploadService`, `FixedTextTranslator` (4.4.4), `GraphApiService`, `ImageService`, `IndexingService`, `IntegratedPluginService`, `JwtService`, `LandingPageService`, `LocalFontStyles` (4.4.0), `LoginThrottleSettings`, `MailLogService`, `MailQueueService`, `MailService`, `MarketplaceEndpoints`, `MediaDeliveryService`, `MediaService`, `MediaUsageService`, `MemberContentService`, `MemberService`, `MessageService`, `MonitoringTrendService`, `NotificationService`, `OpcacheWarmupService`, `OptionStore`, `PageTemplateService`, `PdfService`, `PerformanceSafetyNetService`, `PermalinkService`, `PluginSiteAssignmentService`, `PostPublishChecklistService`, `PostRevisionService`, `PostViewCounter`, `PrivacyExportFiles`, `PrivateStorageService`, `PurifierService`, `RedirectService`, `RevisionMaintenanceService` (4.3.9), `RoleReferences` (4.4.6), `SearchService`, `SecurityAlertService`, `SecurityRuntimeService`, `SeoAnalysisService`, `SEOService`, `SeoTrendService`, `SiteTimeZone` (4.4.0), `SettingsService`, `SitemapService`, `SiteSearchService`, `SiteTableService`, `StatusService`, `SystemService`, `ThemeCustomizer`, `TrackingService`, `TranslationService`, `TranslationStatusService`, `TrustedProxyService`, `UpdateService`, `UserDataEraser`, `UserDataExporter`, `UserService`, `VisitorKey`, `WeakEncryptionKeyException`.
 
-Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Links/`, `Media/`, `Newsletter/`, `Payments/`, `Performance/`, `PluginMigration/`, `PublicApi/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Update/`, `Webhooks/`, `Video/`, `WebServer/`.
+Service subfolders: `AdminMenu/`, `AI/`, `Alerts/`, `Backup/`, `Community/`, `Content/`, `ContentTypes/`, `Cookies/`, `Downloads/`, `EditorJs/`, `Exchange/`, `FeatureHooks/`, `Feed/`, `Forms/`, `Incident/`, `Knowledgebase/`, `Landing/`, `Legal/`, `Links/`, `Media/`, `Newsletter/`, `Payments/`, `Performance/`, `PluginMigration/`, `PublicApi/`, `PublicUpload/`, `Retention/`, `ReusableBlocks/`, `Schema/`, `Search/`, `Security/`, `SEO/`, `SiteTable/`, `Timeline/`, `Trash/`, `Update/`, `Webhooks/`, `Video/`, `WebServer/`.
 
 Identität, Medien, Redaktion, Betrieb / Identity, media, editorial, operations:
 
 - `Services/Community/` (community module / Community-Modul, 4.2.0): `Support/` (settings, capabilities, URLs, rendering, cursor, transaction and read-scope helpers; 4.3.3: recount hint / Hinweis zur Neuberechnung), `Repository/` (categories, forums, topics, posts, read states, members, bans, reports, subscriptions, reactions, attachments, drafts, trash and search; 4.3.0: `RecountRepository` for `community:recount`), `Service/` (access, writing, moderation, sanctions, notifications, reactions, ranks, uploads, drafts, profiles, search and media extraction; 4.3.0: `CounterRecount` recomputes counters / Zähler neu berechnen), and `Http/` (`PublicController`, `ComposeController`, `AttachmentController`, `ApiController`). Root integration files include `CommunityContentProvider`, `CommunityLegal`, `CommunityMemberSection`, `CommunityPrivacy` and `CommunityRetention`. Betrieb und Architektur: [admin/community/README.md](admin/community/README.md), [member/COMMUNITY.md](member/COMMUNITY.md).
 - `Services/Update/`, `OwnFileKeeper.php` (own files found in replaced folders, 4.5.1 / eigene Dateien aus ersetzten Ordnern sichern)
+- `Services/Cookies/` (page “Cookies and services” / Seite „Cookies und Dienste“, 4.5.2): `CoreCookies.php`, `CookieInventory.php`, `CookiePage.php`, `CookiePageController.php`, `CookiePageView.php`, `CookiePageOutput.php`, `CookieTexts.php`
+- `Services/PublicUpload/` (upload page / Upload-Seite, 4.5.2): `InvitationLink.php`, `PublicUploadSettings.php`, `UploadAccess.php`, `UploadGrant.php`, `UploadInbox.php`, `UploadIntake.php`, `UploadInvitationMailer.php`, `UploadInvitationService.php`, `UploadLimits.php`, `UploadNotifier.php`, `UploadPage.php`, `UploadPageController.php`, `UploadRepository.php`, `UploadText.php`, `UploadTypePolicy.php`
 - `Services/Security/`, `AdminFormGuard.php` (expired or oversized admin forms without losing input, 4.4.6 / abgelaufene und zu große Verwaltungsformulare), `PasswordPolicyService.php` (password policy, history, maximum age / Passwort-Richtlinie, Historie, Höchstalter), `LoginLockoutService.php` (lift one account's login lockout, 4.3.0 / Anmeldesperre eines Kontos aufheben), `MfaEnforcementService.php` (role-based MFA enforcement / rollenbasierter MFA-Zwang; gate: `Router::enforceAccountGates()`), `UpdateSignatureVerifier.php`, `UpdateTrustAnchors.php` (signed core update packages, trust anchors / signierte Core-Update-Pakete, Vertrauensanker, 4.2.9), `StoredSecretKeyReport.php` (key IDs of stored secrets for the security audit / Schlüssel-IDs gespeicherter Geheimnisse für das Sicherheits-Audit, 4.3.4)
 - `Services/Media/` additions, `MediaReferenceRepairService.php` (4.3.11: references to missing images / Verweise auf fehlende Bilder), `AvifDerivativeService.php`, `AvifRegenerationService.php` (AVIF), `ImageOrientation.php` (EXIF orientation for GD output / EXIF-Ausrichtung für GD-Ausgaben), `ImagePixelLimit.php` (pixel limit before decoding / Pixelgrenze vor dem Dekodieren), `ImageMetadataStripper.php` (`strip_exif` without re-encoding / ohne Neukodierung), `UploadPathRepairService.php` (4.3.6: repair of uploads misplaced in date folders / Reparatur von Uploads in Datumsordnern), `WebpConversionService.php` (4.3.7: bulk WebP conversion in batches / WebP-Massenkonvertierung in Batches), `MediaReferenceRewriter.php` (4.3.7: switches references to the WebP file / stellt Verweise um), `MediaUsageIndex.php`, `MediaUsageRebuildService.php`, `MediaUsageStoreInterface.php`, `DatabaseMediaUsageStore.php`, `MediaPathNormalizer.php`, `MediaReferenceExtractor.php` (interface), `MediaReferenceTitles.php` (optional interface: titles of many items in one query / Titel vieler Inhalte in einer Abfrage) and `Usage/` (`ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`)
 - `Services/Content/`, `ContentStatus.php` (status values incl. `pending`), `ContentWorkflow.php` (four-eyes review, preview links / Vier-Augen-Prinzip, Vorschau-Links), `EditLockService.php` (edit lock and conflict check / Bearbeitungssperre und Konfliktprüfung), `EditVersionGuard.php` (conflict check for other editors / Konfliktprüfung der übrigen Editoren), `ContentLock.php` (save lock per item / Speichersperre je Inhalt), `ChangeSource.php` (source of a change / Quelle einer Änderung), `Drafts/` (working copies of published content / Arbeitsfassungen veröffentlichter Inhalte), `Approval/PublishGate.php` (who may change the published version / wer die öffentliche Fassung ändern darf), `Approval/ApprovalStages.php`, `ApprovalRunService.php`, `ApprovalSubject.php`, `ApprovalFingerprint.php`, `ApprovalSettings.php`, `ApprovalInbox.php`, `ContentReviews.php` (approval stages and the page approvals and tasks, 4.5.1 / Freigabestufen und Arbeitsseite „Freigaben und Aufgaben“), `Notes/` (notes and tasks, 4.5.1 / Notizen und Aufgaben), `CollaborationData.php` (cleanup of notes, approval runs and releases, 4.5.1 / Aufräumen), `Releases/` (publish several items together, 4.5.1 / Release-Pakete), `PostTags.php` (tags by name / Schlagwörter nach Namen), `LivePreviewService.php` (live preview in the editor / Live-Vorschau im Editor), `ContentExpiryService.php` (expiry and review reminders / Ablauf und Wiedervorlage), `HtmlNestingGuard.php` (linear nesting-depth check before HTML5 parsing / lineare Prüfung der Verschachtelungstiefe vor dem HTML5-Parser)
@@ -378,6 +380,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `admin.css`
 - `captcha.css`
 - `cms-cookie-consent.css`
+- `cms-cookie-page.css`
 - `cms-mfa.css`
 - `community.css`
 - `downloads.css`
@@ -397,6 +400,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `timeline-editor.css`
 - `site-tables.css`
 - `timeline.css`
+- `upload-page.css`
 
 ### JavaScript (`CMS/assets/js/`)
 
@@ -475,6 +479,7 @@ Subfolders / Unterordner: `admin/` (customizer: `customizer.php`, `customizer/co
 - `tabler-bootstrap-bridge.js`
 - `timeline.js`
 - `upload-chunks.js`
+- `upload-page.js`
 - `web-vitals.js`
 
 ES modules without build step / ES-Module ohne Build-Schritt (since/seit 4.0.0):
@@ -500,7 +505,7 @@ These folders were **not** found under `CMS/assets/` (older docs mentioned them)
 
 **English**
 
-`CMS/admin/` contains 492 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
+`CMS/admin/` contains 502 files: PHP entry points, `modules/`, `views/`, `partials/`, `logs/` and `settings-tabs/`.
 
 Module directories: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 
@@ -508,7 +513,7 @@ Entry examples that match public admin routes include `index.php`, `pages.php`, 
 
 **Deutsch**
 
-`CMS/admin/` enthält 492 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
+`CMS/admin/` enthält 502 Dateien: PHP-Einstiege, `modules/`, `views/`, `partials/`, `logs/` und `settings-tabs/`.
 
 Modulverzeichnisse: `comments`, `community`, `content`, `content-types`, `custom-fields`, `dashboard`, `downloads`, `feeds`, `forms`, `hub`, `knowledgebase`, `landing`, `newsletter`, `legal`, `media`, `member`, `menus`, `pages`, `plugins`, `posts`, `reusable-blocks`, `security`, `seo`, `settings`, `subscriptions`, `system`, `tables`, `themes`, `toc`, `translations`, `trash`, `users`.
 

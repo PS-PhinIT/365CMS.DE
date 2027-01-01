@@ -2,7 +2,7 @@
 
 > **English summary:** `CMS/assets/images/` holds the productive 365CMS image resources. Details in German below.
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Aktuell
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Aktuell
 
 ## Kurzbeschreibung
 

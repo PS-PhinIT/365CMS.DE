@@ -9,6 +9,7 @@ use CMS\Services\Downloads\DownloadSettings;
 use CMS\Services\Forms\FormUploadService;
 use CMS\Services\Payments\InvoiceService;
 use CMS\Services\PrivateStorageService;
+use CMS\Services\PublicUpload\UploadRepository;
 use CMS\Services\Trash\MediaTrashProvider;
 
 if (!defined('ABSPATH')) {
@@ -31,6 +32,7 @@ final class PrivateBackupAreas
         FormUploadService::AREA,
         InvoiceService::STORAGE_AREA,
         MediaTrashProvider::STORAGE_AREA,
+        UploadRepository::AREA,
     ];
 
     private const NEVER = ['exchange', 'upload-parts', 'community-index', 'htaccess-backups', 'privacy', 'newsletter', 'forms', 'trash'];

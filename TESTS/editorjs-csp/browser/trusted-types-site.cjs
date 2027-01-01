@@ -37,7 +37,7 @@ const admin = account(process.env.CMS_TT_ADMIN);
 const member = account(process.env.CMS_TT_MEMBER);
 
 const PUBLIC = ['/', '/blog', '/search?q=Test', '/kontakt', '/forum', '/cms-login', '/cms-register', '/cms-password-forgot',
-  '/cookie-einstellungen', '/gibt-es-nicht', '/newsletter'].concat(extraPublic);
+  '/cookies', '/gibt-es-nicht', '/newsletter'].concat(extraPublic);
 const MEMBER = ['/member', '/member/profile', '/member/security', '/member/privacy', '/member/notifications', '/member/messages',
   '/member/favorites', '/member/subscription', '/member/media', '/forum'];
 

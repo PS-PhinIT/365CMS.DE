@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Admin-Menü (Profile, Editor, Plugin-Plätze)
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Verbindliche Bäume:** [ADMIN-MENU-PROFILE.md](../../DOC_PLAN/ADMIN-MENU-PROFILE.md) · **Entscheidungen:** [KLARSTELLUNGEN.md §7](../../DOC_PLAN/KLARSTELLUNGEN.md)
 
 ## English (summary)
@@ -193,6 +193,7 @@ Unbekannte Core-IDs und doppelte Einträge werden mit Warnung verworfen, verscha
 | `privacy_requests` | DSGVO-Anfragen (Auskunft und Löschung) mit Status `pending` oder `processing` |
 | `logs` | ungelesene Protokoll-Hinweise aus dem Sidebar-Kontext |
 | `form_submissions` | neue Formular-Eingänge; die Formular-Verwaltung meldet den Zähler über `register()` an |
+| `public_uploads` | neue Einsendungen der Upload-Seite (seit 4.5.2); ohne offene Einsendungen entsteht keine Abfrage |
 | `content_pending_posts`, `content_pending_pages` | zur Prüfung eingereichte Beiträge bzw. Seiten, die das Konto freigeben dürfte (Vier-Augen-Prinzip, [pages-posts/REVIEW.md](pages-posts/REVIEW.md)) |
 | `community_queue`, `community_reports` | wartende Community-Beiträge und offene Meldungen im Moderationsbereich des Kontos ([community/README.md](community/README.md)) |
 

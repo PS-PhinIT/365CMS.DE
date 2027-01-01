@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Dateistruktur
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -20,7 +20,7 @@ CMS/admin/
 │   ├── comments/  community/  content/  content-types/  custom-fields/  dashboard/  downloads/  feeds/  forms/  hub/
 │   ├── knowledgebase/  landing/  legal/  media/  member/  menus/  newsletter/
 │   ├── pages/  plugins/  posts/  reusable-blocks/  security/  seo/  settings/  subscriptions/
-│   └── system/  tables/  themes/  toc/  translations/  trash/  users/
+│   └── system/  tables/  themes/  toc/  translations/  trash/  uploads/  users/
 ├── partials/                  # header.php, sidebar.php, topbar.php, footer.php,
 │                              # sidebar-nav.php, section-page-shell.php, redirect-alias-shell.php,
 │                              # post-action-shell.php, command-palette.php (4.5.0),
@@ -58,6 +58,8 @@ CMS/admin/
 | `content-notes-api.php` | Endpunkt: Notizen und Aufgaben im Editor (4.5.1), Karte `views/partials/content-notes.php` ([pages-posts/NOTES.md](pages-posts/NOTES.md)) |
 | `content-reviews.php` | Freigaben und Aufgaben (4.5.1, `content.review`), Modul `modules/content/ContentReviewsModule.php`, Views `views/content/reviews.php` und `review.php` ([pages-posts/REVIEWS.md](pages-posts/REVIEWS.md)) |
 | `content-releases.php` | Release-Pakete (4.5.1, `content.releases`), Modul `modules/content/ContentReleasesModule.php`, Views `views/content/{releases,release,release-add}.php` ([pages-posts/RELEASES.md](pages-posts/RELEASES.md)) |
+| `upload-page.php` | Upload-Seite: Einstellungen und Einladungen (4.5.2, `uploads.settings`, `uploads.invite`), Modul `modules/uploads/UploadPageModule.php`, Views `views/uploads/page-{header,settings,invitations,invitation}.php` ([media/UPLOAD-PAGE.md](media/UPLOAD-PAGE.md)) |
+| `upload-inbox.php` | Eingegangene Dateien (4.5.2, `uploads.inbox`), Modul `modules/uploads/UploadInboxModule.php`, Views `views/uploads/{inbox,inbox-detail}.php` ([media/UPLOAD-INBOX.md](media/UPLOAD-INBOX.md)) |
 | `ai-assist.php` | JSON-Endpunkt: Kurztext vorschlagen, überarbeiten und übersetzen im Editor eigener Inhaltstypen (4.4.3) |
 | `translations.php` | *Übersetzungen* (`/admin/translations`, Recht `manage_translations`), Modul `modules/translations/TranslationsModule.php`, Views `views/content/{translations,translation-edit,translation-languages,translation-texts,translation-terms,translation-hub,translation-service,translation-exchange,translation-glossary}.php` |
 | `backup-settings.php` | *Backup-Einstellungen* (`/admin/backup-settings`, Verschlüsselung und S3-Offsite, Recht `backups.offsite`), View `views/system/backup-settings.php` |

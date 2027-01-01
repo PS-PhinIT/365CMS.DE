@@ -2,7 +2,7 @@
 
 Kurzbeschreibung: zeigt Inhalte, auf die kein anderer Inhalt verlinkt, und schlägt passende Stellen für Links vor (seit 4.4.2).
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 > **Route:** `/admin/seo-internal-links` | **Capability:** `manage_settings` | **Core-Modul:** `seo`
 
 ## English (summary)

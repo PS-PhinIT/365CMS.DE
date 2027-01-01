@@ -7,7 +7,7 @@
  *   Range-Unterstützung). Externe Versionen leiten – optional über eine Hinweisseite mit signiertem Link – weiter.
  * - `/downloads`, `/downloads/category/<slug>`, `/downloads/<slug>`: Archiv und Einzelseite. Die Inhalte kommen
  *   aus `views/downloads/{archive,single}.php` (Theme-Override: `themes/<slug>/downloads/<name>.php`) und werden
- *   im Seiten-Template des Themes ausgegeben.
+ *   im Seiten-Template des Themes ausgegeben. Schalter und Sichtbarkeit (4.5.2): DownloadPage.
  * - `/downloads/file/<slug>`: frühere Plugin-URL, leitet per 301 auf `/download/<slug>` um.
  *
  * @package CMSv2\Core\Services\Downloads
@@ -19,6 +19,7 @@ namespace CMS\Services\Downloads;
 
 use CMS\Logger;
 use CMS\Router;
+use CMS\Routing\ContentVisibility;
 use CMS\Security;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
@@ -90,7 +91,7 @@ final class DownloadFrontendController
         self::noIndexHeaders();
         $state = $service->accessState($item);
         if ($state !== DownloadService::ACCESS_GRANTED) {
-            $this->denied($item, $state);
+            $this->denied($item, $state, $version);
 
             return;
         }
@@ -173,7 +174,7 @@ final class DownloadFrontendController
                 'item' => $item,
                 'host' => (string) parse_url($url, PHP_URL_HOST),
                 'continue_url' => $continueUrl,
-                'back_url' => DownloadRenderer::singleUrl((string) $item['slug'], DownloadRenderer::language()),
+                'back_url' => DownloadPage::isEnabled() ? DownloadRenderer::singleUrl((string) $item['slug'], DownloadRenderer::language()) : DownloadRenderer::siteBase() . '/',
             ], '', true);
 
             return;
@@ -300,10 +301,12 @@ final class DownloadFrontendController
      *
      * @param array<string, mixed> $item
      */
-    private function denied(array $item, string $state): void
+    private function denied(array $item, string $state, string $version): void
     {
         if ($state === DownloadService::ACCESS_LOGIN) {
-            self::redirectAbsolute(DownloadRenderer::loginUrl(DownloadRenderer::singleUrl((string) $item['slug'], DownloadRenderer::language())), false);
+            // Ohne Download-Seite (4.5.2) geht es nach der Anmeldung gleich zur Datei.
+            $return = DownloadPage::isEnabled() ? DownloadRenderer::singleUrl((string) $item['slug'], DownloadRenderer::language()) : DownloadRenderer::fileUrl((string) $item['slug'], $version);
+            self::redirectAbsolute(DownloadRenderer::loginUrl($return), false);
         }
 
         Router::instance()->renderError(
@@ -326,8 +329,32 @@ final class DownloadFrontendController
 
     // ── Seiten ───────────────────────────────────────────────────────────────
 
+    /**
+     * Schalter und Sichtbarkeit (4.5.2), vor jedem Nachschlagen: Vorhandene und fehlende Adressen antworten gleich.
+     */
+    private function pageIsOpen(): bool
+    {
+        if (!DownloadPage::isEnabled()) {
+            $this->notFound();
+
+            return false;
+        }
+        if (!DownloadPage::isOpen()) {
+            self::noIndexHeaders();
+            // Relativer Pfad: Die Anmeldung gilt nur auf der aufgerufenen Domain.
+            Router::instance()->redirect(ContentVisibility::loginRedirectPath(Router::instance()->getRequestLocale()));
+
+            return false;
+        }
+
+        return true;
+    }
+
     public function archive(string $categorySlug): void
     {
+        if (!$this->pageIsOpen()) {
+            return;
+        }
         $service = DownloadService::getInstance();
         if (!$service->isAvailable()) {
             $this->notFound();
@@ -430,6 +457,9 @@ final class DownloadFrontendController
 
     public function single(string $slug): void
     {
+        if (!$this->pageIsOpen()) {
+            return;
+        }
         $service = DownloadService::getInstance();
         $slug = strtolower(rawurldecode($slug));
         $lang = DownloadRenderer::language();

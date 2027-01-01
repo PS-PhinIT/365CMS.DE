@@ -19,7 +19,9 @@ use CMS\Router;
 use CMS\Routing\ThemeArchiveRepository;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\ContentLocalizationService;
+use CMS\Services\Cookies\CookiePage;
 use CMS\Services\PermalinkService;
+use CMS\Services\PublicUpload\UploadPage;
 use CMS\Services\SiteTable\SiteTableRepository;
 
 if (!defined('ABSPATH')) {
@@ -137,7 +139,7 @@ final class MenuLocalizer
         $posts = [];
         $archives = null;
         foreach ($paths as $path) {
-            if (in_array($path, self::CORE_PATHS, true) || array_filter(self::CORE_PREFIXES, static fn (string $start): bool => str_starts_with($path, $start)) !== []
+            if (in_array($path, self::CORE_PATHS, true) || CookiePage::owns($path) || UploadPage::owns($path) || array_filter(self::CORE_PREFIXES, static fn (string $start): bool => str_starts_with($path, $start)) !== []
                 || Router::instance()->hasRoute('/' . $locale . $path)) {
                 $targets[$path] = $localization->buildLocalizedPath($path, $locale);
                 continue;

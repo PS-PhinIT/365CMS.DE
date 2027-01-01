@@ -186,6 +186,10 @@ $renderFooterMenuLinks = static function (array $items): void {
         <?php endif; ?>
         <?php endforeach; ?>
       <?php endif; ?>
+      <?php // 4.5.2 (V45-COOKIE): „Cookies und Dienste“ steht immer hier, außer das Menü nennt die Seite schon. ?>
+      <?php if (($cookiePageUrl = meridian_cookie_page_url($footerLegalMenu)) !== ''): ?>
+      <a href="<?php echo htmlspecialchars($cookiePageUrl, ENT_QUOTES, 'UTF-8'); ?>"><?php echo esc_html(meridian_t('theme.footer.cookies')); ?></a>
+      <?php endif; ?>
       <?php // 4.4.0 (V44-10): „Vertrag widerrufen“ und „Verträge hier kündigen“, sofern eingeschaltet. ?>
       <?php echo class_exists('\\CMS\\Services\\Forms\\FormCases') ? \CMS\Services\Forms\FormCases::linksHtml(null, 'footer-legal__case') : ''; ?>
     </div>

@@ -35,6 +35,7 @@ $groupLabels = [
     'content'  => 'Inhalte & Redaktion',
     'forms'    => 'Formulare',
     'downloads'=> 'Downloads',
+    'uploads'  => 'Upload-Seite',
     'system'   => 'System & Werkzeuge',
     'community'=> 'Community',
     'ai'       => 'KI',
@@ -57,12 +58,20 @@ $capLabels = [
     'content.review' => 'Freigaben und Aufgaben öffnen',
     'content.releases' => 'Release-Pakete verwalten',
     'content.approve_emergency' => 'Notfallfreigabe',
+    'manage_media' => 'Medien verwalten',
+    'manage_downloads' => 'Downloads verwalten',
+    'uploads.inbox' => 'Eingegangene Dateien bearbeiten',
+    'uploads.invite' => 'Einladungen verwalten',
+    'uploads.settings' => 'Upload-Seite einstellen',
 ];
 // 4.5.1: Erläuterung unter dem Recht.
 $capHints = [
     'content.review' => 'Öffnet die Arbeitsseite. Zu sehen sind nur Inhalte, die das Konto auch bearbeiten oder freigeben darf.',
     'content.releases' => 'Pakete anlegen, planen, veröffentlichen und zurücknehmen. Das Recht am einzelnen Inhalt gilt zusätzlich.',
     'content.approve_emergency' => 'Überspringt offene Freigabestufen mit Begründung. Autor, einreichende Person und Admins erhalten eine Meldung.',
+    'uploads.inbox' => 'Einsendungen ansehen, herunterladen und ablehnen. Zum Übernehmen braucht das Konto zusätzlich das Recht für Medien oder Downloads.',
+    'uploads.invite' => 'Einladungslinks anlegen, erneut senden und widerrufen.',
+    'uploads.settings' => 'Seite einschalten, Zugänge, Dateiarten und Grenzen festlegen.',
 ];
 foreach (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->all() as $contentType) {
     $capLabels[$contentType->editCapability()] = $contentType->label . ': eigene Einträge bearbeiten';

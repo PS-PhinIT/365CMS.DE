@@ -9,7 +9,8 @@
  * Diese Klasse macht solche Adressen in der fertigen Seite relativ zur aufgerufenen Domain (`https://haupt/x.css` → `/x.css`). Der
  * Host-Header steht dabei nie in der Ausgabe, ein gefälschter Wert kann also keinen Cache vergiften. Canonical, hreflang, Feeds,
  * Links, Open Graph und strukturierte Daten behalten die Hauptdomain. Nur Links in die Administration, den Mitgliederbereich und zum
- * Abmelden bleiben auf der aufgerufenen Domain, denn die Anmeldung gilt nur dort.
+ * Abmelden bleiben auf der aufgerufenen Domain, denn die Anmeldung gilt nur dort. Dasselbe gilt für die Seite „Cookies und Dienste“
+ * (4.5.2): Die Auswahl im Cookie-Banner gehört zur aufgerufenen Domain.
  *
  * @package CMSv2\Core\Http
  */
@@ -38,7 +39,7 @@ final class AliasHostRewriter
      * Zeilenumbruch dazwischen als Schrägstrich; aus `https://haupt\fremd.de` würde sonst `/\fremd.de`, also eine fremde Website.
      */
     private const string PATH = '/(?=[a-z0-9_.\~%@:!$\'()*+,;=\x80-\xFF-])';
-    private const string SESSION_PATH = '(?:admin|member|logout)(?=[/?#]|$)';
+    private const string SESSION_PATH = '(?:admin|member|logout|(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:cookies|cookie-einstellungen|cookie-settings))(?=[/?#]|$)';
     private const array LISTS = ['srcset', 'imagesrcset', 'data-srcset'];
 
     public static function process(string $html): string

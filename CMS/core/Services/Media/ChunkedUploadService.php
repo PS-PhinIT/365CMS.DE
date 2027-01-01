@@ -7,6 +7,8 @@
  * (`FileUploadService::store()`); vorher liegt nichts unter `uploads/`.
  *
  * - Ein Vorgang gehört einem Konto. Andere Konten sehen ihn nicht, auch nicht mit der Kennung.
+ * - Seit 4.5.2 kann statt des Kontos ein allgemeiner Eigentümer stehen (`$owner`, letzter Parameter), zum Beispiel die zufällige Kennung
+ *   eines Gasts der Upload-Seite. Mit `$owner` zählt die Kontonummer nicht, und die Wege für Konten sehen den Vorgang nicht.
  * - Der Server kennt als Einziger den Stand: Ein Teilstück muss genau am Ende der bisherigen Datei ansetzen, sonst nennt die
  *   Antwort die richtige Stelle. So lässt sich ein abgebrochener Upload fortsetzen, ohne dass Teile doppelt landen.
  * - Größe, Endung, Kontingent und freier Platz werden schon beim Start geprüft, damit nichts umsonst übertragen wird.
@@ -87,28 +89,29 @@ final class ChunkedUploadService
      * @param array{name: string, size: int, target: string, purpose?: string, fingerprint?: string} $file
      * @param int $openLimit höchstens so viele offene Vorgänge des Kontos
      * @param int $quotaLeft freies Kontingent in Byte, -1 = ohne Grenze; offene Vorgänge werden angerechnet
+     * @param string $owner allgemeiner Eigentümer `[A-Za-z0-9_-]{1,64}` statt des Kontos, '' = Konto
      * @return array{id: string, offset: int, size: int, chunk_size: int}|WP_Error
      */
-    public function start(int $userId, array $file, int $openLimit = self::MAX_OPEN_ADMIN, int $quotaLeft = -1): array|WP_Error
+    public function start(int $userId, array $file, int $openLimit = self::MAX_OPEN_ADMIN, int $quotaLeft = -1, string $owner = ''): array|WP_Error
     {
         $name = trim((string) $file['name']);
         $size = (int) $file['size'];
-        if ($userId <= 0 || $name === '' || strlen($name) > 255 || $size <= 0) {
+        if (!self::isOwner($userId, $owner) || $name === '' || strlen($name) > 255 || $size <= 0) {
             return new WP_Error('chunk_invalid', 'Die Angaben zur Datei sind unvollständig.');
         }
         $this->cleanupExpired();
 
-        $lock = $this->lock($userId);
+        $lock = $this->lock($userId, $owner);
         try {
             $entry = [
-                'user_id' => $userId,
+                'user_id' => $owner !== '' ? 0 : $userId,
                 'name' => $name,
                 'size' => $size,
                 'target' => (string) $file['target'],
                 'purpose' => (string) ($file['purpose'] ?? 'upload'),
-                'fingerprint' => substr(preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($file['fingerprint'] ?? '')) ?? '', 0, 80),
-            ];
-            $open = $this->openUploads($userId);
+                'fingerprint' => self::fingerprint((string) ($file['fingerprint'] ?? '')),
+            ] + ($owner !== '' ? ['owner' => $owner] : []);
+            $open = $this->openUploads($userId, $owner);
             foreach ($open as $id => $known) {
                 if ($entry['fingerprint'] !== '' && array_intersect_key($known, $entry) == $entry) {
                     return ['id' => $id, 'offset' => $this->received($id), 'size' => $size, 'chunk_size' => self::chunkSize()];
@@ -162,9 +165,9 @@ final class ChunkedUploadService
      * @param string $sha256 Prüfsumme des Teilstücks vom Browser (nur bei https verfügbar), leer = ohne Vergleich
      * @return array{offset: int, size: int, complete: bool}|WP_Error bei `chunk_offset` nennt `get_error_data()['offset']` den Stand
      */
-    public function append(int $userId, string $id, int $offset, string $chunkPath, string $sha256 = ''): array|WP_Error
+    public function append(int $userId, string $id, int $offset, string $chunkPath, string $sha256 = '', string $owner = ''): array|WP_Error
     {
-        $entry = $this->entry($userId, $id);
+        $entry = $this->entry($userId, $id, $owner);
         if ($entry === null) {
             return self::unknown();
         }
@@ -224,9 +227,9 @@ final class ChunkedUploadService
      *
      * @return array{file: array{name: string, type: string, tmp_name: string, error: int, size: int}, target: string, purpose: string}|WP_Error
      */
-    public function finish(int $userId, string $id, string $purpose = 'upload'): array|WP_Error
+    public function finish(int $userId, string $id, string $purpose = 'upload', string $owner = ''): array|WP_Error
     {
-        $entry = $this->entry($userId, $id);
+        $entry = $this->entry($userId, $id, $owner);
         if ($entry === null || $entry['purpose'] !== $purpose) {
             return self::unknown();
         }
@@ -255,14 +258,55 @@ final class ChunkedUploadService
         ];
     }
 
-    public function abort(int $userId, string $id): bool
+    public function abort(int $userId, string $id, string $owner = ''): bool
     {
-        if ($this->entry($userId, $id) === null) {
+        if ($this->entry($userId, $id, $owner) === null) {
             return false;
         }
         $this->remove($id);
 
         return true;
+    }
+
+    /**
+     * Stand eines eigenen Vorgangs, ohne ihn zu beenden (4.5.2). `path` ist die Datei mit den bisher angekommenen Daten.
+     *
+     * @return array{name: string, size: int, received: int, target: string, purpose: string, path: string, idle: bool}|null unbekannt oder fremd;
+     *         `idle`: seit 15 Minuten ohne neue Daten, zählt in reservedBytes() nur mit dem, was da ist
+     */
+    public function inspect(int $userId, string $id, string $owner = ''): ?array
+    {
+        $entry = $this->entry($userId, $id, $owner);
+
+        return $entry === null ? null : [
+            'name' => $entry['name'],
+            'size' => $entry['size'],
+            'received' => $this->received($id),
+            'target' => $entry['target'],
+            'purpose' => $entry['purpose'],
+            'path' => $this->partFile($id),
+            'idle' => $this->isIdle($id),
+        ];
+    }
+
+    /**
+     * Speicher, den offene Vorgänge eines Zwecks noch belegen werden (4.5.2): bei laufenden die angekündigte Größe, bei unterbrochenen nur, was
+     * schon da ist. So blockiert niemand mit bloßen Ankündigungen den Platz der anderen.
+     */
+    public function reservedBytes(string $purpose): int
+    {
+        $bytes = 0;
+        foreach (glob($this->directory() . '*.json') ?: [] as $file) {
+            $data = json_decode((string) @file_get_contents($file), true);
+            if (!is_array($data) || ($data['purpose'] ?? '') !== $purpose) {
+                continue;
+            }
+            $id = pathinfo($file, PATHINFO_FILENAME);
+            $received = $this->received($id);
+            $bytes += $this->isIdle($id) ? $received : max($received, (int) ($data['size'] ?? 0));
+        }
+
+        return $bytes;
     }
 
     /** Vorgänge ohne neue Daten seit 24 Stunden löschen. */
@@ -280,8 +324,25 @@ final class ChunkedUploadService
                 $removed++;
             }
         }
+        // Sperrdateien allgemeiner Eigentümer: Jeder Gast hat eine eigene, sie würden sich sonst sammeln.
+        foreach (glob($this->directory() . 'owner-*.lock') ?: [] as $file) {
+            clearstatcache(true, $file);
+            $handle = (int) @filemtime($file) < $before ? @fopen($file, 'c') : false;
+            if ($handle !== false) {
+                if (flock($handle, LOCK_EX | LOCK_NB)) {
+                    @unlink($file);
+                }
+                fclose($handle);
+            }
+        }
 
         return $removed;
+    }
+
+    /** Kennung einer Datei in der gespeicherten Schreibweise; '' gilt nie als dieselbe Datei. */
+    public static function fingerprint(string $value): string
+    {
+        return substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', $value), 0, 80);
     }
 
     /** Verzeichnis im privaten Speicher, auch für Zwischendateien des Zuschnitts. */
@@ -292,34 +353,34 @@ final class ChunkedUploadService
             : PrivateStorageService::getInstance()->path(self::STORAGE_AREA);
     }
 
-    /** @return array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string}|null */
-    private function entry(int $userId, string $id): ?array
+    /** @return array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string, owner?: string}|null */
+    private function entry(int $userId, string $id, string $owner = ''): ?array
     {
-        if ($userId <= 0 || preg_match('/^[a-f0-9]{32}$/', $id) !== 1 || !is_file($this->partFile($id))) {
+        if (!self::isOwner($userId, $owner) || preg_match('/^[a-f0-9]{32}$/', $id) !== 1 || !is_file($this->partFile($id))) {
             return null;
         }
         $data = json_decode((string) @file_get_contents($this->infoFile($id)), true);
-        if (!is_array($data) || (int) ($data['user_id'] ?? 0) !== $userId) {
+        if (!is_array($data) || !hash_equals((string) ($data['owner'] ?? ''), $owner) || ($owner === '' && (int) ($data['user_id'] ?? 0) !== $userId)) {
             return null;
         }
 
         return [
-            'user_id' => $userId,
+            'user_id' => $owner !== '' ? 0 : $userId,
             'name' => (string) ($data['name'] ?? ''),
             'size' => (int) ($data['size'] ?? 0),
             'target' => (string) ($data['target'] ?? ''),
             'purpose' => (string) ($data['purpose'] ?? 'upload'),
             'fingerprint' => (string) ($data['fingerprint'] ?? ''),
-        ];
+        ] + ($owner !== '' ? ['owner' => $owner] : []);
     }
 
-    /** @return array<string, array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string}> */
-    private function openUploads(int $userId): array
+    /** @return array<string, array{user_id: int, name: string, size: int, target: string, purpose: string, fingerprint: string, owner?: string}> */
+    private function openUploads(int $userId, string $owner = ''): array
     {
         $open = [];
         foreach (glob($this->directory() . '*.json') ?: [] as $file) {
             $id = pathinfo($file, PATHINFO_FILENAME);
-            $entry = $this->entry($userId, $id);
+            $entry = $this->entry($userId, $id, $owner);
             if ($entry !== null) {
                 $open[$id] = $entry;
             }
@@ -349,6 +410,13 @@ final class ChunkedUploadService
         return array_map('strval', array_keys($times));
     }
 
+    private function isIdle(string $id): bool
+    {
+        clearstatcache(true, $this->partFile($id));
+
+        return (int) @filemtime($this->partFile($id)) < time() - self::IDLE_AFTER;
+    }
+
     private function received(string $id): int
     {
         clearstatcache(true, $this->partFile($id));
@@ -363,15 +431,24 @@ final class ChunkedUploadService
     }
 
     /** @return resource|null */
-    private function lock(int $userId)
+    private function lock(int $userId, string $owner = '')
     {
-        $handle = @fopen($this->directory() . 'user-' . $userId . '.lock', 'c');
+        $file = $this->directory() . ($owner !== '' ? 'owner-' . hash('sha256', $owner) : 'user-' . $userId) . '.lock';
+        $handle = @fopen($file, 'c');
         if ($handle === false) {
             return null;
         }
         flock($handle, LOCK_EX);
+        if ($owner !== '') {
+            @touch($file);
+        }
 
         return $handle;
+    }
+
+    private static function isOwner(int $userId, string $owner): bool
+    {
+        return $owner !== '' ? preg_match('/^[A-Za-z0-9_-]{1,64}$/D', $owner) === 1 : $userId > 0;
     }
 
     private function partFile(string $id): string

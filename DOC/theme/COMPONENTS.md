@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Theme: Komponenten & Helfer
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Referenz-Theme:** `cms-default` 1.3.0
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Referenz-Theme:** `cms-default` 1.3.0
 
 ## English (summary)
 
@@ -67,6 +67,8 @@ Seit 4.3.6 bleibt die Website unter `/en/…` in der englischen Sprachfassung:
 
 **Archive (SEO):** Kategorie-, Tag-, Autoren-, Blog- und Startseitenarchive setzen eine Beschreibung (Beschreibung der Kategorie, des Tags oder Autoren-Bio, sonst ein Sprachtext; Blog und Startseite behalten die Beschreibung aus den SEO-Einstellungen), `og:locale` (`de_DE`/`en_US`) und auf der ersten Seite die hreflang-Links `de`/`en`/`x-default`, sofern hreflang in *SEO → Technisches SEO* eingeschaltet ist und es die Gegenseite gibt (Kategorien und Tags nur mit Beiträgen in der anderen Sprache). Paginierte Archive geben `rel="prev"`/`rel="next"` aus, solange „Pagination-SEO“ an ist. Der Dokumenttitel „Blog“ folgt der Seitensprache.
 
+**Seitenfuß:** Der Link „Cookies und Dienste“ steht seit 4.5.2 immer da, außer das Rechtsmenü enthält ihn schon.
+
 **Cookie-Banner des Themes** (nur ohne Rechtsmodul des Core): Der Banner steht mit `hidden` im HTML und wird erst per Skript eingeblendet, wenn noch keine Wahl gespeichert ist; ohne JavaScript bleibt er unsichtbar.
 
 ### Eigene Felder (seit 4.4.0)
@@ -77,6 +79,10 @@ Kernhelfer in `CMS/includes/functions/custom-fields.php` ([CUSTOM-FIELDS.md](../
 - `cms_custom_field($inhalt, $schluessel, $standard = null)`: roher, geprüfter Wert; vor der Ausgabe escapen.
 - `cms_custom_fields($inhalt, ?$sprache = null)`: alle Felder mit `label`, `type`, `value`, `html`.
 - `cms_custom_fields_html($inhalt, ?$sprache = null)`: `<dl class="cms-custom-fields">` der Gruppen mit *Automatisch unter dem Inhalt*. `cms-default` gibt sie in `blog-single.php` und `page.php` unter dem Inhalt aus.
+
+### Upload-Seite (seit 4.5.2)
+
+Liegt im aktiven Theme `upload/access.php` (Zugang), `upload/form.php` (Formular) oder `upload/done.php` (Dank), ersetzt die Datei die Vorlage aus `CMS/views/upload/`. Kopf, Überschrift und Fuß gibt der Core aus. Der Kopfkommentar jeder Vorlage nennt ihre Variablen. `$upload` enthält rohe Werte; gib sie mit `$e()` aus. `$t()` liefert den Text in der Sprache der Seite. Behalte Feldnamen und `data-upload-*`, sonst arbeitet `upload-page.js` nicht.
 
 ### Eigene Inhaltstypen (seit 4.4.0)
 

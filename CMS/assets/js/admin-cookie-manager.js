@@ -52,11 +52,22 @@
         }
     }
 
+    var CATEGORY_TEXTS = { catNameEn: 'name_en', catDescEn: 'description_en' };
+    var SERVICE_TEXTS = { serviceNameEn: 'name_en', serviceDescriptionEn: 'description_en', serviceDuration: 'duration', serviceDurationEn: 'duration_en' };
+
+    // Angaben je Sprache und Dauer (4.5.2)
+    function fillTexts(fields, texts) {
+        Object.keys(fields).forEach(function (id) {
+            setValue(id, texts && texts[fields[id]] ? texts[fields[id]] : '');
+        });
+    }
+
     function resetCategoryForm() {
         setValue('catId', '0');
         setValue('catName', '');
         setValue('catSlug', '');
         setValue('catDesc', '');
+        fillTexts(CATEGORY_TEXTS, {});
         setValue('catScripts', '');
         setValue('catOrder', '0');
         setChecked('catRequired', false);
@@ -73,6 +84,7 @@
         setValue('catName', category.name ? category.name : '');
         setValue('catSlug', category.slug ? category.slug : '');
         setValue('catDesc', category.description ? category.description : '');
+        fillTexts(CATEGORY_TEXTS, category.texts);
         setValue('catScripts', category.scripts ? category.scripts : '');
         setValue('catOrder', category.sort_order ? String(category.sort_order) : '0');
         setChecked('catRequired', !!parseInt(category.is_required ? category.is_required : 0, 10));
@@ -91,6 +103,8 @@
         setValue('serviceProvider', '');
         setValue('serviceDescription', '');
         setValue('serviceCookies', '');
+        fillTexts(SERVICE_TEXTS, {});
+        setChecked('serviceNoCookies', false);
         setValue('serviceCode', '');
         setChecked('serviceEssential', false);
         setChecked('serviceActive', true);
@@ -113,6 +127,8 @@
         setValue('serviceProvider', service.provider ? service.provider : '');
         setValue('serviceDescription', service.description ? service.description : '');
         setValue('serviceCookies', service.cookie_names ? service.cookie_names : '');
+        fillTexts(SERVICE_TEXTS, service.texts);
+        setChecked('serviceNoCookies', !!service.texts && service.texts.no_cookies === '1');
         setValue('serviceCode', service.code_snippet ? service.code_snippet : '');
         setChecked('serviceEssential', !!parseInt(service.is_essential ? service.is_essential : 0, 10));
         setChecked('serviceActive', !!parseInt(service.is_active ? service.is_active : 0, 10));

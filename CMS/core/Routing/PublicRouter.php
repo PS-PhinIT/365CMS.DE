@@ -16,6 +16,10 @@ use CMS\Logger;
 use CMS\Router;
 use CMS\Security;
 use CMS\Services;
+use CMS\Services\Cookies\CookiePage;
+use CMS\Services\Cookies\CookiePageController;
+use CMS\Services\PublicUpload\UploadPage;
+use CMS\Services\PublicUpload\UploadPageController;
 use CMS\ThemeManager;
 
 if (!defined('ABSPATH')) {
@@ -64,7 +68,11 @@ final class PublicRouter
         $this->router->addRoute('GET', '/order', [$this, 'renderOrder']);
         $this->router->addRoute('POST', '/order', [$this, 'handleOrder']);
         $this->router->addRoute('POST', '/comments/post', [$this, 'handleCommentPost']);
-        $this->router->addRoute('GET', '/cookie-einstellungen', [$this, 'renderCookiePreferencesPage']);
+        $this->router->addYieldingRoute('GET', '/cookies', [$this, 'renderCookiePreferencesPage'], static fn (): bool => CookiePage::isTaken('/cookies'));
+        $this->router->addRoute('GET', '/cookie-einstellungen', [$this, 'renderOldCookieAddress']);
+        $this->router->addYieldingRoute('GET', '/cookie-settings', [$this, 'redirectToCookiePage'], static fn (): bool => CookiePage::isTaken('/cookie-settings'));
+        $this->router->addYieldingRoute('GET', UploadPage::PATH, [$this, 'renderUploadPage'], static fn (): bool => !UploadPage::isEnabled());
+        $this->router->addYieldingRoute('POST', UploadPage::PATH, [$this, 'handleUploadPage'], static fn (): bool => !UploadPage::isEnabled());
         $this->router->addRoute('GET', '/health', [$this, 'renderHealth']);
     }
 
@@ -1230,26 +1238,39 @@ JS;
         return Security::instance()->verifyToken($token, 'comment_' . $postId);
     }
 
+    /** Seite „Cookies und Dienste“ (4.5.2): auch ohne das Modul „Recht“ erreichbar. */
     public function renderCookiePreferencesPage(): void
     {
-        if (!class_exists(Services\CookieConsentService::class)) {
-            $this->router->render404();
+        CookiePageController::render();
+    }
+
+    /** `/cookie-einstellungen`: leitet auf `/cookies` um; ist die Adresse belegt, zeigt sie die Seite selbst. */
+    public function renderOldCookieAddress(): void
+    {
+        if ($this->router->isYieldingRoute(CookiePage::PATH) && !CookiePage::isTaken(CookiePage::PATH)) {
+            $this->redirectToCookiePage();
+
             return;
         }
+        $this->renderCookiePreferencesPage();
+    }
 
-        if (class_exists(Services\CoreModuleService::class)) {
-            try {
-                if (!Services\CoreModuleService::getInstance()->isModuleEnabled('legal')) {
-                    $this->router->render404();
-                    return;
-                }
-            } catch (\Throwable) {
-            }
-        }
+    /** Dauerhafte Weiterleitung auf die gültige Adresse in der Sprache der Anfrage. */
+    public function redirectToCookiePage(): void
+    {
+        $query = trim((string) ($_SERVER['QUERY_STRING'] ?? ''));
+        $this->router->redirect(CookiePage::path($this->router->getRequestLocale()) . ($query !== '' ? '?' . $query : ''), 301);
+    }
 
-        ThemeManager::instance()->render('page', [
-            'page' => Services\CookieConsentService::getInstance()->getPublicConsentPage(),
-        ]);
+    /** Öffentliche Upload-Seite (4.5.2); ausgeschaltet kommt die Anfrage hier nicht an. */
+    public function renderUploadPage(): void
+    {
+        UploadPageController::getInstance()->show();
+    }
+
+    public function handleUploadPage(): void
+    {
+        UploadPageController::getInstance()->handle();
     }
 
     private function base64UrlDecode(string $value): string

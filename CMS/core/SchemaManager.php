@@ -58,8 +58,10 @@ class SchemaManager
      *
      * v32 (Release 4.5.1, nur hinzufügend): Tabellen FEATURE_TABLES_V32 (Notizen, Freigabestufen, Release-Pakete) und die
      * Spalte `newsletter_campaigns.digest_json` (Kampagnen aus Beiträgen). Es werden keine Daten übernommen.
+     *
+     * v33 (Release 4.5.2, nur hinzufügend): Tabellen FEATURE_TABLES_V33 (öffentliche Upload-Seite). Es werden keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v32';
+    public const SCHEMA_VERSION = 'v33';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -163,6 +165,14 @@ class SchemaManager
     public const FEATURE_TABLES_V32 = ['content_notes', 'content_note_mentions', 'content_approval_stages', 'content_approval_runs', 'content_approvals',
         'content_releases', 'content_release_items'];
 
+    /**
+     * v33 (Release 4.5.2): Einladungen, Einsendungen und Dateien der öffentlichen Upload-Seite (Services\PublicUpload). Neuinstallation,
+     * Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V33 = ['upload_invitations', 'upload_submissions', 'upload_files'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -220,6 +230,9 @@ class SchemaManager
         'content_approvals' => ['id', 'run_id', 'position', 'stage_name', 'user_id', 'approval_key', 'decision', 'comment', 'created_at'],
         'content_releases' => ['id', 'site_id', 'title', 'description', 'status', 'scheduled_at', 'scheduled_by', 'published_at', 'published_by', 'reverted_at', 'reverted_by', 'attempts', 'announce_attempts', 'last_error', 'result_json', 'created_by', 'created_at', 'updated_at'],
         'content_release_items' => ['id', 'release_id', 'content_type', 'content_id', 'locale', 'action', 'sort_order', 'planned_version', 'before_json', 'after_version', 'announced_at', 'open_key'],
+        'upload_invitations' => ['id', 'site_id', 'label', 'token_hash', 'email', 'max_submissions', 'used_submissions', 'limits_json', 'expires_at', 'revoked_at', 'created_by', 'created_at', 'updated_at'],
+        'upload_submissions' => ['id', 'site_id', 'reference', 'access_mode', 'invitation_id', 'user_id', 'sender_name', 'sender_email', 'message', 'consent_text_hash', 'status', 'handled_by', 'handled_at', 'created_at', 'updated_at'],
+        'upload_files' => ['id', 'submission_id', 'original_name', 'stored_name', 'extension', 'mime', 'size_bytes', 'sha256', 'scan_result', 'target_type', 'target_ref'],
     ];
 
     /**
@@ -312,6 +325,15 @@ class SchemaManager
         'content_approvals' => ['idx_content_approval_user' => ['user_id', 'created_at']],
         'content_releases' => ['idx_content_release_due' => ['status', 'scheduled_at']],
         'content_release_items' => ['idx_content_release_item_content' => ['content_type', 'content_id']],
+        // v33 (4.5.2): ebenso nur gewöhnliche Indizes.
+        'upload_invitations' => ['idx_upload_invitation_expires' => ['expires_at']],
+        'upload_submissions' => [
+            'idx_upload_submission_status' => ['status', 'created_at'],
+            'idx_upload_submission_invitation' => ['invitation_id'],
+            'idx_upload_submission_user' => ['user_id'],
+            'idx_upload_submission_email' => ['sender_email'],
+        ],
+        'upload_files' => ['idx_upload_file_submission' => ['submission_id']],
     ];
 
     /**
@@ -2887,6 +2909,66 @@ class SchemaManager
                 UNIQUE KEY uq_content_release_item (release_id, content_type, content_id, locale),
                 KEY idx_content_release_item_content (content_type, content_id)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Inhalte eines Release-Pakets'",
+
+            // ── v33 (Release 4.5.2): öffentliche Upload-Seite (Services\PublicUpload). `token_hash` ist der SHA-256 des Einladungslinks; der
+            // Link selbst steht nirgends. `limits_json` enthält eigene Grenzen der Einladung, leer = Grenzen der Einstellungen.
+            'upload_invitations' => "CREATE TABLE IF NOT EXISTS {$p}upload_invitations (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                label VARCHAR(120) NOT NULL DEFAULT '',
+                token_hash CHAR(64) NOT NULL,
+                email VARCHAR(190) DEFAULT NULL,
+                max_submissions INT UNSIGNED NOT NULL DEFAULT 1,
+                used_submissions INT UNSIGNED NOT NULL DEFAULT 0,
+                limits_json TEXT DEFAULT NULL,
+                expires_at DATETIME NOT NULL,
+                revoked_at DATETIME DEFAULT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_upload_invitation_token (token_hash),
+                KEY idx_upload_invitation_expires (expires_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Einladungen der Upload-Seite'",
+
+            // `reference` ist die Vorgangsnummer und zugleich der Ordner unter private/public-uploads (klein geschrieben).
+            'upload_submissions' => "CREATE TABLE IF NOT EXISTS {$p}upload_submissions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                reference CHAR(12) NOT NULL,
+                access_mode VARCHAR(20) NOT NULL,
+                invitation_id INT UNSIGNED DEFAULT NULL,
+                user_id INT UNSIGNED DEFAULT NULL,
+                sender_name VARCHAR(190) DEFAULT NULL,
+                sender_email VARCHAR(190) DEFAULT NULL,
+                message TEXT DEFAULT NULL,
+                consent_text_hash CHAR(64) DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'new',
+                handled_by INT UNSIGNED DEFAULT NULL,
+                handled_at DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_upload_submission_reference (reference),
+                KEY idx_upload_submission_status (status, created_at),
+                KEY idx_upload_submission_invitation (invitation_id),
+                KEY idx_upload_submission_user (user_id),
+                KEY idx_upload_submission_email (sender_email)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Einsendungen der Upload-Seite'",
+
+            // `stored_name` ist zufällig und ohne Endung; der ursprüngliche Name steht nur hier.
+            'upload_files' => "CREATE TABLE IF NOT EXISTS {$p}upload_files (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                submission_id INT UNSIGNED NOT NULL,
+                original_name VARCHAR(255) NOT NULL,
+                stored_name VARCHAR(64) NOT NULL,
+                extension VARCHAR(20) NOT NULL DEFAULT '',
+                mime VARCHAR(127) NOT NULL DEFAULT '',
+                size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+                sha256 CHAR(64) NOT NULL DEFAULT '',
+                scan_result VARCHAR(20) NOT NULL DEFAULT 'unchecked',
+                target_type VARCHAR(20) DEFAULT NULL,
+                target_ref VARCHAR(500) DEFAULT NULL,
+                KEY idx_upload_file_submission (submission_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Dateien einer Einsendung'",
         ];
     }
 
@@ -3787,7 +3869,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32, self::FEATURE_TABLES_V33) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3904,6 +3986,16 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v32) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // v33 (4.5.2): ebenso nur Spalten, die einer vorhandenen Tabelle fehlen.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV33::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v33) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
         }
         // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
         if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {

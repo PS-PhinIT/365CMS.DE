@@ -38,6 +38,7 @@ use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\Content\Translation\XliffExchangeService;
 use CMS\Services\Content\Types\ContentTypeRepository;
 use CMS\Services\CsvExchange;
+use CMS\Services\Downloads\DownloadPage;
 use CMS\Services\Search\SearchIndexService;
 use CMS\Services\SEOService;
 use CMS\Services\SiteTable\SiteTableRepository;
@@ -113,7 +114,8 @@ final class TranslationsModule
                 $values[$field] = $field === 'meta' ? array_filter($value, 'is_string') : $value;
             }
         }
-        $public = $row !== null && $row['status'] === TranslationRepository::PUBLISHED && \cms_post_is_publicly_visible($entity);
+        $public = $row !== null && $row['status'] === TranslationRepository::PUBLISHED && \cms_post_is_publicly_visible($entity)
+            && ($type !== FeatureTranslation::DOWNLOAD || DownloadPage::isEnabled());
 
         return [
             'section' => 'edit',

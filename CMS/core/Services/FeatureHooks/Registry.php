@@ -26,6 +26,7 @@ final class Registry
         \CMS\Services\IntegratedPluginService::class,
         FeedHooks::class,
         DownloadHooks::class,
+        CookieHooks::class,
         KnowledgebaseHooks::class,
         NewsletterHooks::class,
         FormHooks::class,
@@ -54,6 +55,7 @@ final class Registry
         PublicApiHooks::class,
         AlertHooks::class,
         InvoiceHooks::class,
+        PublicUploadHooks::class,
         // Audit 4.3.6 (PRIV-03): Exportdateien bei Löschung und im täglichen Cron (Reihenfolge über Hook-Prioritäten).
         PrivacyHooks::class,
         // Bleibt zuletzt (Suite community-settings prüft die Reihenfolge).

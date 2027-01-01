@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Hook-Referenz
 
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable
 
 ## English (summary)
 
@@ -117,6 +117,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `search_register_indices` | Action | `SearchService $service` | eigene TNTSearch-Indizes |
 | `cms_search_scan_time_limit_ms` | Filter | `int $ms` | seit 4.3.6: Zeitlimit einer Abfrage der Seitensuche, wenn sie ohne Suchindex die Tabelle durchsucht (Standard 1500, `0` = ohne Limit) |
 | `cms_search_scan_concurrency` | Filter | `int $slots` | seit 4.3.6: höchstens so viele Tabellendurchläufe der Seitensuche gleichzeitig (Standard 2, `0` = unbegrenzt); weitere Anfragen warten bis zu 2 s auf einen Platz und bekommen danach für diese Quelle keine Treffer (Warnung im Log-Kanal `search`) |
+| `cms_cookie_entries` | Filter | `list<array> $entries, string $locale, string $state` | 4.5.2: eigene Cookies auf der Seite „Cookies und Dienste“ melden. Eintrag: `name` (Pflicht), `purpose`, `provider`, `duration`, `required` (bool, Vorgabe `true`), `storage` (`cookie`, `local`, `session`), `category` (Slug bei freiwilligen). Texte werden maskiert, falsche Typen verworfen; die Einträge des CMS bleiben unverändert |
 | `cms_sitemap_entries` | Filter | `[]` | zusätzliche Sitemap-URLs (Plugin-Seiten) |
 | `landing_page_plugins` | Filter | `[]` | Landingpage-Bausteine (`name`, `description`, `version`, `targets`) |
 | `cms_post_sponsorship` | Filter | `?array $sponsorship, array\|object $row` | seit 4.3.5: Kennzeichnung „Anzeige“ eines Beitrags beim Lesen (`null` = nicht gekennzeichnet). Die Rückgabe wird normalisiert; Badge, Linkregel, JSON-LD, RSS und `news.xml` folgen ihr ([POSTS.md](../admin/pages-posts/POSTS.md#kennzeichnung-anzeige)) |
@@ -226,6 +227,7 @@ Verhalten: Callbacks werden je Tag nach Priorität sortiert und in Registrierung
 | `cms_after_download_save` | Action | `int $id`, `array $item` | nach dem Speichern eines Downloads |
 | `cms_download_trashed` | Action | `int $id` | Download in den Papierkorb verschoben |
 | `download_deleted` | Action | `int $id` | Download endgültig gelöscht (Name wie im früheren Plugin) |
+| `cms_download_page_changed` | Action | `bool $enabled`, `string $visibility` (`public`, `members`) | Schalter oder Sichtbarkeit der öffentlichen Download-Seite geändert. Der Core leert darauf Seiten-Cache, Feeds und Sitemaps und prüft eigene Links neu. Seit 4.5.2 |
 | `cms_download_access` | Filter | `string $state`, `array $item`, `?object $user` | Zugriffsentscheidung; erlaubt sind nur `granted`, `login`, `role`, `membership` (sonst gilt der ursprüngliche Wert) |
 | `cms_knowledgebase_entry_saved` | Action | `int $id` | Knowledgebase-Eintrag angelegt, gespeichert oder aus dem Papierkorb geholt |
 | `cms_knowledgebase_entry_trashed` | Action | `int $id` | Knowledgebase-Eintrag in den Papierkorb gelegt |
@@ -329,6 +331,8 @@ Vorgesehen, in 4.2.0 nicht ausgelöst (P2): Name, Konstante und Signatur stehen 
 | `cms_content_note_created` | Action | `int $noteId, string $type, int $contentId, string $locale, int $parentId`; seit 4.5.1: Notiz oder Antwort im Editor angelegt (`$parentId` 0 = Notiz). `$locale` ist `de`, `en` oder eine weitere Sprache. Der Text ist intern und wird nicht übergeben |
 | `cms_content_note_resolved` | Action | `int $noteId, string $type, int $contentId, string $locale, int $userId`; seit 4.5.1: Notiz erledigt, `$userId` hat sie abgehakt. Wieder öffnen löst keinen Hook aus |
 | `cms_release_published` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist erschienen, einmal je Paket nach dem Commit. `$info` enthält `user_id`, `published_at` und `items` (Anzahl). Die Hooks der einzelnen Inhalte folgen danach |
+| `cms_public_upload_scan` | Filter | `string $result, string $path, array $file`; seit 4.5.2: prüft eine eingesandte Datei der Upload-Seite, bevor sie übernommen werden kann. Läuft nach dem Speichern je Datei, auch bei „Erneut prüfen“. `$result` ist `unchecked`, erwartet wird `clean`, `infected`, `pending` oder `error`; `pending` beantwortet das Plugin später mit `UploadRepository::setScanResult()`. `$file` enthält `file_id`, `name`, `mime`, `size` und `sha256`. Sobald ein Plugin den Filter nutzt, lassen sich nur Dateien mit `clean` übernehmen |
+| `cms_public_upload_received` | Action | `int $submissionId, array $info`; seit 4.5.2: eine Einsendung ist gespeichert und geprüft. `$info` enthält `reference`, `access_mode` (`login`, `password`, `invitation`, `open`), `files` (Anzahl) und `bytes`, keine Angaben zur Person. Ein Fehler im Plugin ändert nichts an der Antwort |
 | `cms_release_failed` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist fehlgeschlagen, nichts ist erschienen. `$info` enthält `user_id`, `reasons` (Texte) und `scheduled_at` (leer, wenn jemand von Hand veröffentlicht hat) |
 | `cms_release_scheduled` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket hat einen Termin bekommen oder einen neuen. `$info` enthält `user_id`, `scheduled_at` und `previous` (bisheriger Termin oder leer), beide in der Zeitzone der Website |
 | `cms_release_reverted` | Action | `int $releaseId, array $info`; seit 4.5.1: ein Release-Paket ist zurückgenommen, einmal je Paket nach dem Commit. `$info` enthält `user_id`, `reverted_at` und `items` (Anzahl). Die Hooks der einzelnen Inhalte folgen danach |

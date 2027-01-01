@@ -5,6 +5,22 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.5.2 (01.01.2027)
+
+Beispieldaten. Über die Upload-Seite senden dir Besucher Dateien, die du im Eingang prüfst und übernimmst. Die Seite „Cookies und Dienste“ nennt alle Cookies der Website.
+
+| Zugang zur Upload-Seite | Dateien hochladen | Upload-Seite einstellen |
+|:---:|:---:|:---:|
+| ![Öffentliche Upload-Seite mit Anmeldung und Passwort](365CMS-Upload-Seite_1.png) | ![Formular mit Dateiauswahl, Grenzen und Angaben](365CMS-Upload-Seite_2.png) | ![Einstellungen mit den Zugängen Konto, Passwort, Einladung und offen](365CMS-Upload-Seite_3.png) |
+
+| Einladungen | Eingegangene Dateien | Einsendung prüfen |
+|:---:|:---:|:---:|
+| ![Einladungen anlegen und verwalten](365CMS-Upload-Seite_4.png) | ![Liste der Einsendungen mit Status und Absender](365CMS-Upload-Eingang_1.png) | ![Einsendung mit Nachricht, Vorschau und Auswahl](365CMS-Upload-Eingang_2.png) |
+
+| Cookies und Dienste | Cookie-Manager | Download-Seite ausschalten |
+|:---:|:---:|:---:|
+| ![Öffentliche Seite mit Auswahl und Liste der Cookies](365CMS-Cookies_1.png) | ![Cookie-Manager mit Hinweis auf fehlende Angaben](365CMS-Cookies_2.png) | ![Schalter und Sichtbarkeit der Download-Seite](365CMS-Download-Seite_1.png) |
+
 ## 4.5.1 (01.01.2027)
 
 Beispieldaten. Mit Release-Paketen erscheinen mehrere Inhalte zum selben Zeitpunkt. Notizen, Freigabestufen und die Seite „Freigaben und Aufgaben“ helfen Teams bei der Abstimmung.

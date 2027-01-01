@@ -77,6 +77,8 @@ final class SiteTimeZone
         'site_tables' => ['trashed_at'],
         'translation_sync' => ['synced_at'],
         'trash_media' => ['trashed_at'],
+        'upload_invitations' => ['created_at', 'expires_at', 'revoked_at', 'updated_at'],
+        'upload_submissions' => ['created_at', 'handled_at', 'updated_at'],
         'user_identities' => ['last_login_at', 'linked_at'],
         'user_subscriptions' => ['cancelled_at', 'end_date', 'next_billing_date', 'start_date'],
         'webhook_deliveries' => ['created_at', 'delivered_at', 'next_attempt_at'],

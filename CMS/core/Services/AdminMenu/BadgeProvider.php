@@ -44,11 +44,14 @@ final class BadgeProvider
     /** Community (4.2.0): wartende Beiträge und offene Meldungen im Moderationsbereich des Kontos. */
     public const COMMUNITY_QUEUE = 'community_queue';
     public const COMMUNITY_REPORTS = 'community_reports';
+    /** Neue Einsendungen der Upload-Seite (4.5.2). */
+    public const PUBLIC_UPLOADS = 'public_uploads';
 
     /** Badge-Schlüssel, die Katalogeinträge tragen dürfen. */
     public const KEYS = [
         self::UPDATES, self::COMMENTS, self::FORM_SUBMISSIONS, self::PRIVACY_REQUESTS, self::LOGS,
         self::CONTENT_PENDING_POSTS, self::CONTENT_PENDING_PAGES, self::CONTENT_REVIEWS, self::COMMUNITY_QUEUE, self::COMMUNITY_REPORTS,
+        self::PUBLIC_UPLOADS,
     ];
 
     /** Schlüssel mit eingebauter Quelle; register() kann sie nicht überschreiben. */
@@ -69,6 +72,7 @@ final class BadgeProvider
         self::CONTENT_REVIEWS => ['1 Freigabe oder Aufgabe wartet auf dich', '%d Freigaben und Aufgaben warten auf dich'],
         self::COMMUNITY_QUEUE => ['1 Beitrag wartet auf Freigabe', '%d Beiträge warten auf Freigabe'],
         self::COMMUNITY_REPORTS => ['1 offene Meldung', '%d offene Meldungen'],
+        self::PUBLIC_UPLOADS => ['1 neue Einsendung', '%d neue Einsendungen'],
     ];
 
     /** @var array<string, \Closure(array<string, mixed>): int> */

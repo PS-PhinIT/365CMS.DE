@@ -44,11 +44,11 @@ final class DownloadContentProvider implements TrashProvider, SitemapEntryProvid
         return 'manage_downloads';
     }
 
-    /** Übersicht und Einzelseiten (4.4.6): nur veröffentlicht, ohne `noindex` und für alle freigegeben; andere Sprachen nur mit eigener Fassung. */
+    /** Übersicht und Einzelseiten (4.4.6): nur veröffentlicht, ohne `noindex` und für alle freigegeben; andere Sprachen nur mit eigener Fassung. Ohne öffentliche Download-Seite (4.5.2) nichts. */
     public function sitemapEntries(): iterable
     {
         $service = DownloadService::getInstance();
-        if (!$service->isAvailable()) {
+        if (!$service->isAvailable() || !DownloadPage::isPublic()) {
             return;
         }
         $repo = $service->repository();

@@ -57,6 +57,8 @@ $same('<link rel="stylesheet" href="https://haupt.de/a.css" data-cms-icons-full=
 $same('<a href="https://haupt.de/admin"><a class="x" href="https://haupt.de/admin/posts?a=1#b"><a href="https://haupt.de/member/profile"><a href="https://haupt.de/logout?csrf_token=1">',
     '<a href="/admin"><a class="x" href="/admin/posts?a=1#b"><a href="/member/profile"><a href="/logout?csrf_token=1">', 'Links, die an der Anmeldung hängen');
 $same('<a href="https://haupt.de/cms/admin/posts"><a href="https://haupt.de/admin/x">', '<a href="/cms/admin/posts"><a href="https://haupt.de/admin/x">', 'dieselben Links im Unterordner', 'https://haupt.de/cms');
+$same('<a href="https://haupt.de/cookies"><a href="https://haupt.de/en/cookies?a=1"><a href="https://haupt.de/cookie-einstellungen"><a href="https://haupt.de/cookies-rezept"><a href="https://haupt.de/blog/cookies">',
+    '<a href="/cookies"><a href="/en/cookies?a=1"><a href="/cookie-einstellungen"><a href="https://haupt.de/cookies-rezept"><a href="https://haupt.de/blog/cookies">', 'Cookie-Seite: Die Auswahl gilt nur auf der aufgerufenen Domain');
 
 // Alles andere bleibt Byte für Byte.
 foreach ([

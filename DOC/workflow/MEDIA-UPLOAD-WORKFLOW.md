@@ -1,5 +1,5 @@
 # 365CMS Projektdokumentation | Workflow: Medien-Upload
-> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
+> **Stand:** 2027-01-01 | **Version:** 4.5.2 | **Status:** Stable | **Statusquelle:** [STATUS.md](../../DOC_PLAN/STATUS.md)
 > **Quellen:** `CMS/admin/media.php`, `CMS/admin/modules/media/MediaModule.php`, `CMS/core/Services/MediaService.php`, `CMS/core/Services/Media/UploadHandler.php`, `CMS/core/Services/Media/ImageProcessor.php`, `CMS/core/Services/Media/ImageOrientation.php`, `CMS/core/Services/Media/ImageMetadataStripper.php`, `CMS/core/Services/FileUploadService.php`, `CMS/core/Services/MediaDeliveryService.php`, `CMS/core/Services/EditorJsService.php`
 
 ## English (summary)
@@ -57,6 +57,8 @@ Seit 4.4.1 nimmt `POST /api/upload` große Dateien in Teilen an (`window.cmsUplo
 
 - Beim Start werden Endung, Größe, Zielordner, Kontingent und freier Speicherplatz geprüft. Offen sind je Konto höchstens 20 Uploads, für Mitglieder 5; offene Uploads zählen zum Kontingent. Fehlt der Platz, weichen Uploads ohne neue Daten seit 15 Minuten, der älteste zuerst.
 - Die Teile liegen unter `upload-parts/` im privaten Speicher. Ein Upload gehört dem Konto, das ihn begonnen hat.
+- Uploads der öffentlichen Upload-Seite (seit 4.5.2) nutzen denselben Weg unter einem allgemeinen Eigentümer: dem Konto oder einer zufälligen Kennung
+  aus der Sitzung. Abgeschlossene Einsendungen liegen unter `public-uploads/` im privaten Speicher, nicht in der Medienverwaltung.
 - Beim Abschluss gelten Rechte und Ziel erneut, dann folgen dieselben Prüfungen wie oben ab Schritt 7. Eine abgelehnte Datei wird gelöscht.
 - Nach 24 Stunden ohne neue Daten entfernt der stündliche Cron den Rest.
 
