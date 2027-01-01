@@ -20,6 +20,7 @@ use CMS\Services\PurifierService;
 use CMS\Services\SiteTable\SiteTableContentSource;
 use CMS\Services\SiteTable\SiteTableDisplaySettings;
 use CMS\Services\SiteTable\SiteTableLayouts;
+use CMS\Services\SiteTable\SiteTableSql;
 
 class TablesModule
 {
@@ -27,7 +28,7 @@ class TablesModule
      * FUN-410-32: Hub-Sites teilen sich die Tabelle site_tables. Diese Seite arbeitet nur mit Tabellen, die nicht im
      * Papierkorb liegen – sonst ließe sich eine Hub-Site über ihre ID endgültig löschen oder in eine Tabelle umwandeln.
      */
-    private const TABLE_SCOPE = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') <> 'hub' AND trashed_at IS NULL";
+    private const TABLE_SCOPE = SiteTableSql::IS_TABLE . ' AND trashed_at IS NULL';
 
     private const LIST_ORDER = 'updated_at DESC, id DESC';
     private const MAX_TABLE_NAME_LENGTH = 150;
@@ -111,8 +112,8 @@ class TablesModule
         $tables = $this->db->get_results(
             "SELECT id, table_name, description,
                     settings_json,
-                    JSON_LENGTH(columns_json) AS col_count,
-                    JSON_LENGTH(rows_json)    AS row_count,
+                    " . SiteTableSql::length('columns_json') . " AS col_count,
+                    " . SiteTableSql::length('rows_json') . " AS row_count,
                     created_at, updated_at
              FROM {$this->prefix}site_tables
              {$where}
@@ -217,7 +218,7 @@ class TablesModule
         $settings = $this->loadDisplaySettings();
 
         $tableCount = (int) ($this->db->get_var(
-            "SELECT COUNT(*) FROM {$this->prefix}site_tables WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'table'"
+            "SELECT COUNT(*) FROM {$this->prefix}site_tables WHERE " . SiteTableSql::IS_TABLE
         ) ?? 0);
 
         return [
@@ -387,6 +388,8 @@ class TablesModule
                 if ($this->db->execute($sql, $params)->rowCount() < 1 && $this->db->get_var("SELECT id FROM {$this->prefix}site_tables WHERE id = ? AND " . self::TABLE_SCOPE, [$id]) === null) {
                     return ['success' => false, 'error' => 'Tabelle wurde nicht gefunden.'];
                 }
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_site_table_save', $id);
+
                 return ['success' => true, 'id' => $id, 'message' => 'Tabelle aktualisiert.'];
             } else {
                 $columns = ['table_name', 'description', 'columns_json', 'rows_json', 'settings_json', 'created_at', 'updated_at'];
@@ -403,6 +406,8 @@ class TablesModule
                     $params
                 );
                 $newId = (int)$this->db->lastInsertId();
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_site_table_save', $newId);
+
                 return ['success' => true, 'id' => $newId, 'message' => 'Tabelle erstellt.'];
             }
         } catch (\Throwable $e) {
@@ -482,6 +487,8 @@ class TablesModule
                 return ['success' => false, 'error' => 'Tabelle wurde zwischenzeitlich entfernt. Bitte Liste neu laden.'];
             }
 
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_site_table_deleted', $id);
+
             return ['success' => true, 'message' => 'Tabelle gelöscht.'];
         } catch (\Throwable $e) {
             return $this->failResult('Tabelle konnte nicht gelöscht werden.', $e, [
@@ -529,6 +536,8 @@ class TablesModule
                 $params
             );
             $newId = (int)$this->db->lastInsertId();
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_site_table_save', $newId);
+
             return ['success' => true, 'id' => $newId, 'message' => 'Tabelle dupliziert.'];
         } catch (\Throwable $e) {
             return $this->failResult('Tabelle konnte nicht dupliziert werden.', $e, [

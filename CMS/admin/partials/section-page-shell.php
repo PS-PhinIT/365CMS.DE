@@ -137,8 +137,9 @@ function cms_admin_section_shell_resolve_redirect_target(mixed $resolver, string
 /**
  * Filter, Suche und Seite einer Liste nach einer Aktion behalten (4.4.4). admin.js legt die Abfrage der Liste als `list_query`
  * in jedes POST-Formular; übernommen wird sie nur für den Rücksprung zur selben Adresse, nie zu einem Editor.
+ * Nach Erfolg fallen `link` und `new_url` weg (4.5.1): Sonst öffnet der Broken Link Checker wieder die Ansicht des erledigten Links.
  */
-function cms_admin_section_shell_keep_list_query(string $target, string $routePath, mixed $listQuery): string
+function cms_admin_section_shell_keep_list_query(string $target, string $routePath, mixed $listQuery, bool $succeeded = false): string
 {
     $path = (string) parse_url($target, PHP_URL_PATH);
     parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
@@ -147,7 +148,8 @@ function cms_admin_section_shell_keep_list_query(string $target, string $routePa
         return $target;
     }
     parse_str(ltrim($listQuery, '?'), $kept);
-    $kept = array_filter($kept, static fn (mixed $value, mixed $key): bool => is_string($value) && $value !== '' && !in_array($key, ['action', 'edit', 'id'], true), ARRAY_FILTER_USE_BOTH);
+    $dropped = $succeeded ? ['action', 'edit', 'id', 'link', 'new_url'] : ['action', 'edit', 'id'];
+    $kept = array_filter($kept, static fn (mixed $value, mixed $key): bool => is_string($value) && $value !== '' && !in_array($key, $dropped, true), ARRAY_FILTER_USE_BOTH);
     $merged = $query + $kept;
 
     return $path . ($merged !== [] ? '?' . http_build_query($merged) : '');
@@ -476,7 +478,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $redirectTarget = cms_admin_section_shell_keep_list_query(
         cms_admin_section_shell_resolve_redirect_target($redirectPathResolver, $routePath, $module, $section, $result),
         $routePath,
-        $_POST['list_query'] ?? null
+        $_POST['list_query'] ?? null,
+        !empty($result['success'])
     );
 
     if (!empty($result['render_inline'])) {

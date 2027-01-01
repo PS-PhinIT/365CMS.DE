@@ -3187,9 +3187,9 @@ class SchemaManager
 
         try {
             $rows = $this->db->getPdo()->query(
-                "SELECT id, table_slug, JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug
+                "SELECT id, table_slug, " . \CMS\Services\SiteTable\SiteTableSql::setting('hub_slug') . " AS hub_slug
                  FROM {$table}
-                 WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'"
+                 WHERE " . \CMS\Services\SiteTable\SiteTableSql::IS_HUB
             )->fetchAll(PDO::FETCH_ASSOC);
         } catch (\Throwable $e) {
             error_log('SchemaManager::ensureSiteTableSlugs() read failed: ' . $this->sanitizeDiagnosticText($e->getMessage()));

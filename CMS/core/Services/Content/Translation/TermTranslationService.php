@@ -254,6 +254,9 @@ final class TermTranslationService
         }
         $this->loaded = [];
         $this->redirect($type, $locale, $sources, $before, $changes);
+        foreach (array_keys($changes) as $id) {
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', $type, (int) $id);
+        }
         // Übersichten und Feeds nennen die Begriffe; Database verwirft sie nur bei Änderungen an den Begriffen selbst.
         ThemeArchiveRepository::invalidateOverviewCache();
         FeedService::invalidatePublicFeedCache();

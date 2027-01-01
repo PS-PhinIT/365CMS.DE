@@ -49,10 +49,13 @@ final class LinkReplacer
         $this->sources = new LinkSources($this->db);
     }
 
-    /** Vollständige Adresse oder Pfad dieser Website, sonst ''. */
+    /** Vollständige Adresse, Pfad dieser Website oder `mailto:` mit gültiger Mailadresse (4.5.1), sonst ''. */
     public static function cleanUrl(mixed $value): string
     {
         $url = is_string($value) ? trim($value) : '';
+        if (preg_match('/^mailto:(.+)$/i', $url, $mail) === 1) {
+            return filter_var($mail[1], FILTER_VALIDATE_EMAIL) !== false ? $url : '';
+        }
 
         return strlen($url) <= LinkTarget::MAX_LENGTH && LinkTarget::parse($url) !== null ? TranslationEditorService::url($url) : '';
     }
@@ -218,14 +221,26 @@ final class LinkReplacer
     private function replaceIn(string $value, string $hash, string $newUrl): array
     {
         $count = 0;
-        $value = LinkSources::walk($value, LinkWalker::CONTENT, static function (string $url) use ($hash, $newUrl, &$count): ?string {
-            if ($hash === '' || LinkCheckService::target($url)?->hash() !== $hash) {
+        $staysOwn = LinkCheckService::target($newUrl)?->kind === LinkTarget::INTERNAL;
+        $value = LinkSources::walk($value, LinkWalker::CONTENT, static function (string $url) use ($hash, $newUrl, $staysOwn, &$count): ?string {
+            $target = $hash !== '' ? LinkCheckService::target($url) : null;
+            if ($target === null || $target->hash() !== $hash) {
                 return null;
             }
             $count++;
-            $anchor = (string) strstr($url, '#');
+            [$address, $anchor] = explode('#', $url, 2) + [1 => ''];
+            [$new, $newAnchor] = explode('#', $newUrl, 2) + [1 => ''];
+            // Der Befund gilt für den Pfad. Die Abfrage des Links (`?betreff=x`) bleibt deshalb stehen, außer der Seitenzahl, die zum Ziel gehört (4.5.1).
+            if ($staysOwn && $target->kind === LinkTarget::INTERNAL && !str_contains($new, '?')) {
+                $query = explode('?', $address, 2)[1] ?? '';
+                if (str_contains($target->url, '?')) {
+                    $query = implode('&', array_filter(explode('&', $query), static fn (string $pair): bool => preg_match('/^(?:page|p)=/', $pair) !== 1));
+                }
+                $new .= $query !== '' ? '?' . $query : '';
+            }
+            $anchor = $newAnchor !== '' ? $newAnchor : $anchor;
 
-            return str_contains($newUrl, '#') ? $newUrl : $newUrl . $anchor;
+            return $new . ($anchor !== '' ? '#' . $anchor : '');
         });
 
         return [$value, $count];

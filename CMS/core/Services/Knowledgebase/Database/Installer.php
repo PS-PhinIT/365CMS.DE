@@ -115,8 +115,17 @@ final class Installer
     {
         $db = Database::instance();
         $table = $db->getPrefix() . 'kb_entries';
+        // Einzeln und ohne AFTER: Je nach Stand der Tabelle fehlt nur ein Teil oder auch die Nachbarspalte (4.5.1).
         if (!$db->columnExists($table, 'trashed_at')) {
-            $db->getPdo()->exec("ALTER TABLE {$table} ADD COLUMN trashed_at DATETIME NULL DEFAULT NULL AFTER max_links_per_page, ADD COLUMN trashed_by INT UNSIGNED NULL DEFAULT NULL AFTER trashed_at, ADD KEY idx_kb_trashed (trashed_at)");
+            $db->getPdo()->exec("ALTER TABLE {$table} ADD COLUMN trashed_at DATETIME NULL DEFAULT NULL");
+        }
+        if (!$db->columnExists($table, 'trashed_by')) {
+            $db->getPdo()->exec("ALTER TABLE {$table} ADD COLUMN trashed_by INT UNSIGNED NULL DEFAULT NULL");
+        }
+        $index = $db->prepare('SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? AND SEQ_IN_INDEX = 1');
+        $index->execute([$table, 'trashed_at']);
+        if ((int) $index->fetchColumn() === 0) {
+            $db->getPdo()->exec("ALTER TABLE {$table} ADD KEY idx_kb_trashed (trashed_at)");
         }
     }
 

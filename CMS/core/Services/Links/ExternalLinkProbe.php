@@ -1,6 +1,6 @@
 <?php
 /**
- * Eine fremde Adresse abrufen (4.4.0, V44-15): HEAD, bei Ablehnung GET mit wenigen Bytes, Weiterleitungen einzeln.
+ * Eine fremde Adresse abrufen (4.4.0, V44-15): HEAD, bei Ablehnung oder ausbleibender Antwort GET mit wenigen Bytes, Weiterleitungen einzeln.
  *
  * Jeder Sprung läuft über `Http\Client` und damit durch dessen Schutz vor internen Zielen. Zugangsschranken (401, 403, 429 …)
  * sagen nichts über den Link; das Ergebnis heißt dann „nicht prüfbar“.
@@ -25,17 +25,20 @@ final class ExternalLinkProbe
     public const UNVERIFIABLE = 'unverifiable';
 
     private const MAX_HOPS = 5;
+    private const TIMEOUT = 8;
+    /** Kürzer, weil der Server schon auf `HEAD` nicht geantwortet hat. */
+    private const RETRY_TIMEOUT = 5;
     private const UNVERIFIABLE_STATUS = [401, 402, 403, 407, 423, 429, 451, 999];
 
-    /** @var \Closure(string $method, string $url): array{status: int, headers?: array<string, string>, error?: string} */
+    /** @var \Closure(string $method, string $url, int $timeout): array{status: int, headers?: array<string, string>, error?: string} */
     private \Closure $request;
 
-    /** @param (\Closure(string, string): array{status: int, headers?: array<string, string>, error?: string})|null $request für Tests */
+    /** @param (\Closure(string, string, int): array{status: int, headers?: array<string, string>, error?: string})|null $request für Tests */
     public function __construct(?\Closure $request = null)
     {
-        $this->request = $request ?? static fn (string $method, string $url): array => $method === 'HEAD'
-            ? Client::getInstance()->head($url, self::options())
-            : Client::getInstance()->get($url, self::options());
+        $this->request = $request ?? static fn (string $method, string $url, int $timeout = self::TIMEOUT): array => $method === 'HEAD'
+            ? Client::getInstance()->head($url, self::options($timeout))
+            : Client::getInstance()->get($url, self::options($timeout));
     }
 
     /** @return array{result: string, http: int, reason: string, final: string, moved: bool} */
@@ -45,10 +48,11 @@ final class ExternalLinkProbe
         $moved = true;
         $status = 0;
         for ($hop = 0; $hop <= self::MAX_HOPS; $hop++) {
-            $response = ($this->request)('HEAD', $current);
+            $response = ($this->request)('HEAD', $current, self::TIMEOUT);
             $status = (int) $response['status'];
-            if ($status >= 400) {
-                $response = ($this->request)('GET', $current);
+            $silent = $status === 0 && self::connectionStood((string) ($response['error'] ?? ''));
+            if ($status >= 400 || $silent) {
+                $response = ($this->request)('GET', $current, $silent ? self::RETRY_TIMEOUT : self::TIMEOUT);
                 $status = (int) $response['status'];
             }
             if ($status === 0) {
@@ -79,16 +83,25 @@ final class ExternalLinkProbe
     }
 
     /** @return array<string, mixed> */
-    private static function options(): array
+    private static function options(int $timeout): array
     {
         return [
             'userAgent' => 'Mozilla/5.0 (compatible; 365CMS-LinkChecker/1.0)',
             'headers' => ['Accept: text/html,application/xhtml+xml,*/*;q=0.8', 'Range: bytes=0-2047'],
-            'timeout' => 8,
+            'timeout' => $timeout,
             'connectTimeout' => 4,
             // Größere Antworten bricht der Client ab; der Status liegt dann schon vor.
             'maxBytes' => 65536,
         ];
+    }
+
+    /**
+     * Die Verbindung stand, nur die Antwort auf `HEAD` blieb aus (4.5.1). Dann lohnt `GET`. Bei allem anderen (Server nicht
+     * erreichbar, Name, Zertifikat, gesperrte Adresse) kostet ein zweiter Versuch nur Zeit.
+     */
+    private static function connectionStood(string $error): bool
+    {
+        return preg_match('/operation timed out.*bytes received|empty reply|(?:recv failure|ssl_read).*reset|stream \d+ was (?:not )?closed|transfer closed/i', $error) === 1;
     }
 
     /** @return array{result: string, http: int, reason: string, final: string, moved: bool} */

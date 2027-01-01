@@ -2697,6 +2697,8 @@ class PostsModule
                 );
                 $redirectDetails = $this->createLocalizedTaxonomyArchiveRedirects('category', $previousSlug, $slug, $previousSlugEn, $slugEn);
                 $this->clearContentCacheIfEnabled('post_category_update', $id);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', 'category', $id);
+
                 return [
                     'success' => true,
                     'message' => $redirectDetails !== [] ? 'Kategorie aktualisiert. Archiv-Weiterleitungen wurden geprüft.' : 'Kategorie aktualisiert.',
@@ -2707,7 +2709,10 @@ class PostsModule
                     "INSERT INTO {$this->prefix}post_categories (name, slug, slug_en, description, parent_id, replacement_category_id) VALUES (?, ?, ?, ?, ?, ?)",
                     [$name, $slug, $slugEn !== '' ? $slugEn : null, $description !== '' ? $description : null, $parentId > 0 ? $parentId : null, $replacementCategoryId > 0 ? $replacementCategoryId : null]
                 );
-                $this->clearContentCacheIfEnabled('post_category_create', (int) $this->db->lastInsertId());
+                $newId = (int) $this->db->lastInsertId();
+                $this->clearContentCacheIfEnabled('post_category_create', $newId);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', 'category', $newId);
+
                 return ['success' => true, 'message' => 'Kategorie erstellt.'];
             }
         } catch (\Throwable $e) {
@@ -2925,6 +2930,9 @@ class PostsModule
             if ($existingIds !== []) {
                 $this->clearContentCacheIfEnabled('post_category_bulk_delete', (int) $existingIds[0]);
             }
+            foreach ($existingIds as $categoryId) {
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_term_deleted', 'category', (int) $categoryId);
+            }
 
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
@@ -3003,6 +3011,7 @@ class PostsModule
             \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('category', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_category_delete', $id);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_term_deleted', 'category', $id);
             }
 
             return ['success' => true, 'message' => 'Kategorie gelöscht.'];
@@ -3172,6 +3181,7 @@ class PostsModule
                 $redirectDetails = $this->createLocalizedTaxonomyArchiveRedirects('tag', $previousSlug, $slug, $previousSlugEn, $slugEn);
 
                 $this->clearContentCacheIfEnabled('post_tag_update', $id);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', 'tag', $id);
 
                 return [
                     'success' => true,
@@ -3185,7 +3195,9 @@ class PostsModule
                 [$name, $slug, $slugEn !== '' ? $slugEn : null, $description !== '' ? $description : null]
             );
 
-            $this->clearContentCacheIfEnabled('post_tag_create', (int) $this->db->lastInsertId());
+            $newId = (int) $this->db->lastInsertId();
+            $this->clearContentCacheIfEnabled('post_tag_create', $newId);
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_term_save', 'tag', $newId);
 
             return ['success' => true, 'message' => 'Tag erstellt.'];
         } catch (\Throwable $e) {
@@ -3255,6 +3267,7 @@ class PostsModule
             \CMS\Services\Content\Translation\TermTranslationService::getInstance()->delete('tag', $id);
             if ($clearCache) {
                 $this->clearContentCacheIfEnabled('post_tag_delete', $id);
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_term_deleted', 'tag', $id);
             }
 
             return ['success' => true, 'message' => 'Tag gelöscht.'];
@@ -3326,6 +3339,9 @@ class PostsModule
 
             if ($existingIds !== []) {
                 $this->clearContentCacheIfEnabled('post_tag_bulk_delete', (int) $existingIds[0]);
+            }
+            foreach ($existingIds as $tagId) {
+                \CMS\Services\FeatureHooks\SaveHooks::fire('cms_term_deleted', 'tag', (int) $tagId);
             }
 
             AuditLogger::instance()->log(

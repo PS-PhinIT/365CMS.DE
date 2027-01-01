@@ -60,7 +60,7 @@ final class LandingRepository
                     "UPDATE {$this->db->getPrefix()}landing_sections SET data = ?, updated_at = NOW() WHERE id = ?",
                     [$json, (int)($existing['id'] ?? 0)]
                 );
-                SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+                $this->changed();
 
                 return true;
             } catch (\Throwable) {
@@ -73,7 +73,7 @@ final class LandingRepository
                 "INSERT INTO {$this->db->getPrefix()}landing_sections (type, data, sort_order, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())",
                 [$type, $json, $sortOrder]
             );
-            SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+            $this->changed();
 
             return true;
         } catch (\Throwable) {
@@ -122,7 +122,7 @@ final class LandingRepository
                     "UPDATE {$this->db->getPrefix()}landing_sections SET data = ?, sort_order = ?, updated_at = NOW() WHERE id = ? AND type = 'feature'",
                     [$json, $sortOrder, $id]
                 );
-                SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+                $this->changed();
 
                 return $id;
             } catch (\Throwable) {
@@ -135,7 +135,7 @@ final class LandingRepository
                 "INSERT INTO {$this->db->getPrefix()}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('feature', ?, ?, NOW(), NOW())",
                 [$json, $sortOrder]
             );
-            SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+            $this->changed();
 
             return $this->db->insert_id();
         } catch (\Throwable) {
@@ -152,7 +152,7 @@ final class LandingRepository
                 "DELETE FROM {$this->db->getPrefix()}landing_sections WHERE id = ? AND type = 'feature'",
                 [$id]
             );
-            SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+            $this->changed();
 
             return $statement->rowCount() > 0;
         } catch (\Throwable) {
@@ -164,9 +164,15 @@ final class LandingRepository
     {
         try {
             $this->db->execute("DELETE FROM {$this->db->getPrefix()}landing_sections WHERE type = 'feature'");
-            SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+            $this->changed();
         } catch (\Throwable) {
         }
+    }
+
+    private function changed(): void
+    {
+        SiteReferenceExtractor::refreshLater(SiteReferenceExtractor::LANDING);
+        \CMS\Services\FeatureHooks\SaveHooks::fire('cms_landing_changed');
     }
 
     private function hasFeature(int $id): bool

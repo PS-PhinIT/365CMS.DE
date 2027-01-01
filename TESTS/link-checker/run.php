@@ -62,7 +62,7 @@ T::run('Adressen zerlegen', static function (): void {
         $target = LinkTarget::parse($raw, static fn (string $host): bool => $host === 'hub.example');
         T::same([$kind, $url], [$target?->kind, $target?->url], $raw);
     }
-    foreach (['', '#oben', 'mailto:a@example.test', 'tel:+49', 'javascript:alert(1)', 'data:text/html,x', 'relativ.html', '[kontakt]', 'https://', '/{{slug}}', '/' . str_repeat('a', 2001)] as $raw) {
+    foreach (['', '#oben', 'mailto:a@example.test', 'tel:+49', 'javascript:alert(1)', 'data:text/html,x', '[kontakt]', 'https://', '/{{slug}}', '/' . str_repeat('a', 2001)] as $raw) {
         T::same(null, LinkTarget::parse($raw), 'kein Ziel: ' . substr($raw, 0, 30));
     }
     T::check(LinkTarget::parse('https://a.example/x#1')?->hash() === LinkTarget::parse('https://a.example/x#2')?->hash(), 'Anker trennt keine Ziele');
@@ -229,7 +229,7 @@ T::run('Ohne Berechtigung und vor der ersten Prüfung', static function () use (
     $jar = (string) $site->login('leser', 'Leser-Passwort-123!');
     T::check($site->request($url, $jar)['status'] !== 200, 'Mitglieder sehen die Seite nicht');
     $response = $site->request($url, $admin, ['action' => 'run_link_check', 'csrf_token' => 'falsch']);
-    T::same(0, (int) $pdo->query('SELECT COUNT(*) FROM cms_link_targets')->fetchColumn(), 'falsches Token startet nichts', $response['status']);
+    T::same(0, (int) $pdo->query("SELECT COUNT(*) FROM cms_link_usages WHERE source_type <> 'menu_item'")->fetchColumn(), 'falsches Token startet nichts', $response['status']);
     T::check(str_contains($site->request($url, $admin)['body'], 'Noch keine vollständige Prüfung'), 'Hinweis vor der ersten Prüfung');
     T::check(str_contains($send('delete_everything'), 'unzulässige Aktion'), 'fremde Aktion abgelehnt');
 });
@@ -242,7 +242,7 @@ T::run('Befund = Wirklichkeit', static function () use ($site, $send, $paths, $t
     foreach ($paths as $path) {
         $http = $site->request($path)['status'];
         $row = $target($path);
-        T::same($http < 400 ? 'ok' : 'broken', $row['status'] ?? 'fehlt', $path . ' (HTTP ' . $http . ')', $row['reason'] ?? null);
+        T::same(['/umzug' => 'redirect', '/category/technik' => 'mismatch', '/blog/bilingual' => 'mismatch'][$path] ?? ($http < 400 ? 'ok' : 'broken'), $row['status'] ?? 'fehlt', $path . ' (HTTP ' . $http . ')', $row['reason'] ?? null);
     }
     T::same('Ist noch ein Entwurf', $target('/blog/beitrag-entwurf')['reason'] ?? '', 'Grund: Entwurf');
     T::same('Erst zu einem späteren Termin veröffentlicht', $target('/blog/beitrag-geplant')['reason'] ?? '', 'Grund: geplant');
@@ -330,7 +330,7 @@ T::run('Ersetzen mit Vorschau und Revision', static function () use ($site, $pdo
     T::same([['menu_item', (string) $menu]], array_map(static fn (array $usage): array => array_map('strval', $usage), $pdo->query("SELECT source_type, source_id FROM cms_link_usages WHERE target_id = {$id}")->fetchAll(\PDO::FETCH_NUM)), 'nur der Menüpunkt bleibt als Fundstelle');
 
     T::check(str_contains($send('redirect_link', ['target_id' => $id, 'new_url' => '/seite-da']), 'alert-success'), 'Weiterleitung angelegt');
-    T::same('ok', $target('/alte-seite')['status'], 'mit Weiterleitung erreichbar');
+    T::same('redirect', $target('/alte-seite')['status'], 'mit Weiterleitung erreichbar, aber veraltet');
     T::same(301, $site->request('/alte-seite')['status'], 'Weiterleitung wirkt');
     T::check(str_contains($send('redirect_link', ['target_id' => (int) $target('/uploads/2026/weg.pdf')['id'], 'new_url' => '/seite-da']), 'nur von einer Seite'), 'keine Weiterleitung für Dateien');
 });

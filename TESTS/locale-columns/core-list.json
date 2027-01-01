@@ -56,7 +56,6 @@
     "core/Services/Knowledgebase/Repository/EntryRepository.php": 8,
     "core/Services/Knowledgebase/Support/RequestInspector.php": 1,
     "core/Services/Legal/AccessibilityStatementService.php": 3,
-    "core/Services/Links/InternalLinkResolver.php": 8,
     "core/Services/Links/LinkReplacer.php": 2,
     "core/Services/Links/LinkSources.php": 5,
     "core/Services/Media/MediaReferenceRewriter.php": 12,

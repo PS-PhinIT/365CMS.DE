@@ -12,6 +12,7 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\SiteTable\SiteTableSql;
 
 class HubSitesModule
 {
@@ -101,7 +102,7 @@ class HubSitesModule
             $params[] = '%' . \cms_escape_like($search) . '%';
         }
 
-        $scope = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL{$where}";
+        $scope = SiteTableSql::IS_HUB . " AND trashed_at IS NULL{$where}";
         $total = (int) ($this->db->get_var("SELECT COUNT(*) FROM {$this->prefix}site_tables WHERE {$scope}", $params) ?? 0);
         $paging = \CMS\Http\ListPagination::resolve(
             $total,
@@ -111,7 +112,7 @@ class HubSitesModule
 
         $rows = $this->db->get_results(
             "SELECT id, table_name, description, {$selectSlug} rows_json, settings_json,
-                    JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) AS hub_slug,
+                    " . SiteTableSql::setting('hub_slug') . " AS hub_slug,
                     created_at, updated_at
              FROM {$this->prefix}site_tables
              WHERE {$scope}
@@ -467,6 +468,7 @@ class HubSitesModule
         try {
             $this->db->execute("DELETE FROM {$this->prefix}site_tables WHERE id = ?", [$id]);
             \CMS\Services\Content\Translation\HubTranslationService::getInstance()->delete($id);
+            \CMS\Services\FeatureHooks\SaveHooks::fire('hub_deleted', $id);
             $this->resetHubDomainAssignmentsCache();
             \CMS\Services\SiteTable\SiteTableRepository::forgetHubDomainMap($this->db);
             return ['success' => true, 'message' => 'Routing / Hub Site gelöscht.'];
@@ -527,6 +529,7 @@ class HubSitesModule
 
             $newId = (int) $this->db->insert_id();
             \CMS\Services\Content\Translation\HubTranslationService::getInstance()->copy($id, $newId);
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_hub_save', $newId, $settings, \CMS\Json::decodeArray($data['rows_json'] ?? null, []), []);
 
             return ['success' => true, 'id' => $newId, 'slug' => (string)$settings['hub_slug'], 'message' => 'Routing / Hub Site dupliziert.'];
         } catch (\Throwable $e) {
@@ -675,8 +678,8 @@ class HubSitesModule
                 // table_slug ist über Tabellen und Hub-Sites gemeinsam eindeutig (4.4.6): Auch eine Tabelle belegt den Slug.
                 $sql = "SELECT id
                                 FROM {$this->prefix}site_tables
-                                WHERE ((COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'
-                                    AND JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.hub_slug')) = ?)" . ($this->hasTableSlugColumn() ? ' OR table_slug = ?' : '') . ')';
+                                WHERE ((" . SiteTableSql::IS_HUB . "
+                                    AND " . SiteTableSql::setting('hub_slug') . " = ?)" . ($this->hasTableSlugColumn() ? ' OR table_slug = ?' : '') . ')';
                 $params = $this->hasTableSlugColumn() ? [$slug, $slug] : [$slug];
 
         if ($excludeId !== null) {
@@ -1044,7 +1047,7 @@ class HubSitesModule
         $rows = $this->db->get_results(
             "SELECT id, settings_json
              FROM {$this->prefix}site_tables
-             WHERE COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub' AND trashed_at IS NULL",
+             WHERE " . SiteTableSql::IS_HUB . " AND trashed_at IS NULL",
             []
         ) ?: [];
 

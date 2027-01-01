@@ -22,6 +22,7 @@ use CMS\Json;
 use CMS\Logger;
 use CMS\Services\ContentTypes\TrashItem;
 use CMS\Services\ContentTypes\TrashResult;
+use CMS\Services\SiteTable\SiteTableSql;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -33,7 +34,7 @@ final class HubSiteTrashProvider implements TrashableProvider
 
     public const DELETED_HOOK = 'hub_deleted';
 
-    private const HUB_WHERE = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.settings_json, '$.content_mode')), 'table') = 'hub'";
+    private const HUB_WHERE = SiteTableSql::IS_HUB;
 
     private const SLUG_MAX_LENGTH = 191;
 
@@ -356,7 +357,7 @@ final class HubSiteTrashProvider implements TrashableProvider
         $hubTaken = $this->db->get_var(
             "SELECT s.id FROM {$this->prefix}site_tables s
              WHERE s.id <> ?
-               AND (s.table_slug = ? OR (" . self::HUB_WHERE . " AND JSON_UNQUOTE(JSON_EXTRACT(s.settings_json, '$.hub_slug')) = ?))
+               AND (s.table_slug = ? OR (" . self::HUB_WHERE . " AND " . SiteTableSql::setting('hub_slug', 's') . " = ?))
              LIMIT 1",
             [$ignoreId, $slug, $slug]
         );

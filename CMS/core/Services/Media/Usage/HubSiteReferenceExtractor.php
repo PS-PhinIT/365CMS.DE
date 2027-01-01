@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
  */
 final class HubSiteReferenceExtractor implements MediaReferenceExtractor
 {
-    private const HUB_CONDITION = "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(settings_json, '$.content_mode')), 'table') = 'hub'";
+    private const HUB_CONDITION = \CMS\Services\SiteTable\SiteTableSql::IS_HUB;
 
     public function contentType(): string
     {

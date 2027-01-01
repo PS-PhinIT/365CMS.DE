@@ -5,6 +5,14 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.5.1 (in Arbeit)
+
+Beispieldaten. Der Broken Link Checker nennt zu fehlerhaften Adressen einen Vorschlag und zeigt, wie weit der Durchgang ist.
+
+| Defekte Links mit Vorschlag | Vorschlag ansehen und ersetzen | Abweichende Adressen | Stand des Durchgangs |
+|:---:|:---:|:---:|:---:|
+| ![Liste defekter Links mit Befund, Vorschlag und Fundstelle](365CMS-Broken-Link-Checker_1.png) | ![Link ändern mit eingetragenem Vorschlag](365CMS-Broken-Link-Checker_2.png) | ![Link mit früherem Archivpfad und richtiger Adresse](365CMS-Broken-Link-Checker_3.png) | ![Letzter Durchgang mit geprüften Inhalten je Quelle](365CMS-Broken-Link-Checker_4.png) |
+
 ## 4.5.0 (31.12.2026)
 
 Beispieldaten. Für den Block-Editor lassen sich Vorgaben für neue Links und Blöcke hinterlegen; neue Links stehen auf „Folgen“.

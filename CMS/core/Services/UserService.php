@@ -334,7 +334,8 @@ class UserService {
         if (isset($update_data['role'])) {
             self::announceRoleChange($user_id, (string) ($user->role ?? ''), (string) $update_data['role'], self::ROLE_SOURCE_ADMIN_UPDATE);
         }
-        
+        FeatureHooks\SaveHooks::fire('cms_after_profile_save', $user_id);
+
         return true;
     }
 
@@ -470,6 +471,7 @@ class UserService {
             }
             
             $this->logAction('user_deactivated', $user_id);
+            FeatureHooks\SaveHooks::fire('cms_after_profile_save', $user_id);
         }
         
         return true;

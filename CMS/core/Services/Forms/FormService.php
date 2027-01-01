@@ -324,6 +324,9 @@ final class FormService
         ], ['id' => $id]);
         unset($this->cache[$id]);
         FormCases::sync();
+        if ($ok !== false) {
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_form_save', $id);
+        }
 
         return $ok !== false;
     }
@@ -344,6 +347,9 @@ final class FormService
         ], ['id' => $id]);
         unset($this->cache[$id]);
         FormCases::sync();
+        if ($ok !== false) {
+            \CMS\Services\FeatureHooks\SaveHooks::fire('cms_after_form_save', $id);
+        }
 
         return $ok !== false;
     }

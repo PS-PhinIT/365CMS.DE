@@ -1397,7 +1397,12 @@ final class SeoSuiteModule
 		]);
 		\CMS\Services\OptionStore::getInstance()->flush();
 
-		return ['success' => true, 'message' => 'Einstellungen der Link-Prüfung gespeichert.'];
+		$message = 'Einstellungen der Link-Prüfung gespeichert.';
+
+		// Fremde Adressen ruft nur der tägliche Lauf ab; ohne ihn bliebe der zweite Haken wirkungslos (4.5.1).
+		return !empty($post['external']) && empty($post['enabled'])
+			? ['success' => true, 'type' => 'warning', 'message' => $message . ' Fremde Adressen werden erst abgerufen, wenn auch „Links täglich im Hintergrund prüfen“ eingeschaltet ist.']
+			: ['success' => true, 'message' => $message];
 	}
 
 	/** Weiterleitung von einem defekten eigenen Pfad auf die neue Adresse. */
@@ -1408,6 +1413,10 @@ final class SeoSuiteModule
 		$newUrl = LinkReplacer::cleanUrl($post['new_url'] ?? '');
 		if ($target === null || $target['kind'] !== LinkTarget::INTERNAL) {
 			return ['success' => false, 'error' => 'Eine Weiterleitung geht nur von einer Seite dieser Website aus.'];
+		}
+		// Regeln vergleichen nur den Pfad: Aus `/blog?page=99` würde eine Weiterleitung für das ganze Archiv (4.5.1).
+		if (str_contains((string)$target['url'], '?')) {
+			return ['success' => false, 'error' => 'Eine einzelne Archivseite lässt sich nicht weiterleiten, die Regel träfe das ganze Archiv. Bitte ändere den Link.'];
 		}
 		if ($newUrl === '') {
 			return ['success' => false, 'error' => 'Bitte eine vollständige Adresse mit https:// oder einen Pfad dieser Website angeben.'];
@@ -1432,7 +1441,7 @@ final class SeoSuiteModule
 	 */
 	private function getBrokenLinksData(array $query): array
 	{
-		$filters = [LinkCheckService::BROKEN, LinkCheckService::SUSPECT, LinkCheckService::REDIRECT, LinkCheckService::UNVERIFIABLE, LinkCheckService::OK, LinkCheckService::NEW, 'ignored'];
+		$filters = [LinkCheckService::BROKEN, LinkCheckService::SUSPECT, LinkCheckService::REDIRECT, LinkCheckService::MISMATCH, LinkCheckService::UNVERIFIABLE, LinkCheckService::OK, LinkCheckService::NEW, 'ignored'];
 		$filter = is_string($query['status'] ?? null) && in_array($query['status'], $filters, true) ? $query['status'] : LinkCheckService::BROKEN;
 		$data = ['available' => false, 'enabled' => LinkCheckService::isEnabled(), 'external' => LinkCheckService::isExternalEnabled(), 'filter' => $filter];
 		try {
@@ -1443,6 +1452,8 @@ final class SeoSuiteModule
 				'available' => true,
 				'counts' => $counts,
 				'state' => $links->state(),
+				'open' => $links->openCounts(),
+				'not_found' => $this->openNotFoundCount(),
 				'pagination' => $pagination,
 				'findings' => $links->findings($filter, $pagination['offset'], $pagination['per_page']),
 			] + $data;
@@ -1465,6 +1476,26 @@ final class SeoSuiteModule
 		}
 
 		return $data;
+	}
+
+	/** Adressen aus dem 404-Monitor ohne aktive Weiterleitung (4.5.1); 0, wenn der Monitor aus ist oder die Tabelle fehlt. */
+	private function openNotFoundCount(): int
+	{
+		try {
+			if (!\CMS\Services\CoreModuleService::getInstance()->isAdminPageEnabled('not-found-monitor')) {
+				return 0;
+			}
+			$db = \CMS\Database::instance();
+			$prefix = $db->getPrefix();
+
+			return (int)$db->get_var(
+				"SELECT COUNT(*) FROM {$prefix}not_found_logs l WHERE NOT EXISTS (
+					SELECT 1 FROM {$prefix}redirect_rules r WHERE r.source_path = l.request_path AND r.is_active = 1 AND r.site_scope IN ('', CONCAT('host:', l.request_host))
+				)"
+			);
+		} catch (\Throwable) {
+			return 0;
+		}
 	}
 
 	/** 4.4.2 (V50-39): Inhalte ohne eingehenden Link; `find=art:id` sucht passende Stellen in anderen Texten. */

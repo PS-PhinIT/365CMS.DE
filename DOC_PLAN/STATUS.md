@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2026-12-31 | **Letzter Stand auf `main`:** 4.5.0 | **Paket:** 4.5.0 (Schema v31) | **Als Nächstes:** 4.5.1
+> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.0 | **Paket:** 4.5.0 (Schema v31) | **Als Nächstes:** 4.5.1
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -149,8 +149,9 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] Abschluss-Audit 4.5.0, Läufe Z1 bis Z9: kein kritischer oder hoher Fund, alle mittleren behoben ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-450), 31.12.2026).
 - [x] **4.5.0 ausgeliefert** (31.12.2026, Schema v31, unsigniert), Abnahme Z10 im [Protokoll](v4/4.5-AUDIT.md#stufe-450).
 - [ ] 4.5.1: kleine Funde aus dem Audit zu 4.5.0 (Z2-01, Z2-02, Z2-05, Z3-01, Z3-02, Z5-01, Z5-06).
-- [ ] 4.5.1: Broken Link Checker instand setzen, Archivseiten aufnehmen, interne Links auf fehlerhafte Slugs prüfen (V45-LINK, 31.12.2026). Fehlersuche erst nach dem Release von 4.5.0.
-- [ ] Nach dem Release von 4.5.0: Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Menülink auf englischen Übersichtsseiten einer Website mit eigenem Theme. Der Kern und das Standard-Theme sind korrigiert; mit dem eigenen Theme ließ es sich in einer Testinstallation bisher nicht nachstellen.
+- [x] 4.5.1: Broken Link Checker instand setzen, Archivseiten aufnehmen, interne Links auf fehlerhafte Slugs prüfen (V45-LINK, 01.01.2027).
+- [ ] Broken Link Checker: Forum als Quelle und Ziel aufnehmen (später).
+- [x] Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Seite für Menülinks auf englischen Übersichtsseiten: Der Kern ist seit 4.5.0 korrigiert. Nachmessung am 01.01.2027 mit eigenem Theme und Plugins auf Blog, Startseite, Schlagwort, Seite, Suche und Downloads: keine Abfrage je Menülink. Auch mit 4.4.6 ließ es sich dort nicht nachstellen.
 - [ ] Vor dem Bau von 4.5.4 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
 - [ ] 4.5: Redaktion und Zusammenarbeit, danach öffentliche Upload-Seite, Bilder für Downloads und Abgleich mit GitHub.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
