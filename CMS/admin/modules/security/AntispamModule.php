@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 
 class AntispamModule
 {
@@ -72,6 +73,7 @@ class AntispamModule
 
         return [
             'blacklist' => array_map(fn($b) => (array)$b, $blacklist),
+            'bulk'      => self::bulkAction(),
             'settings'  => $settings,
             'stats'     => [
                 'spam_comments' => $spamCount,
@@ -225,6 +227,30 @@ class AntispamModule
 
             return ['success' => false, 'error' => 'Blacklist-Eintrag konnte nicht gelöscht werden.'];
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Blacklist. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('antispamBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Blacklist-Eintrag gelöscht.', '%d Blacklist-Einträge gelöscht.'], 'danger' => true,
+                'question' => ['Einen Blacklist-Eintrag löschen?', '%d Blacklist-Einträge löschen?'],
+                'warning' => 'Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $entries = array_column(array_map(static fn (object $row): array => (array)$row, $this->db->get_results("SELECT id, value FROM {$this->prefix}spam_blacklist") ?: []), 'value', 'id');
+
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => isset($entries[$id])
+            ? $this->deleteBlacklist((int)$id)
+            : ['success' => false, 'error' => 'Diesen Eintrag gibt es nicht mehr.'], [
+                'name' => static fn (string $id): string => (string)($entries[$id] ?? ''),
+            ]);
     }
 
     /**

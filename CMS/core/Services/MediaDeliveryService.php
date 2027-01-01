@@ -228,6 +228,14 @@ final class MediaDeliveryService
         // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- Pfad per realpath auf das Upload-Verzeichnis begrenzt (resolveAbsolutePath)
         $lastModified = filemtime($absolutePath) ?: time();
 
+        // Öffentliche Rasterbilder dürfen fremde Websites laden (Newsletter, Webmail, sandboxed
+        // Mail-Vorschau im Admin); gleiche Regel wie CMS/.htaccess für uploads/. Private Dateien,
+        // Anhänge und alle übrigen Typen behalten `same-site` aus dem Core. Vor der 304-Antwort (4.5.1): Der Browser
+        // übernimmt deren Header und sperrte das Bild sonst nach der ersten Nachfrage.
+        if ($inline && !$this->isPrivateMemberPath($relativePath) && !headers_sent()) {
+            header('Cross-Origin-Resource-Policy: cross-origin', true);
+        }
+
         if ($isPublicCacheProfile && !headers_sent()) {
             header_remove('Vary');
             header('Vary: Accept-Encoding');
@@ -267,12 +275,6 @@ final class MediaDeliveryService
                 header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $lastModified) . ' GMT');
             }
             header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . $this->buildSafeFilename($filename) . '"');
-            // Öffentliche Rasterbilder dürfen fremde Websites laden (Newsletter, Webmail, sandboxed
-            // Mail-Vorschau im Admin); gleiche Regel wie CMS/.htaccess für uploads/. Private Dateien,
-            // Anhänge und alle übrigen Typen behalten `same-site` aus dem Core.
-            if ($inline && !$this->isPrivateMemberPath($relativePath)) {
-                header('Cross-Origin-Resource-Policy: cross-origin', true);
-            }
 
             if ($isPartial) {
                 header('Content-Range: bytes ' . $rangeStart . '-' . $rangeEnd . '/' . $filesize);

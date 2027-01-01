@@ -255,7 +255,8 @@ T::run('Audit 4.3.6 UPD-01: Core-Update lässt fremde Einträge im CMS-Root steh
         '.htaccess' => $customHtaccess,
         'index.php' => 'alt-index',
         'obsolete.php' => 'entfällt',
-        'media-proxy.php' => 'bis 4.0 ausgeliefert',
+        'media-proxy.php' => 'eigenes Skript',
+        'update.json' => '{"slug":"365cms-core","type":"core","version":"4.3.5"}',
         'core/Version.php' => '4.3.5',
         'core/core-root-entries.json' => swapTestManifest(['.htaccess', 'index.php', 'obsolete.php', 'core']),
         'uploads/2026/12/bild.jpg' => 'bild',
@@ -275,7 +276,8 @@ T::run('Audit 4.3.6 UPD-01: Core-Update lässt fremde Einträge im CMS-Root steh
         T::same($content, $after[$path] ?? null, $path . ' bleibt erhalten');
     }
     T::check(!isset($after['obsolete.php']), 'obsolete.php (im Manifest der installierten Version) wird weiterhin entfernt');
-    T::check(!isset($after['media-proxy.php']), 'früher ausgelieferte Core-Datei (eingebauter Rückfall) wird entfernt');
+    T::check(!isset($after['update.json']), 'update.json des Cores (früher ausgeliefert, am Inhalt erkannt) wird entfernt');
+    T::same('eigenes Skript', $after['media-proxy.php'] ?? null, '4.5.1: Datei ohne Beleg für die Herkunft bleibt stehen');
     T::same('4.3.6', $after['core/Version.php'] ?? null, 'Core ersetzt');
     T::same("RewriteEngine On\nRewriteBase /\n", $after['.htaccess'] ?? null, '.htaccess aus dem Paket ist aktiv');
     $backups = array_values(array_filter(array_keys($after), static fn (string $path): bool => str_starts_with($path, '.htaccess.bak-')));

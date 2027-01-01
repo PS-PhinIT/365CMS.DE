@@ -178,6 +178,10 @@ function cms_get_default_role_definitions(): array {
                 // Audit 4.3.6 (ACCESS-06, F8-10): Rechnungen anlegen, stornieren, erneut senden. „admin“ hat es ohnehin implizit;
                 // anderen Rollen wird es nicht automatisch erteilt (`invoices.view` bleibt lesend).
                 'invoices.manage' => true,
+                // 4.5.1: Arbeitsseite „Freigaben und Aufgaben“, Release-Pakete, Notfallfreigabe.
+                'content.review' => true,
+                'content.releases' => true,
+                'content.approve_emergency' => true,
             ],
         ],
         'editor' => [
@@ -218,6 +222,9 @@ function cms_get_default_role_definitions(): array {
                 'upload_downloads' => true,
                 'view_form_submissions' => true,
                 'blocks.reusable' => true,
+                // 4.5.1: ohne Notfallfreigabe (`content.approve_emergency`).
+                'content.review' => true,
+                'content.releases' => true,
                 'community.view' => true,
                 'community.participate' => true,
             ],

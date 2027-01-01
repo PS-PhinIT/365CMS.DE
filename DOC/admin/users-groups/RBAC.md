@@ -1,13 +1,13 @@
 # 365CMS Projektdokumentation | Admin: Rollen & Rechte (RBAC)
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0, Schema v31 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1, Schema v32 | **Rolle:** `moderator` (Community-Systemrolle) | **Status:** Stable
 > **Route:** `/admin/roles` (Alt-Route `/admin/rbac` leitet um) | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_roles`
 
 ## English (summary)
 
 Roles and capabilities are managed at `/admin/roles` (`CMS/admin/roles.php` → `CMS/admin/modules/users/RolesModule.php` → `CMS/admin/views/users/roles.php`). Default role definitions live in `CMS/includes/functions/roles.php` (`cms_get_default_role_definitions()`); overrides are stored in `cms_role_permissions`. `Auth::hasCapability()` grants every capability to role `admin`; other roles are resolved via `cms_load_role_capabilities()`.
 
-**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks, API integrations), which the role `moderator` cannot open. Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
+**Important:** the admin area itself requires role `admin` (`Auth::isAdmin()` in `AdminRouter`). Capabilities of other roles therefore apply to the member area, the API, plugins and frontend features, not to `/admin`; the only exception are the few pages listed in `DelegatedAdminAccess::PAGES` (payments, invoices, reusable blocks, webhooks, API integrations, since 4.5.1 approvals and tasks and release packages), which the role `moderator` cannot open. Since 4.3.6 `invoices.view` is read-only; creating, cancelling and re-sending invoices needs `invoices.manage`, the invoice settings need `manage_settings`.
 
 The AI capabilities `use_ai_translation`, `use_ai_rewrite` and `use_ai_summary` take effect for non-admin roles once an administrator sets a daily quota for the role under *AI settings* (since 4.4.3); `use_ai_seo_meta` still takes effect for admins only.
 
@@ -18,7 +18,7 @@ The AI capabilities `use_ai_translation`, `use_ai_rewrite` and `use_ai_summary` 
 | Rolle | Anzeigename | Kernrechte (Standard) |
 |---|---|---|
 | `admin` | Administrator | **alle** Capabilities (fest in `Auth::hasCapability()`) |
-| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*` (nur mit Kontingent, siehe unten), `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten) und `blocks.reusable` |
+| `editor` | Editor | `manage_pages`, `edit_all_posts`, `delete_all_posts`, `manage_media`, alle `pages.*`/`posts.*`/`media.*`, `use_ai_*` (nur mit Kontingent, siehe unten), `comments.*`, zusätzlich `manage_trash`, `view_editorial_calendar`, `manage_translations`, `upload_downloads`, `view_form_submissions`, `posts.publish`, `pages.publish` (Veröffentlichungsrecht, siehe unten), `blocks.reusable` sowie `content.review` und `content.releases` (seit 4.5.1) |
 | `author` | Autor | `edit_own_posts`, `pages.view/create/edit`, `posts.view/create/edit`, `media.view/upload`, `comments.view`, `posts.publish` |
 | `member` | Mitglied | `read`, `edit_profile`, `view_content`, `*.view`, `community.view`, `community.participate` |
 | `moderator` | Moderator (seit 4.2.0, Systemrolle) | wie `member`, zusätzlich `community.moderate`; kein Zugang zu `/admin` |
@@ -45,6 +45,7 @@ Alle Rollen besitzen `read`, `edit_profile` und `view_content`. Der Alias `admin
 | Downloads | `manage_downloads`, `upload_downloads`, `view_download_stats` |
 | System & Werkzeuge | `manage_search_index`, `manage_feeds`, `manage_admin_menu` (Sidebar-Editor, [../ADMIN-MENU.md](../ADMIN-MENU.md)) |
 | Wissensdatenbank, Newsletter | `manage_knowledgebase`, `manage_newsletter` |
+| Freigaben und Pakete (seit 4.5.1) | `content.review`: Arbeitsseite „Freigaben und Aufgaben“ öffnen, sichtbar sind nur Inhalte, die das Konto bearbeiten oder freigeben darf; `content.releases`: Release-Pakete anlegen, planen, veröffentlichen und zurücknehmen, das Recht am einzelnen Inhalt gilt zusätzlich; `content.approve_emergency`: offene Freigabestufen mit Begründung überspringen. Standard: Admin alle drei, Editor ohne Notfallfreigabe |
 | Bausteine | `blocks.reusable`: *EditorJS Block Vorlagen* verwalten (`/admin/reusable-blocks`) und im Editor einfügen; Standard: Editor (Admin immer) |
 | Identität | `security.sso`: Tab *Einstellungen → SSO* (Microsoft Entra ID, [../security/SSO-ENTRA.md](../security/SSO-ENTRA.md)); Admin über die Rolle, weitere Rollen nur per Matrix |
 | Backups | `backups.offsite`: *Backup-Einstellungen* mit S3-Offsite-Ziel ([../system-settings/BACKUP.md](../system-settings/BACKUP.md)) |
@@ -64,7 +65,7 @@ Capability-Namen werden normalisiert (Kleinschreibung, `/`, `\` und `:` werden z
 |---|---|
 | `save_permissions` | geänderte Rechte speichern → `cms_role_permissions (role, capability, granted)`. Seit 4.4.6 sendet die Seite nur die Änderungen; Rechte anderer, inzwischen angelegter Rollen bleiben unberührt. Ohne JavaScript kommt die ganze Matrix; kürzt PHP sie (`max_input_vars`), wird sie abgelehnt statt lückenhaft gespeichert |
 | `reset_permissions` | schreibt die Standardrechte der Rollen (`getDefaultPermissions()`) als ausdrückliche Zeilen (`granted` 0/1) neu; weicht in Einzelfällen von den Code-Standards in `roles.php` ab |
-| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen. Seit 4.4.6 ziehen MFA-Pflicht, SSO-Zuordnung und -Standardrolle, Registrierungsrolle, KI-Kontingente, Downloads und Feldgruppen mit (`RoleReferences`); beim Löschen entfallen die Einträge, eine Standardrolle wird `member`, Downloads bleiben gesperrt. `LDAP_DEFAULT_ROLE` steht in der Konfigurationsdatei und muss dort angepasst werden |
+| `add_role` / `update_role` / `delete_role` | Eigene Rollen verwalten (Standardrollen sind geschützt). Umbenennen und Löschen lösen `cms_role_renamed` bzw. `cms_role_deleted` aus; seit 4.2.2 läuft jeder Verbraucher einzeln abgesichert, ein fehlerhaftes Plugin lässt keine Forenrechte am alten Rollen-Slug stehen. Seit 4.4.6 ziehen MFA-Pflicht, SSO-Zuordnung und -Standardrolle, Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen und seit 4.5.1 Freigabestufen samt laufender Durchläufe mit (`RoleReferences`); beim Löschen entfallen die Einträge, eine Standardrolle wird `member`, Downloads bleiben gesperrt. `LDAP_DEFAULT_ROLE` steht in der Konfigurationsdatei und muss dort angepasst werden |
 | `add_capability` / `update_capability` / `delete_capability` | Eigene Capabilities (z. B. für Plugins) verwalten |
 
 ### Veröffentlichungsrechte
@@ -111,7 +112,7 @@ Das Recht allein genügt nicht. Unter *KI-Einstellungen → Quotas & technische 
 
 ### Wichtig: Adminbereich nur für `admin`
 
-`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, direkt auf die Startseite des Mitgliederbereichs umgeleitet (`/member/dashboard` bzw. `/member/profile`, `MemberRouter::memberHomePath()`). Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`, seit 4.4.0 *API-Integrationen* `api.manage`) und die Einträge eigener Inhaltstypen (`edit_content_<typ>`, `manage_content_<typ>`) öffnen auch Rollen mit der jeweiligen Capability. Auf *Rechnungen* verlangen die Schreibaktionen seit 4.3.6 zusätzlich `invoices.manage` bzw. `manage_settings`. Feingranulare Rechte wirken daher auf:
+`AdminRouter::renderAdminPage()` lässt nur `Auth::isAdmin()` (Rolle exakt `admin`) zu. Ein Editor oder Autor wird, unabhängig von seinen Capabilities, direkt auf die Startseite des Mitgliederbereichs umgeleitet (`/member/dashboard` bzw. `/member/profile`, `MemberRouter::memberHomePath()`). Ausnahme seit 4.1.6: die Seiten in `DelegatedAdminAccess::PAGES` (*Zahlungen* `payments.manage`, *Rechnungen* `invoices.view`, *EditorJS Block Vorlagen* `blocks.reusable`, *Webhooks* `webhooks.manage`, seit 4.4.0 *API-Integrationen* `api.manage`, seit 4.5.1 *Freigaben und Aufgaben* `content.review` und *Release-Pakete* `content.releases`) und die Einträge eigener Inhaltstypen (`edit_content_<typ>`, `manage_content_<typ>`) öffnen auch Rollen mit der jeweiligen Capability. Auf *Rechnungen* verlangen die Schreibaktionen seit 4.3.6 zusätzlich `invoices.manage` bzw. `manage_settings`. Feingranulare Rechte wirken daher auf:
 
 - Member-Bereich und Plugin-Bereiche im Member-Dashboard,
 - JSON-API (`/api/v1/…`, z. B. `/api/v1/admin/posts`) und Upload-Endpunkte (`/api/upload`, `/api/media`),

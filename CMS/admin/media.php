@@ -27,6 +27,7 @@ const CMS_ADMIN_MEDIA_ALLOWED_ACTIONS = [
     'assign_category',
     'add_category',
     'delete_category',
+    'bulk_categories',
     'save_settings',
     'start_media_processing_job',
     'process_media_processing_job',
@@ -38,6 +39,8 @@ const CMS_ADMIN_MEDIA_MAX_UPLOAD_FILES = 20;
 const CMS_ADMIN_MEDIA_MAX_UPLOAD_FILENAME_LENGTH = 180;
 const CMS_ADMIN_MEDIA_MAX_UPLOAD_BATCH_BYTES = 104857600;
 const CMS_ADMIN_MEDIA_ROUTE_PATH = '/admin/media';
+/** Verwendete Dateien, deren Löschen noch zu bestätigen ist: Pfad => Fundorte (4.5.1) */
+const CMS_ADMIN_MEDIA_DELETE_SESSION_KEY = 'admin_media_delete_confirmation';
 
 const CMS_ADMIN_MEDIA_SETTINGS_INT_FIELDS = [
     'jpeg_quality',
@@ -362,6 +365,7 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
         ],
         'delete_item' => [
             'item_path' => $module->normalizePath((string) ($post['item_path'] ?? '')),
+            'confirmed' => ($post['confirmed'] ?? '') === '1',
         ],
         'rename_item' => [
             'old_path' => $module->normalizePath((string) ($post['old_path'] ?? '')),
@@ -373,6 +377,7 @@ function cms_admin_media_normalize_action_payload(MediaModule $module, string $a
         ],
         'bulk_items' => [
             'bulk_action' => cms_admin_media_normalize_text($post['bulk_action'] ?? '', 40),
+            'confirmed' => ($post['confirmed'] ?? '') === '1',
             'item_paths' => cms_admin_media_normalize_paths($module, cms_admin_media_json_list($post, 'item_paths')),
             'target_parent_path' => cms_admin_media_normalize_parent_path($module, $post['target_parent_path'] ?? ''),
             'category_slug' => $module->normalizeCategory((string) ($post['category_slug'] ?? '')),
@@ -785,7 +790,7 @@ function cms_admin_media_handle_action(MediaModule $module, string $action, stri
             'redirect_path' => $redirectPath,
         ],
         'delete_item' => [
-            'result' => $module->deleteItem((string)($post['item_path'] ?? '')),
+            'result' => $module->deleteItem((string)($post['item_path'] ?? ''), !empty($post['confirmed'])),
             'redirect_path' => $redirectPath,
         ],
         'rename_item' => [
@@ -803,7 +808,8 @@ function cms_admin_media_handle_action(MediaModule $module, string $action, stri
                 (string)($post['target_parent_path'] ?? ''),
                 (string)($post['category_slug'] ?? ''),
                 $post['tag_list'] ?? '',
-                $post['alt_texts'] ?? []
+                $post['alt_texts'] ?? [],
+                !empty($post['confirmed'])
             ),
             'redirect_path' => $redirectPath,
         ],
@@ -888,6 +894,7 @@ function cms_admin_media_view_config(MediaModule $module, string $tab): array
             'page_assets' => [
                 'js' => [
                     cms_asset_url('js/admin-media-integrations.js'),
+                    cms_asset_url('js/admin-bulk.js'),
                 ],
             ],
             'data' => $module->getCategoriesData(),
@@ -912,9 +919,21 @@ function cms_admin_media_view_config(MediaModule $module, string $tab): array
                     cms_asset_url('js/admin-media-edit.js'),
                 ],
             ],
-            'data' => $module->getLibraryData(),
+            'data' => $module->getLibraryData() + ['delete_confirmation' => cms_admin_media_pull_delete_confirmation()],
         ],
     };
+}
+
+/** @return array<string, array{count: int, usages: list<string>}> nur einmal, direkt nach dem Löschversuch */
+function cms_admin_media_pull_delete_confirmation(): array
+{
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET' || !cms_admin_media_can_run_action('delete_item')) {
+        return [];
+    }
+    $pending = $_SESSION[CMS_ADMIN_MEDIA_DELETE_SESSION_KEY] ?? [];
+    unset($_SESSION[CMS_ADMIN_MEDIA_DELETE_SESSION_KEY]);
+
+    return is_array($pending) ? $pending : [];
 }
 
 require_once __DIR__ . '/modules/media/MediaModule.php';
@@ -1018,6 +1037,10 @@ $sectionPageConfig = [
             );
         }
 
+        if ($action === 'bulk_categories') {
+            return $module->bulkCategories($post);
+        }
+
         $normalizedPost = cms_admin_media_normalize_action_payload($module, $action, $post);
         $validationError = cms_admin_media_validate_action_payload($action, $normalizedPost);
 
@@ -1060,6 +1083,9 @@ $sectionPageConfig = [
             ? $handledAction['result']
             : cms_admin_media_build_failure_result('Unbekannte Aktion.');
         $result['redirect_path'] = (string) ($handledAction['redirect_path'] ?? CMS_ADMIN_MEDIA_ROUTE_PATH);
+        if (is_array($result['needs_confirmation'] ?? null)) {
+            $_SESSION[CMS_ADMIN_MEDIA_DELETE_SESSION_KEY] = array_map(static fn (array $usages): array => ['count' => count($usages), 'usages' => array_slice($usages, 0, 20)], $result['needs_confirmation']);
+        }
 
         return $result;
     },

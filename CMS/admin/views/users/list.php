@@ -153,18 +153,21 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                 </div>
             </div>
 
-            <div class="card-body py-2 d-none" id="bulkBarUsers">
+            <div class="card-body py-2 d-none content-listing-bulkbar-nojs" id="bulkBarUsers">
                 <form method="post" id="bulkFormUsers" class="d-flex flex-wrap align-items-center gap-2">
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                     <input type="hidden" name="action" value="bulk">
-                    <span class="text-secondary"><strong id="selectedCountUsers">0</strong> ausgewählt</span>
+                    <input type="hidden" name="bulk_confirmed" value="" autocomplete="off">
+                    <input type="hidden" name="list_query" value="<?php echo htmlspecialchars((string) ($_SERVER['QUERY_STRING'] ?? ''), ENT_QUOTES); ?>">
+                    <span class="text-secondary content-listing-js-only"><strong id="selectedCountUsers">0</strong> ausgewählt</span>
                     <select name="bulk_action" class="form-select form-select-sm w-auto" aria-label="Bulk-Aktion für ausgewählte Benutzer">
                         <option value="">Aktion wählen…</option>
                         <option value="activate">Aktivieren</option>
                         <option value="deactivate">Deaktivieren</option>
+                        <option value="revoke_sessions">Alle Sitzungen beenden</option>
                         <option value="hard_delete">Dauerhaft löschen</option>
                     </select>
-                    <button type="submit" class="btn btn-sm btn-primary" disabled aria-disabled="true">Aktion wählen…</button>
+                    <button type="submit" class="btn btn-sm btn-primary">Anwenden</button>
                 </form>
             </div>
 
@@ -173,7 +176,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                     <thead>
                         <tr>
                             <th class="w-1">
-                                <label class="form-check m-0">
+                                <label class="form-check m-0 content-listing-js-only">
                                     <input type="checkbox" class="form-check-input bulk-select-all" aria-label="Alle sichtbaren Benutzer auswählen">
                                 </label>
                             </th>
@@ -241,7 +244,7 @@ $renderInlineToggleList = static function (array $items, string $emptyLabel, int
                             <tr class="content-listing-table__row">
                                 <td>
                                     <label class="form-check m-0">
-                                        <input class="form-check-input bulk-row-check" type="checkbox" value="<?php echo $userId; ?>" aria-label="Benutzer <?php echo htmlspecialchars($username !== '' ? $username : 'Unbekannt', ENT_QUOTES); ?> auswählen">
+                                        <input class="form-check-input bulk-row-check" type="checkbox" name="ids[]" form="bulkFormUsers" value="<?php echo $userId; ?>" aria-label="Benutzer <?php echo htmlspecialchars($username !== '' ? $username : 'Unbekannt', ENT_QUOTES); ?> auswählen">
                                     </label>
                                 </td>
                                 <td>

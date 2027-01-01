@@ -37,6 +37,7 @@ $sectionPageConfig = [
     'page_assets' => ['js' => match ($communitySection) {
         'structure' => [cms_asset_url('js/admin-community-structure.js')],
         'permissions' => [cms_asset_url('js/admin-matrix-form.js')],
+        'queue', 'sanctions', 'ranks' => [cms_asset_url('js/admin-bulk.js')],
         default => [],
     }],
     'module_factory' => static fn (): CommunityAdminModule => new CommunityAdminModule($communitySection),

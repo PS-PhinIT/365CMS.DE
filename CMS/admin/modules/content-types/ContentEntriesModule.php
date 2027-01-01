@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Security;
 use CMS\Services\AI\AiRoleAccess;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\ContentFormFields;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
@@ -22,6 +23,7 @@ use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditLockService;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\Content\Types\ContentEntryRevisions;
 use CMS\Services\Content\Types\ContentEntryService;
@@ -143,7 +145,7 @@ final class ContentEntriesModule
     {
         $id = (int) $data['entry']['id'];
         // Im Papierkorb nur nach einer Ablehnung: Das Fenster soll nach dem Wiederherstellen weiter in die Arbeitsfassung speichern.
-        $state = $id > 0 && ($data['entry']['status'] !== ContentStatus::TRASH || $result !== null) ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result) : null;
+        $state = $id > 0 && ($data['entry']['status'] !== ContentStatus::TRASH || $result !== null) ? (new DraftEditor())->state(new DraftKey('content_entry', $id), $this->userId, $post, $result, row: $data['stored']) : null;
         $data['draft_state'] = $state;
         if ($state !== null) {
             $data['entry'] = ContentFormFields::draftRow($data['entry'], $state['fields']);
@@ -165,7 +167,7 @@ final class ContentEntriesModule
             'section' => 'edit',
             'page_title' => $this->type->singular . ((int) $data['entry']['id'] > 0 ? ' bearbeiten' : ' anlegen'),
             'data' => $data,
-            'page_assets' => ['css' => $data['draft_state'] !== null ? [cms_asset_url('css/admin-editor-tools.css')] : [], 'js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
+            'page_assets' => ['css' => [...($data['draft_state'] !== null ? [cms_asset_url('css/admin-editor-tools.css')] : []), cms_asset_url('css/admin-content-notes.css')], 'js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-content-notes.js'), cms_asset_url('js/admin-link-suggestions.js'), ...($aiTasks !== [] ? [cms_asset_url('js/admin-ai-assist.js')] : [])]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
         ];
     }
@@ -211,7 +213,22 @@ final class ContentEntriesModule
             return $saved + ['__redirect' => $this->editUrl((int) $saved['id'])];
         }
 
-        return $this->rejected($id, $post, $saved);
+        return $this->missing($id, $post) ?? $this->rejected($id, $post, $saved);
+    }
+
+    /**
+     * Endgültig gelöscht, während das Fenster offen war: Das Formular kommt mit allen Eingaben als neuer Eintrag zurück.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null: den Eintrag gibt es noch
+     */
+    private function missing(int $id, array $post): ?array
+    {
+        if ($id <= 0 || $this->entries->find($this->type, $id) !== null) {
+            return null;
+        }
+
+        return $this->rejected(0, ['status' => ContentStatus::DRAFT] + $post, ['success' => false, 'error' => ContentDraftService::text('entry_deleted')]);
     }
 
     /**
@@ -259,6 +276,10 @@ final class ContentEntriesModule
     private function draftAction(int $id, array $post, \Closure $action): array
     {
         $entry = $id > 0 ? $this->entries->find($this->type, $id) : null;
+        // Nur ein Formular mit Eingaben; der Editor schickt den Titel immer mit.
+        if ($entry === null && isset($post['title']) && ($missing = $this->missing($id, $post)) !== null) {
+            return $missing;
+        }
         if ($entry === null || !ContentEntryService::canEdit($this->type, $entry, $this->userId)) {
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
@@ -295,14 +316,16 @@ final class ContentEntriesModule
             return ['success' => false, 'error' => 'Dafür fehlt die Berechtigung.'];
         }
         // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
-        if (($post['workflow_action'] ?? '') === 'approve' && ContentDraftService::getInstance()->find(new DraftKey('content_entry', $id)) !== null) {
+        $approving = in_array($post['workflow_action'] ?? '', ['approve', 'emergency', 'publish'], true);
+        if ($approving && ContentDraftService::getInstance()->find(new DraftKey('content_entry', $id)) !== null) {
             return ['success' => false, 'error' => ContentDraftService::text('approve_blocked'), '__redirect' => $this->editUrl($id)];
         }
         $workflow = ContentWorkflow::instance();
         $key = $this->type->key;
         $comment = ContentWorkflow::cleanComment(is_string($post['workflow_comment'] ?? null) ? $post['workflow_comment'] : '');
+        $seen = is_string($post['approval_version'] ?? null) ? $post['approval_version'] : '';
         $result = match ($post['workflow_action'] ?? '') {
-            'approve' => EditVersionGuard::ifUnchanged(
+            'approve', 'emergency', 'publish' => EditVersionGuard::ifUnchanged(
                 'entry:' . $id,
                 is_string($post[EditVersionGuard::FIELD_VERSION] ?? null) ? $post[EditVersionGuard::FIELD_VERSION] : '',
                 function () use ($id): string {
@@ -311,7 +334,11 @@ final class ContentEntriesModule
                     // Wartet der Eintrag nicht mehr auf eine Prüfung, meldet das approve().
                     return ($stored['status'] ?? '') === ContentStatus::PENDING ? ReusableBlockService::getInstance()->reviewVersion(ContentEntryService::version($stored), 'content_entry', $id) : '';
                 },
-                fn (): array => $workflow->approve($key, $id, $this->userId, $comment)
+                fn (): array => match ($post['workflow_action']) {
+                    'emergency' => ApprovalRunService::getInstance()->emergency($key, $id, $this->userId, $seen, $comment),
+                    'publish' => ApprovalRunService::getInstance()->publishApproved($key, $id, $this->userId, $seen),
+                    default => $workflow->approve($key, $id, $this->userId, $comment, null, $seen),
+                }
             ),
             'return' => $workflow->returnToAuthor($key, $id, $this->userId, $comment),
             'submit' => $workflow->submit($key, $id, $this->userId, $comment),
@@ -356,6 +383,9 @@ final class ContentEntriesModule
         }
         if ($ids === []) {
             return ['success' => false, 'error' => 'Bitte mindestens einen Eintrag auswählen.', '__redirect' => $this->listUrl($inTrash)];
+        }
+        if ($action === 'add_to_release') {
+            return ReleaseService::choose($this->type->key, $ids);
         }
         $result = match ($action) {
             'trash' => $actions->trash($ids, $this->userId),

@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 
 class PluginsModule
@@ -79,6 +80,7 @@ class PluginsModule
 
         return [
             'plugins' => $plugins,
+            'bulk' => self::bulkAction(),
             'stats'   => [
                 'total'    => count($plugins),
                 'active'   => $active,
@@ -226,6 +228,58 @@ class PluginsModule
         );
 
         return ['success' => true, 'message' => "Plugin \"{$slug}\" gelöscht."];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Liste. Jedes Plugin läuft durch dieselbe Methode wie beim einzelnen Knopf. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('pluginsBulk', [
+            'activate' => ['label' => 'Aktivieren', 'done' => ['Ein Plugin aktiviert.', '%d Plugins aktiviert.'], 'max' => 50],
+            'deactivate' => ['label' => 'Deaktivieren', 'done' => ['Ein Plugin deaktiviert.', '%d Plugins deaktiviert.'], 'max' => 50],
+            'pause' => ['label' => 'Pausieren', 'done' => ['Ein Plugin pausiert.', '%d Plugins pausiert.'], 'max' => 50],
+            'resume' => ['label' => 'Fortsetzen', 'done' => ['Die Pause eines Plugins aufgehoben.', 'Die Pause von %d Plugins aufgehoben.'], 'max' => 50],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Plugin gelöscht.', '%d Plugins gelöscht.'], 'max' => 10, 'danger' => true,
+                'question' => ['Ein Plugin löschen?', '%d Plugins löschen?'],
+                'warning' => 'Die Plugins und alle zugehörigen Daten werden entfernt. Das lässt sich nicht rückgängig machen.',
+            ],
+        ], BulkAction::SLUGS);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $plugins = null;
+        $load = function () use (&$plugins): array {
+            return $plugins ??= array_column($this->getData()['plugins'], null, 'slug');
+        };
+        $manager = \CMS\PluginManager::instance();
+
+        return self::bulkAction()->handle($post, fn (string $slug, string $action): array => match ($action) {
+            'activate' => $this->activatePlugin($slug),
+            'deactivate' => $this->deactivatePlugin($slug),
+            'pause' => $this->pausePlugin($slug),
+            'resume' => $this->resumePlugin($slug),
+            'delete' => $this->deletePlugin($slug),
+        }, [
+            'name' => static fn (string $slug): string => (string) ($load()[$slug]['name'] ?? ''),
+            // Was sich nicht löschen lässt, steht schon in der Rückfrage; beim Löschen prüft deletePlugin() selbst.
+            'preview' => static fn (array $slugs): array => ['columns' => [], 'rows' => array_map(static fn (string $slug): array => [
+                'id' => $slug,
+                'cells' => [(string) ($load()[$slug]['name'] ?? $slug)],
+                'skip' => match (true) {
+                    !isset($load()[$slug]) => 'nicht mehr installiert.',
+                    $load()[$slug]['protected'] => 'mitgeliefert und nicht löschbar.',
+                    $load()[$slug]['active'] => 'noch aktiv, bitte zuerst deaktivieren.',
+                    default => '',
+                },
+            ], $slugs)],
+            // Basis-Plugins zuerst einschalten und zuletzt ausschalten, sonst lehnt die Abhängigkeitsprüfung ab.
+            'order' => static fn (array $slugs, string $action): array => in_array($action, ['activate', 'resume'], true)
+                ? $manager->sortByDependencies($slugs)
+                : array_reverse($manager->sortByDependencies($slugs)),
+            'resume' => 'admin_plugins',
+        ]);
     }
 
     private function isActive(string $slug): bool

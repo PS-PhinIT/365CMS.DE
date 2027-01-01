@@ -5,7 +5,6 @@ namespace CMS\Services\Landing;
 
 use CMS\Json;
 use CMS\Logger;
-use CMS\Version;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -24,6 +23,8 @@ final class LandingHeaderService
     }
 
     /**
+     * Werte für die Ausgabe: gespeicherte Angaben, sonst die Vorgaben.
+     *
      * @return array<string, mixed>
      */
     public function getHeader(): array
@@ -41,26 +42,26 @@ final class LandingHeaderService
 
             return [
                 'id' => (int)($result['id'] ?? 0),
-                'title' => $data['title'] ?? 'IT Expert Network CMS',
-                'subtitle' => $data['subtitle'] ?? 'Modernes Content Management System',
-                'badge_text' => array_key_exists('badge_text', $data)
-                    ? (string)$data['badge_text']
-                    : (string)($data['version'] ?? (defined('CMS_VERSION') ? CMS_VERSION : Version::CURRENT)),
-                'logo_position' => $data['logo_position'] ?? 'top',
-                'header_layout' => $data['header_layout'] ?? 'standard',
-                'description' => $data['description'] ?? 'Ein leistungsstarkes, sicheres und erweiterbares CMS.',
+                'title' => trim((string)($data['title'] ?? '')) ?: $this->defaults->siteName(),
+                'subtitle' => $data['subtitle'] ?? '',
+                // Bis 2.7 hieß das Feld `version`.
+                'badge_text' => (string)($data['badge_text'] ?? $data['version'] ?? ''),
+                'logo_position' => ($data['logo_position'] ?? '') ?: 'top',
+                'header_layout' => ($data['header_layout'] ?? '') ?: 'standard',
+                'description' => $data['description'] ?? '',
                 'header_buttons' => $buttons,
-                // Felder „CTA Button“ der Verwaltung: Text und Adresse des ersten Buttons.
+                // Text und Adresse der ersten Schaltfläche, für fremde Themes.
                 'cta_text' => (string)($firstButton['text'] ?? ''),
                 'cta_url' => (string)($firstButton['url'] ?? ''),
                 'bg_image' => (string)($data['bg_image'] ?? ''),
+                // Frühere Felder für zwei Projektlinks. Die Verwaltung bietet sie als Schaltflächen an, fremde Themes lesen sie weiter.
                 'github_url' => $data['github_url'] ?? '',
-                'github_text' => $data['github_text'] ?? '💻 GitHub Projekt',
+                'github_text' => $this->linkText($data, 'github', 'GitHub'),
                 'gitlab_url' => $data['gitlab_url'] ?? '',
-                'gitlab_text' => $data['gitlab_text'] ?? '🦊 GitLab Projekt',
-                'version' => $data['version'] ?? (defined('CMS_VERSION') ? CMS_VERSION : Version::CURRENT),
+                'gitlab_text' => $this->linkText($data, 'gitlab', 'GitLab'),
+                'version' => $data['version'] ?? '',
                 'logo' => $data['logo'] ?? '',
-                'colors' => is_array($data['colors'] ?? null) ? $data['colors'] : $this->defaults->getDefaultColors(),
+                'colors' => LandingDefaultsProvider::merge($this->defaults->getDefaultColors(), is_array($data['colors'] ?? null) ? $data['colors'] : []),
             ];
         } catch (\Throwable $e) {
             Logger::instance()->withChannel('landing')->warning('Landing header could not be loaded.', [
@@ -70,24 +71,13 @@ final class LandingHeaderService
         }
     }
 
+    /** Übergebene Angaben speichern. Was fehlt, bleibt; was leer ist, wird leer gespeichert und heißt: Es gilt der Standard. */
     public function updateHeader(array $data): bool
     {
-        $existing = $this->getHeader();
+        $stored = $this->repository->getStoredData('header');
+        $text = fn (string $field, int $length): string => $this->sanitizer->sanitizePlainText((string)($data[$field] ?? $stored[$field] ?? ''), $length);
 
-        $colors = isset($data['hero_gradient_start'])
-            ? [
-                'hero_gradient_start' => $data['hero_gradient_start'] ?? '#1e293b',
-                'hero_gradient_end' => $data['hero_gradient_end'] ?? '#0f172a',
-                'hero_border' => $data['hero_border'] ?? '#3b82f6',
-                'hero_text' => $data['hero_text'] ?? '#ffffff',
-                'features_bg' => $data['features_bg'] ?? '#f8fafc',
-                'feature_card_bg' => $data['feature_card_bg'] ?? '#ffffff',
-                'feature_card_hover' => $data['feature_card_hover'] ?? '#3b82f6',
-                'primary_button' => $data['primary_button'] ?? '#3b82f6',
-            ]
-            : ($existing['colors'] ?? $this->defaults->getDefaultColors());
-
-        $buttons = $data['header_buttons'] ?? $existing['header_buttons'] ?? [];
+        $buttons = $data['header_buttons'] ?? $stored['header_buttons'] ?? [];
         $buttons = is_array($buttons) ? array_values($buttons) : [];
         if (!isset($data['header_buttons']) && (isset($data['cta_text']) || isset($data['cta_url']))) {
             $first = is_array($buttons[0] ?? null) ? $buttons[0] : [];
@@ -97,27 +87,31 @@ final class LandingHeaderService
             array_splice($buttons, 0, 1, trim($first['text'] . $first['url']) === '' ? [] : [$first]);
         }
 
-        $payload = [
-            'title' => $this->sanitizer->sanitizePlainText((string)($data['title'] ?? $existing['title']), 150),
-            'subtitle' => $this->sanitizer->sanitizePlainText((string)($data['subtitle'] ?? $existing['subtitle']), 200),
-            'badge_text' => $this->sanitizer->sanitizePlainText((string)($data['badge_text'] ?? $existing['badge_text'] ?? ''), 60),
-            'logo_position' => $this->sanitizer->sanitizeEnum((string)($data['logo_position'] ?? $existing['logo_position'] ?? 'top'), self::ALLOWED_LOGO_POSITIONS, 'top'),
-            'header_layout' => $this->sanitizer->sanitizeEnum((string)($data['header_layout'] ?? $existing['header_layout'] ?? 'standard'), self::ALLOWED_HEADER_LAYOUTS, 'standard'),
-            'description' => $this->sanitizer->normalizeHtml($data['description'] ?? $existing['description']),
+        // Der Name der Website wird nicht festgeschrieben: getHeader() setzt ihn ein, und er soll einer Umbenennung folgen.
+        $title = $text('title', 150);
+
+        $payload = array_merge($stored, [
+            'title' => $title === $this->defaults->siteName() ? '' : $title,
+            'subtitle' => $text('subtitle', 200),
+            'badge_text' => $this->sanitizer->sanitizePlainText((string)($data['badge_text'] ?? $stored['badge_text'] ?? $stored['version'] ?? ''), 60),
+            'logo_position' => $this->sanitizer->sanitizeEnum((string)($data['logo_position'] ?? $stored['logo_position'] ?? ''), self::ALLOWED_LOGO_POSITIONS, ''),
+            'header_layout' => $this->sanitizer->sanitizeEnum((string)($data['header_layout'] ?? $stored['header_layout'] ?? ''), self::ALLOWED_HEADER_LAYOUTS, ''),
+            'description' => $this->sanitizer->normalizeHtml($data['description'] ?? $stored['description'] ?? ''),
             'header_buttons' => $this->sanitizer->sanitizeHeaderButtons($buttons),
             'bg_image' => isset($data['bg_image'])
                 ? $this->normalizeAssetPath((string)$data['bg_image'])
-                : (string)($existing['bg_image'] ?? ''),
-            'github_url' => $this->sanitizer->sanitizeUrl((string)($data['github_url'] ?? $existing['github_url'] ?? '')),
-            'github_text' => $this->sanitizer->sanitizePlainText((string)($data['github_text'] ?? $existing['github_text'] ?? '💻 GitHub Projekt'), 40),
-            'gitlab_url' => $this->sanitizer->sanitizeUrl((string)($data['gitlab_url'] ?? $existing['gitlab_url'] ?? '')),
-            'gitlab_text' => $this->sanitizer->sanitizePlainText((string)($data['gitlab_text'] ?? $existing['gitlab_text'] ?? '🦊 GitLab Projekt'), 40),
-            'version' => $this->sanitizer->sanitizePlainText((string)($data['version'] ?? $existing['version']), 40),
+                : (string)($stored['bg_image'] ?? ''),
+            'github_url' => $this->sanitizer->sanitizeUrl((string)($data['github_url'] ?? $stored['github_url'] ?? '')),
+            'github_text' => $text('github_text', 40),
+            'gitlab_url' => $this->sanitizer->sanitizeUrl((string)($data['gitlab_url'] ?? $stored['gitlab_url'] ?? '')),
+            'gitlab_text' => $text('gitlab_text', 40),
+            'links_moved' => !empty($data['links_moved'] ?? $stored['links_moved'] ?? false),
+            'version' => $text('version', 40),
             'logo' => isset($data['logo'])
                 ? $this->sanitizer->sanitizeRelativeAssetPath((string)$data['logo'])
-                : ($existing['logo'] ?? ''),
-            'colors' => $colors,
-        ];
+                : (string)($stored['logo'] ?? ''),
+            'colors' => $this->mergeColors($stored, $data),
+        ]);
 
         try {
             return $this->repository->upsertSection('header', $payload, 0);
@@ -134,30 +128,35 @@ final class LandingHeaderService
      */
     public function getColors(): array
     {
-        $header = $this->getHeader();
-        return is_array($header['colors'] ?? null) ? $header['colors'] : $this->defaults->getDefaultColors();
+        return $this->getHeader()['colors'];
     }
 
     public function updateColors(array $data): bool
     {
-        $existing = $this->getHeader();
-        $colors = [
-            'hero_gradient_start' => $data['hero_gradient_start'] ?? $existing['colors']['hero_gradient_start'] ?? '#1e293b',
-            'hero_gradient_end' => $data['hero_gradient_end'] ?? $existing['colors']['hero_gradient_end'] ?? '#0f172a',
-            'hero_border' => $data['hero_border'] ?? $existing['colors']['hero_border'] ?? '#3b82f6',
-            'hero_text' => $data['hero_text'] ?? $existing['colors']['hero_text'] ?? '#ffffff',
-            'features_bg' => $data['features_bg'] ?? $existing['colors']['features_bg'] ?? '#f8fafc',
-            'feature_card_bg' => $data['feature_card_bg'] ?? $existing['colors']['feature_card_bg'] ?? '#ffffff',
-            'feature_card_hover' => $data['feature_card_hover'] ?? $existing['colors']['feature_card_hover'] ?? '#3b82f6',
-            'primary_button' => $data['primary_button'] ?? $existing['colors']['primary_button'] ?? '#3b82f6',
-        ];
+        return $this->updateHeader(array_intersect_key($data, $this->defaults->getDefaultColors()));
+    }
 
-        $merged = array_merge($existing, $colors);
-        foreach ($colors as $key => $value) {
-            $merged[$key] = $value;
+    /**
+     * @param array<string, mixed> $stored
+     * @param array<string, mixed> $data
+     * @return array<string, string> Farben; leer = Vorgabe
+     */
+    private function mergeColors(array $stored, array $data): array
+    {
+        $colors = is_array($stored['colors'] ?? null) ? $stored['colors'] : [];
+        foreach (array_keys($this->defaults->getDefaultColors()) as $key) {
+            if (array_key_exists($key, $data)) {
+                $colors[$key] = $this->sanitizer->sanitizeColor((string)$data[$key], '');
+            }
         }
 
-        return $this->updateHeader($merged);
+        return $colors;
+    }
+
+    /** @param array<string, mixed> $data */
+    private function linkText(array $data, string $service, string $label): string
+    {
+        return (string)($data[$service . '_text'] ?? '') ?: (trim((string)($data[$service . '_url'] ?? '')) !== '' ? $label : '');
     }
 
     private function normalizeAssetPath(string $value): string

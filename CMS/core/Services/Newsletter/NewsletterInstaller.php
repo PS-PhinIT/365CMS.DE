@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
 
 final class NewsletterInstaller
 {
-    public const SCHEMA_VERSION = '4.0.0';
+    public const SCHEMA_VERSION = '4.5.1';
     public const VERSION_OPTION = 'cms_newsletter_version';
     public const TABLES = ['newsletter_subscribers', 'newsletter_templates', 'newsletter_campaigns', 'newsletter_sends', 'newsletter_settings'];
 
@@ -42,12 +42,15 @@ final class NewsletterInstaller
         'newsletter_campaigns' => [
             'content_html' => 'LONGTEXT NULL AFTER preview_text',
             'content_text' => 'LONGTEXT NULL AFTER content_html',
+            'digest_json' => 'TEXT NULL AFTER content_text',
             'locale' => "VARCHAR(5) NOT NULL DEFAULT '' AFTER segment_slug",
             'is_public' => 'TINYINT(1) NOT NULL DEFAULT 0 AFTER status',
             'started_at' => 'DATETIME NULL AFTER scheduled_at',
             'sent_count' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER recipient_count',
             'failed_count' => 'INT UNSIGNED NOT NULL DEFAULT 0 AFTER sent_count',
             'created_by' => 'INT UNSIGNED DEFAULT NULL AFTER failed_count',
+            'layout' => "VARCHAR(40) NOT NULL DEFAULT '' AFTER is_public",
+            'accent' => "VARCHAR(7) NOT NULL DEFAULT '' AFTER layout",
         ],
         'newsletter_sends' => [
             'sent_at' => 'DATETIME NULL AFTER status',
@@ -107,7 +110,15 @@ final class NewsletterInstaller
         $db->getPdo()->exec("UPDATE {$prefix}newsletter_subscribers SET unsubscribed_at = updated_at WHERE status = 'unsubscribed' AND unsubscribed_at IS NULL");
 
         NewsletterSettings::seedDefaults();
+        // Bis 4.5.0 stand ein Standard-Thema ohne passenden Schlüssel doppelt in der öffentlichen Auswahl.
+        NewsletterSettings::alignDefaultSegment();
+        NewsletterRepository::instance()->mergeNamedSegments();
         NewsletterRepository::instance()->seedDefaultTemplate();
+        // 4.5.1: Ausgaben von vor der Auswahl der Layouts bleiben bei „Klar“ mit der jetzigen Farbe, auch wenn die Einstellung später wechselt.
+        $db->execute(
+            "UPDATE {$prefix}newsletter_campaigns SET layout = ?, accent = ? WHERE layout = '' AND status IN ('sending', 'sent', 'cancelled')",
+            [NewsletterLayouts::DEFAULT, NewsletterColors::accent()]
+        );
 
         $db->getPdo()->prepare("INSERT INTO {$prefix}settings (option_name, option_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE option_value = VALUES(option_value)")
             ->execute([self::VERSION_OPTION, self::SCHEMA_VERSION]);

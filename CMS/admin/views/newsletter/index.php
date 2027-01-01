@@ -35,7 +35,7 @@ $nlStatusBadge = [
 $nlTabs = [
     'dashboard' => ['newsletter.admin.tab_dashboard', 'layout-dashboard', ['dashboard']],
     'subscribers' => ['newsletter.admin.tab_subscribers', 'users', ['subscribers', 'subscriber']],
-    'campaigns' => ['newsletter.admin.tab_campaigns', 'send', ['campaigns', 'campaign']],
+    'campaigns' => ['newsletter.admin.tab_campaigns', 'send', ['campaigns', 'campaign', 'digest']],
     'templates' => ['newsletter.admin.tab_templates', 'template', ['templates', 'template']],
     'settings' => ['newsletter.admin.tab_settings', 'settings', ['settings']],
 ];
@@ -72,5 +72,6 @@ $nlTabs = [
         </ul>
 
         <?php require __DIR__ . '/' . $nlView . '.php'; ?>
+        <?php if ($nlView === 'campaign' && empty($nlData['is_new'])): ?><?php require __DIR__ . '/campaign-layout.php'; ?><?php endif; ?>
     </div>
 </div>

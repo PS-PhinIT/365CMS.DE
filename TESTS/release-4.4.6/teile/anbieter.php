@@ -123,7 +123,7 @@ T::run('Kontolöschung beendet das Anbieter-Abo', static function () use ($site,
         $bulk[] = $user = $site->createUser('loeschen' . $n, 'Konto-2026!xyz', 'member', "loeschen{$n}@example.test");
         $subscribe($user, 'sub_Sammel' . $n);
     }
-    $body = $post('/admin/users', ['action' => 'bulk', 'bulk_action' => 'hard_delete', 'ids' => $bulk]);
+    $body = $post('/admin/users', ['action' => 'bulk', 'bulk_action' => 'hard_delete', 'bulk_confirmed' => '1', 'ids' => $bulk]);
     T::check(str_contains($body, 'stripe sub_Sammel4, stripe sub_Sammel5'), 'Sammelaktion: Meldung nennt die offenen Abos');
     T::same(['0', '0'], [(string) $pdo->query("SELECT COUNT(*) FROM cms_users WHERE username LIKE 'loeschen%'")->fetchColumn(),
         (string) $pdo->query("SELECT COUNT(*) FROM cms_user_subscriptions WHERE provider_subscription_id IN ('sub_Verwaltung1', 'sub_Antrag1', 'sub_Sammel4', 'sub_Sammel5')")->fetchColumn()], 'Konten und Abos sind gelöscht');

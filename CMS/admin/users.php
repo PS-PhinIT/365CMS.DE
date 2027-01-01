@@ -14,7 +14,7 @@ use CMS\Auth;
 
 const CMS_ADMIN_USERS_ALLOWED_ACTIONS = ['save', 'delete', 'revoke_sessions', 'cancel_email_change', 'bulk'];
 const CMS_ADMIN_USERS_ALLOWED_VIEWS = ['list', 'edit'];
-const CMS_ADMIN_USERS_ALLOWED_BULK_ACTIONS = ['activate', 'deactivate', 'delete', 'hard_delete'];
+const CMS_ADMIN_USERS_ALLOWED_BULK_ACTIONS = ['activate', 'deactivate', 'revoke_sessions', 'delete', 'hard_delete'];
 const CMS_ADMIN_USERS_WRITE_CAPABILITY = 'manage_users';
 
 function cms_admin_users_can_access(): bool
@@ -280,6 +280,11 @@ $sectionPageConfig = [
 
         if ($payload['ids'] === []) {
             return ['success' => false, 'error' => 'Bitte mindestens einen gültigen Benutzer auswählen.'];
+        }
+
+        $question = $module->askBulk($payload['bulk_action'], $payload['ids'], $post);
+        if ($question !== null) {
+            return $question;
         }
 
         $result = $module->bulkAction($payload['bulk_action'], $payload['ids']);

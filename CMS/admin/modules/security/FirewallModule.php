@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Security;
 use CMS\Services\SecurityRuntimeService;
@@ -41,6 +42,7 @@ class FirewallModule
         'delete_rule',
         'toggle_rule',
         'set_rule_mode',
+        'bulk',
         'save_proxy_settings',
         'trust_proxy_candidate',
         'dismiss_proxy_candidate',
@@ -186,6 +188,7 @@ class FirewallModule
 
         return [
             'rules'         => $normalizedRules,
+            'bulk'          => self::bulkAction(),
             'stats'         => [
                 'total' => $total,
                 'active' => $active,
@@ -642,6 +645,56 @@ class FirewallModule
                 ? 'Regel läuft jetzt im Simulationsmodus. Treffer werden nur protokolliert.'
                 : 'Regel ist jetzt scharfgeschaltet und blockiert Treffer aktiv.',
         ];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Regelliste. Jede Regel läuft durch dieselbe Methode wie beim einzelnen Knopf. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('firewallBulk', [
+            'activate' => ['label' => 'Aktivieren', 'done' => ['Eine Regel aktiviert.', '%d Regeln aktiviert.']],
+            'deactivate' => ['label' => 'Deaktivieren', 'done' => ['Eine Regel deaktiviert.', '%d Regeln deaktiviert.']],
+            'simulate' => ['label' => 'Nur simulieren', 'done' => ['Eine Regel läuft jetzt in der Simulation.', '%d Regeln laufen jetzt in der Simulation.']],
+            'enforce' => [
+                'label' => 'Scharfschalten', 'done' => ['Eine Regel scharfgeschaltet.', '%d Regeln scharfgeschaltet.'], 'danger' => true,
+                'question' => ['Eine Regel scharfschalten?', '%d Regeln scharfschalten?'],
+                'warning' => 'Aktive Regeln blockieren Treffer danach sofort.',
+            ],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Regel gelöscht.', '%d Regeln gelöscht.'], 'danger' => true,
+                'question' => ['Eine Regel löschen?', '%d Regeln löschen?'],
+                'warning' => 'Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $rules = [];
+        foreach ($this->db->get_results("SELECT id, rule_type, rule_mode, value, is_active FROM {$this->prefix}firewall_rules") ?: [] as $row) {
+            $rules[(string)$row->id] = $this->normalizeRuleRow($row);
+        }
+
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => match (true) {
+            !isset($rules[$id]) => ['success' => false, 'error' => 'Regel nicht gefunden.'],
+            // toggleRule() und setRuleMode() melden hier keinen Fehler oder schalteten in die falsche Richtung.
+            $action === 'activate' && $rules[$id]['is_active'] === 1 => ['success' => false, 'error' => 'Regel ist schon aktiv.'],
+            $action === 'deactivate' && $rules[$id]['is_active'] !== 1 => ['success' => false, 'error' => 'Regel ist nicht aktiv.'],
+            $action === 'enforce' && $rules[$id]['rule_mode'] === self::RULE_MODE_ENFORCE => ['success' => false, 'error' => 'Regel ist schon scharfgeschaltet.'],
+            $action === 'simulate' && $rules[$id]['rule_mode'] === self::RULE_MODE_SIMULATE => ['success' => false, 'error' => 'Regel läuft schon in der Simulation.'],
+            $action === 'delete' => $this->deleteRule((int)$id),
+            in_array($action, ['enforce', 'simulate'], true) => $this->setRuleMode((int)$id, $action),
+            default => $this->toggleRule((int)$id),
+        }, [
+            'name' => fn (string $id): string => isset($rules[$id]) ? $this->getRuleTypeLabel($rules[$id]['rule_type']) . ': ' . $rules[$id]['value'] : '',
+            // Erlaubnisregeln zuerst ein- und zuletzt ausschalten, sonst greift unterwegs der Schutz vor der eigenen Aussperrung.
+            'order' => static function (array $ids, string $action) use ($rules): array {
+                $allow = array_values(array_filter($ids, static fn (string $id): bool => ($rules[$id]['rule_type'] ?? '') === 'allow_ip'));
+                $block = array_values(array_diff($ids, $allow));
+
+                return $action === 'activate' ? [...$allow, ...$block] : [...$block, ...$allow];
+            },
+        ]);
     }
 
     private function loadSettings(): array

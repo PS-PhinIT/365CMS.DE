@@ -1,0 +1,181 @@
+{
+    "header": {
+        "title": "365CMS – modernes CMS für Inhalte, Portale und Mitgliederbereiche",
+        "subtitle": "Landing Pages, Redaktion, Plugins, Member Area und Design Editor in einem System",
+        "badge_text": "4.5.0",
+        "description": "365CMS vereint Content-Management, Design-Anpassung, Mitgliederfunktionen, System-Mails und modulare Business-Features in einer flexiblen Plattform für professionelle Websites und Portale.",
+        "bg_image": "",
+        "github_url": "https://github.com/PS-easyIT/WordPress-365network",
+        "github_text": "💻 GitHub Projekt",
+        "gitlab_url": "",
+        "gitlab_text": "🦊 GitLab Projekt",
+        "version": "4.5.0",
+        "colors": {
+            "hero_gradient_start": "#1e293b",
+            "hero_gradient_end": "#0f172a",
+            "hero_border": "#3b82f6",
+            "hero_text": "#ffffff",
+            "features_bg": "#f8fafc",
+            "feature_card_bg": "#ffffff",
+            "feature_card_hover": "#3b82f6",
+            "primary_button": "#3b82f6"
+        }
+    },
+    "content": {
+        "content_type": "features",
+        "content_text": "",
+        "posts_count": 5
+    },
+    "footer": {
+        "content": "<p><strong>365CMS</strong> verbindet Content-Management, Design Editor, Mitgliederbereich und modulare Business-Features in einer modernen Plattform.</p><p>Ideal für Unternehmensseiten, Portale, Netzwerke, Events und redaktionelle Websites mit Wachstumspotenzial.</p>",
+        "button_text": "Zum Login",
+        "button_url": "/cms-login",
+        "copyright": "&copy; 2024 365CMS",
+        "show_footer": true
+    },
+    "design": {
+        "card_border_radius": 18,
+        "button_border_radius": 12,
+        "card_icon_layout": "top",
+        "card_border_color": "#e2e8f0",
+        "card_border_width": "1px",
+        "card_shadow": "md",
+        "feature_columns": "auto",
+        "hero_padding": "md",
+        "feature_padding": "md",
+        "footer_bg": "#0f172a",
+        "footer_text_color": "#cbd5e1",
+        "content_section_bg": "#ffffff"
+    },
+    "settings": {
+        "show_header": true,
+        "show_content": true,
+        "show_footer_section": true,
+        "landing_slug": "",
+        "maintenance_mode": false
+    },
+    "cards": [
+        {
+            "icon": "🧩",
+            "title": "Seiten, Beiträge & Landing Pages",
+            "description": "Verwalte klassische Seiten, Blogbeiträge, Hero-Bereiche und eigenständige Landing Pages in einem durchgängigen Workflow."
+        },
+        {
+            "icon": "🧱",
+            "title": "Editor.js & Content-Blöcke",
+            "description": "Nutze strukturierte Inhalte mit modernen Blöcken wie Medien+Text, Galerien, Tabellen, Accordions und weiteren Editor.js-Tools."
+        },
+        {
+            "icon": "🎨",
+            "title": "Theme-Customizer & Design",
+            "description": "Passe Farben, Layouts, Header, Footer, Kartenstile und Theme-Bereiche ohne Code direkt im Admin an."
+        },
+        {
+            "icon": "🖼️",
+            "title": "Medienbibliothek & Uploads",
+            "description": "Organisiere Bilder, Dateien, WebP-Assets und Uploads zentral mit komfortabler Bibliothek und Picker-Workflows."
+        },
+        {
+            "icon": "🔌",
+            "title": "Plugin-Ökosystem",
+            "description": "Erweitere 365CMS flexibel um Unternehmen, Events, Experten, Jobs, Feeds, Formulare und weitere Business-Module."
+        },
+        {
+            "icon": "👤",
+            "title": "Mitgliederbereich",
+            "description": "Biete Dashboard, Profile, Favoriten, Benachrichtigungen und persönliche Bereiche für registrierte Nutzer direkt im System an."
+        },
+        {
+            "icon": "🔐",
+            "title": "Rollen, Passkeys & 2FA",
+            "description": "Arbeite mit granularen Rechten, sicherer Authentifizierung, Passkeys, TOTP und zusätzlicher Zugriffshärtung."
+        },
+        {
+            "icon": "🌐",
+            "title": "SEO, Sitemap & IndexNow",
+            "description": "Steuere Meta-Daten, Redirects, Sitemaps, technische SEO-Prüfungen und IndexNow direkt im Core."
+        },
+        {
+            "icon": "🔎",
+            "title": "Suche & Indizierung",
+            "description": "Nutze Volltextsuche, TNTSearch-Indizes und aktualisierte Suchdaten für Seiten, Beiträge und mehrsprachige Inhalte."
+        },
+        {
+            "icon": "✉️",
+            "title": "Mail Queue & Zustellung",
+            "description": "Versende System- und Projektmails zuverlässig über Queue, SMTP, MIME sowie moderne OAuth- und Retry-Pfade."
+        },
+        {
+            "icon": "📣",
+            "title": "Formulare, Leads & Kontakt",
+            "description": "Bündele Kontaktanfragen, Newsletter-Workflows, Lead-Erfassung und automatische Benachrichtigungen an einer Stelle."
+        },
+        {
+            "icon": "⚙️",
+            "title": "Cron Runner & Automationen",
+            "description": "Starte Cron-Aufgaben, Worker und geplante Prozesse direkt aus dem Admin oder automatisiert im Hintergrund."
+        },
+        {
+            "icon": "🚀",
+            "title": "Performance & Cache",
+            "description": "Verbessere Auslieferung, Assets, Medien, Cache-Verhalten und Reaktionszeiten für schnelle Frontends."
+        },
+        {
+            "icon": "📊",
+            "title": "Monitoring & Health Checks",
+            "description": "Überwache Cron, Antwortzeiten, Speicher, Disk-Usage, Health-Checks und Systemzustände direkt im Dashboard."
+        },
+        {
+            "icon": "♻️",
+            "title": "Updates & Backups",
+            "description": "Halte Core, Themes und Plugins aktuell und kombiniere das mit Backup- und Wiederherstellungsprozessen."
+        },
+        {
+            "icon": "🧾",
+            "title": "DSGVO & Legal Sites",
+            "description": "Pflege Datenschutz- und Rechtsseiten, Consent, Datenexporte sowie Löschprozesse systemweit nachvollziehbar."
+        },
+        {
+            "icon": "🧭",
+            "title": "Menüs, Redirects & Navigation",
+            "description": "Verwalte Menüpositionen, slugbasierte Links, Weiterleitungen und Navigationsstrukturen zentral im Admin."
+        },
+        {
+            "icon": "🧠",
+            "title": "Themes, Hooks & APIs",
+            "description": "Setze auf Customizer, Hooks, Services und dokumentierte Erweiterungspunkte für individuelle 365CMS-Lösungen."
+        }
+    ],
+    "older": {
+        "title": [
+            "IT Expert Network CMS"
+        ],
+        "subtitle": [
+            "Modernes Content Management System"
+        ],
+        "description": [
+            "Ein leistungsstarkes, sicheres und erweiterbares CMS.",
+            "Ein leistungsstarkes, sicheres und erweiterbares CMS für professionelle Websites."
+        ],
+        "footer": [
+            "<p>Kontaktieren Sie uns für weitere Informationen.</p>"
+        ],
+        "copyright": [
+            "© 2023 IT Expert Network"
+        ],
+        "titles": [
+            "Blitzschnell",
+            "Sicher",
+            "Responsive",
+            "Anpassbar",
+            "Erweiterbar",
+            "Analytics",
+            "Multi-User",
+            "SEO-Ready",
+            "REST API",
+            "Backups",
+            "Updates",
+            "Editor"
+        ]
+    }
+}

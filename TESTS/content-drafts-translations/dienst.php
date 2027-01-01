@@ -108,6 +108,8 @@ Fassung::teil('Rechte', static function () use ($formular, $speichere): void {
 
         return (string) ob_get_clean();
     })($kontext);
+    // Die Karte „Notizen“ (4.5.1) hat eigene Formulare zum Löschen; hier geht es um die Sprachfassung.
+    $ansicht = (string) preg_replace('~<section[^>]*id="contentNotes-.*?</section>~s', '', $ansicht);
     Fassung::pruefe(str_contains($ansicht, 'name="save_target" value="draft" class="btn') && !str_contains($ansicht, 'name="save_target" value="publish"') && !str_contains($ansicht, 'value="delete"') && str_contains($ansicht, 'Ohne Freigaberecht speicherst du'),
         'Ansicht ohne Freigaberecht: nur die Arbeitsfassung, kein Löschen, mit Hinweis');
     $antwort = $speichere($key, ['save_target' => 'publish', 'title' => 'Ungefragt'] + $post);

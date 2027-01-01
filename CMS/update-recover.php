@@ -308,6 +308,11 @@ exit((static function (array $args): int {
             if (!$exists($inSource)) {
                 continue;
             }
+            // 4.5.1: Die alte Einstiegsdatei zuerst sichern (evtl. unvollständige Kopie ersetzen), sonst ginge eine angepasste verloren.
+            if (in_array($entry, $plan['copied'], true) && is_file($path($target, $entry)) && !@copy($path($target, $entry), $path($backup, $entry))) {
+                $errors[] = 'Alte Einstiegsdatei nicht sicherbar: ' . $entry;
+                continue;
+            }
             $ok = in_array($entry, $plan['copied'], true)
                 ? @rename($inSource, $path($target, $entry))
                 : $move($inSource, $path($target, $entry));
@@ -349,11 +354,37 @@ exit((static function (array $args): int {
         }
         is_link($dir) ? @unlink($dir) : @rmdir($dir);
     };
+    // 4.5.1: Eigene und geänderte Dateien aus dem alten Stand sichern, bevor er gelöscht wird (wie der Updater). Der neue Core ist
+    // hier vollständig; die Klasse braucht weder Autoloader noch Datenbank. Gelingt es nicht, bleibt der alte Stand liegen.
+    $ownFiles = null;
+    $keepBackup = false;
+    if ($action === '--forward' && is_dir($backup)) {
+        try {
+            defined('ABSPATH') || define('ABSPATH', $root . '/');
+            require_once $root . '/core/Services/Update/OwnFileKeeper.php';
+            $keeper = CMS\Services\Update\OwnFileKeeper::class;
+            $list = $keeper::readList($backup);
+            $ownFiles = $keeper::store($target, $backup, $keeper::collect($backup, $target, $list), '', [
+                'label' => '365CMS-' . (string) ($journal['from_version'] ?? ''),
+                'from_version' => (string) ($journal['from_version'] ?? ''),
+                'to_version' => (string) ($journal['to_version'] ?? ''),
+                'list' => $list !== [],
+            ]);
+            if ($ownFiles !== null) {
+                $say($keeper::describe($ownFiles));
+            }
+        } catch (Throwable $e) {
+            $keepBackup = true;
+            $say('Hinweis: Eigene Dateien ließen sich nicht sichern (' . $e->getMessage() . '). Der alte Stand bleibt in ' . $backupContainer . '. Prüfe ihn und lösche ihn danach von Hand.');
+        }
+    }
     if (!@unlink($journalFile)) {
         return $fail('Tauschjournal konnte nicht gelöscht werden: ' . $journalFile);
     }
     @unlink($root . '/cache/.update.lock');
-    $removeTree($backupContainer);
+    if (!$keepBackup) {
+        $removeTree($backupContainer);
+    }
     $removeTree($stage);
     if (function_exists('opcache_reset')) {
         @opcache_reset();
@@ -366,5 +397,5 @@ exit((static function (array $args): int {
         ? 'Alter Stand wiederhergestellt. Die Website ist wieder erreichbar; das Update kann erneut gestartet werden. Der OPcache des Webservers wird erst mit dessen Neustart (bzw. PHP-FPM-Reload) sicher geleert.'
         : 'Neuer Stand eingesetzt. Jetzt das Datenbank-Update ausführen (php CMS/cli.php schema:update) und den PHP-FPM-Dienst neu laden.');
 
-    return $finish(0, $action === '--rollback' ? 'rolled_back' : 'forwarded');
+    return $finish(0, $action === '--rollback' ? 'rolled_back' : 'forwarded', $ownFiles !== null ? ['own_files' => $ownFiles['path']] : []);
 })(array_slice($_SERVER['argv'] ?? [], 1)));

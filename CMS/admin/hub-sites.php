@@ -46,7 +46,7 @@ function cms_admin_hub_sites_default_url(): string
  */
 function cms_admin_hub_sites_allowed_actions(): array
 {
-    return ['save', 'save-template', 'duplicate-template', 'delete-template', 'delete', 'duplicate'];
+    return ['save', 'save-template', 'duplicate-template', 'delete-template', 'delete', 'duplicate', 'bulk', 'bulk-templates'];
 }
 
 /**
@@ -203,6 +203,7 @@ function cms_admin_hub_sites_view_config(HubSitesModule $module, string $viewAct
     $hubSiteListAssets = [
         'js' => [
             cms_asset_url('js/admin-hub-sites.js'),
+            cms_asset_url('js/admin-bulk.js'),
         ],
     ];
 
@@ -330,6 +331,10 @@ $sectionPageConfig = [
 
         if ($payload['action'] === '') {
             return ['success' => false, 'error' => 'Unbekannte Hub-Sites-Aktion.'];
+        }
+
+        if (in_array($payload['action'], ['bulk', 'bulk-templates'], true)) {
+            return $payload['action'] === 'bulk' ? $module->bulk($post) : $module->bulkTemplates($post);
         }
 
         if (in_array($payload['action'], ['delete', 'duplicate'], true) && $payload['id'] <= 0) {

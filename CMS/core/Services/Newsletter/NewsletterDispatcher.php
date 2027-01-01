@@ -40,6 +40,26 @@ final class NewsletterDispatcher
         if (!in_array($campaign['status'], ['draft', 'scheduled'], true)) {
             return ['success' => false, 'error' => (string) __('newsletter.error.campaign_not_sendable')];
         }
+        // Kampagne aus Beiträgen: Liste jetzt bestimmen und einfrieren. Gibt es keine Beiträge, geht nichts hinaus (4.5.1).
+        $frozen = [];
+        if ((string) ($campaign['digest_json'] ?? '') !== '') {
+            try {
+                // Steht die Liste seit dem Anlegen fest, kann ein Beitrag darin inzwischen gelöscht, zurückgezogen oder abgelaufen sein.
+                $withdrawn = NewsletterDigest::withdrawn($campaign);
+                if ($withdrawn !== []) {
+                    return self::rejectDigest($campaign, 'newsletter.error.digest_withdrawn', $withdrawn);
+                }
+                $frozen = NewsletterDigest::freeze($campaign);
+            } catch (\Throwable $e) {
+                Logger::instance()->withChannel('newsletter')->error('Beiträge der Kampagne konnten nicht bestimmt werden.', ['campaign' => $campaignId, 'error' => $e->getMessage()]);
+
+                return self::rejectDigest($campaign, 'newsletter.error.digest_failed');
+            }
+            if ($frozen === null) {
+                return self::rejectDigest($campaign, 'newsletter.error.digest_empty');
+            }
+            $campaign = $frozen + $campaign;
+        }
         $content = NewsletterMailer::content($campaign);
         if (trim(strip_tags($content['html'])) === '' && $content['text'] === '') {
             return ['success' => false, 'error' => (string) __('newsletter.error.campaign_empty')];
@@ -60,6 +80,10 @@ final class NewsletterDispatcher
         // versendete Ausgaben (Mails, Web-Ansicht, Archiv) nicht mehr verändern.
         $sets = "status = 'sending', started_at = NOW(), recipient_count = ?";
         $values = [$recipients];
+        foreach ($frozen as $column => $value) {
+            $sets .= ', ' . $column . ' = ?';
+            $values[] = $value;
+        }
         if (trim((string) ($campaign['content_html'] ?? '')) === '' && trim((string) ($campaign['content_text'] ?? '')) === '' && (int) ($campaign['template_id'] ?? 0) > 0) {
             $template = $repo->template((int) $campaign['template_id']);
             if ($template !== null) {
@@ -67,11 +91,45 @@ final class NewsletterDispatcher
                 array_push($values, (string) ($template['content_html'] ?? ''), (string) ($template['content_text'] ?? ''));
             }
         }
-        $db->execute("UPDATE {$p}newsletter_campaigns SET {$sets} WHERE id = ?", [...$values, $campaignId]);
+        // Nur ein Start gewinnt: Ein zweiter (Cron und Hand gleichzeitig) darf den eingefrorenen Inhalt nicht mehr ersetzen. Wurde die
+        // Kampagne inzwischen gestoppt oder neu geplant, geht auch nichts hinaus.
+        if ($db->execute("UPDATE {$p}newsletter_campaigns SET {$sets} WHERE id = ? AND status = ? AND COALESCE(scheduled_at, '') = ?", [...$values, $campaignId, $campaign['status'], (string) ($campaign['scheduled_at'] ?? '')])->rowCount() === 0) {
+            // Versandzeilen dieses Anlaufs verwerfen: Bis zum nächsten Start können Thema oder Sprache andere sein.
+            $db->execute("DELETE FROM {$p}newsletter_sends WHERE campaign_id = ? AND status = 'queued' AND EXISTS (SELECT 1 FROM {$p}newsletter_campaigns c WHERE c.id = ? AND c.status IN ('draft', 'scheduled'))", [$campaignId, $campaignId]);
+
+            return ['success' => false, 'error' => (string) __('newsletter.error.campaign_not_sendable')];
+        }
         Hooks::doAction('cms_newsletter_campaign_started', $campaignId);
         Logger::instance()->withChannel('newsletter')->info('Newsletter-Versand gestartet.', ['campaign' => $campaignId, 'recipients' => $recipients]);
 
         return ['success' => true, 'recipients' => $recipients];
+    }
+
+    /**
+     * Kampagne aus Beiträgen zurück auf Entwurf, mit der Meldung auf ihrer Seite und in der Liste. Ohne das versuchte es der Cron endlos.
+     *
+     * @param array<string, mixed> $campaign
+     * @param list<string> $posts Titel, die die Meldung nennt
+     * @return array{success: bool, error: string}
+     */
+    private static function rejectDigest(array $campaign, string $key, array $posts = []): array
+    {
+        $repo = NewsletterRepository::instance();
+        $digest = NewsletterDigest::of($campaign);
+        $names = implode(', ', array_map(static fn (string $title): string => NewsletterDigest::shorten($title, 80), array_slice($posts, 0, 5))) . (count($posts) > 5 ? ' …' : '');
+        if ($digest !== null) {
+            $repo->setCampaignDigest((int) $campaign['id'], NewsletterDigest::encode(['notice' => ['at' => date('Y-m-d H:i:s'), 'key' => $key, 'posts' => $names]] + $digest));
+        }
+        self::unschedule((int) $campaign['id']);
+
+        return ['success' => false, 'error' => (string) __($key) . ($names !== '' ? ' (' . $names . ')' : '')];
+    }
+
+    /** Fällige geplante Kampagne zurück auf Entwurf; eine inzwischen gestartete oder neu geplante bleibt, wie sie ist. */
+    private static function unschedule(int $campaignId): void
+    {
+        $db = Database::instance();
+        $db->execute("UPDATE {$db->getPrefix()}newsletter_campaigns SET status = 'draft', scheduled_at = NULL WHERE id = ? AND status = 'scheduled' AND scheduled_at <= NOW()", [$campaignId]);
     }
 
     /** @return array{success: bool, error?: string} */
@@ -85,6 +143,10 @@ final class NewsletterDispatcher
         $time = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', trim($when));
         if (!$time instanceof \DateTimeImmutable || $time->getTimestamp() <= time()) {
             return ['success' => false, 'error' => (string) __('newsletter.error.schedule_past')];
+        }
+        $digest = NewsletterDigest::of($campaign);
+        if (($digest['notice'] ?? null) !== null) {
+            $repo->setCampaignDigest($campaignId, NewsletterDigest::encode(['notice' => null] + $digest));
         }
         $repo->setCampaignStatus($campaignId, 'scheduled', $time->format('Y-m-d H:i:00'));
 
@@ -140,7 +202,7 @@ final class NewsletterDispatcher
                     $result['started']++;
                 } else {
                     // Ohne Empfänger oder Inhalt nicht endlos erneut versuchen.
-                    $repo->setCampaignStatus((int) $id, 'draft', null);
+                    self::unschedule((int) $id);
                     Logger::instance()->withChannel('newsletter')->warning('Geplante Kampagne nicht gestartet.', ['campaign' => (int) $id, 'error' => $outcome['error'] ?? '']);
                 }
             }

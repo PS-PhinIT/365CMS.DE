@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Webserver & .htaccess
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 >
 > **Route:** `/admin/webserver` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_webserver`
 
@@ -34,6 +34,7 @@ Die Regeln für IIS entstehen aus der mitgelieferten `.htaccess`. Sie sind nicht
 - Fehler, auf die Apache mit 500 antwortet: nicht geschlossene Bereiche, Direktiven der Server-Konfiguration, Schreibfehler, ungültige reguläre Ausdrücke und Rewrite-Flags, `php_value` ohne mod_php, gemischte `Options`, BOM, Reste von Versionskonflikten.
 - Regeln ohne Wirkung, etwa `RewriteRule` ohne `RewriteEngine On`.
 - Veraltete Zugriffsregeln (`Order`, `Deny`) ohne Ausweichregel.
+- Unter LiteSpeed Enterprise: `Header … setifempty` außerhalb von `<IfModule !LiteSpeed>` (seit 4.5.1). LiteSpeed sendet daraus eine Kopfzeile namens `setifempty`. „Automatisch beheben“ nimmt die Zeile für LiteSpeed heraus; die Vorgaben für statische Dateien bringt „Zurücksetzen“ mit.
 - Fehlende Sperren und Weiterleitungen im Hauptordner. Das CMS wertet die Regeln für Beispielpfade aus; eigene Schreibweisen zählen also.
 
 ### Beheben, Zurücksetzen, Wiederherstellen

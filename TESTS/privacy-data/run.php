@@ -342,7 +342,8 @@ T::run('REFS-18: Banner und Formular ohne festes /datenschutz', static function 
 T::run('REFS-09: Sprachschlüssel für alle eingebauten Löschregeln (de/en)', static function (): void {
     $keys = ['filter_hint', 'page_views', 'core_web_vitals', 'not_found_logs', 'log_files', 'lock_files', 'activity_log', 'audit_log', 'security_log', 'alert_state',
         'sessions', 'sessions_desc', 'password_resets', 'password_resets_desc', 'login_attempts', 'login_attempts_desc', 'email_tokens', 'email_tokens_desc',
-        'mail_queue', 'mail_queue_desc', 'mail_log', 'mail_log_desc', 'webhooks.deliveries', 'webhooks.deliveries_desc', 'invoices.archive', 'invoices.archive_desc', 'api.usage', 'api.usage_desc'];
+        'mail_queue', 'mail_queue_desc', 'mail_log', 'mail_log_desc', 'webhooks.deliveries', 'webhooks.deliveries_desc', 'invoices.archive', 'invoices.archive_desc', 'api.usage', 'api.usage_desc',
+        'content.release_undo', 'content.release_undo_desc'];
     foreach (['ip_hash', 'read_states', 'orphan_uploads', 'drafts', 'reports', 'moderation_log', 'warnings', 'bans', 'revisions'] as $rule) {
         $keys[] = 'community.' . $rule;
         $keys[] = 'community.' . $rule . '_desc';
@@ -494,6 +495,9 @@ T::run('PRIV-02/03/05: endgültiges Löschen über die Benutzerverwaltung entfer
     T::same([[$userId, $email]], $result['fires'] ?? null, 'dsgvo_delete_data genau einmal mit Konto-ID und bestätigter Adresse');
     $after = pdCounts($pdo, $userId, $email, 'loeschbar');
     T::same(array_fill_keys(array_keys($after), 0), $after, 'keine Zeilen mehr: Formulare, Newsletter, Feeds, Uploads, Theme, Passwort-Links, Anmeldeversuche, Kontobezug der Statistik');
+    T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_content_notes WHERE body = 'Privacy-Test'")->fetchColumn(), 'die Notiz bleibt (ohne Kontobezug)');
+    T::same(['draft', null], $pdo->query("SELECT status, scheduled_at FROM cms_content_releases WHERE title = 'Privacy-Paket {$userId}'")->fetch(\PDO::FETCH_NUM), 'geplantes Paket steht auf Entwurf');
+    T::check((int) $pdo->query("SELECT COUNT(*) FROM cms_notifications n INNER JOIN cms_users u ON u.id = n.user_id AND u.role = 'admin' WHERE n.title LIKE '%Privacy-Paket {$userId}%'")->fetchColumn() > 0, 'Admins erhalten eine Mitteilung, das Paket hatte keinen anderen Ersteller');
     T::same(2, (int) $pdo->query("SELECT COUNT(*) FROM cms_page_views WHERE page_slug = 'privacy-test'")->fetchColumn(), 'Seitenaufrufe bleiben (ohne Kontobezug)');
     T::same(1, (int) $pdo->query("SELECT COUNT(*) FROM cms_feature_usage WHERE feature_key = 'member.profile' AND session_id = 'vk1:00' AND user_id IS NULL")->fetchColumn(), 'Funktionsnutzung bleibt (ohne Kontobezug)');
     T::check(!is_file((string) ($export['path'] ?? '')), 'Auskunftsdatei der Person gelöscht');
@@ -776,6 +780,13 @@ function pdSeedPersonalData(\PDO $pdo, string $site, int $userId, string $email,
         ->execute(['uid:' . $userId, 'user:' . $userId, 'login:' . mb_strtolower($username)]);
     pdWorker($site, 'normal', 'feature-usage-table');
     $pdo->prepare("INSERT INTO cms_feature_usage (feature_key, feature_label, feature_area, route_path, user_id, session_id, usage_date) VALUES ('member.profile', 'Profil', 'member', '/member/profile', ?, 'vk1:00', CURDATE())")->execute([$userId]);
+    // 4.5.1: Notiz, Erwähnung, Durchlauf mit Entscheidung und geplantes Paket
+    $pdo->prepare("INSERT INTO cms_content_notes (content_type, content_id, body, author_id, assignee_id, resolved_by, created_at, updated_at) VALUES ('page', 1, 'Privacy-Test', ?, ?, ?, NOW(), NOW())")->execute([$userId, $userId, $userId]);
+    $pdo->prepare('INSERT INTO cms_content_note_mentions (note_id, user_id) VALUES (?, ?)')->execute([$pdo->lastInsertId(), $userId]);
+    $pdo->prepare("INSERT INTO cms_content_approval_runs (content_type, content_id, stages_json, editors_json, stage_since, author_id, submitted_by, submitted_at) VALUES ('page', 1, '[]', ?, NOW(), ?, ?, NOW())")
+        ->execute(['[1,' . $userId . ']', $userId, $userId]);
+    $pdo->prepare("INSERT INTO cms_content_approvals (run_id, position, user_id, approval_key, decision, created_at) VALUES (?, 1, ?, ?, 'approved', NOW())")->execute([$pdo->lastInsertId(), $userId, $userId]);
+    $pdo->prepare("INSERT INTO cms_content_releases (title, status, scheduled_at, scheduled_by, created_by, created_at, updated_at) VALUES (?, 'scheduled', NOW() + INTERVAL 2 DAY, ?, ?, NOW(), NOW())")->execute(['Privacy-Paket ' . $userId, $userId, $userId]);
     foreach (['member/user-' . $userId => 'foto.jpg', 'editorjs/user-' . $userId => 'bild.png', 'member/user-' . ($userId + 1000) => 'fremd.jpg'] as $dir => $file) {
         @mkdir($site . '/uploads/' . $dir, 0755, true);
         file_put_contents($site . '/uploads/' . $dir . '/' . $file, 'x');
@@ -806,6 +817,11 @@ function pdCounts(\PDO $pdo, int $userId, string $email, string $username): arra
         'login_attempts_account_keys' => $count('SELECT COUNT(*) FROM cms_login_attempts WHERE username IN (?, ?, ?)', ['uid:' . $userId, 'user:' . $userId, 'login:' . mb_strtolower($username)]),
         'feature_usage_user' => $count('SELECT COUNT(*) FROM cms_feature_usage WHERE user_id = ?', [$userId]),
         'page_views_user' => $count('SELECT COUNT(*) FROM cms_page_views WHERE user_id = ?', [$userId]),
+        'content_notes_user' => $count('SELECT COUNT(*) FROM cms_content_notes WHERE author_id = ? OR assignee_id = ? OR resolved_by = ?', [$userId, $userId, $userId]),
+        'content_note_mentions' => $count('SELECT COUNT(*) FROM cms_content_note_mentions WHERE user_id = ?', [$userId]),
+        'content_approval_runs_user' => $count('SELECT COUNT(*) FROM cms_content_approval_runs WHERE author_id = ? OR submitted_by = ? OR FIND_IN_SET(?, TRIM(TRAILING \']\' FROM TRIM(LEADING \'[\' FROM editors_json)))', [$userId, $userId, $userId]),
+        'content_approvals_user' => $count('SELECT COUNT(*) FROM cms_content_approvals WHERE user_id = ? OR approval_key = ?', [$userId, $userId]),
+        'content_releases_user' => $count('SELECT COUNT(*) FROM cms_content_releases WHERE scheduled_by = ? OR created_by = ?', [$userId, $userId]),
     ];
 }
 

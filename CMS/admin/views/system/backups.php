@@ -301,17 +301,23 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
             </div>
         </div>
         <?php if (!empty($backups)): ?>
+            <?php
+            $bulkBar = BackupsModule::bulkAction();
+            $bulkUrl = '/admin/backups';
+            require __DIR__ . '/../partials/bulk-bar.php';
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                             <th>Dateiname</th>
                             <th>Größe</th>
                             <th>Datum</th>
                             <th class="w-1 text-end">AKTIONEN</th>
                         </tr>
                         <tr class="backup-actions-subheader">
-                            <td colspan="3"></td>
+                            <td colspan="4"></td>
                             <th class="w-1 text-end">DB | Dateien | Privat | Prüfen | Dry-Run | Restore | Löschen</th>
                         </tr>
                     </thead>
@@ -349,6 +355,7 @@ if (!function_exists('cms_admin_backups_render_status_badge')) {
                             }
                             ?>
                             <tr class="<?php echo $isFailedBackup ? 'backup-row-failed' : ''; ?>">
+                                <td><?php echo $bulkBar->checkbox((string) $name, (string) $name); ?></td>
                                 <td>
                                     <svg xmlns="http://www.w3.org/2000/svg" class="icon me-1 text-muted" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/></svg>
                                     <?php echo htmlspecialchars($name); ?>

@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Services\FieldConditions;
 use CMS\Services\Forms\FormCases;
 use CMS\Services\Forms\FormFieldTypes;
@@ -30,7 +31,7 @@ class FormsModule
     public const TABS = ['forms', 'settings'];
     public const LIST_FILTERS = ['all', 'active', 'inactive', 'trash'];
     public const ACTIONS = [
-        'create', 'save', 'duplicate', 'activate', 'deactivate', 'trash', 'restore', 'delete', 'save_settings',
+        'create', 'save', 'duplicate', 'activate', 'deactivate', 'trash', 'restore', 'delete', 'save_settings', 'bulk',
     ];
     public const MAX_FIELDS_JSON_BYTES = 262144;
 
@@ -107,6 +108,7 @@ class FormsModule
         return [
             'tab' => 'forms',
             'view' => 'list',
+            'bulk' => self::bulkAction(),
             'available' => $available,
             'filter' => $filter,
             'search' => $search,
@@ -212,6 +214,9 @@ class FormsModule
             return ['success' => false, 'error' => __('forms.admin.unavailable')];
         }
 
+        if ($action === 'bulk') {
+            return $this->bulk($post, $userId);
+        }
         if ($action === 'save_settings') {
             return $this->saveSettings($post);
         }
@@ -298,6 +303,59 @@ class FormsModule
 
                 return ['success' => true, 'message' => __('forms.admin.deleted'), '__redirect' => $listUrl];
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Liste. */
+    public static function bulkAction(): BulkAction
+    {
+        $pair = static fn (string $key): array => [(string) __('forms.admin.' . $key . '_one'), (string) __('forms.admin.' . $key . '_many')];
+
+        return new BulkAction('formsBulk', [
+            'activate' => ['label' => (string) __('forms.admin.action_activate'), 'done' => $pair('bulk_activated')],
+            'deactivate' => ['label' => (string) __('forms.admin.action_deactivate'), 'done' => $pair('bulk_deactivated')],
+            'duplicate' => ['label' => (string) __('forms.admin.action_duplicate'), 'done' => $pair('bulk_duplicated'), 'max' => 20],
+            'trash' => [
+                'label' => (string) __('forms.admin.action_trash'), 'done' => $pair('bulk_trashed'), 'danger' => true,
+                'question' => $pair('bulk_trash_question'), 'warning' => (string) __('forms.admin.bulk_trash_warning'),
+            ],
+            'restore' => ['label' => (string) __('forms.admin.action_restore'), 'done' => $pair('bulk_restored')],
+            // Löscht auch hochgeladene Dateien.
+            'delete' => [
+                'label' => (string) __('forms.admin.action_delete'), 'done' => $pair('bulk_deleted'), 'max' => 20, 'danger' => true,
+                'question' => $pair('bulk_delete_question'), 'warning' => (string) __('forms.admin.bulk_delete_warning'),
+            ],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulk(array $post, int $userId): array
+    {
+        return self::bulkAction()->handle($post, fn (string $id, string $action): array => $this->handlePost(['action' => $action, 'id' => $id], $userId), [
+            'name' => fn (string $id): string => (string) ($this->forms->find((int) $id)['title'] ?? ''),
+            // Was sich nicht löschen lässt, steht schon in der Rückfrage; die Aktion selbst prüft noch einmal.
+            'preview' => fn (array $ids, string $action): array => ['columns' => [], 'rows' => array_map(function (string $id) use ($action): array {
+                $form = $this->forms->find((int) $id);
+
+                return [
+                    'id' => $id,
+                    'cells' => [(string) ($form['title'] ?? $id)],
+                    'skip' => match (true) {
+                        $form === null => (string) __('forms.admin.error_not_found'),
+                        $action === 'trash' && $form['is_builtin'] => (string) __('forms.admin.error_builtin'),
+                        $action === 'delete' && $form['status'] !== FormService::STATUS_TRASH => (string) __('forms.admin.error_delete_requires_trash'),
+                        default => '',
+                    },
+                    'notes' => match (true) {
+                        $action === 'delete' => [sprintf((string) __('forms.admin.bulk_delete_note'), $this->submissions->count(['form_id' => (int) $id, 'status' => 'any']))],
+                        $form !== null && !$form['is_builtin'] && FormSettings::string('contact_form_key', FormService::CONTACT_FORM_KEY) === (string) $form['form_key'] => [(string) __('forms.admin.bulk_trash_contact')],
+                        default => [],
+                    },
+                ];
+            }, $ids)],
+        ]);
     }
 
     /**

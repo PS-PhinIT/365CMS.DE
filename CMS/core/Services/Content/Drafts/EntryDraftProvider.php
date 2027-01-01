@@ -40,7 +40,7 @@ final class EntryDraftProvider extends AbstractDraftProvider
     public function forKey(DraftKey $key): DraftProvider
     {
         $provider = clone $this;
-        $provider->definition = ContentEntryRepository::getInstance()->typeOf($key->id);
+        $provider->definition = ContentEntryRepository::getInstance()->knownTypeOf($key->id);
 
         return $provider;
     }
@@ -170,13 +170,26 @@ final class EntryDraftProvider extends AbstractDraftProvider
         return $row !== null ? ContentEntryService::version($row) : '';
     }
 
+    public function versionOf(DraftKey $key, array $row): string
+    {
+        return ContentEntryService::version($row);
+    }
+
+    public function snapshot(DraftKey $key): array
+    {
+        $row = $this->row($key);
+        $fields = $row !== null ? $this->rowFields($key, $row) ?? [] : [];
+
+        return [EnglishSeo::withVersion($row !== null ? $this->versionOf($key, $row) : '', $this->type(), $key->id, $fields[EnglishSeo::FIELD] ?? null), $fields];
+    }
+
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
     {
         $row = $this->row($key);
         if ($this->definition === null || $row === null) {
             return ['success' => false, 'error' => ContentDraftService::text('unavailable')];
         }
-        $current = $this->currentFields($key) ?? [];
+        $current = $this->rowFields($key, $row) ?? [];
         // Das direkte Speichern prüft Verweise auf temporäre Dateien nicht, verschiebt sie aber auch nicht. Deshalb gilt nur, was schon in
         // der Fassung steht, oder ein Feld, das dem Eintrag gleicht.
         $changed = array_filter($fields, fn (mixed $value, string $field): bool => !DraftFields::same($this, [$field], $fields, $current), ARRAY_FILTER_USE_BOTH);
@@ -190,7 +203,7 @@ final class EntryDraftProvider extends AbstractDraftProvider
         if ($change['error'] !== null) {
             return ['success' => false, 'error' => $change['error']];
         }
-        $seo = EnglishSeo::clean($this->type(), $key->id, $post[EnglishSeo::FIELD]);
+        $seo = EnglishSeo::clean($this->type(), $key->id, $post[EnglishSeo::FIELD], $current[EnglishSeo::FIELD] ?? null);
         if (isset($seo['error'])) {
             return ['success' => false, 'error' => $seo['error']];
         }

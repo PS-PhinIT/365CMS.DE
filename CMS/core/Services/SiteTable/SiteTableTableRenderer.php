@@ -140,20 +140,25 @@ final class SiteTableTableRenderer
         if (!empty($displaySettings['show_caption']) && $caption !== '') {
             $html .= '<caption>' . htmlspecialchars($caption, ENT_QUOTES, 'UTF-8') . '</caption>';
         }
-        $html .= '<thead><tr>';
-        foreach ($columns as $index => $column) {
+        $sortable = !empty($interactiveConfig['sortingEnabled']);
+        $named = array_filter($columns, static fn (array $column): bool => !self::isPlaceholderLabel($column['plain_label']));
+        // 4.5.1: Hat keine Spalte eine eigene Überschrift, entfällt die Kopfzeile; zum Sortieren bleiben nur die Pfeile.
+        $html .= $named === [] && !$sortable ? '' : '<thead><tr>';
+        foreach ($named === [] && !$sortable ? [] : $columns as $index => $column) {
+            $placeholder = self::isPlaceholderLabel($column['plain_label']);
             $html .= $this->isNumeric($column) ? '<th scope="col" class="cms-site-table__cell--number">' : '<th scope="col">';
-            if (!empty($interactiveConfig['sortingEnabled'])) {
-                $html .= '<button type="button" class="cms-site-table__sort" data-site-table-sort="' . $index . '">';
-                $html .= '<span class="cms-site-table__sort-label">' . $this->renderColumnLabel((string) ($column['label'] ?? '')) . '</span>';
+            if ($sortable) {
+                $html .= '<button type="button" class="cms-site-table__sort" data-site-table-sort="' . $index . '"'
+                    . ($placeholder ? ' aria-label="' . sprintf($this->resolveCurrentLocale() === 'en' ? 'Sort by column %d' : 'Nach Spalte %d sortieren', $index + 1) . '"' : '') . '>';
+                $html .= $placeholder ? '' : '<span class="cms-site-table__sort-label">' . $this->renderColumnLabel((string) ($column['label'] ?? '')) . '</span>';
                 $html .= '<span class="cms-site-table__sort-indicator" aria-hidden="true">↕</span>';
                 $html .= '</button>';
-            } else {
+            } elseif (!$placeholder) {
                 $html .= $this->renderColumnLabel((string) ($column['label'] ?? ''));
             }
             $html .= '</th>';
         }
-        $html .= '</tr></thead><tbody>';
+        $html .= ($named === [] && !$sortable ? '' : '</tr></thead>') . '<tbody>';
 
         if ($rows === []) {
             $html .= '<tr><td colspan="' . count($columns) . '">' . htmlspecialchars((string) ($interactiveConfig['labels']['emptyStatic'] ?? 'Keine Tabellenzeilen vorhanden.'), ENT_QUOTES, 'UTF-8') . '</td></tr>';
@@ -162,7 +167,7 @@ final class SiteTableTableRenderer
                 $html .= '<tr>';
                 foreach ($columns as $index => $column) {
                     $label = (string) ($column['label'] ?? ('Spalte ' . ($index + 1)));
-                    $plainLabel = htmlspecialchars((string) ($column['plain_label'] ?? $label), ENT_QUOTES, 'UTF-8');
+                    $plainLabel = self::isPlaceholderLabel($column['plain_label']) ? '' : htmlspecialchars((string) ($column['plain_label'] ?? $label), ENT_QUOTES, 'UTF-8');
                     $cellClasses = ['cms-site-table__cell'];
                     if ($index === 0) {
                         $cellClasses[] = 'cms-site-table__cell--primary';
@@ -226,6 +231,15 @@ final class SiteTableTableRenderer
             . '</' . $tag . '>';
     }
 
+    /**
+     * Vom Editor oder Import vergebener Platzhalter einer Spalte ohne Überschrift („Spalte 1“, bei Doppeln „Spalte 1 2“). Er bleibt
+     * gespeichert, weil die Zellen unter diesem Namen stehen, erscheint aber nicht auf der Website (4.5.1).
+     */
+    public static function isPlaceholderLabel(string $label): bool
+    {
+        return preg_match('/^(?:Spalte|Column)(?: \d{1,3})+$/D', trim($label)) === 1;
+    }
+
     /** @param array{type: string} $column */
     private function isNumeric(array $column): bool
     {
@@ -286,7 +300,9 @@ final class SiteTableTableRenderer
 
         fwrite($out, "\xEF\xBB\xBF");
         // Formel-Injection (=, +, -, @) in Tabellenkalkulationen verhindern.
-        fputcsv($out, array_map(fn(array $col): string => \CMS\Services\CsvExchange::sanitizeCell((string) ($col['label'] ?? '')), $columns), ';', '"', '');
+        fputcsv($out, array_map(fn(array $col): string => \CMS\Services\CsvExchange::sanitizeCell(
+            $respectFrontendPermissions && self::isPlaceholderLabel($col['plain_label']) ? '' : (string) ($col['label'] ?? '')
+        ), $columns), ';', '"', '');
         foreach ($rows as $row) {
             $line = [];
             foreach ($columns as $index => $column) {

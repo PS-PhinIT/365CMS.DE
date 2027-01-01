@@ -16,6 +16,8 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
@@ -24,6 +26,7 @@ use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\TranslationRepository;
 use CMS\Services\ContentMediaPlacementService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
@@ -130,6 +133,12 @@ final class ContentEntryService
      */
     public function save(ContentTypeDefinition $type, int $id, array $post, int $userId): array
     {
+        return ApprovalRunService::exclusive([['type' => 'content_entry', 'id' => $id]], fn (): array => $this->write($type, $id, $post, $userId));
+    }
+
+    /** @param array<string, mixed> $post @return array<string, mixed> */
+    private function write(ContentTypeDefinition $type, int $id, array $post, int $userId): array
+    {
         $existing = $id > 0 ? $this->entries->find($type, $id) : null;
         if ($id > 0 && $existing === null) {
             return self::error('Diesen Eintrag gibt es nicht mehr.');
@@ -146,6 +155,11 @@ final class ContentEntryService
         $change = $this->clean($type, $existing, $post, $userId);
         if ($change['error'] !== null) {
             return self::error($change['error']);
+        }
+        // Release-Paket (4.5.1): Solange der Inhalt dort steht, erscheint er mit dem Paket.
+        $inRelease = ReleaseService::getInstance()->saveRefusal($type->key, $id, (string) ($existing['status'] ?? ''), $existing['published_at'] ?? null, (string) $change['values']['status'], $change['values']['published_at'] ?? null);
+        if ($inRelease !== null) {
+            return self::error($inRelease);
         }
         $change = $this->prepare($type, $change);
         try {
@@ -174,7 +188,9 @@ final class ContentEntryService
     public static function answer(array $change, ?string $action): array
     {
         $message = $change['existing'] !== null ? 'Eintrag gespeichert.' : 'Eintrag angelegt.';
-        if ($change['downgraded']) {
+        if ($change['private_held'] ?? false) {
+            $message .= ' ' . ApprovalStages::text('private_held');
+        } elseif ($change['downgraded']) {
             $message .= ' Er wartet jetzt auf die Freigabe.';
         } elseif ($action === ContentWorkflow::ACTION_SUBMITTED) {
             $message .= ' Zur Prüfung eingereicht.';
@@ -194,7 +210,7 @@ final class ContentEntryService
      * @param array<string, mixed>|null $draft bisherige Werte der Arbeitsfassung, wenn die Eingaben zu einer gehören: Was darin schon
      *        geprüft ist, bleibt, auch eigene Felder anderer Rollen und Blöcke, deren Plugin gerade fehlt
      * @return array{error:?string, id:int, existing:?array<string, mixed>, values:array<string, mixed>, slug:string, approved_status:string,
-     *     can_publish:bool, downgraded:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int, relocate:bool}
+     *     can_publish:bool, downgraded:bool, private_held:bool, fields_only:bool, image_sent:bool, post:array<string, mixed>, user_id:int, relocate:bool}
      */
     public function clean(ContentTypeDefinition $type, ?array $existing, array $post, int $userId, bool $fieldsOnly = false, ?array $draft = null): array
     {
@@ -253,7 +269,7 @@ final class ContentEntryService
             );
             // Geplant heißt freigegeben, aber noch nicht erschienen: Ohne Freigaberecht verlangt jede Änderung eine neue Freigabe.
             $approvedStatus = $currentStatus === ContentStatus::PUBLISHED && self::isScheduled($existing ?? []) ? ContentStatus::DRAFT : $currentStatus;
-            $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish);
+            $decision = ContentWorkflow::resolveSaveStatus($requested, $approvedStatus, $canPublish, $type->key);
         }
 
         $customFields = CustomFieldService::getInstance()->applyInput(
@@ -293,7 +309,7 @@ final class ContentEntryService
 
         return [
             'error' => null, 'id' => $id, 'existing' => $existing, 'values' => $values, 'slug' => $slug, 'approved_status' => $approvedStatus,
-            'can_publish' => $canPublish, 'downgraded' => $decision['downgraded'], 'fields_only' => $fieldsOnly,
+            'can_publish' => $canPublish, 'downgraded' => $decision['downgraded'], 'private_held' => isset($decision['private_held']), 'fields_only' => $fieldsOnly,
             'image_sent' => $sent($type->hasImage, 'featured_image'), 'post' => $post, 'user_id' => $userId, 'relocate' => false,
         ];
     }
@@ -343,9 +359,10 @@ final class ContentEntryService
             $values = array_merge($values, array_intersect_key($filtered, $values));
             // Auch ein Filter darf das Freigaberecht nicht umgehen.
             $status = !$change['fields_only'] && ContentStatus::isEditable((string) $values['status']) ? (string) $values['status'] : $cleanStatus;
-            $again = ContentWorkflow::resolveSaveStatus($status, $change['approved_status'], $change['can_publish']);
+            $again = ContentWorkflow::resolveSaveStatus($status, $change['approved_status'], $change['can_publish'], $type->key);
             $values['status'] = $again['status'];
             $change['downgraded'] = $change['downgraded'] || $again['downgraded'];
+            $change['private_held'] = $change['private_held'] || isset($again['private_held']);
         }
 
         return ['values' => $values] + $change;
@@ -409,6 +426,7 @@ final class ContentEntryService
         }
         Hooks::doAction(self::SAVE_HOOK, $change['id'], $change['values'], $change['post']);
         $comment = $change['post']['workflow_comment'] ?? null;
+        ApprovalRunService::getInstance()->afterEdit($type->key, $change['id'], $change['user_id']);
 
         return ContentWorkflow::instance()->recordTransition(
             $type->key,
@@ -426,6 +444,12 @@ final class ContentEntryService
      * @return array{success:bool, message?:string, error?:string}
      */
     public function restoreRevision(ContentTypeDefinition $type, int $id, int $revisionId, int $userId): array
+    {
+        return ApprovalRunService::exclusive([['type' => 'content_entry', 'id' => $id]], fn (): array => $this->writeRevision($type, $id, $revisionId, $userId));
+    }
+
+    /** @return array<string, mixed> */
+    private function writeRevision(ContentTypeDefinition $type, int $id, int $revisionId, int $userId): array
     {
         $entry = $this->entries->find($type, $id);
         if ($entry === null || (string) $entry['status'] === ContentStatus::TRASH) {
@@ -475,6 +499,7 @@ final class ContentEntryService
         $this->redirectOldSlugs($type, $entry, $values);
         $this->revisions->record($values + $entry, PostRevisionService::TYPE_RESTORE, $userId);
         Hooks::doAction(self::SAVE_HOOK, $id, $values, []);
+        ApprovalRunService::getInstance()->afterEdit($type->key, $id, $userId);
 
         return ['success' => true, 'message' => 'Fassung wiederhergestellt.' . ($kept !== [] ? ' Die Adresse blieb unverändert, weil die alte inzwischen vergeben ist.' : '')];
     }

@@ -1,10 +1,10 @@
 # 365CMS: Admin: Newsletter
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
-The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.0.0: *Forms → Newsletter* (`/admin/newsletter`, capability `manage_newsletter`). Subscribers sign up on `/newsletter` (also `/en/newsletter`) with double opt-in; confirming and unsubscribing require a POST so that link scanners cannot trigger them. Campaigns are sent in batches by cron (mail queue run and hourly), every mail has a footer with web and unsubscribe links and the RFC 8058 headers `List-Unsubscribe` / `List-Unsubscribe-Post`. GDPR export/deletion, a member-area section with a dashboard widget (subscribe, confirm resend, change topic/language, unsubscribe; consent history in the audit log) and a retention rule for unconfirmed signups are included. Data of the former plugin stays in its tables and is upgraded automatically.
+The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.0.0: *Forms → Newsletter* (`/admin/newsletter`, capability `manage_newsletter`). Subscribers sign up on `/newsletter` (also `/en/newsletter`) with double opt-in; confirming and unsubscribing require a POST so that link scanners cannot trigger them. Campaigns are sent in batches by cron (mail queue run and hourly), every mail has a footer with web and unsubscribe links and the RFC 8058 headers `List-Unsubscribe` / `List-Unsubscribe-Post`. GDPR export/deletion, a member-area section with a dashboard widget (subscribe, confirm resend, change topic/language, unsubscribe; consent history in the audit log) and a retention rule for unconfirmed signups are included. Data of the former plugin stays in its tables and is upgraded automatically. Since 4.5.1 *Campaign from posts* builds a draft from published posts (last 24/72 hours, last week, by category or tag, monthly review, since the last campaign, most read, updated, selected, custom period); nothing is sent without your action. Also since 4.5.1 five layouts (clear, magazine, compact, letter, contrast) cover signup page, web version and emails: *Settings → Appearance*; a campaign can use its own. Themes and plugins add layouts with the filter `cms_newsletter_layouts`.
 
 ## Deutsch
 
@@ -17,8 +17,9 @@ The newsletter (formerly the plugin cms-newsletter) is part of the core since 4.
 | Abonnent | `?section=subscriber[&id=…]` | E-Mail, Name, Status, Thema, Sprache; Einwilligungsnachweis (verknüpftes Benutzerkonto mit Link, Quelle, Zeitpunkte, Einwilligungstext), Einwilligungsverlauf aus dem Audit-Log, erhaltene Ausgaben, Bestätigungsmail erneut senden |
 | Kampagnen | `?section=campaigns[&status=…]` | Liste mit Status, Zielgruppe, Fortschritt |
 | Kampagne | `?section=campaign[&id=…]` | Name, Vorlage, Betreff, Vorschautext, Inhalt (HTML und Nur-Text), Thema, Sprache, Archiv; Vorschau, Testversand, Jetzt senden, Planen, Stoppen, Fehlgeschlagene erneut senden, Kopieren, Löschen |
+| Kampagne aus Beiträgen | `?section=digest&template=…` | Auswahl, gefundene Beiträge, Name und Betreff; legt einen Entwurf an (seit 4.5.1) |
 | Vorlagen | `?section=templates`, `?section=template[&id=…]` | Name, Betreff, Inhalt; eine Kampagne ohne eigenen Inhalt nutzt den Inhalt ihrer Vorlage |
-| Einstellungen | `?section=settings&tab=general\|content\|delivery` | siehe unten |
+| Einstellungen | `?section=settings&tab=general\|content\|appearance\|delivery` | siehe unten |
 
 ### Status
 
@@ -35,6 +36,40 @@ Jede Mail enthält:
 - Die Kopfzeilen `List-Unsubscribe` (Link und `mailto:`) und `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), die z. B. Gmail und Yahoo für Massenversender verlangen.
 
 Inhalte bereinigt der Core-Purifier (Profil `default`): keine Skripte, keine Inline-Stile. Die Gestaltung übernimmt das Mail-Layout des Cores.
+
+Seit 4.5.1 lassen sich in den Listen mehrere Kampagnen stoppen oder löschen und mehrere Vorlagen löschen ([Mehrfachauswahl](../BULK-ACTIONS.md)).
+
+### Kampagne aus Beiträgen
+
+Seit 4.5.1 steht auf der Kampagnenliste und bei „Neue Kampagne“ die Auswahl „Kampagne aus Beiträgen“. Eine Vorlage erscheint nur, wenn es Daten für sie gibt.
+
+| Vorlage | Beiträge |
+|---|---|
+| Beiträge der letzten 24 Stunden, 72 Stunden, Woche | seit dem Erscheinen gerechnet; 24 und 72 Stunden sind echte Stunden, auch über die Zeitumstellung, die Woche endet zur selben Uhrzeit |
+| Beiträge aus Kategorien, mit Schlagwörtern | nur die gewählten, Unterkategorien auf Wunsch; Zeitraum 24 Stunden bis 30 Tage, letzter Monat oder eigener |
+| Rückblick auf den letzten Monat | ganzer letzter Kalendermonat: Zahl der Beiträge, Zahl je Kategorie, meistgelesener Beitrag, darunter alle Beiträge nach Kategorie |
+| Neu seit der letzten Kampagne | nach dem Start der letzten Kampagne an dieselben Empfänger (gleiches Thema und gleiche Sprache oder alle). War das eine Kampagne über die letzten 24 oder 72 Stunden, die Woche oder „seit der letzten“, zählt der Stand ihrer Beitragsliste: Was zwischen Anlegen und Versand erschien, fehlt so in keiner Ausgabe |
+| Meistgelesene Beiträge | Beiträge der letzten 30 Tage nach Aufrufen. Gezählt sind alle Aufrufe seit dem Erscheinen, nicht nur die im Zeitraum |
+| Aktualisierte Beiträge | im Zeitraum überarbeitet, aber früher erschienen (öffentliches Aktualisierungsdatum) |
+| Einzelne Beiträge | suchen und ankreuzen |
+| Eigener Zeitraum | von Tag bis Tag, beide eingeschlossen |
+| Ankündigung ohne Beiträge | Anrede, Platz für Text, Gruß |
+
+So gehst du vor:
+
+1. Vorlage wählen und Auswahl anpassen: Zeitraum, Kategorien, Schlagwörter, Sprache, Reihenfolge, Höchstzahl (bis 200), Auszug oder nur Titel, Bilder, Gruppierung, Thema.
+2. „Beiträge anzeigen“ zeigt, was gefunden wurde. Was nicht in die Mail soll, wählst du ab.
+3. Name, Betreff und Vorschautext prüfen und „Entwurf anlegen“. Danach ist es eine normale Kampagne; gesendet wird erst mit „Jetzt senden“ oder „Planen“.
+
+Aufgenommen wird nur, was ein Besucher ohne Anmeldung sieht: veröffentlicht, Zeitpunkt erreicht, nicht abgelaufen, nicht im Papierkorb. Arbeitsfassungen zählen nicht. Bei Englisch stehen nur Beiträge mit englischer Fassung in der Liste; auf Wunsch kommen die übrigen in der vorhandenen Fassung dazu. Passen mehr Beiträge als die Höchstzahl, nennt die Mail die Zahl der übrigen mit Link zum Blog.
+
+**Beitragsliste beim Versand aktualisieren:** Mit diesem Schalter bestimmt erst der Start (auch der geplante) die Beiträge und friert sie ein; Mail, Webansicht und Archiv zeigen dieselbe Liste. Gibt es keine Beiträge, geht nichts hinaus: Die Kampagne wird wieder ein Entwurf und zeigt den Grund, der Cron versucht es nicht erneut. Ersetzt wird nur der Teil zwischen `{{posts_start}}` und `{{posts_end}}`, dein Text davor und danach bleibt. `{{posts_count}}` und `{{posts_period}}` stehen für Anzahl und Zeitraum, auch in Betreff und Vorschautext. Fehlen die Markierungen, schaltet das Speichern den Schalter mit einem Hinweis aus. „Beiträge jetzt neu laden“ auf der Kampagnenseite ersetzt die Liste sofort.
+
+**Zurückgezogene Beiträge:** Ohne den Schalter steht die Liste seit dem Anlegen fest. Der Start prüft sie noch einmal. Ist ein Beitrag daraus gelöscht, zurückgezogen oder abgelaufen, geht nichts hinaus; die Kampagne bleibt oder wird ein Entwurf und nennt die Titel. Nimm den Beitrag aus Inhalt und Vorschautext oder klicke „Beiträge jetzt neu laden“; ein nicht geänderter Vorschautext wechselt dabei mit. Was nach dem Start zurückgezogen wird, steht weiter in Mail, Webansicht und Archiv: Stoppe die Kampagne oder nimm die Ausgabe aus dem Archiv.
+
+Bilder liegen als JPEG mit höchstens 560 Pixeln Breite unter `uploads/newsletter/`, weil ältere Mailprogramme WebP und AVIF nicht zeigen. Der Alternativtext kommt aus der Mediathek, sonst gilt der Titel. Die Kopien bleiben liegen, damit versendete Mails ihre Bilder behalten.
+
+Nicht möglich: eine wiederkehrende Kampagne (kopiere die letzte und plane sie neu; die Kopie behält Auswahl und Schalter) und das Ändern von Kategorien oder Zeitraum einer angelegten Kampagne (lege eine neue an).
 
 ### Öffentliche Seiten
 
@@ -54,9 +89,51 @@ Bestätigen und Abmelden passieren bewusst erst per POST: Mailfilter wie Microso
 
 | Tab | Inhalt |
 |---|---|
-| Allgemein | Absendername, Absender- und Antwortadresse (leer = Adresse der Website), Double-Opt-In, Felder für Vor-/Nachname, Themenauswahl (gilt auch im Mitgliederbereich), Newsletter-Widget im Mitglieder-Dashboard (`member_widget_enabled`, Standard an), Frist für unbestätigte Anmeldungen, Themen (je Zeile `schlüssel\|Name\|Name Englisch`) und Standard-Thema |
+| Allgemein | Absendername, Absender- und Antwortadresse (leer = Adresse der Website), Double-Opt-In, Felder für Vor-/Nachname, Themenauswahl (gilt auch im Mitgliederbereich), Newsletter-Widget im Mitglieder-Dashboard (`member_widget_enabled`, Standard an), Frist für unbestätigte Anmeldungen, Themen (je Zeile `schlüssel\|Name\|Name Englisch`) und Standard-Thema. Das Standard-Thema ist eines der angelegten Themen; fehlt es, gilt das erste. Steht bei Abonnenten der Name statt des Schlüssels, ordnet das Speichern sie dem Thema zu |
 | Inhalte | Titel, Beschreibung, Einleitung, Einwilligungstext und Hinweis unter dem Formular (DE/EN), Archiv auf der Anmeldeseite, Menüpunkt mit Text DE/EN |
+| Aussehen | Seit 4.5.1: Layout für Seiten und Mails mit verkleinerten Vorschauen, Akzentfarbe (leer = Farbe des Themes) |
 | Versand | Mails je Durchlauf, Fußzeile der Mails DE/EN; Prüfung der Absenderdomain auf SPF, DMARC und BIMI (DKIM: Hinweis, braucht den Selektor des Mailanbieters) |
+
+### Aussehen
+
+Seit 4.5.1. Ein Layout gilt für Anmeldeseite mit Archiv, Bestätigen und Abmelden, Webversion und Mails.
+
+| Layout | Schlüssel | Seite | Mail |
+|---|---|---|---|
+| Klar (Standard) | `klar` | eine ruhige Spalte, Archiv mit Datum im Rand | ohne Kasten, Name und Datum in einer Zeile |
+| Magazin | `magazin` | neueste Ausgabe groß neben der Anmeldung, Archiv als Bildkarten, Serifen in Überschriften | Titelkopf zwischen Linien |
+| Kompakt | `kompakt` | Formular in einer Zeile, Archiv als dichte Liste | kleine Schrift, wenig Abstand |
+| Brief | `brief` | schmales Blatt, Serifen, Felder als Schreiblinien | Briefbogen mit Name am Ende |
+| Kontrast | `kontrast` | dunkler Kopf über die ganze Breite, großer Titel, Datum als Zahl | dunkler Kopf und Fuß, Streifen in der Akzentfarbe |
+
+- **Farben:** Grund, Text, Linien und Schriften der Seiten kommen aus den CSS-Variablen des Themes (`--ink`, `--surface`, `--rule`, `--font-sans` …, sonst `--color-text`, `--color-surface` …). Fehlen sie, gilt eine neutrale Reihe für hell und dunkel, je nach `color-scheme` der Seite. Mails übernehmen die Farben aus dem Customizer.
+- **Akzentfarbe:** Für Links und Knöpfe rechnet der Core Abstufungen aus, die mindestens 4,5:1 erreichen. Hebt sich die Knopffläche nicht mit 3:1 vom Grund ab (Weiß, Gelb), bekommt sie einen dunkleren Rand. Der Reiter zeigt, welche Farben gelten. Ungültige Werte lehnt das Speichern ab.
+- **Lange Betreffzeilen:** Ab 81 Zeichen stehen Titel in Webversion und Mail kleiner, lange Wörter werden getrennt oder umbrochen.
+- **Bild im Magazin:** das erste Bild einer Ausgabe, ohne Bild das Datum.
+- **Mails:** Tabellenaufbau mit Stilen an den Elementen, höchstens 640 Pixel, dunkle Reihe für Apple Mail und Outlook-Apps. Das Logo der Website erscheint als PNG, JPEG oder GIF, sonst der Name der Website. Inhalte können die Klassen `nl-button`, `nl-lead`, `nl-meta` und `nl-post` nutzen.
+- **Größe:** Die Kampagnenseite nennt die Größe der Mail und warnt ab 102 KB. Gmail schneidet dort ab, der Abmeldelink fehlt dann.
+- **Layout je Kampagne:** Karte „Aussehen der Mail“ auf der Kampagnenseite, bis zum Versand änderbar.
+- **Versendete Ausgaben:** Beim Versandstart hält der Core Layout und Akzentfarbe in der Kampagne fest (`layout`, `accent`). Mails, Webversion und Archiv ändern sich danach nicht mehr. Ausgaben von vor 4.5.1 stehen auf „Klar“.
+- **Eigene Vorlagen des Themes:** Sie gehen weiter vor, der Reiter weist darauf hin. Neu stehen in `$newsletter` die Schlüssel `layout`, `structure` und `class`; mit `class` an der Wurzel übernimmt eine eigene Vorlage das Layout.
+- **Formular einbetten:** `NewsletterFrontendController::form($locale, 'block', $zurück)` bringt Stylesheet, Farben und Meldungen mit und passt sich schmalen Spalten an.
+
+Eigenes Layout:
+
+```php
+\CMS\Hooks::addFilter('cms_newsletter_layouts', static function (array $layouts): array {
+    $layouts['hausfarben'] = [
+        'label' => 'Hausfarben',
+        'description' => 'Wie Klar, mit eigener Schrift.',
+        'structure' => 'klar',
+        'css' => '/themes/mein-theme/newsletter.css',
+        'mail' => ['width' => 600, 'font' => 'Verdana, sans-serif'],
+    ];
+
+    return $layouts;
+});
+```
+
+`structure` ist eines der fünf Grundgerüste. `css` nimmt nur Pfade dieser Website. In `mail` gelten `width` (320 bis 640), `font`, `heading_font` und die Farben `ground`, `surface`, `tint`, `ink`, `muted`, `rule`, `link`, `fill`, `on_fill`, `band`, `band_accent` als Hex-Werte; ihren Kontrast prüft der Core nicht. Fehlt ein gewähltes Layout später, gilt „Klar“.
 
 ### Import und Export
 
@@ -104,6 +181,9 @@ Regeln:
 | `cms_newsletter_subscriber_deleted` | Action | `int $subscriberId` |
 | `cms_newsletter_campaign_started` | Action | `int $campaignId` |
 | `cms_newsletter_campaign_sent` | Action | `int $campaignId` |
+| `cms_newsletter_digest_posts` | Filter | `array $posts`, `array $config`: Beiträge einer Kampagne aus Beiträgen |
+| `cms_newsletter_digest_html` | Filter | `string $html`, `array $posts`, `array $config`: HTML der Beitragsliste |
+| `cms_newsletter_layouts` | Filter | `array $layouts`: Layouts ergänzen oder entfernen (siehe *Aussehen*) |
 | `cms_member_export_data` | Filter | `array $export`, `int $userId`, `string $email`: Selbstauskunft ergänzen |
 
 ### Übernahme aus dem Plugin

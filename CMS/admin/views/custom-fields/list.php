@@ -10,6 +10,7 @@ if (!defined('ABSPATH')) {
  *
  * @var array<string, mixed> $cfData
  * @var callable $cfE
+ * @var string $csrfToken
  */
 
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
@@ -29,10 +30,17 @@ $cfGroups = (array) ($cfData['groups'] ?? []);
             <p class="text-secondary mb-0">Noch keine Feldgruppen. Lege mit „Neue Feldgruppe“ die erste an.</p>
         </div>
     <?php else: ?>
+        <?php
+        $bulkBar = $cfData['bulk'];
+        $bulkUrl = CustomFieldsModule::ROUTE;
+        $bulkAction = 'bulk_groups';
+        require __DIR__ . '/../partials/bulk-bar.php';
+        ?>
         <div class="table-responsive">
             <table class="table table-vcenter card-table">
                 <thead>
                     <tr>
+                        <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                         <th scope="col">Feldgruppe</th>
                         <th scope="col">Inhalte</th>
                         <th scope="col">Felder</th>
@@ -43,6 +51,7 @@ $cfGroups = (array) ($cfData['groups'] ?? []);
                 <tbody>
                     <?php foreach ($cfGroups as $cfItem): ?>
                         <tr>
+                            <td><?= $bulkBar->checkbox((string) (int) $cfItem['id'], (string) $cfItem['name']) ?></td>
                             <td><a href="<?= $cfE(CustomFieldsModule::url(['action' => 'group', 'id' => (int) $cfItem['id']])) ?>"><?= $cfE($cfItem['name']) ?></a></td>
                             <td><?= $cfE(implode(', ', array_map(static fn (string $target): string => $cfTargets[$target] ?? $target, $cfItem['targets']))) ?></td>
                             <td><?= $cfItem['fields'] === [] ? '<span class="text-secondary">keine</span>' : $cfE(implode(', ', array_map(static fn ($field): string => $field->name, $cfItem['fields']))) ?></td>

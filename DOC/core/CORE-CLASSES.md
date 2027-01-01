@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Core: Klassenübersicht
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Schema:** v31 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Schema:** v32 | **Status:** Stable
 
 ## English (summary)
 
@@ -27,7 +27,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `Json` | `core/Json.php` | sichere JSON-Hilfen | `decodeArray()` u. a. |
 | `Slug` | `core/Slug.php` | gemeinsame URL-Slug-Erzeugung für Beiträge, Kategorien, Tags, Seiten und Community: `ä/ö/ü/ß` → `ae/oe/ue/ss`; `ł, ø, æ, œ, þ, đ, ð, ı` werden explizit transliteriert; zusammengesetzte oder zerlegte Akzente werden normalisiert bzw. über die lokale Akzenttabelle entfernt. Anschließend bleiben nur `[a-z0-9-]`, Bindestriche werden zusammengefasst/getrimmt und optional auf eine ASCII-Länge gekürzt. Nicht transliterierbare Schriften können einen leeren Slug ergeben. | `fromText()`, `transliterate()` |
 | `PlainText` | `core/PlainText.php` | `stripTags()` entfernt HTML-Tags aus Klartextfeldern, ohne Text nach einem „<“ zu verlieren (`TLS <1.2`, `<3`); ersetzt dort `strip_tags()`. Die Ausgabe escapt weiterhin. |
-| `Version` | `core/Version.php` | `CURRENT = '4.5.0'`, `RELEASE_DATE = '2026-12-31'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
+| `Version` | `core/Version.php` | `CURRENT = '4.5.1'`, `RELEASE_DATE = '2027-01-01'`, `STATUS = 'stable'` | `current()`, `releaseDate()` |
 | `VendorRegistry` | `core/VendorRegistry.php` | Inventar und Laden gebündelter Bibliotheken | `loadAssetsAutoloader()`, `loadPackage()`, `getDiagnostics()` |
 | `WP_Error` | `core/WP_Error.php` | WordPress-kompatibles Fehlerobjekt | `get_error_code()`, `get_error_message()`, `get_error_data()`, `add()` |
 | `Api` | `core/Api.php` | generische JSON-API (Rate-Limit, `pages`, `users`) | `handleRequest()` |
@@ -55,6 +55,7 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 | `PluginGuard` | `core/PluginGuard.php` | 4.4.3: Fehlerschutz: Abstürze einem Plugin zuordnen und es pausieren (`paused()`, `incidents()`); `ownerFromPath()` ordnet eine Datei einem Plugin oder Theme zu (4.5.0) |
 | `Services\Security\EmergencyAccessService`, `EmergencyAccessPage` | `core/Services/Security/` | 4.4.3: abgesicherter Modus ohne Plugins und Einmal-Link per Mail (`/cms-emergency`) |
 | `Services\Security\FileIntegrityService` | `core/Services/Security/` | 4.4.3: Dateien gegen `core/checksums.sha256` prüfen: `scan()`, `run()`, `accept()`, `verifyList()` |
+| `Services\Update\OwnFileKeeper` | `core/Services/Update/` | 4.5.1: eigene und geänderte Dateien bei Updates nach `backups/update-dateien/` sichern: `collect()`, `store()`, `folders()` |
 | `Services\Security\LeakedPasswordService` | `core/Services/Security/` | 4.4.3: Vergleich mit bekannten Datenlecks (nur die ersten fünf Zeichen des Hashes verlassen den Server) |
 | `Services\Security\KnownDeviceService` | `core/Services/Security/` | 4.4.3: bekannte Geräte je Konto und Mail bei neuer Anmeldung |
 | `Services\Security\SbomService` | `core/Services/Security/` | 4.4.3: Stückliste der mitgelieferten Bibliotheken, CycloneDX 1.6: `document()`, `json()` |
@@ -107,8 +108,10 @@ Inventory of the classes directly under `CMS/core/` and the implemented Communit
 |---|---|
 | `Http\Client` | ausgehende HTTP-Anfragen (cURL) mit Host-Prüfung, Timeouts, Größenlimits |
 | `Http\Request` | Request-Hilfen |
+| `Http\BulkAction` | 4.5.1: Mehrfachauswahl der Admin-Listen: `handle()`, `headCheckbox()`, `checkbox()` ([../admin/BULK-ACTIONS.md](../admin/BULK-ACTIONS.md)) |
 | `Http\PublicPageOptimizer` | 4.4.0: Ladeverhalten der fertigen öffentlichen Seite (kritisches CSS, Skripte verzögern, Lazy Loading, Vorab-Laden) |
 | `Http\MediaOutputRewriter` | 4.4.1: Fokuspunkt und `?v=` nach dem Ersetzen in der fertigen öffentlichen Seite |
+| `Http\AliasHostRewriter` | 4.5.1: Dateien und Formulare laden bei Aufruf über eine andere Domain von dieser Domain |
 | `Http\PrefetchRequest` | 4.4.0: Vorabrufe erkennen, erlaubte Adressen |
 | `Http\InlineStyleRewriter` | wandelt `style`-Attribute in nonce-geschützte Klassen (CSP) |
 | `Http\SessionLock` | `withoutLock()` gibt die Sperre der Session-Datei für langsame, nur lesende Arbeit frei (Monitoring, Update-Prüfung); der Callback darf `$_SESSION` nicht ändern |

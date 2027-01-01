@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.0 | **Paket:** 4.5.0 (Schema v31) | **Als Nächstes:** 4.5.1
+> **Stand:** 2027-01-01 | **Letzter Stand auf `main`:** 4.5.1 | **Paket:** 4.5.1 (Schema v32) | **Als Nächstes:** 4.5.2
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -23,7 +23,8 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Freigabe-Ablauf (Inhaltsplattform A) | ✅ in 4.1.0 ausgeliefert | Wartung und Erweiterung |
 | Felder/Typen (Inhaltsplattform B) | ✅ in 4.4.0: eigene Felder (32 Typen) und eigene Inhaltstypen | Stufe 3 (Wiederholung, Gruppe) in einem eigenen Release |
 | Ergänzungen 4.4.0 vom 29.12.2026 | ✅ in 4.4.0: Performance, Mehrsprachigkeit, Formulare, Backups, Feldtypen, Tabellenvorlagen, Editor-Namen, Broken Link Checker, Video ([v4/4.4-CATALOG.md](v4/4.4-CATALOG.md#v44-06--fehler-aus-der-bestandsprüfung)) | – |
-| Release 4.5.0 | ✅ in 4.5.0 ausgeliefert (31.12.2026), Schema v31: Arbeitsfassung für Beiträge, Seiten, eigene Einträge, Wissensdatenbank und Sprachfassungen mit Vorschau und Freigabe, Freigabepflicht, Befehlspalette, Warnung bei `*_en`; dazu Voreinstellungen für den Block-Editor ([v4/4.5-README.md](v4/4.5-README.md)) | Kleine Funde aus dem Audit in 4.5.1 |
+| Release 4.5.0 | ✅ in 4.5.0 ausgeliefert (31.12.2026), Schema v31: Arbeitsfassung für Beiträge, Seiten, eigene Einträge, Wissensdatenbank und Sprachfassungen mit Vorschau und Freigabe, Freigabepflicht, Befehlspalette, Warnung bei `*_en`; dazu Voreinstellungen für den Block-Editor ([v4/4.5-README.md](v4/4.5-README.md)) | Kleine Funde aus dem Audit in 4.5.1 behoben |
+| Release 4.5.1 | ✅ in 4.5.1 ausgeliefert (01.01.2027), Schema v32: Notizen und Aufgaben, mehrstufige Freigabe, Arbeitsseite, Release-Pakete; dazu Broken Link Checker, Mehrfachauswahl, Newsletter aus Beiträgen, Schutz eigener Dateien beim Update ([v4/4.5-README.md](v4/4.5-README.md)) | 4.5.2 |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
@@ -142,18 +143,40 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] Spezifikation für 4.5.0 bis 4.5.2: Umfang, Datenmodell, Entscheidungen, Sicherheit, Tests ([v4/4.5-README.md](v4/4.5-README.md), 30.12.2026).
 - [x] Entscheidungen für 4.5.0: Freigabepflicht und Downloads (D45-51, D45-52, 30.12.2026).
 - [x] Voreinstellungen für den Block-Editor unter Einstellungen → Inhalte; neue Links stehen auf „Folgen“ (4.5.0, 31.12.2026).
-- [x] Offene Fragen zu 4.5.1 bis 4.5.3 beantwortet (D45-58 bis D45-65, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
-- [x] Offene Fragen zu 4.5.4 beantwortet (D45-82 bis D45-84, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
-- [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.3 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
-- [x] Bilder für Downloads und Abgleich mit öffentlichen Repositorys auf GitHub als 4.5.4 eingeplant (V45-BILD, V45-GH, D45-66 bis D45-81, 31.12.2026).
+- [x] Offene Fragen zu 4.5.1, zur Upload-Seite und zur fremden Ansicht beantwortet (D45-58 bis D45-65, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
+- [x] Offene Fragen zum Abgleich mit GitHub (4.5.3) beantwortet (D45-82 bis D45-84, 31.12.2026, [v4/4.5-DECISIONS.md](v4/4.5-DECISIONS.md)).
+- [x] Öffentliche Download-Seite mit Schalter und öffentliche Upload-Seite als 4.5.2 eingeplant (V45-DL, V45-UP, D45-53 bis D45-57, 31.12.2026).
+- [x] Bilder für Downloads und Abgleich mit öffentlichen Repositorys auf GitHub als 4.5.3 eingeplant (V45-BILD, V45-GH, D45-66 bis D45-81, 31.12.2026).
+- [x] Downloads vorgezogen: öffentliche Download- und Upload-Seite wird 4.5.2, Bilder und GitHub 4.5.3, Listenansichten, Barrierefreiheit und fremde Ansicht 4.5.4 (Wunsch vom 01.01.2027).
 - [x] Abschluss-Audit 4.5.0, Läufe Z1 bis Z9: kein kritischer oder hoher Fund, alle mittleren behoben ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-450), 31.12.2026).
 - [x] **4.5.0 ausgeliefert** (31.12.2026, Schema v31, unsigniert), Abnahme Z10 im [Protokoll](v4/4.5-AUDIT.md#stufe-450).
-- [ ] 4.5.1: kleine Funde aus dem Audit zu 4.5.0 (Z2-01, Z2-02, Z2-05, Z3-01, Z3-02, Z5-01, Z5-06).
+- [x] 4.5.1: kleine Funde aus dem Audit zu 4.5.0 (Z2-01, Z2-02, Z2-05, Z3-01, Z3-02, Z5-01, Z5-06).
+- [x] 4.5.1: Notizen und Aufgaben an Inhalten und Blöcken (V50-08), gebaut und gegengeprüft.
+- [x] 4.5.1: Mehrstufige Freigabe (V50-10), gebaut und gegengeprüft.
+- [x] 4.5.1: Arbeitsseite „Freigaben und Aufgaben“, gebaut und gegengeprüft (01.01.2027).
+- [x] 4.5.1: Release-Pakete mit Zeitplan, Rücknahme und Alarm (V50-09), gebaut und gegengeprüft; nach der Planung geänderte Inhalte erscheinen erst nach neuem Planen (01.01.2027). Bekannte Grenzen stehen in [v4/4.5-README.md](v4/4.5-README.md#bekannte-grenzen-von-freigabe-notizen-und-paketen-in-451).
+- [ ] Mit Freigabestufen gibt es den Status „Privat“ nicht; die letzte Freigabe müsste den gewünschten Status kennen (Fund vom 01.01.2027).
+- [ ] Notizen: Wer seine Mitteilung löscht, kann zu derselben Notiz eine zweite Mail erhalten (Fund vom 01.01.2027).
 - [x] 4.5.1: Broken Link Checker instand setzen, Archivseiten aufnehmen, interne Links auf fehlerhafte Slugs prüfen (V45-LINK, 01.01.2027).
+- [x] 4.5.1: Mehrfachauswahl in Adminlisten wie Broken Link Checker, Plugins und Themes (V45-MEHR, 01.01.2027).
+- [x] 4.5.1: Updates lassen selbst angelegte Ordner und Dateien stehen, zum Beispiel `DOC` im Root (V45-UPD, 01.01.2027).
+- [x] 4.5.1: Landingpage von alten Vorgabewerten befreit, Adminseite ohne vorausgefüllte Felder (V45-LAND, 01.01.2027).
+- [x] 4.5.1: Aufruf über Hub-Domains, MultiSites-Domains und andere Aliasnamen lädt Styles, Skripte, Bilder und Formulare; `www.` gilt bei Hub-Domains mit (V45-HOST, 01.01.2027).
+- [x] 4.5.1: Platzhalter wie „Spalte 1“ erscheinen bei Tabellen nicht mehr auf der Website (01.01.2027).
+- [x] 4.5.1: `.htaccess` mit eigenem Abschnitt für LiteSpeed; statische Dateien erhalten dort die Sicherheits-Header, `setifempty` erscheint nicht mehr als Kopfzeile (01.01.2027).
+- [x] **4.5.1 ausgeliefert** (01.01.2027, Schema v32, unsigniert), Abschluss-Audit und Abnahme im [Protokoll](v4/4.5-AUDIT.md#stufe-451).
+- [ ] Nach der Auslieferung von 4.5.1 auf einer Website mit LiteSpeed die Kopfzeilen statischer Dateien gegenprüfen.
+- [ ] Zwei Administratoren können sich im selben Moment gegenseitig löschen; eine Prüfung auf den letzten Administrator fehlt (Fund vom 01.01.2027).
+- [x] 4.5.1: Newsletter zeigt das Standard-Thema nicht mehr doppelt (01.01.2027).
+- [x] 4.5.1: Newsletter-Kampagnen aus Beiträgen mit fertigen Vorlagen (V45-NEWS, 01.01.2027).
+- [x] 4.5.1: Der Nur-Text-Teil aller Mails nennt die Adressen der Links (01.01.2027).
+- [x] 4.5.1: Fünf Layouts für Newsletter-Seiten und Mails (V45-NLAY, 01.01.2027).
+- [x] 4.5.1: Rückfrage vor dem Löschen auch ohne JavaScript bei Feed-Quellen, Feed-Artikeln, Benutzern und Kommentaren (ältere Sammelaktionen).
 - [ ] Broken Link Checker: Forum als Quelle und Ziel aufnehmen (später).
 - [x] Live-Audit vom 31.12.2026, bis zu 18 Abfragen je Seite für Menülinks auf englischen Übersichtsseiten: Der Kern ist seit 4.5.0 korrigiert. Nachmessung am 01.01.2027 mit eigenem Theme und Plugins auf Blog, Startseite, Schlagwort, Seite, Suche und Downloads: keine Abfrage je Menülink. Auch mit 4.4.6 ließ es sich dort nicht nachstellen.
-- [ ] Vor dem Bau von 4.5.4 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
-- [ ] 4.5: Redaktion und Zusammenarbeit, danach öffentliche Upload-Seite, Bilder für Downloads und Abgleich mit GitHub.
+- [ ] Vor dem Bau von 4.5.3 das Verhalten von GitHub messen ([v4/4.5-ARCHITECTURE.md](v4/4.5-ARCHITECTURE.md#vor-dem-bau-messen)).
+- [ ] 4.5: nach 4.5.1 öffentliche Download- und Upload-Seite, Bilder und Abgleich mit GitHub, danach Listenansichten, Barrierefreiheit und fremde Ansicht.
+- [ ] 4.5.2: Seite „Cookies und Dienste“ unter `/cookies` statt `/cookie-einstellungen`, auch ohne Banner mit Angaben (V45-COOKIE, Wunsch vom 01.01.2027).
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.
@@ -167,7 +190,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [ ] P2: Umfragen, ähnliche Themen, E-Mail-Digests, Erwähnungen, Lesezeichen und Ignorieren/Online-Status.
 - [ ] P2: Verwarnungsoberfläche sowie Zusammenführen/Teilen von Themen.
 - [ ] P3: Erweiterungen aus dem Community-Plan, nach gesonderter Priorisierung.
-- [x] Integration in das externe `cms-phinit`-Theme und Prüfung gegen das reale Theme (42X-01, 08.12.2026);
+- [x] Integration in ein externes Theme und Prüfung gegen das reale Theme (42X-01, 08.12.2026);
   den Theme-Patch spielt der Betreiber selbst im Theme-Repository ein.
 - [x] Lasttest mit 10.000 Themen und 500.000 Beiträgen auf MariaDB (42X-02, Suite `community-load`).
 - [x] MariaDB-Prüfung in der CI (42X-03).

@@ -19,6 +19,7 @@ namespace CMS\Services\Legal;
 
 use CMS\Json;
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 
 if (!defined('ABSPATH')) {
@@ -77,7 +78,7 @@ final class LegalTextContent
 
         $json = $kept === []
             ? self::emptyJson()
-            : (new EditorJsSanitizer())->sanitize((string) json_encode(['blocks' => $kept], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            : EditorJsBlockIdentity::stripJson((new EditorJsSanitizer())->sanitize((string) json_encode(['blocks' => $kept], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)));
         if (self::length($json) > self::MAX_LENGTH) {
             return ['json' => self::emptyJson(), 'removed_types' => [], 'notice_removed' => $noticeRemoved, 'too_long' => true];
         }

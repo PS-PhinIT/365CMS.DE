@@ -227,7 +227,7 @@ final class InstallerController
             'updateErrors' => $updateErrors,
             'tableResults' => $tableResults,
             'existingConfig' => $this->existingConfig,
-            'fSiteName' => (string) ($_POST['site_name'] ?? $this->existingConfig['site_name'] ?? 'IT Expert Network'),
+            'fSiteName' => (string) ($_POST['site_name'] ?? $this->existingConfig['site_name'] ?? ''),
             'fSiteUrl' => (string) ($_POST['site_url'] ?? $this->existingConfig['site_url'] ?? $this->service->autoDetectUrl()),
             'fAdminEmail' => (string) ($_POST['admin_email'] ?? $this->existingConfig['admin_email'] ?? ''),
             'fDebugMode' => (($this->existingConfig['debug_mode'] ?? 'false') === 'true'),
@@ -356,7 +356,7 @@ final class InstallerController
 
         $isReinstall = !empty($_SESSION['is_reinstall']);
         $defaultValues = $_SESSION['site_config'] ?? [
-            'site_name' => ($isReinstall && $this->existingConfig !== false) ? ($this->existingConfig['site_name'] ?? 'IT Expert Network') : 'IT Expert Network',
+            'site_name' => ($isReinstall && $this->existingConfig !== false) ? ($this->existingConfig['site_name'] ?? '') : '',
             // Ohne Unterordner: Hinter einem Proxy weicht er von der öffentlichen Adresse ab.
             'site_url' => substr($this->service->autoDetectUrl(), 0, strlen($this->service->autoDetectUrl()) - strlen($this->service->installSubfolder())),
             'admin_email' => ($isReinstall && $this->existingConfig !== false) ? ($this->existingConfig['admin_email'] ?? '') : '',

@@ -75,7 +75,7 @@ function cms_admin_seo_allowed_page_configs(): array
             'view_file' => __DIR__ . '/views/seo/broken-links.php',
             'page_title' => 'Broken Link Checker',
             'active_page' => 'seo-broken-links',
-            'actions' => ['run_link_check', 'save_link_check_settings', 'recheck_link', 'ignore_link', 'unignore_link', 'replace_link', 'redirect_link'],
+            'actions' => ['run_link_check', 'save_link_check_settings', 'recheck_link', 'ignore_link', 'unignore_link', 'replace_link', 'redirect_link', 'bulk_links'],
         ],
         'internal_links' => [
             'route_path' => '/admin/seo-internal-links',
@@ -285,15 +285,9 @@ $sectionPageConfig = [
             : $module->getData($seoSection);
     },
     'request_context_resolver' => static function (SeoSuiteModule $module, string $section): array {
-        if ($section !== 'meta') {
-            return [];
-        }
+        $script = ['meta' => 'js/admin-seo-meta.js', 'broken_links' => 'js/admin-bulk.js'][$section] ?? '';
 
-        return [
-            'page_assets' => [
-                'js' => [cms_asset_url('js/admin-seo-meta.js')],
-            ],
-        ];
+        return $script !== '' ? ['page_assets' => ['js' => [cms_asset_url($script)]]] : [];
     },
     'post_handler' => static function (SeoSuiteModule $module, string $section, array $post): array {
         if (!cms_admin_seo_can_mutate_section($section)) {

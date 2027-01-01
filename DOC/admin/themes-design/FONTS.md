@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Schriftverwaltung
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/font-manager` (Alt-Route `/admin/fonts-local` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_font_manager`
 
 ## English (summary)
@@ -61,6 +61,8 @@ Bei aktivem `privacy_use_local_fonts` bindet `Bootstrap` nur die als Überschrif
 ### Schrift entfernen (`delete_font`)
 
 Löscht Datenbankeintrag sowie Schrift- und CSS-Dateien. Ist die Schrift noch als Überschrift/Fließtext gewählt, vorher eine andere Schrift setzen.
+
+Seit 4.5.1 kannst Du bis zu 10 Schriften auswählen und neu laden oder löschen (`bulk`, [Mehrfachauswahl](../BULK-ACTIONS.md)).
 
 ### Datenschutz
 

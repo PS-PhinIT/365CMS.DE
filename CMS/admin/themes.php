@@ -33,6 +33,7 @@ function cms_admin_themes_allowed_actions(): array
     return [
         'activate' => true,
         'delete' => true,
+        'bulk' => true,
     ];
 }
 
@@ -67,6 +68,7 @@ $sectionPageConfig = [
     'page_assets' => [
         'js' => [
             cms_asset_url('js/admin-themes.js'),
+            cms_asset_url('js/admin-bulk.js'),
         ],
     ],
     'csrf_action' => 'admin_themes',
@@ -83,6 +85,10 @@ $sectionPageConfig = [
         $action = cms_admin_themes_normalize_action($post['action'] ?? null);
         if ($action === '') {
             return ['success' => false, 'error' => 'Unbekannte oder nicht erlaubte Aktion.'];
+        }
+
+        if ($action === 'bulk') {
+            return $module->bulk($post);
         }
 
         if (cms_admin_themes_normalize_slug($post) === '') {

@@ -1,7 +1,7 @@
 <?php
 /**
  * Hooks des Freigabe-Ablaufs (Vier-Augen-Prinzip, 4.1.0, Bereich 3a): Badges „Zur Prüfung“ an Beiträgen und Seiten
- * im Admin-Menü und tägliches Aufräumen abgelaufener Vorschau-Links.
+ * im Admin-Menü, Zähler an „Freigaben und Aufgaben“ (4.5.1) und tägliches Aufräumen abgelaufener Vorschau-Links.
  *
  * @package CMSv2\Core\Services
  */
@@ -13,6 +13,7 @@ namespace CMS\Services\FeatureHooks;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\AdminMenu\BadgeProvider;
+use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\ContentEditPermission;
 
@@ -31,6 +32,8 @@ final class ContentWorkflowHooks
                 static fn (): int => ContentWorkflow::instance()->pendingCount(ContentEditPermission::currentUserId(), null, $type)
             );
         }
+
+        BadgeProvider::register(BadgeProvider::CONTENT_REVIEWS, static fn (): int => ContentReviews::waiting(ContentEditPermission::currentUserId()));
 
         Hooks::addAction('cms_cron_daily', static function (): void {
             try {

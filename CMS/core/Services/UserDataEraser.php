@@ -58,12 +58,23 @@ final class UserDataEraser
         'page_views' => 'user_id',
         'core_web_vitals' => 'user_id',
         'feature_usage' => 'user_id',
-        // 4.5.0: Arbeitsfassungen gehören zum Inhalt und bleiben; `editors_json` leert eraseDraftEditor().
+        // 4.5.0: Arbeitsfassungen gehören zum Inhalt und bleiben; `editors_json` leert eraseEditor().
         'content_drafts' => ['created_by', 'updated_by', 'submitted_by'],
+        // 4.5.1: Notizen, Freigaben und Pakete bleiben ohne Konto; geplante Pakete gehen vorher auf Entwurf (unscheduleReleases()).
+        'content_notes' => ['author_id', 'assignee_id', 'resolved_by'],
+        'content_approval_runs' => ['author_id', 'submitted_by'],
+        'content_approvals' => ['user_id', 'approval_key'],
+        'content_releases' => ['scheduled_by', 'published_by', 'reverted_by', 'created_by'],
         // 4.5.0: Downloads und ihre Versionen bleiben, wer sie angelegt, geändert oder gelöscht hat, steht nicht mehr dabei.
         'downloads_items' => ['created_by', 'updated_by', 'trashed_by'],
         'downloads_versions' => 'created_by',
     ];
+
+    /** 4.5.1: Tabellen der Zusammenarbeit, die auch der Tageslauf bereinigt (eraseRemovedAccounts()); Erwähnungen werden gelöscht. */
+    private const COLLABORATION_TABLES = ['content_drafts', 'content_notes', 'content_note_mentions', 'content_approval_runs', 'content_approvals', 'content_releases'];
+
+    /** Tabellen mit der Liste der Bearbeiter in `editors_json`. */
+    private const EDITOR_TABLES = ['content_drafts', 'content_approval_runs'];
 
     /**
      * Audit 4.3.6 (PRIV-05): Tabellen ohne Präfix => Spalte mit E-Mail-Adresse oder Benutzername. Gelöscht wird jede Zeile, deren
@@ -120,10 +131,12 @@ final class UserDataEraser
     /**
      * @param list<string> $identifiers E-Mail-Adresse und Benutzername des Kontos (seit 4.3.6 accountIdentifiers()) (seit 4.3.6, für BY_IDENTIFIER); leere Werte
      *                                  werden ignoriert
+     * @param (\Closure(array{id: int, title: string, scheduled_at: string, created_by: int}): mixed)|null $announceRelease seit 4.5.1, je
+     *                                  geplantem Paket dieses Kontos, das auf Entwurf geht (CollaborationData::notifyUnscheduled())
      * @return array<string, int> Tabelle (ohne Präfix) => gelöschte Zeilen (bei NULLIFY: geleerte Felder); fehlende
      *                            Tabellen fehlen im Ergebnis
      */
-    public static function erase(\PDO $pdo, string $prefix, int $userId, array $identifiers = []): array
+    public static function erase(\PDO $pdo, string $prefix, int $userId, array $identifiers = [], ?\Closure $announceRelease = null): array
     {
         if ($userId <= 0 || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
             return [];
@@ -131,28 +144,12 @@ final class UserDataEraser
 
         $deleted = [];
         foreach (self::TABLES as $table) {
-            try {
-                $statement = $pdo->prepare('DELETE FROM ' . $prefix . $table . ' WHERE user_id = ?');
-                $statement->execute([$userId]);
-                $deleted[$table] = $statement->rowCount();
-            } catch (\PDOException) {
-                // Tabelle fehlt (Altinstallation, Funktion nicht aktiv) oder ist durch eine Fremdschlüssel-Regel gesperrt.
-            }
+            $deleted += self::deleteRows($pdo, $prefix, $table, $userId);
         }
-        foreach (self::NULLIFY as $table => $columns) {
-            foreach ((array) $columns as $column) {
-                try {
-                    // Der Download zeigt sein Änderungsdatum öffentlich; das Löschen eines Kontos ist keine Änderung.
-                    $keep = $table === 'downloads_items' ? ', updated_at = updated_at' : '';
-                    $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL' . $keep . ' WHERE ' . $column . ' = ?');
-                    $statement->execute([$userId]);
-                    $deleted[$table] = ($deleted[$table] ?? 0) + $statement->rowCount();
-                } catch (\PDOException) {
-                    // Tabelle fehlt (Installation vor v28).
-                }
-            }
+        foreach (array_diff_key(self::NULLIFY, array_flip(self::COLLABORATION_TABLES)) as $table => $columns) {
+            $deleted += self::nullify($pdo, $prefix, $table, (array) $columns, $userId);
         }
-        self::eraseDraftEditor($pdo, $prefix, $userId);
+        $deleted += self::eraseCollaboration($pdo, $prefix, $userId, $announceRelease);
 
         $identifiers = array_values(array_unique(array_filter(
             array_map(static fn (mixed $value): string => mb_strtolower(trim((string) $value)), $identifiers),
@@ -175,16 +172,16 @@ final class UserDataEraser
     }
 
     /**
-     * Nimmt das Konto aus der Liste der Bearbeiter aller Arbeitsfassungen (`content_drafts.editors_json`, 4.5.0). Geschrieben wird
-     * nur, wenn die Liste noch die gelesene ist; hat dazwischen jemand gespeichert, beginnt der Schritt von vorn.
+     * Nimmt das Konto aus den Bearbeiterlisten (`editors_json`) der Arbeitsfassungen und Freigabedurchläufe (4.5.1). Geschrieben wird nur,
+     * wenn die Liste noch die gelesene ist; hat dazwischen jemand gespeichert, beginnt der Schritt von vorn.
      */
-    private static function eraseDraftEditor(\PDO $pdo, string $prefix, int $userId): void
+    private static function eraseEditor(\PDO $pdo, string $prefix, string $table, int $userId): void
     {
         try {
             for ($attempt = 0; $attempt < 5; $attempt++) {
-                $select = $pdo->prepare("SELECT id, editors_json FROM {$prefix}content_drafts WHERE editors_json LIKE ?");
+                $select = $pdo->prepare("SELECT id, editors_json FROM {$prefix}{$table} WHERE editors_json LIKE ?");
                 $select->execute(['%' . $userId . '%']);
-                $update = $pdo->prepare("UPDATE {$prefix}content_drafts SET editors_json = ? WHERE id = ? AND editors_json = ?");
+                $update = $pdo->prepare("UPDATE {$prefix}{$table} SET editors_json = ? WHERE id = ? AND editors_json = ?");
                 $changedMeanwhile = false;
                 foreach ($select->fetchAll(\PDO::FETCH_NUM) as [$id, $json]) {
                     $editors = json_decode((string) $json, true);
@@ -202,8 +199,147 @@ final class UserDataEraser
                 }
             }
         } catch (\PDOException) {
-            // Tabelle fehlt (Installation vor v31).
+            // Tabelle fehlt (Datenbank-Update steht aus).
         }
+    }
+
+    /**
+     * 4.5.1: Ein geplantes Paket handelt mit den Rechten des planenden Kontos. Ohne dieses Konto geht es auf Entwurf, der Termin entfällt.
+     * Die Bedingung im UPDATE entscheidet, falls das Paket gerade erscheint.
+     *
+     * @param (\Closure(array{id: int, title: string, scheduled_at: string, created_by: int}): mixed)|null $announce
+     */
+    private static function unscheduleReleases(\PDO $pdo, string $prefix, int $userId, ?\Closure $announce): void
+    {
+        $withdrawn = [];
+        try {
+            $select = $pdo->prepare("SELECT id, title, scheduled_at, created_by FROM {$prefix}content_releases WHERE scheduled_by = ? AND status = 'scheduled' ORDER BY id");
+            $select->execute([$userId]);
+            $update = $pdo->prepare("UPDATE {$prefix}content_releases SET status = 'draft', scheduled_at = NULL, scheduled_by = NULL, attempts = 0 WHERE id = ? AND scheduled_by = ? AND status = 'scheduled'");
+            foreach ($select->fetchAll(\PDO::FETCH_NUM) as [$id, $title, $scheduledAt, $createdBy]) {
+                $update->execute([$id, $userId]);
+                if ($update->rowCount() > 0) {
+                    $withdrawn[] = ['id' => (int) $id, 'title' => (string) $title, 'scheduled_at' => (string) $scheduledAt, 'created_by' => (int) $createdBy === $userId ? 0 : (int) $createdBy];
+                }
+            }
+        } catch (\PDOException) {
+            // Tabelle fehlt (Installation vor v32).
+        }
+        foreach ($announce !== null ? $withdrawn : [] as $release) {
+            try {
+                $announce($release);
+            } catch (\Throwable) {
+                // Die Mitteilung darf das Löschen nicht aufhalten.
+            }
+        }
+    }
+
+    /**
+     * Tageslauf (4.5.1): Nummern gelöschter Konten in Arbeitsfassungen, Notizen, Freigaben und Paketen, falls das Löschen abgebrochen ist.
+     *
+     * @param (\Closure(array{id: int, title: string, scheduled_at: string, created_by: int}): mixed)|null $announceRelease
+     * @return list<int> bereinigte Kontonummern
+     */
+    public static function eraseRemovedAccounts(\PDO $pdo, string $prefix, ?\Closure $announceRelease = null): array
+    {
+        if (preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+            return [];
+        }
+        $ids = [];
+        foreach (self::COLLABORATION_TABLES as $table) {
+            $columns = $table === 'content_note_mentions' ? ['user_id'] : (array) (self::NULLIFY[$table] ?? []);
+            foreach ($columns as $column) {
+                try {
+                    $rows = $pdo->query("SELECT DISTINCT t.{$column} FROM {$prefix}{$table} t WHERE t.{$column} > 0 AND NOT EXISTS (SELECT 1 FROM {$prefix}users u WHERE u.id = t.{$column})");
+                    array_push($ids, ...array_map(intval(...), $rows !== false ? $rows->fetchAll(\PDO::FETCH_COLUMN) : []));
+                } catch (\PDOException) {
+                    // Tabelle fehlt.
+                }
+            }
+        }
+        $editors = [];
+        foreach (self::EDITOR_TABLES as $table) {
+            try {
+                $rows = $pdo->query("SELECT DISTINCT editors_json FROM {$prefix}{$table} WHERE editors_json <> '[]'");
+                while ($rows !== false && is_string($json = $rows->fetchColumn())) {
+                    $editors += array_fill_keys(array_filter(array_map(intval(...), array_filter((array) json_decode($json, true), is_scalar(...)))), true);
+                }
+            } catch (\PDOException) {
+                // Tabelle fehlt.
+            }
+        }
+        foreach (array_chunk(array_keys($editors), 500) as $chunk) {
+            try {
+                $rows = $pdo->query("SELECT id FROM {$prefix}users WHERE id IN (" . implode(', ', $chunk) . ')');
+                array_push($ids, ...array_diff($chunk, array_map(intval(...), $rows !== false ? $rows->fetchAll(\PDO::FETCH_COLUMN) : $chunk)));
+            } catch (\PDOException) {
+                // Ohne Kontotabelle gilt kein Konto als gelöscht.
+            }
+        }
+        $ids = array_values(array_unique($ids));
+        sort($ids);
+        foreach ($ids as $userId) {
+            self::eraseCollaboration($pdo, $prefix, $userId, $announceRelease);
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Kontobezug in Arbeitsfassungen, Notizen, Freigaben und Paketen entfernen.
+     *
+     * @return array<string, int> Tabelle => gelöschte Zeilen bzw. geleerte Felder
+     */
+    private static function eraseCollaboration(\PDO $pdo, string $prefix, int $userId, ?\Closure $announceRelease): array
+    {
+        self::unscheduleReleases($pdo, $prefix, $userId, $announceRelease);
+        $erased = [];
+        foreach (self::COLLABORATION_TABLES as $table) {
+            $erased += $table === 'content_note_mentions'
+                ? self::deleteRows($pdo, $prefix, $table, $userId)
+                : self::nullify($pdo, $prefix, $table, (array) self::NULLIFY[$table], $userId);
+        }
+        foreach (self::EDITOR_TABLES as $table) {
+            self::eraseEditor($pdo, $prefix, $table, $userId);
+        }
+
+        return $erased;
+    }
+
+    /** @return array<string, int> */
+    private static function deleteRows(\PDO $pdo, string $prefix, string $table, int $userId): array
+    {
+        try {
+            $statement = $pdo->prepare('DELETE FROM ' . $prefix . $table . ' WHERE user_id = ?');
+            $statement->execute([$userId]);
+
+            return [$table => $statement->rowCount()];
+        } catch (\PDOException) {
+            // Tabelle fehlt (Altinstallation, Funktion nicht aktiv) oder ist durch eine Fremdschlüssel-Regel gesperrt.
+            return [];
+        }
+    }
+
+    /**
+     * @param list<string> $columns
+     * @return array<string, int>
+     */
+    private static function nullify(\PDO $pdo, string $prefix, string $table, array $columns, int $userId): array
+    {
+        $erased = [];
+        foreach ($columns as $column) {
+            try {
+                // Der Download zeigt sein Änderungsdatum öffentlich; das Löschen eines Kontos ist keine Änderung.
+                $keep = $table === 'downloads_items' ? ', updated_at = updated_at' : '';
+                $statement = $pdo->prepare('UPDATE ' . $prefix . $table . ' SET ' . $column . ' = NULL' . $keep . ' WHERE ' . $column . ' = ?');
+                $statement->execute([$userId]);
+                $erased[$table] = ($erased[$table] ?? 0) + $statement->rowCount();
+            } catch (\PDOException) {
+                // Tabelle fehlt (Installation vor v28).
+            }
+        }
+
+        return $erased;
     }
 
     /**

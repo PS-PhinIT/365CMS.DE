@@ -1,6 +1,6 @@
 # 365CMS: Admin: Löschfristen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -39,6 +39,7 @@ where the data lives; comment IP retention is configured on this page.
 | KI-Protokoll und Kontingentzähler (4.4.4) | `ai_activity` | 31 Tage | Löschen (Audit-Einträge zu KI-Anfragen, Zähler je Person und Anbieter) | *KI-Einstellungen → Aufbewahrung* |
 | Erledigte DSGVO-Anträge (4.4.4) | `privacy_requests` | 3 Jahre nach Abschluss | Anonymisieren; Art und Zeitpunkte bleiben als Nachweis | fest |
 | Fehlerberichte (4.4.5) | `error_reports` | 90 Tage | Löschen (Meldungen aus dem Adminbereich mit Adresse, Kontext und meldendem Konto) | fest |
+| Rücknahme von Release-Paketen (4.5.1) | `content.release_undo` | 30 Tage nach der Veröffentlichung; nach einer Rücknahme sofort, sobald ihre Folgeaktionen erledigt sind | Leeren des früheren Stands der Inhalte (`content_release_items.before_json`); der Eintrag bleibt, das Paket lässt sich nicht mehr zurücknehmen | fest |
 | Webhook-Zustellprotokoll | `webhooks.deliveries` | 30 Tage | Löschen (zugestellte, aufgegebene und seit 4.3.4 nach 30 Tagen noch offene Zustellungen; offene werden dabei zuerst aufgegeben) | fest |
 | Nutzung der API-Integrationen (4.4.0) | `api.usage` | 365 Tage | Löschen (Anfragen je Integration und Tag, ohne IP-Adressen) | fest |
 | Newsletter: unbestätigte Anmeldungen | `newsletter.pending` | 14 Tage | Löschen | Newsletter → Einstellungen |

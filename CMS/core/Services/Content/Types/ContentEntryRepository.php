@@ -27,6 +27,8 @@ final class ContentEntryRepository
     private Database $db;
     private string $prefix;
     private string $table;
+    /** @var array<int, int> Eintrag => Typ, mit dem ihn `find()` in dieser Anfrage gelesen hat */
+    private array $found = [];
 
     public static function getInstance(): self
     {
@@ -44,6 +46,10 @@ final class ContentEntryRepository
     public function find(ContentTypeDefinition $type, int $id): ?array
     {
         $row = $id > 0 ? $this->db->get_row("SELECT * FROM {$this->table} WHERE id = ? AND content_type_id = ? LIMIT 1", [$id, $type->id]) : null;
+        unset($this->found[$id]);
+        if ($row !== null) {
+            $this->found = array_slice($this->found, -99, null, true) + [$id => $type->id];
+        }
 
         return $row !== null ? (array) $row : null;
     }
@@ -54,6 +60,15 @@ final class ContentEntryRepository
         $typeId = $id > 0 ? $this->db->get_var("SELECT content_type_id FROM {$this->table} WHERE id = ? LIMIT 1", [$id]) : null;
 
         return is_numeric($typeId) ? ContentTypeRepository::getInstance()->find((int) $typeId) : null;
+    }
+
+    /**
+     * Wie `typeOf()`, aber ohne Abfrage, wenn `find()` den Eintrag in dieser Anfrage schon gelesen hat. Ob es ihn noch gibt, sagt erst das
+     * nächste Lesen seiner Zeile.
+     */
+    public function knownTypeOf(int $id): ?ContentTypeDefinition
+    {
+        return (isset($this->found[$id]) ? ContentTypeRepository::getInstance()->find($this->found[$id]) : null) ?? $this->typeOf($id);
     }
 
     /**

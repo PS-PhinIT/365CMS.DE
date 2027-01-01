@@ -28,8 +28,11 @@
             return;
         }
 
-        form.dataset.confirmedSubmit = '1';
-        submitWithTemporarySubmitter(form);
+        // Verzögert: window.confirm antwortet noch im submit-Ereignis, und darin ignoriert der Browser ein weiteres Absenden.
+        window.setTimeout(function () {
+            form.dataset.confirmedSubmit = '1';
+            submitWithTemporarySubmitter(form);
+        }, 0);
     }
 
     function setSubmittingState(form, isSubmitting) {
@@ -159,11 +162,13 @@
         var countElement = document.getElementById('selectedCountUsers');
         var bulkActionSelect = bulkForm ? bulkForm.querySelector('[name="bulk_action"]') : null;
         var bulkSubmitButton = bulkForm ? bulkForm.querySelector('button[type="submit"]') : null;
+        var confirmedField = bulkForm ? bulkForm.querySelector('input[name="bulk_confirmed"]') : null;
         var selectedIds = new Set();
 
         var bulkActionLabels = {
             activate: 'Benutzer aktivieren',
             deactivate: 'Benutzer deaktivieren',
+            revoke_sessions: 'Sitzungen beenden',
             hard_delete: 'Benutzer löschen'
         };
 
@@ -229,15 +234,26 @@
 
         bulkActionSelect.addEventListener('change', updateState);
 
+        // Ohne „bulk_confirmed“ fragt der Server auf einer eigenen Seite nach.
+        function setConfirmed(confirmed) {
+            if (confirmedField) {
+                confirmedField.value = confirmed ? '1' : '';
+            }
+        }
+
         bulkForm.addEventListener('submit', function (event) {
+            // Vor der Sperre prüfen: Sie ist nach der Rückfrage schon gesetzt und hielte sonst das bestätigte Absenden auf.
+            if (bulkForm.dataset.confirmedSubmit === '1') {
+                bulkForm.dataset.confirmedSubmit = '0';
+                return;
+            }
+
             if (bulkForm.dataset.submitting === '1') {
                 event.preventDefault();
                 return;
             }
 
-            bulkForm.querySelectorAll('input[name="ids[]"]').forEach(function (input) {
-                input.remove();
-            });
+            setConfirmed(false);
 
             if (selectedIds.size === 0) {
                 event.preventDefault();
@@ -252,28 +268,26 @@
                 return;
             }
 
-            var applyBulkSelection = function () {
-                selectedIds.forEach(function (id) {
-                    var input = document.createElement('input');
-                    input.type = 'hidden';
-                    input.name = 'ids[]';
-                    input.value = id;
-                    bulkForm.appendChild(input);
-                });
-            };
-
             if (bulkActionSelect.value === 'hard_delete') {
                 event.preventDefault();
                 requestDeleteConfirmation('Ausgewählte Benutzer (' + selectedIds.size + ')', function () {
-                    applyBulkSelection();
+                    setConfirmed(true);
                     setSubmittingState(bulkForm, true);
                     submitFormAfterConfirmation(bulkForm);
                 });
                 return;
             }
 
-            applyBulkSelection();
             setSubmittingState(bulkForm, true);
+        });
+
+        // Zurück-Taste: Der Browser zeigt die Seite so, wie sie beim Absenden war.
+        window.addEventListener('pageshow', function (event) {
+            if (event.persisted) {
+                setConfirmed(false);
+                setSubmittingState(bulkForm, false);
+                updateState();
+            }
         });
 
         updateState();

@@ -543,6 +543,22 @@ class LegalSitesModule
     }
 
     /**
+     * Rechtstexte stehen auch mit Freigabestufen sofort auf ihrer Seite (4.5.1). Diesen Bereich öffnen nur Admins; die Ausnahme steht im Protokoll.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function updatePage(int $pageId, array $data): bool
+    {
+        $gate = \CMS\Services\Content\Approval\PublishGate::instance();
+        $updated = $gate->exempt(fn (): bool => $this->pageManager->updatePage($pageId, $data));
+        if ($updated && $gate->hasStages('page')) {
+            AuditLogger::instance()->log(AuditLogger::CAT_CONTENT, 'content.approval_exempt', 'Rechtstext ohne Freigabestufen in die Seite geschrieben.', 'pages', $pageId, [], 'info');
+        }
+
+        return $updated;
+    }
+
+    /**
      * Schreibt den gespeicherten Text eines Bereichs in die zugeordnete Seite (nur den Inhalt).
      * Rückgabe: Hinweis für die Meldung oder null, wenn keine Seite zugeordnet ist.
      */
@@ -569,11 +585,12 @@ class LegalSitesModule
             return $label . ': Text ist leer, Seite „' . (string) ($page['title'] ?? '') . '“ nicht geändert';
         }
 
-        if ((string) ($page['content'] ?? '') === $content) {
+        // Die Seite kann Block-Kennungen enthalten, der Rechtstext nicht (4.5.1).
+        if (\CMS\Services\EditorJs\EditorJsBlockIdentity::same((string) ($page['content'] ?? ''), $content)) {
             return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ ist bereits aktuell';
         }
 
-        if (!$this->pageManager->updatePage($pageId, ['content' => $content])) {
+        if (!$this->updatePage($pageId, ['content' => $content])) {
             return $label . ': Seite „' . (string) ($page['title'] ?? '') . '“ konnte nicht aktualisiert werden';
         }
 
@@ -672,7 +689,7 @@ class LegalSitesModule
             if ($pageId > 0) {
                 $page = $this->pageManager->getPage($pageId);
                 if ($page !== null) {
-                    $this->pageManager->updatePage($pageId, array_merge([
+                    $this->updatePage($pageId, array_merge([
                         'title'            => $title,
                         'slug'             => $slug,
                         'content'          => $content,
@@ -701,7 +718,7 @@ class LegalSitesModule
             $existingBySlug = $this->pageManager->getPageBySlug($slug);
             if ($existingBySlug !== null && !empty($existingBySlug['id'])) {
                 $pageId = (int)$existingBySlug['id'];
-                $this->pageManager->updatePage($pageId, array_merge([
+                $this->updatePage($pageId, array_merge([
                     'title'            => $title,
                     'slug'             => $slug,
                     'content'          => $content,
@@ -710,8 +727,8 @@ class LegalSitesModule
                     'meta_description' => $metaDesc,
                 ], $this->localizedPageData($type, $profile, $pageId)));
             } else {
-                $pageId = $this->pageManager->createPage($title, $content, 'published', $userId, 0);
-                $this->pageManager->updatePage($pageId, array_merge([
+                $pageId = \CMS\Services\Content\Approval\PublishGate::instance()->exempt(fn (): int => $this->pageManager->createPage($title, $content, 'published', $userId, 0));
+                $this->updatePage($pageId, array_merge([
                     'slug'             => $slug,
                     'meta_title'       => $title,
                     'meta_description' => $metaDesc,
@@ -1965,7 +1982,7 @@ class LegalSitesModule
                     continue;
                 }
                 $pageId = (int) ($row->id ?? 0);
-                if ($pageId > 0 && $this->pageManager->updatePage($pageId, ['content' => $stripped['content']])) {
+                if ($pageId > 0 && $this->updatePage($pageId, ['content' => $stripped['content']])) {
                     $result['pages'][] = ['id' => $pageId, 'title' => (string) ($row->title ?? '')];
                 }
             }

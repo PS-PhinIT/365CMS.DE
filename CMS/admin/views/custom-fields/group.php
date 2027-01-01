@@ -110,10 +110,17 @@ $cfLocations = CustomFieldLocation::normalize($cfGroup['locations'] ?? null);
                 <?php if ($cfFields === []): ?>
                     <div class="card-body"><p class="text-secondary mb-0">Diese Gruppe hat noch keine Felder.</p></div>
                 <?php else: ?>
+                    <?php
+                    $bulkBar = $cfData['bulk'];
+                    $bulkUrl = CustomFieldsModule::ROUTE;
+                    $bulkAction = 'bulk_fields';
+                    require __DIR__ . '/../partials/bulk-bar.php';
+                    ?>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead>
                                 <tr>
+                                    <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                                     <th scope="col">Bezeichnung</th>
                                     <th scope="col">Schlüssel</th>
                                     <th scope="col">Typ</th>
@@ -131,6 +138,7 @@ $cfLocations = CustomFieldLocation::normalize($cfGroup['locations'] ?? null);
                                         'mit Bedingung' => $cfField->conditions() !== null,
                                     ])); ?>
                                     <tr>
+                                        <td><?= $bulkBar->checkbox((string) $cfField->id, $cfField->name) ?></td>
                                         <td><a href="<?= $cfE(CustomFieldsModule::url(['action' => 'field', 'id' => $cfField->id])) ?>"><?= $cfE($cfField->name) ?></a></td>
                                         <td><code><?= $cfE($cfField->key) ?></code></td>
                                         <td><?= $cfE(CustomFieldTypes::label($cfField->type)) ?></td>

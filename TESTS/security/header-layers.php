@@ -7,15 +7,46 @@
 declare(strict_types=1);
 
 /**
- * Globale Header-Direktiven der .htaccess (ohne `env=`-Bedingung): Name (klein) => [Direktive, Wert].
+ * Alle `Header`-Direktiven der .htaccess mit ihrem Bereich (4.5.1: eigene Abschnitte für Apache und LiteSpeed).
+ *
+ * @return list<array{server: string, files: string, action: string, name: string, value: string, condition: string}>
+ *         server: 'apache' (`<IfModule !LiteSpeed>`), 'litespeed' (`<IfModule LiteSpeed>`) oder 'alle'; files: Muster von `<FilesMatch>`
+ */
+$ap05Directives = static function (): array {
+    $directives = [];
+    $stack = [];
+    foreach (file(ABSPATH . '.htaccess', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        $line = trim($line);
+        if (preg_match('/^<\/\w+>$/', $line) === 1) {
+            array_pop($stack);
+        } elseif (preg_match('/^<(\w+)\s+(.*)>$/', $line, $m) === 1) {
+            $stack[] = [strtolower($m[1]), trim($m[2], '"')];
+        } elseif (preg_match('/^Header\s+(?:always\s+)?(\w+)\s+([A-Za-z-]+)(?:\s+"([^"]*)")?(?:\s+(?:"(expr=[^"]*)"|(env=\S+)))?$/', $line, $m) === 1) {
+            $server = 'alle';
+            $files = '';
+            foreach ($stack as [$container, $argument]) {
+                $server = $container === 'ifmodule' ? (['!LiteSpeed' => 'apache', 'LiteSpeed' => 'litespeed'][$argument] ?? $server) : $server;
+                $files = $container === 'filesmatch' ? $argument : $files;
+            }
+            $directives[] = ['server' => $server, 'files' => $files, 'action' => strtolower($m[1]), 'name' => strtolower($m[2]), 'value' => $m[3] ?? '', 'condition' => ($m[4] ?? '') . ($m[5] ?? '')];
+        } elseif (str_starts_with($line, 'Header')) {
+            throw new RuntimeException('Header-Direktive nicht lesbar: ' . $line);
+        }
+    }
+
+    return $directives;
+};
+
+/**
+ * Globale Vorgaben für Apache (ohne `env=`-Bedingung, CSP und HSTS mit eigener Bedingung gesondert geprüft): Name (klein) => [Direktive, Wert].
  *
  * @return array<string, array{0: string, 1: string}>
  */
-$ap05Htaccess = static function (): array {
+$ap05Htaccess = static function () use ($ap05Directives): array {
     $rules = [];
-    foreach (file(ABSPATH . '.htaccess', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-        if (preg_match('/^\s*Header\s+always\s+(set|setifempty)\s+([A-Za-z][A-Za-z-]*)\s+"([^"]*)"\s*$/', $line, $m) === 1) {
-            $rules[strtolower($m[2])] = [$m[1], $m[3]];
+    foreach ($ap05Directives() as $d) {
+        if ($d['server'] !== 'litespeed' && $d['files'] === '' && in_array($d['action'], ['set', 'setifempty'], true) && !str_starts_with($d['condition'], 'env=') && !str_contains($d['condition'], 'reqenv(')) {
+            $rules[$d['name']] = [$d['action'], $d['value']];
         }
     }
 
@@ -65,6 +96,83 @@ T::run('AP-05 / 05.3: Apache-Fallback überschreibt keine Header, die der Core j
             T::same('setifempty', $directive, $name . ': Core-Werte ' . implode(' | ', $coreValues) . ' brauchen `setifempty`');
         }
     }
+});
+
+T::run('4.5.1: Apache ergänzt Header nur, wenn die Antwort noch keinen hat (PHP-FPM und mod_php)', static function () use ($ap05Directives): void {
+    $names = [];
+    foreach ($ap05Directives() as $d) {
+        if ($d['server'] !== 'apache') {
+            continue;
+        }
+        $names[$d['name']] = true;
+        T::same('setifempty', $d['action'], $d['name'] . ': `setifempty`');
+        // `always` sieht nur die Kopfzeilen von PHP-FPM; was mod_php setzt, zeigt erst resp(). Sonst steht der Header doppelt da.
+        $own = "-z resp('" . $d['name'] . "')";
+        T::check(str_contains(strtolower($d['condition']), $own), $d['name'] . ': Bedingung ' . $own, $d['condition']);
+        T::check(!str_contains($d['condition'], '||') || str_contains($d['condition'], "(%{REQUEST_STATUS} -ne 304 || -z resp('Cross-Origin-Opener-Policy'))"), $d['name'] . ': keine gelockerte Bedingung', $d['condition']);
+    }
+    $names = array_keys($names);
+    sort($names);
+    T::same(['content-security-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy', 'permissions-policy', 'referrer-policy', 'strict-transport-security',
+        'x-content-type-options', 'x-frame-options', 'x-xss-protection'], $names, 'alle neun Sicherheits-Header haben eine Vorgabe');
+
+    // Eine 304 des Core ohne CSP darf keine CSP ohne Nonce bekommen: Der Browser übernähme sie in die gespeicherte Seite.
+    $general = array_values(array_filter($ap05Directives(), static fn (array $d): bool => $d['server'] === 'apache' && $d['name'] === 'content-security-policy' && str_contains($d['value'], "script-src 'self'")));
+    T::same(1, count($general), 'eine allgemeine CSP');
+    T::check(str_contains($general[0]['condition'] ?? '', "(%{REQUEST_STATUS} -ne 304 || -z resp('Cross-Origin-Opener-Policy'))"), 'keine allgemeine CSP für 304 des Core', $general[0]['condition'] ?? '');
+    $order = array_column(array_filter($ap05Directives(), static fn (array $d): bool => $d['server'] === 'apache'), 'name');
+    T::check(array_search('cross-origin-opener-policy', $order, true) > array_search('content-security-policy', array_reverse($order, true), true), 'COOP steht hinter der CSP (Kennzeichen für Antworten des Core)');
+});
+
+T::run('4.5.1: LiteSpeed bekommt kein `setifempty`, statische Dateien dieselben Vorgaben, Core-Werte bleiben', static function () use ($ap05Directives, $ap05PhpHeaderValues): void {
+    $all = $ap05Directives();
+    $apache = [];
+    $litespeed = [];
+    $known = ['set', 'append', 'merge', 'add', 'unset'];
+    foreach ($all as $d) {
+        if ($d['server'] === 'apache') {
+            $apache[$d['name']][] = $d['value'];
+            continue;
+        }
+        T::check(in_array($d['action'], $known, true), 'LiteSpeed kennt „' . $d['action'] . '“ (' . $d['name'] . ')');
+        T::check(!str_starts_with($d['condition'], 'expr='), $d['name'] . ': keine Bedingung mit expr= außerhalb des Apache-Abschnitts');
+        if ($d['server'] === 'litespeed') {
+            $litespeed[] = $d;
+        }
+    }
+    $find = static fn (string $name): array => array_values(array_filter($litespeed, static fn (array $d): bool => $d['name'] === $name && $d['action'] === 'set'));
+    T::same(1, count(array_filter($litespeed, static fn (array $d): bool => $d['action'] === 'unset' && $d['name'] === 'setifempty' && $d['files'] === '')), 'Sicherheitsnetz entfernt „setifempty“');
+
+    $php = $ap05PhpHeaderValues();
+    foreach ($apache as $name => $values) {
+        $set = $find($name);
+        T::same([], array_diff($values, array_column($set, 'value')), $name . ': Werte wie unter Apache');
+        // `set` überschreibt Core-Werte: erlaubt nur für feste Werte; alles andere ausschließlich für statische Dateien.
+        foreach ($set as $d) {
+            if ($d['files'] === '') {
+                T::same(1, count(array_unique($php[$name] ?? [])), $name . ': ohne FilesMatch nur, wenn der Core immer denselben Wert sendet');
+                T::check(!in_array($name, ['x-frame-options', 'referrer-policy', 'content-security-policy', 'cross-origin-resource-policy', 'strict-transport-security'], true), $name . ': nie für Antworten des Core');
+            }
+        }
+    }
+
+    $patterns = array_values(array_unique(array_filter(array_column($litespeed, 'files'))));
+    T::same(1, count($patterns), 'ein FilesMatch im LiteSpeed-Abschnitt');
+    $regex = '~' . str_replace('~', '\~', $patterns[0] ?? '^$') . '~';
+    foreach (['admin.css', 'admin.js', 'x.mjs', 'logo.png', 'BILD.JPG', 'a.webp', 'a.avif', 'a.svg', 'a.ico', 'a.woff2', 'a.ttf', 'a.pdf', 'a.mp4', 'a.mp3', 'a.zip', 'seite.html', 'robots.txt', 'theme.json', 'a.xml', 'a.docx'] as $file) {
+        T::check(preg_match($regex, $file) === 1, 'Vorgaben für ' . $file);
+    }
+    foreach (['index.php', 'orders.php', 'install.php', 'media-file', 'admin', '', 'a.css.php', 'php', 'css'] as $file) {
+        T::check(preg_match($regex, $file) !== 1, 'keine Vorgaben für „' . $file . '“');
+    }
+
+    // Spätere Direktive gewinnt: Uploads ohne Skripte, öffentliche Bilder und Schriften `cross-origin`.
+    $csp = $find('content-security-policy');
+    T::same(['', 'env=CMS_UPLOAD_REQUEST'], array_column($csp, 'condition'), 'CSP: erst allgemein, dann Uploads');
+    T::check(str_contains($csp[1]['value'] ?? '', "script-src 'none'"), 'Upload-CSP ohne Skripte');
+    $corp = array_map(static fn (array $d): array => [$d['value'], $d['condition']], $find('cross-origin-resource-policy'));
+    T::same([['same-site', ''], ['cross-origin', 'env=CMS_FONT_REQUEST'], ['cross-origin', 'env=CMS_PUBLIC_IMAGE_REQUEST']], $corp, 'CORP: same-site, danach die Ausnahmen');
+    T::same(['env=HTTPS'], array_column($find('strict-transport-security'), 'condition'), 'HSTS nur über HTTPS');
 });
 
 T::run('AP-05 / 05.3: Core und Apache-Fallback senden dieselben festen Header', static function () use ($ap05Htaccess): void {
@@ -127,7 +235,7 @@ T::run('AP-05 / INFO-3 (entschieden 13.12.2026): CORP `cross-origin` nur für ö
     }
 
     $globalPos = strpos($htaccess, 'Header always setifempty Cross-Origin-Resource-Policy "same-site"');
-    $imagePos = strpos($htaccess, 'Header always set Cross-Origin-Resource-Policy "cross-origin" env=CMS_PUBLIC_IMAGE_REQUEST');
+    $imagePos = strrpos($htaccess, 'Header always set Cross-Origin-Resource-Policy "cross-origin" env=CMS_PUBLIC_IMAGE_REQUEST');
     T::check($imagePos !== false && $globalPos !== false && $imagePos > $globalPos, 'Bildregel steht nach der globalen CORP-Regel (spätere Direktive gewinnt)');
 
     // Gleiche Endungen in Apache, Core (/media-file) und nginx-Beispiel.
@@ -137,8 +245,9 @@ T::run('AP-05 / INFO-3 (entschieden 13.12.2026): CORP `cross-origin` nur für ö
     T::check(preg_match('/INLINE_EXTENSIONS = \[([^\]]+)\]/', $delivery, $inline) === 1, 'MediaDeliveryService::INLINE_EXTENSIONS gefunden');
     $core = $ap05Extensions(str_replace(["'", ' ', ','], ['', '', '|'], $inline[1] ?? ''));
     T::same($apache, $core, 'Apache und /media-file: dieselben Bildendungen');
-    T::check(preg_match('/if \(\$inline && !\$this->isPrivateMemberPath\(\$relativePath\)\) \{\s*header\(\'Cross-Origin-Resource-Policy: cross-origin\', true\);/', $delivery) === 1,
+    T::check(preg_match('/if \(\$inline && !\$this->isPrivateMemberPath\(\$relativePath\) && !headers_sent\(\)\) \{\s*header\(\'Cross-Origin-Resource-Policy: cross-origin\', true\);/', $delivery) === 1,
         'MediaDeliveryService: cross-origin nur für inline ausgelieferte, nicht private Bilder');
+    T::check(strpos($delivery, 'Cross-Origin-Resource-Policy: cross-origin') < strpos($delivery, '->sendConditionalHeaders('), 'MediaDeliveryService: CORP auch in der 304-Antwort');
 
     $doc = (string) file_get_contents(dirname(ABSPATH) . '/DOC/INSTALLATION.md');
     preg_match_all('/^location ~\* \^\/uploads\/\.\+\\\\\.\(\?:([a-z0-9|?]+)\)\$ \{\n(?:    [^\n]*\n)*?    add_header Cross-Origin-Resource-Policy "cross-origin" always;/m', $doc, $nginx);
@@ -172,7 +281,7 @@ T::run('AP-05 / TMP-AP05-3, TMP-AP05-5: uploads/.htaccess ist für Apache lesbar
 
 T::run('AP-05 / TMP-AP05-6: Im Debug-Modus (nur Report-Only) ergänzt Apache keine erzwungene Fallback-CSP', static function (): void {
     $htaccess = (string) file_get_contents(ABSPATH . '.htaccess');
-    T::check(preg_match('/^\s*Header\s+always\s+setifempty\s+Content-Security-Policy\s+"[^"]+"\s+"expr=-z resp\(\'Content-Security-Policy-Report-Only\'\)"\s*$/m', $htaccess) === 1,
+    T::check(preg_match('/^\s*Header\s+always\s+setifempty\s+Content-Security-Policy\s+"default-src \'self\'; script-src \'self\';[^"]+"\s+"expr=[^"]*&& -z resp\(\'Content-Security-Policy-Report-Only\'\)"\s*$/m', $htaccess) === 1,
         'CSP-Fallback nur, wenn die Antwort keine Report-Only-CSP trägt');
     $security = (string) file_get_contents(ABSPATH . 'core/Security.php');
     T::check(str_contains($security, "header('Content-Security-Policy-Report-Only: ' . \$reportOnlyCsp);"), 'Core sendet im Debug-Modus Report-Only (Gegenstück der Bedingung)');

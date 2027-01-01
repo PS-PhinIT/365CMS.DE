@@ -370,6 +370,23 @@ final class DocumentationSyncFilesystem
         ], static fn (): bool => rename($source, $destination)) === true;
     }
 
+    /** Setzt eine Datei an die Stelle einer vorhandenen (atomar, im selben Dateisystem); fehlende Ordner werden angelegt (4.5.1). */
+    public function replaceFile(string $source, string $destination): bool
+    {
+        if (!$this->isManagedPath($source, true) || !$this->isManagedPath($destination, file_exists($destination)) || is_link($destination) || is_dir($destination)) {
+            $this->logFilesystemFailure('replace_preflight', 'Datei konnte nicht ersetzt werden.', ['source' => $source, 'destination' => $destination]);
+            return false;
+        }
+        if (!$this->ensureDirectory(dirname($destination))) {
+            return false;
+        }
+
+        return $this->runFilesystemOperation('replace', 'Datei konnte nicht ersetzt werden.', [
+            'source' => $source,
+            'destination' => $destination,
+        ], static fn (): bool => rename($source, $destination)) === true;
+    }
+
     public function deleteFile(string $path): bool
     {
         if (!$this->isManagedPath($path, file_exists($path))) {

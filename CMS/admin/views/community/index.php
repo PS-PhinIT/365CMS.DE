@@ -143,11 +143,19 @@ $failure = static function (mixed $result): ?string {
     <?php elseif (($result['items'] ?? []) === []): ?>
         <div class="empty"><p class="empty-title"><?= $e(I18n::t('community.admin.queue.empty')) ?></p></div>
     <?php else: ?>
+        <?php
+        $bulkBar = $cd['bulk'];
+        $bulkUrl = CommunityAdminModule::url('queue');
+        $bulkAction = 'bulk_queue';
+        $bulkAll = '';
+        ?>
+        <div class="card mb-3"><?php require __DIR__ . '/../partials/bulk-bar.php'; ?></div>
         <div class="vstack gap-3">
         <?php foreach ((array) $result['items'] as $post): ?>
             <div class="card"><div class="card-body">
                 <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
                     <div>
+                        <span class="me-2"><?= $bulkBar->checkbox((string) (int) $post['id'], I18n::t('community.admin.common.post') . ' #' . (int) $post['id'] . ' ' . ($post['topic_title'] ?? '')) ?></span>
                         <strong><?= $e($post['topic_title'] ?? '') ?></strong>
                         <span class="text-secondary">· <?= $e($forums[(int) ($post['forum_id'] ?? 0)]                         ?? 'Forum') ?> · <?= $e(I18n::t('community.admin.common.member_id', ['id' => (int) ($post['user_id'] ?? 0)])) ?> · <?= $e($date($post['created_at'] ?? '')) ?></span>
                                                 <?php if (!empty($post['is_first_post'])): ?><span class="badge bg-azure-lt"><?= $e(I18n::t('community.admin.queue.new_topic')) ?></span><?php endif; ?>
@@ -313,11 +321,17 @@ $failure = static function (mixed $result): ?string {
     <?php elseif (($result['items'] ?? []) === []): ?>
         <div class="empty"><p class="empty-title"><?= $e(I18n::t('community.admin.sanctions.empty')) ?></p></div>
     <?php else: ?>
-        <div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
-            <thead><tr><th scope="col"><?= $e(I18n::t('community.admin.common.member')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.sanctions.scope')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.reason')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.since')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.sanctions.until')) ?></th><th scope="col"><span class="visually-hidden"><?= $e(I18n::t('community.admin.common.action')) ?></span></th></tr></thead>
+        <?php
+        $bulkBar = $cd['bulk'];
+        $bulkUrl = CommunityAdminModule::url('sanctions');
+        $bulkAction = 'bulk_sanctions';
+        ?>
+        <div class="card"><?php require __DIR__ . '/../partials/bulk-bar.php'; ?><div class="table-responsive"><table class="table table-vcenter card-table">
+            <thead><tr><th class="w-1"><?= $bulkBar->headCheckbox() ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.member')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.sanctions.scope')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.reason')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.since')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.sanctions.until')) ?></th><th scope="col"><span class="visually-hidden"><?= $e(I18n::t('community.admin.common.action')) ?></span></th></tr></thead>
             <tbody>
             <?php foreach ((array) $result['items'] as $ban): ?>
                 <tr>
+                    <td><?= $bulkBar->checkbox((string) (int) $ban['id'], I18n::t('community.admin.common.member_id', ['id' => (int) $ban['user_id']])) ?></td>
                     <td>#<?= (int) $ban['user_id'] ?></td>
                     <td><?= $e(I18n::t($ban['scope'] === 'full' ? 'community.admin.sanctions.scope_full' : 'community.admin.sanctions.scope_write')) ?></td>
                     <td><?= $e($ban['reason']) ?></td>
@@ -559,11 +573,17 @@ $failure = static function (mixed $result): ?string {
 
 <?php elseif ($cs === 'ranks'): ?>
     <?php $ranks = (array) ($cd['ranks'] ?? []); ?>
-    <div class="card mb-4"><div class="table-responsive"><table class="table table-vcenter card-table">
-        <thead><tr><th scope="col"><?= $e(I18n::t('community.admin.common.title')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.english')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.min_posts')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.color')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.icon')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.order')) ?></th><th scope="col"><span class="visually-hidden"><?= $e(I18n::t('community.admin.common.action')) ?></span></th></tr></thead>
+    <?php
+    $bulkBar = $cd['bulk'];
+    $bulkUrl = CommunityAdminModule::url('ranks');
+    $bulkAction = 'bulk_ranks';
+    ?>
+    <div class="card mb-4"><?php if ($ranks !== []) { require __DIR__ . '/../partials/bulk-bar.php'; } ?><div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th class="w-1"><?= $bulkBar->headCheckbox() ?></th><th scope="col"><?= $e(I18n::t('community.admin.common.title')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.english')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.min_posts')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.color')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.icon')) ?></th><th scope="col"><?= $e(I18n::t('community.admin.ranks.order')) ?></th><th scope="col"><span class="visually-hidden"><?= $e(I18n::t('community.admin.common.action')) ?></span></th></tr></thead>
         <tbody>
         <?php foreach ($ranks as $rank): ?>
             <tr>
+                <td><?= $bulkBar->checkbox((string) (int) $rank['id'], (string) $rank['title']) ?></td>
                 <?= $formOpen('save_rank', ['id' => (int) $rank['id']]) ?>
                 <td><input class="form-control" name="title" aria-label="<?= $e(I18n::t('community.admin.common.title')) ?>" value="<?= $e($rank['title']) ?>" required maxlength="60"></td>
                 <td><input class="form-control" name="title_en" aria-label="<?= $e(I18n::t('community.admin.ranks.title_en_aria')) ?>" value="<?= $e($rank['title_en'] ?? '') ?>" maxlength="60"></td>

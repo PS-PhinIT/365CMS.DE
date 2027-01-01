@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Theme-Verwaltung & Theme-Marktplatz
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Routen:** `/admin/themes`, `/admin/theme-marketplace` | **Capability:** `manage_settings` | **CSRF-Aktionen:** `admin_themes`, `admin_theme_marketplace`
 
 ## English (summary)
@@ -21,7 +21,7 @@
 
 - **Anzeige:** Name, Version, Autor, Beschreibung, Screenshot und Status jedes Themes aus `theme.json`/`style.css`.
 - **Aktivieren (`activate`):** `ThemeManager::switchTheme()` führt vorher einen Health-Check aus (`style.css` vorhanden, `index.php` oder `functions.php` vorhanden, alle PHP-Dateien syntaktisch gültig). Schlägt er fehl, bleibt das bisherige Theme aktiv.
-- **Löschen (`delete`):** entfernt das Theme-Verzeichnis. Nicht möglich für das **aktive** Theme und das **letzte** verfügbare Theme.
+- **Löschen (`delete`):** entfernt das Theme-Verzeichnis. Nicht möglich für das **aktive** Theme und das **letzte** verfügbare Theme. Seit 4.5.1 auch für mehrere Themes auf einmal ([Mehrfachauswahl](../BULK-ACTIONS.md)).
 - Customizer-Werte (`cms_theme_customizations`) bleiben beim Wechsel pro Theme erhalten.
 
 ### Theme-Marktplatz (`/admin/theme-marketplace`)

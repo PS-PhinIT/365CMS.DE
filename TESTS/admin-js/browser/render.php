@@ -11,6 +11,7 @@
  *   php render.php icons '{"full":false,"nav":["dashboard"]}'
  *                                              Admin-Kopf mit den Icon-Tags (AdminIconSubset::headTags()) und die
  *                                              Seitenleisten-Liste (admin/partials/sidebar-nav.php) mit diesen Symbolen
+ *   php render.php bulk                        Liste mit Mehrfachauswahl (CMS\Http\BulkAction, admin/views/partials/bulk-bar.php)
  */
 
 declare(strict_types=1);
@@ -117,6 +118,34 @@ namespace {
         $nav = (string) ob_get_clean();
         echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Symbole – Test</title>' . $head . '</head>'
             . '<body><nav id="nav">' . $nav . '</nav><div id="dynamic"></div></body></html>';
+        exit(0);
+    }
+
+    if ($mode === 'bulk') {
+        $bulkBar = new \CMS\Http\BulkAction('probeBulk', [
+            'on' => ['label' => 'Aktivieren', 'done' => ['', '']],
+            'delete' => ['label' => 'Löschen', 'done' => ['', ''], 'max' => 2],
+        ]);
+        $bulkUrl = '/bulk-submit';
+        // „breit“: Liste wie Formulare oder Tabellen, die schmal seitlich rollt und ihren Tabellenkopf behält.
+        $bulkWide = ($argv[2] ?? '') === 'breit';
+        if (!$bulkWide) {
+            $bulkAll = 'd-md-none';
+        }
+        $csrfToken = 'test-token';
+        $_SERVER['QUERY_STRING'] = 'status=broken&page=2';
+        $rows = '';
+        foreach ([1 => '', 2 => '', 3 => '', 4 => 'Das aktive Theme bleibt.'] as $id => $locked) {
+            $rows .= '<tr><td>' . $bulkBar->checkbox((string) $id, 'Eintrag ' . $id, $locked) . '</td><td data-label="Name">Eintrag ' . $id . '</td></tr>';
+        }
+        ob_start();
+        require ABSPATH . 'admin/views/partials/bulk-bar.php';
+        echo '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mehrfachauswahl – Test</title>'
+            . '<link rel="stylesheet" href="/assets/tabler/css/tabler.min.css"><link rel="stylesheet" href="/assets/css/admin-tabler.css"><link rel="stylesheet" href="/assets/css/admin.css"></head>'
+            . '<body class="admin-body"><div class="page-body"><div class="container-xl"><div class="card">' . ob_get_clean()
+            . ($bulkWide ? '<div class="table-responsive"><table class="table card-table text-nowrap">' : '<div><table class="table table-mobile-md card-table">')
+            . '<thead><tr><th class="w-1">' . $bulkBar->headCheckbox() . '</th><th>Name</th>' . ($bulkWide ? str_repeat('<th>Eine weitere Spalte</th>', 5) : '') . '</tr></thead><tbody>' . $rows . '</tbody></table></div></div></div></div>'
+            . '<script src="/assets/js/admin-bulk.js" defer></script></body></html>';
         exit(0);
     }
 

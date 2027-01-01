@@ -25,13 +25,20 @@ $kbAction = $kbE(KnowledgebaseModule::url(['section' => 'categories']));
             <?php if ($kbList === []): ?>
                 <div class="card-body text-secondary"><?= $kbT('knowledgebase.admin.categories_empty') ?></div>
             <?php else: ?>
+                <?php
+                $bulkBar = $kbData['bulk'];
+                $bulkUrl = '/admin/knowledgebase';
+                $bulkAction = 'bulk_categories';
+                require __DIR__ . '/../partials/bulk-bar.php';
+                ?>
                 <div class="table-responsive">
                     <table class="table table-vcenter card-table">
-                        <thead><tr><th><?= $kbT('knowledgebase.admin.field_name') ?></th><th class="text-end"><?= $kbT('knowledgebase.admin.col_active_entries') ?></th><th class="text-end"><?= $kbT('knowledgebase.admin.field_sort') ?></th><th class="w-1"><span class="visually-hidden"><?= $kbT('knowledgebase.admin.col_actions') ?></span></th></tr></thead>
+                        <thead><tr><th class="w-1"><?= $bulkBar->headCheckbox() ?></th><th><?= $kbT('knowledgebase.admin.field_name') ?></th><th class="text-end"><?= $kbT('knowledgebase.admin.col_active_entries') ?></th><th class="text-end"><?= $kbT('knowledgebase.admin.field_sort') ?></th><th class="w-1"><span class="visually-hidden"><?= $kbT('knowledgebase.admin.col_actions') ?></span></th></tr></thead>
                         <tbody>
                         <?php foreach ($kbList as $kbCategory): ?>
                             <?php $kbName = (string) ($kbCategory['category'] ?? ''); ?>
                             <tr>
+                                <td><?= $bulkBar->checkbox((string) (int) $kbCategory['id'], $kbName) ?></td>
                                 <td>
                                     <a href="<?= $kbE(KnowledgebaseModule::url(['section' => 'categories', 'edit' => (int) $kbCategory['id']])) ?>"><?= $kbE($kbName) ?></a>
                                     <div class="small text-secondary"><code><?= $kbE($kbCategory['slug'] ?? '') ?></code></div>

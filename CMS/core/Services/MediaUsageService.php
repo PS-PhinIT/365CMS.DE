@@ -38,6 +38,7 @@ final class MediaUsageService
     {
         // 4.1.0 (2b): Nach dem ersten vollständigen Aufbau liefert der dauerhafte Index die Verwendungen über alle
         // Inhaltsarten (Beiträge, Seiten, Hub-Sites, Downloads, Formulare, Design); bis dahin die Laufzeitsuche.
+        $index = null;
         try {
             $index = \CMS\Services\Media\MediaUsageIndex::getInstance();
             if ($index->isBuilt()) {
@@ -83,6 +84,21 @@ final class MediaUsageService
             'Seite',
             '/admin/pages?action=edit&id='
         );
+
+        // 4.5.1: Jedes Speichern trägt Inhalt und Arbeitsfassungen in den Index ein, auch vor dem ersten Aufbau. Was dort steht, zählt schon
+        // jetzt, etwa ein Bild in der Arbeitsfassung eines eigenen Eintrags.
+        try {
+            foreach ($index?->usageMap($targets) ?? [] as $path => $items) {
+                $known = array_map(static fn (array $item): string => $item['content_type'] . ':' . $item['content_id'], $usageMap[$path] ?? []);
+                foreach ($items as $item) {
+                    if (isset($usageMap[$path]) && !in_array($item['content_type'] . ':' . $item['content_id'], $known, true)) {
+                        $usageMap[$path][] = $item;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Ohne Tabelle bleibt die Suche in Beiträgen und Seiten.
+        }
 
         foreach ($usageMap as &$items) {
             $this->sortUsageItems($items);

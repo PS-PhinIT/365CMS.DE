@@ -110,6 +110,14 @@ final class HtaccessInspector
                 case 'php_flag':
                     $issues = array_merge($issues, $this->inspectPhpValue($line, (string) ($context['sapi'] ?? ''), $isLiteSpeed, $area));
                     break;
+                case 'header':
+                    // LiteSpeed Enterprise; OpenLiteSpeed wertet `Header` in .htaccess gar nicht aus.
+                    if (($context['server'] ?? '') === WebServerDetector::LITESPEED && $this->isUnscopedSetIfEmpty($line)) {
+                        $issues[] = $this->issue('header_setifempty', 'warning', $line, 'LiteSpeed kennt „setifempty“ nicht und sendet stattdessen eine Kopfzeile mit dem Namen „setifempty“. Den Sicherheits-Header selbst bekommen statische Dateien so nicht; „Zurücksetzen“ bringt die Vorgaben für LiteSpeed mit.', 'Nur für Apache gelten lassen (<IfModule !LiteSpeed>)', $this->replace($line, [
+                            $line['indent'] . '<IfModule !LiteSpeed>', $line['indent'] . '    ' . $line['text'], $line['indent'] . '</IfModule>',
+                        ]));
+                    }
+                    break;
                 case 'order':
                 case 'allow':
                 case 'deny':
@@ -290,6 +298,32 @@ final class HtaccessInspector
         }
 
         return [$lines, $issues];
+    }
+
+    /**
+     * Zeilen mit `Header … setifempty`, die auch LiteSpeed liest (nicht in `<IfModule !LiteSpeed>`, 4.5.1).
+     *
+     * @return list<int>
+     */
+    public function unscopedSetIfEmpty(string $content): array
+    {
+        $lines = [];
+        foreach ($this->parse($content)[0] as $line) {
+            if ($line['kind'] === 'directive' && $line['name'] === 'header' && $this->isUnscopedSetIfEmpty($line)) {
+                $lines[] = $line['from'];
+            }
+        }
+
+        return $lines;
+    }
+
+    /** @param Line $line */
+    private function isUnscopedSetIfEmpty(array $line): bool
+    {
+        $args = array_map('strtolower', array_slice($line['args'], 0, 2));
+        $action = in_array($args[0] ?? '', ['always', 'onsuccess'], true) ? ($args[1] ?? '') : ($args[0] ?? '');
+
+        return $action === 'setifempty' && !in_array('ifmodule !litespeed', array_map('strtolower', $line['stack']), true);
     }
 
     /** Sind Zugriffe auf den ganzen Ordner gesperrt (`Require all denied` außerhalb von `<Files>`)? */

@@ -34,6 +34,10 @@
     EXTRA_BLOCKS.forEach(function (block) {
         BLOCK_TOOL_NAMES.push(block.name);
     });
+    // Arten ohne Werkzeug, die jedes Speichern annimmt: gleiche Liste wie EditorJsSanitizer::ALLOWED_TYPES (PHP) ohne BLOCK_TOOL_NAMES; ein Test
+    // vergleicht beide. Der Editor zeigt sie als Platzhalter, auch wo er sonst keine unbekannten Blöcke behält (4.5.1).
+    var SAVED_TYPES_WITHOUT_TOOL = ['carousel', 'columns', 'drawingTool', 'callout', 'terminal', 'codeTabs', 'mermaid', 'apiEndpoint', 'changelog', 'prosCons', 'details'];
+    var BLOCK_ID_PATTERN = /^[A-Za-z0-9_-]{6,32}$/;
     var INLINE_TOOL_NAMES = ['inlineCode', 'underline', 'strikethrough', 'cmsLink', 'marker', 'spoiler', 'textColor'];
     var TUNE_TOOL_NAMES = ['anchor', 'alignmentTune', 'indentTune', 'textVariant', 'blockClipboard'];
     var PLUGIN_NAMES = ['undo', 'dragDrop'];
@@ -364,15 +368,15 @@
 
     /**
      * Blöcke aus der Zwischenablage. Einen Block, dessen Plugin fehlt, nimmt das Speichern nur an, wenn der Inhalt ihn kennt; `missing` zählt die
-     * übrigen (4.5.0). Von ihnen bleibt der Text als Absatz, und ohne Text bleibt nichts. Arten, die der Editor nur nicht bearbeiten kann, etwa
-     * Spalten, nimmt das Speichern an; sie nennt `editor.cmsAcceptedTypes`.
+     * übrigen (4.5.0), auch die in Spalten und Akkordeons (4.5.1). Von ihnen bleibt der Text als Absatz, und ohne Text bleibt nichts. Arten,
+     * die der Editor nur nicht bearbeiten kann, etwa Spalten, nimmt das Speichern an; angemeldete nennt `editor.cmsAcceptedTypes`.
      *
      * @param {Object} editor Editor, in den eingefügt wird
      */
     function parseCmsBlockClipboardText(value, editor) {
         var text = String(value || '').trim();
         var result = { blocks: [], missing: 0 };
-        var acceptedTypes;
+        var accepts;
         var payload;
 
         if (text.indexOf(CMS_BLOCK_CLIPBOARD_PREFIX) !== 0 || text.length > 2 * 1024 * 1024) {
@@ -389,22 +393,28 @@
             return result;
         }
 
-        acceptedTypes = editor && Array.isArray(editor.cmsAcceptedTypes) ? editor.cmsAcceptedTypes : [];
+        accepts = function (block) {
+            return (!!editor && editor.cmsAcceptsUnknownBlocks === true) || (isKeptBlock(block) && !!editor && editor.cmsKeepsUnknownBlocks === true)
+                || isSavedType(block.type, editor && editor.cmsAcceptedTypes);
+        };
         payload.blocks.slice(0, 100).map(normalizeCmsClipboardBlock).filter(Boolean).forEach(function (block) {
-            var normalized;
+            var inside = acceptedInside(block, accepts);
 
-            if (isKeptBlock(block) || (isUnknownBlock(block) && editor && (editor.cmsAcceptsUnknownBlocks === true || acceptedTypes.indexOf(block.type) !== -1))) {
+            result.missing += inside.missing;
+            block = mapInnerBlocks(inside.block, withoutBlockIds);
+            if (isUnknownBlock(block) && accepts(block)) {
                 result.blocks.push(block);
                 return;
             }
-            normalized = normalizeBlock(block);
-            if (isUnknownBlock(block)) {
-                result.missing += 1;
-                if (normalized.data.text === '') {
-                    return;
-                }
+            if (!isUnknownBlock(block)) {
+                result.blocks.push(normalizeBlock(block));
+                return;
             }
-            result.blocks.push(normalized);
+            result.missing += 1;
+            block = normalizeBlock(block);
+            if (block.data.text !== '') {
+                result.blocks.push(block);
+            }
         });
 
         return result;
@@ -1094,6 +1104,149 @@
         return JSON.stringify([block.type, block.data]);
     }
 
+    function isValidBlockId(id) {
+        return typeof id === 'string' && BLOCK_ID_PATTERN.test(id);
+    }
+
+    /**
+     * Kennung für einen gespeicherten Block ohne eigene (4.5.1). Sie folgt aus Art und Daten, damit jedes Öffnen desselben Textes dieselbe
+     * ergibt: Was jemand an einen Block hängt, bevor der Text das nächste Mal gespeichert wird, findet ihn danach wieder. `seed` trennt die
+     * Editoren einer Seite, damit derselbe Text in zwei Sprachen verschiedene Kennungen hat.
+     */
+    function derivedBlockId(block, taken, seed) {
+        var text = JSON.stringify([seed || '', block.type, block.data]);
+        var id;
+        var number = 0;
+
+        do {
+            id = 'b' + textChecksum(text + '|' + number) + textChecksum(number + '|' + text);
+            number += 1;
+        } while (taken[id]);
+
+        return id;
+    }
+
+    /** Prüfsumme aus sieben Zeichen (FNV-1a, 32 Bit). */
+    function textChecksum(text) {
+        var hash = 0x811c9dc5;
+        var index;
+
+        for (index = 0; index < text.length; index += 1) {
+            hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193) >>> 0;
+        }
+
+        return ('000000' + hash.toString(36)).slice(-7);
+    }
+
+    /** Geladene Blöcke mit gültigen Kennungen, jede nur einmal (4.5.1); der erste Block behält seine. */
+    function withBlockIds(blocks, seed) {
+        var taken = Object.create(null);
+        var seen = Object.create(null);
+
+        blocks.forEach(function (block) {
+            if (block && isValidBlockId(block.id)) {
+                taken[block.id] = true;
+            }
+        });
+
+        return blocks.map(function (block) {
+            var id;
+
+            if (!block || typeof block !== 'object') {
+                return block;
+            }
+            id = isValidBlockId(block.id) && !seen[block.id] ? block.id : derivedBlockId(block, taken, seed);
+            seen[id] = true;
+            taken[id] = true;
+
+            return Object.assign({}, block, { id: id });
+        });
+    }
+
+    /** Kopie ohne Kennungen: Der Editor vergibt neue, damit nichts, was zum Original gehört, auch an der Kopie hängt (4.5.1). */
+    function withoutBlockIds(blocks) {
+        return (Array.isArray(blocks) ? blocks : []).map(function (block) {
+            var copy;
+
+            if (!block || typeof block !== 'object') {
+                return block;
+            }
+            copy = mapInnerBlocks(Object.assign({}, block), withoutBlockIds);
+            delete copy.id;
+
+            return copy;
+        });
+    }
+
+    /**
+     * Blockliste in Spalten und Akkordeons ersetzen: dort, wo Website und Speichern wirklich Blöcke lesen. `change` bekommt jede Liste.
+     */
+    function mapInnerBlocks(block, change) {
+        var data = block && block.data && typeof block.data === 'object' ? block.data : {};
+        var type = block ? block.type : '';
+        var inner = function (value) {
+            if (Array.isArray(value)) {
+                return change(value);
+            }
+
+            return value && Array.isArray(value.blocks) ? Object.assign({}, value, { blocks: change(value.blocks) }) : value;
+        };
+
+        if (type === 'columns' && Array.isArray(data.cols)) {
+            return Object.assign({}, block, { data: Object.assign({}, data, { cols: data.cols.map(inner) }) });
+        }
+        if (type === 'accordion' && (Array.isArray(data.blocks) || (data.content && typeof data.content === 'object'))) {
+            data = Object.assign({}, data);
+            ['content', 'blocks'].forEach(function (key) {
+                if (data[key] && typeof data[key] === 'object') {
+                    data[key] = inner(data[key]);
+                }
+            });
+
+            return Object.assign({}, block, { data: data });
+        }
+
+        return block;
+    }
+
+    /** Nimmt das Speichern diese Art an, obwohl der Editor kein Werkzeug dafür hat? */
+    function isSavedType(type, acceptedTypes) {
+        return SAVED_TYPES_WITHOUT_TOOL.indexOf(type) !== -1 || (Array.isArray(acceptedTypes) && acceptedTypes.indexOf(type) !== -1);
+    }
+
+    /**
+     * Blöcke in Spalten und Akkordeons, die das Speichern entfernte, durch ihren Text ersetzen; ohne Text entfallen sie. `missing` zählt sie (4.5.1).
+     *
+     * @param {function(Object): boolean} accepts nimmt das Speichern diesen unbekannten Block an?
+     */
+    function acceptedInside(block, accepts) {
+        var missing = 0;
+        var change = function (blocks) {
+            return blocks.reduce(function (kept, entry) {
+                var read = readBlock(entry);
+                var inside;
+                var text;
+
+                if (!read || typeof read !== 'object') {
+                    return kept;
+                }
+                inside = acceptedInside(read, accepts);
+                missing += inside.missing;
+                if (!isUnknownBlock(read) || accepts(inside.block)) {
+                    // Unverändert, wenn darin nichts fehlt: Sonst gälte schon das Öffnen als Änderung.
+                    return kept.concat([inside.missing > 0 ? inside.block : entry]);
+                }
+                missing += 1;
+                text = normalizeBlock(inside.block);
+
+                return text.data.text === '' ? kept : kept.concat([text]);
+            }, []);
+        };
+        var changed = mapInnerBlocks(block, change);
+
+        return { block: missing > 0 ? changed : block, missing: missing };
+    }
+
     function newBlockId() {
         var id = '';
 
@@ -1160,7 +1313,8 @@
         }
         kept = keepUnknownBlock({ id: newBlockId(), type: block.type, data: block.data, tunes: block.tunes || {} });
 
-        return { type: 'stub', data: { title: kept.type, savedData: { id: kept.id, type: kept.type, data: kept.data } } };
+        // Platzhalter und Block tragen dieselbe Kennung, damit sie schon vor dem Speichern gilt (4.5.1).
+        return { id: kept.id, type: 'stub', data: { title: kept.type, savedData: { id: kept.id, type: kept.type, data: kept.data } } };
     }
 
     /**
@@ -1368,8 +1522,13 @@
         return lines.join('<br>');
     }
 
+    /** Zusatzangaben und Kennung des Blocks übernehmen. Die Kennung bleibt auch, wenn der Editor ihn in eine andere Art übersetzt (4.5.1). */
     function appendNormalizedTunes(sourceBlock, normalizedBlock) {
         var tunes = normalizeBlockTunes(sourceBlock && sourceBlock.tunes);
+
+        if (sourceBlock && isValidBlockId(sourceBlock.id)) {
+            normalizedBlock = Object.assign({ id: sourceBlock.id }, normalizedBlock);
+        }
 
         if (Object.keys(tunes).length > 0) {
             normalizedBlock.tunes = tunes;
@@ -2348,10 +2507,15 @@
     /**
      * @param {boolean} [keepUnknown] unbekannte Blöcke behalten; nur für Editoren, deren Speichern sie auch annimmt. Sonst bleibt von ihnen der Text.
      * @param {boolean} [loading] `raw` ist der gespeicherte Inhalt, nicht die Ausgabe eines Editors
+     * @param {string} [seed] Name des Editors, siehe `derivedBlockId()`
      */
-    function normalizeInitialData(raw, keepUnknown, loading) {
+    function normalizeInitialData(raw, keepUnknown, loading, seed) {
         var decoded;
         var value = typeof raw === 'string' ? raw.trim() : raw;
+        var blocks;
+        var accepts = function (block) {
+            return isSavedType(block.type);
+        };
 
         if (!value) {
             return { time: Date.now(), version: VERSION, blocks: [] };
@@ -2372,19 +2536,27 @@
             decoded = { blocks: decoded };
         }
         if (decoded && Array.isArray(decoded.blocks)) {
+            blocks = loading === true ? withBlockIds(decoded.blocks.map(readBlock), seed) : decoded.blocks.map(readBlock);
+
             return {
                 time: decoded.time || Date.now(),
                 version: decoded.version || VERSION,
-                blocks: decoded.blocks.map(readBlock).map(function (block) {
-                    return keepUnknown === true && isUnknownBlock(block) ? keepUnknownBlock(block, loading === true) : normalizeBlock(block);
+                blocks: blocks.map(function (block) {
+                    if (keepUnknown !== true) {
+                        // Ein Editor, dessen Speichern unbekannte Blöcke entfernt: Spalten und ihresgleichen bleiben trotzdem (4.5.1).
+                        block = acceptedInside(block, accepts).block;
+                    }
+
+                    return isUnknownBlock(block) && (keepUnknown === true || accepts(block)) ? keepUnknownBlock(block, loading === true) : normalizeBlock(block);
                 })
             };
         }
+        blocks = String(value).indexOf('<') !== -1 ? htmlToBlocks(value) : textToBlocks(value);
 
         return {
             time: Date.now(),
             version: VERSION,
-            blocks: String(value).indexOf('<') !== -1 ? htmlToBlocks(value) : textToBlocks(value)
+            blocks: loading === true ? withBlockIds(blocks, seed) : blocks
         };
     }
 
@@ -2615,7 +2787,7 @@
             var insertedBlock;
 
             try {
-            insertedBlock = blocksApi.insert(block.type, block.data || {}, undefined, typeof insertIndex === 'number' ? insertIndex + indexedInsertedCount : undefined, true);
+            insertedBlock = blocksApi.insert(block.type, block.data || {}, undefined, typeof insertIndex === 'number' ? insertIndex + indexedInsertedCount : undefined, true, false, block.id);
                 if (insertedBlock) {
                     insertedCount += 1;
                     if (typeof insertIndex === 'number') {
@@ -2637,7 +2809,7 @@
                 logWarn('Indexed paste block insert failed.', error);
 
                 try {
-                    insertedBlock = blocksApi.insert(block.type, block.data || {});
+                    insertedBlock = blocksApi.insert(block.type, block.data || {}, undefined, undefined, undefined, false, block.id);
                     if (insertedBlock) {
                         insertedCount += 1;
                     }
@@ -3312,6 +3484,30 @@
         }
     }
 
+    /** Eingabetaste vor dem ersten Zeichen: Der leere Absatz kommt davor, der Text behält seinen Block samt Art, Kennung und Notizen (4.5.1). */
+    function insertParagraphBeforeCurrent(api, editable, html) {
+        var index = getBlockIndexFromElement(editable);
+
+        if (index < 0 || !api || !api.blocks || typeof api.blocks.insert !== 'function') {
+            return false;
+        }
+        editable.innerHTML = sanitizeEditableHtml(html);
+        try {
+            api.blocks.insert('paragraph', { text: '' }, undefined, index, false);
+        } catch (error) {
+            logWarn('Paragraph insert failed.', error);
+        }
+        window.setTimeout(function () {
+            try {
+                api.caret.setToBlock(index + 1, 'start');
+            } catch (_error) {
+                // Der Text steht schon richtig, nur der Cursor nicht.
+            }
+        }, 0);
+
+        return true;
+    }
+
     function bindEditableEnterBehavior(editable, api) {
         if (!editable || editable.dataset.cmsEnterBound === '1') {
             return;
@@ -3334,6 +3530,9 @@
             }
 
             trailingHtml = splitEditableAtSelection(editable);
+            if (editable.textContent === '' && trailingHtml !== '' && insertParagraphBeforeCurrent(api, editable, trailingHtml)) {
+                return;
+            }
             insertParagraphAfterCurrent(api, editable, trailingHtml);
         });
     }
@@ -5842,6 +6041,45 @@
 
     window.CmsBlockClipboardTune = CmsBlockClipboardTune;
 
+    /** Blockmenü „Notiz“ (4.5.1): meldet den Block an die Karte „Notizen“ (admin-content-notes.js) und ändert nichts am Inhalt. */
+    class CmsContentNoteTune {
+        constructor(options) {
+            this.block = options && options.block || null;
+        }
+
+        static get isTune() {
+            return true;
+        }
+
+        render() {
+            var self = this;
+
+            return {
+                icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+                label: 'Notiz',
+                closeOnActivate: true,
+                onActivate: function () {
+                    if (self.block && self.block.holder) {
+                        self.block.holder.dispatchEvent(new CustomEvent('cms-editor-note', { bubbles: true, detail: { id: self.block.id } }));
+                    }
+                }
+            };
+        }
+
+        save() {
+            return {};
+        }
+    }
+
+    /** Nur Editoren mit einer Karte „Notizen“ auf derselben Seite haben den Eintrag im Blockmenü. */
+    function hasNotes(holder) {
+        return Array.prototype.some.call(document.querySelectorAll('[data-content-notes]'), function (panel) {
+            var editor = panel.getAttribute('data-editor');
+
+            return !!editor && !!holder && holder.closest(editor) !== null;
+        });
+    }
+
     function resolveToolClass(toolName) {
         var globalNames = TOOL_GLOBALS[toolName];
         var toolClass = null;
@@ -6298,6 +6536,10 @@
         addTool(tools, 'textVariant', {}, false);
         addTool(tools, 'blockClipboard', {}, true);
         availableBlockTunes = getAvailableBlockTunes(tools);
+        if (hasNotes(holder)) {
+            tools.contentNote = { class: CmsContentNoteTune };
+            availableBlockTunes.push('contentNote');
+        }
 
         addTool(tools, 'paragraph', withBlockTunes({
             inlineToolbar: inlineToolbar,
@@ -6728,7 +6970,7 @@
         (Array.isArray(resolvedOptions.knownBlocks) ? resolvedOptions.knownBlocks : []).forEach(function (block) {
             keepUnknownBlock(block, true);
         });
-        normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true, true);
+        normalizedData = normalizeInitialData(initialData, resolvedOptions.keepUnknownBlocks === true, true, String(holderId).replace(/_editorjs_\d+$/, ''));
         tools = buildTools(uploadUrl, csrfToken, resolvedOptions, holder);
         holder.dataset.editorState = 'loading';
         holder.setAttribute('role', holder.getAttribute('role') || 'region');
@@ -6838,6 +7080,8 @@
                             reportEditorError('ready-callback', callbackError);
                         }
                     }
+                    holder.cmsEditorInstance = editor;
+                    holder.dispatchEvent(new CustomEvent('cms-editor-ready', { bubbles: true }));
                 },
                 onChange: function () {
                     syncEditorChange();
@@ -6854,6 +7098,7 @@
         }
         editor.cmsAvailableTools = Object.keys(tools);
         editor.cmsReadOnly = !!resolvedOptions.readOnly;
+        editor.cmsKeepsUnknownBlocks = resolvedOptions.keepUnknownBlocks === true;
         editor.cmsAcceptsUnknownBlocks = resolvedOptions.acceptUnknownBlocks === true;
         editor.cmsAcceptedTypes = Array.isArray(resolvedOptions.acceptedTypes) ? resolvedOptions.acceptedTypes : [];
 
@@ -6932,6 +7177,7 @@
     window.cmsEditorNewBlockData = newBlockData;
     window.saveEditorToInput = saveEditorToInput;
     window.cmsNormalizeEditorJsData = normalizeInitialData;
+    window.cmsEditorJsCopyBlocks = withoutBlockIds;
     window.cmsEditorJsOrgAssetTools = TOOL_NAMES.slice();
     window.cmsEditorJsOrgAssetPlugins = PLUGIN_NAMES.slice();
     window.cmsEditorJsCoreReady = Promise.resolve(typeof window.EditorJS === 'function');

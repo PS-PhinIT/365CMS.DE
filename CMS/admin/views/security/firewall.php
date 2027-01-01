@@ -603,10 +603,18 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                             <div class="card-title-meta">Modus, Treffer, Ablauf und direkte Aktionen pro Firewall-Regel.</div>
                         </div>
                     </div>
+                    <?php
+                    $bulkBar = $d['bulk'];
+                    $bulkUrl = '/admin/firewall';
+                    if (!empty($rules)) {
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                    }
+                    ?>
                     <div class="table-responsive security-table-wrap">
                         <table class="table table-vcenter card-table security-table-modern">
                             <thead>
                                 <tr>
+                                    <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                                     <th>Typ</th>
                                     <th>Wert</th>
                                     <th>Modus</th>
@@ -620,7 +628,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                             <tbody>
                                 <?php if (empty($rules)): ?>
                                     <?php
-                                    $emptyStateColspan = 8;
+                                    $emptyStateColspan = 9;
                                     $emptyStateMessage = 'Keine Regeln vorhanden.';
                                     $emptyStateSubtitle = 'Legen Sie eine neue Firewall-Regel an oder aktivieren Sie vorhandene Schutzpfade.';
                                     $emptyStateIcon = 'shield';
@@ -629,6 +637,7 @@ $showRuleCreateSimulatedSuccess = isset($alert['type'], $alert['message'])
                                 <?php else: ?>
                                     <?php foreach ($rules as $rule): ?>
                                         <tr>
+                                            <td><?php echo $bulkBar->checkbox((string)(int)$rule['id'], ($typeLabels[$rule['rule_type']] ?? $rule['rule_type']) . ' ' . $rule['value']); ?></td>
                                             <td><span class="badge <?php echo $typeBadges[$rule['rule_type']] ?? 'bg-secondary'; ?>"><?php echo htmlspecialchars($typeLabels[$rule['rule_type']] ?? $rule['rule_type'], ENT_QUOTES, 'UTF-8'); ?></span></td>
                                             <td><code><?php echo htmlspecialchars((string)$rule['value'], ENT_QUOTES, 'UTF-8'); ?></code></td>
                                             <td>

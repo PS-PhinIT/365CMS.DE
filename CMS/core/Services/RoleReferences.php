@@ -1,7 +1,7 @@
 <?php
 /**
  * Verweise auf Rollen außerhalb von `users` und `role_permissions` (4.4.6): MFA-Zwang, SSO-Zuordnung und -Standardrolle,
- * Registrierungsrolle, KI-Kontingente, Downloads und Feldgruppen speichern den Rollen-Slug selbst.
+ * Registrierungsrolle, KI-Kontingente, Downloads, Feldgruppen und Freigabestufen (4.5.1) speichern den Rollen-Slug selbst.
  *
  * Beim Umbenennen und Löschen einer Rolle ziehen sie in derselben Transaktion mit (`RolesModule`). Vorher blieb der alte Slug stehen:
  * Der MFA-Zwang galt für die umbenannte Rolle nicht mehr, und eine später neu angelegte Rolle mit dem alten Slug erbte Freigaben.
@@ -29,7 +29,7 @@ final class RoleReferences
      * Einmal je Vorgang aufrufen, innerhalb der Transaktion; Fehler werfen, damit der Aufrufer alles zurücknimmt.
      *
      * @param string $to neuer Slug oder '' beim Löschen (Einträge entfallen; die Rolle neuer Konten wird `member`)
-     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields
+     * @return list<string> geänderte Bereiche: mfa, sso, registration, ai_quota, downloads, custom_fields, approval_stages
      */
     public static function replace(string $from, string $to): array
     {
@@ -107,6 +107,9 @@ final class RoleReferences
         if (self::replaceInFieldGroups($db, $prefix, $from, $to)) {
             $changed[] = 'custom_fields';
         }
+        if (self::replaceInStages($db, $prefix, $from, $to)) {
+            $changed[] = 'approval_stages';
+        }
 
         return $changed;
     }
@@ -152,6 +155,42 @@ final class RoleReferences
                     "UPDATE {$prefix}custom_field_groups SET settings_json = ? WHERE id = ?",
                     [(string) json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int) $row->id]
                 );
+                $hit = true;
+            }
+        }
+
+        return $hit;
+    }
+
+    /**
+     * Freigabestufen (`roles_json`) und die Stufen offener Durchläufe (`stages_json`, je Stufe der Schlüssel `roles`). War die gelöschte Rolle
+     * die einzige, bleibt die Stufe den Administratoren; eine leere Liste ließe sie ganz entfallen.
+     */
+    private static function replaceInStages(Database $db, string $prefix, string $from, string $to): bool
+    {
+        if (!self::tableExists($db, $prefix . 'content_approval_stages') || !self::tableExists($db, $prefix . 'content_approval_runs')) {
+            return false;
+        }
+        $hit = false;
+        foreach ($db->get_results("SELECT id, roles_json FROM {$prefix}content_approval_stages WHERE roles_json LIKE ?", ['%"' . $from . '"%']) ?: [] as $row) {
+            $roles = self::replaceInList(self::decode($row->roles_json), $from, $to);
+            if ($roles !== null) {
+                $db->execute("UPDATE {$prefix}content_approval_stages SET roles_json = ? WHERE id = ?", [(string) json_encode($roles ?: ['admin']), (int) $row->id]);
+                $hit = true;
+            }
+        }
+        foreach ($db->get_results("SELECT id, stages_json FROM {$prefix}content_approval_runs WHERE (status = 'pending' OR open_key IS NOT NULL) AND stages_json LIKE ?", ['%"' . $from . '"%']) ?: [] as $row) {
+            $stages = self::decode($row->stages_json);
+            $changed = false;
+            foreach ($stages as $index => $stage) {
+                $roles = is_array($stage) ? self::replaceInList((array) ($stage['roles'] ?? []), $from, $to) : null;
+                if ($roles !== null) {
+                    $stages[$index]['roles'] = $roles ?: ['admin'];
+                    $changed = true;
+                }
+            }
+            if ($changed) {
+                $db->execute("UPDATE {$prefix}content_approval_runs SET stages_json = ? WHERE id = ?", [(string) json_encode($stages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int) $row->id]);
                 $hit = true;
             }
         }

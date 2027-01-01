@@ -25,11 +25,14 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationEditorService;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -74,6 +77,8 @@ final class ContentDraftService
     private readonly array $core;
     /** @var array<string, true> Fassungen, deren Folgeaktionen gerade laufen; für Hooks darin gibt es sie nicht mehr */
     private array $finishing = [];
+    /** Läuft gerade {@see reading()}? */
+    private bool $reading = false;
 
     /** @param int|null $maxPacket `@@max_allowed_packet`, für Tests austauschbar */
     public function __construct(?Database $db = null, ?PublishGate $gate = null, private readonly ?int $maxPacket = null)
@@ -133,22 +138,44 @@ final class ContentDraftService
      *
      * @internal Prüft keine Rechte; wer Inhalte ausgibt, muss das vorher tun.
      * @param DraftProvider|null $provider der dieses Inhalts, wenn der Aufrufer ihn schon hat
-     * @param array<string, mixed>|null $published veröffentlichter Stand, den der Aufrufer eben gelesen hat
+     * @param array<string, mixed>|(\Closure(): array<string, mixed>)|null $published veröffentlichter Stand, den der Aufrufer eben gelesen hat;
+     *        als Closure, wenn er ihn erst lesen soll, sobald es eine Fassung gibt
      */
-    public function find(DraftKey $key, ?DraftProvider $provider = null, ?array $published = null): ?ContentDraft
+    public function find(DraftKey $key, ?DraftProvider $provider = null, array|\Closure|null $published = null): ?ContentDraft
     {
         $provider ??= $this->available() ? $this->providerFor($key) : null;
         $draft = $provider !== null && !isset($this->finishing[(string) $key]) ? $this->load($provider, $key) : null;
         if ($draft === null || !$draft->readable) {
             return $draft;
         }
-        $published = $draft->isFinished() ? null : ($published ?? $provider->currentFields($key));
+        $published = $draft->isFinished() ? null : ($published instanceof \Closure ? $published() : $published ?? $provider->currentFields($key));
         if ($published === null || $this->changedUnits($provider, $draft->fields, $published) === []) {
+            if ($this->reading) {
+                return null;
+            }
             // Ist die Sperre belegt, räumt der andere Vorgang selbst auf.
             return ContentLock::run($key->lockKey(), fn (): ?ContentDraft => $this->tidy($provider, $key), static fn (): ?ContentDraft => $draft->isFinished() ? null : $draft, 0);
         }
 
         return $draft;
+    }
+
+    /**
+     * Nur ansehen (4.5.1): Solange `$read` läuft, räumt `find()` nichts auf. Was es sonst entfernen oder abschließen würde, gilt als nicht vorhanden.
+     *
+     * @template T
+     * @param \Closure(): T $read
+     * @return T
+     */
+    public function reading(\Closure $read): mixed
+    {
+        $before = $this->reading;
+        $this->reading = true;
+        try {
+            return $read();
+        } finally {
+            $this->reading = $before;
+        }
     }
 
     /**
@@ -332,6 +359,9 @@ final class ContentDraftService
             if ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && !$autosave && !$keepSubmission && !$this->hasReviewRight($provider, $row, $userId, $can) && $this->closeSubmission($saved)) {
                 $this->recordStep($provider, $row, $saved, ContentWorkflow::ACTION_DRAFT_WITHDRAWN, 'withdrawn', $userId);
                 $result = ['draft' => $this->load($provider, $key), 'message' => $result['message'] . ' ' . self::text('saved_withdrawn'), 'withdrawn' => true] + $result;
+            } elseif ($result['success'] && $saved?->status === ContentDraft::STATUS_PENDING && ApprovalStages::isActive($provider->workflowType($row))) {
+                $runs = ApprovalRunService::getInstance();
+                $runs->draftChanged($runs->draftSubject($provider, $row, $saved), $userId);
             }
 
             return $read !== null && $result['success'] ? $result + [
@@ -487,6 +517,9 @@ final class ContentDraftService
             if ($draft === null) {
                 return $this->failure(self::CODE_MISSING, 'missing');
             }
+            if ($this->gate->hasStages($provider->workflowType($row))) {
+                return ['success' => false, 'code' => self::CODE_REVIEW, 'error' => ApprovalStages::text('publish_refused')] + ['version' => $draft->version, 'draft' => $draft];
+            }
             if (!$provider->canPublish($row, $userId, $can)) {
                 return $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden');
             }
@@ -494,9 +527,26 @@ final class ContentDraftService
             if ($draft->status === ContentDraft::STATUS_PENDING) {
                 return $this->failure(self::CODE_REVIEW, 'publish_pending') + ['version' => $draft->version, 'draft' => $draft];
             }
+            $inRelease = $this->inRelease($provider, $key, $row, $draft);
+            if ($inRelease !== null) {
+                return $inRelease;
+            }
 
             return $this->publishAttempts($provider, $key, $draft, $userId, $version, $controls);
         });
+    }
+
+    /**
+     * Gehört der Inhalt zu einem offenen Release-Paket, erscheint seine Arbeitsfassung mit dem Paket (4.5.1).
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>|null
+     */
+    private function inRelease(DraftProvider $provider, DraftKey $key, array $row, ContentDraft $draft): ?array
+    {
+        $refusal = ReleaseService::getInstance()->refusal($provider->workflowType($row), $key->id, $key->locale);
+
+        return $refusal !== null ? ['success' => false, 'code' => self::CODE_REVIEW, 'error' => $refusal, 'version' => $draft->version, 'draft' => $draft] : null;
     }
 
     /**
@@ -529,9 +579,32 @@ final class ContentDraftService
      */
     private function publishOnce(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, ?string $version, array $controls, string $comment = ''): array
     {
-        // Vor den Feldern lesen: Eine Änderung dazwischen fällt dann beim Schreiben auf.
-        $rowVersion = $provider->rowVersion($key);
-        $published = $provider->currentFields($key) ?? [];
+        $ready = $this->readyToPublish($provider, $key, $draft, $userId, $version, $controls);
+        if (isset($ready['success'])) {
+            return $ready;
+        }
+        ['change' => $change, 'draft' => $draft] = $ready;
+        try {
+            Transaction::run($this->db, fn () => $this->writePublished($ready, $userId));
+        } catch (StaleContentException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            return $this->writeFailure($e, $key) + ['version' => $draft->version, 'draft' => $draft];
+        }
+
+        return $this->finish($provider, $key, $change, $draft, $userId, $comment);
+    }
+
+    /**
+     * Alles vor der Transaktion: abgleichen, prüfen, vorbereiten.
+     *
+     * @param array<string, string> $controls
+     * @return array<string, mixed> `provider`, `change`, `draft` und `published`; mit `success` eine fertige Antwort
+     */
+    private function readyToPublish(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, ?string $version, array $controls): array
+    {
+        // Den Stand vor den Feldern lesen: Eine Änderung dazwischen fällt dann beim Schreiben auf.
+        [$rowVersion, $published] = $provider instanceof AbstractDraftProvider ? $provider->snapshot($key) : [$provider->rowVersion($key), $provider->currentFields($key) ?? []];
         $merged = $this->rebase($provider, $draft, $published);
         if ($version !== null && !$this->isKnown($provider, $version, $draft, $merged['fields'])) {
             return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
@@ -567,18 +640,179 @@ final class ContentDraftService
             return $error + ['code' => self::CODE_INVALID, 'version' => $draft->version, 'draft' => $draft];
         }
 
-        try {
-            Transaction::run($this->db, function () use ($provider, $key, $change, $published, $draft, $userId): void {
-                $provider->apply($change);
-                $this->markPublished($provider, $key, $published, $draft, $userId);
-            });
-        } catch (StaleContentException $e) {
-            throw $e;
-        } catch (\Throwable $e) {
-            return $this->writeFailure($e, $key) + ['version' => $draft->version, 'draft' => $draft];
+        return ['provider' => $provider, 'change' => $change, 'draft' => $draft, 'published' => $published];
+    }
+
+    /** In der Transaktion. @param array<string, mixed> $ready aus `readyToPublish()` */
+    private function writePublished(array $ready, int $userId): void
+    {
+        $ready['provider']->apply($ready['change']);
+        $this->markPublished($ready['provider'], $ready['change']->key, $ready['published'], $ready['draft'], $userId);
+    }
+
+    // ── Release-Pakete ──────────────────────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Was gegen das Veröffentlichen der Arbeitsfassung in einem Paket spricht. Ob die Freigabestufen frei sind, prüft ApprovalRunService.
+     *
+     * @internal für ReleaseDraftedContent, unter der Speichersperre; schreibt innerhalb von `reading()` nichts
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>|null Fehlerantwort oder null
+     */
+    public function releaseRefusal(DraftKey $key, int $userId, ?\Closure $can = null): ?array
+    {
+        $provider = $this->available() ? $this->providerFor($key) : null;
+        $row = $provider?->row($key);
+        $draft = $row !== null ? $this->find($key, $provider) : null;
+        if ($draft === null || $draft->isFinished()) {
+            return $this->failure(self::CODE_UNCHANGED, 'unchanged');
+        }
+        if (!$draft->readable) {
+            return $this->failure(self::CODE_INVALID, 'unreadable');
+        }
+        $pending = $draft->status === ContentDraft::STATUS_PENDING;
+        $refused = match (true) {
+            $this->gate->hasStages($provider->workflowType($row)) => $this->hasReviewRight($provider, $row, $userId, $can) ? null : $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
+            $pending && ($review = $this->reviewRefusal($provider, $row, $draft, $userId, $can)) !== null => $review,
+            !$provider->canPublish($row, $userId, $can) => $this->failure(self::CODE_FORBIDDEN, 'publish_forbidden'),
+            default => null,
+        };
+
+        return $refused ?? $this->publishBlocked($key, $userId);
+    }
+
+    /**
+     * Arbeitsfassung für ein Paket vorbereiten.
+     *
+     * @internal für ReleaseDraftedContent, unter der Speichersperre und innerhalb von `PublishGate::exempt()`
+     * @return array<string, mixed> Vorgang für `writeRelease()`; mit `success` eine Antwort, dann gibt es nichts zu schreiben
+     */
+    public function prepareRelease(DraftKey $key, int $userId): array
+    {
+        $provider = $this->providerFor($key);
+        $draft = $provider !== null ? $this->load($provider, $key) : null;
+
+        return $draft === null || !$draft->readable || $draft->isFinished()
+            ? $this->failure(self::CODE_MISSING, 'missing')
+            : $this->readyToPublish($provider, $key, $draft, $userId, $draft->version, []);
+    }
+
+    /**
+     * Vorbereitete Arbeitsfassung in der Transaktion des Pakets schreiben. Danach holt `find()` die Folgeaktionen nach.
+     *
+     * @internal für ReleaseDraftedContent
+     * @param array<string, mixed> $ready aus `prepareRelease()`
+     * @return string bisheriger Stand der Felder als JSON, so wie eine Arbeitsfassung ihn speichert
+     * @throws StaleContentException
+     */
+    public function writeRelease(array $ready, int $userId): string
+    {
+        $this->writePublished($ready, $userId);
+
+        return $this->encode($ready['provider'], $ready['published']);
+    }
+
+    /**
+     * Was dagegen spricht, den Stand vor einem Paket zurückzuschreiben, etwa eine inzwischen vergebene Adresse. Schreibt nichts.
+     *
+     * @internal für AbstractReleasable, innerhalb von `PublishGate::exempt()`
+     * @param array<string, mixed> $fields aus `writeRelease()`
+     * @return array<string, mixed>|null Fehlerantwort oder null
+     */
+    public function revertRefusal(DraftKey $key, array $fields, int $userId): ?array
+    {
+        $change = $this->revertChange($key, $fields, $userId);
+
+        return $change instanceof DraftChange ? $this->providerFor($key)?->check($change) : $change;
+    }
+
+    /**
+     * Rücknahme eines Pakets vorbereiten: dieselben Phasen wie beim Veröffentlichen, mit dem Stand vor dem Paket.
+     *
+     * @internal für AbstractReleasable, unter der Speichersperre und innerhalb von `PublishGate::exempt()`
+     * @param array<string, mixed> $fields aus `writeRelease()`
+     * @return array<string, mixed> Vorgang für `writeRevert()`; mit `success` eine Fehlerantwort
+     */
+    public function prepareRevert(DraftKey $key, array $fields, int $userId): array
+    {
+        $change = $this->revertChange($key, $fields, $userId);
+        if (!$change instanceof DraftChange) {
+            return $change;
+        }
+        $provider = $this->providerFor($key) ?? throw new \LogicException('Ohne Anbieter keine Rücknahme.');
+        $published = $provider->currentFields($key) ?? [];
+        $error = $provider->check($change) ?? $provider->prepare($change, static function (array $media) use ($change): void {
+            $change->fields = array_replace($change->fields, $media);
+        });
+
+        return $error !== null ? $error + ['success' => false] : ['provider' => $provider, 'change' => $change, 'published' => $published];
+    }
+
+    /** @param array<string, mixed> $fields @return DraftChange|array<string, mixed> */
+    private function revertChange(DraftKey $key, array $fields, int $userId): DraftChange|array
+    {
+        $provider = $this->available() ? $this->providerFor($key) : null;
+        if ($provider === null || $fields === []) {
+            return $this->failure(self::CODE_UNAVAILABLE, 'unavailable');
+        }
+        // Wie beim Veröffentlichen: erst den Stand lesen, dann die Felder.
+        $rowVersion = $provider->rowVersion($key);
+        $fields = DraftFields::pick(array_merge(...array_values($provider->fields())), DraftFields::unpack($provider->dates(), $fields), $provider->currentFields($key) ?? []);
+        $change = $provider->clean($key, $fields, $userId, $fields);
+        if ($change instanceof DraftChange) {
+            $change->rowVersion = $rowVersion;
         }
 
-        return $this->finish($provider, $key, $change, $draft, $userId, $comment);
+        return $change;
+    }
+
+    /**
+     * Stand vor dem Paket in der Transaktion der Rücknahme schreiben. Danach holt `find()` die Folgeaktionen nach.
+     *
+     * @internal für AbstractReleasable
+     * @param array<string, mixed> $ready aus `prepareRevert()`
+     * @return string zurückgenommener Stand der Felder als JSON, für `keepReverted()`
+     * @throws StaleContentException
+     */
+    public function writeRevert(array $ready, int $userId): string
+    {
+        ['provider' => $provider, 'change' => $change, 'published' => $published] = $ready;
+        $provider->apply($change);
+        $current = (array) $provider->currentFields($change->key);
+        [$fields, $base] = [$this->encode($provider, $current), $this->encode($provider, $published)];
+        if (!$this->repository()->fits($fields, $base)) {
+            throw new \DomainException(self::text('too_large'));
+        }
+        // Der Vermerk einer laufenden Veröffentlichung: Bricht der Prozess nach dem Commit ab, schließt der nächste Aufruf sie ab.
+        $this->repository()->insert($change->key, $this->title($current), $fields, $base, '', DraftFields::version($provider, $change->key, $current), ChangeSource::current(), $userId);
+        $draft = $this->repository()->find($change->key);
+        if ($draft === null || !$this->repository()->update($draft, ['status' => ContentDraft::STATUS_PUBLISHING])) {
+            throw new StaleContentException('Der Inhalt wurde inzwischen geändert.');
+        }
+
+        return $base;
+    }
+
+    /**
+     * Zurückgenommenen Text als Arbeitsfassung ablegen. Gibt es schon eine, bleibt sie: Dann war dieser Schritt fertig, oder jemand
+     * bearbeitet den Inhalt schon wieder.
+     *
+     * @internal für AbstractReleasable, unter der Speichersperre nach `find()`
+     * @param array<string, mixed> $fields aus `writeRevert()`
+     */
+    public function keepReverted(DraftKey $key, array $fields, int $userId): void
+    {
+        $provider = $this->providerFor($key);
+        $row = $provider?->row($key);
+        if ($row === null || $fields === [] || !$provider->supports($key, $row) || $this->repository()->find($key) !== null) {
+            return;
+        }
+        $published = $provider->currentFields($key) ?? [];
+        $fields = DraftFields::pick(array_merge(...array_values($provider->fields())), DraftFields::unpack($provider->dates(), $fields), $published);
+        $result = $this->store($provider, $key, null, $fields, $published, [], $published, $userId, false, []);
+        if (!$result['success']) {
+            throw new \RuntimeException((string) ($result['error'] ?? ''));
+        }
     }
 
     /** Verschobene Dateien sofort in der Fassung nachziehen: Scheitert das Veröffentlichen danach, zeigt sie sonst ins Leere. */
@@ -590,8 +824,17 @@ final class ContentDraftService
             return $draft;
         }
         $version = DraftFields::version($provider, $draft->key, $fields);
+        // Nur der Ort der Datei ändert sich, geprüft ist sie schon.
+        $row = ApprovalStages::types() !== [] ? $provider->row($draft->key) ?? [] : [];
+        $type = $row !== [] ? $provider->workflowType($row) : '';
+        $runs = ApprovalRunService::getInstance();
+        $run = ApprovalStages::isActive($type) ? $runs->open($type, $draft->key->id, $draft->key->locale) : null;
+        $run = $run !== null && $run['version'] === $runs->draftSubject($provider, $row, $draft)->version ? $run : null;
         if (!$this->repository()->update($draft, ['fields_json' => $this->encode($provider, $fields), 'version' => $version])) {
             throw new StaleContentException('Die Arbeitsfassung wurde inzwischen geändert.');
+        }
+        if ($run !== null) {
+            $runs->keep($run);
         }
 
         return $this->load($provider, $draft->key) ?? throw new StaleContentException('Die Arbeitsfassung wurde inzwischen entfernt.');
@@ -625,7 +868,7 @@ final class ContentDraftService
     {
         $this->finishing[(string) $key] = true;
         try {
-            $result = $provider->announce($change);
+            $result = $this->gate->enforced(static fn (): array => $provider->announce($change));
         } catch (\Throwable $e) {
             // Veröffentlicht ist der Inhalt schon; eine Fehlermeldung wäre falsch.
             $this->log('Folgeaktion nach dem Veröffentlichen fehlgeschlagen.', $key, $e);
@@ -642,6 +885,9 @@ final class ContentDraftService
     private function closePublished(DraftProvider $provider, DraftKey $key, ContentDraft $draft, int $userId, string $comment = ''): void
     {
         $row = $provider->row($key) ?? [];
+        if ($row !== []) {
+            ApprovalRunService::getInstance()->close($provider->workflowType($row), $key->id, $key->locale, ApprovalRunService::PUBLISHED);
+        }
         $this->deleteDraft($provider, $row, $draft);
         // Zurückgezogenes und Zurückgegebenes hat keine Einreichung mehr: Steht noch eine da, war das eine Freigabe.
         if ($draft->submittedAt !== '') {
@@ -700,7 +946,8 @@ final class ContentDraftService
     }
 
     /**
-     * Freigeben und veröffentlichen, in einem Schritt und unter derselben Sperre.
+     * Freigeben und veröffentlichen, in einem Schritt und unter derselben Sperre. Mit Freigabestufen (4.5.1) gibt das die laufende frei;
+     * erst die letzte veröffentlicht, `published` in der Antwort sagt es.
      *
      * @param string $version Version, die geprüft wurde
      * @param (\Closure(string): bool)|null $can
@@ -713,6 +960,9 @@ final class ContentDraftService
         }
 
         return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $version, $comment, $can): array {
+            if ($this->gate->hasStages($provider->workflowType($row))) {
+                return $this->staged($provider, $row, $draft, $version, static fn (ApprovalRunService $runs, string $type, string $seen): array => $runs->approve($type, $key->id, $userId, $seen, $comment, $key->locale, $can));
+            }
             $refused = $this->reviewRefusal($provider, $row, $draft, $userId, $can);
             if ($refused !== null || $draft === null) {
                 return $refused ?? $this->failure(self::CODE_MISSING, 'missing');
@@ -722,6 +972,10 @@ final class ContentDraftService
             }
             if (!$provider->supports($key, $row)) {
                 return $this->failure(self::CODE_REVIEW, 'review_expired_pending');
+            }
+            $inRelease = $this->inRelease($provider, $key, $row, $draft);
+            if ($inRelease !== null) {
+                return $inRelease;
             }
 
             return $this->publishAttempts($provider, $key, $draft, $userId, $version, [], $comment);
@@ -739,7 +993,10 @@ final class ContentDraftService
     {
         $comment = ContentWorkflow::cleanComment($comment);
 
-        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($userId, $comment, $can): array {
+        return $this->locked($key, $userId, $can, function (DraftProvider $provider, array $row, ?ContentDraft $draft) use ($key, $userId, $comment, $can): array {
+            if ($draft !== null && $this->gate->hasStages($provider->workflowType($row))) {
+                return ApprovalRunService::getInstance()->returnToAuthor($provider->workflowType($row), $key->id, $userId, $comment, $key->locale);
+            }
             $refused = $this->reviewRefusal($provider, $row, $draft, $userId, $can);
             if ($refused !== null || $draft === null) {
                 return $refused ?? $this->failure(self::CODE_MISSING, 'missing');
@@ -750,6 +1007,118 @@ final class ContentDraftService
 
             return $this->endSubmission($provider, $row, $draft, ContentWorkflow::ACTION_DRAFT_RETURNED, 'returned', $userId, $comment);
         });
+    }
+
+    /**
+     * Notfallfreigabe der Arbeitsfassung: überspringt die offenen Freigabestufen (4.5.1).
+     *
+     * @param string $version Version, die geprüft wurde
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function approveEmergency(DraftKey $key, int $userId, string $version, string $reason, ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, fn (DraftProvider $provider, array $row, ?ContentDraft $draft): array => $this->staged($provider, $row, $draft, $version,
+            static fn (ApprovalRunService $runs, string $type, string $seen): array => $runs->emergency($type, $key->id, $userId, $seen, $reason, $key->locale, $can)));
+    }
+
+    /**
+     * „Jetzt veröffentlichen“: Alle Freigabestufen sind frei, die Fassung gehört zu keinem Paket mehr (4.5.1).
+     *
+     * @param string $version Version, die freigegeben wurde
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function publishNow(DraftKey $key, int $userId, string $version, ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, fn (DraftProvider $provider, array $row, ?ContentDraft $draft): array => $this->staged($provider, $row, $draft, $version,
+            static fn (ApprovalRunService $runs, string $type, string $seen): array => $runs->publishApproved($type, $key->id, $userId, $seen, $key->locale, $can)));
+    }
+
+    /**
+     * Entscheidung bei Freigabestufen: Die genannte Version muss die heutige sein, dann gilt ihr Stand als gesehen.
+     *
+     * @param array<string, mixed> $row
+     * @param \Closure(ApprovalRunService, string, string): array<string, mixed> $decide Typ und gesehener Stand
+     * @return array<string, mixed>
+     */
+    private function staged(DraftProvider $provider, array $row, ?ContentDraft $draft, string $version, \Closure $decide): array
+    {
+        if ($draft === null || $draft->status !== ContentDraft::STATUS_PENDING) {
+            return $draft === null ? $this->failure(self::CODE_MISSING, 'missing') : $this->failure(self::CODE_REVIEW, 'not_pending');
+        }
+        $runs = ApprovalRunService::getInstance();
+        if (!$this->isKnown($provider, $version, $draft, $this->mergedFields($draft->key, $provider, $draft))) {
+            return $this->failure(self::CODE_CHANGED, 'changed') + ['version' => $draft->version, 'draft' => $draft];
+        }
+
+        return $decide($runs, $provider->workflowType($row), $runs->draftSubject($provider, $row, $draft)->version);
+    }
+
+    /**
+     * Felder, wie sie heute veröffentlicht würden: die Arbeitsfassung nach dem stillen Abgleich.
+     *
+     * @internal Prüft keine Rechte.
+     * @return array<string, mixed>
+     */
+    public function mergedFields(DraftKey $key, DraftProvider $provider, ContentDraft $draft): array
+    {
+        return $this->rebase($provider, $draft, $provider->currentFields($key) ?? [])['fields'];
+    }
+
+    /**
+     * Grund, aus dem sich die Arbeitsfassung so nicht veröffentlichen ließe.
+     *
+     * @internal für ApprovalRunService, unter der Speichersperre
+     * @return array<string, mixed>|null
+     */
+    public function publishBlocked(DraftKey $key, int $userId): ?array
+    {
+        $provider = $this->providerFor($key);
+        $row = $provider?->row($key);
+        $draft = $row !== null ? $this->load($provider, $key) : null;
+        if ($draft === null || !$draft->readable) {
+            return $this->failure(self::CODE_MISSING, 'missing');
+        }
+        if (!$provider->supports($key, $row)) {
+            return $this->failure(self::CODE_REVIEW, 'review_expired_pending');
+        }
+        $merged = $this->rebase($provider, $draft, $provider->currentFields($key) ?? []);
+        if ($merged['conflicts'] !== []) {
+            return $this->failure(self::CODE_CONFLICT, 'conflict_published', self::unitLabels($merged['conflicts'], $key->type)) + ['conflicts' => $merged['conflicts']];
+        }
+        $change = $provider->clean($key, $merged['fields'], $userId, $merged['fields']);
+
+        return $change instanceof DraftChange ? $provider->check($change) : $change;
+    }
+
+    /**
+     * Freigegebene Arbeitsfassung veröffentlichen.
+     *
+     * @internal ApprovalRunService hat unter der Speichersperre geprüft, dass alle Stufen für genau diesen Stand frei sind.
+     * @param (\Closure(string): bool)|null $can
+     * @return array<string, mixed>
+     */
+    public function publishApproved(DraftKey $key, int $userId, string $comment = '', ?\Closure $can = null): array
+    {
+        return $this->locked($key, $userId, $can, fn (DraftProvider $provider, array $row, ?ContentDraft $draft): array => $draft === null
+            ? $this->failure(self::CODE_MISSING, 'missing')
+            : $this->gate->exempt(fn (): array => $this->publishAttempts($provider, $key, $draft, $userId, $draft->version, [], $comment)));
+    }
+
+    /**
+     * Zurückgegebene Arbeitsfassung wieder öffnen.
+     *
+     * @internal Recht und Begründung hat ApprovalRunService geprüft.
+     * @return array<string, mixed>
+     */
+    public function endReview(DraftKey $key, int $userId, string $comment): array
+    {
+        $provider = $this->providerFor($key);
+        $draft = $provider !== null ? $this->load($provider, $key) : null;
+
+        return $draft === null ? $this->failure(self::CODE_MISSING, 'missing')
+            : $this->endSubmission($provider, $provider->row($key) ?? [], $draft, ContentWorkflow::ACTION_DRAFT_RETURNED, 'returned', $userId, $comment);
     }
 
     /**
@@ -777,7 +1146,8 @@ final class ContentDraftService
      *
      * @param array<string, mixed> $row
      * @param (\Closure(string): bool)|null $can
-     * @return array{type: string, pending: bool, expired: bool, can_review: bool, can_return: bool, can_withdraw: bool, can_submit: bool, involved: bool, alone: bool, right: bool}|null `alone`: beteiligt, und kein anderes Konto könnte freigeben
+     * @return array{type: string, pending: bool, expired: bool, can_review: bool, can_return: bool, can_withdraw: bool, can_submit: bool, involved: bool, alone: bool, right: bool, stages: array<string, mixed>|null}|null `alone`: beteiligt, und
+     *         kein anderes Konto könnte freigeben; `stages`: Fortschritt der Freigabestufen wie aus `ApprovalRunService::state()` (4.5.1)
      */
     public function review(DraftProvider $provider, array $row, ?ContentDraft $draft, DraftKey $key, int $userId, ?\Closure $can = null): ?array
     {
@@ -789,6 +1159,23 @@ final class ContentDraftService
         $supported = $provider->supports($key, $row);
         $involved = $draft !== null ? self::involved($row, $draft) : [];
         $right = $this->hasReviewRight($provider, $row, $userId, $can);
+        $runs = ApprovalRunService::getInstance();
+        $stages = $pending && $this->gate->hasStages($type) ? $runs->state($type, $key->id, $userId, $key->locale, $runs->draftSubject($provider, $row, $draft)) : null;
+        if ($stages !== null) {
+            return [
+                'type' => $type,
+                'pending' => true,
+                'expired' => !$supported,
+                'can_review' => $supported && $stages['can_approve'],
+                'can_return' => $stages['can_return'],
+                'can_withdraw' => $stages['can_withdraw'],
+                'can_submit' => $supported && $draft->updatedAt > $draft->submittedAt && $stages['can_withdraw'],
+                'involved' => in_array($userId, $involved, true),
+                'alone' => false,
+                'right' => $right,
+                'stages' => ['can_emergency' => $supported && $stages['can_emergency'], 'can_publish' => $supported && $stages['can_publish']] + $stages,
+            ];
+        }
         // Zurückgeben geht immer: Ist der Inhalt nicht mehr veröffentlicht, wäre die Fassung sonst in der Prüfung gefangen.
         $reviews = $pending && $this->reviewRefusal($provider, $row, $draft, $userId, $can) === null;
 
@@ -804,6 +1191,7 @@ final class ContentDraftService
             // Sonst steckte die Änderung fest: Diese Person darf sie nicht freigeben, und eine andere gibt es nicht.
             'alone' => $pending && $right && in_array($userId, $involved, true) && !ContentWorkflow::instance()->hasReviewer($type, $involved),
             'right' => $right,
+            'stages' => null,
         ];
     }
 
@@ -913,16 +1301,44 @@ final class ContentDraftService
     {
         $key = $draft->key;
         $type = $provider->workflowType($row);
+        $deciders = ApprovalStages::isActive($type) ? $this->trackRun($provider, $row, $draft, $type, $step, $userId, $comment) : null;
         if ($type !== '') {
             ContentWorkflow::instance()->recordDraftEvent($type, $key->id, $action, $userId, $comment, $key->locale, [
                 'title' => (string) ($row['entity']['title'] ?? $row['title'] ?? ''),
                 'edit_url' => $provider->editUrl($key),
                 'submitter_id' => $step === 'submitted' ? $userId : $draft->submittedBy,
                 'editors' => $draft->editors,
-            ]);
+            ] + ($deciders !== null ? ['deciders' => $deciders] : []));
         }
         $this->audit('content.draft_' . $step, ContentWorkflow::actionLabel($action), $key, $userId);
         $this->emit('cms_content_draft_' . $step, $key, ['user_id' => $userId, 'version' => $draft->version, 'submitted_by' => $step === 'submitted' ? $userId : $draft->submittedBy]);
+    }
+
+    /**
+     * Durchlauf der Freigabestufen zum Schritt beginnen oder beenden (4.5.1).
+     *
+     * @param array<string, mixed> $row
+     * @return list<int>|null Konten, die von einer Einreichung oder einem Rückzug erfahren; null: die üblichen
+     */
+    private function trackRun(DraftProvider $provider, array $row, ContentDraft $draft, string $type, string $step, int $userId, string $comment): ?array
+    {
+        $runs = ApprovalRunService::getInstance();
+        $key = $draft->key;
+        if ($step === 'submitted') {
+            $subject = $runs->draftSubject($provider, $row, $this->load($provider, $key) ?? $draft);
+            $runs->start($subject, $userId);
+
+            return $runs->waitingFor($type, $key->id, $key->locale, $subject);
+        }
+        if ($step !== 'withdrawn') {
+            $runs->close($type, $key->id, $key->locale, $step === 'returned' ? ApprovalRunService::RETURNED : ApprovalRunService::PUBLISHED, $userId, $comment);
+
+            return null;
+        }
+        $deciders = $runs->waitingFor($type, $key->id, $key->locale, $runs->draftSubject($provider, $row, $draft));
+        $runs->close($type, $key->id, $key->locale, ApprovalRunService::WITHDRAWN, $userId);
+
+        return $deciders;
     }
 
     /** Fassung löschen. Ihre Vorschau-Links enden mit ihr. @param array<string, mixed> $row */
@@ -934,6 +1350,9 @@ final class ContentDraftService
         $type = $provider->workflowType($row);
         if ($type !== '') {
             ContentWorkflow::instance()->deleteDraftLinks($type, $draft->key->id, $draft->key->locale);
+            if ($draft->status === ContentDraft::STATUS_PENDING && !$draft->isFinished()) {
+                ApprovalRunService::getInstance()->close($type, $draft->key->id, $draft->key->locale, ApprovalRunService::WITHDRAWN);
+            }
         }
 
         return true;

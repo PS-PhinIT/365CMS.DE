@@ -195,6 +195,9 @@ $postsHasMultipleAuthors = count($postsAuthorKeys) > 1;
                         <option value="clear_category">Kategorie entfernen</option>
                         <option value="set_author_display_name">Autoren-Anzeigenamen setzen</option>
                         <option value="clear_author_display_name">Autoren-Anzeigenamen zurücksetzen</option>
+                        <?php if (\CMS\Services\Content\Releases\ReleaseService::isOffered()): ?>
+                            <option value="add_to_release"><?php echo htmlspecialchars(\CMS\Services\Content\Releases\ReleaseService::text('add_to'), ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endif; ?>
                         <option value="trash"><?php echo $tt('trash.action.move'); ?></option>
                     </select>
                     <select name="bulk_category_ids[]" id="bulkCategoryPosts" class="form-select form-select-sm w-auto d-none" multiple size="6" aria-label="Bulk-Kategorien auswählen">
@@ -459,6 +462,8 @@ function applyFilters() {
         switch (action) {
             case 'publish':
                 return { text: 'Beiträge veröffentlichen', className: 'btn btn-sm btn-primary' };
+            case 'add_to_release':
+                return { text: 'Paket wählen', className: 'btn btn-sm btn-primary' };
             case 'draft':
                 return { text: 'Als Entwurf setzen', className: 'btn btn-sm btn-warning' };
             case 'set_category':

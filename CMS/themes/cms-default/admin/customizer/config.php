@@ -506,8 +506,8 @@ return [
                 'label' => 'Startseiten-Modus',
                 'type' => 'select',
                 'options' => [
-                    'posts' => '📰 Beitragsübersicht (Blog)',
-                    'landing' => '🎯 Statische Landing Page',
+                    'posts' => 'Beitragsübersicht (Blog)',
+                    'landing' => 'Landingpage',
                 ],
                 'default' => 'posts',
                 'description' => 'Legt fest, was auf der Startseite angezeigt wird.',

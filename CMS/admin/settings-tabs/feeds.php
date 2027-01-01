@@ -64,9 +64,25 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                 \CMS\Logger::instance()->withChannel('feeds')->error('Feed-Verwaltung: Aktion fehlgeschlagen.', ['exception' => $feedsError->getMessage()]);
                 $feedsResult = ['success' => false, 'error' => FeedAggregatorModule::t('error.save')];
             }
-            $_SESSION['admin_alert'] = !empty($feedsResult['success'])
-                ? ['type' => 'success', 'message' => (string) ($feedsResult['message'] ?? '')]
-                : ['type' => 'danger', 'message' => (string) ($feedsResult['error'] ?? FeedAggregatorModule::t('error.save'))];
+            // 4.5.1: Rückfrage einer Mehrfachauswahl. Ausgeführt ist bis hierher nichts.
+            if (!empty($feedsResult['render_inline'])) {
+                $bulkConfirm = $feedsResult['runtime_context']['template_vars']['bulkConfirm'];
+                $csrfToken = Security::instance()->generateToken(CMS_ADMIN_FEEDS_CSRF_ACTION);
+                $routePath = FeedAggregatorModule::url(['section' => $feedsSection]);
+                $pageTitle = __('admin.feeds.title');
+                $activePage = 'settings-feeds';
+                $pageAssets = ['js' => [cms_asset_url('js/admin-bulk.js')]];
+                require __DIR__ . '/../partials/header.php';
+                require __DIR__ . '/../partials/sidebar.php';
+                require __DIR__ . '/../views/partials/bulk-confirm.php';
+                require __DIR__ . '/../partials/footer.php';
+
+                return;
+            }
+            $_SESSION['admin_alert'] = (!empty($feedsResult['success'])
+                ? ['type' => ($feedsResult['type'] ?? '') === 'warning' ? 'warning' : 'success', 'message' => (string) ($feedsResult['message'] ?? '')]
+                : ['type' => 'danger', 'message' => (string) ($feedsResult['error'] ?? FeedAggregatorModule::t('error.save'))])
+                + ['details' => array_values(array_filter((array) ($feedsResult['details'] ?? []), 'is_string'))];
             $feedsRedirect = is_string($feedsResult['__redirect'] ?? null)
                 ? (string) $feedsResult['__redirect']
                 : FeedAggregatorModule::url(['section' => $feedsSection !== 'overview' ? $feedsSection : null]);
@@ -118,7 +134,7 @@ $activePage = 'settings-feeds';
 $settingsTabsActive = 'feeds';
 $pageAssets = [
     'css' => [cms_asset_url('css/admin-feeds.css')],
-    'js' => [cms_asset_url('js/admin-feeds.js')],
+    'js' => [cms_asset_url('js/admin-feeds.js'), cms_asset_url('js/admin-bulk.js')],
 ];
 
 require __DIR__ . '/../partials/header.php';

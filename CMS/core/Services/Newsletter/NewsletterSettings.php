@@ -51,6 +51,9 @@ final class NewsletterSettings
         'batch_size' => '50',
         'mail_footer' => '',
         'mail_footer_en' => '',
+        // Aussehen (4.5.1): Layout aus NewsletterLayouts, Akzentfarbe als #rrggbb (leer = Farbe des Themes)
+        'layout' => NewsletterLayouts::DEFAULT,
+        'accent_color' => '',
     ];
 
     private const BOOLEAN_KEYS = ['require_double_opt_in', 'show_segment_choice', 'show_name_fields', 'public_archive', 'show_nav_link', 'member_widget_enabled'];
@@ -143,15 +146,66 @@ final class NewsletterSettings
             if ($slug === '') {
                 continue;
             }
-            $de = ($parts[1] ?? '') !== '' ? $parts[1] : $slug;
+            $de = ($parts[1] ?? '') !== '' ? $parts[1] : $parts[0];
             $segments[$slug] = ['de' => $de, 'en' => ($parts[2] ?? '') !== '' ? $parts[2] : $de];
         }
-        $default = self::slug(self::get('default_segment')) ?: 'general';
-        if (!isset($segments[$default])) {
-            $segments = [$default => ['de' => $default, 'en' => $default]] + $segments;
+        if ($segments === []) {
+            // Ohne Themen gibt es nur das Standard-Thema. Sonst kommt es aus der Liste (defaultSegment()); ein zusätzlicher
+            // Eintrag stand bis 4.5.0 doppelt in der öffentlichen Auswahl.
+            $default = self::slug(self::get('default_segment')) ?: 'general';
+            $segments = [$default => ['de' => $default, 'en' => $default]];
         }
 
         return $segments;
+    }
+
+    /** Schlüssel des Standard-Themas: immer eines der Themen aus segments(), notfalls das erste. */
+    public static function defaultSegment(): string
+    {
+        return self::resolveSegment(self::get('default_segment')) ?: (string) array_key_first(self::segments());
+    }
+
+    /**
+     * Thema zu einer Eingabe: über den Schlüssel, sonst über den Namen, wenn genau ein Thema so heißt („newsletter“ bei
+     * `news|Newsletter`). Leer, wenn nichts oder mehreres passt.
+     */
+    public static function resolveSegment(string $value): string
+    {
+        $slug = self::slug($value);
+        $segments = self::segments();
+        if ($slug === '' || isset($segments[$slug])) {
+            return $slug;
+        }
+        $matches = [];
+        foreach ($segments as $key => $labels) {
+            if (self::slug($labels['de']) === $slug || self::slug($labels['en']) === $slug) {
+                $matches[] = (string) $key;
+            }
+        }
+
+        return count($matches) === 1 ? $matches[0] : '';
+    }
+
+    /**
+     * Namen, die mehrere Themen tragen. In der öffentlichen Auswahl sähen sie gleich aus.
+     *
+     * @return list<string>
+     */
+    public static function duplicateSegmentNames(): array
+    {
+        $seen = [];
+        $double = [];
+        foreach (self::segments() as $labels) {
+            foreach (['de', 'en'] as $locale) {
+                $name = mb_strtolower($labels[$locale]);
+                if (isset($seen[$locale][$name])) {
+                    $double[$name] = $labels[$locale];
+                }
+                $seen[$locale][$name] = true;
+            }
+        }
+
+        return array_values($double);
     }
 
     public static function slug(string $value): string
@@ -200,6 +254,10 @@ final class NewsletterSettings
                 $value = (string) max($min, min($max, (int) $raw));
             } elseif (in_array($key, self::EMAIL_KEYS, true)) {
                 $value = filter_var(trim($raw), FILTER_VALIDATE_EMAIL) !== false ? trim($raw) : '';
+            } elseif ($key === 'layout') {
+                $value = NewsletterLayouts::valid($raw) ?: NewsletterLayouts::DEFAULT;
+            } elseif ($key === 'accent_color') {
+                $value = NewsletterColors::hex($raw);
             } elseif ($key === 'default_segment') {
                 $value = self::slug($raw) ?: 'general';
             } elseif (in_array($key, self::TEXTAREA_KEYS, true)) {
@@ -210,6 +268,20 @@ final class NewsletterSettings
             $stmt->execute([$key, $value]);
         }
         self::$cache = null;
+        if (array_intersect(['segments', 'default_segment'], $keys) !== []) {
+            self::alignDefaultSegment();
+        }
+    }
+
+    /** Speichert als Standard-Thema den Schlüssel, der wirklich gilt (siehe defaultSegment()). */
+    public static function alignDefaultSegment(): void
+    {
+        $default = self::defaultSegment();
+        if ($default !== self::get('default_segment')) {
+            $db = Database::instance();
+            $db->execute("UPDATE {$db->getPrefix()}newsletter_settings SET setting_value = ? WHERE setting_key = 'default_segment'", [$default]);
+            self::$cache = null;
+        }
     }
 
     public static function seedDefaults(): void

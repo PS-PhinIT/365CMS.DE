@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Backup & Restore
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/backups` (Alt-Route `/admin/backup` leitet um) | **Capability:** `manage_settings` oder `manage_system` | **CSRF-Aktion:** `admin_backups`
 
 ## English (summary)
@@ -86,6 +86,8 @@ Die Übersicht zeigt bis zu 25 Backups und die letzten 15 Backup-Vorgänge (Hist
 **Sperre (seit 4.3.0):** Backup-Erstellung (Vollbackup und reine Datenbank), Wiederherstellung und das Nachholen offener Offsite-Kopien im Cron teilen sich die Sperre `backup`. Läuft bereits einer dieser Vorgänge, bricht ein zweiter mit „Ein Backup oder eine Wiederherstellung läuft bereits seit …“ ab, statt in dasselbe Verzeichnis zu schreiben oder während einer Wiederherstellung zu sichern; der Cron holt die Offsite-Kopien im nächsten Lauf nach. Die Rückfallsicherung vor einer Wiederherstellung entsteht innerhalb derselben Sperre. Seit 4.3.3 nimmt die Wiederherstellung (Admin, `backup:restore`, Rückfall unter *Performance*) zusätzlich die Sperre `schema` des Datenbank-Updates: Läuft ein Datenbank-Update, beginnt sie nicht („Ein Datenbank-Update läuft bereits seit …“, nichts geändert); umgekehrt meldet ein Datenbank-Update während einer Wiederherstellung „Eine Wiederherstellung läuft bereits seit …“. Ist die Sperrdatei nicht anlegbar (Schreibrechte, seit 4.3.3 auch ein für alle beschreibbares Sperrverzeichnis), nennt die Meldung die Ursache und die Abhilfe.
 
 **Konsole (seit 4.3.0):** `php CMS/cli.php backup:create [--type=full|database] [--offsite]`, `backup:list`, `backup:verify <name>` (Prüfung wie `validate`, mit Probe-Wiederherstellung), `backup:offsite-retry` und `backup:restore <name> --yes` (Wiederherstellung mit Wartungsmodus und Rollback-Snapshot, als Notfallweg ohne Web) nutzen dieselben Dienste und dieselbe Sperre; belegt endet ein Befehl mit Exit-Code 75. Vor dem Sichern prüft die Konsole freien Speicher und Schreibrechte im Sicherungsverzeichnis (unter 1 GB: Exit-Code 3). Einzelheiten in [../../core/CLI.md](../../core/CLI.md#sicherung).
+
+Seit 4.5.1 löscht `bulk` bis zu 10 ausgewählte Backups nach einer Rückfrage ([Mehrfachauswahl](../BULK-ACTIONS.md)).
 
 ### Wiederherstellung
 

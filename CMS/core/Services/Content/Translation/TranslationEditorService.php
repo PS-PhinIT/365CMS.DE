@@ -23,12 +23,16 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
 use CMS\PlainText;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
+use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftKey;
 use CMS\Services\Content\Drafts\EnglishSeo;
 use CMS\Services\Content\Drafts\TranslationDraftProvider;
 use CMS\Services\Content\EditVersionGuard;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Types\ContentEntryRepository;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\EditorJs\EditorJsBlockIdentity;
@@ -113,12 +117,18 @@ final class TranslationEditorService
             // Diese Bereiche kennen keinen Freigabeablauf: Wer sie verwaltet, veröffentlicht auch.
             return $userId > 0 && ($can !== null ? $can(FeatureTranslation::CAPABILITIES[$type]) : Auth::instance()->hasCapability(FeatureTranslation::CAPABILITIES[$type]));
         }
-        $workflowType = $type;
-        if ($type === 'content_entry') {
-            $workflowType = ContentEntryRepository::getInstance()->typeOf((int) $entity['id'])?->key ?? '';
-        }
 
-        return ContentWorkflow::instance()->canPublish($workflowType, $userId, (int) ($entity['author_id'] ?? 0), $can);
+        return ContentWorkflow::instance()->canPublish(self::workflowType($type, (int) $entity['id']), $userId, (int) ($entity['author_id'] ?? 0), $can);
+    }
+
+    /** Typ in ContentWorkflow; leer bei Bereichen ohne Freigabe und ohne Inhalt (4.5.1). */
+    public static function workflowType(string $type, int $id): string
+    {
+        return match (true) {
+            isset(FeatureTranslation::CAPABILITIES[$type]) => '',
+            $type === 'content_entry' => ContentEntryRepository::getInstance()->typeOf($id)?->key ?? '',
+            default => $type,
+        };
     }
 
     // ── Lesen ───────────────────────────────────────────────────────────────
@@ -177,6 +187,15 @@ final class TranslationEditorService
      */
     public function save(string $type, int $id, string $locale, array $input, int $userId, string $method = 'edit', ?string $sourceVersion = null): array
     {
+        // Die englischen SEO-Angaben gehören zum Inhalt selbst.
+        $contents = TranslationRepository::storesLocale($type, $locale) ? [['type' => $type, 'id' => $id, 'locale' => $locale]] : [['type' => $type, 'id' => $id]];
+
+        return ApprovalRunService::exclusive($contents, fn (): array => $this->write($type, $id, $locale, $input, $userId, $method, $sourceVersion));
+    }
+
+    /** @param array<string, mixed> $input @return array<string, mixed> */
+    private function write(string $type, int $id, string $locale, array $input, int $userId, string $method, ?string $sourceVersion): array
+    {
         $held = $this->hold($type, $id, $locale, $input, $userId, $sourceVersion);
         if ($held !== null) {
             return $held;
@@ -184,6 +203,13 @@ final class TranslationEditorService
         $change = $this->clean($type, $id, $locale, $input, $userId, $method, $sourceVersion);
         if ($change['error'] !== null) {
             return self::error($change['error']);
+        }
+        if (!$change['meta_only'] && $change['values']['status'] === TranslationRepository::PUBLISHED && ($change['existing']['status'] ?? '') !== TranslationRepository::PUBLISHED && ReleaseService::isUsed()) {
+            // Release-Paket (4.5.1): Solange die Fassung dort steht, erscheint sie mit dem Paket.
+            $inRelease = ReleaseService::getInstance()->refusal(self::workflowType($type, $id), $id, $locale);
+            if ($inRelease !== null) {
+                return self::error($inRelease);
+            }
         }
         $change = $this->prepare($change);
         try {
@@ -287,7 +313,8 @@ final class TranslationEditorService
         $notice = '';
         if ($status === TranslationRepository::PUBLISHED && !$canPublish) {
             $status = TranslationRepository::DRAFT;
-            $notice = ' Veröffentlichen braucht das Freigaberecht, die Fassung bleibt ein Entwurf.';
+            $notice = ApprovalStages::types() !== [] && PublishGate::instance()->hasStages(self::workflowType($type, $id)) ? ' ' . ApprovalStages::text('translation_kept')
+                : ' Veröffentlichen braucht das Freigaberecht, die Fassung bleibt ein Entwurf.';
         }
         if (!$fieldsOnly && $status === TranslationRepository::PUBLISHED && $content === '' && TranslationStatusService::hasBody((string) ($entity['content'] ?? ''))) {
             return self::rejected(self::EMPTY_CONTENT);
@@ -391,6 +418,10 @@ final class TranslationEditorService
     public function announce(array $change): void
     {
         ['type' => $type, 'id' => $id, 'locale' => $locale, 'existing' => $existing, 'user_id' => $userId] = $change;
+        if (ApprovalStages::types() !== []) {
+            // Die englischen SEO-Angaben gehören zum Inhalt selbst, jede andere Fassung hat ihre eigene Freigabe.
+            ApprovalRunService::getInstance()->afterEdit(self::workflowType($type, $id), $id, $userId, $change['meta_only'] ? '' : $locale);
+        }
         if ($change['meta_only']) {
             $this->finish($type, $id, $locale, 'translations.saved', 'SEO-Angaben gespeichert', $userId);
 
@@ -451,14 +482,116 @@ final class TranslationEditorService
         if ($entity === null || $existing === null) {
             return self::error('Diese Sprachfassung gibt es nicht.');
         }
-        if ($existing['status'] === TranslationRepository::PUBLISHED && !$this->canPublish($type, $entity, $userId)) {
+        // Löschen prüft keinen Text, deshalb genügt auch mit Freigabestufen das Freigaberecht.
+        if ($existing['status'] === TranslationRepository::PUBLISHED && !PublishGate::instance()->exempt(fn (): bool => $this->canPublish($type, $entity, $userId))) {
             return self::error('Diese Fassung ist veröffentlicht. Zum Löschen fehlt dir das Freigaberecht.');
         }
         $this->repository->addRevision($type, $id, $locale, self::snapshot($existing), $userId);
+        if (ApprovalStages::types() !== []) {
+            ApprovalRunService::getInstance()->close(self::workflowType($type, $id), $id, $locale, ApprovalRunService::WITHDRAWN);
+        }
         $this->repository->delete($type, $id, $locale);
         $this->finish($type, $id, $locale, 'translations.deleted', 'Übersetzung gelöscht', $userId);
 
         return ['success' => true, 'message' => 'Übersetzung gelöscht.'];
+    }
+
+    // ── Freigabestufen (4.5.1) ──────────────────────────────────────────────
+
+    /**
+     * Grund, aus dem sich eine unveröffentlichte Fassung so nicht veröffentlichen ließe.
+     *
+     * @internal für ApprovalRunService
+     * @return array{success: false, error: string}|null
+     */
+    public function publishBlocked(string $type, int $id, string $locale, int $userId): ?array
+    {
+        $change = $this->publishChange($type, $id, $locale, $userId);
+
+        return $change['error'] !== null ? ['success' => false, 'error' => $change['error']] : null;
+    }
+
+    /**
+     * Freigegebene Fassung veröffentlichen.
+     *
+     * @internal ApprovalRunService hat unter der Speichersperre geprüft, dass alle Stufen für genau diesen Stand frei sind.
+     * @return array{success: bool, error?: string, message?: string}
+     */
+    public function publishApproved(string $type, int $id, string $locale, int $userId): array
+    {
+        $change = $this->publishChange($type, $id, $locale, $userId);
+        if ($change['error'] !== null) {
+            return self::error($change['error']);
+        }
+        try {
+            $change = $this->apply($this->prepare($change));
+        } catch (\Throwable $e) {
+            Logger::instance()->withChannel('translations')->error('Freigegebene Übersetzung konnte nicht veröffentlicht werden.', ['type' => $type, 'id' => $id, 'locale' => $locale, 'exception' => $e->getMessage()]);
+
+            return self::error('Speichern fehlgeschlagen. Bitte erneut versuchen.');
+        }
+        $this->announce($change);
+
+        return ['success' => true, 'message' => ApprovalStages::text('translation_published')];
+    }
+
+    /**
+     * Gespeicherte Fassung in der Transaktion eines Release-Pakets veröffentlichen oder zurückziehen (4.5.1).
+     *
+     * @internal für ReleasableTranslation, das Rechte und Freigabe geprüft hat
+     * @param string $moment gemeinsamer Zeitpunkt des Pakets
+     * @throws \DomainException wenn sich die Fassung so nicht veröffentlichen lässt
+     */
+    public function writeRelease(string $type, int $id, string $locale, bool $publish, string $moment, int $userId): void
+    {
+        $existing = $this->repository->find($type, $id, $locale);
+        if ($publish) {
+            $change = $this->publishChange($type, $id, $locale, $userId);
+            if ($change['error'] !== null) {
+                throw new \DomainException($change['error']);
+            }
+            $this->apply($change);
+        } elseif ($existing !== null) {
+            $this->repository->addRevision($type, $id, $locale, self::snapshot($existing), $userId);
+        }
+        $this->repository->setStatus($type, $id, $locale, $publish ? TranslationRepository::PUBLISHED : TranslationRepository::DRAFT, $moment);
+    }
+
+    /**
+     * Folgeaktionen zu `writeRelease()`; darf ein zweites Mal laufen.
+     *
+     * @internal für ReleasableTranslation, nach dem Commit
+     */
+    public function announceRelease(string $type, int $id, string $locale, int $userId): void
+    {
+        $entity = $this->entity($type, $id);
+        $row = $entity !== null ? $this->repository->find($type, $id, $locale) : null;
+        if ($row === null) {
+            return;
+        }
+        $published = $row['status'] === TranslationRepository::PUBLISHED;
+        $this->syncRedirects($entity, null, (string) $row['status'], '', $this->path($type, $entity, $locale, (string) ($row['slug'] ?? '')));
+        $this->finish($type, $id, $locale, 'translations.saved', $published ? 'Übersetzung mit einem Release-Paket veröffentlicht' : 'Übersetzung mit einem Release-Paket zurückgezogen', $userId);
+    }
+
+    /** @return array<string, mixed> wie `clean()`, mit dem gespeicherten Text und dem Status „veröffentlicht“ */
+    private function publishChange(string $type, int $id, string $locale, int $userId): array
+    {
+        $existing = $this->repository->find($type, $id, $locale);
+        if ($existing === null) {
+            return self::rejected('Diese Sprachfassung gibt es nicht.');
+        }
+        // Der Stand der deutschen Fassung bleibt: Eine Freigabe sagt nicht, dass der Text noch zu ihr passt.
+        $change = $this->clean($type, $id, $locale, self::snapshot($existing), $userId, sourceVersion: (string) ($existing['source_version'] ?? ''), fieldsOnly: true);
+        if ($change['error'] === null && $change['values']['content'] === '' && TranslationStatusService::hasBody((string) ($change['entity']['content'] ?? ''))) {
+            return self::rejected(self::EMPTY_CONTENT);
+        }
+        if ($change['error'] === null) {
+            $change['values']['status'] = TranslationRepository::PUBLISHED;
+            $change['values']['method'] = (string) ($existing['method'] ?? 'edit');
+        }
+
+        return $change;
     }
 
     // ── Intern ──────────────────────────────────────────────────────────────
@@ -478,7 +611,8 @@ final class TranslationEditorService
         }
         // Wie bei den übrigen Sprachen: noindex und Canonical einer öffentlichen Fassung ändert nur, wer veröffentlichen darf (4.4.6).
         // Englische Spalten gelten immer als veröffentlicht.
-        if (!$fieldsOnly && !$this->canPublish($type, $entity, $userId)) {
+        // Mit Freigabestufen kommen Änderungen an öffentlichen Inhalten schon in die Arbeitsfassung (`hold()`); hier geht es um Entwürfe.
+        if (!$fieldsOnly && !(ApprovalStages::types() !== [] && PublishGate::instance()->hasStages(self::workflowType($type, $id))) && !$this->canPublish($type, $entity, $userId)) {
             return self::rejected('Diese Fassung ist veröffentlicht. Zum Ändern fehlt dir das Freigaberecht.');
         }
 

@@ -50,6 +50,64 @@ T::run('Arbeitsfassungen (4.5.0): Konto-Löschung leert Bezüge und Bearbeiterli
     T::same([[null, 8, null, '[8,77]'], [8, 8, null, '[8,77]']], $pdo->query('SELECT created_by, updated_by, submitted_by, editors_json FROM cms_content_drafts ORDER BY id')->fetchAll(PDO::FETCH_NUM), 'nur Konto 7 entfernt');
 });
 
+T::run('Notizen, Freigaben und Pakete (4.5.1): Kontobezug entfernt, geplantes Paket auf Entwurf', static function (): void {
+    if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+        T::info('pdo_sqlite fehlt: Prüfung übersprungen');
+
+        return;
+    }
+    $build = static function (): PDO {
+        $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $pdo->exec('CREATE TABLE cms_users (id INTEGER PRIMARY KEY)');
+        $pdo->exec('INSERT INTO cms_users VALUES (8)');
+        $pdo->exec('CREATE TABLE cms_content_notes (id INTEGER PRIMARY KEY, body TEXT, author_id INTEGER, assignee_id INTEGER, resolved_by INTEGER)');
+        $pdo->exec('CREATE TABLE cms_content_note_mentions (id INTEGER PRIMARY KEY, note_id INTEGER, user_id INTEGER)');
+        $pdo->exec('CREATE TABLE cms_content_approval_runs (id INTEGER PRIMARY KEY, editors_json TEXT, author_id INTEGER, submitted_by INTEGER)');
+        $pdo->exec('CREATE TABLE cms_content_approvals (id INTEGER PRIMARY KEY, user_id INTEGER, approval_key INTEGER, decision TEXT)');
+        $pdo->exec('CREATE TABLE cms_content_releases (id INTEGER PRIMARY KEY, title TEXT, status TEXT, scheduled_at TEXT, scheduled_by INTEGER, published_by INTEGER, reverted_by INTEGER, created_by INTEGER, attempts INTEGER)');
+        $pdo->exec("INSERT INTO cms_content_notes VALUES (1, 'Text', 7, 8, NULL), (2, 'Text', 8, 7, 7)");
+        $pdo->exec('INSERT INTO cms_content_note_mentions VALUES (1, 1, 7), (2, 1, 8)');
+        $pdo->exec("INSERT INTO cms_content_approval_runs VALUES (1, '[7,8,77]', 7, 7), (2, '[\"7\"]', 8, 8)");
+        $pdo->exec("INSERT INTO cms_content_approvals VALUES (1, 7, 7, 'approved'), (2, 8, 8, 'approved'), (3, 7, NULL, 'returned')");
+        $pdo->exec("INSERT INTO cms_content_releases VALUES (1, 'Herbst', 'scheduled', '2030-01-01 08:00:00', 7, NULL, NULL, 8, 2), (2, 'Eigenes', 'scheduled', '2030-01-02 08:00:00', 7, NULL, NULL, 7, 0),
+            (3, 'Fremd', 'scheduled', '2030-01-03 08:00:00', 8, NULL, NULL, 7, 0), (4, 'Alt', 'published', '2020-01-01 08:00:00', 7, 7, 7, 8, 0)");
+
+        return $pdo;
+    };
+    $state = static fn (PDO $pdo): array => array_map(static fn (string $sql): array => $pdo->query($sql)->fetchAll(PDO::FETCH_NUM), [
+        'notes' => 'SELECT author_id, assignee_id, resolved_by, body FROM cms_content_notes ORDER BY id',
+        'mentions' => 'SELECT id FROM cms_content_note_mentions',
+        'runs' => 'SELECT editors_json, author_id, submitted_by FROM cms_content_approval_runs ORDER BY id',
+        'approvals' => 'SELECT user_id, approval_key, decision FROM cms_content_approvals ORDER BY id',
+        'releases' => 'SELECT status, scheduled_at, scheduled_by, published_by, reverted_by, created_by, attempts FROM cms_content_releases ORDER BY id',
+    ]);
+    $expected = [
+        'notes' => [[null, 8, null, 'Text'], [8, null, null, 'Text']],
+        'mentions' => [[2]],
+        'runs' => [['[8,77]', null, null], ['[]', 8, 8]],
+        'approvals' => [[null, null, 'approved'], [8, 8, 'approved'], [null, null, 'returned']],
+        'releases' => [['draft', null, null, null, null, 8, 0], ['draft', null, null, null, null, null, 0], ['scheduled', '2030-01-03 08:00:00', 8, null, null, null, 0], ['published', '2020-01-01 08:00:00', null, null, null, 8, 0]],
+    ];
+    $pdo = $build();
+    $announced = [];
+    $result = UserDataEraser::erase($pdo, 'cms_', 7, [], static function (array $release) use (&$announced): void {
+        $announced[] = $release;
+        throw new RuntimeException('Mitteilung gescheitert');
+    });
+    T::same($expected, $state($pdo), 'Nummern geleert, Notizen und Entscheidungen bleiben, Listen ohne das Konto');
+    T::same([[1, 'Herbst', 8], [2, 'Eigenes', 0]], array_map(static fn (array $r): array => [$r['id'], $r['title'], $r['created_by']], $announced), 'je Paket eine Mitteilung, auch wenn eine scheitert; das gelöschte Konto ist kein Empfänger');
+    T::same([3, 1], [$result['content_notes'] ?? null, $result['content_note_mentions'] ?? null], 'Ergebnis zählt geleerte Felder und gelöschte Erwähnungen');
+
+    $pdo = $build();
+    T::same([7, 77], UserDataEraser::eraseRemovedAccounts($pdo, 'cms_'), 'Tageslauf: findet Konten, die es nicht mehr gibt, auch in den Bearbeiterlisten');
+    T::same(['[8]', null, null], $state($pdo)['runs'][0], 'Bearbeiterliste bereinigt');
+    T::same(array_diff_key($expected, ['runs' => 1]), array_diff_key($state($pdo), ['runs' => 1]), 'sonst dasselbe Ergebnis wie beim Löschen');
+    T::same([], UserDataEraser::eraseRemovedAccounts($pdo, 'cms_'), 'zweiter Lauf findet nichts');
+    $pdo = $build();
+    $pdo->exec('DROP TABLE cms_users');
+    T::same([], UserDataEraser::eraseRemovedAccounts($pdo, 'cms_'), 'ohne Kontotabelle wird nichts geleert');
+});
+
 T::run('AP-17 / 17.1: UserService ruft die Bereinigung beim endgültigen Löschen auf', static function (): void {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(ABSPATH . 'core/Services/UserService.php'));
     $start = strpos($source, 'public function deleteUser(');

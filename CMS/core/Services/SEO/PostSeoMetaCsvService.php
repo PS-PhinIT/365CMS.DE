@@ -17,9 +17,11 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\ContentEditPermission;
 use CMS\Services\CsvExchange;
 use CMS\Services\PermalinkService;
 use CMS\Services\SEOService;
@@ -298,6 +300,7 @@ final class PostSeoMetaCsvService
                     continue;
                 }
 
+                ApprovalRunService::getInstance()->afterEdit('post', $postId, ContentEditPermission::currentUserId());
                 $summary['updated']++;
                 $changedPostIds[] = $postId;
             }

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Firewall
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/firewall` (Alt-Route `/admin/cms-firewall` leitet um) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_firewall` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -49,6 +49,8 @@ Jede Regel hat optional Grund und Ablaufdatum (`expires_at`) und kann aktiviert/
 **Modus (`set_rule_mode`):**
 - `enforce`: Regel blockiert.
 - `simulate`: Regel blockiert **nicht**, Treffer werden als `simulated` protokolliert. So lassen sich neue Regeln gefahrlos testen; eine scharfe Regel, die ebenfalls passt, sperrt seit 4.4.6 trotzdem (vorher hebelte eine ältere Simulationsregel sie aus); die Auswertung zeigt die Treffer der letzten `firewall_simulation_preview_hours` Stunden.
+
+Seit 4.5.1 lassen sich mehrere Regeln auf einmal schalten, scharfschalten, simulieren und löschen (`bulk`, [Mehrfachauswahl](../BULK-ACTIONS.md)). Erlaubnisregeln werden zuerst ein- und zuletzt ausgeschaltet, damit der Schutz vor der eigenen Aussperrung greift.
 
 ### Ablauf je Anfrage
 

@@ -2980,17 +2980,6 @@ html:has(.sticky-footer, .lp-card.form-actions-card) {
     min-height: 260px;
 }
 .page-list { display: flex; flex-direction: column; gap: 0.5rem; }
-.page-item {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.6rem 0.75rem;
-    background: #f8fafc;
-    border-radius: 6px;
-    font-size: 0.875rem;
-    border: 1px solid #f1f5f9;
-}
 .activity-log { display: flex; flex-direction: column; gap: 0.5rem; }
 .activity-item { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.5rem 0; border-bottom: 1px solid #f1f5f9; }
 .activity-item:last-child { border-bottom: none; }
@@ -5855,6 +5844,17 @@ summary.cms-summary-plain {
     top: 0;
     z-index: 2;
     border-bottom: 1px solid #e5e7eb;
+}
+
+/* Ohne JavaScript blendet niemand die Leiste ein; was nur ein Skript bedienen kann, bleibt dort weg. */
+@media (scripting: none) {
+    .content-listing-bulkbar-nojs.d-none {
+        display: block !important;
+    }
+
+    .content-listing-js-only {
+        display: none !important;
+    }
 }
 
 .content-listing-table thead th {

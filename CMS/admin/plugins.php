@@ -36,6 +36,7 @@ function cms_admin_plugins_allowed_actions(): array
         'delete' => true,
         'pause' => true,
         'resume' => true,
+        'bulk' => true,
     ];
 }
 
@@ -82,6 +83,7 @@ $sectionPageConfig = [
     'page_assets' => [
         'js' => [
             cms_asset_url('js/admin-plugins.js'),
+            cms_asset_url('js/admin-bulk.js'),
         ],
     ],
     'csrf_action' => 'admin_plugins',
@@ -98,6 +100,10 @@ $sectionPageConfig = [
         $payload = cms_admin_plugins_normalize_payload($post);
         if ($payload['action'] === '') {
             return ['success' => false, 'error' => 'Unbekannte oder nicht erlaubte Aktion.'];
+        }
+
+        if ($payload['action'] === 'bulk') {
+            return $module->bulk($post);
         }
 
         if ($payload['slug'] === '') {

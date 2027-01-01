@@ -34,6 +34,8 @@ final class CustomFieldService
     public const FIELD_TEMPLATE = 'custom_fields_template';
     /** Rolle für `applyInput()`: Felder aller Rollen, etwa wenn die Werte schon geprüft in einer Arbeitsfassung stehen (4.5.0) */
     public const ALL_ROLES = '*';
+    /** Rolle aus `actingAs()` */
+    private static ?string $actingRole = null;
 
     private static ?self $instance = null;
 
@@ -366,8 +368,29 @@ final class CustomFieldService
         return is_string($post[self::FIELD_TEMPLATE] ?? null) ? [$contentType . '_template' => $post[self::FIELD_TEMPLATE]] : [];
     }
 
+    /**
+     * Ohne Anmeldung mit den Feldern einer Rolle arbeiten: Im Cron handelt ein Release-Paket für das Konto, das den Termin gesetzt hat (4.5.1).
+     *
+     * @internal
+     * @template T
+     * @param \Closure(): T $work
+     * @return T
+     */
+    public static function actingAs(string $role, \Closure $work): mixed
+    {
+        [$before, self::$actingRole] = [self::$actingRole, $role];
+        try {
+            return $work();
+        } finally {
+            self::$actingRole = $before;
+        }
+    }
+
     private static function currentRole(): ?string
     {
+        if (self::$actingRole !== null) {
+            return self::$actingRole;
+        }
         try {
             $role = \CMS\Auth::instance()->getCurrentUser()->role ?? null;
         } catch (\Throwable) {

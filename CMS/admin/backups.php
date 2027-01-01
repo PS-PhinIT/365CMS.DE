@@ -50,6 +50,7 @@ function cms_admin_backups_allowed_actions(): array
         'download' => true,
         'restore' => true,
         'delete' => true,
+        'bulk' => true,
         'set_encryption' => true,
     ];
 }
@@ -236,6 +237,7 @@ function cms_admin_backups_action_handlers(BackupsModule $module): array
         ),
         'restore' => static fn (array $post): array => $module->restoreBackup(cms_admin_backups_normalize_backup_name($post)),
         'delete' => static fn (array $post): array => $module->deleteBackup(cms_admin_backups_normalize_backup_name($post)),
+        'bulk' => static fn (array $post): array => $module->bulk($post),
         'set_encryption' => static fn (array $post): array => $module->setEncryption((string) ($post['backup_encryption'] ?? '0') === '1'),
     ];
 }
@@ -248,7 +250,7 @@ $sectionPageConfig = [
     'active_page' => 'backups',
     'page_assets' => [
         'css' => [],
-        'js' => [],
+        'js' => [cms_asset_url('js/admin-bulk.js')],
     ],
     'csrf_action' => 'admin_backups',
     'guard_constant' => 'CMS_ADMIN_SYSTEM_VIEW',

@@ -22,6 +22,7 @@ use CMS\Services\DataRetentionService;
 use CMS\Services\Newsletter\NewsletterDispatcher;
 use CMS\Services\Newsletter\NewsletterFrontendController;
 use CMS\Services\Newsletter\NewsletterInstaller;
+use CMS\Services\Newsletter\NewsletterLayouts;
 use CMS\Services\Newsletter\NewsletterMemberSection;
 use CMS\Services\Newsletter\NewsletterPrivacy;
 use CMS\Services\Newsletter\NewsletterRepository;
@@ -104,12 +105,16 @@ final class NewsletterHooks
             self::guard('Menüpunkt', static fn () => NewsletterFrontendController::renderNavItem(is_string($context) ? $context : 'desktop'));
         }, 35);
 
+        // Layout und Akzentfarbe beim Versandstart festhalten (4.5.1), vor den übrigen Empfängern des Hooks.
+        Hooks::addAction('cms_newsletter_campaign_started', static function (mixed $campaignId = 0): void {
+            self::guard('Layout der Ausgabe', static fn () => NewsletterLayouts::freeze((int) $campaignId));
+        }, 1);
+
         Hooks::addAction('head', static function (): void {
             if (!NewsletterFrontendController::isNewsletterRequest()) {
                 return;
             }
-            $href = function_exists('cms_asset_url') ? cms_asset_url('css/newsletter-public.css') : rtrim((string) SITE_URL, '/') . '/assets/css/newsletter-public.css';
-            echo '<link rel="stylesheet" href="' . htmlspecialchars($href, ENT_QUOTES, 'UTF-8') . '">' . "\n";
+            echo NewsletterLayouts::styles();
         }, 10);
     }
 

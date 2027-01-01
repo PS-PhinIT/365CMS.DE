@@ -5,11 +5,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Services\Update\OwnFileKeeper;
+
 final class DocumentationGithubWorkspace
 {
     public function __construct(
         public readonly string $stagingDir,
-        public readonly string $backupDir
+        /** Seit 4.5.1 ohne Funktion: Der Ordner DOC wird nicht mehr als Ganzes getauscht. */
+        public readonly string $backupDir = ''
     ) {
     }
 }
@@ -20,6 +23,11 @@ final class DocumentationGithubWorkspace
  * Ablauf: Commit des Branches → Dateiliste von DOC/ (GitHub-API) → einzelne Dateien dieses Commits. Jede Datei muss zu
  * der Blob-Prüfsumme aus der Dateiliste passen; unveränderte lokale Dateien werden übernommen statt neu geladen. Geladen
  * werden nur Markdown und CSV: DOC/ kann im Webroot liegen, andere Dateitypen öffnet die Ansicht auf GitHub.
+ *
+ * Seit 4.5.1 bleiben eigene Dateien in DOC/ stehen (vorher tauschte der Sync den ganzen Ordner aus). STATE_FILE führt dafür
+ * die geladenen Dateien mit ihrer Prüfsumme. Gelöscht wird nur, was darin steht und unverändert ist. Eine gleichnamige Datei mit
+ * anderem Inhalt wandert vor dem Ersetzen nach OwnFileKeeper::DIRECTORY. Stände bis 4.5.0 kennen die Liste nicht, wohl aber den
+ * Commit; seine Dateiliste holt der Sync dann einmal nach.
  */
 final class DocumentationGithubSync
 {
@@ -42,7 +50,9 @@ final class DocumentationGithubSync
         private readonly string $githubZipUrl,
         private readonly DocumentationSyncFilesystem $filesystem,
         /** Ersatz für den HTTP-Client in Tests: fn(string $url, array $options): array */
-        private readonly ?Closure $httpGet = null
+        private readonly ?Closure $httpGet = null,
+        /** CMS-Verzeichnis, unter dem geänderte Dateien gesichert werden; Standard ABSPATH */
+        private readonly ?string $cmsRoot = null
     ) {
     }
 
@@ -52,8 +62,7 @@ final class DocumentationGithubSync
     public function sync(): array
     {
         $workspace = new DocumentationGithubWorkspace(
-            $this->repoRoot . DIRECTORY_SEPARATOR . 'DOC.__sync_' . bin2hex(random_bytes(4)),
-            $this->repoRoot . DIRECTORY_SEPARATOR . 'DOC.__backup_' . date('Ymd_His') . '_' . bin2hex(random_bytes(3))
+            $this->repoRoot . DIRECTORY_SEPARATOR . 'DOC.__sync_' . bin2hex(random_bytes(4))
         );
 
         try {
@@ -64,13 +73,11 @@ final class DocumentationGithubSync
             $source = self::parseRepository($this->githubZipUrl);
             $commit = $this->fetchCommitSha($source);
             $entries = $this->fetchDocEntries($source, $commit);
+            $known = $this->knownFiles($source);
             $result = $this->buildSnapshot($workspace, $source, $commit, $entries);
-
-            if ($result['loaded'] > 0 || $result['removed'] > 0) {
-                $this->activateDocsSnapshot($workspace);
-            } else {
-                $this->writeState($this->docsRoot, $commit, 0);
-            }
+            [$files, $changes] = $this->activateDocsSnapshot($workspace, $entries, $known);
+            $result = array_replace($result, $changes);
+            $this->writeState($this->docsRoot, $commit, $result['open'], $files);
 
             $total = count($entries);
             $this->logSuccess('documentation.sync.github.completed', 'DOC-Sync von GitHub abgeschlossen.', [
@@ -88,9 +95,6 @@ final class DocumentationGithubSync
             if (is_dir($workspace->stagingDir)) {
                 $this->filesystem->deleteDirectory($workspace->stagingDir);
             }
-            if (is_dir($workspace->backupDir) && is_dir($this->docsRoot)) {
-                $this->filesystem->deleteDirectory($workspace->backupDir);
-            }
         }
     }
 
@@ -101,9 +105,8 @@ final class DocumentationGithubSync
      */
     public static function readState(string $docsRoot): ?array
     {
-        $file = $docsRoot . DIRECTORY_SEPARATOR . self::STATE_FILE;
-        $state = is_file($file) ? json_decode((string) @file_get_contents($file, false, null, 0, 4096), true) : null;
-        if (!is_array($state) || preg_match('/^[0-9a-f]{40}$/', (string) ($state['commit'] ?? '')) !== 1) {
+        $state = self::readStateFile($docsRoot);
+        if ($state === null) {
             return null;
         }
 
@@ -112,6 +115,37 @@ final class DocumentationGithubSync
             'synced_at' => max(0, (int) ($state['synced_at'] ?? 0)),
             'open' => max(0, (int) ($state['open'] ?? 0)),
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function readStateFile(string $docsRoot): ?array
+    {
+        $file = $docsRoot . DIRECTORY_SEPARATOR . self::STATE_FILE;
+        $state = is_file($file) ? json_decode((string) @file_get_contents($file, false, null, 0, self::MAX_API_RESPONSE_BYTES), true) : null;
+
+        return is_array($state) && preg_match('/^[0-9a-f]{40}$/', (string) ($state['commit'] ?? '')) === 1 ? $state : null;
+    }
+
+    /**
+     * Dateien aus früheren Abrufen: Pfad → Blob-Prüfsumme. Leer, wenn die Herkunft unbekannt ist; dann gilt alles als eigen.
+     *
+     * @param array{owner: string, repo: string, ref: string} $source
+     * @return array<string, string>
+     */
+    private function knownFiles(array $source): array
+    {
+        $state = self::readStateFile($this->docsRoot);
+        if ($state === null) {
+            return [];
+        }
+        if (is_array($state['files'] ?? null)) {
+            return array_filter($state['files'], static fn (mixed $sha, int|string $path): bool => is_string($sha) && self::isSafePath((string) $path), ARRAY_FILTER_USE_BOTH);
+        }
+        try {
+            return array_map(static fn (array $entry): string => $entry['sha'], $this->fetchDocEntries($source, (string) $state['commit']));
+        } catch (RuntimeException) {
+            return [];
+        }
     }
 
     /**
@@ -150,7 +184,7 @@ final class DocumentationGithubSync
     /**
      * @param array{owner: string, repo: string, ref: string} $source
      * @param array<string, array{size: int, sha: string}> $entries
-     * @return array{loaded: int, unchanged: int, removed: int, open: int}
+     * @return array{loaded: int, unchanged: int, open: int}
      */
     private function buildSnapshot(DocumentationGithubWorkspace $workspace, array $source, string $commit, array $entries): array
     {
@@ -160,21 +194,20 @@ final class DocumentationGithubSync
 
         @set_time_limit((int) self::DOWNLOAD_SECONDS + 60);
         $deadline = microtime(true) + self::DOWNLOAD_SECONDS;
-        $result = ['loaded' => 0, 'unchanged' => 0, 'removed' => 0, 'open' => 0];
+        $result = ['loaded' => 0, 'unchanged' => 0, 'open' => 0];
 
         foreach ($entries as $path => $entry) {
             $contents = $this->readLocalDocument($path);
             if ($contents !== null && self::blobSha($contents) === $entry['sha']) {
                 $result['unchanged']++;
-            } elseif (microtime(true) >= $deadline) {
-                $result['open']++;
-                if ($contents === null) {
-                    continue;
-                }
-            } else {
-                $contents = $this->downloadDocument($source, $commit, $path, $entry);
-                $result['loaded']++;
+                continue;
             }
+            if (microtime(true) >= $deadline) {
+                $result['open']++;
+                continue;
+            }
+            $contents = $this->downloadDocument($source, $commit, $path, $entry);
+            $result['loaded']++;
 
             $target = $workspace->stagingDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);
             if (!$this->filesystem->writeFile($target, $contents)) {
@@ -186,29 +219,7 @@ final class DocumentationGithubSync
             throw new RuntimeException('GitHub antwortet zu langsam. Bitte später erneut versuchen.');
         }
 
-        $result['removed'] = count(array_diff($this->localFiles(), array_keys($entries)));
-        $this->writeState($workspace->stagingDir, $commit, $result['open']);
-
         return $result;
-    }
-
-    /** @return list<string> Dateien im vorhandenen DOC/ (ohne den Stand des letzten Syncs) */
-    private function localFiles(): array
-    {
-        if (!is_dir($this->docsRoot)) {
-            return [];
-        }
-
-        $files = [];
-        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->docsRoot, FilesystemIterator::SKIP_DOTS));
-        foreach ($iterator as $item) {
-            $path = str_replace('\\', '/', substr($item->getPathname(), strlen(rtrim($this->docsRoot, '\\/')) + 1));
-            if ($path !== self::STATE_FILE) {
-                $files[] = $path;
-            }
-        }
-
-        return $files;
     }
 
     private function readLocalDocument(string $path): ?string
@@ -223,11 +234,12 @@ final class DocumentationGithubSync
         return is_string($contents) ? $contents : null;
     }
 
-    private function writeState(string $directory, string $commit, int $open): void
+    /** @param array<string, string> $files geladene Dateien: Pfad → Blob-Prüfsumme */
+    private function writeState(string $directory, string $commit, int $open, array $files): void
     {
         $this->filesystem->writeFile(
             $directory . DIRECTORY_SEPARATOR . self::STATE_FILE,
-            (string) json_encode(['commit' => $commit, 'synced_at' => time(), 'open' => $open])
+            (string) json_encode(['commit' => $commit, 'synced_at' => time(), 'open' => $open, 'files' => (object) $files], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
     }
 
@@ -285,7 +297,7 @@ final class DocumentationGithubSync
 
             $size = (int) ($entry['size'] ?? -1);
             $sha = strtolower((string) ($entry['sha'] ?? ''));
-            if (preg_match('~[\x00-\x1F\x7F\\\\:*?"<>|]~', $path) === 1 || preg_match('~(?:^|/)(?:\.|/|$)~', $path) === 1
+            if (!self::isSafePath($path)
                 || $size < 0 || $size > self::MAX_DOC_FILE_BYTES || preg_match('/^[0-9a-f]{40}$/', $sha) !== 1
             ) {
                 throw new RuntimeException('Die Dateiliste von GitHub enthält einen unzulässigen Eintrag.');
@@ -300,6 +312,12 @@ final class DocumentationGithubSync
         ksort($entries, SORT_STRING);
 
         return $entries;
+    }
+
+    /** Relativer Pfad ohne versteckte Teile, `..` und unzulässige Zeichen */
+    private static function isSafePath(string $path): bool
+    {
+        return preg_match('~[\x00-\x1F\x7F\\\\:*?"<>|]~', $path) !== 1 && preg_match('~(?:^|/)(?:\.|/|$)~', $path) !== 1;
     }
 
     /**
@@ -394,8 +412,23 @@ final class DocumentationGithubSync
         };
     }
 
-    /** @param array{loaded: int, unchanged: int, removed: int, open: int} $result */
+    /** @param array{loaded: int, unchanged: int, removed: int, open: int, own: int, saved: int, folder: string} $result */
     private function successMessage(array $result, int $total, string $commit): string
+    {
+        $message = $this->loadedMessage($result, $total, $commit);
+        if ($result['own'] > 0) {
+            $message .= ' ' . ($result['own'] === 1 ? 'Eine eigene Datei im Ordner ist geblieben.' : $result['own'] . ' eigene Dateien im Ordner sind geblieben.');
+        }
+        if ($result['saved'] > 0) {
+            $message .= ' ' . ($result['saved'] === 1 ? 'Eine geänderte Datei wurde ersetzt; Deine Fassung liegt' : $result['saved'] . ' geänderte Dateien wurden ersetzt; Deine Fassungen liegen')
+                . ' in ' . $result['folder'] . '.';
+        }
+
+        return $message;
+    }
+
+    /** @param array{loaded: int, unchanged: int, removed: int, open: int, own: int, saved: int, folder: string} $result */
+    private function loadedMessage(array $result, int $total, string $commit): string
     {
         $revision = ' (Stand ' . substr($commit, 0, 7) . ')';
         if ($result['open'] > 0) {
@@ -422,10 +455,8 @@ final class DocumentationGithubSync
     private function assertWorkingPaths(DocumentationGithubWorkspace $workspace): void
     {
         $repoRoot = rtrim((string) realpath($this->repoRoot), '\\/');
-        foreach ([$workspace->stagingDir, $workspace->backupDir] as $path) {
-            if ($repoRoot === '' || !$this->isPathInsideRoot($path, $repoRoot) || is_link($path)) {
-                throw new RuntimeException('Arbeitsverzeichnisse für den Doku-Sync konnten nicht sicher aufgelöst werden.');
-            }
+        if ($repoRoot === '' || !$this->isPathInsideRoot($workspace->stagingDir, $repoRoot) || is_link($workspace->stagingDir)) {
+            throw new RuntimeException('Arbeitsverzeichnis für den Doku-Sync konnte nicht sicher aufgelöst werden.');
         }
     }
 
@@ -453,24 +484,80 @@ final class DocumentationGithubSync
         return ['success' => false, 'error' => 'Die Dokumentation konnte nicht geladen werden. ' . $reason];
     }
 
-    private function activateDocsSnapshot(DocumentationGithubWorkspace $workspace): void
+    /**
+     * Setzt die geladenen Dateien einzeln in DOC/ ein. Alle Dateien liegen dann schon geprüft im Staging; bricht der Lauf
+     * dazwischen ab, holt der nächste Abruf den Rest.
+     *
+     * @param array<string, array{size: int, sha: string}> $entries Dateien auf GitHub
+     * @param array<string, string> $known Dateien aus früheren Abrufen
+     * @return array{0: array<string, string>, 1: array{removed: int, own: int, saved: int, folder: string}} geladene Dateien und Ergebnis
+     */
+    private function activateDocsSnapshot(DocumentationGithubWorkspace $workspace, array $entries, array $known): array
     {
-        $hadExistingDocs = is_dir($this->docsRoot);
-        if ($hadExistingDocs && !$this->filesystem->renamePath($this->docsRoot, $workspace->backupDir, 'Der bestehende lokale /DOC-Ordner konnte nicht gesichert werden.')) {
-            throw new RuntimeException('Der bestehende lokale /DOC-Ordner konnte nicht gesichert werden.');
+        if (!$this->filesystem->ensureDirectory($this->docsRoot)) {
+            throw new RuntimeException('Der Ordner DOC konnte nicht angelegt werden.');
         }
+        $local = $this->localFiles($this->docsRoot);
+        $staged = array_diff_key($this->localFiles($workspace->stagingDir), [self::STATE_FILE => true]);
+        $sameFile = fn (string $path, string $sha): bool => ($contents = $this->readLocalDocument($path)) !== null && self::blobSha($contents) === $sha;
 
-        if (!$this->filesystem->renamePath($workspace->stagingDir, $this->docsRoot, 'Der neue /DOC-Stand konnte nicht aktiviert werden.')) {
-            if ($hadExistingDocs && is_dir($workspace->backupDir)) {
-                $this->filesystem->renamePath($workspace->backupDir, $this->docsRoot, 'Der gesicherte /DOC-Ordner konnte nach fehlgeschlagener Aktivierung nicht wiederhergestellt werden.');
+        // Eigene Fassungen zuerst sichern; scheitert das, ist noch nichts ersetzt.
+        $own = [];
+        foreach (array_keys($staged) as $path) {
+            $target = $this->docsRoot . DIRECTORY_SEPARATOR . $path;
+            if (is_dir($target) && !is_link($target)) {
+                throw new RuntimeException('Im Ordner DOC heißt ein eigener Ordner wie ein Dokument: ' . $path . '. Bitte umbenennen und erneut laden.');
             }
+            if (isset($local[$path]) && !(isset($known[$path]) && $sameFile($path, $known[$path]))) {
+                $own[] = $path;
+            }
+        }
+        $folder = OwnFileKeeper::store($this->cmsRoot ?? (string) ABSPATH, $this->docsRoot, ['own' => [], 'changed' => $own], 'DOC/', ['label' => 'Dokumentation', 'list' => true]);
 
-            throw new RuntimeException('Der neue /DOC-Stand konnte nicht aktiviert werden.');
+        foreach (array_keys($staged) as $path) {
+            if (!$this->filesystem->replaceFile($workspace->stagingDir . DIRECTORY_SEPARATOR . $path, $this->docsRoot . DIRECTORY_SEPARATOR . $path)) {
+                throw new RuntimeException('Ein Dokument konnte nicht eingesetzt werden: ' . $path
+                    . ($folder !== null ? '. Deine geänderten Fassungen liegen in ' . $folder['path'] . '.' : '.'));
+            }
         }
 
-        if ($hadExistingDocs && is_dir($workspace->backupDir)) {
-            $this->filesystem->deleteDirectory($workspace->backupDir);
+        // Auf GitHub entfernte Dokumente: nur löschen, was aus einem früheren Abruf stammt und unverändert ist.
+        $removed = 0;
+        foreach (array_diff_key($known, $entries) as $path => $sha) {
+            $path = (string) $path;
+            if (isset($local[$path]) && $sameFile($path, $sha) && $this->filesystem->deleteFile($this->docsRoot . DIRECTORY_SEPARATOR . $path)) {
+                $removed++;
+                unset($local[$path]);
+                for ($directory = dirname($path); $directory !== '.' && @rmdir($this->docsRoot . DIRECTORY_SEPARATOR . $directory); $directory = dirname($directory));
+            }
         }
+
+        $files = [];
+        foreach ($entries as $path => $entry) {
+            if (isset($staged[$path]) || (isset($local[$path]) && $sameFile($path, $entry['sha']))) {
+                $files[$path] = $entry['sha'];
+            } elseif (isset($known[$path])) {
+                $files[$path] = $known[$path];
+            }
+        }
+
+        return [$files, [
+            'removed' => $removed,
+            'own' => count(array_diff_key($local, $entries, [self::STATE_FILE => true])),
+            'saved' => count($own),
+            'folder' => (string) ($folder['path'] ?? ''),
+        ]];
+    }
+
+    /** @return array<string, true> Dateien und Verknüpfungen unter `$root`, relativ mit `/` */
+    private function localFiles(string $root): array
+    {
+        $files = [];
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)) as $item) {
+            $files[str_replace('\\', '/', substr($item->getPathname(), strlen(rtrim($root, '\\/')) + 1))] = true;
+        }
+
+        return $files;
     }
 
     private function isValidGithubTreeSha(string $sha): bool

@@ -105,10 +105,19 @@ $mediaCategoriesConfig = [
                             </div>
                         </div>
                     <?php else: ?>
+                        <?php
+                        $bulkBar = $data['bulk'];
+                        $bulkUrl = '/admin/media?tab=categories';
+                        $bulkAction = 'bulk_categories';
+                        if (array_diff(array_column($categories, 'slug'), $systemSlugs) !== []) {
+                            require __DIR__ . '/../partials/bulk-bar.php';
+                        }
+                        ?>
                         <div class="table-responsive">
                             <table class="table table-vcenter card-table">
                                 <thead>
                                     <tr>
+                                        <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                                         <th>Name</th>
                                         <th>Slug</th>
                                         <th>Dateien</th>
@@ -120,6 +129,7 @@ $mediaCategoriesConfig = [
                                     <?php foreach ($categories as $cat): ?>
                                         <?php $isSystem = in_array($cat['slug'], $systemSlugs, true); ?>
                                         <tr>
+                                            <td><?php echo $bulkBar->checkbox((string) $cat['slug'], (string) $cat['name'], $isSystem ? 'System-Kategorien lassen sich nicht löschen.' : ''); ?></td>
                                             <td class="fw-bold"><?php echo htmlspecialchars($cat['name']); ?></td>
                                             <td class="text-secondary"><?php echo htmlspecialchars($cat['slug']); ?></td>
                                             <td><?php echo (int)($cat['count'] ?? 0); ?></td>

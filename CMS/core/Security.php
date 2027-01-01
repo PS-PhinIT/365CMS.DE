@@ -127,7 +127,8 @@ class Security
             "object-src 'none'",
             "frame-ancestors 'none'",
             "base-uri 'self'",
-            "form-action 'self'",
+            // Über eine andere Domain leiten Anmeldung und manche Formulare zur Hauptdomain weiter; Chrome prüft auch das Ziel.
+            "form-action 'self'" . $this->getSiteOriginCspSource(),
             "manifest-src 'self'",
         ];
 
@@ -537,6 +538,21 @@ class Security
     public function wasTokenUsed(string $token): bool
     {
         return in_array(trim($token), is_array($_SESSION['csrf_used'] ?? null) ? $_SESSION['csrf_used'] : [], true);
+    }
+
+    /**
+     * Gerade eingelöstes Token dieser Sitzung noch einmal gelten lassen (4.5.1). Nur für `BulkAction`: Bricht PHP eine Sammelaktion ab,
+     * wiederholt der Browser dieselbe Anfrage mit demselben Token.
+     */
+    public function reopenToken(string $token, string $action): bool
+    {
+        if ($token === '' || !$this->wasTokenUsed($token)) {
+            return false;
+        }
+        $_SESSION['csrf_used'] = array_values(array_diff($_SESSION['csrf_used'], [$token]));
+        $_SESSION['csrf_tokens'][$action] = ['tokens' => [...$this->normalizeCsrfTokenBucket($action), ['token' => $token, 'time' => time()]]];
+
+        return true;
     }
 
     /**

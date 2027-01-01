@@ -14,7 +14,7 @@ use CMS\Auth;
 
 const CMS_ADMIN_COMMENTS_ALLOWED_ACTIONS = ['status', 'edit', 'delete', 'bulk', 'empty_trash'];
 const CMS_ADMIN_COMMENTS_ALLOWED_STATUSES = ['pending', 'approved', 'spam', 'trash'];
-const CMS_ADMIN_COMMENTS_ALLOWED_BULK_ACTIONS = ['approve', 'spam', 'trash', 'delete'];
+const CMS_ADMIN_COMMENTS_ALLOWED_BULK_ACTIONS = ['approve', 'pending', 'spam', 'trash', 'delete'];
 const CMS_ADMIN_COMMENTS_MAX_BULK_IDS = 200;
 
 function cms_admin_comments_normalize_action(mixed $action): string
@@ -26,9 +26,10 @@ function cms_admin_comments_normalize_action(mixed $action): string
 
 function cms_admin_comments_normalize_positive_id(mixed $id): int
 {
-    $normalizedId = (int)$id;
+    // 4.5.1: streng wie bei den Benutzern. `(int)` machte aus „1 OR 1=1“ und aus einem Array die Kennung 1.
+    $normalizedId = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 
-    return $normalizedId > 0 ? $normalizedId : 0;
+    return $normalizedId === false ? 0 : (int) $normalizedId;
 }
 
 function cms_admin_comments_normalize_status_value(mixed $status): string
@@ -201,7 +202,13 @@ $sectionPageConfig = [
             }
         }
 
-        return cms_admin_comments_handle_action($module, $payload);
+        $question = match ($payload['action']) {
+            'bulk' => $module->askBulk($payload['bulk_action'], $payload['ids'], $post),
+            'empty_trash' => $module->askEmptyTrash($post),
+            default => null,
+        };
+
+        return $question ?? cms_admin_comments_handle_action($module, $payload);
     },
 ];
 

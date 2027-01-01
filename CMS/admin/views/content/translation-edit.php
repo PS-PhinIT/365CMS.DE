@@ -12,6 +12,8 @@ if (!defined('ABSPATH')) {
  * @var string $csrfToken
  */
 
+use CMS\Services\Content\Approval\ApprovalStages;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Translation\FeatureTranslation;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\Content\Translation\TranslationRepository;
@@ -194,7 +196,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <div class="form-label"><?= $trType === FeatureTranslation::DOWNLOAD ? 'Beschreibung' : 'Inhalt' ?></div>
-                                    <?= $trEditor('content', (string) $trValues['content'], 'Inhalt (' . $trLabel . ')', 360) ?>
+                                    <div id="trContent"><?= $trEditor('content', (string) $trValues['content'], 'Inhalt (' . $trLabel . ')', 360) ?></div>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -251,7 +253,7 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                                         <option value="draft"<?= $trPublished ? '' : ' selected' ?>>Entwurf</option>
                                         <option value="published"<?= $trPublished ? ' selected' : '' ?><?= $data['can_publish'] ? '' : ' disabled' ?>>Veröffentlicht</option>
                                     </select>
-                                    <div class="form-hint" id="trStatusHint"><?= $data['can_publish'] ? 'Sichtbar ist die Fassung, solange auch der Inhalt selbst veröffentlicht ist.' : 'Veröffentlichen braucht das Freigaberecht.' ?></div>
+                                    <div class="form-hint" id="trStatusHint"><?= $data['can_publish'] ? 'Sichtbar ist die Fassung, solange auch der Inhalt selbst veröffentlicht ist.' : ($data['approval'] !== null ? $trE(ApprovalStages::text('translation_stages')) : 'Veröffentlichen braucht das Freigaberecht.') ?></div>
                                 </div>
                             <?php endif; ?>
                             <?php if ($draftState !== null && $draftState['readable']): ?>
@@ -259,6 +261,20 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
                             <?php else: ?>
                                 <button type="submit" class="btn btn-primary w-100"<?= $trLocked ? ' disabled' : '' ?>><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Speichern</button>
                             <?php endif; ?>
+                            <?php if ($data['approval'] !== null && $data['approval']['state'] === null): ?>
+                                <?php if ($data['approval']['returned'] !== null): ?>
+                                    <p class="form-hint mt-2 mb-0"><?= $trE($draftText('review.returned', $trDate($data['approval']['returned']['created_at']), $data['approval']['returned']['user_name'] ?: '–')) ?><br><?= nl2br($trE($data['approval']['returned']['comment'])) ?></p>
+                                <?php endif; ?>
+                                <button type="submit" name="approval_submit" value="1" class="btn btn-outline-primary w-100 mt-2"><i class="ti ti-send me-1" aria-hidden="true"></i><?= $trE($draftText('review.submit')) ?></button>
+                            <?php endif; ?>
+                            <?php
+                            // Erst fragen, ob es Pakete gibt: Der Typ eines Eintrags kostet eine Abfrage.
+                            $releaseType = !$trSeoOnly && $data['exists'] && \CMS\Services\Content\Releases\ReleaseService::isUsed() ? \CMS\Services\Content\Translation\TranslationEditorService::workflowType($trType, $trId) : '';
+                            if ($releaseType !== '') {
+                                $releaseContent = ['type' => $releaseType, 'id' => $trId, 'locale' => $trLocale, 'offer' => ($trEntity['status'] ?? '') !== 'trash'];
+                                require __DIR__ . '/../partials/content-release-hint.php';
+                            }
+                            ?>
                             <?php if ($data['updated_at'] !== '' && !$trSeoOnly): ?><p class="text-secondary small mt-2 mb-0">Zuletzt geändert: <?= $trE($trDate($data['updated_at'])) ?></p><?php endif; ?>
                         </div>
                     </div>
@@ -266,6 +282,29 @@ $trLocked = $draftState === null && !$trSeoOnly && $data['exists'] && !$data['ca
             </div>
         </form>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
+        <?php if (($data['approval']['state'] ?? null) !== null): ?>
+            <section class="card mb-4" aria-labelledby="translationApprovalTitle">
+                <div class="card-header"><h2 class="card-title" id="translationApprovalTitle"><?= $trE($draftText('review.title')) ?> <span class="badge bg-yellow-lt ms-1"><?= $trE($draftText('review.badge')) ?></span></h2></div>
+                <form method="post" action="<?= $trE($trRoute) ?>" class="card-body">
+                    <?= $trHidden('approval') ?>
+                    <input type="hidden" name="approval_version" value="<?= $trE($data['approval']['state']['version']) ?>">
+                    <p class="form-hint"><?= $trE(ApprovalStages::text('translation_saved_only')) ?></p>
+                    <?php $approvalState = $data['approval']['state']; $approvalControls = ['name' => 'approval_step', 'form' => '']; require __DIR__ . '/../partials/content-approval-progress.php'; ?>
+                    <label class="form-label" for="approvalComment"><?= $trE($draftText('review.comment')) ?></label>
+                    <textarea class="form-control" id="approvalComment" name="approval_comment" rows="2" maxlength="<?= ContentWorkflow::COMMENT_MAX ?>"></textarea>
+                    <?php if ($data['approval']['state']['can_withdraw']): ?>
+                        <button type="submit" class="btn btn-sm btn-outline-secondary mt-2" name="approval_step" value="withdraw"><?= $trE($draftText('review.withdraw')) ?></button>
+                    <?php endif; ?>
+                </form>
+            </section>
+        <?php endif; ?>
+        <?php
+        if (!$trSeoOnly && ($trEntity['status'] ?? '') !== 'trash' && in_array($trType, ['post', 'page', 'content_entry'], true)) {
+            $contentNotes = ['type' => $trType === 'content_entry' ? (string) (\CMS\Services\Content\Types\ContentTypeRepository::getInstance()->find((int) ($trEntity['content_type_id'] ?? 0))?->key ?? '') : $trType,
+                'id' => $data['exists'] ? $trId : 0, 'author_id' => (int) ($trEntity['author_id'] ?? 0), 'locales' => [$trLocale => ['content' => (string) $trValues['content'], 'editor' => '#trContent']]];
+            require __DIR__ . '/../partials/content-notes.php';
+        }
+        ?>
 
         <?php if (!$trSeoOnly && $data['exists']): ?>
             <div class="row g-4">

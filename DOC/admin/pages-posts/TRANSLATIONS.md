@@ -1,6 +1,6 @@
 # 365CMS: Admin: Übersetzungen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -79,6 +79,10 @@ das Fachglossar.
 
 Die englischen SEO-Angaben bleiben erhalten, wenn Titel und Text der englischen Fassung geleert werden (seit 4.4.6): Sobald es
 wieder eine englische Fassung gibt, gelten sie wieder.
+
+### Notizen je Sprachfassung (4.5.1)
+
+Beiträge, Seiten und eigene Einträge haben im Übersetzungseditor die Karte **Notizen**. Jede Sprache hat ihre eigenen, siehe [NOTES.md](NOTES.md). Bei Wissensdatenbank und Downloads gibt es keine.
 
 ### Arbeitsfassung je Sprachfassung
 

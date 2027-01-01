@@ -130,7 +130,8 @@ $cmsEditorThemeTypographyConfig = static function (): array {
         $themeManager = \CMS\ThemeManager::instance();
         $activeThemeSlug = $themeManager->getActiveThemeSlug();
         $themeStylesheetPath = rtrim($themeManager->getThemePath(), '/\\') . DIRECTORY_SEPARATOR . 'style.css';
-        $themeStylesheetUrl = rtrim($themeManager->getThemeUrl(), '/') . '/style.css';
+        // Ohne Domain: Der Editor lädt die Datei per fetch(), und über eine Zusatzdomain sperrt die CSP die Hauptdomain.
+        $themeStylesheetUrl = rtrim((string) parse_url($themeManager->getThemeUrl(), PHP_URL_PATH), '/') . '/style.css';
         if (is_file($themeStylesheetPath)) {
             $themeStylesheetUrl .= '?v=' . filemtime($themeStylesheetPath);
         }
@@ -888,6 +889,12 @@ $isEnglishEditorView = $editorLocale === 'en';
         </div>
         <?php $workflowPanel = $pageWorkflowPanel; $workflowFormAction = $pageAdminBaseUrl; $workflowFormCsrfToken = $csrfToken; require __DIR__ . '/../partials/content-workflow-form.php'; ?>
         <?php require __DIR__ . '/../partials/content-draft-preview-form.php'; ?>
+        <?php
+        $contentNotes = ['type' => 'page', 'id' => $isNew ? 0 : (int) ($page->id ?? 0), 'author_id' => $pageWorkflowAuthorId, 'locales' => [
+            $isEnglishEditorView ? 'en' : 'de' => ['content' => $isEnglishEditorView ? $pageContentEnValue : $pageContentValue, 'editor' => $isEnglishEditorView ? '#editorjsEn_wrap' : '#editorjs_wrap'],
+        ]];
+        require __DIR__ . '/../partials/content-notes.php';
+        ?>
 
         <?php
         $pickerModalId = 'pageFeaturedImageModal';

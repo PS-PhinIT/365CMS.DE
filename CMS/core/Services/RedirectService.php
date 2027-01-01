@@ -1296,7 +1296,7 @@ final class RedirectService
         return $row ? (array)$row : null;
     }
 
-    private function getRedirectById(int $id): ?array
+    public function getRedirectById(int $id): ?array
     {
         if ($id <= 0) {
             return null;

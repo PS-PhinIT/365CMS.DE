@@ -17,6 +17,8 @@
  * - /exchange-api        Attrappe des Endpunkts (Start von Export/Import; `result` beantwortet der Test über page.route),
  * - /taxonomy            Kategorien-Panel (admin.js) mit Fehlerzustand `details` aus dem Parameter `details`,
  * - /taxonomy-submit     Antwort auf das Speichern im Panel: HTML-Seite mit Fehlerzustand (details aus dem Formularfeld),
+ * - /bulk                Liste mit Mehrfachauswahl (render.php bulk: bulk-bar.php, admin-bulk.js),
+ * - /bulk-submit         gesendete Felder der Mehrfachauswahl als JSON,
  * - /api/media           Attrappe der Mediathek (list_images) und des Bild-Uploads.
  */
 'use strict';
@@ -212,6 +214,12 @@ function create() {
                     return json(200, { success: true, job: { id: 'job-' + action } });
                 }
                 return json(400, { success: false, error: 'Unbekannte Aktion.' });
+            }
+            if (url.pathname === '/bulk') {
+                return html(render('bulk', url.searchParams.get('liste') || '').replace('/assets/js/admin-bulk.js', asset('js/admin-bulk.js', url.searchParams.get('min') === '1')));
+            }
+            if (url.pathname === '/bulk-submit') {
+                return json(200, Array.from(new URLSearchParams((await readBody(request)).toString('utf8'))));
             }
             if (url.pathname === '/taxonomy') {
                 return html(taxonomyPage(url.searchParams));

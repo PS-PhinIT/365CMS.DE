@@ -82,7 +82,8 @@ final class InlineStyleRewriter
 
         // 4.4.0 (V44-08): Ladeverhalten zuerst, damit auch dessen Ausgabe durch die CSP-Umschreibung läuft.
         // 4.4.1: davor Fokuspunkt und Fassungsnummer der Bilder, weil der Fokuspunkt ein style-Attribut ergibt.
-        return $this->rewrite(PublicPageOptimizer::process(MediaOutputRewriter::process($buffer), $this->nonce));
+        // 4.5.1: zuletzt Dateiadressen für Aufrufe über eine andere Domain, damit auch Adressen der vorigen Schritte erfasst sind.
+        return AliasHostRewriter::process($this->rewrite(PublicPageOptimizer::process(MediaOutputRewriter::process($buffer), $this->nonce)));
     }
 
     /**

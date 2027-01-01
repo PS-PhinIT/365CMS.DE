@@ -564,6 +564,11 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
                             </label>
                             <small id="settingsContentDraftRequiredHint" class="form-hint"><?php echo htmlspecialchars(__('content_drafts.setting.required_hint'), ENT_QUOTES, 'UTF-8'); ?></small>
                         </div>
+                        <div class="mt-3">
+                            <label class="form-label" for="settingsContentApprovalOverdue"><?php echo htmlspecialchars(__('content_approvals.settings_overdue'), ENT_QUOTES, 'UTF-8'); ?></label>
+                            <input type="number" name="content_approval_overdue_days" id="settingsContentApprovalOverdue" class="form-control" min="0" max="<?php echo \CMS\Services\Content\Approval\ApprovalSettings::MAX_OVERDUE_DAYS; ?>" value="<?php echo (int) ($s['content_approval_overdue_days'] ?? \CMS\Services\Content\Approval\ApprovalSettings::DEFAULT_OVERDUE_DAYS); ?>" aria-describedby="settingsContentApprovalOverdueHint">
+                            <small id="settingsContentApprovalOverdueHint" class="form-hint"><?php echo htmlspecialchars(__('content_approvals.settings_overdue_hint'), ENT_QUOTES, 'UTF-8'); ?></small>
+                        </div>
                         <div class="row g-3 mt-1">
                             <div class="col-md-6">
                                 <label class="form-label" for="settingsContentExpiryAction">Bei Ablauf</label>
@@ -704,6 +709,10 @@ $settingsHeading = $currentTab === 'content' ? 'Beiträge & Sites – Einstellun
         </div>
         <?php endif; ?>
     </form>
+
+    <?php if ($currentTab === 'content' && ($approvalData['types'] ?? []) !== []): ?>
+        <?php require __DIR__ . '/approval-stages.php'; ?>
+    <?php endif; ?>
 
     <?php if ($currentTab === 'general'): ?>
         <div class="modal modal-blur fade" id="settingsMediaPickerModal" tabindex="-1" aria-hidden="true">

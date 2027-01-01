@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Landingpage
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -10,7 +10,7 @@ This folder documents the landing page editor at `/admin/landing-page` (sidebar 
 
 | Thema | Dokument |
 |---|---|
-| Tabs, Felder, Aktionen, Datenmodell, Plugin-Filter `landing_page_plugins` | [LANDING-PAGE.md](LANDING-PAGE.md) |
+| Reiter, Felder, Leeren und Zurückholen, Datenmodell, Plugin-Filter `landing_page_plugins` | [LANDING-PAGE.md](LANDING-PAGE.md) |
 | Startseiten-Modus im Theme (`landing` / `posts`) | [../themes-design/CUSTOMIZER.md](../themes-design/CUSTOMIZER.md) |
 | Alternative: Hub-Sites als kuratierte Übersichtsseiten | [../pages-posts/HUBSITES.md](../pages-posts/HUBSITES.md) |
 

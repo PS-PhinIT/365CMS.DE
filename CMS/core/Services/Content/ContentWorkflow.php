@@ -15,6 +15,9 @@
  * Änderungen an veröffentlichten Inhalten (4.5.0) warten als Arbeitsfassung; ihre Schritte führt ContentDraftService aus. Verlauf, Zähler,
  * Mitteilungen und Vorschau-Links stehen auch dafür hier, je Sprachfassung getrennt.
  *
+ * Hat ein Typ Freigabestufen (4.5.1), veröffentlicht kein Konto mehr allein. Einreichen, Freigeben und Zurückgeben gehen dann an
+ * ApprovalRunService; diese Klasse bleibt der Einstieg und führt Status, Verlauf und Mitteilungen.
+ *
  * Vorschau-Links: `/preview/<token>`; gespeichert wird nur der SHA-256-Hash des Tokens, Ablauf 7 Tage, widerrufbar.
  *
  * Die Regeln selbst sind reine statische Funktionen (ohne Datenbank testbar); Datenbank, Einstellung, Rechte der
@@ -31,11 +34,16 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalInbox;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
+use CMS\Services\Content\Approval\ContentReviews;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\CustomFields\CustomFieldDefinitionRepository;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Drafts\ContentDraftService;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Content\Translation\LocaleRegistry;
 use CMS\Services\ContentLocalizationService;
 use CMS\Services\ReusableBlocks\ReusableBlockService;
@@ -65,6 +73,12 @@ final class ContentWorkflow
     public const ACTION_DRAFT_WITHDRAWN = 'draft_withdrawn';
     public const ACTION_DRAFT_PUBLISHED = 'draft_published';
     public const ACTION_DRAFT_DISCARDED = 'draft_discarded';
+    // 4.5.1: mehrstufige Freigabe
+    /** Entwurf gespeichert, je Person einmal seit der letzten Freigabe; nur bei Typen mit Freigabestufen */
+    public const ACTION_EDITED = 'draft_edited';
+    public const ACTION_STAGE_APPROVED = 'stage_approved';
+    public const ACTION_RESTARTED = 'approval_restarted';
+    public const ACTION_EMERGENCY = 'approval_emergency';
 
     public const PREVIEW_TTL_SECONDS = 7 * 86400;
     public const COMMENT_MAX = 2000;
@@ -104,6 +118,8 @@ final class ContentWorkflow
     private ?array $pendingDrafts = null;
     /** @var array<int, array{counts: array<string, int>, at: int}> prüfendes Konto => Anzahl je Typ */
     private array $pendingDraftCounts = [];
+    /** @var array<string, array<int, array{items: list<array<string, mixed>>, at: int}>> Typ mit Freigabestufen => prüfendes Konto => Liste */
+    private array $staged = [];
     private const PENDING_MEMO_SECONDS = 10;
     /** Höchstzahl gelesener Zeilen je Typ für die Liste wartender Inhalte. */
     private const PENDING_ROW_LIMIT = 200;
@@ -169,6 +185,18 @@ final class ContentWorkflow
         return self::CORE_TYPES + self::$registeredTypes;
     }
 
+    /** @internal @return array<string, string> angemeldeter Typ => Tabelle seiner Inhalte ohne Präfix (4.5.1) */
+    public static function tables(): array
+    {
+        return array_map(static fn (array $config): string => $config['table'], self::types());
+    }
+
+    /** @internal @return array{string, string} Tabelle ohne Präfix und Bedingung ` AND …` für geteilte Tabellen (4.5.1) */
+    public static function source(string $type): array
+    {
+        return [self::types()[$type]['table'], self::scope($type)];
+    }
+
     public static function typeLabel(string $type): string
     {
         return self::types()[$type]['label'] ?? $type;
@@ -232,14 +260,19 @@ final class ContentWorkflow
     /**
      * Status, der beim Speichern tatsächlich geschrieben wird.
      *
-     * @return array{status: string, downgraded: bool}
+     * @param string $type Inhaltstyp (4.5.1): Mit Freigabestufen wird „Privat“ zum Entwurf statt zur Einreichung, denn die letzte
+     *     Freigabe veröffentlicht für alle. `private_held` sagt es der Oberfläche.
+     * @return array{status: string, downgraded: bool, private_held?: true}
      */
-    public static function resolveSaveStatus(string $requested, string $current, bool $canPublish): array
+    public static function resolveSaveStatus(string $requested, string $current, bool $canPublish, string $type = ''): array
     {
         // SEC-410-13: Nur ein bereits öffentlicher Inhalt (bzw. unveränderter Status) braucht keine neue Freigabe.
         // privat → veröffentlicht macht den Inhalt erstmals öffentlich und verlangt das Freigaberecht.
         if (!ContentStatus::isPublishing($requested) || $current === ContentStatus::PUBLISHED || $requested === $current || $canPublish) {
             return ['status' => $requested, 'downgraded' => false];
+        }
+        if ($requested === ContentStatus::PRIVATE && $type !== '' && ApprovalStages::isActive($type)) {
+            return ['status' => ContentStatus::DRAFT, 'downgraded' => false, 'private_held' => true];
         }
 
         return ['status' => ContentStatus::PENDING, 'downgraded' => true];
@@ -322,6 +355,8 @@ final class ContentWorkflow
     }
 
     /**
+     * Darf das Konto allein veröffentlichen? Mit Freigabestufen niemand, auch kein Admin.
+     *
      * @param callable(string): bool|null $can Standard: Capability-Abfrage des angemeldeten Kontos
      */
     public function canPublish(string $type, int $userId, int $authorId, ?callable $can = null, int $submitterId = 0): bool
@@ -331,7 +366,7 @@ final class ContentWorkflow
             $can = static fn (string $capability): bool => $auth->hasCapability($capability);
         }
 
-        return self::canPublishWith($type, $userId, $authorId, $can, $this->isSecondPersonRequired(), $submitterId);
+        return !PublishGate::instance()->hasStages($type) && self::canPublishWith($type, $userId, $authorId, $can, $this->isSecondPersonRequired(), $submitterId);
     }
 
     /**
@@ -341,6 +376,9 @@ final class ContentWorkflow
      */
     public function canReview(string $type, int $id, int $userId, ?callable $can = null): bool
     {
+        if (PublishGate::instance()->hasStages($type)) {
+            return ApprovalRunService::getInstance()->state($type, $id, $userId)['can_approve'] ?? false;
+        }
         $row = $this->loadContent($type, $id);
         if ($row === null) {
             return false;
@@ -506,11 +544,18 @@ final class ContentWorkflow
             }
         }
         $action = self::transitionAction($from, $to, $authorId > 0 && $authorId === $userId);
+        $staged = ApprovalStages::isActive($type);
         if ($action === null) {
+            if ($staged && $from === ContentStatus::PENDING && $from !== $to) {
+                // Etwa in den Papierkorb.
+                ApprovalRunService::getInstance()->close($type, $id, $locale, ApprovalRunService::WITHDRAWN, $userId);
+            }
+
             return null;
         }
         $submitterId = $action === self::ACTION_SUBMITTED ? $userId : $this->lastSubmission($type, $id, $locale)['user_id'];
         $this->addEvent($type, $id, $action, $from, $to, $userId, $comment, $locale);
+        $deciders = $staged ? $this->trackRun($type, $id, $locale, $action, $userId, $comment) : null;
 
         $hook = match ($action) {
             self::ACTION_SUBMITTED => 'cms_content_submitted',
@@ -523,18 +568,56 @@ final class ContentWorkflow
         if ($hook !== '') {
             Hooks::doAction($hook, $type, $id, $userId, $comment);
         }
-        $this->notify($action, $type, $id, (string) ($row->title ?? ''), $userId, $authorId, $submitterId, $comment);
+        $this->notify($action, $type, $id, (string) ($row->title ?? ''), $userId, $authorId, $submitterId, $comment, null, $deciders);
 
         return $action;
     }
 
     /**
-     * Freigeben: `pending` → `published` (ein künftiges Datum bleibt erhalten, sonst jetzt).
+     * Durchlauf der mehrstufigen Freigabe zum Schritt beginnen oder beenden (4.5.1).
      *
-     * @return array{success: bool, error?: string, message?: string}
+     * @return list<int>|null Konten, die von einer Einreichung oder einem Rückzug erfahren; null: die üblichen
      */
-    public function approve(string $type, int $id, int $userId, string $comment = '', ?callable $can = null): array
+    private function trackRun(string $type, int $id, string $locale, string $action, int $userId, string $comment): ?array
     {
+        $runs = ApprovalRunService::getInstance();
+        try {
+            if ($action === self::ACTION_SUBMITTED) {
+                $subject = $runs->subject($type, $id, $locale);
+                if ($subject !== null) {
+                    $runs->start($subject, $userId);
+                }
+
+                return $runs->waitingFor($type, $id, $locale, $subject);
+            }
+            $deciders = $action === self::ACTION_WITHDRAWN ? $runs->waitingFor($type, $id, $locale) : null;
+            $runs->close($type, $id, $locale, match ($action) {
+                self::ACTION_APPROVED => ApprovalRunService::PUBLISHED,
+                self::ACTION_RETURNED => ApprovalRunService::RETURNED,
+                default => ApprovalRunService::WITHDRAWN,
+            }, $userId, $comment);
+
+            return $deciders;
+        } catch (\Throwable $e) {
+            // Der Status steht schon. Fehlt der Durchlauf, beginnt die nächste Entscheidung bei Stufe 1.
+            $this->logWarning('Durchlauf der Freigabe konnte nicht geschrieben werden.', $e);
+
+            return null;
+        }
+    }
+
+    /**
+     * Freigeben: `pending` → `published` (ein künftiges Datum bleibt erhalten, sonst jetzt). Mit Freigabestufen gibt das die laufende frei;
+     * erst die letzte veröffentlicht.
+     *
+     * @param string $approvalVersion Stand, den die prüfende Person vor sich hatte (`ApprovalRunService::state()`), Pflicht bei Freigabestufen (4.5.1)
+     * @return array{success: bool, error?: string, message?: string, published?: bool}
+     */
+    public function approve(string $type, int $id, int $userId, string $comment = '', ?callable $can = null, string $approvalVersion = ''): array
+    {
+        if (PublishGate::instance()->hasStages($type)) {
+            return ApprovalRunService::getInstance()->approve($type, $id, $userId, $approvalVersion, $comment, '', $can !== null ? $can(...) : null);
+        }
         $row = $this->loadContent($type, $id);
         if ($row === null) {
             return ['success' => false, 'error' => 'Der Inhalt existiert nicht mehr.'];
@@ -547,15 +630,59 @@ final class ContentWorkflow
                 ? 'Eigene oder selbst eingereichte Inhalte muss eine zweite Person freigeben.'
                 : 'Ihnen fehlt das Recht zum Veröffentlichen.'];
         }
+
+        $held = ReleaseService::isUsed() ? ReleaseService::getInstance()->refusal($type, $id) : null;
+        if ($held !== null) {
+            return ['success' => false, 'error' => $held];
+        }
+
+        return $this->publishBlocked($type, $id, $row->published_at ?? null) ?? $this->publishPending($type, $id, $userId, $comment, $row);
+    }
+
+    /**
+     * Was eine Freigabe verhindert, obwohl das Konto sie erteilen dürfte: ein leeres Pflichtfeld oder ein abgelaufenes Ablaufdatum.
+     *
+     * @internal
+     * @return array{success: false, error: string, incomplete?: string}|null
+     */
+    public function publishBlocked(string $type, int $id, ?string $publishedAt): ?array
+    {
         $incomplete = $this->requiredFieldError($type, $id);
         if ($incomplete !== null) {
             return $incomplete;
         }
-        $expired = $this->expiryError($type, $id, $row->published_at ?? null);
-        if ($expired !== null) {
-            return ['success' => false, 'error' => 'Nicht freigegeben: ' . $expired];
-        }
+        $expired = $this->expiryError($type, $id, $publishedAt);
 
+        return $expired !== null ? ['success' => false, 'error' => 'Nicht freigegeben: ' . $expired] : null;
+    }
+
+    /**
+     * Nach der letzten Freigabestufe veröffentlichen (4.5.1).
+     *
+     * @internal ApprovalRunService hat unter der Speichersperre geprüft, dass alle Stufen für genau diesen Stand frei sind.
+     * @return array{success: bool, error?: string, message?: string}
+     */
+    public function publishApproved(string $type, int $id, int $userId, string $comment = ''): array
+    {
+        $row = $this->loadContent($type, $id);
+
+        return $row !== null ? $this->publishPending($type, $id, $userId, $comment, $row) : ['success' => false, 'error' => 'Der Inhalt existiert nicht mehr.'];
+    }
+
+    /**
+     * Folgeaktionen eines Statuswechsels, den ein Release-Paket geschrieben hat: Verlauf, Hooks und Mitteilung (4.5.1).
+     *
+     * @internal für ReleaseStatusContent, nach dem Commit
+     */
+    public function announceStatus(string $type, int $id, string $from, string $to, int $userId, string $comment = ''): void
+    {
+        $this->recordTransition($type, $id, $from, $to, $userId, $comment);
+        $this->runSaveHook($type, $id, $to);
+    }
+
+    /** @return array{success: bool, error?: string, message?: string} */
+    private function publishPending(string $type, int $id, int $userId, string $comment, object $row): array
+    {
         $table = $this->prefix . self::types()[$type]['table'];
         $now = $this->now();
         $statement = $this->db->execute(
@@ -583,6 +710,9 @@ final class ContentWorkflow
      */
     public function returnToAuthor(string $type, int $id, int $userId, string $comment, ?callable $can = null): array
     {
+        if (PublishGate::instance()->hasStages($type)) {
+            return ApprovalRunService::getInstance()->returnToAuthor($type, $id, $userId, $comment);
+        }
         $comment = self::cleanComment($comment);
         if ($comment === '') {
             return ['success' => false, 'error' => 'Bitte eine Begründung für die Rückgabe angeben.'];
@@ -598,6 +728,17 @@ final class ContentWorkflow
             return ['success' => false, 'error' => 'Zurückgeben darf nur, wer den Inhalt auch freigeben dürfte.'];
         }
 
+        return $this->endReview($type, $id, $userId, $comment);
+    }
+
+    /**
+     * Eingereichten Inhalt wieder zum Entwurf machen.
+     *
+     * @internal Recht und Begründung hat der Aufrufer geprüft.
+     * @return array{success: bool, error?: string, message?: string}
+     */
+    public function endReview(string $type, int $id, int $userId, string $comment): array
+    {
         $table = $this->prefix . self::types()[$type]['table'];
         $statement = $this->db->execute(
             "UPDATE {$table} SET status = ?, updated_at = ? WHERE id = ? AND status = ?",
@@ -669,7 +810,7 @@ final class ContentWorkflow
      * Schritt einer Arbeitsfassung (4.5.0) im Verlauf festhalten; der Status des Inhalts bleibt gleich, deshalb ohne die Hooks oben.
      *
      * @param string $locale Sprachfassung; leer für Deutsch, Englisch und gemeinsame Angaben
-     * @param array{title: string, edit_url: string, submitter_id: int, editors: list<int>}|null $notice Angaben für die Mitteilung an die Beteiligten; null: keine
+     * @param array{title: string, edit_url: string, submitter_id: int, editors: list<int>, deciders?: list<int>}|null $notice Angaben für die Mitteilung an die Beteiligten; null: keine
      */
     public function recordDraftEvent(string $type, int $id, string $action, int $userId, string $comment = '', string $locale = '', ?array $notice = null): void
     {
@@ -680,7 +821,7 @@ final class ContentWorkflow
         $status = (string) ($row->status ?? '');
         $this->addEvent($type, $id, $action, $status, $status, $userId, $comment, $locale);
         if ($notice !== null) {
-            $this->notify($action, $type, $id, $notice['title'], $userId, (int) ($row->author_id ?? 0), $notice['submitter_id'], $comment, ['locale' => $locale] + $notice);
+            $this->notify($action, $type, $id, $notice['title'], $userId, (int) ($row->author_id ?? 0), $notice['submitter_id'], $comment, ['locale' => $locale] + $notice, $notice['deciders'] ?? null);
         }
     }
 
@@ -738,6 +879,7 @@ final class ContentWorkflow
             self::ACTION_DRAFT_SUBMITTED, self::ACTION_DRAFT_APPROVED, self::ACTION_DRAFT_RETURNED, self::ACTION_DRAFT_WITHDRAWN => ContentDraftService::text('action.' . substr($action, 6)),
             self::ACTION_DRAFT_PUBLISHED => 'Arbeitsfassung veröffentlicht',
             self::ACTION_DRAFT_DISCARDED => 'Arbeitsfassung verworfen',
+            self::ACTION_EDITED, self::ACTION_STAGE_APPROVED, self::ACTION_RESTARTED, self::ACTION_EMERGENCY => ApprovalStages::text('action_' . $action),
             default => $action,
         };
     }
@@ -755,6 +897,10 @@ final class ContentWorkflow
         $items = [];
         foreach (array_keys(self::types()) as $type) {
             if ($onlyType !== '' && $onlyType !== $type) {
+                continue;
+            }
+            if ($reviewerId > 0 && PublishGate::instance()->hasStages($type)) {
+                array_push($items, ...$this->stagedItems($type, $reviewerId));
                 continue;
             }
             foreach ($this->pendingRows($type)['rows'] as $item) {
@@ -789,6 +935,11 @@ final class ContentWorkflow
             if ($onlyType !== '' && $onlyType !== $type) {
                 continue;
             }
+            if ($reviewerId > 0 && PublishGate::instance()->hasStages($type)) {
+                // Eine Stufe entscheidet auch, wer nicht veröffentlichen darf.
+                $total += count($this->stagedItems($type, $reviewerId));
+                continue;
+            }
             if ($reviewerId > 0 && !self::canPublishWith($type, $reviewerId, 0, $can, false)) {
                 continue;
             }
@@ -806,6 +957,35 @@ final class ContentWorkflow
         }
 
         return $total;
+    }
+
+    /**
+     * Was bei einem Typ mit Freigabestufen auf dieses Konto wartet (4.5.1).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function stagedItems(string $type, int $reviewerId): array
+    {
+        $memo = $this->staged[$type][$reviewerId] ?? null;
+        if ($memo === null || time() - $memo['at'] > self::PENDING_MEMO_SECONDS) {
+            $waiting = array_map(static fn (array $item): array => $item + ['draft' => false, 'locale' => '', 'involved' => self::involvedIn($item)], $this->pendingRows($type)['rows']);
+            $drafts = array_values(array_filter($this->pendingDrafts(), static fn (array $item): bool => $item['type'] === $type));
+            try {
+                $items = ApprovalInbox::getInstance()->waitingFor($type, $reviewerId, [...$waiting, ...$drafts]);
+            } catch (\Throwable $e) {
+                $this->logWarning('Offene Freigabestufen konnten nicht gelesen werden.', $e);
+                $items = [];
+            }
+            $this->staged[$type][$reviewerId] = $memo = ['items' => $items, 'at' => time()];
+        }
+
+        return $memo['items'];
+    }
+
+    /** @param array{author_id: int, submitted_by: int} $item @return list<int> */
+    private static function involvedIn(array $item): array
+    {
+        return array_values(array_filter([$item['author_id'], $item['submitted_by']]));
     }
 
     /**
@@ -1005,6 +1185,7 @@ final class ContentWorkflow
         $this->pendingMemo = [];
         $this->pendingDrafts = null;
         $this->pendingDraftCounts = [];
+        $this->staged = [];
     }
 
     // ── Vorschau-Links ──────────────────────────────────────────────────────────────────────────────────────────
@@ -1304,6 +1485,12 @@ final class ContentWorkflow
         return $result;
     }
 
+    /** @internal Letzte Einreichung des Inhalts selbst (4.5.1). @return array{user_id: int, created_at: string} */
+    public function submission(string $type, int $id): array
+    {
+        return $this->lastSubmission($type, $id);
+    }
+
     /** Wer hat den Inhalt zuletzt zur Prüfung eingereicht? 0 = nie eingereicht. */
     public function lastSubmitterId(string $type, int $id): int
     {
@@ -1325,8 +1512,11 @@ final class ContentWorkflow
         }
     }
 
-    /** @param array{locale: string, edit_url: string, editors: list<int>}|null $draft Angaben zur Arbeitsfassung, wenn der Schritt ihr gilt */
-    private function notify(string $action, string $type, int $id, string $title, int $actorId, int $authorId, int $submitterId, string $comment, ?array $draft = null): void
+    /**
+     * @param array{locale: string, edit_url: string, editors: list<int>}|null $draft Angaben zur Arbeitsfassung, wenn der Schritt ihr gilt
+     * @param list<int>|null $deciders Empfänger statt aller mit Freigaberecht, bei Freigabestufen die der laufenden (4.5.1)
+     */
+    private function notify(string $action, string $type, int $id, string $title, int $actorId, int $authorId, int $submitterId, string $comment, ?array $draft = null, ?array $deciders = null): void
     {
         $action = $draft !== null ? substr($action, 6) : $action;
         if (!in_array($action, [self::ACTION_SUBMITTED, self::ACTION_APPROVED, self::ACTION_RETURNED, self::ACTION_WITHDRAWN], true)) {
@@ -1344,6 +1534,7 @@ final class ContentWorkflow
                 // Freigeben könnten nur Beteiligte: Wer das Recht hat, veröffentlicht die Änderung dann selbst und muss davon wissen.
                 $ids = array_values(array_diff(self::recipientIds($action, $type, $users, $this->roleCan, $actorId, 0, 0), [$actorId]));
             }
+            $ids = $deciders !== null ? array_values(array_diff($deciders, [$actorId])) : $ids;
             if ($ids === []) {
                 return;
             }
@@ -1378,6 +1569,29 @@ final class ContentWorkflow
     }
 
     /**
+     * Mitteilung und Mail zu einem Schritt der mehrstufigen Freigabe (4.5.1). Nur Titel, Stand und Link, nie Inhalte.
+     *
+     * @internal
+     * @param list<int> $userIds
+     */
+    public function sendNotice(array $userIds, string $subject, string $message, string $url): void
+    {
+        if ($userIds === []) {
+            return;
+        }
+        try {
+            $recipients = $this->db->get_results(
+                "SELECT id, role, email, display_name, username FROM {$this->prefix}users WHERE status = 'active' AND id IN (" . implode(',', array_map(intval(...), $userIds)) . ')'
+            ) ?: [];
+            if ($recipients !== []) {
+                ($this->notifier)($recipients, $subject, $message, $url);
+            }
+        } catch (\Throwable $e) {
+            $this->logWarning('Benachrichtigung zum Freigabe-Ablauf fehlgeschlagen.', $e);
+        }
+    }
+
+    /**
      * Gibt es ein aktives Konto mit Freigaberecht außer den genannten?
      *
      * @param list<int> $involved
@@ -1399,8 +1613,10 @@ final class ContentWorkflow
         $siteUrl = defined('SITE_URL') ? rtrim((string) SITE_URL, '/') : '';
         foreach ($recipients as $recipient) {
             $userId = (int) ($recipient->id ?? 0);
+            // Prüfende ohne Adminrolle kommen nicht in den Editor, sie entscheiden auf der Arbeitsseite (4.5.1).
+            $link = ContentReviews::urlFor((string) ($recipient->role ?? ''), $url);
             try {
-                \CMS\Services\NotificationService::getInstance()->create($userId, 'system', $subject, $message, $url);
+                \CMS\Services\NotificationService::getInstance()->create($userId, 'system', $subject, $message, $link);
             } catch (\Throwable) {
             }
             $email = trim((string) ($recipient->email ?? ''));
@@ -1411,7 +1627,7 @@ final class ContentWorkflow
                 \CMS\Services\MailQueueService::getInstance()->enqueuePlain(
                     $email,
                     $subject,
-                    $message . "\n\nZum Inhalt: " . $siteUrl . $url,
+                    $message . "\n\nZum Inhalt: " . $siteUrl . $link,
                     [],
                     null,
                     'content_workflow'

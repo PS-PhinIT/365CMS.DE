@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Sicherheits-Audit
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/security-audit` | **Capability:** `manage_settings` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -24,7 +24,7 @@
 | Content-Security-Policy | CSP-Header gesetzt |
 | Trusted Types | CSP-Direktive für Trusted Types |
 | Strict-Transport-Security | HSTS gemäß `CMS_HSTS_MODE` / `CMS_HSTS_MAX_AGE` |
-| `.htaccess`-Sicherheits-Fallback | Schutzregeln im Webroot (max. 128 KB gelesen) |
+| `.htaccess`-Sicherheits-Fallback | Schutzregeln im Webroot (max. 128 KB gelesen); seit 4.5.1 Warnung, wenn LiteSpeed eine `.htaccess` mit `setifempty` ohne eigenen Abschnitt auswertet |
 | Letztes Backup | Jüngstes **vollständiges** lokales Backup im Backup-Verzeichnis (`backups/` bzw. `CMS_BACKUP_PATH`; Voll- und Datenbank-Backups mit Manifest, ältere Einzel-Dumps `database_*.sql[.gz]`): bis 7 Tage OK, bis 30 Tage Warnung, älter oder keines kritisch. Unvollständige Backups werden genannt, zählen aber nicht. Externe Hoster-Backups erkennt die Prüfung nicht |
 | Backup-Speicherort & Verschlüsselung | Warnung, wenn Backups unverschlüsselt im Webroot liegen (nur `.htaccess`-Schutz, nginx/IIS ignorieren ihn), wenn die Verschlüsselung ohne echten Schlüssel läuft (Platzhalter in `config/app.php`), wenn bei aktiver Verschlüsselung ältere Backups unverschlüsselt im Webroot liegen oder nach dem Umstellen auf `CMS_BACKUP_PATH` noch Alt-Backups in `CMS/backups/` liegen; seit 4.3.3 auch, wenn im CMS-Verzeichnis Arbeitsverzeichnisse einer abgebrochenen Datei-Wiederherstellung liegen (alte Staging-Verzeichnisse, Rückfall-Verzeichnisse mit Inhalt); ist das Verzeichnis nicht nutzbar, ebenfalls Warnung. OK bei Speicherort außerhalb des Webroots oder verschlüsselten Backups (mit Hinweis, den Schlüssel getrennt zu sichern). Details: [../system-settings/BACKUP.md](../system-settings/BACKUP.md) |
 | Gespeicherte Geheimnisse und Schlüsselring | Seit 4.3.4. Zählt die verschlüsselten Werte in der Datenbank (Einstellungen, TOTP-Secrets, Webhook-Geheimnisse) je Schlüssel-ID (`Security\StoredSecretKeyReport`, nur lesend). Warnung, solange Werte noch auf einem früheren Schlüssel liegen (`CMS_ENCRYPTION_KEYS_PREVIOUS` bzw. `AUTH_KEY`/`SECURE_AUTH_KEY` dann nicht ändern; die Umschlüsselung läuft beim nächsten Seitenaufruf); kritisch, wenn Werte einen Schlüssel brauchen, der nicht mehr konfiguriert ist; seit 4.3.6 ebenfalls kritisch (und damit auch im Systemstatus), wenn kein sicherer Schlüssel konfiguriert ist (kein `CMS_ENCRYPTION_KEY`, `AUTH_KEY`/`SECURE_AUTH_KEY` leer oder Platzhalter der Vorlage): Dann werden keine neuen Geheimnisse gespeichert; OK, wenn alles auf dem aktuellen Schlüssel liegt, mit dem Hinweis, dass PREVIOUS geleert werden kann, ältere verschlüsselte Backups den alten Schlüssel aber weiter brauchen. Ablauf: [../../core/SECURITY.md](../../core/SECURITY.md) |

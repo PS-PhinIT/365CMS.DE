@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Services\Community\Repository\CategoryRepository;
 use CMS\Services\Community\Repository\ForumRepository;
 use CMS\Services\Community\Repository\TopicRepository;
@@ -54,7 +55,7 @@ final class CommunityAdminModule
     public const MAX_FORUM_DEPTH = 3;
 
     /** Aktionen, die `community.manage` verlangen (die Einstiegslogik prüft das je POST). */
-    public const MANAGE_ACTIONS = ['save_settings', 'save_rank', 'delete_rank', 'save_category', 'save_forum', 'move', 'reorder', 'delete_category', 'delete_forum', 'save_permissions', 'export_download', 'export_delete', 'dismiss_recount_hint'];
+    public const MANAGE_ACTIONS = ['save_settings', 'save_rank', 'delete_rank', 'bulk_ranks', 'save_category', 'save_forum', 'move', 'reorder', 'delete_category', 'delete_forum', 'save_permissions', 'export_download', 'export_delete', 'dismiss_recount_hint'];
 
     /** Zeitangaben der Sperre: Auswahl in Tagen (0 = dauerhaft, nur mit `community.ban`, der Dienst prüft das). */
     public const BAN_DAYS = [1, 3, 7, 14, 30, 90, 365, 0];
@@ -113,7 +114,7 @@ final class CommunityAdminModule
             'log' => $this->logData($userId, $query),
             'structure' => $this->structureData(),
             'permissions' => $this->permissionsData($query),
-            'ranks' => ['ranks' => RankService::instance()->all()],
+            'ranks' => ['ranks' => RankService::instance()->all(), 'bulk' => self::bulkAction('ranks')],
             'settings' => $this->settingsData(),
             default => $this->overviewData($userId),
         };
@@ -169,7 +170,7 @@ final class CommunityAdminModule
         $cursor = is_string($query['cursor'] ?? null) ? $query['cursor'] : null;
         $result = ModerationService::instance()->queue($userId, $cursor, self::PER_PAGE);
 
-        return ['result' => $result, 'forums' => $this->forumNames()];
+        return ['result' => $result, 'forums' => $this->forumNames(), 'bulk' => self::bulkAction('queue')];
     }
 
     /** @return array<string, mixed> */
@@ -220,7 +221,7 @@ final class CommunityAdminModule
     {
         $cursor = is_string($query['cursor'] ?? null) ? $query['cursor'] : null;
 
-        return ['result' => BanService::instance()->listActive($userId, $cursor, self::PER_PAGE), 'ban_days' => self::BAN_DAYS, 'scopes' => BanService::SCOPES];
+        return ['result' => BanService::instance()->listActive($userId, $cursor, self::PER_PAGE), 'ban_days' => self::BAN_DAYS, 'scopes' => BanService::SCOPES, 'bulk' => self::bulkAction('sanctions')];
     }
 
     /** @return array<string, mixed> */
@@ -285,6 +286,7 @@ final class CommunityAdminModule
             'ban' => $this->ban($post, $userId, $reason),
             'lift_ban' => $this->outcome(BanService::instance()->lift($userId, (int) ($post['id'] ?? 0), $reason), I18n::t('community.admin.msg.ban_lifted')),
             'bulk' => $this->bulk($post, $userId, $reason),
+            'bulk_queue', 'bulk_sanctions', 'bulk_ranks' => $this->bulkEntries(substr($action, strlen('bulk_')), $post, $userId),
             'save_rank' => $this->saveRank($post, $userId),
             'delete_rank' => $this->outcome(RankService::instance()->delete($userId, (int) ($post['id'] ?? 0)), I18n::t('community.admin.msg.rank_deleted')),
             'save_settings' => $this->saveSettings($post),
@@ -412,6 +414,41 @@ final class CommunityAdminModule
         ];
     }
 
+    /**
+     * 4.5.1: Mehrfachauswahl für Freigaben, Sperren und Ränge. Ablehnen bleibt einzeln: Jeder Beitrag braucht dort seinen Grund.
+     */
+    public static function bulkAction(string $section): BulkAction
+    {
+        $pair = static fn (string $key): array => [I18n::t('community.admin.bulk.' . $key . '_one'), I18n::t('community.admin.bulk.' . $key . '_many')];
+
+        return new BulkAction('community' . ucfirst($section) . 'Bulk', match ($section) {
+            'queue' => ['approve' => ['label' => I18n::t('community.admin.common.approve'), 'done' => $pair('approved')]],
+            'sanctions' => ['lift' => ['label' => I18n::t('community.admin.sanctions.lift'), 'done' => $pair('lifted')]],
+            'ranks' => ['delete' => [
+                'label' => I18n::t('community.admin.common.delete'), 'done' => $pair('ranks_deleted'), 'danger' => true,
+                'question' => $pair('ranks_question'), 'warning' => I18n::t('community.admin.bulk.ranks_warning'),
+            ]],
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private function bulkEntries(string $section, array $post, int $userId): array
+    {
+        $single = ['queue' => 'approve_post', 'sanctions' => 'lift_ban', 'ranks' => 'delete_rank'][$section];
+        $ranks = $section === 'ranks' ? array_column(RankService::instance()->all(), 'title', 'id') : [];
+        $db = Database::instance();
+
+        return self::bulkAction($section)->handle($post, fn (string $id): array => $this->handlePost(['action' => $single, 'id' => $id], $userId), [
+            'name' => static fn (string $id): string => match ($section) {
+                'queue' => I18n::t('community.admin.common.post') . ' #' . $id,
+                'sanctions' => I18n::t('community.admin.common.member_id', ['id' => (int) $db->get_var("SELECT user_id FROM {$db->getPrefix()}community_bans WHERE id = ?", [(int) $id])]),
+                'ranks' => (string) ($ranks[(int) $id] ?? ''),
+            },
+        ]);
+    }
 
     // ── Struktur ────────────────────────────────────────────────────────────────────────────────────────────────
 

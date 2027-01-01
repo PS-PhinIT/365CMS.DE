@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Bestellungen & Zuweisung
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/orders` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_orders`
 
 ## English (summary)
@@ -75,6 +75,8 @@ Schlägt nur das nachträgliche Setzen der endgültigen Nummer fehl, bleibt die 
 | `update_status` | `id`, `status` | Bestellstatus ändern. Seit 4.3.3 hält ein manuelles „bezahlt“ (etwa nach Überweisung) einmalig die Zahlungszeit `paid_at` fest (Ortszeit); ein bereits gesetztes `paid_at` bleibt. Fehlt es bei einer älteren bezahlten Bestellung, trägt der Wechsel weg von „bezahlt“ das Bestelldatum ein (seit 4.4.6). Erstattungen und die Vorlage für Folgebestellungen ordnen nach dieser Zeit (siehe [PAYMENTS.md](PAYMENTS.md)). „Erstattet“ und „storniert“ ändern nur die Bestellung; seit 4.4.6 nennt die Meldung, was offen bleibt (Rechnung stornieren, Abo beenden, Betrag beim Anbieter erstatten). Meldet der Anbieter danach die Erstattung, holt das CMS Stornorechnung und Abo-Ende selbst nach |
 | `delete` | `id` | Bestellung löschen; abgelehnt, solange eine gültige Rechnung dazu besteht (seit 4.4.4) oder der Checkout beim Anbieter noch bezahlt werden kann (seit 4.4.6): bis der Anbieter ihn als abgelaufen oder gescheitert meldet, längstens 14 Tage nach der Bestellung. Bis dahin stornieren statt löschen |
 | `end_subscription` | `id` der Zuweisung | Abo sofort beenden, auch die wiederkehrende Zahlung beim Anbieter. Scheitert das dort, bleibt das Abo aktiv (seit 4.4.4) |
+
+Seit 4.5.1 setzt `bulk` mehrere Bestellungen auf „Storniert“ oder „Fehlgeschlagen“ ([Mehrfachauswahl](../BULK-ACTIONS.md)). Bezahlte Bestellungen sind gesperrt, weil danach Schritte offen sein können. Zahlung, Erstattung und Löschen gehen nur einzeln.
 
 ### Export
 

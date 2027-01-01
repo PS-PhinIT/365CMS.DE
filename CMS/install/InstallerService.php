@@ -977,7 +977,7 @@ PHP;
             'auth_key' => $existing['auth_key'] ?? '',
             'secure_auth_key' => $existing['secure_auth_key'] ?? '',
             'nonce_key' => $existing['nonce_key'] ?? '',
-            'site_name' => $updates['site_name'] ?? $existing['site_name'] ?? 'IT Expert Network',
+            'site_name' => $updates['site_name'] ?? $existing['site_name'] ?? '',
             'site_url' => $updates['site_url'] ?? $existing['site_url'] ?? '',
             'admin_email' => $updates['admin_email'] ?? $existing['admin_email'] ?? '',
         ]);
@@ -1075,7 +1075,7 @@ PHP;
             'auth_key' => '',
             'secure_auth_key' => '',
             'nonce_key' => '',
-            'site_name' => 'IT Expert Network',
+            'site_name' => '',
             'site_url' => '',
             'admin_email' => '',
             'default_theme' => 'cms-default',
@@ -1422,7 +1422,7 @@ PHP;
 
             $settings = [
                 ['site_title', $siteName],
-                ['site_tagline', 'Content Management System'],
+                ['site_tagline', ''],
                 ['site_name', $siteName],
                 ['admin_email', $adminEmail],
                 ['installed_cms_version', $this->getCmsVersion()],
@@ -1470,97 +1470,25 @@ PHP;
         }
     }
 
+    /** Abschnitte der Landingpage anlegen: leer bis auf die Schalter. Was leer ist, gibt die Website mit ihrem Standard aus. */
     public function initializeLandingPageData(PDO $pdo, string $prefix = 'cms_'): bool
     {
         try {
-            $headerData = json_encode([
-                'title' => '365CMS – modernes CMS für Inhalte, Portale und Mitgliederbereiche',
-                'subtitle' => 'Landing Pages, Redaktion, Plugins, Member Area und Design Editor in einem System',
-                'badge_text' => $this->getCmsVersion(),
-                'description' => '365CMS vereint Content-Management, Design-Anpassung, Mitgliederfunktionen, System-Mails und modulare Business-Features in einer flexiblen Plattform für professionelle Websites und Portale.',
-                'github_url' => 'https://github.com/PS-easyIT/WordPress-365network',
-                'gitlab_url' => '',
-                'version' => $this->getCmsVersion(),
-                'logo' => '',
-                'colors' => [
-                    'hero_gradient_start' => '#1e293b',
-                    'hero_gradient_end' => '#0f172a',
-                    'hero_border' => '#3b82f6',
-                    'hero_text' => '#ffffff',
-                    'features_bg' => '#f8fafc',
-                    'feature_card_bg' => '#ffffff',
-                    'feature_card_hover' => '#3b82f6',
-                    'primary_button' => '#3b82f6',
-                ],
-            ]);
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('header', ?, 0, NOW(), NOW())");
-            $stmt->execute([$headerData]);
-
-            $features = [
-                ['icon' => '🧩', 'title' => 'Seiten, Beiträge & Landing Pages', 'description' => 'Verwalte klassische Seiten, Blogbeiträge, Hero-Bereiche und eigenständige Landing Pages in einem durchgängigen Workflow.'],
-                ['icon' => '🧱', 'title' => 'Editor.js & Content-Blöcke', 'description' => 'Nutze strukturierte Inhalte mit modernen Blöcken wie Medien+Text, Galerien, Tabellen, Accordions und weiteren Editor.js-Tools.'],
-                ['icon' => '🎨', 'title' => 'Theme-Customizer & Design', 'description' => 'Passe Farben, Layouts, Header, Footer, Kartenstile und Theme-Bereiche ohne Code direkt im Admin an.'],
-                ['icon' => '🖼️', 'title' => 'Medienbibliothek & Uploads', 'description' => 'Organisiere Bilder, Dateien, WebP-Assets und Uploads zentral mit komfortabler Bibliothek und Picker-Workflows.'],
-                ['icon' => '🔌', 'title' => 'Plugin-Ökosystem', 'description' => 'Erweitere 365CMS flexibel um Unternehmen, Events, Experten, Jobs, Feeds, Formulare und weitere Business-Module.'],
-                ['icon' => '👤', 'title' => 'Mitgliederbereich', 'description' => 'Biete Dashboard, Profile, Favoriten, Benachrichtigungen und persönliche Bereiche für registrierte Nutzer direkt im System an.'],
-                ['icon' => '🔐', 'title' => 'Rollen, Passkeys & 2FA', 'description' => 'Arbeite mit granularen Rechten, sicherer Authentifizierung, Passkeys, TOTP und zusätzlicher Zugriffshärtung.'],
-                ['icon' => '🌐', 'title' => 'SEO, Sitemap & IndexNow', 'description' => 'Steuere Meta-Daten, Redirects, Sitemaps, technische SEO-Prüfungen und IndexNow direkt im Core.'],
-                ['icon' => '🔎', 'title' => 'Suche & Indizierung', 'description' => 'Nutze Volltextsuche, TNTSearch-Indizes und aktualisierte Suchdaten für Seiten, Beiträge und mehrsprachige Inhalte.'],
-                ['icon' => '✉️', 'title' => 'Mail Queue & Zustellung', 'description' => 'Versende System- und Projektmails zuverlässig über Queue, SMTP, MIME sowie moderne OAuth- und Retry-Pfade.'],
-                ['icon' => '📣', 'title' => 'Formulare, Leads & Kontakt', 'description' => 'Bündele Kontaktanfragen, Newsletter-Workflows, Lead-Erfassung und automatische Benachrichtigungen an einer Stelle.'],
-                ['icon' => '⚙️', 'title' => 'Cron Runner & Automationen', 'description' => 'Starte Cron-Aufgaben, Worker und geplante Prozesse direkt aus dem Admin oder automatisiert im Hintergrund.'],
-                ['icon' => '🚀', 'title' => 'Performance & Cache', 'description' => 'Verbessere Auslieferung, Assets, Medien, Cache-Verhalten und Reaktionszeiten für schnelle Frontends.'],
-                ['icon' => '📊', 'title' => 'Monitoring & Health Checks', 'description' => 'Überwache Cron, Antwortzeiten, Speicher, Disk-Usage, Health-Checks und Systemzustände direkt im Dashboard.'],
-                ['icon' => '♻️', 'title' => 'Updates & Backups', 'description' => 'Halte Core, Themes und Plugins aktuell und kombiniere das mit Backup- und Wiederherstellungsprozessen.'],
-                ['icon' => '🧾', 'title' => 'DSGVO & Legal Sites', 'description' => 'Pflege Datenschutz- und Rechtsseiten, Consent, Datenexporte sowie Löschprozesse systemweit nachvollziehbar.'],
-                ['icon' => '🧭', 'title' => 'Menüs, Redirects & Navigation', 'description' => 'Verwalte Menüpositionen, slugbasierte Links, Weiterleitungen und Navigationsstrukturen zentral im Admin.'],
-                ['icon' => '🧠', 'title' => 'Themes, Hooks & APIs', 'description' => 'Setze auf Customizer, Hooks, Services und dokumentierte Erweiterungspunkte für individuelle 365CMS-Lösungen.'],
+            $sections = [
+                'header' => [0, []],
+                'content' => [50, []],
+                'design' => [90, []],
+                'footer' => [99, ['show_footer' => true]],
+                'settings' => [100, ['show_header' => true, 'show_content' => true, 'show_footer_section' => true, 'landing_slug' => '', 'maintenance_mode' => false]],
             ];
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('feature', ?, ?, NOW(), NOW())");
-            foreach ($features as $index => $feature) {
-                $stmt->execute([json_encode($feature), $index + 1]);
+            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())");
+            foreach ($sections as $type => [$sortOrder, $data]) {
+                $stmt->execute([$type, json_encode($data), $sortOrder]);
             }
 
-            $contentData = json_encode(['content_type' => 'features', 'content_text' => '', 'posts_count' => 5]);
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('content', ?, 50, NOW(), NOW())");
-            $stmt->execute([$contentData]);
-
-            $footerData = json_encode([
-                'content' => '<p><strong>365CMS</strong> verbindet Content-Management, Design Editor, Mitgliederbereich und modulare Business-Features in einer modernen Plattform.</p><p>Ideal für Unternehmensseiten, Portale, Netzwerke, Events und redaktionelle Websites mit Wachstumspotenzial.</p>',
-                'button_text' => 'Zum Login',
-                'button_url' => '/cms-login',
-                'copyright' => '&copy; ' . date('Y') . ' 365CMS',
-                'show_footer' => true,
-            ]);
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('footer', ?, 99, NOW(), NOW())");
-            $stmt->execute([$footerData]);
-
-            $designData = json_encode([
-                'card_border_radius' => 18,
-                'button_border_radius' => 12,
-                'card_icon_layout' => 'top',
-                'card_border_color' => '#e2e8f0',
-                'card_border_width' => '1px',
-                'card_shadow' => 'md',
-                'feature_columns' => 'auto',
-                'hero_padding' => 'md',
-                'feature_padding' => 'md',
-                'footer_bg' => '#0f172a',
-                'footer_text_color' => '#cbd5e1',
-                'content_section_bg' => '#ffffff',
-            ]);
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('design', ?, 90, NOW(), NOW())");
-            $stmt->execute([$designData]);
-
-            $settingsData = json_encode([
-                'show_header' => true,
-                'show_content' => true,
-                'show_footer_section' => true,
-                'landing_slug' => '',
-                'maintenance_mode' => false,
-            ]);
-            $stmt = $pdo->prepare("INSERT INTO {$prefix}landing_sections (type, data, sort_order, created_at, updated_at) VALUES ('settings', ?, 100, NOW(), NOW())");
-            $stmt->execute([$settingsData]);
+            // Hier gibt es keine früheren Vorgaben; das Datenbank-Update braucht nicht danach zu suchen.
+            $pdo->prepare("INSERT IGNORE INTO {$prefix}settings (option_name, option_value, autoload) VALUES ('landing_legacy_removed', ?, 0)")
+                ->execute([date('Y-m-d H:i:s')]);
 
             return true;
         } catch (PDOException $e) {

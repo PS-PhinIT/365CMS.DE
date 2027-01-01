@@ -395,6 +395,12 @@ $fontManagerConfig = [
 
                     <h3 class="h4 font-manager-section-title">Aktive Schriften</h3>
                     <?php if (!empty($customFontRows)): ?>
+                        <?php
+                        $bulkBar = $data['bulk'];
+                        $bulkUrl = '/admin/font-manager';
+                        $bulkAll = '';
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                        ?>
                         <div class="list-group mb-4" data-font-manager-active-section>
                             <?php foreach ($customFontRows as $font): ?>
                                 <?php
@@ -406,6 +412,8 @@ $fontManagerConfig = [
                                 ?>
                                 <div class="list-group-item" data-font-search-item data-font-section="active" data-font-search-text="<?php echo htmlspecialchars($fontSearchText, ENT_QUOTES, 'UTF-8'); ?>">
                                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                        <div class="d-flex align-items-center gap-2">
+                                        <?php echo $bulkBar->checkbox((string) (int) ($font['id'] ?? 0), $fontName); ?>
                                         <div>
                                             <div class="fw-semibold"><?php echo htmlspecialchars($fontName, ENT_QUOTES, 'UTF-8'); ?></div>
                                             <div class="text-muted small">
@@ -418,6 +426,7 @@ $fontManagerConfig = [
                                                     · <?php echo htmlspecialchars((string) ($font['file_size_label'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
                                                 <?php endif; ?>
                                             </div>
+                                        </div>
                                         </div>
                                         <div class="d-flex flex-wrap gap-2">
                                         <?php if (!empty($font['refreshable'])): ?>

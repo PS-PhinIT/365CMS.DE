@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\AuditLogger;
 use CMS\Auth;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 
 final class OrdersDashboardData
@@ -466,6 +467,59 @@ class OrdersModule
                 'status' => $status,
             ]);
         }
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Bestellungen. Zahlungen, Erstattungen und Löschen gehen nur einzeln. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('ordersBulk', [
+            'cancelled' => [
+                'label' => 'Stornieren', 'done' => ['Eine Bestellung storniert.', '%d Bestellungen storniert.'], 'danger' => true,
+                'question' => ['Eine Bestellung stornieren?', '%d Bestellungen stornieren?'],
+                'warning' => 'Das ändert nur den Status. Bezahlte Bestellungen stornierst du einzeln, weil danach noch Schritte offen sein können.',
+            ],
+            'failed' => [
+                'label' => 'Als fehlgeschlagen markieren', 'done' => ['Eine Bestellung als fehlgeschlagen markiert.', '%d Bestellungen als fehlgeschlagen markiert.'],
+                'question' => ['Eine Bestellung als fehlgeschlagen markieren?', '%d Bestellungen als fehlgeschlagen markieren?'],
+                'warning' => 'Das ändert nur den Status der Bestellung.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        $orders = [];
+        $load = function (string $id) use (&$orders): ?array {
+            return $orders[$id] ??= $this->canAccess() ? $this->getOrderSnapshot((int) $id) : null;
+        };
+        $refusal = function (string $id, string $target) use ($load): string {
+            $status = (string) ($load($id)['status'] ?? '');
+
+            return match (true) {
+                $status === '' => '',
+                $status === 'paid' => 'Ist bezahlt. Ändere den Status einzeln in der Liste.',
+                $status === $target => 'Status ist schon gesetzt.',
+                !$this->canTransitionStatus($status, $target) => 'Dieser Statuswechsel ist nicht zulässig.',
+                default => '',
+            };
+        };
+
+        return self::bulkAction()->handle($post, function (string $id, string $action) use ($refusal): array {
+            $reason = $refusal($id, $action);
+
+            return $reason !== '' ? ['success' => false, 'error' => $reason] : $this->updateStatus((int) $id, $action)->toArray();
+        }, [
+            'name' => static fn (string $id): string => (string) ($load($id)['order_number'] ?? ''),
+            'preview' => static fn (array $ids, string $action): array => [
+                'columns' => ['Bestellung', 'Kunde'],
+                'rows' => array_map(static fn (string $id): array => [
+                    'id' => $id,
+                    'cells' => [(string) ($load($id)['order_number'] ?? '') ?: '#' . $id, (string) ($load($id)['customer_email'] ?? '')],
+                    'skip' => $load($id) === null ? 'Bestellung wurde nicht gefunden.' : $refusal($id, $action),
+                ], $ids),
+            ],
+        ]);
     }
 
     public function delete(int $id): OrdersActionResult

@@ -14,12 +14,17 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\CacheManager;
 use CMS\Database;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalSettings;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
 use CMS\Services\Content\Drafts\DraftFields;
 use CMS\Services\EditorJs\EditorDefaults;
 use CMS\Services\MailService;
 use CMS\Services\MarketplaceEndpoints;
+use CMS\Services\UserService;
 
 class SettingsModule
 {
@@ -113,7 +118,7 @@ class SettingsModule
         'setting_editor_type', EditorDefaults::SETTING, 'setting_page_default_status',
         'setting_post_default_status', 'setting_page_editor_width',
         'setting_post_editor_width', 'setting_post_permalink_structure',
-        'setting_post_permalink_custom', 'setting_content_review_second_person', PublishGate::SETTING_DRAFT_REQUIRED,
+        'setting_post_permalink_custom', 'setting_content_review_second_person', PublishGate::SETTING_DRAFT_REQUIRED, ApprovalSettings::SETTING_OVERDUE_DAYS,
         'setting_content_expiry_action', 'setting_content_review_interval', 'setting_content_expiry_response',
         'routing.category_base_de', 'routing.category_base_en',
         'routing.tag_base_de', 'routing.tag_base_en',
@@ -130,6 +135,7 @@ class SettingsModule
         'setting_post_permalink_custom',
         'setting_content_review_second_person',
         PublishGate::SETTING_DRAFT_REQUIRED,
+        ApprovalSettings::SETTING_OVERDUE_DAYS,
         'setting_content_expiry_action',
         'setting_content_review_interval',
         'setting_content_expiry_response',
@@ -243,6 +249,7 @@ class SettingsModule
                 'post_default_status'  => $postDefaultStatus,
                 'content_review_second_person' => ($settings['setting_content_review_second_person'] ?? '0') === '1',
                 'content_draft_required' => ($settings[PublishGate::SETTING_DRAFT_REQUIRED] ?? '0') === '1',
+                'content_approval_overdue_days' => self::overdueDays($settings[ApprovalSettings::SETTING_OVERDUE_DAYS] ?? null),
                 'content_expiry_action' => \CMS\Services\Content\ContentExpiryService::normalizeAction((string) ($settings['setting_content_expiry_action'] ?? 'draft')),
                 'content_review_interval' => \CMS\Services\Content\ContentExpiryService::normalizeInterval($settings['setting_content_review_interval'] ?? 12),
                 'content_expiry_response' => ($settings['setting_content_expiry_response'] ?? '404') === '410' ? '410' : '404',
@@ -263,6 +270,70 @@ class SettingsModule
             'timezones' => \DateTimeZone::listIdentifiers(),
             'languages' => self::LANGUAGES,
         ];
+    }
+
+    private static function overdueDays(mixed $value): int
+    {
+        $days = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => ApprovalSettings::MAX_OVERDUE_DAYS]]);
+
+        return $days === false ? ApprovalSettings::DEFAULT_OVERDUE_DAYS : $days;
+    }
+
+    /**
+     * Freigabestufen für den Reiter „Beiträge & Sites“ (4.5.1); ohne die Tabellen leer.
+     *
+     * @param array{type?: string, stages?: list<array<string, mixed>>} $rejected abgelehnte Eingaben
+     * @return array{types: array<string, array{label: string, stages: list<array<string, mixed>>, warnings: list<string>, open: bool}>, roles: array<string, string>}
+     */
+    public function approvalStages(array $rejected = []): array
+    {
+        $types = [];
+        foreach (ApprovalRunService::available() ? array_keys(ContentWorkflow::tables()) : [] as $type) {
+            $shown = ($rejected['type'] ?? '') === $type;
+            $types[$type] = [
+                'label' => ContentWorkflow::typeLabel($type),
+                'stages' => $shown ? $rejected['stages'] ?? [] : ApprovalStages::of($type),
+                'warnings' => ApprovalStages::warnings($type),
+                'open' => $shown,
+            ];
+        }
+
+        return ['types' => $types, 'roles' => $types !== [] ? UserService::getInstance()->getAvailableRoles() : []];
+    }
+
+    /**
+     * Freigabestufen eines Typs speichern. Stufen ohne Namen, Rollen und mit einer Freigabe gelten als leer; ohne Stufe ist die Freigabe aus.
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed> bei Ablehnung mit `approval` für das Formular
+     */
+    public function saveApprovalStages(array $post): array
+    {
+        $type = is_string($post['approval_type'] ?? null) ? $post['approval_type'] : '';
+        $stages = [];
+        foreach (array_slice(is_array($post['stages'] ?? null) ? $post['stages'] : [], 0, ApprovalStages::MAX_STAGES, true) as $stage) {
+            $stage = is_array($stage) ? $stage : [];
+            $entry = [
+                'name' => is_string($stage['name'] ?? null) ? trim($stage['name']) : '',
+                'roles' => array_values(array_filter(is_array($stage['roles'] ?? null) ? $stage['roles'] : [], is_string(...))),
+                'min_approvals' => is_scalar($stage['min_approvals'] ?? null) ? (int) $stage['min_approvals'] : 1,
+            ];
+            if ($entry['name'] !== '' || $entry['roles'] !== []) {
+                $stages[] = $entry;
+            }
+        }
+        try {
+            $result = ApprovalStages::save($type, $stages, (int) (\CMS\Auth::getCurrentUser()->id ?? 0));
+        } catch (\Throwable $e) {
+            \CMS\Logger::instance()->withChannel('admin.settings')->error('Freigabestufen konnten nicht gespeichert werden.', ['type' => $type, 'exception' => $e->getMessage()]);
+            $result = ['success' => false, 'error' => ApprovalStages::text('failed')];
+        }
+        if (!$result['success']) {
+            return $result + ['approval' => ['type' => $type, 'stages' => $stages]];
+        }
+        $warnings = ApprovalStages::warnings($type);
+
+        return ['success' => true, 'message' => trim(($result['message'] ?? ApprovalStages::text('stages_unchanged')) . ' ' . implode(' ', $warnings))] + ($warnings !== [] ? ['type' => 'warning'] : []);
     }
 
     /**
@@ -459,6 +530,7 @@ class SettingsModule
                 PublishGate::SETTING_DRAFT_REQUIRED => $isContentSettingsSave
                     ? (!empty($post['content_draft_required']) ? '1' : '0')
                     : (($settings[PublishGate::SETTING_DRAFT_REQUIRED] ?? '0') === '1' ? '1' : '0'),
+                ApprovalSettings::SETTING_OVERDUE_DAYS => (string) self::overdueDays($isContentSettingsSave ? ($post['content_approval_overdue_days'] ?? $settings[ApprovalSettings::SETTING_OVERDUE_DAYS] ?? null) : ($settings[ApprovalSettings::SETTING_OVERDUE_DAYS] ?? null)),
                 'setting_content_expiry_action' => \CMS\Services\Content\ContentExpiryService::normalizeAction((string) ($isContentSettingsSave ? ($post['content_expiry_action'] ?? 'draft') : ($settings['setting_content_expiry_action'] ?? 'draft'))),
                 'setting_content_expiry_response' => ($isContentSettingsSave ? (string) ($post['content_expiry_response'] ?? '404') : (string) ($settings['setting_content_expiry_response'] ?? '404')) === '410' ? '410' : '404',
                 'setting_content_review_interval' => (string) \CMS\Services\Content\ContentExpiryService::normalizeInterval($isContentSettingsSave ? ($post['content_review_interval'] ?? 12) : ($settings['setting_content_review_interval'] ?? 12)),

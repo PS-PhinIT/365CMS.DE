@@ -48,10 +48,19 @@ $buildHubTemplateEditUrl = static fn (string $key): string => $hubBaseUrl . '?ac
                     <div class="text-secondary small">Hier passt du zentrale Layout-, Meta-, Link- und Design-Vorgaben an. Diese Konfiguration gehört bewusst nicht in die Hub-Site-Erstellung.</div>
                 </div>
             </div>
+            <?php
+            $bulkBar = $data['bulk'];
+            $bulkUrl = $hubBaseUrl;
+            $bulkAction = 'bulk-templates';
+            if ($templates !== []) {
+                require __DIR__ . '/../partials/bulk-bar.php';
+            }
+            ?>
             <div class="table-responsive">
                 <table class="table table-vcenter card-table">
                     <thead>
                         <tr>
+                            <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                             <th>Template</th>
                             <th>Basis-Layout</th>
                             <th>Nutzung</th>
@@ -60,10 +69,11 @@ $buildHubTemplateEditUrl = static fn (string $key): string => $hubBaseUrl . '?ac
                     </thead>
                     <tbody>
                     <?php if ($templates === []): ?>
-                        <tr><td colspan="4" class="text-center text-secondary py-4">Noch keine Templates vorhanden.</td></tr>
+                        <tr><td colspan="5" class="text-center text-secondary py-4">Noch keine Templates vorhanden.</td></tr>
                     <?php else: ?>
                         <?php foreach ($templates as $template): ?>
                             <tr>
+                                <td><?php echo $bulkBar->checkbox((string) $template['key'], (string) $template['label']); ?></td>
                                 <td>
                                     <a href="<?php echo htmlspecialchars($buildHubTemplateEditUrl((string)$template['key'])); ?>" class="text-reset font-weight-medium">
                                         <?php echo htmlspecialchars((string)$template['label']); ?>

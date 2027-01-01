@@ -722,13 +722,43 @@ class MailService
         return mail($to, $this->encodeMimeHeaderValue($subject), $messageBody, $messageHeaders);
     }
 
+    /**
+     * Nur-Text-Teil aus dem HTML der Mail. Seit 4.5.1 stehen die Adressen der Links dabei („Weiterlesen (https://…)“), Bilder mit
+     * ihrem Alternativtext; vorher fehlten sie, auch beim Abmelden. Kopf, Stile und Kommentare fallen weg.
+     *
+     * @internal öffentlich nur für Tests
+     */
+    public static function plainTextFromHtml(string $htmlBody): string
+    {
+        $decode = static fn (string $value): string => html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $squash = static fn (string $value): string => trim((string) preg_replace('/\s+/u', ' ', $value));
+        $replace = static fn (string $pattern, callable $with, string $value): string => preg_replace_callback($pattern, $with, $value) ?? $value;
+
+        $text = preg_replace('~<!--.*?-->|<(head|style|script|title)\b[^>]*+>.*?</\1\s*>~is', '', $htmlBody) ?? $htmlBody;
+        $text = $replace('~<img\b[^>]*?\salt\s*=\s*(?:"([^"]*)"|\'([^\']*)\')[^>]*>~i', static fn (array $m): string => ($m[1] ?? '') . ($m[2] ?? ''), $text);
+        $text = $replace('~<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|\'([^\']*)\')[^>]*>(.*?)</a\s*>~is', static function (array $m) use ($decode, $squash): string {
+            $url = trim($decode(($m[1] ?? '') !== '' ? $m[1] : ($m[2] ?? '')));
+            $label = $squash($decode(strip_tags($m[3])));
+            $plainUrl = (string) preg_replace('~^(?:mailto|tel):~i', '', $url);
+            if (preg_match('~^(?:https?://|mailto:|tel:)\S+$~i', $url) !== 1 || $label === $plainUrl) {
+                return $m[3];
+            }
+
+            return $label === '' ? '' : $m[3] . ' (' . htmlspecialchars($plainUrl, ENT_QUOTES, 'UTF-8') . ')';
+        }, $text);
+        $text = preg_replace('~<li\b[^>]*>~i', "\n- ", $text) ?? $text;
+        $text = preg_replace('~(?:<br\s*/?>|</(?:p|div|h[1-6]|ul|ol|tr|table|blockquote)\s*>)[ \t]*\n?~i', "\n", str_replace("\r\n", "\n", $text)) ?? $text;
+        $text = $decode(strip_tags($text));
+        // Füllzeichen versteckter Vorschautexte, Leerraum am Zeilenrand und lange Reihen leerer Zeilen.
+        $text = preg_replace('/[\x{200B}-\x{200D}\x{2007}\x{034F}\x{FEFF}\x{00AD}]+/u', '', $text) ?? $text;
+        $text = preg_replace(['/[^\S\n]+/u', '/ ?\n ?/', '/\n{3,}/'], [' ', "\n", "\n\n"], $text) ?? $text;
+
+        return trim($text);
+    }
+
     private function createPlainTextBody(string $htmlBody): string
     {
-        // Kopf und Stil entfallen, Umbrüche bleiben, Zeichen erscheinen lesbar statt als `&amp;`.
-        $text = (string) preg_replace('~<(head|style|script)\b.*?</\1>~is', '', $htmlBody);
-        $text = (string) preg_replace('~(?:<br\s*/?>|</(?:p|div|h[1-6]|li|tr|table)>)[ \t]*\n?~i', "\n", str_replace("\r\n", "\n", $text));
-
-        return trim(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        return self::plainTextFromHtml($this->normalizeBody($htmlBody));
     }
 
     /**

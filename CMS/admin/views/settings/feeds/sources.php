@@ -93,6 +93,12 @@ if (!empty($feedsData['form'])) :
     <?php endif;
     return;
 endif;
+$fdReturn = $feedsUrl([
+    'section' => 'sources',
+    'cat' => (int) ($fdFilters['category_id'] ?? 0) ?: null,
+    'status' => (string) ($fdFilters['status'] ?? ''),
+    'q' => (string) ($fdFilters['search'] ?? ''),
+]);
 ?>
 <div class="card mt-3">
     <div class="card-header flex-wrap gap-2">
@@ -122,8 +128,10 @@ endif;
         <form method="post" action="<?= $feedsUrl(['section' => 'sources']) ?>" id="fdSourcesBulk" class="card-body border-bottom py-2 d-flex flex-wrap align-items-center gap-2" data-fd-bulk data-fd-delete-confirm="<?= $feedsT('sources.bulk_delete_confirm') ?>">
             <?= $feedsCsrfField ?>
             <input type="hidden" name="action" value="bulk_sources">
+            <input type="hidden" name="bulk_confirmed" value="" autocomplete="off">
+            <input type="hidden" name="return" value="<?= $fdReturn ?>">
             <label class="visually-hidden" for="fdSourcesBulkAction"><?= $feedsT('bulk.label') ?></label>
-            <select class="form-select form-select-sm w-auto" id="fdSourcesBulkAction" name="bulk" required>
+            <select class="form-select form-select-sm w-auto" id="fdSourcesBulkAction" name="bulk_action" required>
                 <option value=""><?= $feedsT('bulk.label') ?></option>
                 <?php foreach (['fetch', 'activate', 'deactivate', 'delete'] as $fdBulk) : ?>
                     <option value="<?= $fdBulk ?>"><?= $feedsT('bulk.' . $fdBulk) ?></option>

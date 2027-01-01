@@ -285,6 +285,10 @@ register_shutdown_function(static function () use (&$cmsFatalReserve, $renderSta
     $pluginFault = null;
     try {
         $pluginFault = class_exists('CMS\\PluginGuard', false) ? CMS\PluginGuard::reportFatal($lastError) : null;
+        // 4.5.1: Bricht ein Plugin mitten in einer Mehrfachauswahl ab, geht sie ohne diesen Eintrag weiter.
+        if (class_exists('CMS\\Http\\BulkAction', false) && CMS\Http\BulkAction::continueAfterCrash($lastError)) {
+            return;
+        }
     } catch (Throwable) {
     }
     if ($lastError === null || ($lastError['type'] & (E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR)) === 0 || headers_sent()) {

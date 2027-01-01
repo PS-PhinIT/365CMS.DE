@@ -29,7 +29,7 @@ final class WebServerDetector
     {
         return [
             self::APACHE => ['label' => 'Apache', 'htaccess' => true, 'note' => 'Apache wertet .htaccess-Dateien aus, wenn AllowOverride dafür freigegeben ist.'],
-            self::LITESPEED => ['label' => 'LiteSpeed Enterprise', 'htaccess' => true, 'note' => 'LiteSpeed wertet .htaccess-Dateien wie Apache aus.'],
+            self::LITESPEED => ['label' => 'LiteSpeed Enterprise', 'htaccess' => true, 'note' => 'LiteSpeed wertet .htaccess-Dateien weitgehend wie Apache aus. Ausnahmen wie „Header setifempty“ meldet die Prüfung.'],
             self::OPENLITESPEED => ['label' => 'OpenLiteSpeed', 'htaccess' => true, 'note' => 'OpenLiteSpeed übernimmt aus .htaccess-Dateien im Wesentlichen nur Rewrite-Regeln. Dafür muss im WebAdmin beim virtuellen Host unter „Rewrite“ die Option „Auto Load from .htaccess“ aktiv sein. Nach Änderungen ist ein Neustart nötig („Graceful Restart“).'],
             self::NGINX => ['label' => 'nginx', 'htaccess' => false, 'note' => 'nginx wertet .htaccess-Dateien nicht aus. Die Regeln gehören in die Server-Konfiguration (server-Block).'],
             self::NGINX_APACHE => ['label' => 'nginx vor Apache', 'htaccess' => true, 'note' => 'Apache wertet .htaccess-Dateien aus. Liefert nginx Bilder, CSS und JavaScript selbst aus, gelten Header- und Sperrregeln der .htaccess dafür nicht. Die Live-Prüfung zeigt das.'],

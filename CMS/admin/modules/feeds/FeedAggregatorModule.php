@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Services\Feed\AggregatorFrontendController;
 use CMS\Services\Feed\AggregatorRepository;
 use CMS\Services\Feed\AggregatorSettings;
@@ -222,16 +223,18 @@ final class FeedAggregatorModule
             'fetch_all' => $this->runQueue(true),
             'fetch_source' => $this->fetchSource(self::int($post['id'] ?? 0)),
             'save_source' => $this->saveSource($post),
-            'bulk_sources' => $this->bulkSources(self::text($post['bulk'] ?? '', 20), $ids),
+            'bulk_sources' => $this->bulkSources(self::text($post['bulk_action'] ?? '', 20), $ids, $post),
             'save_category' => $this->saveCategory($post),
             'delete_category' => $this->deleteCategories([self::int($post['id'] ?? 0)]),
-            'bulk_categories' => $this->deleteCategories($ids),
+            'bulk_categories' => $this->deleteCategories($ids, $post),
             'item_flag' => $this->itemFlag(self::int($post['id'] ?? 0), self::text($post['flag'] ?? '', 20), $post),
-            'bulk_items' => $this->bulkItems(self::text($post['bulk'] ?? '', 20), $ids, $post),
+            'bulk_items' => $this->bulkItems(self::text($post['bulk_action'] ?? '', 20), $ids, $post),
             'save_digest' => $this->saveDigest($post),
             'delete_digest' => $this->deleteDigest(self::int($post['id'] ?? 0)),
             'test_digest' => $this->testDigest(self::int($post['id'] ?? 0)),
             'delete_subscription' => $this->deleteSubscription(self::int($post['user_id'] ?? 0)),
+            'bulk_digests' => $this->bulkDigests($post),
+            'bulk_subscriptions' => $this->bulkSubscriptions($post),
             'retry_failed' => self::ok(self::t('log.retried', $this->repo->retryFailed()), 'log'),
             'clear_pending' => self::ok(self::t('log.cleared', $this->repo->clearPending()), 'log'),
             'cleanup_log' => self::ok(self::t('log.cleaned', $this->repo->cleanupQueue((int) AggregatorSettings::get('log_retention_days'))), 'log'),
@@ -313,11 +316,63 @@ final class FeedAggregatorModule
         return self::ok($message, 'sources');
     }
 
-    /** @param list<int> $ids */
-    private function bulkSources(string $bulk, array $ids): array
+    /**
+     * 4.5.1: Rückfrage vor dem Löschen einer Auswahl. Mit JavaScript fragt js/admin-feeds.js, ohne kommt die Zwischenseite.
+     *
+     * @param 'categories'|'sources'|'items' $section
+     * @param list<int> $ids
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null = bestätigt
+     */
+    private function askDelete(string $section, array $ids, array $post): ?array
+    {
+        $back = self::returnUrl($section, $post);
+
+        return (new BulkAction('fd' . ucfirst($section) . 'Bulk', ['delete' => [
+            'label' => self::t('bulk.delete'), 'done' => ['', ''], 'danger' => true,
+            'question' => [self::t($section . '.bulk.question_one'), self::t($section . '.bulk.question_many')],
+            'warning' => self::t($section . '.bulk.warning'),
+        ]]))->ask('delete', $post, function () use ($section, $ids): array {
+            $names = $this->repo->names($section, $ids);
+
+            return ['columns' => [], 'rows' => array_map(static fn (int $id): array => isset($names[$id])
+                ? ['id' => (string) $id, 'cells' => [trim($names[$id]) !== '' ? $names[$id] : '#' . $id]]
+                : ['id' => (string) $id, 'cells' => ['#' . $id], 'skip' => self::t('bulk.gone')], $ids)];
+        }, ['back' => $back, 'fields' => ['return' => $back]]);
+    }
+
+    /**
+     * Ergebnis einer gelöschten Auswahl; was es beim Bestätigen schon nicht mehr gab, steht dabei.
+     *
+     * @param list<int> $ids
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    private static function deleted(string $section, string $message, int $count, array $ids, array $post): array
+    {
+        if ($count === 0) {
+            return ['success' => false, 'error' => self::t('bulk.all_gone'), '__redirect' => self::returnUrl($section, $post)];
+        }
+        $gone = count($ids) - $count;
+
+        return self::ok($message . match (true) {
+            $gone <= 0 => '',
+            $gone === 1 => ' ' . self::t('bulk.gone_one'),
+            default => ' ' . self::t('bulk.gone_many', $gone),
+        }, $section, $post);
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param array<string, mixed> $post
+     */
+    private function bulkSources(string $bulk, array $ids, array $post): array
     {
         if ($ids === []) {
-            return ['success' => false, 'error' => self::t('error.no_selection'), '__redirect' => self::url(['section' => 'sources'])];
+            return ['success' => false, 'error' => self::t('error.no_selection'), '__redirect' => self::returnUrl('sources', $post)];
+        }
+        if ($bulk === 'delete' && ($asked = $this->askDelete('sources', $ids, $post)) !== null) {
+            return $asked;
         }
         $count = match ($bulk) {
             'activate' => $this->repo->setSourcesActive($ids, true),
@@ -330,7 +385,11 @@ final class FeedAggregatorModule
             return ['success' => false, 'error' => self::t('error.unknown_action')];
         }
         if ($bulk === 'delete') {
-            self::audit('feeds.sources_deleted', 'Feed-Quellen gelöscht.', ['ids' => $ids]);
+            if ($count > 0) {
+                self::audit('feeds.sources_deleted', 'Feed-Quellen gelöscht.', ['ids' => $ids]);
+            }
+
+            return self::deleted('sources', self::t('bulk.done_delete', $count), $count, $ids, $post);
         } elseif ($bulk !== 'fetch') {
             self::audit('feeds.sources_' . $bulk . 'd', $bulk === 'activate' ? 'Feed-Quellen aktiviert.' : 'Feed-Quellen deaktiviert.', ['ids' => $ids]);
         }
@@ -338,7 +397,7 @@ final class FeedAggregatorModule
             (new FetchQueue($this->repo, new SourceFetcher($this->repo)))->tick(['limit' => 25]);
         }
 
-        return self::ok(self::t('bulk.done_' . $bulk, $count), 'sources');
+        return self::ok(self::t('bulk.done_' . $bulk, $count), 'sources', $post);
     }
 
     /** @param array<string, mixed> $post */
@@ -378,17 +437,25 @@ final class FeedAggregatorModule
         return self::ok(self::t('categories.saved'), 'categories');
     }
 
-    /** @param list<int> $ids */
-    private function deleteCategories(array $ids): array
+    /**
+     * @param list<int> $ids
+     * @param array<string, mixed>|null $post Angaben der Sammelaktion; null = einzelner Knopf
+     */
+    private function deleteCategories(array $ids, ?array $post = null): array
     {
         $ids = array_values(array_filter($ids));
         if ($ids === []) {
             return ['success' => false, 'error' => self::t('error.no_selection'), '__redirect' => self::url(['section' => 'categories'])];
         }
+        if ($post !== null && ($asked = $this->askDelete('categories', $ids, $post)) !== null) {
+            return $asked;
+        }
         $count = $this->repo->deleteCategories($ids);
-        self::audit('feeds.categories_deleted', 'Feed-Bereiche samt Quellen und Artikeln gelöscht.', ['ids' => $ids]);
+        if ($count > 0) {
+            self::audit('feeds.categories_deleted', 'Feed-Bereiche samt Quellen und Artikeln gelöscht.', ['ids' => $ids]);
+        }
 
-        return self::ok(self::t('categories.deleted', $count), 'categories');
+        return self::deleted('categories', self::t('categories.deleted', $count), $count, $ids, $post ?? []);
     }
 
     /** @param array<string, mixed> $post */
@@ -415,7 +482,10 @@ final class FeedAggregatorModule
     private function bulkItems(string $bulk, array $ids, array $post): array
     {
         if ($ids === []) {
-            return ['success' => false, 'error' => self::t('error.no_selection'), '__redirect' => self::itemsReturnUrl($post)];
+            return ['success' => false, 'error' => self::t('error.no_selection'), '__redirect' => self::returnUrl('items', $post)];
+        }
+        if ($bulk === 'delete' && ($asked = $this->askDelete('items', $ids, $post)) !== null) {
+            return $asked;
         }
         $count = match ($bulk) {
             'hide' => $this->repo->setItemsFlag($ids, 'is_hidden', true),
@@ -430,7 +500,9 @@ final class FeedAggregatorModule
         }
         self::audit('feeds.items_bulk', 'Sammelaktion für Feed-Artikel.', ['action' => $bulk, 'count' => $count, 'ids' => array_slice($ids, 0, 200)]);
 
-        return self::ok($bulk === 'delete' ? self::t('items.deleted', $count) : self::t('items.updated', $count), 'items', $post);
+        return $bulk === 'delete'
+            ? self::deleted('items', self::t('items.deleted', $count), $count, $ids, $post)
+            : self::ok(self::t('items.updated', $count), 'items', $post);
     }
 
     /** @param array<string, mixed> $post */
@@ -500,6 +572,63 @@ final class FeedAggregatorModule
         self::audit('feeds.subscription_deleted', 'Feed-Abo eines Mitglieds gelöscht.', ['user_id' => $userId]);
 
         return self::ok(self::t('subscriptions.deleted'), 'subscriptions');
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Digests. */
+    public static function digestBulk(): BulkAction
+    {
+        return new BulkAction('fdDigestsBulk', [
+            'test' => ['label' => self::t('digests.test'), 'done' => [self::t('digests.bulk.tested_one'), self::t('digests.bulk.tested_many')], 'max' => 10],
+            'delete' => self::deleteTexts('digests'),
+        ]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Mitglieder-Abos. */
+    public static function subscriptionBulk(): BulkAction
+    {
+        return new BulkAction('fdSubscriptionsBulk', ['delete' => self::deleteTexts('subscriptions')]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function deleteTexts(string $section): array
+    {
+        return [
+            'label' => self::t($section . '.delete'), 'danger' => true,
+            'done' => [self::t($section . '.bulk.deleted_one'), self::t($section . '.bulk.deleted_many')],
+            'question' => [self::t($section . '.bulk.question_one'), self::t($section . '.bulk.question_many')],
+            'warning' => self::t($section . '.bulk.warning'),
+        ];
+    }
+
+    /** @param array<string, mixed> $post */
+    private function bulkDigests(array $post): array
+    {
+        return self::digestBulk()->handle($post, fn (string $id, string $action): array => $action === 'test' ? $this->testDigest((int) $id) : $this->deleteDigest((int) $id), [
+            'name' => fn (string $id): string => (string) ($this->repo->digest((int) $id)['name'] ?? ''),
+            'back' => self::url(['section' => 'digests']),
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function bulkSubscriptions(array $post): array
+    {
+        $names = [];
+        foreach ($this->repo->subscriptions(0, 200) as $row) {
+            $names[(string) $row['user_id']] = self::memberName($row);
+        }
+
+        return self::subscriptionBulk()->handle($post, fn (string $userId, string $action): array => $this->deleteSubscription((int) $userId), [
+            'name' => static fn (string $userId): string => $names[$userId] ?? '',
+            'back' => self::url(['section' => 'subscriptions']),
+        ]);
+    }
+
+    /** @param array<string, mixed> $row Zeile aus subscriptions() */
+    public static function memberName(array $row): string
+    {
+        $name = trim((string) ($row['display_name'] ?? ''));
+
+        return $name !== '' ? $name : (string) ($row['username'] ?? ('#' . (int) $row['user_id']));
     }
 
     /** @param array<string, mixed> $post */
@@ -583,15 +712,16 @@ final class FeedAggregatorModule
     }
 
     /**
+     * Liste mit Filter und Seite, aus der die Aktion kam.
+     *
      * @param array<string, mixed> $post
      */
-    private static function itemsReturnUrl(array $post): string
+    private static function returnUrl(string $section, array $post): string
     {
         $return = is_string($post['return'] ?? null) ? (string) $post['return'] : '';
+        $list = self::url(['section' => $section !== 'overview' ? $section : null]);
 
-        return str_starts_with($return, '/admin/settings?tab=feeds&section=items') && !preg_match('/[\r\n]/', $return)
-            ? $return
-            : self::url(['section' => 'items']);
+        return str_starts_with($return, $list) && !preg_match('/[\r\n]/', $return) ? $return : $list;
     }
 
     /**
@@ -603,7 +733,7 @@ final class FeedAggregatorModule
         return [
             'success' => true,
             'message' => $message,
-            '__redirect' => $section === 'items' ? self::itemsReturnUrl($post) : self::url(['section' => $section !== 'overview' ? $section : null]),
+            '__redirect' => self::returnUrl($section, $post),
         ];
     }
 
@@ -637,7 +767,7 @@ final class FeedAggregatorModule
     private static function ids(mixed $value): array
     {
         $ids = array_values(array_unique(array_filter(
-            array_map(static fn (mixed $id): int => is_numeric($id) ? (int) $id : 0, is_array($value) ? $value : []),
+            array_map(static fn (mixed $id): int => (int) filter_var($id, FILTER_VALIDATE_INT), is_array($value) ? $value : []),
             static fn (int $id): bool => $id > 0
         )));
 

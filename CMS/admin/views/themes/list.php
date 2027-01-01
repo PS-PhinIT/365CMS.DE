@@ -106,6 +106,14 @@ $resolvePreviewColor = static function (array $theme): string {
                 </div>
             </div>
         </div>
+        <?php
+        $bulkBar = $data['bulk'];
+        $bulkUrl = '/admin/themes';
+        $bulkAll = '';
+        if ($inactiveCount > 0) {
+            require dirname(__DIR__) . '/partials/bulk-bar.php';
+        }
+        ?>
         <div class="card-body">
     <div class="admin-theme-list-grid">
         <?php foreach ($themes as $slug => $theme): ?>
@@ -146,6 +154,9 @@ $resolvePreviewColor = static function (array $theme): string {
                     </div>
                     <div class="card-body">
                         <div class="d-flex align-items-center mb-2">
+                            <?php if (empty($theme['isActive'])): ?>
+                                <span class="me-2"><?php echo $bulkBar->checkbox((string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string) $slug), $themeName); ?></span>
+                            <?php endif; ?>
                             <h2 class="card-title mb-0"><?php echo $escape($themeName); ?></h2>
                             <?php if (!empty($theme['isActive'])): ?>
                                 <span class="badge bg-primary ms-2">Aktiv</span>

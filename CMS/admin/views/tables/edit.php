@@ -115,7 +115,7 @@ $encodeTableJson = static function (mixed $value): string {
                             </div>
                         </div>
                         <div class="card-body p-0">
-                            <div class="form-hint px-3 pt-3">Ziehe eine Spalte am Griff-Symbol, um die Reihenfolge zu ändern.</div>
+                            <div class="form-hint px-3 pt-3">Ziehe eine Spalte am Griff-Symbol, um die Reihenfolge zu ändern. Namen wie „Spalte 1“ sind Platzhalter und erscheinen nicht auf der Website.</div>
                             <div class="table-responsive">
                                 <table class="table table-vcenter card-table mb-0" id="columnsTable">
                                     <thead>

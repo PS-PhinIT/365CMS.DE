@@ -7,7 +7,7 @@
  * @var array<string,mixed>   $feedsData
  * @var array<string,mixed>   $feedsSettings
  * @var string                $feedsCsrfToken
- * @var array<string,string>|null $feedsAlert
+ * @var array<string,mixed>|null $feedsAlert
  */
 
 declare(strict_types=1);
@@ -72,6 +72,9 @@ $feedsDate = static function (mixed $value, bool $withTime = true): string {
             <?php if ($feedsAlert !== null) : ?>
                 <div class="alert alert-<?= $feedsEscape((string) ($feedsAlert['type'] ?? 'info')) ?> mt-3" role="status">
                     <?= $feedsEscape((string) ($feedsAlert['message'] ?? '')) ?>
+                    <?php if (!empty($feedsAlert['details']) && is_array($feedsAlert['details'])) : ?>
+                        <ul class="mb-0 mt-2"><?php foreach ($feedsAlert['details'] as $feedsDetail) : ?><li class="text-break"><?= $feedsEscape((string) $feedsDetail) ?></li><?php endforeach; ?></ul>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
 

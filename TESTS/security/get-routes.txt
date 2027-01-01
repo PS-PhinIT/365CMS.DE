@@ -93,6 +93,7 @@ $this->publicPath('kb/:slug', 'en')
 '/order'
 '/pfad'
 '/preview/:token'
+'/preview/review'
 '/register'
 '/robots.txt'
 '/search'
@@ -145,6 +146,9 @@ self::PATTERN
 /admin/content-entries
 /admin/content-exchange
 /admin/content-exchange-api
+/admin/content-notes-api
+/admin/content-releases
+/admin/content-reviews
 /admin/content-types
 /admin/cookie-manager
 /admin/custom-fields

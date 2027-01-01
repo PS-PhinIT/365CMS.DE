@@ -153,10 +153,11 @@ $je('Sprachfassung gelöscht', ['post/fr', 'download/fr', 'kb_entry/en'], static
             $a->druecke('Als Arbeitsfassung speichern', ['title' => 'Halb fertig']);
         }
         $oeffne($art, $id, $bernd);
-        $loeschen = explode('value="delete"', $oeffne($art, $id, $bernd)->html);
-        T::same(2, count($loeschen), 'Löschen wird angeboten');
-        $dokument = \Dom\HTMLDocument::createFromString(implode('value="delete"', $loeschen), LIBXML_NOERROR);
-        $formular = $dokument->querySelector('form:has(input[value="delete"])');
+        $dokument = \Dom\HTMLDocument::createFromString($oeffne($art, $id, $bernd)->html, LIBXML_NOERROR);
+        // Auch die Notizkarte hat Formulare zum Löschen; gemeint ist das der Sprachfassung.
+        $loeschen = $dokument->querySelectorAll('form:not([data-note-form]):has(input[value="delete"])');
+        T::same(1, $loeschen->length, 'Löschen wird angeboten');
+        $formular = $loeschen->item(0);
         $post = [];
         foreach ($formular->querySelectorAll('input[name]') as $feld) {
             $post[(string) $feld->getAttribute('name')] = (string) $feld->getAttribute('value');

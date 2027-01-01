@@ -82,6 +82,7 @@ class EditorialCalendarModule
                 'eventsCount' => __('calendar.events_count'),
                 'typePost' => __('calendar.type.post'),
                 'typePage' => __('calendar.type.page'),
+                'typeRelease' => __('calendar.type.release'),
                 'kindScheduled' => __('calendar.kind.scheduled'),
                 'kindReview' => __('calendar.kind.review'),
                 'kindPlanned' => __('calendar.kind.planned'),

@@ -48,7 +48,7 @@ function cms_admin_knowledgebase_request_context(KnowledgebaseModule $module): a
         : 'dashboard';
     $assets = [
         'css' => [cms_asset_url('css/admin-knowledgebase.css')],
-        'js' => [cms_asset_url('js/admin-knowledgebase.js')],
+        'js' => [cms_asset_url('js/admin-knowledgebase.js'), cms_asset_url('js/admin-bulk.js')],
     ];
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         return ['section' => $section, 'data' => []];
@@ -82,6 +82,7 @@ $sectionPageConfig = [
     'view_file' => __DIR__ . '/views/knowledgebase/index.php',
     'page_title' => __('knowledgebase.admin.page_title'),
     'active_page' => 'knowledgebase',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'csrf_action' => 'admin_knowledgebase',
     'module_factory' => static fn (): KnowledgebaseModule => new KnowledgebaseModule(),
     'access_checker' => static fn (): bool => cms_admin_knowledgebase_can_access(),

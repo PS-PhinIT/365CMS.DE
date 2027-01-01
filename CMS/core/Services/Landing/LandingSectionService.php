@@ -29,21 +29,8 @@ final class LandingSectionService
     public function ensureDefaults(): void
     {
         try {
-            // Die Standard-Kacheln entstehen einmal bei der Einrichtung; gelöschte Kacheln bleiben gelöscht.
-            $firstSetup = !$this->repository->hasSectionRecord('header');
-            if ($firstSetup) {
-                $header = $this->defaults->getDefaultHeader();
-                unset($header['id']);
-                $this->headerService->updateHeader($header);
-            }
-
-            $featureCount = $this->repository->countSectionsByType('feature');
-            if ($firstSetup && $featureCount === 0) {
-                foreach ($this->defaults->getDefaultFeatures() as $feature) {
-                    $this->featureService->saveFeature(null, $feature);
-                }
-            } elseif ($featureCount > 0) {
-                $this->featureService->upgradeLegacyFeatureDefaults();
+            if (!$this->repository->hasSectionRecord('header')) {
+                $this->repository->upsertSection('header', [], 0);
             }
 
             $this->profileService->ensureDefaultSections();
@@ -52,6 +39,16 @@ final class LandingSectionService
                 'exception' => $e,
             ]);
         }
+    }
+
+    /**
+     * Nur, was gespeichert ist, ohne Vorgaben (4.5.1); für die Formulare der Verwaltung.
+     *
+     * @return array<string, mixed>
+     */
+    public function getStoredData(string $type): array
+    {
+        return $this->repository->getStoredData($type);
     }
 
     /**

@@ -110,7 +110,7 @@ final class ProfileLayouts
                 self::item('system.updates'),
                 // Seiten hatten nur noch „Alle Seiten“ – deshalb hier eingegliedert.
                 self::group('posts', 'Inhalte', 'article', [
-                    'content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.editorial-calendar',
+                    'content.posts', 'content.pages', 'content.post-categories', 'content.post-tags', 'content.reviews', 'content.releases', 'content.editorial-calendar',
                 ]),
                 self::group('media', 'Medien', 'photo', [
                     'media.library', 'media.featured', 'media.categories', 'media.check',
@@ -199,7 +199,7 @@ final class ProfileLayouts
                     'content.reusable-blocks',
                 ]),
                 self::group('editorial', 'Redaktion', 'calendar-event', [
-                    'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields',
+                    'content.reviews', 'content.releases', 'content.editorial-calendar', 'content.changes', 'content.translations', 'content.content-types', 'content.custom-fields',
                 ]),
                 self::group('ai', 'KI-Dienste', 'sparkles', [
                     'ai.dashboard', 'ai.translation', 'ai.content-creator', 'ai.seo-creator',

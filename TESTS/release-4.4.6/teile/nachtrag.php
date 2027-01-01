@@ -26,11 +26,11 @@ $insert = static function (string $table, array $row) use ($pdo): int {
 };
 $php = static fn (string $code): string => $site->runPhp('require_once ABSPATH . "assets/autoload.php"; require_once ABSPATH . "includes/functions.php"; ' . $code);
 
-T::run('Landing Page: Zahlenfelder werden gespeichert, leere behalten den bisherigen Wert', static function () use ($site, $admin, $value): void {
+T::run('Landing Page: Zahlenfelder werden gespeichert, geleerte gelten als Standard', static function () use ($site, $admin, $value): void {
     $stored = static fn (string $type): array => (array) json_decode((string) $value('SELECT data FROM cms_landing_sections WHERE type = ?', [$type]), true);
     $save = static function (string $tab, array $post) use ($site, $admin): string {
         $form = $site->request('/admin/landing-page?tab=' . $tab, $admin)['body'];
-        $answer = $site->request('/admin/landing-page?tab=' . $tab, $admin, ['csrf_token' => LiveSite::csrfToken($form), 'action' => 'save_' . $tab] + $post);
+        $answer = $site->request('/admin/landing-page?tab=' . $tab, $admin, ['csrf_token' => LiveSite::csrfToken($form)] + $post + ['action' => 'save_' . $tab]);
 
         return $answer['location'] !== '' ? $site->request('/admin/landing-page?tab=' . $tab, $admin)['body'] : $answer['body'];
     };
@@ -38,8 +38,9 @@ T::run('Landing Page: Zahlenfelder werden gespeichert, leere behalten den bisher
     T::same(12, $stored('content')['posts_count'] ?? null, 'Anzahl Beiträge gespeichert');
     T::check(preg_match('/name="posts_count"[^>]*value="12"/', $page) === 1, 'und im Formular');
     $page = $save('content', ['content_type' => 'text', 'content_text' => 'Neuer Text', 'posts_count' => '']);
-    T::same([12, 'text'], [$stored('content')['posts_count'] ?? null, $stored('content')['content_type'] ?? null], 'geleert: bisheriger Wert, übrige Felder gespeichert');
-    T::check(str_contains(strip_tags($page), 'Anzahl Beiträge'), 'Feld genannt');
+    T::same(['', 'text'], [$stored('content')['posts_count'] ?? null, $stored('content')['content_type'] ?? null], 'geleert: kein eigener Wert, übrige Felder gespeichert');
+    T::check(preg_match('/name="posts_count"[^>]*value=""/', $page) === 1, 'und im Formular leer');
+    $save('content', ['content_type' => 'text', 'posts_count' => '12']);
     $save('content', ['content_type' => 'text', 'content_text' => 'Neuer Text']);
     T::same(12, $stored('content')['posts_count'] ?? null, 'Feld fehlt: bisheriger Wert');
     $save('content', ['content_type' => 'text', 'posts_count' => '999']);
@@ -48,7 +49,7 @@ T::run('Landing Page: Zahlenfelder werden gespeichert, leere behalten den bisher
     $save('design', ['card_border_radius' => '33', 'button_border_radius' => '7', 'hero_text' => '#ffffff']);
     T::same([33, 7], [$stored('design')['card_border_radius'] ?? null, $stored('design')['button_border_radius'] ?? null], 'beide Radien gespeichert');
     $save('design', ['card_border_radius' => '', 'button_border_radius' => '0', 'hero_text' => '#ffffff']);
-    T::same([33, 0], [$stored('design')['card_border_radius'] ?? null, $stored('design')['button_border_radius'] ?? null], 'geleert bleibt, 0 gilt');
+    T::same(['', 0], [$stored('design')['card_border_radius'] ?? null, $stored('design')['button_border_radius'] ?? null], 'geleert ist Standard, 0 gilt');
 
     // Reihenfolge einer Kachel: dieselbe Prüfung, eigener Weg.
     $save('content', ['action' => 'save_feature', 'title' => 'Kachel', 'icon' => 'x', 'description' => 'y', 'sort_order' => '17']);

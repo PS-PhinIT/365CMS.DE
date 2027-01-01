@@ -37,10 +37,16 @@ $rbSearch = (string) ($rbData['search'] ?? '');
             <p class="text-secondary mb-0"><?= $rbSearch !== '' ? 'Keine Vorlage passt zur Suche.' : 'Noch keine Vorlagen. Lege mit „Neue Vorlage“ die erste an.' ?></p>
         </div>
     <?php else: ?>
+        <?php
+        $bulkBar = $rbData['bulk'];
+        $bulkUrl = ReusableBlocksModule::ROUTE;
+        require __DIR__ . '/../partials/bulk-bar.php';
+        ?>
         <div class="table-responsive">
             <table class="table table-vcenter card-table">
                 <thead>
                     <tr>
+                        <th class="w-1"><?= $bulkBar->headCheckbox() ?></th>
                         <th scope="col">Titel</th>
                         <th scope="col">Sprachen</th>
                         <th scope="col">Verwendet in</th>
@@ -51,6 +57,7 @@ $rbSearch = (string) ($rbData['search'] ?? '');
                 <tbody>
                     <?php foreach ($rbBlocks as $rbItem): ?>
                         <tr>
+                            <td><?= $bulkBar->checkbox((string) (int) $rbItem['id'], (string) $rbItem['title']) ?></td>
                             <td><a href="<?= $rbE(ReusableBlocksModule::url(['action' => 'edit', 'id' => (int) $rbItem['id']])) ?>"><?= $rbE($rbItem['title']) ?></a> <span class="text-secondary small">#<?= (int) $rbItem['id'] ?></span></td>
                             <td><?= !empty($rbItem['has_en']) ? 'DE, EN' : 'DE' ?></td>
                             <td><?= (int) $rbItem['usage_count'] === 0 ? '<span class="text-secondary">nicht verwendet</span>' : (int) $rbItem['usage_count'] . ' Stelle(n)' ?></td>

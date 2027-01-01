@@ -12,19 +12,28 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\CacheManager;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\CsvExchange;
+use CMS\Services\Newsletter\NewsletterDigest;
+use CMS\Services\Newsletter\NewsletterColors;
 use CMS\Services\Newsletter\NewsletterDispatcher;
+use CMS\Services\Newsletter\NewsletterFrontendController;
+use CMS\Services\Newsletter\NewsletterLayouts;
 use CMS\Services\Newsletter\NewsletterMailer;
 use CMS\Services\Newsletter\NewsletterPrivacy;
 use CMS\Services\Newsletter\NewsletterRepository;
 use CMS\Services\Newsletter\NewsletterSettings;
 
+require_once __DIR__ . '/NewsletterDigestForm.php';
+
 final class NewsletterModule
 {
-    public const SECTIONS = ['dashboard', 'subscribers', 'subscriber', 'campaigns', 'campaign', 'templates', 'template', 'settings'];
-    public const SETTINGS_TABS = ['general', 'content', 'delivery'];
+    public const SECTIONS = ['dashboard', 'subscribers', 'subscriber', 'campaigns', 'campaign', 'digest', 'templates', 'template', 'settings'];
+    public const SETTINGS_TABS = ['general', 'content', 'appearance', 'delivery'];
     public const PER_PAGE = 50;
+    /** Empfänger der Vorschau. */
+    private const PREVIEW_SUBSCRIBER = ['email' => 'max@example.org', 'first_name' => 'Max', 'last_name' => 'Muster', 'locale' => 'de', 'optin_token' => '000000000000000000000000000000000000000000000000'];
     /** Höchstzahl der Datenzeilen eines Empfänger-Imports (ohne Kopfzeile). */
     public const IMPORT_MAX_ROWS = 20000;
     private const IMPORT_BLOCK = 500;
@@ -47,6 +56,7 @@ final class NewsletterModule
         'general' => ['sender_name', 'sender_email', 'reply_to_email', 'require_double_opt_in', 'confirm_expiry_days', 'default_segment', 'segments', 'show_segment_choice', 'show_name_fields', 'member_widget_enabled'],
         'content' => ['archive_title', 'archive_title_en', 'archive_description', 'archive_description_en', 'subscribe_intro', 'subscribe_intro_en',
             'consent_text', 'consent_text_en', 'footer_note', 'footer_note_en', 'public_archive', 'show_nav_link', 'nav_label', 'nav_label_en'],
+        'appearance' => ['layout', 'accent_color'],
         'delivery' => ['batch_size', 'mail_footer', 'mail_footer_en'],
     ];
 
@@ -75,7 +85,7 @@ final class NewsletterModule
             'stats' => $this->repo->stats(),
             'campaigns' => array_slice($this->repo->campaigns(), 0, 6),
             'recent' => $this->repo->listSubscribers([], 0, 6),
-            'segments' => NewsletterSettings::segments(),
+            'segments' => $this->repo->adminSegments(),
             'segment_counts' => $this->repo->segmentCounts(),
             'sender_ok' => NewsletterSettings::senderEmail() !== '',
         ];
@@ -119,7 +129,7 @@ final class NewsletterModule
         return [
             'view' => 'subscriber',
             'is_new' => $subscriber === null,
-            'subscriber' => $subscriber ?? ['status' => 'active', 'segment_slug' => NewsletterSettings::get('default_segment'), 'locale' => 'de'],
+            'subscriber' => $subscriber ?? ['status' => 'active', 'segment_slug' => NewsletterSettings::defaultSegment(), 'locale' => 'de'],
             'segments' => NewsletterSettings::segments(),
             'history' => $subscriber !== null ? (NewsletterPrivacy::collect(0, (string) $subscriber['email'])[0]['issues'] ?? []) : [],
             'account' => $subscriber !== null ? $this->linkedAccount((int) ($subscriber['user_id'] ?? 0)) : null,
@@ -184,7 +194,7 @@ final class NewsletterModule
     /** @return array<string, mixed> */
     public function getCampaignsData(string $status): array
     {
-        return ['view' => 'campaigns', 'status' => $status, 'campaigns' => $this->repo->campaigns($status)];
+        return ['view' => 'campaigns', 'status' => $status, 'campaigns' => $this->repo->campaigns($status), 'bulk' => self::campaignBulk(), 'digest_templates' => NewsletterDigestForm::available()];
     }
 
     /** @return array<string, mixed>|null */
@@ -198,9 +208,11 @@ final class NewsletterModule
         return [
             'view' => 'campaign',
             'is_new' => $campaign === null,
+            'digest' => $campaign !== null ? NewsletterDigest::of($campaign) : null,
+            'digest_templates' => $campaign === null ? NewsletterDigestForm::available() : [],
             'campaign' => $campaign ?? ['status' => 'draft', 'segment_slug' => '', 'locale' => ''],
             'templates' => $this->repo->templates(),
-            'segments' => NewsletterSettings::segments(),
+            'segments' => $this->repo->adminSegments((string) ($campaign['segment_slug'] ?? '')),
             'segment_counts' => $this->repo->segmentCounts(),
             'counts' => $campaign !== null ? $this->repo->sendCounts($id) : [],
             'failed' => $campaign !== null ? $this->repo->failedSends($id) : [],
@@ -212,7 +224,7 @@ final class NewsletterModule
     /** @return array<string, mixed> */
     public function getTemplatesData(): array
     {
-        return ['view' => 'templates', 'templates' => $this->repo->templates()];
+        return ['view' => 'templates', 'templates' => $this->repo->templates(), 'bulk' => self::templateBulk()];
     }
 
     /** @return array<string, mixed>|null */
@@ -237,6 +249,51 @@ final class NewsletterModule
             'settings' => NewsletterSettings::all(),
             'dns' => $tab === 'delivery' ? $this->dnsDiagnostics() : [],
             'sender' => NewsletterSettings::senderEmail(),
+            'segments' => NewsletterSettings::segments(),
+            'default_segment' => NewsletterSettings::defaultSegment(),
+            'appearance' => $tab === 'appearance' ? $this->appearanceData() : [],
+        ];
+    }
+
+    /**
+     * Reiter „Aussehen“: Layouts, gewähltes Layout, geltende Akzentfarbe mit ihren Abstufungen, eigene Vorlagen des Themes.
+     *
+     * @return array<string, mixed>
+     */
+    private function appearanceData(): array
+    {
+        $accent = NewsletterColors::accent();
+        $colors = NewsletterColors::mail($accent);
+
+        return [
+            'layouts' => NewsletterLayouts::all(),
+            'current' => NewsletterLayouts::current(),
+            'accent' => $accent,
+            'own' => NewsletterColors::hex(NewsletterSettings::get('accent_color')) !== '',
+            'link' => $colors['link'],
+            'fill' => $colors['fill'],
+            'overrides' => NewsletterFrontendController::themeTemplates(),
+        ];
+    }
+
+    /**
+     * Aussehen einer Kampagne für die Karte auf ihrer Seite: Layouts, eigene Wahl, Größe der fertigen Mail.
+     *
+     * @param array<string, mixed> $campaign
+     * @return array<string, mixed>
+     */
+    public static function campaignLayoutData(array $campaign): array
+    {
+        $html = NewsletterMailer::renderCampaign($campaign, self::PREVIEW_SUBSCRIBER)['html'];
+
+        return [
+            'layouts' => NewsletterLayouts::all(),
+            'own' => NewsletterLayouts::valid($campaign['layout'] ?? ''),
+            'key' => NewsletterLayouts::design($campaign)['key'],
+            'default' => NewsletterLayouts::current(),
+            'editable' => in_array($campaign['status'] ?? '', ['draft', 'scheduled'], true),
+            'size' => (int) ceil(strlen($html) / 1024),
+            'large' => strlen($html) > \CMS\Services\Newsletter\NewsletterMailLayout::GMAIL_LIMIT,
         ];
     }
 
@@ -259,6 +316,10 @@ final class NewsletterModule
                 'import_subscribers' => $this->importSubscribers($post),
                 'delete_export' => $this->simple(NewsletterPrivacy::deleteExport((string) ($post['file'] ?? '')), 'newsletter.admin.export_deleted', 'newsletter.error.not_found', ['section' => 'subscribers']),
                 'save_campaign' => $this->saveCampaign($post, $id, $userId),
+                'preview_digest' => NewsletterDigestForm::preview($post),
+                'create_digest' => NewsletterDigestForm::create($post, $userId),
+                'refresh_digest' => NewsletterDigestForm::refresh($id),
+                'save_campaign_layout' => $this->saveCampaignLayout($post, $id),
                 'duplicate_campaign' => $this->duplicateCampaign($id, $userId),
                 'test_campaign' => $this->testCampaign($post, $id, $userEmail),
                 'send_campaign' => $this->sendCampaign($id),
@@ -266,6 +327,8 @@ final class NewsletterModule
                 'cancel_campaign' => $this->simple(NewsletterDispatcher::cancel($id), 'newsletter.admin.campaign_cancelled', 'newsletter.error.campaign_not_sendable', ['section' => 'campaign', 'id' => $id]),
                 'retry_failed' => $this->retryFailed($id),
                 'delete_campaign' => $this->simple($this->repo->deleteCampaign($id), 'newsletter.admin.campaign_deleted', 'newsletter.error.campaign_not_deletable', ['section' => 'campaigns']),
+                'bulk_campaigns' => $this->bulkCampaigns($post, $userId, $userEmail),
+                'bulk_templates' => $this->bulkTemplates($post, $userId, $userEmail),
                 'save_template' => $this->saveTemplate($post, $id),
                 'delete_template' => $this->simple($this->repo->deleteTemplate($id), 'newsletter.admin.template_deleted', 'newsletter.error.template_not_found', ['section' => 'templates']),
                 'save_settings' => $this->saveSettings($post),
@@ -277,6 +340,72 @@ final class NewsletterModule
         }
 
         return $result;
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Kampagnen. Senden, Planen und Kopieren bleiben einzeln. */
+    public static function campaignBulk(): BulkAction
+    {
+        return new BulkAction('nlCampaignsBulk', [
+            'cancel' => self::bulkTexts('cancel_campaign', 'campaigns_cancel'),
+            'delete' => self::bulkTexts('action_delete', 'campaigns_delete'),
+        ]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Vorlagen. */
+    public static function templateBulk(): BulkAction
+    {
+        return new BulkAction('nlTemplatesBulk', ['delete' => self::bulkTexts('action_delete', 'templates_delete')]);
+    }
+
+    /** @return array<string, mixed> */
+    private static function bulkTexts(string $label, string $key): array
+    {
+        $text = static fn (string $name): string => (string) __('newsletter.admin.' . $name);
+
+        return [
+            'label' => $text($label), 'danger' => true,
+            'done' => [$text($key . '.done_one'), $text($key . '.done_many')],
+            'question' => [$text($key . '.question_one'), $text($key . '.question_many')],
+            'warning' => $text($key . '.warning'),
+        ];
+    }
+
+    /** @param array<string, mixed> $post */
+    private function bulkCampaigns(array $post, int $userId, string $userEmail): array
+    {
+        $single = ['cancel' => 'cancel_campaign', 'delete' => 'delete_campaign'];
+
+        return self::campaignBulk()->handle($post, fn (string $id, string $action): array => $this->handlePost(['action' => $single[$action], 'id' => $id], $userId, $userEmail), [
+            'name' => fn (string $id): string => (string) ($this->repo->campaign((int) $id)['name'] ?? ''),
+            'back' => self::url(['section' => 'campaigns']),
+            'preview' => fn (array $ids, string $action): array => [
+                'columns' => [(string) __('newsletter.admin.col_campaign'), (string) __('newsletter.admin.col_status')],
+                'rows' => array_map(function (string $id) use ($action): array {
+                    $campaign = $this->repo->campaign((int) $id);
+                    $status = (string) ($campaign['status'] ?? '');
+                    $possible = $action === 'cancel' ? in_array($status, ['scheduled', 'sending'], true) : $status !== 'sending';
+
+                    return [
+                        'id' => $id,
+                        'cells' => [(string) ($campaign['name'] ?? '') ?: '#' . $id, $status !== '' ? (string) __('newsletter.status.' . $status) : ''],
+                        'skip' => match (true) {
+                            $campaign === null => (string) __('newsletter.error.not_found'),
+                            !$possible => (string) __($action === 'cancel' ? 'newsletter.error.campaign_not_sendable' : 'newsletter.error.campaign_not_deletable'),
+                            default => '',
+                        },
+                    ];
+                }, $ids),
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function bulkTemplates(array $post, int $userId, string $userEmail): array
+    {
+        return self::templateBulk()->handle($post, fn (string $id, string $action): array => $this->handlePost(['action' => 'delete_template', 'id' => $id], $userId, $userEmail), [
+            'name' => fn (string $id): string => (string) ($this->repo->template((int) $id)['name'] ?? ''),
+            'back' => self::url(['section' => 'templates']),
+        ]);
     }
 
     /** CSV-Export der Abonnenten (aktuelle Filter). */
@@ -316,14 +445,7 @@ final class NewsletterModule
     public function streamPreview(int $id): never
     {
         $campaign = $this->repo->campaign($id);
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-        header('Content-Type: text/html; charset=UTF-8');
-        header_remove('Content-Security-Policy-Report-Only');
-        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'", true);
-        header('X-Frame-Options: SAMEORIGIN', true);
-        header('Cache-Control: no-store');
+        self::previewHeaders();
         if ($campaign === null) {
             http_response_code(404);
             exit;
@@ -331,6 +453,26 @@ final class NewsletterModule
         $locale = (string) ($campaign['locale'] ?: 'de');
         echo NewsletterMailer::renderCampaign($campaign, ['email' => 'max@example.org', 'first_name' => 'Max', 'last_name' => 'Muster', 'locale' => $locale, 'optin_token' => str_repeat('0', 48)])['html'];
         exit;
+    }
+
+    /** Beispielmail in einem Layout (Reiter „Aussehen“), mit denselben Kopfzeilen wie die Vorschau einer Kampagne. */
+    public function streamSample(string $layout): never
+    {
+        self::previewHeaders();
+        echo NewsletterMailer::renderSample(NewsletterLayouts::valid($layout) ?: NewsletterLayouts::current());
+        exit;
+    }
+
+    private static function previewHeaders(): void
+    {
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/html; charset=UTF-8');
+        header_remove('Content-Security-Policy-Report-Only');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'", true);
+        header('X-Frame-Options: SAMEORIGIN', true);
+        header('Cache-Control: no-store');
     }
 
     public function streamExport(string $name): bool
@@ -463,8 +605,7 @@ final class NewsletterModule
             return ['success' => false, 'error' => sprintf((string) __('newsletter.error.import_too_many_rows'), self::IMPORT_MAX_ROWS)] + $redirect;
         }
         $mode = ($post['import_status'] ?? '') === 'pending' ? 'pending' : 'active';
-        $segmentDefault = NewsletterSettings::slug((string) ($post['segment'] ?? '')) ?: NewsletterSettings::get('default_segment');
-        $segments = NewsletterSettings::segments();
+        $segmentDefault = NewsletterSettings::resolveSegment((string) ($post['segment'] ?? '')) ?: NewsletterSettings::defaultSegment();
         $created = $skipped = $invalid = 0;
         // 4.4.6: je 500 Zeilen eine Bestandsabfrage und eine Transaktion statt je Zeile; 20.000 Zeilen liefen sonst in die Zeitgrenze.
         $pdo = \CMS\Database::instance()->getPdo();
@@ -498,13 +639,13 @@ final class NewsletterModule
                         continue;
                     }
                     // Nur definierte Themen übernehmen (wie bei der öffentlichen Anmeldung), sonst das gewählte Standardthema.
-                    $segment = NewsletterSettings::slug($cols['segment'] ?? '');
+                    $segment = NewsletterSettings::resolveSegment($cols['segment'] ?? '');
                     $status = self::importStatus(strtolower($cols['status'] ?? ''), $mode);
                     $result = $this->repo->saveSubscriber([
                         'email' => $cols['email'],
                         'first_name' => $cols['first_name'] ?? '',
                         'last_name' => $cols['last_name'] ?? '',
-                        'segment_slug' => $segment !== '' && isset($segments[$segment]) ? $segment : $segmentDefault,
+                        'segment_slug' => $segment !== '' ? $segment : $segmentDefault,
                         'locale' => strtolower($cols['language'] ?? '') === 'en' ? 'en' : 'de',
                         'status' => $status,
                         'source' => 'import',
@@ -591,9 +732,24 @@ final class NewsletterModule
     {
         $result = $this->repo->saveCampaign($post, $id, $userId);
         $savedId = (int) ($result['id'] ?? $id);
+        $warning = !empty($result['success']) ? NewsletterDigestForm::afterSave($savedId, $post) : '';
+        if ($warning !== '') {
+            return ['success' => true, 'type' => 'warning', 'message' => $warning, 'id' => $savedId, '__redirect' => self::url(['section' => 'campaign', 'id' => $savedId])];
+        }
 
         return (!empty($result['success']) ? ['success' => true, 'message' => (string) __('newsletter.admin.campaign_saved')] : $result)
             + ['id' => $savedId, '__redirect' => self::url(['section' => 'campaign', 'id' => $savedId])];
+    }
+
+    /** Layout der Mail einer Kampagne; leer = wie in den Einstellungen. @param array<string, mixed> $post */
+    private function saveCampaignLayout(array $post, int $id): array
+    {
+        return $this->simple(
+            $this->repo->setCampaignLayout($id, is_string($post['layout'] ?? null) ? $post['layout'] : ''),
+            'newsletter.admin.campaign_layout_saved',
+            'newsletter.error.campaign_not_sendable',
+            ['section' => 'campaign', 'id' => $id]
+        );
     }
 
     private function duplicateCampaign(int $id, int $userId): array
@@ -603,10 +759,12 @@ final class NewsletterModule
             return ['success' => false, 'error' => (string) __('newsletter.error.campaign_not_found'), '__redirect' => self::url(['section' => 'campaigns'])];
         }
         $campaign['name'] = sprintf((string) __('newsletter.admin.copy_of'), (string) $campaign['name']);
-        $result = $this->repo->saveCampaign($campaign, 0, $userId);
+        $result = $this->repo->saveCampaign(NewsletterDigest::sources($campaign) + $campaign, 0, $userId);
         if (empty($result['success'])) {
             return ['success' => false, 'error' => (string) ($result['error'] ?? __('newsletter.admin.error_action_failed')), '__redirect' => self::url(['section' => 'campaign', 'id' => $id])];
         }
+
+        NewsletterDigestForm::copy($campaign, (int) ($result['id'] ?? 0));
 
         return ['success' => true, 'message' => (string) __('newsletter.admin.campaign_duplicated'), '__redirect' => self::url(['section' => 'campaign', 'id' => (int) ($result['id'] ?? 0)])];
     }
@@ -683,17 +841,35 @@ final class NewsletterModule
 
             return ['success' => false, 'error' => implode(', ', $labels) . ': ' . __('newsletter.error.email_invalid')] + $redirect;
         }
+        $accent = is_string($post['accent_color'] ?? null) ? trim($post['accent_color']) : '';
+        if ($tab === 'appearance' && $accent !== '' && NewsletterColors::hex($accent) === '') {
+            return ['success' => false, 'error' => (string) __('newsletter.admin.set_accent_invalid')] + $redirect;
+        }
         $rejected = new \CMS\Http\RejectedInput();
         $post = $rejected->numbers($post, ['confirm_expiry_days' => NewsletterSettings::int('confirm_expiry_days'), 'batch_size' => NewsletterSettings::int('batch_size')], [
             'confirm_expiry_days' => (string) __('newsletter.admin.set_expiry'),
             'batch_size' => (string) __('newsletter.admin.set_batch_size'),
         ]);
         NewsletterSettings::save($post, self::TAB_KEYS[$tab]);
+        $result = $rejected->result((string) __('newsletter.admin.settings_saved'));
         if ($tab === 'general') {
             CacheManager::instance()->delete('newsletter_dns_' . md5(NewsletterSettings::senderEmail()));
+            $this->repo->mergeNamedSegments();
+            $default = NewsletterSettings::defaultSegment();
+            $notes = [];
+            if (is_string($post['default_segment'] ?? null) && NewsletterSettings::resolveSegment($post['default_segment']) === '') {
+                $notes[] = sprintf((string) __('newsletter.admin.default_segment_replaced'), NewsletterSettings::segments()[$default]['de'] ?? $default);
+            }
+            $double = NewsletterSettings::duplicateSegmentNames();
+            if ($double !== []) {
+                $notes[] = sprintf((string) __('newsletter.admin.segments_same_name'), implode(', ', $double));
+            }
+            if ($notes !== []) {
+                $result = ['type' => 'warning', 'message' => $result['message'] . ' ' . implode(' ', $notes)] + $result;
+            }
         }
 
-        return $rejected->result((string) __('newsletter.admin.settings_saved')) + $redirect;
+        return $result + $redirect;
     }
 
     /**

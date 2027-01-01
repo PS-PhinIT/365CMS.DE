@@ -89,6 +89,14 @@ abstract class EditorDraftProvider extends AbstractDraftProvider
         return EditLockService::getInstance()->version($this->type(), $key->id);
     }
 
+    public function snapshot(DraftKey $key): array
+    {
+        $version = $this->formVersion($key);
+        $fields = $this->currentFields($key) ?? [];
+
+        return [EnglishSeo::withVersion($version, $this->type(), $key->id, $fields[EnglishSeo::FIELD] ?? null), $fields];
+    }
+
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
     {
         $error = $this->temporaryFileError($fields, [$accepted]);

@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Medienverwaltung
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/media` | **Capability:** `manage_media` | **CSRF-Aktion:** `admin_media`
 
 ## English (summary)
@@ -96,7 +96,8 @@ Formulare (Felder, Einstellungen) und die Einstellungen des aktiven Themes („D
 (Open Graph, X) von Beiträgen und Seiten, die Landing Page, Logo und Favicon, Organisationslogo, Standard-Social-Bild und das
 Logo des Mitgliederbereichs. Einen Index aus einer früheren Version ergänzt das CMS beim ersten Zugriff um diese Fundorte. Erzeugte Größen und WebP/AVIF-
 Fassungen zählen für ihr Original. Bis zum ersten Aufbau sucht die Mediathek wie bisher nur in Beiträgen und Seiten und
-weist beim Filtern darauf hin. Danach hält jedes Speichern den Index aktuell. Die Extraktion übernimmt `Media\MediaUsageIndex` mit `Media\MediaPathNormalizer` (erkannt werden `/uploads/…`, absolute URLs der eigenen Domain, `/media-file?path=…`, `srcset` und CSS-`url()`; fremde Domains zählen nie) und je Inhaltsart einem `Media\MediaReferenceExtractor` (`Usage/ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`). Kontexte der Tabelle `media_usage`: `content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`. Weitere Inhaltsarten melden Plugins über
+weist beim Filtern darauf hin; eigene Einträge, Wissensdatenbank, Downloads und deren Arbeitsfassungen zählen seit 4.5.1 mit, sobald sie einmal
+gespeichert wurden. Danach hält jedes Speichern den Index aktuell. Die Extraktion übernimmt `Media\MediaUsageIndex` mit `Media\MediaPathNormalizer` (erkannt werden `/uploads/…`, absolute URLs der eigenen Domain, `/media-file?path=…`, `srcset` und CSS-`url()`; fremde Domains zählen nie) und je Inhaltsart einem `Media\MediaReferenceExtractor` (`Usage/ContentTableReferenceExtractor`, `DownloadReferenceExtractor`, `FormReferenceExtractor`, `HubSiteReferenceExtractor`, `ThemeReferenceExtractor`). Kontexte der Tabelle `media_usage`: `content`, `content_en`, `featured`, `gallery`, `attachment`, `setting`. Weitere Inhaltsarten melden Plugins über
 die Action `cms_register_media_reference_extractors` an (`$index->register(new MeinExtractor())`).
 
 #### Bilder in Inhalten: AVIF, WebP und `<picture>`
@@ -109,7 +110,7 @@ Editor.js-Bild, Galerie und Medien-Text sowie die `<picture>`-Vorlagen von `cms-
 
 **Bildersatz mit WebP-Ziel:** Wird eine WebP-Datei durch ein Bild ersetzt, das nicht als WebP gespeichert werden kann (z. B. über 16.383 px Kantenlänge), lehnt *Ersetzen* den Ersatz mit „Die neue Bilddatei konnte nicht gespeichert werden.“ ab und das bisherige Bild bleibt erhalten (bis 4.3.3 wurde es durch eine leere Datei ersetzt).
 
-**Löschen:** *Löschen* in der Mediathek verschiebt das Bild in den Papierkorb und nimmt die erzeugten Fassungen mit: Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Eigene Bilder mit Endungen wie `-banner` oder `-large` gelten seit 4.4.6 auch beim Löschen, Umbenennen und Verschieben des gleichnamigen Bildes, bei der Bildverarbeitung und im Export als Original. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
+**Löschen:** Wird eine Datei noch verwendet, auch nur in einer Arbeitsfassung, nennt die Mediathek seit 4.5.1 die Inhalte und verschiebt sie erst nach einer zweiten Bestätigung; das gilt ebenso für Ordner und die Sammelaktion. *Löschen* in der Mediathek verschiebt das Bild in den Papierkorb und nimmt die erzeugten Fassungen mit: Größen (`-small` …), WebP und AVIF. Dateien gleichen Namens, die selbst hochgeladen wurden, bleiben stehen. Eigene Bilder mit Endungen wie `-banner` oder `-large` gelten seit 4.4.6 auch beim Löschen, Umbenennen und Verschieben des gleichnamigen Bildes, bei der Bildverarbeitung und im Export als Original. Der Verwendungsindex erfasst die Fassungen über ihr Original (nur, wenn das Original existiert).
 
 ### Tab „Beitrags- & Site-Medien“ (`featured`)
 
@@ -122,6 +123,8 @@ Nur lesend: zeigt Beiträge und Seiten **ohne** Beitragsbild oder mit **defekter
 ### Tab „Kategorien“ (`categories`)
 
 Eigene Kategorien anlegen/löschen (Name und Slug max. 80 Zeichen). Systemkategorien (`themes`, `plugins`, `assets`, `fonts`, `dl-manager`, `form-uploads`, `member`) sind geschützt.
+
+Seit 4.5.1 löschst Du mehrere Kategorien auf einmal (`bulk_categories`, [Mehrfachauswahl](../BULK-ACTIONS.md)). System-Kategorien sind gesperrt.
 
 ### Tab „Einstellungen“ (`settings`)
 

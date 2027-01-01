@@ -19,6 +19,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Services\EditorJs\EditorJsContentNormalizer;
 use CMS\Services\EditorJsService;
+use CMS\Services\ReusableBlocks\ReusableBlockService;
 
 $rbIsNew = !empty($rbData['is_new']);
 $rbId = (int) ($rbBlock['id'] ?? 0);
@@ -26,7 +27,8 @@ $rbUsages = (array) ($rbData['usages'] ?? []);
 $rbForeignUsages = (int) ($rbData['foreign_usages'] ?? 0);
 $rbUsageCount = count($rbUsages) + $rbForeignUsages;
 $rbRevisions = (array) ($rbData['revisions'] ?? []);
-$rbEditor = static function (string $name, string $value, string $label): string {
+$rbKnown = ReusableBlockService::texts((array) ($rbBlock ?? []));
+$rbEditor = static function (string $name, string $value, string $label) use ($rbKnown): string {
     $content = trim($value);
     try {
         if ($content !== '') {
@@ -34,6 +36,8 @@ $rbEditor = static function (string $name, string $value, string $label): string
         }
 
         return EditorJsService::getInstance()->render($name, $content, [
+            'keep_unknown_blocks' => true,
+            'known_texts' => $rbKnown,
             'height' => 320,
             'context' => 'cms-reusable-block',
             'aria_label' => $label,

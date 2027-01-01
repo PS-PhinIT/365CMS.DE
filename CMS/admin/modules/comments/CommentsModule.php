@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
 use CMS\AuditLogger;
 use CMS\Auth;
 use CMS\Database;
+use CMS\Http\BulkAction;
 use CMS\Http\ListPagination;
 use CMS\Logger;
 use CMS\Services\CommentService;
@@ -27,8 +28,11 @@ class CommentsModule
     private const CONTENT_VIEWS = ['excerpt', 'full'];
     private const MODERATION_STATUSES = ['pending', 'approved', 'spam', 'trash'];
     private const SUPPORTED_ACTIONS = ['status', 'edit', 'delete', 'bulk', 'empty_trash'];
-    private const BULK_ACTIONS = ['approve', 'spam', 'trash', 'delete'];
+    private const BULK_ACTIONS = ['approve', 'pending', 'spam', 'trash', 'delete'];
     private const MAX_BULK_IDS = 200;
+    private const QUESTION_COLUMNS = ['Autor', 'Kommentar', 'Beitrag'];
+    /** So viele Kommentare nennt die Rückfrage vor „Papierkorb leeren“ einzeln. */
+    private const QUESTION_ROWS = 50;
     private const STATUS_META = [
         'all' => ['label' => 'Alle', 'count_key' => 'all', 'badge_class' => 'bg-primary'],
         'pending' => ['label' => 'Ausstehend', 'count_key' => 'pending', 'badge_class' => 'bg-warning'],
@@ -319,6 +323,81 @@ class CommentsModule
         ]);
     }
 
+    /** 4.5.1: Texte der Rückfrage vor dem endgültigen Löschen. Mit JavaScript fragt js/admin-comments.js, ohne kommt die Zwischenseite. */
+    private static function deleteQuestions(): BulkAction
+    {
+        $action = ['done' => ['', ''], 'danger' => true, 'warning' => 'Das lässt sich nicht rückgängig machen.'];
+
+        return new BulkAction('bulkForm', [
+            'delete' => $action + ['label' => 'Endgültig löschen', 'question' => ['Einen Kommentar endgültig löschen?', '%d Kommentare endgültig löschen?']],
+            'empty_trash' => $action + ['label' => 'Papierkorb leeren', 'question' => ['Papierkorb leeren und einen Kommentar endgültig löschen?', 'Papierkorb leeren und %d Kommentare endgültig löschen?']],
+        ]);
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null = Aktion ohne Rückfrage oder schon bestätigt
+     */
+    public function askBulk(string $action, array $ids, array $post): ?array
+    {
+        if (count($ids) > self::MAX_BULK_IDS) {
+            return null; // bulkAction() lehnt ab.
+        }
+
+        return self::deleteQuestions()->ask($action, $post, function () use ($ids): array {
+            $placeholders = implode(', ', array_fill(0, count($ids), '?'));
+            $found = [];
+            foreach ($this->db->get_results(
+                "SELECT c.id, c.author, c.content, p.title AS post_title FROM {$this->prefix}comments c
+                 LEFT JOIN {$this->prefix}posts p ON p.id = c.post_id WHERE c.id IN ({$placeholders})",
+                $ids
+            ) ?: [] as $comment) {
+                $found[(int) $comment->id] = $this->questionRow($comment);
+            }
+
+            return ['columns' => self::QUESTION_COLUMNS, 'rows' => array_map(
+                static fn (int $id): array => $found[$id] ?? ['id' => (string) $id, 'cells' => ['#' . $id, '–', '–'], 'skip' => 'Diesen Kommentar gibt es nicht mehr.'],
+                $ids
+            )];
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>|null null = schon bestätigt oder nichts zu löschen
+     */
+    public function askEmptyTrash(array $post): ?array
+    {
+        $total = (int) ($this->service->getCounts()['trash'] ?? 0);
+        if ($total === 0) {
+            return null;
+        }
+
+        return self::deleteQuestions()->ask('empty_trash', $post, function () use ($total): array {
+            $rows = array_map($this->questionRow(...), $this->service->getComments('trash', self::QUESTION_ROWS));
+            if ($total > count($rows) && $rows !== []) {
+                $more = $total - count($rows);
+                $rows[array_key_last($rows)]['notes'] = [$more === 1 ? 'Dazu kommt ein weiterer Kommentar.' : 'Dazu kommen ' . $more . ' weitere Kommentare.'];
+            }
+
+            return ['columns' => self::QUESTION_COLUMNS, 'rows' => array_values($rows)];
+        }, ['total' => $total]);
+    }
+
+    /** @return array{id: string, cells: list<string>} */
+    private function questionRow(object $comment): array
+    {
+        $author = trim((string) ($comment->author ?? ''));
+        $title = trim((string) ($comment->post_title ?? ''));
+
+        return ['id' => (string) $comment->id, 'cells' => [
+            $author !== '' ? $author : '#' . $comment->id,
+            $this->buildExcerpt(trim(CommentService::plainText((string) ($comment->content ?? '')))),
+            $title !== '' ? $title : '–',
+        ]];
+    }
+
     /**
      * Bulk-Aktion
      */
@@ -375,6 +454,9 @@ class CommentsModule
                 case 'approve':
                     $operationSucceeded = $this->service->updateStatus($id, 'approved');
                     break;
+                case 'pending':
+                    $operationSucceeded = $this->service->updateStatus($id, 'pending');
+                    break;
                 case 'spam':
                     $operationSucceeded = $this->service->updateStatus($id, 'spam');
                     break;
@@ -395,6 +477,7 @@ class CommentsModule
 
         $labels = [
             'approve' => 'freigegeben',
+            'pending' => 'auf „Ausstehend“ gesetzt',
             'spam'    => 'als Spam markiert',
             'trash'   => 'in Papierkorb verschoben',
             'delete'  => 'gelöscht',
@@ -424,9 +507,12 @@ class CommentsModule
 
         $this->logSuccess('comments.bulk.completed', 'Kommentar-Bulk-Aktion abgeschlossen.', $metadata);
 
+        $gone = count($normalizedIds) - count($existingIds);
+
         return [
             'success' => true,
-            'message' => $processed . ' Kommentar(e) ' . ($labels[$action] ?? 'bearbeitet') . '.',
+            'message' => $processed . ' Kommentar(e) ' . ($labels[$action] ?? 'bearbeitet') . '.'
+                . ($gone > 0 ? ' ' . ($gone === 1 ? 'Einen Kommentar' : $gone . ' Kommentare') . ' gab es nicht mehr.' : ''),
         ];
     }
 

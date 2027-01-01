@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Database;
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Services\AnalyticsService;
 use CMS\Services\CsvExchange;
 use CMS\Services\IndexingService;
@@ -261,6 +262,7 @@ final class SeoSuiteModule
 			'unignore_link' => LinkCheckService::getInstance()->setIgnored((int)($post['target_id'] ?? 0), false),
 			'replace_link' => (new LinkReplacer(LinkCheckService::getInstance()))->apply((int)($post['target_id'] ?? 0), (string)($post['new_url'] ?? ''), (int)(\CMS\Auth::getCurrentUser()->id ?? 0)),
 			'redirect_link' => $this->redirectLink($post),
+			'bulk_links' => $this->bulkLinks($post),
 			'save_analytics_settings' => $this->saveAnalyticsSettings($post),
 			'save_audit_item' => $this->saveAuditItem($post),
 			'save_robots' => $this->saveRobotsTxt(),
@@ -1405,6 +1407,108 @@ final class SeoSuiteModule
 			: ['success' => true, 'message' => $message];
 	}
 
+	/** 4.5.1: Mehrfachauswahl im Broken Link Checker. */
+	private function bulkLinkAction(): BulkAction
+	{
+		return new BulkAction('linksBulk', [
+			'recheck' => ['label' => 'Erneut prüfen', 'done' => ['Ein Ziel geprüft.', '%d Ziele geprüft.'], 'seconds' => 25.0],
+			'ignore' => ['label' => 'Ignorieren', 'done' => ['Ein Ziel wird nicht mehr gemeldet.', '%d Ziele werden nicht mehr gemeldet.']],
+			'unignore' => ['label' => 'Wieder melden', 'done' => ['Ein Ziel wird wieder geprüft und gemeldet.', '%d Ziele werden wieder geprüft und gemeldet.']],
+			'replace' => [
+				'label' => 'Vorschlag übernehmen', 'done' => ['Bei einem Ziel den Vorschlag übernommen.', 'Bei %d Zielen den Vorschlag übernommen.'],
+				'max' => 20, 'seconds' => 25.0, 'report' => true, 'submit' => 'Links ersetzen',
+				'question' => ['Vorschlag für ein Ziel übernehmen?', 'Vorschläge für %d Ziele übernehmen?'],
+				'warning' => 'Die bisherige Adresse wird in allen genannten Fundstellen durch die neue ersetzt. Jeder geänderte Inhalt bekommt eine Revision.',
+			],
+		]);
+	}
+
+	/** Jedes Ziel läuft durch dieselbe Methode wie beim einzelnen Knopf. */
+	private function bulkLinks(array $post): array
+	{
+		$links = LinkCheckService::getInstance();
+		$visited = [];
+		$checked = [];
+		$result = $this->bulkLinkAction()->handle($post, function (string $id, string $action) use ($links, $post, &$visited, &$checked): array {
+			if ($action === 'ignore' || $action === 'unignore') {
+				return $links->setIgnored((int)$id, $action === 'ignore');
+			}
+			$target = $links->find((int)$id);
+			if ($action === 'recheck') {
+				if ($target !== null && $target['kind'] === LinkTarget::EXTERNAL && LinkCheckService::isExternalEnabled()) {
+					// Derselbe Abstand je Server wie beim stündlichen Lauf.
+					$wait = ($visited[$target['host']] ?? 0) + LinkCheckService::HOST_GAP_SECONDS - microtime(true);
+					usleep((int)max(0, $wait * 1_000_000));
+				}
+				$result = $links->recheck((int)$id);
+				if (!empty($result['success']) && $target !== null) {
+					$visited[$target['host']] = microtime(true);
+					$status = (string)($links->find((int)$id)['status'] ?? '');
+					$checked[$status] = ($checked[$status] ?? 0) + 1;
+				}
+
+				return $result;
+			}
+			// Ersetzt wird nur, was die Zwischenseite gezeigt hat.
+			$shown = is_array($post['new_url'] ?? null) ? ($post['new_url'][$id] ?? '') : '';
+			if ($target !== null && ($shown === '' || $shown !== LinkCheckService::suggestion($target))) {
+				return ['success' => false, 'error' => 'Der Vorschlag hat sich inzwischen geändert. Bitte noch einmal auswählen.'];
+			}
+
+			return $this->handleAction('broken_links', 'replace_link', ['target_id' => $id, 'new_url' => $shown]);
+		}, [
+			'name' => static fn (string $id): string => (string)($links->find((int)$id)['url'] ?? 'Ziel ' . $id),
+			'preview' => fn (array $ids): array => $this->previewSuggestions($ids),
+		]);
+		if ($checked !== []) {
+			$labels = [LinkCheckService::BROKEN => 'defekt', LinkCheckService::SUSPECT => 'auffällig', LinkCheckService::REDIRECT => 'umgezogen', LinkCheckService::MISMATCH => 'abweichend', LinkCheckService::UNVERIFIABLE => 'nicht prüfbar', LinkCheckService::OK => 'in Ordnung'];
+			$parts = array_map(static fn (string $status): string => $checked[$status] . ' ' . $labels[$status], array_keys(array_intersect_key($labels, $checked)));
+			$result['message'] .= ' Ergebnis: ' . implode(', ', $parts) . '.';
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @param list<string> $ids
+	 * @return array{columns: list<string>, rows: list<array<string, mixed>>}
+	 */
+	private function previewSuggestions(array $ids): array
+	{
+		$links = LinkCheckService::getInstance();
+		$replacer = new LinkReplacer($links);
+		$resolver = new \CMS\Services\Links\InternalLinkResolver();
+		$rows = [];
+		foreach ($ids as $id) {
+			$target = $links->find((int)$id);
+			$newUrl = $target !== null ? LinkCheckService::suggestion($target) : '';
+			$row = ['id' => $id, 'cells' => [(string)($target['url'] ?? 'Ziel ' . $id), $newUrl !== '' ? $newUrl : '–', '–'], 'notes' => []];
+			if ($target === null || $newUrl === '') {
+				$rows[] = $row + ['skip' => $target === null ? 'Diesen Link gibt es nicht mehr.' : 'kein eindeutiger Vorschlag.'];
+				continue;
+			}
+			$preview = $replacer->preview((int)$id, $newUrl);
+			$row['cells'][2] = (string)$preview['total'];
+			if ($preview['total'] === 0) {
+				$rows[] = $row + ['skip' => 'Kein Vorkommen lässt sich automatisch ersetzen. Bitte im Editor ändern.'];
+				continue;
+			}
+			$newTarget = LinkCheckService::target($newUrl);
+			$problem = $newTarget !== null && $newTarget->kind !== LinkTarget::EXTERNAL ? $resolver->problem($newTarget) : '';
+			$row['notes'] = array_values(array_filter([
+				$problem !== '' ? 'Auch die neue Adresse ist nicht erreichbar: ' . $problem . '.' : '',
+				match (count($preview['manual'])) {
+					0 => '',
+					1 => 'Ein Inhalt lässt sich nur im Editor ändern.',
+					default => count($preview['manual']) . ' Inhalte lassen sich nur im Editor ändern.',
+				},
+			]));
+			$rows[] = $row + ['fields' => ['new_url[' . $id . ']' => $newUrl]];
+		}
+
+		return ['columns' => ['Bisherige Adresse', 'Neue Adresse', 'Fundstellen'], 'rows' => $rows];
+	}
+
 	/** Weiterleitung von einem defekten eigenen Pfad auf die neue Adresse. */
 	private function redirectLink(array $post): array
 	{
@@ -1455,6 +1559,7 @@ final class SeoSuiteModule
 				'open' => $links->openCounts(),
 				'not_found' => $this->openNotFoundCount(),
 				'pagination' => $pagination,
+				'bulk' => $this->bulkLinkAction(),
 				'findings' => $links->findings($filter, $pagination['offset'], $pagination['per_page']),
 			] + $data;
 			$target = is_scalar($query['link'] ?? null) ? $links->find((int)$query['link']) : null;

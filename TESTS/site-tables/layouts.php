@@ -87,6 +87,30 @@ function runLayoutTests(): void
         T::same($golden, $saved, 'nach Öffnen und Speichern');
     });
 
+    T::run('4.5.1: Platzhalter wie „Spalte 1“ erscheinen nicht auf der Website', static function (): void {
+        siteTablesDatabase();
+        $off = ['content_mode' => 'table', 'enable_search' => false, 'enable_sorting' => false, 'enable_pagination' => false];
+        $table = static fn (array $labels, array $settings): array => ['name' => 'T', 'description' => '',
+            'columns' => array_map(static fn (string $label): array => ['label' => $label, 'type' => 'text'], $labels),
+            'rows' => [array_combine(array_map(static fn (string $l, int $i): string => $l === '' ? (string) $i : $l, $labels, array_keys($labels)), array_map(static fn (int $i): string => 'Wert ' . $i, array_keys($labels)))],
+            'settings' => $settings];
+
+        $all = renderSiteTable(1, $table(['Spalte 1', 'Spalte 2', 'Spalte 1 2'], $off));
+        T::check(!str_contains($all, 'Spalte') && !str_contains($all, '<thead') && str_contains($all, '<tbody>'), 'nur Platzhalter: keine Kopfzeile', $all);
+        T::same([3, 1], [substr_count($all, 'data-label=""'), substr_count($all, 'Wert 2')], 'Zellen bleiben vollständig');
+        $mixed = renderSiteTable(1, $table(['Name', 'Spalte 2'], $off));
+        T::check(str_contains($mixed, '<thead><tr><th scope="col">Name</th><th scope="col"></th></tr></thead>') && !str_contains($mixed, 'Spalte'), 'gemischt: nur der Platzhalter bleibt leer', $mixed);
+        $sort = renderSiteTable(1, $table(['Spalte 1', 'Spalte 2'], ['enable_sorting' => true] + $off));
+        T::check(substr_count($sort, 'data-site-table-sort=') === 2 && str_contains($sort, 'aria-label="Nach Spalte 2 sortieren"') && !str_contains($sort, '>Spalte'), 'Sortierung: Pfeile mit Namen für Vorleseprogramme', $sort);
+        $layout = renderSiteTable(1, $table(['Spalte 1', 'Preis'], ['layout_template' => 'products'] + $off));
+        T::check(str_contains($layout, 'data-label=""') && str_contains($layout, 'data-label="Preis"') && !str_contains($layout, 'Spalte'), 'Vorlage: Karten ohne Platzhalter', $layout);
+        $empty = renderSiteTable(1, $table(['', ''], $off));
+        T::check(!str_contains($empty, 'Spalte'), 'leerer Name ergibt keinen Platzhalter', $empty);
+        foreach (['Spalte 1' => true, 'Column 12' => true, ' Spalte 3 ' => true, 'Spalte' => false, 'Spalte 1 Preis' => false, 'Spalte A' => false, 'Spalte 2026' => false, '1. Spalte' => false] as $label => $expected) {
+            T::same($expected, SiteTableTableRenderer::isPlaceholderLabel($label), 'Platzhalter? ' . $label);
+        }
+    });
+
     T::run('V44-12: Spaltentypen lesen Zahlen, Daten und Ja/Nein', static function (): void {
         foreach (['1.234,50 €' => 1234.5, '1,234.50' => 1234.5, '9,90 €' => 9.9, '1.234' => 1234.0, '1.5' => 1.5, '0.125' => 0.125, '1 234,5' => 1234.5, 'ab 12,5 %' => 12.5, '-3' => -3.0, "1'000" => 1000.0, '1,234,567' => 1234567.0, 'auf Anfrage' => null, '' => null] as $text => $number) {
             T::same($number, SiteTableLayouts::sortValue((string) $text, 'price'), 'Zahl „' . $text . '“');
@@ -116,6 +140,7 @@ function runLayoutTests(): void
         T::check(str_contains($html, 'data-sort="1234.5">1.234,50 €</td>') && preg_match('/data-label="Preis" data-col-index="3">auf Anfrage/', $html) === 1, 'Preis mit Sortierwert, Text ohne');
         T::check(str_contains($html, '✓</span> Ja</span>') && str_contains($html, '✗</span> Nein</span>') && str_contains($html, '>teils</td>'), 'Ja/Nein als Zeichen mit Text');
         T::check(str_contains($html, 'cms-site-table-wrap--cards') && str_starts_with($html, '<link rel="stylesheet" href="https://cms.test/assets/css/site-tables.css">'), 'Karten am Handy, eigenes Stylesheet');
+        T::check(str_contains((string) file_get_contents(dirname(__DIR__, 2) . '/CMS/assets/css/site-tables.css'), 'thead th:has(.cms-site-table__sort[aria-label]) { display: none; }'), 'Karten: keine Sortierpfeile ohne Beschriftung');
 
         $html = $render('comparison', ['Merkmal' => 'text', 'A' => 'bool'], [['Merkmal' => 'WLAN', 'A' => 'ja']], ['source_note' => 'Amt <b>X</b>']);
         T::check(str_contains($html, '<th scope="row" class="cms-site-table__cell cms-site-table__cell--primary" data-label="Merkmal" data-col-index="1">WLAN</th>'), 'erste Spalte ist Zeilenkopf');

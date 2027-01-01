@@ -1,6 +1,6 @@
 # 365CMS: Admin: Feeds (Feed-Aggregator und RSS-Ausgang)
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Umgesetzt
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Umgesetzt
 
 ## Deutsch
 
@@ -86,6 +86,9 @@ Aggregator eingeschaltet. Die Plugin-Tabellen bleiben unverändert erhalten.
 
 Tabellen: `feeds_categories`, `feeds_sources`, `feeds_items`, `feeds_digests`, `feeds_subscriptions`,
 `feeds_fetch_queue`; Einstellungen in `cms_settings`, Gruppe `feeds_aggregator`.
+
+Seit 4.5.1 gibt es die Mehrfachauswahl auch bei Digests (Test senden, Löschen) und Mitglieder-Abos (Löschen) ([Mehrfachauswahl](../BULK-ACTIONS.md)).
+Löschen per Massenaktion fragt bei Quellen, Artikeln und Bereichen auch ohne JavaScript nach, dann auf einer Zwischenseite mit Anzahl und Namen. Filter und Seite der Liste bleiben erhalten.
 
 ### RSS-Ausgang (/feed)
 

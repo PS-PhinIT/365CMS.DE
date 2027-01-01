@@ -29,7 +29,7 @@ $pruefe = static function (bool $ok, string $text, mixed $detail = '') use (&$pr
 };
 $nutzer = $alsKonto('admin');
 $module = ['post' => new PostsModule(), 'page' => new PagesModule()];
-$text = static fn (string $inhalt): string => (string) json_encode(['blocks' => [['id' => 'n1', 'type' => 'paragraph', 'data' => ['text' => $inhalt]]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$text = static fn (string $inhalt): string => (string) json_encode(['blocks' => [['id' => 'block-n1', 'type' => 'paragraph', 'data' => ['text' => $inhalt]]]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $zeile = static fn (string $art, int $id): array => (array) $db->get_row("SELECT * FROM cms_{$art}s WHERE id = ?", [$id]);
 
 /** Schreibende Anweisungen dieser Verbindung, ausgelöste Hooks und Dateien. */

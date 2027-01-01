@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 
 use CMS\Auth;
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\Services\EditorJs\EmbedProviders;
 
@@ -584,6 +585,60 @@ class CookieManagerModule
         );
 
         return ['success' => true, 'message' => 'Service gelöscht.'];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Kategorien. */
+    public static function categoryBulk(): BulkAction
+    {
+        return new BulkAction('cookieCategoriesBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Kategorie gelöscht.', '%d Kategorien gelöscht.'], 'danger' => true,
+                'question' => ['Eine Kategorie löschen?', '%d Kategorien löschen?'],
+                'warning' => 'Kategorien, denen noch Services zugeordnet sind, bleiben stehen. Gelöschte lassen sich nicht wiederherstellen.',
+            ],
+        ]);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Services. */
+    public static function serviceBulk(): BulkAction
+    {
+        return new BulkAction('cookieServicesBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Service gelöscht.', '%d Services gelöscht.'], 'danger' => true,
+                'question' => ['Einen Service löschen?', '%d Services löschen?'],
+                'warning' => 'Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulkCategories(array $post): array
+    {
+        return $this->bulkDelete(self::categoryBulk(), 'cookie_categories', $post, $this->deleteCategory(...));
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulkServices(array $post): array
+    {
+        return $this->bulkDelete(self::serviceBulk(), 'cookie_services', $post, $this->deleteService(...));
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @param \Closure(int): array<string, mixed> $delete Methode des einzelnen Knopfs
+     */
+    private function bulkDelete(BulkAction $bulk, string $table, array $post, \Closure $delete): array
+    {
+        $names = [];
+        foreach ($this->canAccess() ? ($this->db->get_results("SELECT id, name FROM {$this->prefix}{$table}") ?: []) : [] as $row) {
+            $names[(string)$row->id] = (string)$row->name;
+        }
+
+        return $bulk->handle($post, static fn (string $id, string $action): array => isset($names[$id])
+            ? $delete((int)$id)
+            : ['success' => false, 'error' => 'Diesen Eintrag gibt es nicht mehr.'], [
+                'name' => static fn (string $id): string => $names[$id] ?? '',
+            ]);
     }
 
     public function importCuratedService(string $slug, bool $selfHosted = false, array $post = []): array

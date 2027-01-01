@@ -157,19 +157,27 @@ T::run('Audit 4.3.6 FILES-09: Apache setzt für statische Uploads dieselbe CSP o
     T::check(str_contains($policy, "script-src 'none'"), 'nginx-Upload-CSP ohne Skripte');
     $uploadLine = '';
     $globalLine = '';
+    $liteSpeed = [];
     foreach (explode("\n", $htaccess) as $number => $line) {
-        if (preg_match('/^\s*Header always (?:set|setifempty) Content-Security-Policy "([^"]*)" (?:env=CMS_UPLOAD_REQUEST|"expr=([^"]*)")\s*$/', $line, $m) === 1
-            && (($m[2] ?? '') === '' || str_contains($m[2], "reqenv('CMS_UPLOAD_REQUEST')"))) {
+        // Abschnitt für LiteSpeed (4.5.1): `set` mit `env=`, der letzte passende Wert gilt.
+        if (preg_match('/^\s*Header always set Content-Security-Policy "([^"]*)"( env=CMS_UPLOAD_REQUEST)?\s*$/', $line, $m) === 1) {
+            $liteSpeed[] = [$m[1], ($m[2] ?? '') !== ''];
+            continue;
+        }
+        if (preg_match('/^\s*Header always setifempty Content-Security-Policy "([^"]*)" "expr=([^"]*)"\s*$/', $line, $m) === 1
+            && str_contains($m[2], "reqenv('CMS_UPLOAD_REQUEST')")) {
             $uploadLine = $m[1];
-            $uploadCondition = $m[2] ?? '';
+            $uploadCondition = $m[2];
             $uploadAt = $number;
         }
-        if (preg_match('/^\s*Header always setifempty Content-Security-Policy "default-src \'self\'; script-src \'self\';/', $line) === 1) {
+        if (preg_match('/^\s*Header always setifempty Content-Security-Policy "(default-src \'self\'; script-src \'self\';[^"]*)"/', $line, $m) === 1) {
             $globalAt = $number;
+            $globalLine = $m[1];
         }
     }
     T::same($policy, $uploadLine, '.htaccess: CSP für CMS_UPLOAD_REQUEST entspricht dem nginx-Beispiel');
     T::check(isset($uploadAt, $globalAt) && $uploadAt < $globalAt, '.htaccess: Upload-CSP steht vor dem allgemeinen Fallback (setifempty greift danach nicht mehr)');
+    T::same([[$globalLine, false], [$policy, true]], $liteSpeed, '.htaccess: LiteSpeed setzt erst die allgemeine CSP, dann für Uploads dieselbe wie Apache und nginx');
     // Verifier 4.3.6 (07.6): Wie der allgemeine Fallback keine erzwungene CSP neben einer Report-Only-CSP des Core (Debug-Modus),
     // z. B. auf der 404-Seite für eine fehlende Datei unter uploads/.
     $uploadCondition ??= '';

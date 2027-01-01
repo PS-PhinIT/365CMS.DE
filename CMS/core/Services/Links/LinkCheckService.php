@@ -57,7 +57,8 @@ final class LinkCheckService
     private const MAX_SKIPPED = 50;
     private const EXTERNAL_PER_RUN = 40;
     private const EXTERNAL_SECONDS = 25.0;
-    private const HOST_GAP_SECONDS = 3.0;
+    /** Pause zwischen zwei Abrufen bei demselben Server. */
+    public const HOST_GAP_SECONDS = 3.0;
     private const RECHECK_HOURS = [self::OK => 168, self::REDIRECT => 168, self::SUSPECT => 12, self::BROKEN => 24, self::UNVERIFIABLE => 336];
 
     private static ?self $instance = null;
@@ -534,6 +535,18 @@ final class LinkCheckService
             'route_errors' => !empty($stored['route_errors']),
             'error' => is_array($stored['error'] ?? null) ? ['at' => (string) ($stored['error']['at'] ?? ''), 'message' => (string) ($stored['error']['message'] ?? '')] : null,
         ];
+    }
+
+    /**
+     * Neue Adresse, die die Prüfung für ein Ziel vorschlägt, '' ohne eindeutigen Vorschlag.
+     *
+     * @param array<string, mixed> $target Zeile aus `link_targets`
+     */
+    public static function suggestion(array $target): string
+    {
+        $statuses = $target['kind'] === LinkTarget::EXTERNAL ? [self::REDIRECT] : [self::REDIRECT, self::MISMATCH, self::BROKEN];
+
+        return in_array($target['status'], $statuses, true) ? (string) $target['final_url'] : '';
     }
 
     public static function target(string $url): ?LinkTarget

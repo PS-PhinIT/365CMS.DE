@@ -33,9 +33,11 @@ use CMS\Database;
 use CMS\Hooks;
 use CMS\PageManager;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\PostRevisionService;
 use CMS\Services\SEOService;
 use CMS\Services\TranslationStatusService;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Approval\PublishGate;
 use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\CustomFields\CustomFieldService;
@@ -166,6 +168,14 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
 
     public function import(array $record, ImportContext $context): ImportResult
     {
+        $target = fn (): ?int => $this->idBySlug(ExchangeSupport::slug((string) ($record['slug'] ?? ''), ExchangeSupport::text($record['title'] ?? '', 255)));
+
+        return TranslationExchange::exclusive($this->type, $target, $record['translations'] ?? null, $context, fn (): ImportResult => $this->write($record, $context));
+    }
+
+    /** @param array<string, mixed> $record */
+    private function write(array $record, ImportContext $context): ImportResult
+    {
         $preview = $this->preview($record, $context);
         if ($preview->action === ImportPreview::ACTION_INVALID) {
             return new ImportResult(ImportResult::FAILED, null, $preview->message);
@@ -199,6 +209,14 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
                     $context->map($this->type, $oldId, $existing);
 
                     return new ImportResult(ImportResult::FAILED, $existing, ContentDraftService::text('held_refused'));
+                }
+                // Release-Paket (4.5.1): Ein Import soll nicht vorab zeigen, was mit dem Paket erscheint.
+                $row = ReleaseService::isUsed() ? $this->db->execute("SELECT status, published_at FROM {$this->table()} WHERE id = ?", [$existing])->fetch(\PDO::FETCH_ASSOC) : null;
+                $inRelease = is_array($row) ? ReleaseService::getInstance()->saveRefusal($this->type, $existing, (string) $row['status'], $row['published_at'], (string) ($values['status'] ?? ''), $values['published_at'] ?? null) : null;
+                if ($inRelease !== null) {
+                    $context->map($this->type, $oldId, $existing);
+
+                    return new ImportResult(ImportResult::FAILED, $existing, $inRelease);
                 }
                 $targetId = $existing;
                 $status = ImportResult::UPDATED;
@@ -274,6 +292,7 @@ final class ContentRowExchangeProvider implements ExchangeProvider, PreviewsInBa
         } catch (\Throwable) {
         }
         TranslationExchange::import($this->type, $newId, $record['translations'] ?? null, $context);
+        ApprovalRunService::getInstance()->afterImport($this->type, $newId, max(0, $context->userId));
 
         $messages = array_filter([
             $status === ImportResult::RENAMED ? sprintf((string) __('exchange.result.renamed'), $slug) : '',

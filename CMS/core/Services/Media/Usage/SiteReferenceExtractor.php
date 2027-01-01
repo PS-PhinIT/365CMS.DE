@@ -40,7 +40,7 @@ final class SiteReferenceExtractor implements MediaReferenceExtractor
 
     public function label(): string
     {
-        return $this->type === self::LANDING ? 'Landing Page' : 'Einstellungen';
+        return $this->type === self::LANDING ? 'Landingpage' : 'Einstellungen';
     }
 
     public function ids(int $afterId, int $limit): array
@@ -62,7 +62,7 @@ final class SiteReferenceExtractor implements MediaReferenceExtractor
             );
 
         return [
-            'title' => $this->type === self::LANDING ? 'Landing Page' : 'Einstellungen (Logo, Favicon, Social-Bild)',
+            'title' => $this->type === self::LANDING ? 'Landingpage' : 'Einstellungen (Logo, Favicon, Social-Bild)',
             'edit_url' => $this->type === self::LANDING ? '/admin/landing-page' : '/admin/settings',
             'values' => array_map(static fn (mixed $value): array => ['context' => 'setting', 'value' => (string) $value], $rows),
         ];

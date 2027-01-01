@@ -29,10 +29,17 @@
     function initBulkConfirm() {
         document.querySelectorAll('form[data-fd-bulk]').forEach(function (form) {
             form.addEventListener('submit', function (event) {
-                var select = form.querySelector('select[name="bulk"]');
+                var select = form.querySelector('select[name="bulk_action"]');
+                var confirmed = form.querySelector('input[name="bulk_confirmed"]');
                 var message = form.getAttribute('data-fd-delete-confirm') || '';
-                if (select && select.value === 'delete' && message !== '' && !window.confirm(message)) {
+                var asked = select && select.value === 'delete' && message !== '';
+                if (asked && !window.confirm(message)) {
                     event.preventDefault();
+                    return;
+                }
+                // Ohne dieses Feld fragt der Server auf einer eigenen Seite nach.
+                if (confirmed) {
+                    confirmed.value = asked ? '1' : '';
                 }
             });
         });

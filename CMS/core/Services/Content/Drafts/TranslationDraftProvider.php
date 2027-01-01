@@ -272,6 +272,18 @@ final class TranslationDraftProvider extends AbstractDraftProvider
         return TranslationEditorService::version($key->type, $key->locale, $this->repository->find($key->type, $key->id, $key->locale));
     }
 
+    public function versionOf(DraftKey $key, array $row): string
+    {
+        return TranslationEditorService::version($key->type, $key->locale, $row);
+    }
+
+    public function snapshot(DraftKey $key): array
+    {
+        $row = $this->repository->find($key->type, $key->id, $key->locale);
+
+        return [TranslationEditorService::version($key->type, $key->locale, $row), $row !== null ? $this->rowFields($key, $row) ?? [] : []];
+    }
+
     public function previewRow(DraftKey $key, array $fields, string $locale = 'de'): ?array
     {
         $entity = $this->row($key)['entity'] ?? null;

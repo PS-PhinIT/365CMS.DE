@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Benutzer
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Rolle:** `moderator` als Community-Systemrolle | **Status:** Stable
 > **Route:** `/admin/users` | **Capability:** `manage_users` | **CSRF-Aktion:** `admin_users`
 
 ## English (summary)
@@ -8,11 +8,12 @@
 User accounts are managed at `/admin/users` (`CMS/admin/users.php` → `CMS/admin/modules/users/UsersModule.php` → `CMS/admin/views/users/list.php`, `edit.php`; persistence in `CMS/core/Services/UserService.php`).
 
 - Views: `list` (filters `role`, `status`, `q`, pagination `page`) and `edit`.
-- Actions: `save`, `delete`, `revoke_sessions`, `cancel_email_change`, `bulk` (`activate`, `deactivate`, `delete`, `hard_delete`).
+- Actions: `save`, `delete`, `revoke_sessions`, `cancel_email_change`, `bulk` (`activate`, `deactivate`, `revoke_sessions` since 4.5.1, `delete`, `hard_delete`).
 - Since 4.0.0, a changed e-mail address takes effect only after the user opens the confirmation link sent to the new address and presses the button on that page (`/cms-confirm-email-change`, valid 48 hours; opening the link alone changes nothing). The old address is notified and stays active until then. The checkbox *Neue Adresse ohne Bestätigung übernehmen* (`email_skip_confirmation`) applies the address immediately; `cancel_email_change` discards a pending change.
 - *Überall abmelden* (`revoke_sessions`) signs the user out on all devices and invalidates all issued API tokens without changing the password.
 - Statuses: `active`, `inactive`, `banned`, `unverified` (e-mail address not confirmed yet, since 4.0.0; see [AUTH-SETTINGS.md](AUTH-SETTINGS.md#e-mail-verifizierung)).
 - Single-item delete and bulk `hard_delete` are permanent; bulk `delete` is a soft delete that sets the account inactive. Use `deactivate` explicitly to keep the account inactive as an account-management action.
+- Since 4.5.1, bulk `hard_delete` only runs with `bulk_confirmed=1`. The admin script asks in a dialog and sends the field; without JavaScript the server shows a confirmation page with number, names and e-mail addresses. All checks run again on confirmation.
 - The own account can never be deleted or changed by a bulk action. Since 4.0.0, the edit form also refuses to demote, deactivate or ban it.
 - New accounts get a display name from first and last name, otherwise the username. Before 4.0.0, creating users failed on MySQL/MariaDB in strict mode.
 
@@ -40,10 +41,15 @@ User accounts are managed at `/admin/users` (`CMS/admin/users.php` → `CMS/admi
 |---|---|
 | `activate` | Status `active` (schaltet auch unbestätigte Konten ohne Bestätigungslink frei) |
 | `deactivate` | Status `inactive` (Login gesperrt, Daten bleiben erhalten) |
+| `revoke_sessions` | Seit 4.5.1: alle Sitzungen und API-Tokens beenden, wie *Überall abmelden* beim einzelnen Konto |
 | `delete` | Soft-Delete: Status `inactive` (seit 3.4.12; vorher endgültig) |
 | `hard_delete` | Benutzer **endgültig** löschen (einzige Löschaktion in der Oberfläche) |
 
-Der eigene Account wird bei Sammelaktionen immer übersprungen; nicht (mehr) existierende IDs führen zu einer Fehlermeldung. Seit 4.0.0 lehnt auch das Bearbeiten-Formular ab, das eigene Konto herabzustufen, zu deaktivieren oder zu sperren.
+Endgültiges Löschen fragt einmal nach: mit JavaScript in einem Fenster, ohne JavaScript seit 4.5.1 auf einer Zwischenseite mit Anzahl, Namen und
+E-Mail-Adressen. Rechte und Schutz gelten beim Bestätigen neu; Filter und Seite bleiben erhalten.
+
+Ist der eigene Account in der Auswahl, lehnt die Sammelaktion ab; die Zwischenseite lässt ihn von vornherein aus. So bleibt auch immer mindestens ein
+Administrator übrig. Gibt es ein Konto nicht mehr, führt das zu einer Fehlermeldung; nur endgültiges Löschen macht seit 4.5.1 mit den übrigen weiter und sagt es. Seit 4.0.0 lehnt auch das Bearbeiten-Formular ab, das eigene Konto herabzustufen, zu deaktivieren oder zu sperren.
 
 ### Bearbeiten / Anlegen
 

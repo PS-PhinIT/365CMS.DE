@@ -1,0 +1,58 @@
+/* Freigaben und Aufgaben (4.5.1), views/content/reviews.php und review.php */
+.cms-reviews__tabs {
+    flex-wrap: wrap;
+}
+
+.cms-reviews__item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: flex-start;
+    justify-content: space-between;
+}
+
+.cms-reviews__main {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.cms-reviews__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.cms-reviews__badges .badge {
+    white-space: normal;
+}
+
+.cms-reviews__note {
+    margin: 0.25rem 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.cms-review__title {
+    overflow-wrap: anywhere;
+}
+
+.cms-review__scroll {
+    max-height: 40rem;
+    overflow: auto;
+}
+
+.cms-review__scroll:focus-visible {
+    outline: var(--cms-focus-outline);
+    outline-offset: -2px;
+}
+
+.cms-review__preview {
+    display: block;
+    width: 100%;
+    height: 36rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--cms-border);
+    border-radius: 8px;
+    background: #fff;
+}

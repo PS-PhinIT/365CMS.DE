@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) {
 }
 
 use CMS\AuditLogger;
+use CMS\Http\BulkAction;
 use CMS\Services\CsvExchange;
 use CMS\Services\RedirectService;
 
@@ -27,7 +28,7 @@ class RedirectManagerModule
 
     public function getRedirectManagerData(int $page = 1): array
     {
-        return $this->service->getRedirectManagerData($page);
+        return $this->service->getRedirectManagerData($page) + ['bulk' => self::bulkAction()];
     }
 
     public function getNotFoundMonitorData(): array
@@ -53,6 +54,42 @@ class RedirectManagerModule
     public function toggleRedirect(int $id): array
     {
         return $this->service->toggleRedirect($id);
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Liste. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('redirectsBulk', [
+            'activate' => ['label' => 'Aktivieren', 'done' => ['Eine Weiterleitung aktiviert.', '%d Weiterleitungen aktiviert.']],
+            'deactivate' => ['label' => 'Deaktivieren', 'done' => ['Eine Weiterleitung deaktiviert.', '%d Weiterleitungen deaktiviert.']],
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Eine Weiterleitung gelöscht.', '%d Weiterleitungen gelöscht.'], 'danger' => true,
+                'question' => ['Eine Weiterleitung löschen?', '%d Weiterleitungen löschen?'],
+                'warning' => 'Die alten Adressen führen danach wieder ins Leere. Das lässt sich nicht rückgängig machen.',
+            ],
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        return self::bulkAction()->handle($post, function (string $id, string $action): array {
+            $redirect = $this->service->getRedirectById((int) $id);
+            if ($redirect === null) {
+                return ['success' => false, 'error' => 'Diese Weiterleitung gibt es nicht mehr.'];
+            }
+            if ($action === 'delete') {
+                return $this->deleteRedirect((int) $id);
+            }
+            // Der einzelne Knopf schaltet um; hier zählt der gewählte Zustand.
+            return ((int) $redirect['is_active'] === 1) === ($action === 'activate')
+                ? ['success' => false, 'error' => $action === 'activate' ? 'Die Weiterleitung ist schon aktiv.' : 'Die Weiterleitung ist schon inaktiv.']
+                : $this->toggleRedirect((int) $id);
+        }, ['name' => function (string $id): string {
+            $redirect = $this->service->getRedirectById((int) $id);
+
+            return $redirect !== null ? $redirect['source_path'] . ' → ' . $redirect['target_url'] : '';
+        }]);
     }
 
     public function clearLogs(): array

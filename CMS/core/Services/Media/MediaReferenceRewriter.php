@@ -18,7 +18,10 @@ declare(strict_types=1);
 namespace CMS\Services\Media;
 
 use CMS\Database;
+use CMS\Services\Content\Approval\ApprovalRunService;
 use CMS\Services\Content\Drafts\ContentDraftRepository;
+use CMS\Services\Content\Releases\ReleaseRepository;
+use CMS\Services\Content\Releases\ReleaseService;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -42,6 +45,8 @@ final class MediaReferenceRewriter
         'content_translation_revisions' => ['columns' => ['snapshot_json'], 'type' => ''],
         // 4.5.0: Arbeitsfassungen; umgestellt wird je Text über ContentDraftRepository::rewriteTexts().
         'content_drafts' => ['columns' => ['fields_json', 'base_json'], 'type' => '@entity'],
+        // 4.5.1: Stand vor einem Release-Paket; nach der Rücknahme müssen die Pfade stimmen. Umgestellt wird je Text (rewriteJson()).
+        'content_release_items' => ['columns' => ['before_json'], 'type' => ''],
         'seo_meta' => ['columns' => ['og_image', 'twitter_image'], 'type' => ''],
         'site_tables' => ['columns' => ['description', 'rows_json', 'settings_json'], 'type' => 'hub_site'],
         'landing_sections' => ['columns' => ['data'], 'type' => ''],
@@ -59,6 +64,7 @@ final class MediaReferenceRewriter
         'mail_log', 'page_views', 'search_queries', 'search_term_daily', 'login_attempts', 'failed_logins', 'webhook_deliveries',
         'core_web_vitals', 'monitoring_trends', 'alert_state', 'feeds_items', 'feeds_fetch_queue', 'downloads_events',
         'community_moderation_log', 'content_workflow_events', 'backup_offsite_uploads',
+        'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_approvals', 'content_releases',
     ];
 
     private const IMAGE_NAME = '/[A-Za-z0-9._\-]+\.(?:jpe?g|png|gif|webp)(?![A-Za-z0-9])/i';
@@ -116,6 +122,45 @@ final class MediaReferenceRewriter
      */
     public function rewrite(string $oldRelative, string $newRelative, array $rows): array
     {
+        // Ein neuer Dateiname ist keine Änderung am Inhalt: Eine laufende Freigabe gilt weiter, ein Release-Paket erscheint weiter zum
+        // Termin und lässt sich weiter zurücknehmen (4.5.1).
+        $write = fn (): array => $this->rewriteRows($oldRelative, $newRelative, $rows);
+        $contents = fn (): ?array => $this->contentsOf($rows);
+        if (ReleaseService::isUsed()) {
+            $write = fn (): array => (new ReleaseRepository($this->db))->keepDuring(fn (): array => $this->rewriteRows($oldRelative, $newRelative, $rows), $contents);
+        }
+
+        return ApprovalRunService::getInstance()->keepDuring($write, $contents);
+    }
+
+    /**
+     * Inhalte, deren Stand sich mit diesen Zeilen ändert; null, wenn es beliebige sein können (Vorlagen, SEO-Angaben).
+     *
+     * @param list<array{0:string, 1:int}> $rows
+     * @return list<array{0:string, 1:int}>|null Inhaltsart und ID
+     */
+    private function contentsOf(array $rows): ?array
+    {
+        $contents = [];
+        foreach ($rows as [$table, $id]) {
+            if (in_array($table, ['reusable_blocks', 'seo_meta'], true)) {
+                return null;
+            }
+            $type = self::TARGETS[$table]['type'] ?? '';
+            if ($type !== '') {
+                $contents[] = $type === '@entity' ? $this->entity($table, $id) : [$type, $id];
+            }
+        }
+
+        return $contents;
+    }
+
+    /**
+     * @param list<array{0:string, 1:int}> $rows
+     * @return array{updated: int, leftover: string, changed: list<array{0:string, 1:int}>}
+     */
+    private function rewriteRows(string $oldRelative, string $newRelative, array $rows): array
+    {
         $updated = 0;
         $leftover = '';
         $changed = [];
@@ -149,7 +194,7 @@ final class MediaReferenceRewriter
                 if ($value === '') {
                     continue;
                 }
-                $result = $this->rewriteValue($value, $oldRelative, $newRelative);
+                $result = $column === 'before_json' ? $this->rewriteJson($value, $oldRelative, $newRelative) : $this->rewriteValue($value, $oldRelative, $newRelative);
                 if ($result['leftover']) {
                     $leftover = $table;
                 }
@@ -223,6 +268,31 @@ final class MediaReferenceRewriter
         }
 
         return ['value' => $result, 'count' => $count, 'leftover' => $leftover];
+    }
+
+    /**
+     * JSON, dessen Texte selbst wieder JSON sein können (Editor-Inhalt): jeder Text einzeln, damit die doppelte Maskierung keinen Pfad verdeckt.
+     *
+     * @return array{value: string, count: int, leftover: bool}
+     */
+    private function rewriteJson(string $value, string $oldRelative, string $newRelative): array
+    {
+        $data = json_decode($value, true);
+        if (!is_array($data)) {
+            return $this->rewriteValue($value, $oldRelative, $newRelative);
+        }
+        $count = 0;
+        $leftover = false;
+        array_walk_recursive($data, function (mixed &$text) use ($oldRelative, $newRelative, &$count, &$leftover): void {
+            if (is_string($text) && $text !== '') {
+                $result = $this->rewriteValue($text, $oldRelative, $newRelative);
+                $text = $result['value'];
+                $count += $result['count'];
+                $leftover = $leftover || $result['leftover'];
+            }
+        });
+
+        return ['value' => $count > 0 ? ContentDraftRepository::encode($data) : $value, 'count' => $count, 'leftover' => $leftover];
     }
 
     /** Text vor dem Pfad einordnen: `own` (Adresse dieser Installation), `bare` (nichts davor) oder `other`. */

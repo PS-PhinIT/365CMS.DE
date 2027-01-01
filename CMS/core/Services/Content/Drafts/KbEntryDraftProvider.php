@@ -118,11 +118,20 @@ final class KbEntryDraftProvider extends AbstractDraftProvider
     {
         $row = $key->locale === '' ? EntryRepository::instance()->getEntry($key->id) : null;
 
-        return $row !== null ? ['status' => match (true) {
+        return $row !== null ? self::withStatus($row) : null;
+    }
+
+    /**
+     * @param array<string, mixed> $row aus `EntryRepository::getEntry()`
+     * @return array<string, mixed>
+     */
+    public static function withStatus(array $row): array
+    {
+        return ['status' => match (true) {
             !empty($row['trashed_at']) => ContentStatus::TRASH,
             !empty($row['is_active']) => ContentStatus::PUBLISHED,
             default => ContentStatus::DRAFT,
-        }] + $row : null;
+        }] + $row;
     }
 
     public function supports(DraftKey $key, array $row): bool
@@ -163,13 +172,26 @@ final class KbEntryDraftProvider extends AbstractDraftProvider
         return $row !== null ? EntryEditorService::version($row) : '';
     }
 
+    public function versionOf(DraftKey $key, array $row): string
+    {
+        // `status` stammt aus `withStatus()` und gehört nicht zum Stand.
+        return EntryEditorService::version(array_diff_key($row, ['status' => 1]));
+    }
+
+    public function snapshot(DraftKey $key): array
+    {
+        $row = $this->row($key);
+
+        return $row !== null ? [$this->versionOf($key, $row), $this->rowFields($key, $row) ?? []] : ['', []];
+    }
+
     public function clean(DraftKey $key, array $fields, int $userId, array $accepted = [], bool $autosave = false, array $controls = []): DraftChange|array
     {
         $row = $this->row($key);
         if ($row === null) {
             return ['success' => false, 'error' => ContentDraftService::text('unavailable')];
         }
-        $current = $this->currentFields($key) ?? [];
+        $current = $this->rowFields($key, $row) ?? [];
         $post = array_replace($current, array_intersect_key($fields, $current)) + $controls + $this->controls($row) + ['entry_id' => $key->id];
         if ($this->notes($post) !== [] && $post['category'] === ($accepted['category'] ?? null)) {
             // Seit dem Eintragen gelöscht: Beim Veröffentlichen fällt die Kategorie weg, wie es der Hinweis sagt.

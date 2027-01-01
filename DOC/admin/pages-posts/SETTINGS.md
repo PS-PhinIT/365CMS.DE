@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Inhalts-Einstellungen
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/settings?tab=content` | **Capability:** `manage_settings`
 
 ## English (summary)
@@ -19,6 +19,8 @@ The sidebar entry *Pages & Posts → Settings* opens the `content` tab of the ge
 | Standardstatus Beiträge | `setting_post_default_status` | `draft` (Standard), `published` |
 | Veröffentlichung braucht eine zweite Person | `setting_content_review_second_person` | `0` (Standard) / `1`: eigene oder selbst eingereichte Beiträge und Seiten nur einreichen, freigeben muss ein anderes Konto ([REVIEW.md](REVIEW.md)) |
 | Änderungen an veröffentlichten Inhalten brauchen eine Freigabe (4.5.0) | `setting_content_draft_required` | `1` bei Neuinstallationen, fehlend oder `0` = aus. Konten ohne Veröffentlichungsrecht ändern Veröffentlichtes nur über die Arbeitsfassung ([REVIEW.md](REVIEW.md#freigabepflicht-seit-450)) |
+| Alarm bei wartender Freigabestufe nach Tagen (4.5.1) | `setting_content_approval_overdue_days` | `3` (Standard), 0 = aus ([REVIEW.md](REVIEW.md#freigabestufen-seit-451)) |
+| Freigabestufen (4.5.1) | Tabelle `cms_content_approval_stages`, Typen in `setting_content_approval_types` | je Inhaltstyp ein eigenes Formular unter den übrigen Einstellungen, bis zu fünf Stufen; ohne Stufen bleibt die einfache Freigabe ([REVIEW.md](REVIEW.md#freigabestufen-seit-451)) |
 | Editorbreite Seiten / Beiträge | `setting_page_editor_width`, `setting_post_editor_width` | 320–1600 px, Schrittweite 10. Die Breite für Seiten wirkt seit 4.1.0 (vorher ohne Ausgabe) |
 | Beitrags-Permalinks | `setting_post_permalink_structure`, `setting_post_permalink_custom` | Presets `blog` (`/blog/%postname%`), `slug`, `year`, `dated`, `custom` |
 | Kategorie-Archiv DE / EN | `routing.category_base_de`, `routing.category_base_en` | `kategorie` / `category` |

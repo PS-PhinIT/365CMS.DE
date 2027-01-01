@@ -447,17 +447,19 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
         $editorialUpcoming = is_array($editorialWidgets['upcoming'] ?? null) ? $editorialWidgets['upcoming'] : [];
         $editorialCalendarUrl = (string) ($editorialWidgets['calendar_url'] ?? '');
         $editorialPendingReviews = is_array($editorialWidgets['pending_reviews'] ?? null) ? $editorialWidgets['pending_reviews'] : [];
+        $editorialTasks = is_array($editorialWidgets['tasks'] ?? null) ? $editorialWidgets['tasks'] : [];
+        $editorialReviewsUrl = (string) ($editorialWidgets['reviews_url'] ?? '');
         $editorialDueReviews = is_array($editorialWidgets['due_reviews'] ?? null) ? $editorialWidgets['due_reviews'] : [];
         $editorialEsc = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         ?>
-        <?php if ($editorialDrafts !== [] || $editorialUpcoming !== [] || $editorialPendingReviews !== [] || $editorialDueReviews !== []): ?>
+        <?php if ($editorialDrafts !== [] || $editorialUpcoming !== [] || $editorialPendingReviews !== [] || $editorialDueReviews !== [] || $editorialTasks !== []): ?>
         <section class="dashboard-section dashboard-section--editorial" aria-label="<?= $editorialEsc(__('calendar.widget.section_label')) ?>">
         <div class="dashboard-overview-grid">
             <?php if ($editorialPendingReviews !== []): ?>
             <div class="card dashboard-compact-card" id="dashboard-pending-reviews">
                 <div class="card-header">
                     <h2 class="card-title">Ausstehende Prüfungen</h2>
-                    <span class="badge bg-orange-lt text-orange ms-2"><?= count($editorialPendingReviews) ?></span>
+                    <span class="badge bg-orange-lt text-orange ms-2"><?= max(count($editorialPendingReviews), (int) ($editorialWidgets['pending_total'] ?? 0)) ?></span>
                 </div>
                 <div class="list-group list-group-flush">
                     <?php foreach ($editorialPendingReviews as $review): ?>
@@ -483,9 +485,28 @@ foreach ($workOverviewWidgets as $widgetKey => $widget) {
                     <?php endforeach; ?>
                 </div>
                 <div class="card-footer d-flex gap-2 flex-wrap">
+                    <?php if ($editorialReviewsUrl !== ''): ?><a href="<?= $editorialEsc(dashboardUrl($editorialReviewsUrl, '/admin')) ?>" class="btn btn-sm btn-primary"><?= $editorialEsc(__('content_reviews.dashboard_link')) ?></a><?php endif; ?>
                     <a href="<?= $editorialEsc(dashboardUrl('/admin/posts?status=pending', '/admin')) ?>" class="btn btn-sm btn-outline-primary">Beiträge zur Prüfung</a>
                     <a href="<?= $editorialEsc(dashboardUrl('/admin/pages?status=pending', '/admin')) ?>" class="btn btn-sm btn-outline-secondary">Seiten zur Prüfung</a>
                 </div>
+            </div>
+            <?php endif; ?>
+
+            <?php if ($editorialTasks !== []): ?>
+            <div class="card dashboard-compact-card" id="dashboard-note-tasks">
+                <div class="card-header">
+                    <h2 class="card-title"><?= $editorialEsc(__('content_reviews.dashboard_tasks')) ?></h2>
+                    <span class="badge bg-blue-lt text-blue ms-2"><?= (int) $editorialWidgets['tasks_total'] ?></span>
+                </div>
+                <div class="list-group list-group-flush">
+                    <?php foreach ($editorialTasks as $noteTask): ?>
+                        <a href="<?= $editorialEsc(dashboardUrl((string) $noteTask['url'], '/admin')) ?>" class="list-group-item list-group-item-action">
+                            <span class="d-block text-truncate fw-medium"><?= $editorialEsc($noteTask['title'] !== '' ? $noteTask['title'] : '#' . $noteTask['content_id']) ?></span>
+                            <span class="d-block text-secondary small text-truncate"><?= $editorialEsc(($noteTask['due_on'] !== '' ? __('content_notes.due_on') . ' ' . date('d.m.Y', (int) strtotime($noteTask['due_on'])) . ($noteTask['overdue'] ? ', ' . __('content_notes.overdue') : '') . ' · ' : '') . $noteTask['body']) ?></span>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+                <?php if ($editorialReviewsUrl !== ''): ?><div class="card-footer"><a href="<?= $editorialEsc(dashboardUrl($editorialReviewsUrl . '?tab=tasks', '/admin')) ?>" class="btn btn-sm btn-outline-primary"><?= $editorialEsc(__('content_reviews.dashboard_link')) ?></a></div><?php endif; ?>
             </div>
             <?php endif; ?>
 

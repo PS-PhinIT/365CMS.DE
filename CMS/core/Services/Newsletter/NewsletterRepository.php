@@ -206,7 +206,7 @@ final class NewsletterRepository
             'first_name' => self::text((string) ($input['first_name'] ?? ''), 120),
             'last_name' => self::text((string) ($input['last_name'] ?? ''), 120),
             'status' => $status,
-            'segment_slug' => NewsletterSettings::slug((string) ($input['segment_slug'] ?? '')) ?: (NewsletterSettings::slug(NewsletterSettings::get('default_segment')) ?: 'general'),
+            'segment_slug' => NewsletterSettings::slug((string) ($input['segment_slug'] ?? '')) ?: NewsletterSettings::defaultSegment(),
             'locale' => ($input['locale'] ?? '') === 'en' ? 'en' : 'de',
         ];
         if ($status === 'active' && $previous !== 'active') {
@@ -270,10 +270,7 @@ final class NewsletterRepository
             return ['success' => false, 'error' => 'invalid'];
         }
         $existing = $this->subscriberByEmail($email);
-        $segment = NewsletterSettings::slug((string) ($input['segment'] ?? ''));
-        if ($segment === '' || !isset(NewsletterSettings::segments()[$segment])) {
-            $segment = NewsletterSettings::slug(NewsletterSettings::get('default_segment')) ?: 'general';
-        }
+        $segment = NewsletterSettings::resolveSegment((string) ($input['segment'] ?? '')) ?: NewsletterSettings::defaultSegment();
         $locale = ($input['locale'] ?? 'de') === 'en' ? 'en' : 'de';
         $consent = self::text((string) ($input['consent_text'] ?? ''), 500);
 
@@ -526,6 +523,50 @@ final class NewsletterRepository
         return $counts;
     }
 
+    /**
+     * Ordnet Abonnenten und offene Kampagnen ihrem Thema zu, wenn bei ihnen statt des Schlüssels der Name eines Themas steht.
+     * Solche Einträge entstanden bis 4.5.0 über den doppelten Eintrag in der öffentlichen Auswahl; Kampagnen an das Thema
+     * erreichten sie nicht. Nicht eindeutige und unbekannte Themen bleiben unverändert.
+     *
+     * @return int Anzahl der zugeordneten Abonnenten
+     */
+    public function mergeNamedSegments(): int
+    {
+        $segments = NewsletterSettings::segments();
+        $moved = 0;
+        foreach (['newsletter_subscribers' => '', 'newsletter_campaigns' => " AND status IN ('draft', 'scheduled')"] as $table => $condition) {
+            foreach ($this->db->execute("SELECT DISTINCT segment_slug FROM {$this->p}{$table} WHERE segment_slug <> ''{$condition}")->fetchAll(\PDO::FETCH_COLUMN) ?: [] as $slug) {
+                $target = isset($segments[(string) $slug]) ? '' : NewsletterSettings::resolveSegment((string) $slug);
+                if ($target === '') {
+                    continue;
+                }
+                $count = $this->db->execute("UPDATE {$this->p}{$table} SET segment_slug = ? WHERE segment_slug = ?{$condition}", [$target, (string) $slug])->rowCount();
+                $moved += $table === 'newsletter_subscribers' ? $count : 0;
+            }
+        }
+
+        return $moved;
+    }
+
+    /**
+     * Themen für die Verwaltung: die festgelegten, dazu nicht mehr festgelegte, unter denen noch aktive Abonnenten stehen,
+     * und `$current` (Thema der geöffneten Kampagne).
+     *
+     * @return array<string, array{de: string, en: string}>
+     */
+    public function adminSegments(string $current = ''): array
+    {
+        $segments = NewsletterSettings::segments();
+        foreach ([...array_keys($this->segmentCounts()), $current] as $slug) {
+            if ((string) $slug !== '' && !isset($segments[$slug])) {
+                $label = sprintf((string) __('newsletter.admin.segment_undefined'), (string) $slug);
+                $segments[$slug] = ['de' => $label, 'en' => $label];
+            }
+        }
+
+        return $segments;
+    }
+
     public function countRecipients(string $segment, string $locale): int
     {
         [$where, $params] = $this->recipientWhere($segment, $locale);
@@ -650,6 +691,33 @@ final class NewsletterRepository
         )->fetchAll(\PDO::FETCH_ASSOC) ?: [];
     }
 
+    /**
+     * Erstes Bild je Ausgabe für das Archiv, nur Dateien dieser Website (andere sperrt die CSP der öffentlichen Seiten).
+     *
+     * @param list<int> $ids
+     * @return array<int, string> Kampagne => Adresse des Bilds
+     */
+    public function campaignImages(array $ids): array
+    {
+        $images = [];
+        if ($ids === []) {
+            return $images;
+        }
+        $origin = preg_match('~^https?://[^/]+~i', defined('SITE_URL') ? (string) SITE_URL : '', $m) === 1 ? $m[0] : '';
+        $in = implode(', ', array_map('intval', $ids));
+        foreach ($this->db->execute("SELECT id, LEFT(content_html, 20000) AS html FROM {$this->p}newsletter_campaigns WHERE id IN ({$in}) AND content_html LIKE '%<img%'")->fetchAll(\PDO::FETCH_ASSOC) ?: [] as $row) {
+            if (preg_match('~<img\b[^>]*\ssrc="([^"]+)"~i', (string) $row['html'], $match) !== 1) {
+                continue;
+            }
+            $source = html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ((str_starts_with($source, '/') && !str_starts_with($source, '//')) || ($origin !== '' && str_starts_with($source, $origin . '/'))) {
+                $images[(int) $row['id']] = $source;
+            }
+        }
+
+        return $images;
+    }
+
     /** @return array<string, mixed>|null */
     public function campaign(int $id): ?array
     {
@@ -692,6 +760,10 @@ final class NewsletterRepository
             'is_public' => !empty($input['is_public']) ? 1 : 0,
             'recipient_count' => $this->countRecipients($segment, $locale),
         ];
+        if (array_key_exists('layout', $input)) {
+            // Abweichendes Layout; '' oder unbekannt = Layout aus den Einstellungen.
+            $values['layout'] = NewsletterLayouts::valid($input['layout']);
+        }
         if ($existing !== null) {
             $sets = implode(', ', array_map(static fn (string $c): string => "{$c} = ?", array_keys($values)));
             $this->db->execute("UPDATE {$this->p}newsletter_campaigns SET {$sets} WHERE id = ?", [...array_values($values), $id]);
@@ -707,6 +779,23 @@ final class NewsletterRepository
         );
 
         return ['success' => true, 'id' => (int) $this->db->lastInsertId()];
+    }
+
+    /** Auswahl einer noch nicht versendeten Kampagne aus Beiträgen (4.5.1, NewsletterDigest); leer entfernt sie. Beim Start friert NewsletterDispatcher sie ein. */
+    public function setCampaignDigest(int $id, string $json): void
+    {
+        $this->db->execute("UPDATE {$this->p}newsletter_campaigns SET digest_json = ? WHERE id = ? AND status IN ('draft', 'scheduled')", [$json !== '' ? $json : null, $id]);
+    }
+
+    /** Abweichendes Layout einer noch nicht versendeten Kampagne; '' = Layout aus den Einstellungen. */
+    public function setCampaignLayout(int $id, string $layout): bool
+    {
+        if (!in_array($this->campaign($id)['status'] ?? '', ['draft', 'scheduled'], true)) {
+            return false;
+        }
+        $this->db->execute("UPDATE {$this->p}newsletter_campaigns SET layout = ? WHERE id = ?", [NewsletterLayouts::valid($layout), $id]);
+
+        return true;
     }
 
     public function setCampaignStatus(int $id, string $status, ?string $scheduledAt = null): void

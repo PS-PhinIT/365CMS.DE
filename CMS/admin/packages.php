@@ -20,6 +20,7 @@ const CMS_ADMIN_PACKAGES_ALLOWED_ACTIONS = [
     'seed_defaults',
     'delete',
     'toggle',
+    'bulk',
     'save_package_settings',
 ];
 
@@ -47,6 +48,7 @@ function cms_admin_packages_action_handlers(PackagesModule $module, Subscription
         'seed_defaults' => static fn (array $post): array => $module->seedDefaults(),
         'delete' => static fn (array $post): array => $module->delete(cms_admin_packages_normalize_positive_id($post['id'] ?? 0)),
         'toggle' => static fn (array $post): array => $module->toggleStatus(cms_admin_packages_normalize_positive_id($post['id'] ?? 0)),
+        'bulk' => static fn (array $post): array => $module->bulk($post),
         'save_package_settings' => static fn (array $post): array => $settingsModule->savePackageSettings($post)->toArray(),
     ];
 }
@@ -67,6 +69,7 @@ $sectionPageConfig = [
     'page_title' => 'Pakete & Abo-Einstellungen',
     'active_page' => 'packages',
     'csrf_action' => 'admin_packages',
+    'page_assets' => ['js' => [cms_asset_url('js/admin-bulk.js')]],
     'module_file' => __DIR__ . '/modules/subscriptions/PackagesModule.php',
     'module_factory' => static fn (): PackagesModule => new PackagesModule(),
     'access_checker' => static fn (): bool => Auth::instance()->isAdmin()

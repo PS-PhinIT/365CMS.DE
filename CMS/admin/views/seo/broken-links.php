@@ -64,7 +64,7 @@ $stalled = $running && (int) strtotime((string) ($state['beat_at'] ?? '')) < tim
 $overdue = $finishedAt !== '' && (int) strtotime($finishedAt) < time() - 48 * 3600 && (!$running || $stalled);
 $checkFailed = (int) $open['failed'] > 0 || !empty($state['route_errors']);
 $incomplete = !$enabled || $stalled || $overdue || $skippedTotal > 0 || $checkFailed;
-$suggestion = static fn (array $target): string => (string) $target['final_url'] !== '' && ($target['kind'] !== 'external' ? in_array($target['status'], ['redirect', 'mismatch', 'broken'], true) : $target['status'] === 'redirect') ? (string) $target['final_url'] : '';
+$suggestion = \CMS\Services\Links\LinkCheckService::suggestion(...);
 ?>
 <div class="page-header d-print-none admin-redesign-header">
     <div class="container-xl">
@@ -261,13 +261,25 @@ $suggestion = static fn (array $target): string => (string) $target['final_url']
                     <?php endif; ?>
                 </div>
             <?php else: ?>
+                <?php
+                $bulkBar = $report['bulk'];
+                $bulkUrl = $baseUrl;
+                $bulkAction = 'bulk_links';
+                $bulkAll = 'd-md-none';
+                $bulkOnly = $filter === 'ignored' ? ['unignore'] : ['recheck', 'ignore'];
+                if ($filter !== 'ignored' && array_filter($report['findings'], static fn (array $finding): bool => $suggestion($finding) !== '') !== []) {
+                    $bulkOnly[] = 'replace';
+                }
+                require dirname(__DIR__) . '/partials/bulk-bar.php';
+                ?>
                 <div class="table-responsive">
                     <table class="table table-vcenter table-mobile-md card-table">
-                        <thead><tr><th scope="col">Ziel</th><th scope="col">Befund</th><th scope="col">Fundstellen</th><th scope="col">Aktionen</th></tr></thead>
+                        <thead><tr><th class="w-1"><?= $bulkBar->headCheckbox() ?></th><th scope="col">Ziel</th><th scope="col">Befund</th><th scope="col">Fundstellen</th><th scope="col">Aktionen</th></tr></thead>
                         <tbody>
                             <?php foreach ($report['findings'] as $finding): ?>
                                 <?php $id = (int) $finding['id']; ?>
                                 <tr>
+                                    <td><?= $bulkBar->checkbox((string) $id, (string) $finding['url']) ?></td>
                                     <td data-label="Ziel">
                                         <?php if ($finding['kind'] === 'invalid'): ?><span class="text-break"><?= $e($finding['url']) ?></span><?php else: ?><a class="text-break" href="<?= $e($openUrl($finding)) ?>" target="_blank" rel="noopener noreferrer"><?= $e($finding['url']) ?></a><?php endif; ?>
                                         <div class="text-secondary small"><?= $e($kinds[$finding['kind']] ?? '') ?></div>

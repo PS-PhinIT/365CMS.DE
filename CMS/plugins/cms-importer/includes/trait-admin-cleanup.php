@@ -862,6 +862,11 @@ trait CMS_Importer_Admin_Cleanup_Trait
             }
         }
 
+        // Notizen, Freigabedurchläufe und Paketeinträge (ab 4.5.1) räumt der Core selbst auf.
+        if (is_callable([\CMS\Services\Content\CollaborationData::class, 'deleteTypes'])) {
+            $removed += \CMS\Services\Content\CollaborationData::deleteTypes($db, $contentTypes);
+        }
+
         $whole = [];
         if (in_array('post', $contentTypes, true)) {
             // Kategorien und Schlagwörter entfernt zwar der Fremdschlüssel; ohne ihn (ältere Installationen) bliebe sonst etwas stehen.

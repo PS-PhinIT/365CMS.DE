@@ -41,7 +41,7 @@ function vertrag_formularfelder(string $html, string $marker = 'editor_locale'):
 function vertrag_formulare(LiveSite $site, string $jar): array
 {
     $pdo = $site->pdo();
-    $text = static fn (string $inhalt): string => (string) json_encode(['time' => 1700000000000, 'blocks' => [['id' => 'b1', 'type' => 'paragraph', 'data' => ['text' => $inhalt]]], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE);
+    $text = static fn (string $inhalt): string => (string) json_encode(['time' => 1700000000000, 'blocks' => [['id' => 'block-01', 'type' => 'paragraph', 'data' => ['text' => $inhalt]]], 'version' => '2.31.0'], JSON_UNESCAPED_UNICODE);
     $anlegen = static function (string $tabelle, array $werte) use ($pdo): int {
         $pdo->prepare("INSERT INTO cms_{$tabelle} (" . implode(', ', array_keys($werte)) . ') VALUES (' . implode(', ', array_fill(0, count($werte), '?')) . ')')->execute(array_values($werte));
 

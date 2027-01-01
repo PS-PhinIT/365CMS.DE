@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+use CMS\Http\BulkAction;
 use CMS\Logger;
 use CMS\ThemeManager;
 
@@ -68,7 +69,28 @@ class ThemesModule
             'themes'      => $themes,
             'activeSlug'  => $activeSlug,
             'totalThemes' => count($themes),
+            'bulk'        => self::bulkAction(),
         ];
+    }
+
+    /** 4.5.1: Mehrfachauswahl der Übersicht. Aktiv ist immer genau ein Theme, deshalb lässt sich nur das Löschen sammeln. */
+    public static function bulkAction(): BulkAction
+    {
+        return new BulkAction('themesBulk', [
+            'delete' => [
+                'label' => 'Löschen', 'done' => ['Ein Theme gelöscht.', '%d Themes gelöscht.'], 'max' => 10, 'danger' => true,
+                'question' => ['Ein Theme löschen?', '%d Themes löschen?'],
+                'warning' => 'Die Dateien der Themes werden entfernt. Das lässt sich nicht rückgängig machen.',
+            ],
+        ], BulkAction::SLUGS);
+    }
+
+    /** @param array<string, mixed> $post */
+    public function bulk(array $post): array
+    {
+        return self::bulkAction()->handle($post, fn (string $slug, string $action): array => $this->deleteTheme($slug), [
+            'name' => fn (string $slug): string => (string) ($this->findManagedTheme($slug)['name'] ?? ''),
+        ]);
     }
 
     /**

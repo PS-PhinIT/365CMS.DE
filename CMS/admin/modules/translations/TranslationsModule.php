@@ -10,9 +10,12 @@ use CMS\Auth;
 use CMS\Database;
 use CMS\Logger;
 use CMS\Security;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\ChangeSource;
 use CMS\Services\Content\ContentLock;
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
@@ -116,7 +119,7 @@ final class TranslationsModule
             'section' => 'edit',
             'view_file' => dirname(__DIR__, 2) . '/views/content/translation-edit.php',
             'page_title' => 'Übersetzung bearbeiten',
-            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js')]] + ($draftState !== null ? ['css' => [cms_asset_url('css/admin-editor-tools.css')]] : []),
+            'page_assets' => ['js' => [cms_asset_url('js/admin-content-editor.js'), cms_asset_url('js/admin-content-notes.js')], 'css' => [...($draftState !== null ? [cms_asset_url('css/admin-editor-tools.css')] : []), cms_asset_url('css/admin-content-notes.css')]],
             'template_vars' => ['editorMediaToken' => Security::instance()->generateToken('editorjs_media')],
             'data' => [
                 'type' => $type,
@@ -138,6 +141,7 @@ final class TranslationsModule
                 'outdated' => $row !== null && !$seoOnly && !TranslationStatusService::matchesSource((string) ($row['source_version'] ?? ''), $entity),
                 'updated_at' => (string) ($row['updated_at'] ?? ''),
                 'can_publish' => $this->editor->canPublish($type, $entity, $this->userId),
+                'approval' => $seoOnly || $row === null ? null : $this->approvalState($type, $id, $locale, (string) $row['status']),
                 'glossary' => !$seoOnly ? $this->glossaryMatches($entity, $locale) : [],
                 'revisions' => !$seoOnly ? $this->repository->revisions($type, $id, $locale) : [],
                 'public_url' => $public ? rtrim((string) SITE_URL, '/') . $this->editor->path($type, $entity, $locale, (string) ($row['slug'] ?? '')) : '',
@@ -219,7 +223,61 @@ final class TranslationsModule
         );
         $result = (new DraftEditor())->save(new DraftKey($type, $id, $locale), $post, $this->userId, $direct);
 
-        return $result['success'] ? $result + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result);
+        if ($result['success'] && !empty($post['approval_submit'])) {
+            // „Zur Prüfung einreichen“ speichert zuerst, wie im Editor des Inhalts (4.5.1).
+            $comment = is_string($post['approval_comment'] ?? null) ? $post['approval_comment'] : '';
+            $result = ApprovalRunService::getInstance()->submitTranslation(TranslationEditorService::workflowType($type, $id), $id, $locale, $this->userId, ContentWorkflow::cleanComment($comment)) + $result;
+        }
+
+        return $result['success'] || !empty($post['approval_submit']) && isset($result['message']) ? $result + ['__redirect' => self::editUrl($type, $id, $locale)] : $this->rejected($type, $id, $locale, $post, $result);
+    }
+
+    /**
+     * Freigabestufen einer Sprachfassung, die noch ein Entwurf ist (4.5.1). Bei veröffentlichten prüft die Arbeitsfassung.
+     *
+     * @return array{state: array<string, mixed>|null, type: string, returned: array{created_at: string, user_name: string, comment: string}|null}|null null ohne Stufen
+     */
+    private function approvalState(string $type, int $id, string $locale, string $status): ?array
+    {
+        $workflowType = ApprovalStages::types() !== [] && $status !== TranslationRepository::PUBLISHED ? TranslationEditorService::workflowType($type, $id) : '';
+        if (!ApprovalStages::isActive($workflowType)) {
+            return null;
+        }
+        $state = ApprovalRunService::getInstance()->state($workflowType, $id, $this->userId, $locale);
+        $last = $state === null ? array_find(
+            ContentWorkflow::instance()->history($workflowType, $id, 20, $locale),
+            static fn (array $event): bool => in_array($event['action'], [ContentWorkflow::ACTION_RETURNED, ContentWorkflow::ACTION_SUBMITTED, ContentWorkflow::ACTION_WITHDRAWN], true)
+        ) : null;
+
+        return ['state' => $state, 'type' => $workflowType, 'returned' => $last !== null && $last['action'] === ContentWorkflow::ACTION_RETURNED ? $last : null];
+    }
+
+    /**
+     * Entscheidung über eine eingereichte Sprachfassung, die noch ein Entwurf ist (4.5.1).
+     *
+     * @param array<string, mixed> $post
+     * @return array<string, mixed>
+     */
+    public function approval(string $type, int $id, string $locale, array $post): array
+    {
+        $refused = self::refusal($type, $id, $locale);
+        if ($refused !== '') {
+            return ['success' => false, 'error' => $refused];
+        }
+        $text = static fn (string $name): string => is_string($post[$name] ?? null) ? $post[$name] : '';
+        $runs = ApprovalRunService::getInstance();
+        $workflowType = TranslationEditorService::workflowType($type, $id);
+        $comment = ContentWorkflow::cleanComment($text('approval_comment'));
+        $seen = $text('approval_version');
+
+        return match ($text('approval_step')) {
+            'approve' => $runs->approve($workflowType, $id, $this->userId, $seen, $comment, $locale),
+            'emergency' => $runs->emergency($workflowType, $id, $this->userId, $seen, $comment, $locale),
+            'publish' => $runs->publishApproved($workflowType, $id, $this->userId, $seen, $locale),
+            'return' => $runs->returnToAuthor($workflowType, $id, $this->userId, $comment, $locale),
+            'withdraw' => $runs->withdrawTranslation($workflowType, $id, $locale, $this->userId),
+            default => ['success' => false, 'error' => 'Unbekannte Freigabe-Aktion.'],
+        } + ['__redirect' => self::editUrl($type, $id, $locale)];
     }
 
     /**

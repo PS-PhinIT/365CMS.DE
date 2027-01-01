@@ -9,6 +9,7 @@ use CMS\AuditLogger;
 use CMS\Json;
 use CMS\Logger;
 use CMS\Services\AI\AiService;
+use CMS\Services\EditorJs\EditorJsBlockIdentity;
 use CMS\Services\EditorJs\EditorJsSanitizer;
 
 final class AiEditorJsSeoMetadataModule
@@ -109,7 +110,7 @@ final class AiEditorJsSeoMetadataModule
             throw new \InvalidArgumentException('Der Editor.js-Haupttext überschreitet die erlaubte Eingabegröße.');
         }
 
-        $sanitizedJson = $this->editorJsSanitizer->sanitize($value);
+        $sanitizedJson = EditorJsBlockIdentity::stripJson($this->editorJsSanitizer->sanitize($value));
         $editorData = Json::decodeArray($sanitizedJson, ['blocks' => []]);
 
         return is_array($editorData['blocks'] ?? null) ? $editorData : ['blocks' => []];

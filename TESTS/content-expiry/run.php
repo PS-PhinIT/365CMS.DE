@@ -76,6 +76,12 @@ function exDatabase(): Database
         {
             return 'cms_';
         }
+
+        // saveDates() fragt vor dem Schreiben, ob eine Transaktion läuft (4.5.1).
+        public function getPdo(): PDO
+        {
+            return $this->sqlite;
+        }
     };
 }
 

@@ -55,8 +55,11 @@ class SchemaManager
      *
      * v31 (Release 4.5.0, nur hinzufügend): Tabelle `content_drafts` (Arbeitsfassungen, FEATURE_TABLES_V31) und die Spalten aus
      * Services\Schema\SchemaV31::COLUMNS (Quelle einer Version, Vorschau-Links auf Arbeitsfassungen).
+     *
+     * v32 (Release 4.5.1, nur hinzufügend): Tabellen FEATURE_TABLES_V32 (Notizen, Freigabestufen, Release-Pakete) und die
+     * Spalte `newsletter_campaigns.digest_json` (Kampagnen aus Beiträgen). Es werden keine Daten übernommen.
      */
-    public const SCHEMA_VERSION = 'v31';
+    public const SCHEMA_VERSION = 'v32';
 
     /**
      * Tabellen der Core-Funktionen seit v25 (Formulare, Downloads, Feed-Aggregator) in Abhängigkeitsreihenfolge.
@@ -151,6 +154,15 @@ class SchemaManager
      */
     public const FEATURE_TABLES_V31 = ['content_drafts'];
 
+    /**
+     * v32 (Release 4.5.1): Notizen mit Erwähnungen, Freigabestufen mit Durchläufen und Entscheidungen, Release-Pakete mit ihren Einträgen.
+     * Neuinstallation, Update und Laufzeitprüfung nutzen dieselbe Liste und dieselben Definitionen.
+     *
+     * @var list<string>
+     */
+    public const FEATURE_TABLES_V32 = ['content_notes', 'content_note_mentions', 'content_approval_stages', 'content_approval_runs', 'content_approvals',
+        'content_releases', 'content_release_items'];
+
     /** v30: Tabellen mit der Spalte `custom_fields_json` (angehängt, damit `ADD COLUMN` ohne Tabellenumbau auskommt). */
     public const CUSTOM_FIELD_VALUE_TABLES = ['posts', 'pages', 'post_revisions', 'page_revisions', 'downloads_items', 'kb_entries'];
 
@@ -200,6 +212,14 @@ class SchemaManager
         'api_clients' => ['id', 'client_id', 'name', 'description', 'kind', 'secret_hash', 'secret_version', 'scopes_json', 'types_json', 'locales_json', 'allowed_ips_json', 'rate_limit', 'window_start', 'window_count', 'status', 'expires_at', 'last_used_at', 'last_failed_at', 'last_failure', 'created_by', 'created_at', 'updated_at', 'rotated_at', 'revoked_at'],
         'api_client_usage' => ['id', 'api_client_id', 'day', 'request_count', 'rejected_count'],
         'content_drafts' => ['id', 'site_id', 'entity_type', 'entity_id', 'locale', 'format', 'title', 'fields_json', 'base_json', 'base_version', 'version', 'status', 'source', 'editors_json', 'created_by', 'updated_by', 'submitted_by', 'created_at', 'updated_at', 'submitted_at'],
+        'newsletter_campaigns' => ['digest_json', 'layout', 'accent'],
+        'content_notes' => ['id', 'site_id', 'content_type', 'content_id', 'locale', 'parent_id', 'block_id', 'block_type', 'block_hash', 'excerpt', 'body', 'author_id', 'assignee_id', 'due_on', 'notify', 'notified_at', 'status', 'resolved_by', 'resolved_at', 'reminded_at', 'edited_at', 'created_at', 'updated_at'],
+        'content_note_mentions' => ['id', 'note_id', 'user_id'],
+        'content_approval_stages' => ['id', 'site_id', 'content_type', 'position', 'name', 'roles_json', 'min_approvals', 'created_at', 'updated_at'],
+        'content_approval_runs' => ['id', 'site_id', 'content_type', 'content_id', 'locale', 'version', 'stages_json', 'editors_json', 'current_position', 'stage_since', 'reminded_at', 'status', 'is_emergency', 'author_id', 'submitted_by', 'submitted_at', 'finished_at', 'open_key'],
+        'content_approvals' => ['id', 'run_id', 'position', 'stage_name', 'user_id', 'approval_key', 'decision', 'comment', 'created_at'],
+        'content_releases' => ['id', 'site_id', 'title', 'description', 'status', 'scheduled_at', 'scheduled_by', 'published_at', 'published_by', 'reverted_at', 'reverted_by', 'attempts', 'announce_attempts', 'last_error', 'result_json', 'created_by', 'created_at', 'updated_at'],
+        'content_release_items' => ['id', 'release_id', 'content_type', 'content_id', 'locale', 'action', 'sort_order', 'planned_version', 'before_json', 'after_version', 'announced_at', 'open_key'],
     ];
 
     /**
@@ -275,6 +295,23 @@ class SchemaManager
             'idx_content_draft_status' => ['status', 'submitted_at'],
             'idx_content_draft_updated' => ['updated_at'],
         ],
+        // v32 (4.5.1): Nur gewöhnliche Indizes; die eindeutigen Schlüssel kommen mit dem CREATE.
+        'content_notes' => [
+            'idx_content_note_content' => ['content_type', 'content_id', 'locale'],
+            'idx_content_note_parent' => ['parent_id'],
+            'idx_content_note_assignee' => ['assignee_id', 'status', 'due_on'],
+            'idx_content_note_author' => ['author_id'],
+            'idx_content_note_due' => ['status', 'due_on'],
+        ],
+        'content_note_mentions' => ['idx_content_note_mention_user' => ['user_id']],
+        'content_approval_runs' => [
+            'idx_content_approval_run_content' => ['content_type', 'content_id', 'locale'],
+            'idx_content_approval_run_stage' => ['status', 'stage_since'],
+            'idx_content_approval_run_submitter' => ['submitted_by', 'submitted_at'],
+        ],
+        'content_approvals' => ['idx_content_approval_user' => ['user_id', 'created_at']],
+        'content_releases' => ['idx_content_release_due' => ['status', 'scheduled_at']],
+        'content_release_items' => ['idx_content_release_item_content' => ['content_type', 'content_id']],
     ];
 
     /**
@@ -1618,10 +1655,13 @@ class SchemaManager
                 preview_text VARCHAR(255) DEFAULT '',
                 content_html LONGTEXT NULL,
                 content_text LONGTEXT NULL,
+                digest_json TEXT NULL,
                 segment_slug VARCHAR(120) DEFAULT '',
                 locale VARCHAR(5) NOT NULL DEFAULT '',
                 status VARCHAR(30) NOT NULL DEFAULT 'draft',
                 is_public TINYINT(1) NOT NULL DEFAULT 0,
+                layout VARCHAR(40) NOT NULL DEFAULT '',
+                accent VARCHAR(7) NOT NULL DEFAULT '',
                 scheduled_at DATETIME NULL,
                 started_at DATETIME NULL,
                 sent_at DATETIME NULL,
@@ -2707,6 +2747,146 @@ class SchemaManager
                 KEY idx_content_draft_status (status, submitted_at),
                 KEY idx_content_draft_updated (updated_at)
             ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Arbeitsfassungen neben der veröffentlichten Fassung'",
+
+            // ── v32 (Release 4.5.1): Notizen und Aufgaben, Freigabestufen, Release-Pakete. `content_type` ist der Typ aus ContentWorkflow (bei
+            // eigenen Einträgen der Schlüssel des Inhaltstyps), `locale` leer = Deutsch, Englisch und gemeinsame Angaben; nur Notizen nennen
+            // die Sprache immer. Zeiten in Ortszeit. Konten ohne Fremdschlüssel: Services\UserDataEraser leert sie.
+            'content_notes' => "CREATE TABLE IF NOT EXISTS {$p}content_notes (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                content_type VARCHAR(40) NOT NULL,
+                content_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                parent_id INT UNSIGNED DEFAULT NULL,
+                block_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+                block_type VARCHAR(40) DEFAULT NULL,
+                block_hash CHAR(32) DEFAULT NULL,
+                excerpt VARCHAR(300) NOT NULL DEFAULT '',
+                body TEXT NOT NULL,
+                author_id INT UNSIGNED DEFAULT NULL,
+                assignee_id INT UNSIGNED DEFAULT NULL,
+                due_on DATE DEFAULT NULL,
+                notify TINYINT(1) NOT NULL DEFAULT 0,
+                notified_at DATETIME DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'open',
+                resolved_by INT UNSIGNED DEFAULT NULL,
+                resolved_at DATETIME DEFAULT NULL,
+                reminded_at DATETIME DEFAULT NULL,
+                edited_at DATETIME DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                KEY idx_content_note_content (content_type, content_id, locale),
+                KEY idx_content_note_parent (parent_id),
+                KEY idx_content_note_assignee (assignee_id, status, due_on),
+                KEY idx_content_note_author (author_id),
+                KEY idx_content_note_due (status, due_on)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Interne Notizen und Aufgaben an Inhalten'",
+
+            'content_note_mentions' => "CREATE TABLE IF NOT EXISTS {$p}content_note_mentions (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                note_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                UNIQUE KEY uq_content_note_mention (note_id, user_id),
+                KEY idx_content_note_mention_user (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='In Notizen erwähnte Konten'",
+
+            'content_approval_stages' => "CREATE TABLE IF NOT EXISTS {$p}content_approval_stages (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                content_type VARCHAR(40) NOT NULL,
+                position SMALLINT UNSIGNED NOT NULL,
+                name VARCHAR(80) NOT NULL,
+                roles_json TEXT NOT NULL,
+                min_approvals SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE KEY uq_content_approval_stage (site_id, content_type, position)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Freigabestufen je Inhaltstyp'",
+
+            // `open_key` (Services\Content\CollaborationData::openKey()) steht nur, solange der Durchlauf bzw. das Paket offen ist, und sichert
+            // über den eindeutigen Schlüssel „höchstens ein offenes“. `stages_json` hält die Stufen, mit denen der Durchlauf begonnen hat.
+            'content_approval_runs' => "CREATE TABLE IF NOT EXISTS {$p}content_approval_runs (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                content_type VARCHAR(40) NOT NULL,
+                content_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                version CHAR(32) NOT NULL DEFAULT '',
+                stages_json TEXT NOT NULL,
+                editors_json TEXT NOT NULL,
+                current_position SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                stage_since DATETIME NOT NULL,
+                reminded_at DATETIME DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                is_emergency TINYINT(1) NOT NULL DEFAULT 0,
+                author_id INT UNSIGNED DEFAULT NULL,
+                submitted_by INT UNSIGNED DEFAULT NULL,
+                submitted_at DATETIME NOT NULL,
+                finished_at DATETIME DEFAULT NULL,
+                open_key CHAR(64) DEFAULT NULL,
+                UNIQUE KEY uq_content_approval_run_open (open_key),
+                KEY idx_content_approval_run_content (content_type, content_id, locale),
+                KEY idx_content_approval_run_stage (status, stage_since),
+                KEY idx_content_approval_run_submitter (submitted_by, submitted_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Durchläufe der mehrstufigen Freigabe'",
+
+            // `approval_key` ist die Nummer des Kontos und nur bei `approved` gesetzt: je Durchlauf höchstens eine Freigabe je Person.
+            'content_approvals' => "CREATE TABLE IF NOT EXISTS {$p}content_approvals (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                run_id INT UNSIGNED NOT NULL,
+                position SMALLINT UNSIGNED NOT NULL,
+                stage_name VARCHAR(80) NOT NULL DEFAULT '',
+                user_id INT UNSIGNED DEFAULT NULL,
+                approval_key INT UNSIGNED DEFAULT NULL,
+                decision VARCHAR(20) NOT NULL,
+                comment TEXT DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                UNIQUE KEY uq_content_approval (run_id, approval_key),
+                KEY idx_content_approval_user (user_id, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Entscheidungen je Durchlauf und Stufe'",
+
+            // `result_json` enthält Nummern von Inhalten und Codes, weder Texte noch Konten.
+            'content_releases' => "CREATE TABLE IF NOT EXISTS {$p}content_releases (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                site_id INT UNSIGNED NOT NULL DEFAULT 1,
+                title VARCHAR(160) NOT NULL,
+                description TEXT DEFAULT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'draft',
+                scheduled_at DATETIME DEFAULT NULL,
+                scheduled_by INT UNSIGNED DEFAULT NULL,
+                published_at DATETIME DEFAULT NULL,
+                published_by INT UNSIGNED DEFAULT NULL,
+                reverted_at DATETIME DEFAULT NULL,
+                reverted_by INT UNSIGNED DEFAULT NULL,
+                attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                announce_attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                last_error VARCHAR(500) NOT NULL DEFAULT '',
+                result_json TEXT DEFAULT NULL,
+                created_by INT UNSIGNED DEFAULT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                KEY idx_content_release_due (status, scheduled_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Release-Pakete'",
+
+            // `before_json`: Stand vor der Veröffentlichung für die Rücknahme, ohne Autor und andere Konten; die Aufbewahrungsregel
+            // `content.release_undo` leert das Feld nach 30 Tagen.
+            'content_release_items' => "CREATE TABLE IF NOT EXISTS {$p}content_release_items (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                release_id INT UNSIGNED NOT NULL,
+                content_type VARCHAR(40) NOT NULL,
+                content_id INT UNSIGNED NOT NULL,
+                locale VARCHAR(10) NOT NULL DEFAULT '',
+                action VARCHAR(20) NOT NULL DEFAULT 'publish',
+                sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                planned_version VARCHAR(190) NOT NULL DEFAULT '',
+                before_json LONGTEXT DEFAULT NULL,
+                after_version VARCHAR(190) NOT NULL DEFAULT '',
+                announced_at DATETIME DEFAULT NULL,
+                open_key CHAR(64) DEFAULT NULL,
+                UNIQUE KEY uq_content_release_item_open (open_key),
+                UNIQUE KEY uq_content_release_item (release_id, content_type, content_id, locale),
+                KEY idx_content_release_item_content (content_type, content_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$c} COMMENT='Inhalte eines Release-Pakets'",
         ];
     }
 
@@ -3607,7 +3787,7 @@ class SchemaManager
     private function ensureFeatureSchema(): void
     {
         $queries = self::getSchemaQueries($this->prefix, $this->charset);
-        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31) as $table) {
+        foreach (array_merge(self::FEATURE_TABLES, self::FEATURE_TABLES_V26, self::FEATURE_TABLES_V27, self::FEATURE_TABLES_V28, self::FEATURE_TABLES_V29, self::FEATURE_TABLES_V30, self::FEATURE_TABLES_V31, self::FEATURE_TABLES_V32) as $table) {
             if (!isset($queries[$table])) {
                 continue;
             }
@@ -3713,6 +3893,31 @@ class SchemaManager
             }
         } catch (\Throwable $e) {
             error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v31) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+
+        // v32 (4.5.1): Die Tabellen stehen oben in der Liste; hier nur Spalten, die einer vorhandenen Tabelle fehlen.
+        try {
+            foreach (\CMS\Services\Schema\SchemaV32::migrate($this->db, false) as $column => $outcome) {
+                if (str_starts_with($outcome, 'failed')) {
+                    error_log(sprintf('SchemaManager::ensureFeatureSchema(%s) failed: %s', $column, $this->sanitizeDiagnosticText(substr($outcome, 8))));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log(sprintf('SchemaManager::ensureFeatureSchema(schema_v32) failed: %s', $this->sanitizeDiagnosticText($e->getMessage())));
+        }
+        // Eine aus dem früheren Plugin übernommene Tabelle bekommt content_text erst durch NewsletterInstaller, samt dieser Spalte.
+        if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'content_text')) {
+            $this->ensureColumnExists(
+                $this->prefix . 'newsletter_campaigns',
+                'digest_json',
+                "ALTER TABLE {$this->prefix}newsletter_campaigns ADD COLUMN digest_json TEXT NULL AFTER content_text"
+            );
+        }
+        // Layout und Akzentfarbe der Kampagne; ältere Ausgaben stellt NewsletterInstaller auf „Klar“.
+        if ($this->db->columnExists($this->prefix . 'newsletter_campaigns', 'is_public')) {
+            foreach (['layout' => 'VARCHAR(40) NOT NULL DEFAULT \'\' AFTER is_public', 'accent' => 'VARCHAR(7) NOT NULL DEFAULT \'\' AFTER layout'] as $column => $definition) {
+                $this->ensureColumnExists($this->prefix . 'newsletter_campaigns', $column, "ALTER TABLE {$this->prefix}newsletter_campaigns ADD COLUMN {$column} {$definition}");
+            }
         }
 
         // v26: Zahlungsanbieter (PaymentService, Bereich 5a).

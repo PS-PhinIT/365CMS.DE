@@ -19,6 +19,7 @@ use CMS\CacheManager;
 use CMS\Database;
 use CMS\Hooks;
 use CMS\Logger;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Slug;
 use CMS\Services\Content\ContentExpiryService;
 use CMS\Services\Content\ContentFormFields;
@@ -28,6 +29,8 @@ use CMS\Services\Content\ContentStatus;
 use CMS\Services\Content\ContentWorkflow;
 use CMS\Services\Content\CustomFields\CustomFieldService;
 use CMS\Services\Community\Support\Transaction;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Drafts\ContentDraftService;
 use CMS\Services\Content\Drafts\DraftEditor;
 use CMS\Services\Content\Drafts\DraftFields;
@@ -56,6 +59,9 @@ use CMS\Services\Trash\TrashSupport;
 if (!class_exists('PostsModule', false)) {
 class PostsModule
 {
+    /** Schritte, die veröffentlichen können (4.5.1: Notfallfreigabe und „Jetzt veröffentlichen“) */
+    private const APPROVING_ACTIONS = ['approve', 'emergency', 'publish'];
+
     /**
      * Felder des Editors, die zum Inhalt gehören (4.5.0). Ein neues Formularfeld muss hier oder in den Steuerfeldern
      * (`ContentFormFields::CONTROL`) stehen, sonst fehlte es in Arbeitsfassungen.
@@ -1162,7 +1168,7 @@ class PostsModule
         $primaryCategoryId = (int) ($row['category_id'] ?? 0);
 
         return $this->rowFields($row) + ContentFormFields::fromRow('post', $row) + [
-            'additional_category_ids' => array_values(array_filter($this->getPostCategoryIds($id), static fn (int $categoryId): bool => $categoryId !== $primaryCategoryId)),
+            'additional_category_ids' => array_values(array_filter($this->getPostCategoryIds($id, array_key_exists('category_id', $row) ? $primaryCategoryId : null), static fn (int $categoryId): bool => $categoryId !== $primaryCategoryId)),
             'tags' => implode(', ', array_column($this->getPostTags($id), 'name')),
         ];
     }
@@ -1740,9 +1746,10 @@ class PostsModule
             null,
             $currentStatus === ContentStatus::PENDING ? $workflow->lastSubmitterId(ContentWorkflow::TYPE_POST, $save->id) : 0
         );
-        $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish);
+        $statusDecision = ContentWorkflow::resolveSaveStatus((string) $save->payload['status'], $currentStatus, $save->canPublish, ContentWorkflow::TYPE_POST);
         $save->payload['status'] = $statusDecision['status'];
         $save->submittedForReview = $statusDecision['downgraded'];
+        $save->privateHeld = isset($statusDecision['private_held']);
         if ($save->submittedForReview) {
             $save->publishIntent = '';
         }
@@ -1766,6 +1773,11 @@ class PostsModule
      */
     public function checkPublish(ContentSave $save, bool $customFields = false): ?array
     {
+        // Release-Paket (4.5.1): Solange der Inhalt dort steht, erscheint er mit dem Paket.
+        $held = $save->isAutosave() ? null : ReleaseService::getInstance()->saveRefusal(ContentWorkflow::TYPE_POST, $save->id, $save->currentStatus(), $save->existing->published_at ?? null, (string) $save->payload['status'], $this->targetPublishedAt($save));
+        if ($held !== null) {
+            return $this->rejected($held);
+        }
         $error = $this->checkChecklist($save, (string) $save->payload['featured_image'] !== '' ? (string) $save->payload['featured_image'] : $save->temporaryImage);
         if ($error !== null) {
             return $error;
@@ -1879,10 +1891,11 @@ class PostsModule
         }
         // Auch ein Filter darf das Freigaberecht nicht umgehen.
         $filteredStatus = (string) ($savePayload['status'] ?? $status);
-        $filteredDecision = ContentWorkflow::resolveSaveStatus(ContentStatus::isEditable($filteredStatus) ? $filteredStatus : $status, $save->currentStatus(), $save->canPublish);
+        $filteredDecision = ContentWorkflow::resolveSaveStatus(ContentStatus::isEditable($filteredStatus) ? $filteredStatus : $status, $save->currentStatus(), $save->canPublish, ContentWorkflow::TYPE_POST);
         $savePayload['status'] = $filteredDecision['status'];
         $save->payload = $savePayload;
         $save->submittedForReview = $save->submittedForReview || $filteredDecision['downgraded'];
+        $save->privateHeld = $save->privateHeld || isset($filteredDecision['private_held']);
         if ($save->categoryIds === [] && $savePayload['category_id'] !== null) {
             $save->categoryIds = [(int) $savePayload['category_id']];
         }
@@ -1991,13 +2004,14 @@ class PostsModule
         $this->redirectChangedSlugs($save);
         $hookNotice = $this->runSaveHook($id, $save->payload, $save->post);
         $revision = $this->recordPostRevision($id, $save->revisionType, $save->userId);
+        ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_POST, $id, $save->userId);
         $workflowAction = ContentWorkflow::instance()->recordTransition(ContentWorkflow::TYPE_POST, $id, $save->currentStatus(), $status, $save->userId, $save->workflowComment);
         // Autosave betrifft nur Entwürfe (nicht öffentlich) – kein minütliches Leeren des gesamten Caches.
         if (!$isAutosave) {
             $this->clearContentCacheIfEnabled($save->isNew() ? 'post_create' : 'post_update', $id);
         }
         $message = $this->buildSaveMessage($save->savedMessage ?: ($save->isNew() ? 'Beitrag erstellt.' : 'Beitrag aktualisiert.'), $save->publishIntent, $save->publishedAt);
-        $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction), $revision);
+        $message = $this->appendRevisionWarning($this->appendWorkflowNotice($message, $save->submittedForReview, $workflowAction, $save->privateHeld), $revision);
         $message = $this->appendSponsoredNotice($message, $id) . $hookNotice . ($save->keepSeo && !$isAutosave ? SEOService::KEPT_NOTICE : '');
 
         return ['success' => true, 'id' => $id, 'status' => $status, 'workflow_action' => $workflowAction, 'message' => $message, 'revision' => $revision];
@@ -2044,8 +2058,22 @@ class PostsModule
         return $notice;
     }
 
-    private function appendWorkflowNotice(string $message, bool $submittedForReview, ?string $workflowAction): string
+    /** Eingereichte Inhalte, die eine Sammelaktion geändert hat, beginnen mit der Freigabe neu (4.5.1). @param list<int> $ids */
+    private function afterBulkEdit(array $ids): void
     {
+        foreach (ApprovalStages::isActive(ContentWorkflow::TYPE_POST) ? $ids : [] as $id) {
+            ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_POST, (int) $id, $this->currentUserId());
+        }
+    }
+
+    private function appendWorkflowNotice(string $message, bool $submittedForReview, ?string $workflowAction, bool $privateHeld = false): string
+    {
+        if ($privateHeld) {
+            return $message . ' ' . ApprovalStages::text('private_held');
+        }
+        if ($submittedForReview && ApprovalStages::isActive(ContentWorkflow::TYPE_POST)) {
+            return $message . ' ' . ApprovalStages::text('submitted');
+        }
         if ($submittedForReview) {
             return $message . ' ' . (ContentWorkflow::instance()->isSecondPersonRequired()
                 ? 'Zur Prüfung eingereicht – eine zweite Person muss den Beitrag freigeben.'
@@ -2073,7 +2101,7 @@ class PostsModule
      */
     public function copyGermanToEnglish(int $id, int $userId = 0, ?array $post = null, bool $keepExcerpt = false): array
     {
-        $direct = fn (): array => $this->writeEnglish($id, null, $userId, $keepExcerpt);
+        $direct = fn (): array => $this->lockedEnglish($id, null, $userId, $keepExcerpt);
 
         return $id > 0 && $this->canAccessPost($id)
             ? (new DraftEditor())->replace(new DraftKey('post', $id), $post, fn (array $source): ?array => $this->englishTexts($source, $keepExcerpt), $userId, $direct) + ['id' => $id]
@@ -2087,7 +2115,7 @@ class PostsModule
      */
     public function saveEnglishTexts(int $id, array $texts, int $userId = 0): array
     {
-        return $this->writeEnglish($id, $texts, $userId);
+        return $this->lockedEnglish($id, $texts, $userId);
     }
 
     /**
@@ -2107,6 +2135,12 @@ class PostsModule
             'content_en' => $this->prepareEditorContentForLanguageCopy($content),
             'excerpt_en' => $keepExcerpt && $english !== '' ? $english : $excerpt,
         ];
+    }
+
+    /** @param array{title: string, content: string, excerpt: string}|null $texts wie bei `writeEnglish()` */
+    private function lockedEnglish(int $id, ?array $texts, int $userId, bool $keepExcerpt = false): array
+    {
+        return ApprovalRunService::exclusive([['type' => 'post', 'id' => $id]], fn (): array => $this->writeEnglish($id, $texts, $userId, $keepExcerpt));
     }
 
     /** @param array{title: string, content: string, excerpt: string}|null $texts null = deutsche Fassung kopieren */
@@ -2172,6 +2206,7 @@ class PostsModule
                 ['post_id' => $id, 'user_id' => $userId],
                 'info'
             );
+            ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_POST, $id, $userId);
 
             return ['success' => true, 'id' => $id, 'message' => $this->appendRevisionWarning($texts !== null ? 'Englische Beitragsinhalte gespeichert.' : 'Deutsche Beitragsinhalte wurden serverseitig nach EN kopiert.', $revision)];
         } catch (\Throwable $e) {
@@ -2349,31 +2384,32 @@ class PostsModule
      * Freigeben/Zurückgeben/Kommentieren aus Editor oder Liste.
      *
      * @param string $baseVersion Stand, den die prüfende Person geöffnet hat (4.4.6); leer = ohne Prüfung
+     * @param string $approvalVersion dasselbe für Freigabestufen (4.5.1), dort Pflicht
      * @return array<string, mixed>
      */
-    public function workflowAction(string $action, int $id, string $comment, string $baseVersion = ''): array
+    public function workflowAction(string $action, int $id, string $comment, string $baseVersion = '', string $approvalVersion = ''): array
     {
         if ($id <= 0 || !$this->canAccessPost($id)) {
             return ['success' => false, 'error' => 'Sie dürfen diesen Beitrag nicht bearbeiten.'];
         }
 
-        return $action !== 'approve' ? $this->runWorkflowAction($action, $id, $comment) : EditVersionGuard::ifUnchanged(
+        return !in_array($action, self::APPROVING_ACTIONS, true) ? $this->runWorkflowAction($action, $id, $comment) : EditVersionGuard::ifUnchanged(
             ContentWorkflow::TYPE_POST . $id,
             $baseVersion,
             // Wartet der Beitrag nicht mehr auf eine Prüfung, meldet das approve().
             static fn (): string => (ContentWorkflow::instance()->statusMap(ContentWorkflow::TYPE_POST, [$id])[$id] ?? '') === ContentStatus::PENDING
                 ? ReusableBlockService::getInstance()->reviewVersion(EditLockService::getInstance()->version(EditLockService::TYPE_POST, $id), 'post', $id) : '',
-            fn (): array => $this->runWorkflowAction($action, $id, $comment)
+            fn (): array => $this->runWorkflowAction($action, $id, $comment, $approvalVersion)
         );
     }
 
     /** @return array<string, mixed> */
-    private function runWorkflowAction(string $action, int $id, string $comment): array
+    private function runWorkflowAction(string $action, int $id, string $comment, string $approvalVersion = ''): array
     {
         $workflow = ContentWorkflow::instance();
         $userId = $this->currentUserId();
         // FUN-410-03: Die Freigabe veröffentlicht – dieselbe Checkliste wie beim Speichern und in der Sammelaktion.
-        if ($action === 'approve') {
+        if (in_array($action, self::APPROVING_ACTIONS, true)) {
             // Der Editor zeigt die Arbeitsfassung, freigegeben würde die gespeicherte (4.5.0).
             if (ContentDraftService::getInstance()->find(new DraftKey('post', $id)) !== null) {
                 return ['success' => false, 'error' => ContentDraftService::text('approve_blocked')];
@@ -2384,7 +2420,9 @@ class PostsModule
             }
         }
         $result = match ($action) {
-            'approve' => $workflow->approve(ContentWorkflow::TYPE_POST, $id, $userId, $comment),
+            'approve' => $workflow->approve(ContentWorkflow::TYPE_POST, $id, $userId, $comment, null, $approvalVersion),
+            'emergency' => ApprovalRunService::getInstance()->emergency(ContentWorkflow::TYPE_POST, $id, $userId, $approvalVersion, $comment),
+            'publish' => ApprovalRunService::getInstance()->publishApproved(ContentWorkflow::TYPE_POST, $id, $userId, $approvalVersion),
             'return' => $workflow->returnToAuthor(ContentWorkflow::TYPE_POST, $id, $userId, $comment),
             'submit' => $workflow->submit(ContentWorkflow::TYPE_POST, $id, $userId, $comment),
             'comment' => $workflow->addComment(ContentWorkflow::TYPE_POST, $id, $userId, $comment),
@@ -2392,7 +2430,7 @@ class PostsModule
             'preview_revoke' => ['success' => true, 'message' => $workflow->revokePreviewLinks(ContentWorkflow::TYPE_POST, $id, $userId) . ' Vorschau-Link(s) widerrufen.'],
             default => ['success' => false, 'error' => 'Unbekannte Aktion.'],
         };
-        if (!empty($result['success']) && in_array($action, ['approve', 'return', 'submit'], true)) {
+        if (!empty($result['success']) && ($result['published'] ?? true) && in_array($action, [...self::APPROVING_ACTIONS, 'return', 'submit'], true)) {
             if ($action !== 'submit') {
                 $this->recordPostRevision($id, PostRevisionService::TYPE_MANUAL, $userId);
             }
@@ -2401,7 +2439,8 @@ class PostsModule
                 AuditLogger::CAT_CONTENT,
                 'post.workflow.' . $action,
                 sprintf('Beitrag #%d: %s', $id, ContentWorkflow::actionLabel(match ($action) {
-                    'approve' => ContentWorkflow::ACTION_APPROVED,
+                    'approve', 'publish' => ContentWorkflow::ACTION_APPROVED,
+                    'emergency' => ContentWorkflow::ACTION_EMERGENCY,
                     'return' => ContentWorkflow::ACTION_RETURNED,
                     default => ContentWorkflow::ACTION_SUBMITTED,
                 })),
@@ -2466,6 +2505,19 @@ class PostsModule
 
         $ids = $existingIds;
 
+        return ApprovalRunService::exclusive(
+            array_map(static fn (int $id): array => ['type' => 'post', 'id' => $id], $ids),
+            fn (): array => $this->runBulkAction($action, $ids, $payload)
+        );
+    }
+
+    /**
+     * @param list<int> $ids vorhandene Inhalte, die das Konto bearbeiten darf
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function runBulkAction(string $action, array $ids, array $payload): array
+    {
         if (in_array($action, self::TRASH_BULK_ACTIONS, true)) {
             $userId = $this->currentUserId();
 
@@ -2488,6 +2540,11 @@ class PostsModule
             return $this->bulkWithout($held, $action, $ids, $payload, ContentDraftService::heldNote(count($held)));
         }
 
+        $inRelease = $action === 'publish' ? array_keys(ReleaseService::getInstance()->holdingMany(ContentWorkflow::TYPE_POST, $ids)) : [];
+        if ($inRelease !== []) {
+            return $this->bulkWithout($inRelease, $action, $ids, $payload, ReleaseService::heldNote(count($inRelease)));
+        }
+
         $changed = $action === 'publish' ? ContentWorkflow::instance()->withChangedTemplates(ContentWorkflow::TYPE_POST, $ids, $this->currentUserId()) : [];
         if ($changed !== []) {
             return $this->bulkWithout($changed, $action, $ids, $payload, ContentDraftService::text(count($changed) === 1 ? 'bulk_template_one' : 'bulk_template_many', count($changed)));
@@ -2504,6 +2561,11 @@ class PostsModule
                     [$ids, $submitIds] = $workflow->partitionByPublishRight(ContentWorkflow::TYPE_POST, $ids, $workflowUserId);
                     $submittedCount = $workflow->submitMany(ContentWorkflow::TYPE_POST, $submitIds, $workflowUserId, $notSubmitted);
                     $submitNote = ContentWorkflow::incompleteNote($notSubmitted);
+                    if ($ids === [] && ApprovalStages::isActive(ContentWorkflow::TYPE_POST)) {
+                        return $submittedCount > 0
+                            ? ['success' => true, 'message' => ApprovalStages::text('bulk_submitted', $submittedCount) . $submitNote]
+                            : ['success' => false, 'error' => ApprovalStages::text('bulk_none') . $submitNote];
+                    }
                     if ($ids === []) {
                         return $submittedCount > 0
                             ? ['success' => true, 'message' => $submittedCount . ' Beitrag/Beiträge zur Prüfung eingereicht – eine zweite Person muss freigeben.' . $submitNote]
@@ -2576,6 +2638,7 @@ class PostsModule
                         }
                     });
 
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_set_category', (int) $ids[0]);
 
                     return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge den gewählten Kategorien zugewiesen.'];
@@ -2587,6 +2650,7 @@ class PostsModule
                             $this->syncPostCategories((int) $postId, []);
                         }
                     });
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_clear_category', (int) $ids[0]);
                     return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge aus der Kategorie entfernt.'];
 
@@ -2602,12 +2666,14 @@ class PostsModule
                         array_merge([$params[0]], $params)
                     );
 
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_set_author_display_name', (int) $ids[0]);
 
                     return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge mit neuem Autoren-Anzeigenamen aktualisiert.'];
 
                 case 'clear_author_display_name':
                     $this->db->execute("UPDATE {$this->prefix}posts SET updated_at = IF(author_display_name IS NULL, updated_at, NOW()), author_display_name = NULL WHERE id IN ({$placeholders})", $ids);
+                    $this->afterBulkEdit($ids);
                     $this->clearContentCacheIfEnabled('post_bulk_clear_author_display_name', (int) $ids[0]);
                     return ['success' => true, 'message' => count($ids) . ' Beitrag/Beiträge auf den normalen 365CMS-Anzeigenamen zurückgesetzt.'];
 
@@ -3503,6 +3569,12 @@ class PostsModule
      */
     public function restorePostRevision(int $postId, int $revisionId, int $userId): array
     {
+        return ApprovalRunService::exclusive([['type' => 'post', 'id' => $postId]], fn (): array => $this->writeRevision($postId, $revisionId, $userId));
+    }
+
+    /** @return array<string, mixed> */
+    private function writeRevision(int $postId, int $revisionId, int $userId): array
+    {
         if ($postId <= 0 || $revisionId <= 0) {
             return ['success' => false, 'error' => 'Ungültige Revision.'];
         }
@@ -3648,6 +3720,7 @@ class PostsModule
             // Suchindex, Sitemaps und IndexNow hängen an cms_after_post_save – eine Wiederherstellung ist ein Speichervorgang.
             $notice .= $this->runSaveHook($postId, $savePayload, []);
             $record = $this->recordPostRevision($postId, PostRevisionService::TYPE_RESTORE, $userId);
+            ApprovalRunService::getInstance()->afterEdit(ContentWorkflow::TYPE_POST, $postId, $userId);
             $this->clearContentCacheIfEnabled('post_revision_restore', $postId);
             AuditLogger::instance()->log(
                 AuditLogger::CAT_CONTENT,
@@ -4367,7 +4440,7 @@ class PostsModule
         $original = (string) $originalValue;
 
         if ($original === '') {
-            return $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         if ($submitted === $original) {
@@ -4380,19 +4453,19 @@ class PostsModule
 
         if ($submittedIsEditorPayload && !$submittedIsFallbackPayload) {
             // Neue Kennungen oder ein neuer Zeitstempel allein sind keine Änderung (4.5.0).
-            return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $original) ? $original : $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::same($submitted, $original) ? $original : \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         $decodedOriginal = json_decode(trim($original), true);
         if (!is_array($decodedOriginal) || !isset($decodedOriginal['blocks']) || !is_array($decodedOriginal['blocks'])) {
-            return $submitted;
+            return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
         }
 
         if ($this->extractPlainTextFromContentPayload($submitted) === $this->extractPlainTextFromContentPayload($original)) {
             return $original;
         }
 
-        return $submitted;
+        return \CMS\Services\EditorJs\EditorJsBlockIdentity::repairJson($submitted);
     }
 
     private function extractPlainTextFromContentPayload(string $rawContent): string
@@ -4984,9 +5057,10 @@ class PostsModule
     }
 
     /**
+     * @param int|null $primaryCategoryId Hauptkategorie, wenn die Zeile des Beitrags schon gelesen ist
      * @return array<int,int>
      */
-    private function getPostCategoryIds(int $postId): array
+    private function getPostCategoryIds(int $postId, ?int $primaryCategoryId = null): array
     {
         if ($postId <= 0) {
             return [];
@@ -5009,7 +5083,7 @@ class PostsModule
             }
         }
 
-        $primaryCategoryId = (int) ($this->db->get_var(
+        $primaryCategoryId ??= (int) ($this->db->get_var(
             "SELECT category_id FROM {$this->prefix}posts WHERE id = ? LIMIT 1",
             [$postId]
         ) ?: 0);

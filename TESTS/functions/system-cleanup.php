@@ -353,11 +353,20 @@ T::run('REFS-10/11/12/14: toter Code entfernt', static function (): void {
     T::check(substr_count(sysCleanupRead('CMS/admin/orders.php'), 'cms_admin_orders_redirect_to(') >= 2, 'REFS-14: orders.php nutzt cms_admin_orders_redirect_to()');
 
     $inventory = sysCleanupRead('DOC/CMSFILESTRUCTUR.md');
-    $adminFiles = 0;
-    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/CMS/admin', FilesystemIterator::SKIP_DOTS)) as $file) {
-        $adminFiles += $file->isFile() ? 1 : 0;
-    }
+    $count = static function (string $folder) use ($root): int {
+        $files = 0;
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root . '/' . $folder, FilesystemIterator::SKIP_DOTS)) as $file) {
+            $files += $file->isFile() ? 1 : 0;
+        }
+
+        return $files;
+    };
+    $adminFiles = $count('CMS/admin');
+    $coreFiles = $count('CMS/core');
     T::check(str_contains($inventory, '| `CMS/admin/` | ' . $adminFiles . ' |'), 'CMSFILESTRUCTUR.md nennt die Zahl der Admin-Dateien', (string) $adminFiles);
+    T::check(str_contains($inventory, '`CMS/admin/` contains ' . $adminFiles . ' files') && str_contains($inventory, '`CMS/admin/` enthält ' . $adminFiles . ' Dateien'),
+        'CMSFILESTRUCTUR.md nennt dieselbe Zahl auch im Text', (string) $adminFiles);
+    T::check(str_contains($inventory, '| `CMS/core/` | ' . $coreFiles . ' |'), 'CMSFILESTRUCTUR.md nennt die Zahl der Core-Dateien', (string) $coreFiles);
 });
 
 T::run('REFS-15: Sprachkataloge ohne ungenutzte Core-Schlüssel, Meldestatus einheitlich', static function (): void {

@@ -342,9 +342,11 @@ class SecurityAuditModule
                         : 'HSTS ist für HTTPS-Anfragen nicht vollständig aktiv.')))
         );
 
+        $setifemptyOnLiteSpeed = !$htaccessStatus['setifempty_scoped']
+            && \CMS\Services\WebServer\WebServerDetector::detect($_SERVER)['key'] === \CMS\Services\WebServer\WebServerDetector::LITESPEED;
         $fallbackStatus = !$htaccessStatus['exists']
             ? 'warning'
-            : (($htaccessStatus['csp_setifempty']
+            : (($htaccessStatus['csp_setifempty'] && !$setifemptyOnLiteSpeed
                 && !$htaccessStatus['csp_has_unsafe_inline']
                 && !$htaccessStatus['csp_has_unsafe_eval']
                 && !$htaccessStatus['report_only_present']
@@ -359,7 +361,9 @@ class SecurityAuditModule
                 ? 'Keine .htaccess-Datei gefunden – Apache-Fallback kann nicht geprüft werden.'
                 : ($fallbackStatus === 'ok'
                     ? 'Apache-Fallback für CSP/HSTS ist konsistent gehärtet.'
-                    : 'Apache-Fallback prüfen: kein Report-Only-Header im Produktivpfad, CSP ohne unsafe-inline/unsafe-eval, Trusted Types sowie HSTS inklusive Proxy-HTTPS-Erkennung sollten aktiv sein.')
+                    : ($setifemptyOnLiteSpeed
+                        ? 'LiteSpeed kennt „setifempty“ nicht: Statischen Dateien fehlen Sicherheits-Header, stattdessen sendet der Server eine Kopfzeile „setifempty“. Die .htaccess stammt aus einer Fassung vor 4.5.1. Unter Website-Zustand → Webserver & .htaccess beheben oder zurücksetzen.'
+                        : 'Apache-Fallback prüfen: kein Report-Only-Header im Produktivpfad, CSP ohne unsafe-inline/unsafe-eval, Trusted Types sowie HSTS inklusive Proxy-HTTPS-Erkennung sollten aktiv sein.'))
         );
 
         $checks[] = $this->buildBackupCheck();
@@ -962,6 +966,8 @@ class SecurityAuditModule
         return [
             'exists' => $content !== '',
             'csp_setifempty' => preg_match('/Header\s+always\s+setifempty\s+Content-Security-Policy\b/i', $normalizedContent) === 1,
+            // 4.5.1: LiteSpeed sendet aus `setifempty` eine Kopfzeile dieses Namens, deshalb nur in `<IfModule !LiteSpeed>`.
+            'setifempty_scoped' => (new \CMS\Services\WebServer\HtaccessInspector())->unscopedSetIfEmpty($content) === [],
             'csp_has_unsafe_inline' => str_contains($normalizedContent, "'unsafe-inline'"),
             'csp_has_unsafe_eval' => str_contains($normalizedContent, "'unsafe-eval'"),
             'report_only_present' => preg_match('/Header\s+always\s+set(?:ifempty)?\s+Content-Security-Policy-Report-Only\b/i', $normalizedContent) === 1,

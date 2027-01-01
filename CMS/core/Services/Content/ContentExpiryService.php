@@ -230,6 +230,8 @@ final class ContentExpiryService
         if (!isset(self::TYPES[$type]) || $id <= 0) {
             return false;
         }
+        // Vorher fragen: Ein Deadlock nimmt die Transaktion mit, danach wäre sie nicht mehr zu erkennen.
+        $inTransaction = $this->db->getPdo()->inTransaction();
         try {
             // Ein neues Ablaufdatum setzt die Markierung zurück, damit ein späterer Ablauf erneut meldet. FUN-410-08:
             // ebenso, wenn der Inhalt wieder veröffentlicht ist – sonst liefe ein erneut veröffentlichter, abgelaufener
@@ -251,7 +253,7 @@ final class ContentExpiryService
             return true;
         } catch (\Throwable $e) {
             // In einer Transaktion muss der Aufrufer davon erfahren, sonst schriebe er nur die Hälfte (4.5.0).
-            if ($this->db->getPdo()->inTransaction()) {
+            if ($inTransaction) {
                 throw $e;
             }
             $this->logWarning('Ablauf-/Prüfdatum konnte nicht gespeichert werden.', $e);

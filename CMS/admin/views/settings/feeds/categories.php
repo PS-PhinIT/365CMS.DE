@@ -94,8 +94,9 @@ endif;
         <form method="post" action="<?= $feedsUrl(['section' => 'categories']) ?>" id="fdCategoriesBulk" class="card-body border-bottom py-2 d-flex flex-wrap align-items-center gap-2" data-fd-bulk data-fd-delete-confirm="<?= $feedsT('categories.delete_confirm') ?>">
             <?= $feedsCsrfField ?>
             <input type="hidden" name="action" value="bulk_categories">
+            <input type="hidden" name="bulk_confirmed" value="" autocomplete="off">
             <label class="visually-hidden" for="fdCategoriesBulkAction"><?= $feedsT('bulk.label') ?></label>
-            <select class="form-select form-select-sm w-auto" id="fdCategoriesBulkAction" name="bulk" required>
+            <select class="form-select form-select-sm w-auto" id="fdCategoriesBulkAction" name="bulk_action" required>
                 <option value=""><?= $feedsT('bulk.label') ?></option>
                 <option value="delete"><?= $feedsT('bulk.delete') ?></option>
             </select>

@@ -425,6 +425,7 @@ final class EditorialCalendarService
                     }
                 }
             }
+            array_push($events, ...$this->releaseEvents($from, $until, $filters, $site, $server));
         } catch (\Throwable $e) {
             $this->logError('Kalendereinträge konnten nicht geladen werden.', $e, ['start' => $range['start'], 'end' => $range['end']]);
 
@@ -434,6 +435,33 @@ final class EditorialCalendarService
         usort($events, static fn (array $a, array $b): int => [$a['datetime'], $a['title']] <=> [$b['datetime'], $b['title']]);
 
         return ['success' => true, 'events' => $events, 'truncated' => $truncated];
+    }
+
+    /**
+     * Geplante Release-Pakete (4.5.1) für Konten, die Pakete verwalten. Die Filter beschreiben einzelne Inhalte; ist einer gesetzt,
+     * erscheinen keine Pakete. Verschieben lässt sich ein Termin nur am Paket, weil dort die Prüfung steht.
+     *
+     * @param array{author:int,type:string,category:int,lang:string,published:bool} $filters
+     * @return list<array<string, mixed>>
+     */
+    private function releaseEvents(string $from, string $until, array $filters, \DateTimeZone $site, \DateTimeZone $server): array
+    {
+        if ($filters['author'] > 0 || $filters['type'] !== '' || $filters['category'] > 0 || $filters['lang'] !== '') {
+            return [];
+        }
+        $events = [];
+        foreach (Content\Releases\ReleaseService::calendar($from, $until) as $release) {
+            $at = self::serverToSite($release['scheduled_at'], $server, $site);
+            if ($at !== null) {
+                $events[] = [
+                    'uid' => 'release-' . $release['id'], 'type' => 'release', 'id' => $release['id'], 'title' => $release['title'], 'kind' => self::KIND_SCHEDULED, 'status' => 'scheduled',
+                    'date' => $at->format('Y-m-d'), 'time' => $at->format('H:i'), 'time_label' => $at->format($this->timeFormat()), 'datetime' => $at->format(DATE_ATOM),
+                    'author' => '', 'author_id' => 0, 'category' => '', 'edit_url' => $release['url'], 'movable' => false, 'in_review' => false,
+                ];
+            }
+        }
+
+        return $events;
     }
 
     /**
@@ -616,6 +644,10 @@ final class EditorialCalendarService
             // Freigaberecht (posts.publish) – Bearbeitungsrecht allein reicht nicht (Sperrfrist).
             if (!\CMS\Services\Content\ContentWorkflow::canChangePublished($type, $userId, (int) ($row->author_id ?? 0), $can)) {
                 return $this->moveResult(403, false, 'forbidden', self::t('calendar.move.error_forbidden'));
+            }
+            $inRelease = \CMS\Services\Content\Releases\ReleaseService::getInstance()->refusal($type, $id);
+            if ($inRelease !== null) {
+                return $this->moveResult(409, false, 'in_release', $inRelease);
             }
             $checklistError = $this->checkPublishChecklist($row, $newValue);
             if ($checklistError !== null) {

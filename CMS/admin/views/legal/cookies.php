@@ -365,10 +365,19 @@ $cookieManagerConfig = [
                         <h2 class="card-title">Kategorien</h2>
                         <button type="button" class="btn btn-primary btn-sm js-cookie-category-create">Kategorie hinzufügen</button>
                     </div>
+                    <?php
+                    $bulkBar = CookieManagerModule::categoryBulk();
+                    $bulkUrl = '/admin/cookie-manager';
+                    $bulkAction = 'bulk_categories';
+                    if (array_filter($categories, static fn (array $cat): bool => (int)$cat['is_required'] !== 1) !== []) {
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                    }
+                    ?>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead>
                                 <tr>
+                                    <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                                     <th>Name</th>
                                     <th>Slug</th>
                                     <th>Pflicht</th>
@@ -379,6 +388,7 @@ $cookieManagerConfig = [
                             <tbody>
                                 <?php foreach ($categories as $cat): ?>
                                     <tr>
+                                        <td><?php echo $bulkBar->checkbox((string)(int)$cat['id'], (string)$cat['name'], (int)$cat['is_required'] === 1 ? 'Pflicht-Kategorien lassen sich nicht löschen.' : ''); ?></td>
                                         <td><?php echo htmlspecialchars($cat['name']); ?></td>
                                         <td><code><?php echo htmlspecialchars($cat['slug']); ?></code></td>
                                         <td><?php echo (int)$cat['is_required'] === 1 ? '<span class="badge bg-blue">Pflicht</span>' : '<span class="badge bg-secondary">Optional</span>'; ?></td>
@@ -415,10 +425,18 @@ $cookieManagerConfig = [
                         <h2 class="card-title">Konfigurierte Services</h2>
                         <button type="button" class="btn btn-primary btn-sm js-cookie-service-create">Service hinzufügen</button>
                     </div>
+                    <?php
+                    $bulkBar = CookieManagerModule::serviceBulk();
+                    $bulkAction = 'bulk_services';
+                    if (array_filter($services, static fn (array $service): bool => (int)$service['is_essential'] !== 1) !== []) {
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                    }
+                    ?>
                     <div class="table-responsive">
                         <table class="table table-vcenter card-table">
                             <thead>
                                 <tr>
+                                    <th class="w-1"><?php echo $bulkBar->headCheckbox(); ?></th>
                                     <th>Service</th>
                                     <th>Kategorie</th>
                                     <th>Status</th>
@@ -428,10 +446,11 @@ $cookieManagerConfig = [
                             </thead>
                             <tbody>
                                 <?php if (empty($services)): ?>
-                                    <tr><td colspan="5" class="text-center text-secondary py-4">Noch keine Services konfiguriert.</td></tr>
+                                    <tr><td colspan="6" class="text-center text-secondary py-4">Noch keine Services konfiguriert.</td></tr>
                                 <?php else: ?>
                                     <?php foreach ($services as $service): ?>
                                         <tr>
+                                            <td><?php echo $bulkBar->checkbox((string)(int)$service['id'], (string)$service['name'], (int)$service['is_essential'] === 1 ? 'Essenzielle Services lassen sich nicht löschen.' : ''); ?></td>
                                             <td>
                                                 <div class="fw-bold"><?php echo htmlspecialchars($service['name']); ?></div>
                                                 <div class="text-secondary small"><?php echo htmlspecialchars($service['provider'] ?? ''); ?></div>

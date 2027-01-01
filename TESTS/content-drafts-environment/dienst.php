@@ -58,8 +58,8 @@ Fassung::teil('T450-60 Medien, die nur eine Arbeitsfassung zeigt', static functi
 
 Fassung::teil('T450-61 Vorlage nur in einer Arbeitsfassung', static function () use ($dienst, $admin, $arten): void {
     $vorlagen = \CMS\Services\ReusableBlocks\ReusableBlockService::getInstance();
-    // Wissensdatenbank und Downloads führen keine Vorlagen im Verwendungsnachweis.
-    foreach (array_intersect_key($arten, array_flip(['post', 'page', 'content_entry', 'post/fr', 'page/fr', 'content_entry/fr'])) as $art => $name) {
+    // Die Wissensdatenbank führt keine Vorlagen im Verwendungsnachweis, Downloads seit 4.5.1 (A45-0-Z3-01).
+    foreach (array_intersect_key($arten, array_flip(['post', 'page', 'content_entry', 'post/fr', 'page/fr', 'content_entry/fr', 'download/fr'])) as $art => $name) {
         $vorlage = (int) ($vorlagen->save(0, 'Vorlage ' . $name, Fassung::text('Vorlagentext'), null, $admin)['id'] ?? 0);
         $key = Fassung::inhalt($art);
         $dienst->save($key, ['content' => (string) json_encode(['blocks' => [['type' => 'reusableBlock', 'data' => ['id' => $vorlage]]]])], $admin);

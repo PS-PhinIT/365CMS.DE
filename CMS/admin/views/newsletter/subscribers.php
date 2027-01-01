@@ -35,7 +35,7 @@ $nlFiltered = ($nlF['search'] ?? '') !== '' || ($nlF['status'] ?? '') !== '' || 
             </select></div>
         <div class="col-sm-6 col-md-3"><label class="form-label" for="nlSegment"><?= $nlT('newsletter.admin.col_segment') ?></label>
             <select class="form-select" id="nlSegment" name="segment"><option value=""><?= $nlT('newsletter.admin.filter_all') ?></option>
-                <?php foreach ($nlSegments as $nlSlug => $nlL): ?><option value="<?= $nlE($nlSlug) ?>"<?= ($nlF['segment'] ?? '') === $nlSlug ? ' selected' : '' ?>><?= $nlE($nlL['de']) ?></option><?php endforeach; ?>
+                <?php foreach ($nlSegments as $nlSlug => $nlL): ?><option value="<?= $nlE($nlSlug) ?>"<?= ($nlF['segment'] ?? '') === (string) $nlSlug ? ' selected' : '' ?>><?= $nlE($nlL['de']) ?></option><?php endforeach; ?>
             </select></div>
         <div class="col-md-2 d-flex gap-2">
             <button type="submit" class="btn btn-primary flex-fill"><?= $nlT('newsletter.admin.filter_apply') ?></button>

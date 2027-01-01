@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Cookie-Manager & Einwilligung
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/cookie-manager` (Alt-Route `/admin/cookies`) | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_cookies` | **Core-Modul:** `legal`
 
 ## English (summary)
@@ -26,6 +26,8 @@ Eigene Kategorien: Name, Slug, Beschreibung, Pflicht, aktiv, Sortierung, optiona
 Ein Dienst gehört zu einer Kategorie und beschreibt Anbieter, Zweck, gesetzte Cookies (`cookie_names`) und optional einen Code-Schnipsel (`code_snippet`), der erst nach Zustimmung ausgeführt wird.
 
 **Kuratierte Dienste** (`import_curated_service`): Google Analytics, Google Tag Manager, Matomo (auch als selbst gehostete Variante), Facebook Pixel, LinkedIn Insight Tag, YouTube, Vimeo, Google Maps, HubSpot sowie „365CMS Kernfunktionen“ (essenziell).
+
+Seit 4.5.1 löschst Du mehrere Kategorien (`bulk_categories`) oder Services (`bulk_services`) auf einmal ([Mehrfachauswahl](../BULK-ACTIONS.md)). Pflicht-Kategorien und essenzielle Services sind gesperrt, Kategorien mit Services bleiben stehen.
 
 ### Scanner (`run_scan`)
 

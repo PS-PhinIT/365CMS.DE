@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Einstieg & Navigation
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 
 ## English (summary)
 
@@ -107,6 +107,7 @@ Technik:
 |---|---|
 | Bedienleitfaden für Administratoren | [GUIDE.md](GUIDE.md) |
 | Admin-Menü: Profile, Katalog, Editor, Kachelseiten, Plugin-Plätze | [ADMIN-MENU.md](ADMIN-MENU.md) |
+| Mehrfachauswahl in Listen und der Baustein dafür (4.5.1) | [BULK-ACTIONS.md](BULK-ACTIONS.md) |
 | MultiSites (Admin-Kontext je Domain) | [system-settings/MULTISITES.md](system-settings/MULTISITES.md) |
 | Dateistruktur `CMS/admin/` | [FILESTRUCTURE.md](FILESTRUCTURE.md) |
 | Eigene Adminseiten (Core und Plugin) | [PANEL-INTEGRATION.md](PANEL-INTEGRATION.md) |

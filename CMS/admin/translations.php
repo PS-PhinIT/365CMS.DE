@@ -170,6 +170,9 @@ $sectionPageConfig = [
         if ($draftAction === 'draft_discard' || \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction) > 0) {
             return $module->changeDraft($type, $id, $locale, \CMS\Services\Content\Drafts\DraftEditor::revisionId($draftAction), $post) + ['__redirect' => TranslationsModule::ROUTE];
         }
+        if ($action === 'approval') {
+            return $module->approval($type, $id, $locale, $post) + ['__redirect' => TranslationsModule::ROUTE];
+        }
         if ($action === 'save_locales') {
             return $module->saveLocales($post) + ['__redirect' => TranslationsModule::ROUTE];
         }

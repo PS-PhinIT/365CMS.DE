@@ -270,6 +270,11 @@ T::run('AIHUB-13: Zuordnung Domain → Hub-Site ohne Abfrage je fremdem Host', s
     $start = count($db->log);
     $table = $repo->getHubTableByDomain('hub.example.de');
     $table2 = $repo->getHubTableByDomain('www.hub-a.test');
+    // 4.5.1: dieselbe Domain mit und ohne www; andere Unterdomains und die Hauptdomain bleiben außen vor.
+    T::same(3, $repo->getHubTableIdByDomain('www.hub.example.de'), 'www-Variante einer eingetragenen Domain');
+    T::same(3, (int) ($repo->getHubTableByDomain('hub-a.test')['id'] ?? 0), 'Domain ohne www, eingetragen mit www');
+    T::same(null, $repo->getHubTableIdByDomain('www.www.hub.example.de'), 'doppeltes www gilt nicht');
+    T::same(null, $repo->getHubTableIdByDomain('x.hub.example.de'), 'andere Unterdomain gilt nicht');
     T::same([3, 3], [(int) ($table['id'] ?? 0), (int) ($table2['id'] ?? 0)], 'Hub-Seite lädt die Zeile');
     [$count, $sql] = siteTableQueries($db, $start);
     T::check($count === 1 && str_contains($sql[0], 'WHERE id = ?'), 'genau eine Abfrage über die ID (kein Vollscan aller Hubs)', implode(' | ', $sql));

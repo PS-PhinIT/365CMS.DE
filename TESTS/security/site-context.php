@@ -37,6 +37,8 @@ T::run('AP-02.4: Inhaltstabellen ohne Site-Spalte (Entscheidung bleibt gültig)'
     T::check(count($m ?? []) > 20, 'Tabellen im Schema gefunden (' . count($m ?? []) . ')');
     // Ausnahmen: das Layout der Admin-Seitenleiste je Site (Darstellung) und `content_translations` (4.4.0, V44-02), deren
     // eindeutiger Slug die Site von Anfang an enthält, sowie `content_drafts` (4.5.0) mit demselben Grund für den Schlüssel;
-    // geschrieben wird dort nur die eine Site des CMS.
-    T::same(['admin_menu_layouts', 'content_translations', 'content_drafts'], $tables, 'nur admin_menu_layouts, content_translations und content_drafts tragen eine Site-Spalte');
+    // geschrieben wird dort nur die eine Site des CMS. Seit 4.5.1 (v32) auch Notizen, Freigaben und Release-Pakete, weil Stufen und
+    // offene Durchläufe je Site eindeutig sind.
+    T::same(['admin_menu_layouts', 'content_translations', 'content_drafts', 'content_notes', 'content_approval_stages', 'content_approval_runs', 'content_releases'], $tables,
+        'nur die genannten Tabellen tragen eine Site-Spalte');
 });

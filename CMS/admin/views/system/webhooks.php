@@ -60,10 +60,21 @@ $whEventFields = static function (string $prefix, array $selected) use ($whEvent
                 <?php if ($whEndpoints === []): ?>
                     <div class="card mb-4"><div class="card-body"><p class="text-secondary mb-0">Noch keine Empfänger. Lege rechts den ersten an.</p></div></div>
                 <?php endif; ?>
+                <?php if ($whEndpoints !== []): ?>
+                    <div class="card mb-4">
+                        <?php
+                        $bulkBar = $whData['bulk'];
+                        $bulkUrl = '/admin/webhooks';
+                        $bulkAll = '';
+                        require __DIR__ . '/../partials/bulk-bar.php';
+                        ?>
+                    </div>
+                <?php endif; ?>
                 <?php foreach ($whEndpoints as $whEndpoint): ?>
                     <?php $whId = (int) $whEndpoint['id']; ?>
                     <div class="card mb-4">
                         <div class="card-header">
+                            <span class="me-2"><?= $bulkBar->checkbox((string) $whId, (string) $whEndpoint['name']) ?></span>
                             <h2 class="card-title"><?= $whE($whEndpoint['name']) ?></h2>
                             <div class="card-actions">
                                 <span class="badge <?= $whEndpoint['is_active'] ? 'bg-green-lt text-green' : 'bg-secondary-lt' ?>"><?= $whEndpoint['is_active'] ? 'Aktiv' : 'Deaktiviert' ?></span>

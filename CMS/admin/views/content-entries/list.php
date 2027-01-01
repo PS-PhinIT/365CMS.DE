@@ -16,6 +16,7 @@ if (!defined('ABSPATH')) {
  */
 
 use CMS\Services\Content\ContentStatus;
+use CMS\Services\Content\Releases\ReleaseService;
 use CMS\Services\Trash\TrashSupport;
 
 $ceStatus = (string) $ceData['status'];
@@ -104,6 +105,9 @@ if ($ceIsTrash && is_array($ceData['confirmation'] ?? null)) {
                         <button type="submit" class="btn btn-sm btn-outline-danger" name="bulk_action" value="delete_permanently" data-cms-confirm-modal data-cms-confirm-title="<?= $ceE(TrashSupport::t('trash.confirm.bulk_delete_title')) ?>" data-cms-confirm-message="<?= $ceE(TrashSupport::t('trash.confirm.bulk_delete_message')) ?>" data-cms-confirm-text="<?= $ceE(TrashSupport::t('trash.action.delete_permanently')) ?>" data-cms-confirm-class="btn-danger"><?= $ceE(TrashSupport::t('trash.action.delete_permanently')) ?></button>
                     <?php endif; ?>
                 <?php else: ?>
+                    <?php if (ReleaseService::isOffered()): ?>
+                        <button type="submit" class="btn btn-sm" name="bulk_action" value="add_to_release"><?= $ceE(ReleaseService::text('add_to')) ?></button>
+                    <?php endif; ?>
                     <button type="submit" class="btn btn-sm btn-outline-danger" name="bulk_action" value="trash"><?= $ceE(TrashSupport::t('trash.action.move')) ?></button>
                 <?php endif; ?>
             </div>

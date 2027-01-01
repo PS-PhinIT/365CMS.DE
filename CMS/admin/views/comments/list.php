@@ -110,6 +110,7 @@ $actionClass = static function (string $variant): string {
                         <form method="post"
                               action="<?php echo htmlspecialchars($commentsBaseUrl); ?>"
                               class="m-0"
+                              id="emptyTrashForm"
                               data-confirm-title="Papierkorb leeren"
                               data-confirm-message="Alle Kommentare im Papierkorb endgültig löschen? Dies kann nicht rückgängig gemacht werden."
                               data-confirm-text="Papierkorb leeren"
@@ -117,6 +118,7 @@ $actionClass = static function (string $variant): string {
                               data-confirm-status-class="bg-danger">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                             <input type="hidden" name="action" value="empty_trash">
+                            <input type="hidden" name="list_query" value="<?php echo htmlspecialchars((string) ($_SERVER['QUERY_STRING'] ?? ''), ENT_QUOTES); ?>">
                             <button type="submit" class="btn btn-outline-danger btn-sm">
                                 <?php echo $renderCommentIcon('trash', 'icon me-1'); ?>
                                 Papierkorb leeren
@@ -186,17 +188,20 @@ $actionClass = static function (string $variant): string {
 
             <!-- Bulk-Aktionen -->
             <?php if ($canBulkActions): ?>
-                <div class="card-body py-2 d-none content-listing-bulkbar" id="bulkBar">
+                <div class="card-body py-2 d-none content-listing-bulkbar content-listing-bulkbar-nojs" id="bulkBar">
                     <form method="post" id="bulkForm">
                         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken); ?>">
                         <input type="hidden" name="action" value="bulk">
+                        <input type="hidden" name="bulk_confirmed" value="" autocomplete="off">
+                        <input type="hidden" name="list_query" value="<?php echo htmlspecialchars((string) ($_SERVER['QUERY_STRING'] ?? ''), ENT_QUOTES); ?>">
                         <div class="d-flex align-items-center gap-2">
-                            <span class="text-secondary"><strong id="selectedCount">0</strong> ausgewählt</span>
+                            <span class="text-secondary content-listing-js-only"><strong id="selectedCount">0</strong> ausgewählt</span>
                             <label for="bulkActionComments" class="form-label mb-0 small text-secondary">Aktion</label>
                             <select name="bulk_action" id="bulkActionComments" class="form-select form-select-sm w-auto">
                                 <option value="">Aktion wählen…</option>
                                 <?php if ($canModerate): ?>
                                     <option value="approve">Freigeben</option>
+                                    <option value="pending">Ausstehend</option>
                                     <option value="spam">Als Spam</option>
                                     <option value="trash">Papierkorb</option>
                                 <?php endif; ?>
@@ -204,7 +209,7 @@ $actionClass = static function (string $variant): string {
                                     <option value="delete">Endgültig löschen</option>
                                 <?php endif; ?>
                             </select>
-                            <button type="submit" id="bulkSubmitComments" class="btn btn-sm btn-primary" disabled>Anwenden</button>
+                            <button type="submit" id="bulkSubmitComments" class="btn btn-sm btn-primary">Anwenden</button>
                         </div>
                     </form>
                 </div>
@@ -216,7 +221,7 @@ $actionClass = static function (string $variant): string {
                     <thead>
                         <tr>
                             <?php if ($canBulkActions): ?>
-                                <th class="w-1"><input class="form-check-input" type="checkbox" id="selectAll" aria-label="Alle Kommentare auswählen"></th>
+                                <th class="w-1"><input class="form-check-input content-listing-js-only" type="checkbox" id="selectAll" aria-label="Alle Kommentare auswählen"></th>
                             <?php endif; ?>
                             <th>Autor</th>
                             <th>Kommentar</th>

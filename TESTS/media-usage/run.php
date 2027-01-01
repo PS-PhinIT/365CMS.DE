@@ -398,7 +398,7 @@ T::run('Einbindung (statisch)', static function () use ($root): void {
 
     $service = $read('core/Services/MediaUsageService.php');
     T::check(preg_match('/public function buildUsageMap\(array \$relativePaths\): array\s*\{.*?if \(\$index->isBuilt\(\)\) \{\s*return \$index->usageMap\(/s', $service) === 1, 'MediaUsageService nutzt den Index, sobald er aufgebaut ist (Mediathek, Filter)');
-    T::check(str_contains($read('core/Services/Trash/MediaTrashProvider.php'), 'MediaUsageService::getInstance()->buildUsageMap([$path])'), 'Löschwarnung im Papierkorb über buildUsageMap → Index');
+    T::check(str_contains($read('core/Services/Trash/MediaTrashProvider.php'), 'MediaUsageService::getInstance()->buildUsageMap($paths)'), 'Löschwarnung im Papierkorb über buildUsageMap → Index');
 
     $hooks = $read('core/Services/FeatureHooks/MediaFeatureHooks.php');
     foreach (["'cms_after_post_save' => ['post', false]", "'page_deleted' => ['page', true]", "'cms_after_hub_save' => ['hub_site', false]", "'cms_after_download_save' => ['download', false]", "'download_deleted' => ['download', true]", "'cms_after_form_save' => ['form', false]", "'cms_form_deleted' => ['form', true]"] as $mapping) {

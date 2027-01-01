@@ -167,6 +167,9 @@
     .cms-site-table-wrap--cards .cms-site-table thead th { display: block; padding: .25rem 0; border: 0; background: none; font-size: .82rem; }
     .cms-site-table-wrap--cards:not(.cms-site-table-wrap--interactive) .cms-site-table thead { display: none; }
 
+    /* Ohne Überschrift sagt ein einzelner Pfeil über den Karten nicht, wonach er sortiert. */
+    .cms-site-table-wrap--cards .cms-site-table thead th:has(.cms-site-table__sort[aria-label]) { display: none; }
+
     .cms-site-table-wrap--cards .cms-site-table tbody tr {
         margin: .75rem 0 0;
         overflow: hidden;
@@ -189,4 +192,6 @@
     .cms-site-table-wrap--cards .cms-site-table tbody td::before { content: attr(data-label); position: absolute; left: .85rem; width: calc(42% - .5rem); font-weight: 600; }
     .cms-site-table-wrap--cards .cms-site-table tbody td[colspan] { padding-left: .85rem; }
     .cms-site-table-wrap--cards .cms-site-table tbody td[colspan]::before { content: none; }
+    .cms-site-table-wrap--cards .cms-site-table tbody td[data-label=""] { padding-left: .85rem; }
+    .cms-site-table-wrap--cards .cms-site-table tbody td[data-label=""]::before { content: none; }
 }

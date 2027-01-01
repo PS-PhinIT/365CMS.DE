@@ -52,15 +52,7 @@ final class LivePreviewService
      */
     public function respond(array $post, callable $render): void
     {
-        self::$active = true;
-        Security::instance()->useLivePreviewPolicy();
-        if (!headers_sent()) {
-            header('Content-Type: text/html; charset=UTF-8');
-            header('X-Robots-Tag: noindex, nofollow', true);
-            header('Cache-Control: private, no-store, no-cache, must-revalidate', true);
-            header('Referrer-Policy: no-referrer', true);
-        }
-
+        $this->start();
         $type = self::text($post, 'content_type');
         $denied = $this->authorize($type, (int) self::text($post, 'id'), $post);
         if ($denied !== null) {
@@ -74,6 +66,33 @@ final class LivePreviewService
         }
 
         $userId = ContentEditPermission::currentUserId();
+        $this->output($type, fn (): array => $this->draftRow($type, $post, $userId), $render);
+    }
+
+    /**
+     * Gespeicherter Stand eines Inhalts für das iframe der Arbeitsseite „Freigaben und Aufgaben“ (4.5.1): dieselbe Ausgabe ohne Skripte,
+     * Formulare und fremde Inhalte.
+     *
+     * @param \Closure(): (array{type: string, row: array<string, mixed>}|null) $find prüft das Recht am Inhalt; null ergibt 404 ohne Grund
+     * @param callable(string, array<string, mixed>): void $render
+     */
+    public function respondStored(\Closure $find, callable $render): void
+    {
+        $this->start();
+        $found = $find();
+        if ($found === null) {
+            $this->fail(404, 'Dieser Inhalt ist nicht verfügbar.');
+            return;
+        }
+        $this->output($found['type'], static fn (): array => ['row' => $found['row']], $render);
+    }
+
+    /**
+     * @param \Closure(): (array{row: array<string, mixed>}|array{error: string}) $row
+     * @param callable(string, array<string, mixed>): void $render
+     */
+    private function output(string $type, \Closure $row, callable $render): void
+    {
         // Ab hier nur noch lesen: Die Sitzung blockiert weder Autosave noch die nächste Vorschau und behält ihren Stand.
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
@@ -85,7 +104,7 @@ final class LivePreviewService
         $level = ob_get_level();
         ob_start();
         try {
-            $draft = $this->draftRow($type, $post, $userId);
+            $draft = $row();
             if (isset($draft['error'])) {
                 ob_end_clean();
                 $this->fail(422, (string) $draft['error']);
@@ -107,6 +126,18 @@ final class LivePreviewService
         }
 
         echo self::prepareDocument($html);
+    }
+
+    private function start(): void
+    {
+        self::$active = true;
+        Security::instance()->useLivePreviewPolicy();
+        if (!headers_sent()) {
+            header('Content-Type: text/html; charset=UTF-8');
+            header('X-Robots-Tag: noindex, nofollow', true);
+            header('Cache-Control: private, no-store, no-cache, must-revalidate', true);
+            header('Referrer-Policy: no-referrer', true);
+        }
     }
 
     /**

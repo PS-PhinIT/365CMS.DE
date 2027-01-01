@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Anti-Spam
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/antispam` | **Capability:** `manage_settings` | **CSRF-Aktion:** `admin_antispam` | **Core-Modul:** `security`
 
 ## English (summary)
@@ -101,6 +101,8 @@ Die [Firewall](FIREWALL.md) ist kein Inhaltsfilter: Sie begrenzt Anfragen je IP 
 | `domain` | gültiger Domainname | `spam-domain.tld` | Domain der Absenderadresse und verlinkte Rechner (`https://…`, `www.…`), jeweils samt Subdomains (`shop.spam-domain.tld`) |
 
 Doppelte Einträge (gleicher Typ und Wert) werden erkannt; Tabelle `cms_spam_blacklist` (eindeutiger Schlüssel `type`, `value`). Seit 4.3.6 (Schema v29) gehört die Tabelle zum Kernschema und entsteht bei Neuinstallation und Datenbank-Update, nicht erst beim Öffnen dieser Seite. Fehlt sie (Datenbank-Update ausstehend), prüft der Antispam-Schutz ohne Sperrliste und schreibt dafür keinen Datenbankfehler ins Fehlerprotokoll. Ältere bedarfsweise angelegte Tabellen ohne eindeutigen Schlüssel verlieren beim Update exakte Duplikate.
+
+Seit 4.5.1 löscht `bulk` mehrere ausgewählte Einträge ([Mehrfachauswahl](../BULK-ACTIONS.md)).
 
 ### Einbindung in eigene Formulare
 

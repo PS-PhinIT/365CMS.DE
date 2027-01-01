@@ -55,9 +55,10 @@ $fdReturn = FeedAggregatorModule::url($fdQuery + ['page' => (int) ($feedsData['p
         <form method="post" action="<?= $feedsUrl(['section' => 'items']) ?>" id="fdItemsBulk" class="card-body border-bottom py-2 d-flex flex-wrap align-items-center gap-2" data-fd-bulk data-fd-delete-confirm="<?= $feedsT('items.bulk_delete_confirm') ?>">
             <?= $feedsCsrfField ?>
             <input type="hidden" name="action" value="bulk_items">
+            <input type="hidden" name="bulk_confirmed" value="" autocomplete="off">
             <input type="hidden" name="return" value="<?= $feedsEscape($fdReturn) ?>">
             <label class="visually-hidden" for="fdItemsBulkAction"><?= $feedsT('bulk.label') ?></label>
-            <select class="form-select form-select-sm w-auto" id="fdItemsBulkAction" name="bulk" required>
+            <select class="form-select form-select-sm w-auto" id="fdItemsBulkAction" name="bulk_action" required>
                 <option value=""><?= $feedsT('bulk.label') ?></option>
                 <?php foreach (['feature', 'unfeature', 'hide', 'show', 'delete'] as $fdBulk) : ?>
                     <option value="<?= $fdBulk ?>"><?= $feedsT('bulk.' . $fdBulk) ?></option>

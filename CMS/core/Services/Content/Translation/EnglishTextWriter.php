@@ -14,7 +14,11 @@ namespace CMS\Services\Content\Translation;
 
 use CMS\Database;
 use CMS\Logger;
+use CMS\Services\Content\Approval\ApprovalRunService;
+use CMS\Services\Content\Approval\ApprovalStages;
 use CMS\Services\Content\Approval\PublishGate;
+use CMS\Services\Content\Types\ContentEntryRepository;
+use CMS\Services\ContentEditPermission;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -51,6 +55,12 @@ final class EnglishTextWriter
      */
     public static function update(string $type, int $id, array $english, array $data = []): bool
     {
+        return ApprovalRunService::exclusive([['type' => $type, 'id' => $id]], static fn (): bool => self::write($type, $id, $english, $data), static fn (): bool => false);
+    }
+
+    /** @param array<string, string|null> $english @param array<string, mixed> $data */
+    private static function write(string $type, int $id, array $english, array $data): bool
+    {
         $table = self::table($type);
         $data += self::columns($type, $english) + ['updated_at' => date('Y-m-d H:i:s')];
         if ($id > 0 && PublishGate::instance()->heldIds($type, [$id], true) !== []) {
@@ -63,6 +73,11 @@ final class EnglishTextWriter
             return false;
         }
         self::mirror($type, $id);
+        ApprovalRunService::getInstance()->afterEdit(
+            $type !== 'content_entry' || ApprovalStages::types() === [] ? $type : ContentEntryRepository::getInstance()->typeOf($id)->key ?? '',
+            $id,
+            ContentEditPermission::currentUserId()
+        );
 
         return true;
     }

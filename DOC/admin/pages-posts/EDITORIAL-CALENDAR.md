@@ -1,6 +1,6 @@
 # 365CMS Projektdokumentation | Admin: Redaktionskalender
 
-> **Stand:** 2026-12-31 | **Version:** 4.5.0 | **Status:** Stable
+> **Stand:** 2027-01-01 | **Version:** 4.5.1 | **Status:** Stable
 > **Route:** `/admin/editorial-calendar` | **Capability:** `view_editorial_calendar` | **CSRF-Aktion:** `admin_editorial_calendar` | **JSON-Endpunkt:** `/admin/editorial-calendar-api`
 
 ## English (summary)
@@ -19,6 +19,7 @@ Monats- und Wochenansicht (höchstens 62 Tage je Abfrage, höchstens 500 Einträ
 | `planned` (Planung) | Entwürfe und eingereichte Inhalte (`pending`) mit `planned_at` | ja: setzt nur das Planungsdatum, veröffentlicht nichts |
 | `published` | veröffentlichte Beiträge und Seiten (nur mit Filter) | nein |
 | `review` (Wiedervorlage) | Beiträge und Seiten mit `review_due_at`, eigene Farbe | nein (nur Anzeige) |
+| `scheduled` mit `type = release` (seit 4.5.1) | geplante [Release-Pakete](RELEASES.md#zeitplan), nur für Konten mit `content.releases` und nur, solange kein Filter für Autor, Typ, Kategorie oder Sprache gesetzt ist | nein; den Termin änderst du am Paket |
 
 Beim Verschieben auf einen veröffentlichten Beitrag gilt die Veröffentlichungs-Checkliste (Beitragsbild, Kategorie, Meta-Beschreibung). Das Recht zum Veröffentlichen (`posts.publish`) und das Vier-Augen-Prinzip ([REVIEW.md](REVIEW.md)) gelten auch hier.
 
