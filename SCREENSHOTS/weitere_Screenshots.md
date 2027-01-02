@@ -5,6 +5,22 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.6.1 (02.01.2027)
+
+Beispieldaten. Du legst fest, wer einen Beitrag, eine Kategorie oder einen einzelnen Block lesen darf, und welche Inhalte eine Rolle bearbeitet. Ab Werk gibt es keine Regel.
+
+| Zugriffsregeln | Regel bearbeiten | Karte „Zugriff“ im Editor |
+|:---:|:---:|:---:|
+| ![Liste der Regeln mit Wirkung und Verwendung](365CMS-Zugriffsregeln_1.png) | ![Formular mit Rollen, Paketen und Hinweistext](365CMS-Zugriffsregeln_2.png) | ![Beitrag mit gültiger Regel und Teaser für Gäste](365CMS-Zugriffsregeln_3.png) |
+
+| Einzelnen Block sperren | Beitrag als Gast | Übersicht mit Kennzeichen |
+|:---:|:---:|:---:|
+| ![Dialog mit Regel und Wirkung für einen Block](365CMS-Zugriffsregeln_4.png) | ![Hinweis mit Knöpfen an der Stelle des Textes](365CMS-Zugriffsregeln_6.png) | ![Blogübersicht mit Schloss und Für Mitglieder](365CMS-Zugriffsregeln_5.png) |
+
+| Bereiche einer Rolle | Rechte prüfen |
+|:---:|:---:|
+| ![Regeln der Rolle Redakteur für Beiträge und Seiten](365CMS-Rollen-Bereiche_1.png) | ![Erlaubte und gesperrte Aktionen mit Grund](365CMS-Rollen-Bereiche_2.png) |
+
 ## 4.6.0 (02.01.2027)
 
 Beispieldaten. Rechnungen entstehen auf Wunsch als ZUGFeRD oder XRechnung. Ab Werk ist das aus.
