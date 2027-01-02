@@ -1,6 +1,6 @@
 # 365CMS Planungsstand
 
-> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.3 (Schema v34) | **Gebaut, noch nicht ausgeliefert:** 4.5.4 (Schema v35) | **Als Nächstes:** Abnahme und Auslieferung von 4.5.4, danach 4.6
+> **Stand:** 2027-01-02 | **Letzter Stand auf `main`:** 4.5.4 (Schema v35) | **Als Nächstes:** 4.6
 
 Dieses Dokument ist die zentrale Statusquelle für alle Pläne und Spezifikationen unter `DOC_PLAN/`.
 Historische Entwurfs-, PR- und Zielversionsangaben in den Unterlagen beschreiben ihren damaligen Stand;
@@ -27,7 +27,7 @@ sie dürfen nicht als aktueller Auslieferungsstatus gelesen werden.
 | Release 4.5.1 | ✅ in 4.5.1 ausgeliefert (01.01.2027), Schema v32: Notizen und Aufgaben, mehrstufige Freigabe, Arbeitsseite, Release-Pakete; dazu Broken Link Checker, Mehrfachauswahl, Newsletter aus Beiträgen, Schutz eigener Dateien beim Update ([v4/4.5-README.md](v4/4.5-README.md)) | 4.5.2 |
 | Release 4.5.2 | ✅ in 4.5.2 ausgeliefert (01.01.2027), Schema v33: Download-Seite schaltbar, Upload-Seite mit Eingang, Seite „Cookies und Dienste“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-452)) | 4.5.3 |
 | Release 4.5.3 | ✅ in 4.5.3 ausgeliefert (01.01.2027), Schema v34: Bilder für Downloads, Abgleich mit öffentlichen Repositorys auf GitHub ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-453)) | 4.5.4 |
-| Release 4.5.4 | 🟡 gebaut und gegengeprüft (02.01.2027), noch nicht ausgeliefert, Schema v35: Listenansichten, Prüfer für Barrierefreiheit, „Als Benutzer ansehen“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454)) | Läufe Z9 und Z10, Auslieferung |
+| Release 4.5.4 | ✅ in 4.5.4 ausgeliefert (02.01.2027), Schema v35: Listenansichten, Prüfer für Barrierefreiheit, „Als Benutzer ansehen“ ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454)) | 4.6 |
 | Releases 4.5 bis 4.9 | 🔴 geplant: Funktionen aus dem Vergleich mit anderen CMS, schrittweise verteilt ([v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md)) | Entscheidungen D50-01, D50-03, D50-05 |
 | Release 5.0: visueller Seiten-Baukasten | 🔴 für 5.0.0 bis 5.x vorgemerkt ([v5/5.0-BAUKASTEN.md](v5/5.0-BAUKASTEN.md)) | Entscheidungen DBK-01 bis DBK-06 |
 | Releases 6.x | 🔴 vorgemerkt ([v6/README.md](v6/README.md)) | Entscheidungen D60-01 bis D60-05 |
@@ -195,7 +195,7 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] 4.5.4: Prüfer für Barrierefreiheit im Editor und als Bericht, Alternativtext in Bild und Karussell (V50-13), gebaut und gegengeprüft (02.01.2027).
 - [x] 4.5.4: „Als Benutzer ansehen“ mit Schreibsperre und Protokoll (V50-14), gebaut und gegengeprüft (02.01.2027).
 - [x] 4.5.4: Audit-Läufe Z1 bis Z8 ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454), 02.01.2027).
-- [ ] 4.5.4: Läufe Z9 und Z10, Auslieferung.
+- [x] 4.5.4: Läufe Z9 und Z10, Auslieferung (02.01.2027).
 - [ ] *SEO-Dashboard* bei sehr vielen Beiträgen beschleunigen, zum Beispiel mit den Zahlen aus dem Bericht *Barrierefreiheit prüfen* (A45-4-19).
 - [ ] Reines HTML: Bilder in Listenpunkten, Zitaten und Überschriften fehlen auf der Website, `<figure><a><img>` verliert den Link (Fund vom 02.01.2027, auch in älteren Versionen).
 - [ ] KI-Übersetzung mit `skip_html_blocks`: prüfen, ob sie Absätze mit Bild aus reinem HTML überspringt (Fund vom 02.01.2027).
