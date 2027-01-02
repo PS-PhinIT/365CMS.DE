@@ -253,6 +253,7 @@ T::run('Texte und Gründe', static function (): void {
         T::same([], array_values($missing), 'alle Texte einmal in ' . $locale . '.yaml');
     }
     T::check(str_contains((string) file_get_contents(ABSPATH . 'lang/de.yaml'), 'Das ist eine Prüfhilfe für Inhalte. Sie findet nur einen Teil möglicher Barrieren und ist kein Nachweis, dass deine Website gesetzliche Vorgaben erfüllt.'), 'fester Hinweis wörtlich');
+    T::same([['decorative', 'solved', 'false_alarm'], ['solved', 'false_alarm'], AccessibilityRules::IGNORE_REASONS], [array_keys(AccessibilityRules::ignoreReasons(AccessibilityRules::IMAGE_ALT_MISSING)), array_keys(AccessibilityRules::ignoreReasons(AccessibilityRules::TABLE_NO_HEADER)), array_keys(AccessibilityRules::ignoreReasons())], '„Schmuckbild“ gibt es nur bei Bildern');
 });
 
 if (!LiveSite::configured()) {

@@ -45,7 +45,7 @@ $asT = static fn (string $name, string|int ...$args): string => $asE(Accessibili
                                         <span class="small"><?= $asT('ignored_as', $asFinding['reason_label']) ?></span>
                                     <?php else: ?>
                                         <select class="form-select form-select-sm w-auto" name="reason" aria-label="<?= $asT('reason_for', $asFinding['label']) ?>">
-                                            <?php foreach (AccessibilityRules::ignoreReasons() as $asReason => $asLabel): ?><option value="<?= $asE($asReason) ?>"><?= $asE($asLabel) ?></option><?php endforeach; ?>
+                                            <?php foreach (AccessibilityRules::ignoreReasons($asFinding['rule']) as $asReason => $asLabel): ?><option value="<?= $asE($asReason) ?>"><?= $asE($asLabel) ?></option><?php endforeach; ?>
                                         </select>
                                     <?php endif; ?>
                                     <button type="submit" class="btn btn-sm"><?= $asT($asFinding['ignored'] ? 'restore' : 'hide') ?></button>

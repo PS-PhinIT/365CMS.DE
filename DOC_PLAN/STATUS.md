@@ -196,7 +196,10 @@ Stufen und Abnahme: [v4/4.5-ROADMAP.md](v4/4.5-ROADMAP.md).
 - [x] 4.5.4: „Als Benutzer ansehen“ mit Schreibsperre und Protokoll (V50-14), gebaut und gegengeprüft (02.01.2027).
 - [x] 4.5.4: Audit-Läufe Z1 bis Z8 ([v4/4.5-AUDIT.md](v4/4.5-AUDIT.md#stufe-454), 02.01.2027).
 - [ ] 4.5.4: Läufe Z9 und Z10, Auslieferung.
-- [ ] Die Benutzerliste ist hinter der letzten Seite leer, statt auf die letzte Seite zu springen (A45-4-13, auch in 4.5.3).
+- [ ] *SEO-Dashboard* bei sehr vielen Beiträgen beschleunigen, zum Beispiel mit den Zahlen aus dem Bericht *Barrierefreiheit prüfen* (A45-4-19).
+- [ ] Reines HTML: Bilder in Listenpunkten, Zitaten und Überschriften fehlen auf der Website, `<figure><a><img>` verliert den Link (Fund vom 02.01.2027, auch in älteren Versionen).
+- [ ] KI-Übersetzung mit `skip_html_blocks`: prüfen, ob sie Absätze mit Bild aus reinem HTML überspringt (Fund vom 02.01.2027).
+- [ ] `content-drafts`: Die Prüfung „genug Abläufe“ hängt am Zeitfenster und scheitert auf ausgelasteten Maschinen.
 - [ ] 4.6: Zugriff, Mitglieder, Verkauf.
 - [ ] 4.7: Formulare, Bereiche, Vorlagen.
 - [ ] 4.8: Automation, Newsletter, Statistik.

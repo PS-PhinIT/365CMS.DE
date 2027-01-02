@@ -74,11 +74,17 @@ final class AccessibilityRules
         return self::text('help.' . $rule, '');
     }
 
-    /** @return array<string, string> Grund => Bezeichnung */
-    public static function ignoreReasons(): array
+    /**
+     * @param string $rule Regel des Fundes; „Schmuckbild“ passt nur zu Bildern. Leer = alle Gründe.
+     * @return array<string, string> Grund => Bezeichnung
+     */
+    public static function ignoreReasons(string $rule = ''): array
     {
         $reasons = [];
         foreach (self::IGNORE_REASONS as $reason) {
+            if ($reason === 'decorative' && $rule !== '' && !in_array($rule, self::IMAGE_RULES, true)) {
+                continue;
+            }
             $reasons[$reason] = self::text('reason.' . $reason, $reason);
         }
 

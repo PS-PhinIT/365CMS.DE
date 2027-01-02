@@ -5,6 +5,26 @@ Was sich in einer Version geändert hat, steht im [Changelog](../Changelog.md).
 
 <!-- Die Bilder 365CMS-*_1.png der README werden mit neuen Ständen überschrieben. Vorher den alten Stand nach archiv/<Version>/ kopieren und hier die Pfade umstellen. -->
 
+## 4.5.4 (02.01.2027)
+
+Beispieldaten. Listen merken sich Filter, Sortierung und Spalten als Ansicht. Inhalte lassen sich auf mögliche Barrieren prüfen. Administratoren sehen die Website auf Wunsch wie ein Mitglied, nur lesend und mit Protokoll.
+
+| Gespeicherte Ansicht | Spalten wählen | Ansichten verwalten |
+|:---:|:---:|:---:|
+| ![Beiträge mit der Ansicht Entwürfe nach Alter](365CMS-Listenansichten_1.png) | ![Auswahl der sichtbaren Spalten und der Seitengröße](365CMS-Listenansichten_2.png) | ![Eigene und geteilte Ansichten umbenennen, teilen und löschen](365CMS-Listenansichten_3.png) |
+
+| Bericht Barrierefreiheit | Prüfung im Editor |
+|:---:|:---:|
+| ![Bericht mit Zahlen, Filtern und Funden](365CMS-Barrierefreiheit_1.png) | ![Funde im Beitrag mit Sprung zur Stelle](365CMS-Barrierefreiheit_2.png) |
+
+| Ansicht starten | Website als Mitglied | Mitgliederbereich |
+|:---:|:---:|:---:|
+| ![Formular mit Grund und Passwort am Benutzerkonto](365CMS-Als-Benutzer-ansehen_1.png) | ![Startseite mit Balken und Restzeit](365CMS-Als-Benutzer-ansehen_2.png) | ![Dashboard des Mitglieds während der Ansicht](365CMS-Als-Benutzer-ansehen_3.png) |
+
+| Gesperrter Bereich | Protokoll | Einzelne Ansicht |
+|:---:|:---:|:---:|
+| ![Hinweis auf einer Seite mit privaten Daten](365CMS-Als-Benutzer-ansehen_4.png) | ![Liste der Ansichten mit Grund und Zahl der Aufrufe](365CMS-Als-Benutzer-ansehen_5.png) | ![Jeder Aufruf mit Zeit, Adresse und Ergebnis](365CMS-Als-Benutzer-ansehen_6.png) |
+
 ## 4.5.3 (01.01.2027)
 
 Beispieldaten. Downloads haben ein eigenes Bild und eine Galerie mit Screenshots. Kategorien lassen sich mit öffentlichen Repositorys auf GitHub verbinden.

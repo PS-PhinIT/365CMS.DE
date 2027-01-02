@@ -144,6 +144,11 @@
             element.querySelector('.badge').classList.add(finding.severity_class);
             element.querySelector('[data-accessibility-jump]').hidden = finding.block_index === null && finding.field !== 'custom_fields';
             element.querySelector('[data-accessibility-jump]').addEventListener('click', function () { jump(finding); });
+            Array.from(reason.options).forEach(function (option) {
+                if (finding.reasons.indexOf(option.value) === -1) {
+                    option.remove();
+                }
+            });
             reason.hidden = !known || finding.ignored;
             reason.setAttribute('aria-label', texts.reason_for.replace('%s', function () { return finding.label; }));
             element.querySelectorAll('[data-accessibility-mark]').forEach(function (mark) {

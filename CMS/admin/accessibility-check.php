@@ -126,6 +126,7 @@ foreach ($locales as $locale) {
             'severity_label' => AccessibilityModule::severityLabel($finding['severity']),
             'severity_class' => AccessibilityModule::severityClass($finding['severity']),
             'place' => implode(' · ', array_filter([count($locales) > 1 ? LocaleRegistry::label($locale) : '', AccessibilityModule::place($finding)])),
+            'reasons' => array_keys(AccessibilityRules::ignoreReasons($finding['rule'])),
             'reason_label' => AccessibilityRules::ignoreReasons()[$finding['ignore_reason']] ?? '',
         ];
     }
